@@ -1,6 +1,6 @@
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_HEIGHTS, WIND_OVERVIEW_MODES, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
@@ -246,11 +246,11 @@ export class WindDataSource {
     for (const [key, item] of this.fields) if (key !== height) { item.dispose(); this.fields.delete(key); }
     // Other heights' overview chunks go back to the cache, unless `height` itself is not loaded yet.
     const keep = overviewMode(height);
-    if (this.current?.overview?.modes.has(keep)) { this.dropModes(keep, retain !== undefined ? overviewMode(retain) : -1); this.aimHorizon(height); }
+    if (this.current?.overview?.modes.has(keep)) { this.dropModes(keep, height, retain !== undefined ? overviewMode(retain) : -1); this.aimHorizon(height); }
   }
 
   /** Releases every loaded overview height but `keep` (and optional `extra`), with its prepared grids and samplers. */
-  private dropModes(keep: number, extra = -1): void {
+  private dropModes(keep: number, kept: WindHeight, extra = -1): void {
     const overview = this.current?.overview;
     if (!overview) return;
     for (const mode of [...overview.modes.keys()]) {
@@ -262,8 +262,7 @@ export class WindDataSource {
         if (tile >= first && tile < first + overview.tileCount) this.transport.release(entry);
       }
     }
-    const kept = keep === 0 ? 'surface' : keep === WIND_OVERVIEW_MODES - 1 ? 'lift' : WIND_HEIGHTS[keep - 1];
-    this.prepared.trim(kept as WindHeight);
+    this.prepared.trim(kept);
     for (const [key, item] of this.fields) if (key !== kept) { item.dispose(); this.fields.delete(key); }
   }
 
@@ -673,7 +672,7 @@ export class WindDataSource {
         // A full budget still holds the heights this one replaces: give them back and ask once more.
         // Only the height asked for last may do that: an older fetch still in flight must not evict the one in use.
         if (!evict || !(error instanceof WindCapacityError) || this.current !== current || overview.modes.size === 0 || overview.wanted !== mode) throw error;
-        this.dropModes(mode); this.cache.evictUnreferenced();
+        this.dropModes(mode, height); this.cache.evictUnreferenced();
         return fetch();
       }).then(chunks => {
         if (this.current !== current) return;

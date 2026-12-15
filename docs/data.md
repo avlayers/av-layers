@@ -138,7 +138,7 @@ the 7-day `N` / `N-1` retention policy in
 | Scalar sample shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/samples/g{group}-b{shard}.bin` | `frame-group-block-shards-v1` | `16 × 16` blocks with `+1` right/bottom seam (`17 × 17` interior cells), 5-byte cell records (`f32 value`, `u8 flags`) across `group.frameCount × surface.layers.length` channels; [sample-pack.ts](../packages/forecast/src/sample-pack.ts) |
 | Native profile shards | `builds/{model}/{buildId}/surfaces/{surfaceId}/profiles/g{group}-b{shard}.bin` | `native-column-profile-v1` | Same `16 × 16` block/seam geometry; `8 + 14 × levelCount` bytes per cell-frame (`i16 terrainM`, `u16 count`, `u8 status`, `u8 version = 1`, `u16 sfcPressureDecaPa`, and `levelCount` ascending 14-byte levels); [profile-pack.ts](../packages/forecast/src/profile-pack.ts) |
 | Map raster archives | `builds/{model}/{buildId}/{layer}/{frame}.pmtiles` | PMTiles v3 (`256 × 256` lossless WebP) | Rendered for `renderedLayers(manifest.layers)` across the `mapFrameCount` prefix, to the artifact's `maxZoom` when present (builds with map-data keep a pyramid 2 zooms short) or else the surface's `coverage.maxZoom`; [render.ts](../apps/batch/src/render.ts) |
-| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 5` (`4` on older builds) | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}`, `lift-{stride}` and `field-{layer}` chunks (byte planes in version 5) with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
+| Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 6` (`4` and `5` on older builds) | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}`, `lift-{stride}` and `field-{layer}` chunks (byte planes from version 5, MSL overview modes in version 6) with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 
 ### Historical archive format (`windy-av-archive`)
 
@@ -162,9 +162,9 @@ builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 [wind-data.ts](../packages/contracts/src/wind-data.ts) owns the wire contract:
 
 - `GET /v1/models/{model}/runs/{buildId}/data/{frame}` returns a JSON
-  `WindFrameDescriptor` (`version: 5`, or `4` on older builds; `tileSize: 16`, `fineTileSize: 64`,
+  `WindFrameDescriptor` (`version: 6`, or `4`–`5` on older builds; `tileSize: 16`, `fineTileSize: 64`,
   `levels`, `wind`, `fine`, optional `overview`, the `lift` pyramid (each level with
-  `stride`, optional `mask` and `shards`), version 5 `fields` (one scalar pyramid per
+  `stride`, optional `mask` and `shards`), `fields` from version 5 (one scalar pyramid per
   layer with `scale`, `offset`, `levels` and `shards`), and optional canonical base64
   bitsets `windMask` / `fineMask`). When a mask is present, bit `i` (`bytes[i >> 3] & (1 << (i & 7))`)
   marks whether logical row-major tile `i` intersects active coverage; all-outside
@@ -210,13 +210,13 @@ Little-endian binary chunk layouts:
   screen pixels (fine tiles when no `lift-{stride}` level is that fine), keeps a
   level up to 2.5 pixels a cell while zooming, and steps coarser while the
   fetched set would pass 1 MiB or the mosaic 2 MiB.
-- Version 5 stores each `fine` and `lift-{stride}` chunk as byte planes: byte 0
+- Versions 5 and 6 store each `fine` and `lift-{stride}` chunk as byte planes: byte 0
   of every cell in row-major order, then byte 1 of every cell, and so on. The
   cell layouts above are unchanged; only the byte order changes, which compresses
   about a quarter smaller. Each chunk's SHA-256 covers its stored (planar) bytes.
-  Version 4 stores the cells interleaved. The API and clients read both versions,
-  so the API and preview must deploy before the batch publishes version 5.
-- `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
+  Version 4 stores the cells interleaved. The API and clients read versions 4–6,
+  so the API and preview deploy before the batch publishes a newer version.
+- `field-{layer}` (versions 5–6): a native-grid scalar layer the batch publishes as
   values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
   (today `precip-rate`, `thermal-velocity`, `bl-convergence`, `bl-w`,
   `star-rating`, `wind-gust-10m`, `cape-jkg` and `surface-lcl-msl`; launch marks
@@ -246,9 +246,14 @@ Little-endian binary chunk layouts:
   maybe where cumulus and maybe reach half; the base is the mean of that tier and
   above; hilltop and land as in [cloud base](science.md#cloud-base). Sample packs
   and `/samples` never carry these bits.
-- `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
-  heights (modes) are `surface`, the fixed AGL heights
-  `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
+- `overview-{stride}`: one chunk per `32 × 32` tile and wind height. Versions 4
+  and 5 carry `12` modes: `0` = `surface`, `1..10` = fixed AGL heights
+  `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and `11` = top of lift.
+  Version 6 appends `12` fixed MSL heights (`12..23` =
+  `100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500 m MSL`, `24` modes in all), storing
+  cells at or below fine DEM terrain or below an intact wind column's lowest valid
+  level with status `1` (`no-usable-lift`), and resolving every pyramid stride from
+  exact native-cell counts and sums.
   Chunk id is `mode × tiles + tile`, so a client fetches only the height it
   draws; `tiles` is `⌈⌈width / stride⌉ / 32⌉ × ⌈⌈height / stride⌉ / 32⌉` of the
   native grid. Each chunk is three planes: `i16` u, `i16` v (little-endian,

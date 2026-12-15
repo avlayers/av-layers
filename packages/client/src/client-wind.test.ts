@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_OVERVIEW_CHUNK_BYTES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample, sampleCells } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns } from '@av/forecast/wind';
@@ -63,16 +63,18 @@ function layoutDescriptor(pinned: ReturnType<typeof build>, metadata: ReturnType
   }
   for (const level of metadata.overview ?? []) {
     const grid = pinned.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
-    const layout = windOverviewLayout(grid, level.stride);
+    const layout = windOverviewLayout(grid, level.stride, metadata.version);
     level.shards = Array.from({ length: layout.pages }, (_, page) => ({ ...level.shards[0], count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes }));
   }
   metadata.lift = liftLevels(pinned.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid);
   return JSON.stringify(metadata);
 }
+const LEGACY_OVERVIEW_MODES = 12;
+const windOverviewLayout = (grid: Parameters<typeof contractOverviewLayout>[0], stride: number, version = 4) => contractOverviewLayout(grid, stride, version);
 const reply = (bytes: Uint8Array) => bytesResponse(bytes);
 const budgetCache = (budget: PreparationBudget) => new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
 /** Tests build overview tiles the way the batch does before publishing: every mode interleaved as float32 u, float32 v, uint8 status. */
-const SCRATCH_CELL = WIND_OVERVIEW_MODES * 9, SCRATCH_TILE = 32 * 32 * SCRATCH_CELL;
+const SCRATCH_CELL = LEGACY_OVERVIEW_MODES * 9, SCRATCH_TILE = 32 * 32 * SCRATCH_CELL;
 /** The published chunk for `mode` of one interleaved tile. */
 function modeChunk(tile: Uint8Array, mode: number): Uint8Array {
   const view = new DataView(tile.buffer, tile.byteOffset, tile.byteLength), u = new Float32Array(1024), v = new Float32Array(1024), status = new Uint8Array(1024);
@@ -121,7 +123,7 @@ function spanReply(path: string) {
 /** An interleaved overview tile whose every cell holds `value(mode)` as [u, v, status]. */
 function scratchTile(value: (mode: number) => readonly [number, number, number?]) {
   const tile = new Uint8Array(SCRATCH_TILE), view = new DataView(tile.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < LEGACY_OVERVIEW_MODES; mode++) {
     const [u, v, status = 0] = value(mode), offset = cell * SCRATCH_CELL + mode * 9;
     view.setFloat32(offset, u, true); view.setFloat32(offset + 4, v, true); view.setUint8(offset + 8, status);
   }
@@ -801,7 +803,7 @@ it('preserves per-mode missing overview cells without inventing calm or bridging
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   metadata.overview = [level(2, layout)];
-  const bytes = scratchTile(mode => mode === 0 ? [3, 4] : [0, 0, mode === WIND_OVERVIEW_MODES - 1 ? STATUS_NO_LIFT : 2]);
+  const bytes = scratchTile(mode => mode === 0 ? [3, 4] : [0, 0, mode === WIND_LIFT_MODE ? STATUS_NO_LIFT : 2]);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
     ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
   const source = src({ fetchImpl: fetcher });
@@ -825,7 +827,7 @@ it('registers averaged overview centers and partial edge cells to the source gri
     if (String(url).endsWith(`/data/${frame}`)) return jsonResponse(metadata);
     return overviewReply(String(url), pinned.manifest.surfaces[0].grid, tile => {
       const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
-      for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+      for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < LEGACY_OVERVIEW_MODES; mode++) {
         const x = (tile * 32 + i % 32) * 2, offset = i * SCRATCH_CELL + mode * 9;
         if (x >= 259 || i >= 32) view.setUint8(offset + 8, STATUS_OUTSIDE);
         else view.setFloat32(offset, (x + Math.min(x + 1, 258)) / 2, true);

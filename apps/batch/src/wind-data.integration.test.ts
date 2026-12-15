@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_FIELD,
-  WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
+  WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
@@ -71,7 +71,7 @@ it('admits the complete encoded, index and descriptor estimate before creating a
   const overview = windOverviewLayout(grid, 2), overviewBytes = overview.count * overview.chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
   // Every scalar field plus the overview terrain datum is one chunk on one page.
   const fields = Object.keys(FIELD_ENCODINGS).length + 1, fieldBytes = fields * (FIELD_CHUNK_BYTES + 32);
-  const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + fieldBytes + (3 + overview.count) * 32 + 1024 + (4 + fields) * 256) + 1024 + frames * 256;
+  const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + fieldBytes + (3 + overview.count) * 32 + 1024 + fields * 256 + (4 + fields) * 192) + 1024 + frames * 256;
   const capacity = { mapFrames: frames, numericBytes: BUILD_BUDGETS.numericBytes - estimate, estimatedPeakBytes: 0 };
   const create = (change: Partial<typeof capacity>) => () => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, ...change });
   const reserved = 8 * 1024 * 1024 + 2 * Math.max(chunkBytes, fineBytes, overviewBytes, liftBytes);
@@ -113,8 +113,8 @@ it('admits the GFS sparse wind estimate with multi-level headroom alongside exis
 
 it.each(PRODUCTS)('admits actual full and partial shard pages for $modelId', product => {
   const plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor!), levels = product.capabilities.maxVerticalLevels;
-  // A dense GFS frame (every fine tile, nine lift levels) needs about 36 KiB of descriptor; its
-  // configured sparse coverage needs 21 KiB (see the sparse admission test below).
+  // A dense GFS frame (every fine tile, nine lift levels) needs about 34 KiB of descriptor; its
+  // configured sparse coverage needs 22 KiB (see the sparse admission test below).
   if (product.modelId === 'gfs') expect(() => estimateWindData(levels, plan, oneFrame)).toThrow('Wind data exceeds build capacity');
   else expect(() => createWindDataWriter('.', product.modelId, 'build', levels, plan, oneFrame)).not.toThrow();
 });
@@ -172,13 +172,13 @@ it('encodes v4 fine cells with both lift layers, statuses, support and coverage'
   expect(cell(64)).toMatchObject({ mslFlags: STATUS_OUTSIDE, packed: STATUS_OUTSIDE });
 });
 
-it('writes and verifies a v5 frame through the local map-data reader', async () => {
+it('writes and verifies a v6 frame through the local map-data reader', async () => {
   const root = await tempRoot('wind-fine'), grid = latlon(8, 1), plan = { native: grid, fine: grid };
   const prepared = prepare(plan, dense(8, 1, x => x < 6, x => x === 6, 'a'));
   const terrain = { elevationM: new Float32Array(7).fill(100), valid: new Uint8Array(7).fill(1) }, field = lift(7, 900);
   const writer = writerAt(root, plan), frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
   await writer.writeFrame(frame, 'f1', { msl: field, agl: field }, prepared, terrain);
-  expect((await descriptorAt(root)).version).toBe(5);
+  expect((await descriptorAt(root)).version).toBe(WIND_FRAME_VERSION);
   expect(writer.finishShard().frames).toHaveLength(1);
   const reference = await writer.finish(), controller = new AbortController();
   const manifest = { model: 'gfs', buildId: 'build', frames: [{ id: 'f1' }], surfaces: [{ kind: 'native', grid }, { kind: 'fine', grid }] } as ManifestV5;
@@ -219,7 +219,7 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
   expect(bytes.length).toBe(layout.count * WIND_OVERVIEW_CHUNK_BYTES);
   // One published chunk per mode and tile; tiles of one mode are consecutive.
   const chunk = (mode: number, tile = 0) => new DataView(bytes.buffer, bytes.byteOffset + overviewChunkId(mode, tile, layout.tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
-  const liftMode = chunk(WIND_OVERVIEW_MODES - 1), surface = chunk(0);
+  const liftMode = chunk(WIND_LIFT_MODE), surface = chunk(0);
   expect(overviewStatus(liftMode, 0)).toBe(0);
   expect(overviewU(liftMode, 0)).toBeGreaterThan(1);
   expect(overviewStatus(liftMode, 2)).toBe(STATUS_NO_LIFT);
@@ -228,11 +228,154 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
   expect(overviewStatus(surface, 2)).toBe(0);
   expect(overviewU(surface, 2)).toBe(1);
   expect(overviewStatus(chunk(1), 0)).toBe(0);
-  expect(overviewStatus(chunk(WIND_OVERVIEW_MODES - 2), 0)).toBe(STATUS_UNAVAILABLE);
-  expect(overviewU(chunk(WIND_OVERVIEW_MODES - 2), 0)).toBe(0);
+  expect(overviewStatus(chunk(overviewMode(4000)), 0)).toBe(STATUS_UNAVAILABLE);
+  expect(overviewU(chunk(overviewMode(4000)), 0)).toBe(0);
+  expect(overviewStatus(chunk(overviewMode(100, 'msl')), 0)).toBe(STATUS_VALID);
+  expect(overviewU(chunk(overviewMode(100, 'msl')), 0)).toBeCloseTo(1.82, 2);
+  expect(overviewStatus(chunk(overviewMode(250, 'msl')), 0)).toBe(STATUS_VALID);
+  expect(overviewU(chunk(overviewMode(250, 'msl')), 0)).toBeCloseTo(3.18, 2);
+  expect(overviewStatus(chunk(overviewMode(500, 'msl')), 0)).toBe(STATUS_VALID);
+  expect(overviewU(chunk(overviewMode(500, 'msl')), 0)).toBeCloseTo(5.45, 2);
+  expect(overviewStatus(chunk(overviewMode(5500, 'msl')), 0)).toBe(STATUS_UNAVAILABLE);
+  expect(overviewU(chunk(overviewMode(5500, 'msl')), 0)).toBe(0);
   expect(overviewU(chunk(0, 2), 0)).toBe(257);
   // The interleaved scratch tiles the next level read are not left behind.
   expect((await readdir(join(root, 'builds/gfs/build/map-data/f1'))).filter(name => name.endsWith('.scratch'))).toEqual([]);
+});
+
+it('encodes v6 MSL overview modes on fixed MSL surfaces and masks underground ridges without polluting valley averages', async () => {
+  const root = await tempRoot('wind-overview-msl'), grid = latlon(4, 4), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
+  const coverage = dense(4, 4, () => true, undefined, 'd'), fineCells = stored(coverage);
+  const activeIndices = indices(cells), n = activeIndices.length, zeros = () => new Uint8Array(n);
+  const terrainM = new Float32Array(cells), fineElev = new Float32Array(fineCells);
+  // Stride-2 cell (0,0) covers native (0,0),(1,0),(0,1),(1,1): two 400 m valley cells and two 2200 m ridge cells.
+  // Stride-2 cell (1,0) covers four 2400 m plateau cells (underground at 500..2000 m MSL, valid at 2500..5500 m MSL).
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    const idx = y * 4 + x;
+    const elev = x >= 2 ? 2400 : (x + y) % 2 === 0 ? 400 : 2200;
+    terrainM[idx] = elev;
+    fineElev[sparseCoverageLookup(coverage, x, y)!.offset] = elev;
+  }
+  const h0 = Float32Array.from(terrainM, g => g + 600), h1 = new Float32Array(n).fill(6000);
+  // Wind speed increases purely with true MSL height: u(z_msl) = z_msl / 100, v(z_msl) = -z_msl / 200.
+  const u10 = Float32Array.from(terrainM, g => (g + 10) / 100), v10 = Float32Array.from(terrainM, g => -(g + 10) / 200);
+  const uH0 = Float32Array.from(h0, z => z / 100), vH0 = Float32Array.from(h0, z => -z / 200);
+  const uH1 = Float32Array.from(h1, z => z / 100), vH1 = Float32Array.from(h1, z => -z / 200);
+  const frame = {
+    activeIndices, terrainM, surfacePressurePa: new Float32Array(n).fill(100000),
+    pressureLevelsHpa: [800, 450], hgtM: [h0, h1],
+    missing: { terrain: zeros(), surfacePressure: zeros(), hgt: [zeros(), zeros()] },
+    auxSurface: { u10mMps: { values: u10, missing: zeros() }, v10mMps: { values: v10, missing: zeros() } },
+    auxLevels: { uWindMps: [{ values: uH0, missing: zeros() }, { values: uH1, missing: zeros() }], vWindMps: [{ values: vH0, missing: zeros() }, { values: vH1, missing: zeros() }] }
+  } as unknown as NormalizedFrame;
+  const field = lift(fineCells, 3000);
+  const writer = createWindDataWriter(root, 'gfs', 'build', 2, plan, oneFrame);
+  await writer.writeFrame(frame, 'f1', { msl: field, agl: field }, prepare(plan, coverage), { elevationM: fineElev, valid: new Uint8Array(fineCells).fill(1) });
+  const layout2 = windOverviewLayout(grid, 2), bytes2 = await mapData(root, 'f1/overview-2-0.bin');
+  expect(bytes2.length).toBe(WIND_OVERVIEW_MODES * WIND_OVERVIEW_CHUNK_BYTES);
+  const chunk2 = (mode: number) => new DataView(bytes2.buffer, bytes2.byteOffset + overviewChunkId(mode, 0, layout2.tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+  // At 1500 m MSL: cell 0 (2/4 valley @ 400 m, 2/4 ridge @ 2200 m) averages only the 2 open-air valley cells -> u = 15, v = -7.5; cell 1 (2400 m plateau) is underground (STATUS_NO_LIFT).
+  const msl1500 = chunk2(overviewMode(1500, 'msl'));
+  expect(overviewStatus(msl1500, 0)).toBe(STATUS_VALID);
+  expect(overviewU(msl1500, 0)).toBeCloseTo(15, 2);
+  expect(overviewV(msl1500, 0)).toBeCloseTo(-7.5, 2);
+  expect(overviewStatus(msl1500, 1)).toBe(STATUS_NO_LIFT);
+  expect(overviewU(msl1500, 1)).toBe(0);
+  // By contrast, 1500 m AGL in cell 0 averages (400+1500)=1900 m and (2200+1500)=3700 m -> u = 28 m/s (proving MSL and AGL modes stay distinct).
+  const agl1500 = chunk2(overviewMode(1500, 'agl'));
+  expect(overviewU(agl1500, 0)).toBeCloseTo(28, 2);
+  // Below 400 m (100 m and 250 m MSL), both the 400 m valley and 2200–2400 m ridges are underground.
+  for (const msl of [100, 250] as const) {
+    const view = chunk2(overviewMode(msl, 'msl'));
+    expect([overviewStatus(view, 0), overviewStatus(view, 1)]).toEqual([STATUS_NO_LIFT, STATUS_NO_LIFT]);
+  }
+  // Every configured MSL height above 2400 m (2500, 3000, 3500, 4500, 5500 m) is valid across both cells at its exact MSL wind speed.
+  for (const msl of WIND_MSL_HEIGHTS.filter(h => h >= 2500)) {
+    const view = chunk2(overviewMode(msl, 'msl'));
+    expect([overviewStatus(view, 0), overviewStatus(view, 1)]).toEqual([STATUS_VALID, STATUS_VALID]);
+    expect(overviewU(view, 0)).toBeCloseTo(msl / 100, 2);
+    expect(overviewU(view, 1)).toBeCloseTo(msl / 100, 2);
+  }
+  await expectReadBack(root, writer, plan);
+});
+
+it('preserves exact native-cell majorities, valley means, <10 m model levels, and missing-anchor unavailability across multi-stride MSL overviews', async () => {
+  // 256 × 8 native grid produces overview strides 2, 4, and 8 (stride 8 has 32 × 1 cells).
+  const root = await tempRoot('wind-overview-msl-strides'), grid = latlon(256, 8), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
+  const coverage = dense(grid.width, grid.height, () => true, undefined, 'e'), fineCells = stored(coverage);
+  const activeIndices = indices(cells), n = activeIndices.length, zeros = () => new Uint8Array(n);
+  const terrainM = new Float32Array(cells).fill(2400), fineElev = new Float32Array(fineCells).fill(2400);
+  const setFine = (x: number, y: number, value: number) => { fineElev[sparseCoverageLookup(coverage, x, y)!.offset] = value; };
+  const h0 = new Float32Array(n).fill(3000), h1 = new Float32Array(n).fill(6000);
+  const u10 = new Float32Array(n).fill(5), v10 = new Float32Array(n).fill(0);
+  const uH0 = new Float32Array(n).fill(15), vH0 = new Float32Array(n).fill(0);
+  const uH1 = new Float32Array(n).fill(15), vH1 = new Float32Array(n).fill(0);
+  const missingSurfacePressure = zeros(), missingHgt0 = zeros();
+  // Stride-8 cell 0 (x = 0..7, y = 0..7 = 64 cells): 16 open-air gorge cells (400 m) arranged as 8/16 ties in two stride-4 children, 48 underground plateau cells (2400 m) -> stride 8 must be STATUS_NO_LIFT (48 > 16).
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    if ((x + y) % 2 === 0) {
+      for (const ox of [0, 4]) {
+        const idx = y * grid.width + ox + x;
+        terrainM[idx] = 400; setFine(ox + x, y, 400); h0[idx] = 1000;
+      }
+    }
+  }
+  // Stride-8 cell 1 (x = 8..15, y = 0..7 = 64 cells): child (2,0) has 15/16 open-air cells at u = 10 m/s; the other three stride-4 children each have 7/16 open-air cells at u = 22 m/s (each minority -> STATUS_NO_LIFT at stride 4).
+  // Total open-air = 15 + 21 = 36/64 (> 28 underground) -> stride 8 must resolve to STATUS_VALID with exact mean (15*10 + 21*22)/36 = 17 m/s.
+  const childBoxes = [[8, 0, 15, 10], [12, 0, 7, 22], [8, 4, 7, 22], [12, 4, 7, 22]] as const;
+  for (const [bx, by, openCount, windU] of childBoxes) {
+    let placed = 0;
+    for (let dy = 0; dy < 4 && placed < openCount; dy++) for (let dx = 0; dx < 4 && placed < openCount; dx++, placed++) {
+      const idx = (by + dy) * grid.width + bx + dx;
+      terrainM[idx] = 400; setFine(bx + dx, by + dy, 400); h0[idx] = 1000;
+      u10[idx] = windU; uH0[idx] = windU; uH1[idx] = windU;
+    }
+  }
+  // Stride-2 cell at ox = 8 (x = 16..17, y = 0..1): valid <10 m AGL model level (fineElev = 485 m, modelGround = 493 m, h0 = 498 m @ u = 12, h1 = 600 m @ u = 24) -> 500 m MSL is STATUS_VALID.
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+    const idx = dy * grid.width + 16 + dx;
+    setFine(16 + dx, dy, 485); terrainM[idx] = 493; h0[idx] = 498; h1[idx] = 600;
+    u10[idx] = 6; uH0[idx] = 12; uH1[idx] = 24;
+  }
+  // Stride-2 cell at ox = 9 (x = 18..19, y = 0..1): fineElev = 200 m, modelGround = 600 m, missing surfacePressure -> 500 m MSL is STATUS_UNAVAILABLE (corrupt column, matching samplePackedWindColumns).
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+    const idx = dy * grid.width + 18 + dx;
+    setFine(18 + dx, dy, 200); terrainM[idx] = 600; missingSurfacePressure[idx] = 1;
+  }
+  // Stride-2 cell at ox = 10 (x = 20..21, y = 0..1): fineElev = 200 m, modelGround = 0 m, missing lowest above-ground level hgt[0] -> 500 m MSL is STATUS_UNAVAILABLE.
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+    const idx = dy * grid.width + 20 + dx;
+    setFine(20 + dx, dy, 200); terrainM[idx] = 0; missingHgt0[idx] = 1; h1[idx] = 1000;
+  }
+  const frame = {
+    activeIndices, terrainM, surfacePressurePa: new Float32Array(n).fill(100000),
+    pressureLevelsHpa: [850, 500], hgtM: [h0, h1],
+    missing: { terrain: zeros(), surfacePressure: missingSurfacePressure, hgt: [missingHgt0, zeros()] },
+    auxSurface: { u10mMps: { values: u10, missing: zeros() }, v10mMps: { values: v10, missing: zeros() } },
+    auxLevels: { uWindMps: [{ values: uH0, missing: zeros() }, { values: uH1, missing: zeros() }], vWindMps: [{ values: vH0, missing: zeros() }, { values: vH1, missing: zeros() }] }
+  } as unknown as NormalizedFrame;
+  const field = lift(fineCells, 3000);
+  const writer = createWindDataWriter(root, 'gfs', 'build', 2, plan, oneFrame);
+  await writer.writeFrame(frame, 'f1', { msl: field, agl: field }, prepare(plan, coverage), { elevationM: fineElev, valid: new Uint8Array(fineCells).fill(1) });
+  const readMode = async (stride: number, msl: number) => {
+    const layout = windOverviewLayout(grid, stride), bytes = await mapData(root, `f1/overview-${stride}-0.bin`);
+    return new DataView(bytes.buffer, bytes.byteOffset + overviewChunkId(overviewMode(msl, 'msl'), 0, layout.tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+  };
+  const msl1500Stride4 = await readMode(4, 1500), msl1500Stride8 = await readMode(8, 1500);
+  // At stride 4, children (0,0) and (1,0) had 8/16 ties (STATUS_VALID), while children (3,0), (2,1), (3,1) had 7/16 open-air (STATUS_NO_LIFT).
+  expect([overviewStatus(msl1500Stride4, 0), overviewStatus(msl1500Stride4, 1)]).toEqual([STATUS_VALID, STATUS_VALID]);
+  expect([overviewStatus(msl1500Stride4, 2), overviewStatus(msl1500Stride4, 3)]).toEqual([STATUS_VALID, STATUS_NO_LIFT]);
+  // At stride 8, exact native counts resolve cell 0 (16 valid vs 48 underground) to STATUS_NO_LIFT and cell 1 (36 valid vs 28 underground) to STATUS_VALID at 17 m/s.
+  expect(overviewStatus(msl1500Stride8, 0)).toBe(STATUS_NO_LIFT);
+  expect(overviewStatus(msl1500Stride8, 1)).toBe(STATUS_VALID);
+  expect(overviewU(msl1500Stride8, 1)).toBeCloseTo(17, 2);
+  // Stride-2 cells 8, 9, 10 at 500 m MSL verify <10 m AGL model level, missing surfacePressure, and missing lowest level parity.
+  const msl500Stride2 = await readMode(2, 500);
+  expect(overviewStatus(msl500Stride2, 8)).toBe(STATUS_VALID);
+  expect(overviewU(msl500Stride2, 8)).toBeCloseTo(12 + (2 / 102) * 12, 2);
+  expect(overviewStatus(msl500Stride2, 9)).toBe(STATUS_UNAVAILABLE);
+  expect(overviewStatus(msl500Stride2, 10)).toBe(STATUS_UNAVAILABLE);
+  await expectReadBack(root, writer, plan);
 });
 
 it('omits all-outside wind and fine tiles with sparse masks and preserves coastal outside status', async () => {
@@ -252,7 +395,7 @@ it('omits all-outside wind and fine tiles with sparse masks and preserves coasta
   expect(descriptor.fineMask).toBe(expectedMask);
   // Stride-4 coastal cell ox=4 (native x=16..19, y=0..3) has only 4/16 no-lift cells and 12/16 outside ocean cells -> stays STATUS_OUTSIDE.
   const overview = await mapData(root, 'f1/overview-4-0.bin'), tiles = windOverviewLayout(native, 4).tiles;
-  const ov = new DataView(overview.buffer, overview.byteOffset + overviewChunkId(WIND_OVERVIEW_MODES - 1, 0, tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
+  const ov = new DataView(overview.buffer, overview.byteOffset + overviewChunkId(WIND_LIFT_MODE, 0, tiles) * WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_CHUNK_BYTES);
   expect(overviewStatus(ov, 3)).toBe(STATUS_OUTSIDE);
   expect(overviewStatus(ov, 4)).toBe(STATUS_OUTSIDE);
   await expectReadBack(root, writer, plan);
@@ -534,7 +677,7 @@ describe('lift pyramid', () => {
     const { frameDescriptorBytes: estimate, fieldPages, fieldMasks } = estimateWindData(1, plan, oneFrame, sparsity);
     expect(descriptor.lift[1].mask).toBeDefined();
     // Admission also reserves every scalar field the batch can publish, whether or not this frame has it.
-    expect(estimate).toBe(1024 + (pages + fieldPages) * 256 + masks + fieldMasks);
+    expect(estimate).toBe(1024 + (Object.keys(FIELD_ENCODINGS).length + 1) * 256 + (pages + fieldPages) * 192 + masks + fieldMasks);
     expect(written).toBeLessThanOrEqual(estimate);
     // Level 4 tiles 1 and 5 of 3 × 2; level 8 covers both of its 2 × 1 tiles, so it has no mask.
     expect(descriptor.lift.map((level: { shards: { count: number }[] }) => level.shards[0]!.count)).toEqual([2, 2, 2, 1]);

@@ -231,6 +231,10 @@
               {
                 "const": 5,
                 "type": "number"
+              },
+              {
+                "const": 6,
+                "type": "number"
               }
             ]
           },
@@ -2000,6 +2004,10 @@
               },
               {
                 "const": 5,
+                "type": "number"
+              },
+              {
+                "const": 6,
                 "type": "number"
               }
             ]

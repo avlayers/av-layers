@@ -1,6 +1,8 @@
 import { gzipSync } from 'node:zlib';
 import { expect, it } from 'vitest';
-import { seriesPartSlots, seriesPlaneBytes, seriesWindow, transposeSeriesWindow, untransposeSeriesWindow } from './wind-series.ts';
+import { encodeBoundedJson, MAX_METADATA_JSON_TOKENS, parseBoundedJson } from './json.ts';
+import { FIELD_CHUNK_BYTES, FIELD_ENCODINGS, fieldLayout, fieldStrides, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_FIELD, overviewStrides, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, windLayout, windOverviewLayout } from './wind-data.ts';
+import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPartSlots, seriesPlaneBytes, seriesWindow, transposeSeriesWindow, untransposeSeriesWindow, windSeriesSchema, type WindSeries } from './wind-series.ts';
 
 it('sizes windows to half a frame pack and parts to 32 MiB of whole chunks', () => {
   // Fine, field, lift and overview chunks as published, then the largest chunk a frame may hold.
@@ -40,4 +42,34 @@ it('round-trips plane order and gzip of fine, lift and field windows shrinks', (
   expect(transposeSeriesWindow(one, 1, 10)).toBe(one);
   expect(transposeSeriesWindow(one, 6, 0)).toBe(one);
   expect(() => transposeSeriesWindow(new Uint8Array(10), 2, 10)).toThrow(RangeError);
+});
+
+it('admits an 84-frame v6 RRFS series index under SERIES_INDEX_JSON_TOKENS', () => {
+  const sha256 = 'a'.repeat(64), native = { width: 1799, height: 1059 }, fine = { width: 5397, height: 3177 }, frameCount = 84;
+  const kindOf = (kind: string, chunkBytes: number, layout: { pages: number; pageCount(page: number): number }): WindSeries['kinds'][number] => {
+    const window = seriesWindow(chunkBytes), slots = seriesPartSlots(chunkBytes), winCount = Math.ceil(frameCount / window);
+    return {
+      kind, chunkBytes, window, slots,
+      pages: Array.from({ length: layout.pages }, (_, page) => {
+        const count = layout.pageCount(page), partCount = Math.ceil(count / slots);
+        return { count, windows: Array.from({ length: winCount }, () => ({ indexSha256: sha256, parts: Array.from({ length: partCount }, () => ({ sha256, bytes: 4096 })) })) };
+      })
+    };
+  };
+  const fieldTotal = fieldStrides(native).reduce((sum, stride) => sum + fieldLayout(native, stride).total, 0);
+  const fieldPages = windLayout(1, 1, 1, undefined, fieldTotal);
+  const series: WindSeries = {
+    version: 1, model: 'rrfs', buildId: '20261215T000000Z-rrfs',
+    mapData: { sha256, bytes: 4096 },
+    frames: Array.from({ length: frameCount }, (_, i) => `f${String(i).padStart(3, '0')}`),
+    kinds: [
+      kindOf('fine', 64 * 64 * WIND_FINE_CELL_BYTES, windLayout(fine.width, fine.height, 64)),
+      ...overviewStrides(native).map(stride => kindOf(`overview-${stride}`, WIND_OVERVIEW_CHUNK_BYTES, windOverviewLayout(native, stride))),
+      ...liftOverviewStrides(fine).map(stride => kindOf(`lift-${stride}`, LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout(fine, stride))),
+      ...[...Object.keys(FIELD_ENCODINGS), OVERVIEW_TERRAIN_FIELD].map(layer => kindOf(`field-${layer}`, FIELD_CHUNK_BYTES, fieldPages))
+    ]
+  };
+  expect(() => encodeBoundedJson(series, SERIES_INDEX_LIMIT, MAX_METADATA_JSON_TOKENS)).toThrow('exceeds object budget');
+  const encoded = encodeBoundedJson(windSeriesSchema.parse(series), SERIES_INDEX_LIMIT, SERIES_INDEX_JSON_TOKENS);
+  expect(windSeriesSchema.parse(parseBoundedJson(encoded, SERIES_INDEX_JSON_TOKENS))).toEqual(series);
 });

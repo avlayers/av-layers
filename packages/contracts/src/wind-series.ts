@@ -1,4 +1,5 @@
 import * as z from './zod.ts';
+import { MAX_MANIFEST_JSON_TOKENS } from './json.ts';
 import { FIELD_CELL_BYTES, LIFT_OVERVIEW_CELL_BYTES, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from './wind-data.ts';
 
 /**
@@ -17,6 +18,7 @@ import { FIELD_CELL_BYTES, LIFT_OVERVIEW_CELL_BYTES, WIND_CHUNK_LIMIT, WIND_FINE
 const SERIES_WINDOWS = [12, 6, 4, 3, 2, 1] as const;
 const SERIES_PART_BYTES = 32 * 1024 * 1024;
 export const SERIES_INDEX_LIMIT = 1024 * 1024;
+export const SERIES_INDEX_JSON_TOKENS = MAX_MANIFEST_JSON_TOKENS;
 
 /**
  * Frames a window of a kind holds: the most, up to twelve, whose bytes for one chunk fit half a frame pack, which is

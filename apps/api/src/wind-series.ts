@@ -1,7 +1,7 @@
 import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data';
-import { SERIES_INDEX_LIMIT, seriesPlaneBytes, seriesPrefix, transposeSeriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
+import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPlaneBytes, seriesPrefix, transposeSeriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { ensureLive } from './http';
 import { fail, Problem } from './problem';
 import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
@@ -41,7 +41,7 @@ export async function seriesIndex(bucket: R2Bucket, m: ManifestV5, entry: Entry,
     if (!bytes.length) cache.set(key, copy = { absent: true }, 64, Date.now() + ABSENT_MS);
     else {
       let index;
-      try { index = windSeriesSchema.parse(parseBoundedJson(bytes)); } catch { return fail(503, 'publication-invalid', 'Invalid series index'); }
+      try { index = windSeriesSchema.parse(parseBoundedJson(bytes, SERIES_INDEX_JSON_TOKENS)); } catch { return fail(503, 'publication-invalid', 'Invalid series index'); }
       const frames = renderedFrames(m).map(frame => frame.id);
       if (index.model !== m.model || index.buildId !== m.buildId || index.mapData.sha256 !== mapData.sha256 || index.mapData.bytes !== mapData.bytes
         || index.frames.length !== frames.length || index.frames.some((id, i) => id !== frames[i])) return fail(503, 'publication-invalid', 'Series index identity mismatch');
