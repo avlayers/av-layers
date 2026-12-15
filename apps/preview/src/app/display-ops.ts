@@ -103,7 +103,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ctx.services.forecastScheduler.setForegroundPending(++state.admissionEpoch, state.rasterPending || state.windPending);
     },
 
-    showError(message) { writer.notices({ error: message }); },
+    showError(message) { writer.notices({ error: message, errorLink: null }); },
 
     updatePreparation() {
       const current = ctx.build(), raster = view.overlay.value;
@@ -164,7 +164,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (!ctx.forecast().mapReady || !current || !frame || !selected || !ctx.forecastSession.ensureLive()) return;
       traceMark('av:requested', { frame, layer: selected, buildId: current.manifest.buildId });
       ops.updateWind();
-      writer.notices({ error: '' }); state.selectingOverlay = true;
+      writer.notices({ error: '', errorLink: null }); state.selectingOverlay = true;
       try {
         // Before select: the raster may reveal the new hour synchronously and advance sky through beforeReveal.
         ops.syncSky();

@@ -26,7 +26,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
     hooks: {
       onLoading(model) {
         live.wind?.session.clear(); live.point?.loading(model);
-        writer.notices({ horizon: '', error: '', freshness: 'Loading latest run…', runAge: '' });
+        writer.notices({ horizon: '', error: '', errorLink: null, freshness: 'Loading latest run…', runAge: '' });
         ops.updateTimeUi();
       },
       onBuild(next) {

@@ -1,7 +1,32 @@
 import { maplibregl } from '../features/map/map-controller';
+import { appendLaunchParams, launchSpotUrl } from '../features/launches/launch-link';
 import type { ModelId } from '@av/contracts/publication';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
+
+function mapFailureLink(ctx: PreviewContext): { readonly href: string; readonly label: string } {
+  const { query } = ctx.startup, intent = ctx.intent();
+  const display = { theme: intent.theme, wgTheme: intent.windgramTheme, units: intent.units };
+  const point = query.site ?? (query.camera && Math.abs(query.camera.center[1]) <= 85
+    ? { lat: query.camera.center[1], lon: query.camera.center[0] }
+    : null);
+  if (point) {
+    return {
+      href: launchSpotUrl(point, {
+        ...display,
+        model: intent.model,
+        run: intent.requestedRun,
+        reference: intent.reference,
+        validTime: query.validTime
+      }),
+      label: 'Open forecast'
+    };
+  }
+  const params = new URLSearchParams();
+  appendLaunchParams(params, display);
+  const search = params.toString();
+  return { href: search ? `/launches?${search}` : '/launches', label: 'Launches' };
+}
 
 function cleanup(releases: readonly (() => void)[]): void {
   for (const release of releases) {
@@ -61,6 +86,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
         error: error instanceof maplibregl.GPUInitializationError
           ? 'Map needs WebGL2'
           : `Map failed: ${error instanceof Error ? error.message : String(error)}`,
+        errorLink: mapFailureLink(ctx),
         freshness: '', runAge: ''
       });
       live.point?.marker.clear();
