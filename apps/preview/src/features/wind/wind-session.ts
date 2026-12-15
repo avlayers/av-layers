@@ -7,7 +7,7 @@ import type { MapBoundsPort, Bounds } from '../map/viewport-policy';
 import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField, WindOverlay } from './wind-overlay';
 import { windStopsFor, type WindHeight, type WindStatus } from './wind-model';
-import { SelectionTrace, traceMark } from '../../platform/trace';
+import { SelectionTrace, traceMark, windBench } from '../../platform/trace';
 import { constrainedNetwork, onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
 import { ALOFT_M } from '../sites/launch-fit';
@@ -423,8 +423,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     let completed = false;
     const current = () => preparing === task && !destroyed && !task.controller.signal.aborted
       && jobs.get(job.frame) === job && slotKey(state().height, refOf()) === key && usableAt(job);
+    const started = windBench?.now();
     void job.source.prepareAsync(height, { signal: task.controller.signal, reference: ref }).then(prepared => {
-      if (current()) { completed = true; complete(prepared); }
+      if (current()) {
+        if (prepared) windBench?.prepared(prepared, started!);
+        completed = true; complete(prepared);
+      }
     }).catch(error => { if (current()) { completed = true; failed(error); } }).finally(() => {
       if (preparing !== task && !completed) return;
       if (preparing === task) preparing = null;
@@ -458,6 +462,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
           return { ...sample, status };
         }
       };
+      windBench?.install(job, prepared);
       if (field.install) field.install(sampler, prepared, 'replace', job.frame);
       else {
         field.setField(sampler, 'replace', job.frame);
@@ -497,7 +502,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const displayFailed = draw?.failed || displayFailure?.job === job && displayFailure?.key === key;
     setPending(active() && !available && !blocked() && (!failure || job?.status === 'loading'));
     publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable'
-      : available ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : drawStatus(draw))
+      : available && (!draw || installed === job) ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : drawStatus(draw))
       : active() ? 'loading' : 'unavailable');
     options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();
@@ -524,7 +529,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function makeSource(target: PinnedBuild, foreground: boolean, lowFetch = !foreground): WindDataSource {
     return new WindDataSource(options.apiBaseUrl, {
       fetchImpl: lowFetch ? (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit) : options.scheduler.fetch,
-      ...(options.scheduler.request ? { request: options.scheduler.request } : {}),
+      request: options.scheduler.request,
+      ...(import.meta.env.DEV && windBench && { onDecode: windBench.decode }),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
       horizon: Math.max(1, horizonLimit(renderedFrames(target.manifest).length)), overviewForHorizon: true, coalesceSpans: true
     });
@@ -540,6 +546,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     jobs.set(frame, job); inflight.add(job);
     // Every pan restarts the background hours: offline, away from saved launches, each would ask for detail the device lacks first.
     const overview = !foreground && windDetailMissed(s.build.manifest.buildId);
+    windBench?.load(source);
     job.done = source.load({ build: job.build, frame, bounds, core, height: s.height, reference: refOf(s), signal: controller.signal, overview }).then(status => {
       if (jobs.get(frame) !== job || controller.signal.aborted || destroyed) return;
       if (status === 'ready') {
@@ -548,6 +555,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
           if (jobs.get(frame) === job) jobs.delete(frame);
           source.dispose(); narrowPlans.add(token); return;
         }
+        windBench?.loaded(source);
         narrowPlans.delete(token); job.status = 'ready';
       } else {
         jobs.delete(frame); source.dispose(); recordFailure(frame);
@@ -587,14 +595,18 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       void (async () => {
         let adopted = false, failure: 'numeric' | 'preparation' | null = null;
         try {
+          windBench?.load(source);
           const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, height: attempt.height, reference: attempt.reference, signal: attempt.controller.signal });
           if (!relevant()) return;
           const admitted = source.admitted, camera = cameraBounds(map);
           const finer = status === 'ready' && !!admitted && coversBounds(admitted, camera)
             && !(source.isOverview && (source.overviewStride == null || source.overviewStride >= stride));
           if (!finer) return;
+          windBench?.loaded(source);
+          const started = windBench?.now();
           const prepared = await source.prepareAsync(attempt.height, { signal: attempt.controller.signal, reference: attempt.reference });
           if (!relevant() || !prepared || !coversBounds(admitted, cameraBounds(map)) || !source.field(attempt.height, attempt.reference)) return;
+          windBench?.prepared(prepared, started!);
           const replacement: WindJob = { zoom: map.getZoom(), build: job.build, frame: job.frame, bounds: [...admitted] as Bounds, controller: attempt.controller, source, status: 'ready', heights: new Set([slotKey(attempt.height, attempt.reference)]), done: Promise.resolve() };
           source.promote();
           jobs.set(job.frame, replacement); upgrade = null; adopted = true; upgradeBlocked = null;

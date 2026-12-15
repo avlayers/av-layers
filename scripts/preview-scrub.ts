@@ -203,8 +203,8 @@ try {
       } satisfies DeviceProfile,
       glRenderer,
       marks: performance.getEntriesByType('mark').filter(mark => mark.name.startsWith('av:')).map(mark => {
-        const detail = (mark as PerformanceMark).detail as { layer?: string | null; frame?: string | null; buildId?: string | null; view?: string; generation?: number } | null;
-        return { name: mark.name, at: mark.startTime, layer: detail?.layer ?? null, frame: detail?.frame ?? null, buildId: detail?.buildId ?? null, view: detail?.view, generation: detail?.generation };
+        const detail = (mark as PerformanceMark).detail as Partial<Mark> | null;
+        return { name: mark.name, at: mark.startTime, layer: detail?.layer ?? null, frame: detail?.frame ?? null, buildId: detail?.buildId ?? null, view: detail?.view, generation: detail?.generation, wind: detail?.wind };
       }),
       requests: (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map(entry => ({ at: entry.startTime, end: entry.responseEnd, url: entry.name, bytes: entry.transferSize }))
     };
@@ -243,11 +243,11 @@ try {
   const pressTimes = presses.map(press => press.at);
   const report = presses.map(({ at, kind }, index) => {
     const until = pressTimes[index + 1] ?? scrubUntil;
-    const { frame, painted } = scrubPaints(marks, at, until);
+    const { frame, painted, wind } = scrubPaints(marks, at, until);
     const started = api.filter(request => request.at >= at && request.at < until);
     // `start-end path?query`, in ms after the press, for finding what a late layer waited on.
     const urls = started.map(request => { const { pathname, search } = new URL(request.url); return `${Math.round(request.at - at)}-${Math.round(request.end - at)} ${pathname}${search}`; });
-    return { kind, frame, painted, requests: started.length, urls };
+    return { kind, frame, painted, wind, requests: started.length, urls };
   });
   const scrubSteps = checkScrubSteps(marks, pressTimes, scrubUntil);
   const finalPaint = checkFinalScrubPaint(marks, pressTimes, scrubUntil, expectedBuildId, { requireWind: options.fixture || windProfile !== null });
@@ -271,7 +271,7 @@ try {
 
   const windSummary = windProfile ? `particles=${windProfile.numParticles} trail=${windProfile.trailSteps} prewarm=${windProfile.prewarmSteps} reduced=${windProfile.reduced}` : 'wind=none';
   console.log(`profile=${options.profile} ${windSummary} gl="${glRenderer.unmaskedRenderer ?? glRenderer.renderer ?? 'none'}" final=${finalPaint.frame ?? '-'} layers=${finalPaint.paintedLayers.join(',') || 'none'} quiet=${scrubQuiet.settled} inFlight=${scrubQuiet.inFlight}`);
-  for (const row of report) console.log(`${row.kind} ${row.frame ?? '-'} requests=${row.requests} ${Object.entries(row.painted).map(([layer, ms]) => `${layer}=${ms}ms`).join(' ')}`);
+  for (const row of report) console.log(`${row.kind} ${row.frame ?? '-'} requests=${row.requests} ${Object.entries(row.painted).map(([layer, ms]) => `${layer}=${ms}ms`).join(' ')}${row.wind ? ` windStages=${JSON.stringify(row.wind)}` : ''}`);
   for (const row of gestureReport) console.log(`${row.gesture} requests=${JSON.stringify(row.requests)} kB=${row.kilobytes} hours=${row.hours} lastResponse=${row.lastResponseMs}ms painted=${JSON.stringify(row.painted)} cleared=${JSON.stringify(row.cleared)} longTasks=${row.longTaskMs}ms p95Frame=${row.p95FrameMs}ms`);
 
   const problems: string[] = [...scrubSteps.errors, ...finalPaint.errors];

@@ -1,3 +1,4 @@
+import { windBench } from '../../platform/trace';
 import { IconLayer } from '@deck.gl/layers';
 import { windFromComponents, windInsertBefore, type PreparationBudget, type PreparationLease } from '@av/client';
 import { preparedGridSerial, type WindPreparedGrid } from '@av/client/wind';
@@ -80,6 +81,7 @@ export class WindDeck {
       if (success && this.renderedGeneration === this.generation) return;
       if (!success || !this.deck.mounted) return this.fail();
       this.renderedGeneration = this.generation;
+      windBench?.draw(this.prepared);
       this.onDraw?.();
     });
     this.lease = budget?.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground') ?? null;

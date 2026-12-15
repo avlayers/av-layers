@@ -71,6 +71,7 @@ interface WindSourceOptions extends WindTransportOptions {
   priority?: RequestPriority;
   horizon?: number;
   overviewForHorizon?: boolean;
+  onDecode?: (source: WindDataSource, start: number) => void;
 }
 
 /**
@@ -515,7 +516,13 @@ export class WindDataSource {
     };
 
     const fetchTasks = async (tasks: WindChunkTask[], targetOverview?: Overview) => {
-      const decode = (kind: string, bytes: Uint8Array) => validateChunk(kind, bytes, descriptor.tileSize, descriptor.levels, !!targetOverview, planarChunks(descriptor));
+      const decode = (kind: string, bytes: Uint8Array) => {
+        const measure = (import.meta as { env?: { DEV: boolean } }).env?.DEV && this.options.onDecode;
+        const start = measure ? performance.now() : 0;
+        const chunk = validateChunk(kind, bytes, descriptor.tileSize, descriptor.levels, !!targetOverview, planarChunks(descriptor));
+        if (measure) measure(this, start);
+        return chunk;
+      };
       // Native detail needs every chunk, so a view past what the device holds falls back to the overview, which draws what it has.
       for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview)) {
         if (chunk.kind === 'wind') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
