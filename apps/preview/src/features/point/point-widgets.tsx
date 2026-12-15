@@ -4,7 +4,7 @@ import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/paramet
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
+import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 import { dayStrip, STRIP_HOURS } from './day-strip';
@@ -180,7 +180,7 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
 
 /** The selected hour's local day, 06 to 21: a cell per hour in the map's star colours. */
 export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: (id: string, history: 'push' | 'replace') => void }) {
-  const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches('star-rating', theme), { colors } = swatches;
+  const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches(theme), { colors } = swatches;
   const pick = (event: PointerEvent, history: 'push' | 'replace') => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const id = strip.picks[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))];

@@ -5,9 +5,10 @@ import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
 import type { RgbaStop } from '../themes/theme';
+import { bandStops, STAR_FIELD, type Band } from './bands';
+import { CLIMB_DRAWN_MPS, LIFT, type AltitudeReference } from './lift';
 
-/** Height reference the lift layer is shown against. */
-export type AltitudeReference = 'agl' | 'msl';
+export { CLIMB_DRAWN_MPS, isLiftLayer, type AltitudeReference } from './lift';
 
 // Preview-side layer facts, one record per `LayerId`; `features/` reads them through the helpers below.
 // Dock channel records (glyphs, copy, visibility field) live in `channels.ts`.
@@ -56,8 +57,6 @@ export interface ScalarLayerRecord {
   readonly labelStep?: number;
 }
 
-interface Band { readonly from: number; readonly color: string; readonly alpha: number }
-
 /** Preview-side facts about a forecast layer. The published layer descriptor owns label, units and palette. */
 interface LayerRecord {
   readonly lift?: LiftLayerRecord;
@@ -84,7 +83,7 @@ const IR_CLOUD = 0.8;
  */
 const CLIMB: readonly RgbaStop[] = [
   { at: 0, r: 120, g: 200, b: 90, a: 0 },
-  { at: 0.3, r: 120, g: 200, b: 90, a: 0 },
+  { at: CLIMB_DRAWN_MPS, r: 120, g: 200, b: 90, a: 0 },
   { at: 0.6, r: 110, g: 196, b: 82, a: 165 },
   { at: 1, r: 176, g: 222, b: 60, a: 195 },
   { at: 1.5, r: 248, g: 214, b: 48, a: 215 },
@@ -106,29 +105,9 @@ const CONVERGENCE_BANDS: readonly Band[] = [
   { from: 1.07, color: '#A81D3B', alpha: 235 }, { from: 1.26, color: '#83122F', alpha: 240 },
   { from: 1.46, color: '#5A0A22', alpha: 245 }
 ];
-/** Hard steps: each band holds its colour up to the next band's edge. */
-function bandStops(bands: readonly Band[], [low, high]: readonly [number, number]): RgbaStop[] {
-  const rgba = ({ color, alpha }: Band) => ({ r: parseInt(color.slice(1, 3), 16), g: parseInt(color.slice(3, 5), 16), b: parseInt(color.slice(5, 7), 16), a: alpha });
-  return bands.flatMap((band, i) => {
-    const to = bands[i + 1]?.from ?? high;
-    return [{ at: Math.max(low, band.from), ...rgba(band) }, { at: to - 1e-6, ...rgba(band) }];
-  });
-}
 const CONVERGENCE_RANGE = [-0.6, 1.6] as const, CONVERGENCE = bandStops(CONVERGENCE_BANDS, CONVERGENCE_RANGE);
 const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CONVERGENCE_SWATCH_TOP;
 
-/**
- * Stars in green, stronger with the rating: faint at ½–1★, most vivid and opaque at 5★; clear below ½ star (night, no
- * thermals). Light themes deepen to forest green, slate brightens to mint. Each band is labelled by its lower edge.
- */
-const STAR_EDGES = [0.5, 1.5, 2.5, 3.5, 4.5] as const;
-const starBands = (colors: readonly (readonly [string, number])[]): Band[] =>
-  [{ from: -Infinity, color: '#000000', alpha: 0 }, ...colors.map(([color, alpha], i) => ({ from: STAR_EDGES[i]!, color, alpha }))];
-const STAR_BANDS = starBands([['#A8DDB9', 115], ['#5CC68F', 165], ['#1FA866', 205], ['#008A45', 238], ['#00632F', 252]]);
-const STAR_BANDS_DARK = starBands([['#2E6B4E', 110], ['#3E9468', 155], ['#4DBE84', 200], ['#6FE0A2', 232], ['#B4FFD0', 250]]);
-const STAR_RANGE = [0, 5] as const, STARS = bandStops(STAR_BANDS, STAR_RANGE), STARS_DARK = bandStops(STAR_BANDS_DARK, STAR_RANGE);
-/** Hazard hatch lines: muted brick, quieter than the top stars. */
-const HAZARD_LIGHT = [122, 31, 43, 170] as const, HAZARD_DARK = [240, 160, 168, 150] as const;
 const CONVERGENCE_VEIL = [120, 130, 145, 30] as const;
 
 /** CAPE (J/kg) in stepped purples, clear below 250 and darkest from 4,000; no hue the other Fields or rain use. */
@@ -147,11 +126,11 @@ const CLOUD_BASE_RANGE = [0, 5000] as const, CLOUD_BASE = bandStops(CLOUD_BASE_B
 const CAPE_PARCEL: Readonly<Record<string, string>> = { 'surface-based': 'surface parcel', 'mixed-layer': 'mixed-layer', 'most-unstable': 'most-unstable' };
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
-  'usable-lift-msl': { lift: {
+  [LIFT.msl]: { lift: {
     reference: 'msl', legendTitle: unit => `Dry top (${unit} MSL)`, publishedGroundColors: true,
-    remapMask: 'usable-lift-agl'
+    remapMask: LIFT.agl
   }, sky: LIGHT_SKY },
-  'usable-lift-agl': { lift: {
+  [LIFT.agl]: { lift: {
     reference: 'agl', legendTitle: unit => `Dry top (${unit} AGL)`, publishedGroundColors: false
   }, sky: LIGHT_SKY },
   'precip-rate': { hidden: true },
@@ -195,22 +174,12 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     scale: convergenceScale, veil: { stone: CONVERGENCE_VEIL, chart: CONVERGENCE_VEIL, classic: CONVERGENCE_VEIL, slate: CONVERGENCE_VEIL }, positiveWhenCoarse: true,
     help: 'All rising and sinking air, terrain flow and wave included'
   }, sky: { cloud: 0.5, rainFill: 0 } },
-  'star-rating': { shortName: 'Stars', scalar: {
-    range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
-    bandLabels: ['½', '1½', '2½', '3½', '4½'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, bandUnit: '★', help: 'Thermal rating, ½–5★'
-  } },
+  'star-rating': { shortName: 'Stars', scalar: STAR_FIELD },
   'star-rating-reason': { hidden: true },
   'storm-level': { hidden: true },
   'cloud-cover-mid': { hidden: true },
   'cloud-cover-high': { hidden: true }
 };
-
-/** The lowest net climb the Climb Field draws: its ramp's last clear stop. */
-export const CLIMB_DRAWN_MPS = CLIMB.findLast(stop => stop.a === 0)!.at;
-
-const LIFT_BY_REFERENCE = new Map<AltitudeReference, LayerId>(
-  LAYER_IDS.flatMap(id => { const lift = LAYER_RECORDS[id].lift; return lift ? [[lift.reference, id] as const] : []; })
-);
 
 export const layerRecord = (layer: LayerId): LayerRecord => LAYER_RECORDS[layer];
 
@@ -219,8 +188,6 @@ export function skyOverField(layer: LayerId | null, theme: MapTheme): SkyOverFie
   const sky = layer ? LAYER_RECORDS[layer].sky ?? FULL_SKY : FULL_SKY;
   return themeOption(theme).cloudStyle === 'satellite-ir' && sky.cloud < 1 ? { ...sky, cloud: sky.cloud * IR_CLOUD } : sky;
 }
-
-export const isLiftLayer = (layer: LayerId): boolean => !!LAYER_RECORDS[layer].lift;
 
 /** The scalar record of a layer the preview draws from its published field, or null. */
 export const scalarLayer = (layer: LayerId): ScalarLayerRecord | null => {
@@ -253,7 +220,7 @@ export const scalarScale = (layer: LayerId, grid: Grid | null): number => {
 };
 
 /** The lift layer shown for an altitude reference. */
-export const liftLayerFor = (reference: AltitudeReference): LayerId => LIFT_BY_REFERENCE.get(reference)!;
+export const liftLayerFor = (reference: AltitudeReference): LayerId => LIFT[reference];
 
 /** The other lift layer of an AGL/MSL pair, or null for a non-lift layer. */
 export const pairedLiftLayer = (layer: LayerId): LayerId | null => {
