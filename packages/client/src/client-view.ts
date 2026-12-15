@@ -6,7 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, windFromComponents, type StarFactor } from '@av/soaring';
+import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
 
@@ -175,6 +175,13 @@ export interface PointCardStars extends HourAssessment {
   readonly text: string;
 }
 
+/** Strongest wind in a vertical band of the hour's profile, at its model-AGL height. */
+interface BandWindPeak {
+  readonly mps: number;
+  readonly fromDeg: number | null;
+  readonly aglM: number;
+}
+
 /** One hour at a point as the point card shows it; null where the hour lacks a value. */
 export interface PointCardValues {
   /** The 10 m wind: the bearing it blows from, its speed and the gust. */
@@ -191,6 +198,10 @@ export interface PointCardValues {
   readonly precipOutlook?: boolean;
   /** The 750 m AGL wind from the hour's profile, when loaded: used to flag lee-side launches. */
   readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null;
+  /** Strongest wind in the 0–500 m model-AGL band when the hour's profile is valid. */
+  readonly lowBandWind?: BandWindPeak | null;
+  /** Strongest wind in the aloft band (>500 m model AGL) when the hour's profile is valid. */
+  readonly aloftBandWind?: BandWindPeak | null;
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
@@ -238,32 +249,128 @@ export function precipWindowHours(build: PinnedBuild, frame: { intervalStart: st
   return Number.isFinite(hours) && hours > 0 ? hours : null;
 }
 
+const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
+const MIN_ALOFT_HAZARD_MPS = (STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh) / KPH_PER_MPS;
+
+type ProfileLevel = NonNullable<PointFrame['profile']>['levels'][number];
+const hasProfileWind = (l: ProfileLevel): l is ProfileLevel & { heightM: number; uWindMps: number; vWindMps: number } =>
+  l.heightM !== null && l.uWindMps !== null && l.vWindMps !== null
+  && Number.isFinite(l.heightM) && Number.isFinite(l.uWindMps) && Number.isFinite(l.vWindMps);
+
 /** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable, unbracketed, or split by a missing level. */
 function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: number; fromDeg: number } | null {
   if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
   const target = profile.modelTerrainM + aglM;
-  const hasWind = (l: (typeof profile.levels)[number]): l is (typeof profile.levels)[number] & { heightM: number; uWindMps: number; vWindMps: number } =>
-    l.heightM !== null && l.uWindMps !== null && l.vWindMps !== null
-    && Number.isFinite(l.heightM) && Number.isFinite(l.uWindMps) && Number.isFinite(l.vWindMps);
   const { levels } = profile;
   for (let i = 0; i < levels.length; i++) {
     const a = levels[i]!;
     if (a.heightM === null || !Number.isFinite(a.heightM)) continue;
     if (Math.abs(a.heightM - target) < 1e-5) {
-      if (!hasWind(a)) return null;
+      if (!hasProfileWind(a)) return null;
       const w = windFromComponents(a.uWindMps, a.vWindMps);
       return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
     }
     const b = levels[i + 1];
     if (!b || b.heightM === null || !Number.isFinite(b.heightM)) continue;
     if (target > a.heightM && target < b.heightM) {
-      if (!hasWind(a) || !hasWind(b)) return null;
+      if (!hasProfileWind(a) || !hasProfileWind(b)) return null;
       const t = (target - a.heightM) / (b.heightM - a.heightM);
       const w = windFromComponents(a.uWindMps + (b.uWindMps - a.uWindMps) * t, a.vWindMps + (b.vWindMps - a.vWindMps) * t);
       return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
     }
   }
   return null;
+}
+
+/**
+ * Interpolates band-endpoint wind at `aglM` above `modelTerrainM` matching `bracketWindSpeed` in `native-fields.ts`:
+ * anchors at `(modelTerrainM, wind10mU, wind10mV)`, skips levels within `minimumLevelAglM` of ground, and never bridges gaps.
+ */
+function bracketProfileWindAtAgl(
+  profile: PointFrame['profile'],
+  aglM: number,
+  wind10mU: number | null,
+  wind10mV: number | null,
+): { mps: number; fromDeg: number | null } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
+  const ground = profile.modelTerrainM, target = ground + aglM;
+  if (!Number.isFinite(target) || target < ground) return null;
+  if (Math.abs(target - ground) < 1e-5) {
+    const w = windFromComponents(wind10mU, wind10mV);
+    return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+  }
+  let prevZ = ground, prevU = wind10mU, prevV = wind10mV;
+  for (const level of profile.levels) {
+    if (level.heightM === null || !Number.isFinite(level.heightM)) return null;
+    if (level.heightM <= ground + NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM) continue;
+    if (level.heightM <= prevZ) return null;
+    if (Math.abs(level.heightM - target) < 1e-5) {
+      if (!hasProfileWind(level)) return null;
+      const w = windFromComponents(level.uWindMps, level.vWindMps);
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+    }
+    if (level.heightM > target) {
+      if (prevU === null || prevV === null || !Number.isFinite(prevU) || !Number.isFinite(prevV) || !hasProfileWind(level)) return null;
+      const t = (target - prevZ) / (level.heightM - prevZ);
+      const w = windFromComponents(prevU + t * (level.uWindMps - prevU), prevV + t * (level.vWindMps - prevV));
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+    }
+    prevZ = level.heightM;
+    prevU = level.uWindMps;
+    prevV = level.vWindMps;
+  }
+  return null;
+}
+
+/** Picks the stronger band peak, breaking ties in favour of the lower height. */
+function pickBandPeak(best: BandWindPeak | null, candidate: BandWindPeak | null): BandWindPeak | null {
+  if (candidate === null) return best;
+  if (best === null || candidate.mps > best.mps + 1e-9) return candidate;
+  return Math.abs(candidate.mps - best.mps) <= 1e-9 && candidate.aglM < best.aglM ? candidate : best;
+}
+
+/** Band wind peaks over the low (0–500 m model AGL) and aloft ((500 m, crest/hazard top]) star-rating bands. */
+function profileBandWinds(
+  profile: PointFrame['profile'],
+  wind10m: { readonly speedMps: number | null; readonly directionDeg: number | null; readonly uMps: number | null; readonly vMps: number | null },
+  hazardTopMsl: number | null,
+  aloftHazard: boolean,
+): { lowBandWind: BandWindPeak | null; aloftBandWind: BandWindPeak | null } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
+  const terrain = profile.modelTerrainM;
+  const w500 = bracketProfileWindAtAgl(profile, LOW_WIND_DEPTH_M, wind10m.uMps, wind10m.vMps);
+  let lowBandWind: BandWindPeak | null = wind10m.speedMps !== null && Number.isFinite(wind10m.speedMps)
+    ? { mps: wind10m.speedMps, fromDeg: wind10m.directionDeg, aglM: 10 } : null;
+  if (w500) lowBandWind = pickBandPeak(lowBandWind, { ...w500, aglM: LOW_WIND_DEPTH_M });
+
+  const hazardTopAgl = hazardTopMsl !== null && Number.isFinite(hazardTopMsl) ? hazardTopMsl - terrain : null;
+  const aloftTopAgl = Math.max(CREST_HEIGHT_M, hazardTopAgl ?? 0);
+  let aloftBandWind: BandWindPeak | null = null;
+  const w1000 = bracketProfileWindAtAgl(profile, CREST_HEIGHT_M, wind10m.uMps, wind10m.vMps);
+  if (w1000) aloftBandWind = pickBandPeak(aloftBandWind, { ...w1000, aglM: CREST_HEIGHT_M });
+  if (hazardTopAgl !== null && hazardTopAgl > LOW_WIND_DEPTH_M + 1e-5 && Math.abs(hazardTopAgl - CREST_HEIGHT_M) > 1e-5) {
+    const wTop = bracketProfileWindAtAgl(profile, hazardTopAgl, wind10m.uMps, wind10m.vMps);
+    if (wTop) aloftBandWind = pickBandPeak(aloftBandWind, { ...wTop, aglM: hazardTopAgl });
+  }
+
+  let fallbackAloft: BandWindPeak | null = null;
+  for (const level of profile.levels) {
+    if (!hasProfileWind(level)) continue;
+    const aglM = level.heightM - terrain;
+    if (aglM <= 0) continue;
+    const w = windFromComponents(level.uWindMps, level.vWindMps);
+    if (w.speedMps === null) continue;
+    const reading: BandWindPeak = { mps: w.speedMps, fromDeg: w.directionDeg, aglM };
+    if (aglM <= LOW_WIND_DEPTH_M + 1e-5) lowBandWind = pickBandPeak(lowBandWind, reading);
+    if (aglM > LOW_WIND_DEPTH_M + 1e-5 && aglM <= aloftTopAgl + 1e-5) aloftBandWind = pickBandPeak(aloftBandWind, reading);
+    if (aloftHazard && aglM > LOW_WIND_DEPTH_M + 1e-5 && w.speedMps + 1e-9 >= MIN_ALOFT_HAZARD_MPS
+      && (fallbackAloft === null || aglM < fallbackAloft.aglM)) fallbackAloft = reading;
+  }
+  if (aloftHazard && (aloftBandWind === null || aloftBandWind.mps + 1e-9 < MIN_ALOFT_HAZARD_MPS)) {
+    if (fallbackAloft) aloftBandWind = fallbackAloft;
+    else if (w500 && w500.mps + 1e-9 >= MIN_ALOFT_HAZARD_MPS) aloftBandWind = { ...w500, aglM: LOW_WIND_DEPTH_M };
+  }
+  return { lowBandWind, aloftBandWind };
 }
 
 /** The point card's values for `frame`; `build` (the frame's) reads the launch gust, and `options.aloft` overrides the profile's 750 m wind when the map's bilinear field is loaded. */
@@ -277,10 +384,14 @@ export function pointCardValues(
   const precipWindowH = build && precipMmHr !== null ? precipWindowHours(build, frame) : null;
   const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
   // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
-  const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
+  const u10 = read('wind-10m-u'), v10 = read('wind-10m-v');
+  const sampled = windFromComponents(u10, v10), derived = frame.derived;
   const wind = sampled.speedMps !== null ? sampled
     : derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? null }
     : sampled;
+  const wind10mRad = wind.directionDeg !== null ? wind.directionDeg * Math.PI / 180 : null;
+  const wind10mU = sampled.speedMps !== null ? u10 : wind.speedMps === 0 ? 0 : wind.speedMps !== null && wind10mRad !== null ? -wind.speedMps * Math.sin(wind10mRad) : null;
+  const wind10mV = sampled.speedMps !== null ? v10 : wind.speedMps === 0 ? 0 : wind.speedMps !== null && wind10mRad !== null ? -wind.speedMps * Math.cos(wind10mRad) : null;
   const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
   const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
@@ -290,6 +401,11 @@ export function pointCardValues(
   const ceilingAglM = ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM;
   // A ceiling at the ground (cloud base there) leaves no depth to climb in.
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
+  const thermalTopM = read('thermal-top-msl'), cloudLimitM = derived?.effectiveCloudLimitM ?? baseM;
+  const hazardTopMsl = thermalTopM !== null
+    ? (cloudLimitM !== null && Number.isFinite(cloudLimitM) ? Math.min(thermalTopM, cloudLimitM) : thermalTopM)
+    : (ceiling?.m ?? null);
+  const bands = profileBandWinds(frame.profile, { ...wind, uMps: wind10mU, vMps: wind10mV }, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
     launchGustKmh: gustMps !== null ? launchGustKmh(gustMps) : null,
@@ -297,6 +413,7 @@ export function pointCardValues(
     precipWindowH,
     ...(precipOutlook ? { precipOutlook: true } : {}),
     aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
+    ...(bands ?? {}),
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
     climbMps: usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null,

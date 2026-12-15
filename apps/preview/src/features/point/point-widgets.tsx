@@ -1,5 +1,6 @@
 import { formatAltitude, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
@@ -57,14 +58,24 @@ export const signedAltitude = (metres: number | null, units: UnitSystem): string
 
 const NO_STORM_DATA = 'No storm data';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
+const MIN_WIND_HAZARD_KMH = STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh;
+const MIN_WIND_CAP_KMH = STAR_RATING_ANCHORS.wind[0][0];
 
 /** Detailed tap readout for the point card's verdict line and hazard badge. */
 export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric') {
   const details: string[] = [], unit = windSpeedUnitLabel(units);
   const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id);
   const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
-  if (has('wind-low') && values?.windMps != null) details.push(`10 m ${wind(values.windMps, values.windFromDeg)}`);
-  if (has('wind-aloft') && values?.aloft) details.push(`${formatAltitude(750, units)} AGL ${wind(values.aloft.mps, values.aloft.fromDeg)}`);
+  const addBandWind = (id: 'wind-low' | 'wind-aloft', reading: { readonly mps: number; readonly fromDeg: number | null; readonly aglM: number } | null) => {
+    const isHazard = stars.hazards.some(h => h.id === id);
+    if ((!isHazard && stars.limit !== id) || !reading) return;
+    const kmh = reading.mps * KPH_PER_MPS;
+    if (isHazard ? kmh + 1e-6 < MIN_WIND_HAZARD_KMH : kmh <= MIN_WIND_CAP_KMH + 1e-6) return;
+    const level = reading.aglM === 10 ? '10 m' : `${formatAltitude(reading.aglM, units)} AGL`;
+    details.push(`${level} ${wind(reading.mps, reading.fromDeg)}`);
+  };
+  addBandWind('wind-low', values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null));
+  addBandWind('wind-aloft', values?.aloftBandWind ?? (values?.aloft ? { mps: values.aloft.mps, fromDeg: values.aloft.fromDeg, aglM: 750 } : null));
   if (has('gusts') && values?.gustMps != null) {
     const w = values.gustWindowH;
     details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
