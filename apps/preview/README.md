@@ -31,11 +31,15 @@ the run covers them
 `/windgram-fixtures.html` draws every windgram fixture scenario; its query
 (`?field=lapse&units=imperial`) picks the display variant to compare.
 
+The [Pages Function](launch-worker.ts) adds titles, canonical URLs and Open Graph
+metadata to named launch pages. [Routes](public/_routes.json) keep directory and asset
+requests static. Coordinate pages stay unindexed.
+
 `/launches` serves a standalone launch directory (by country, region and search)
 and `/launches/<slug>` (or `/launches/@lat,lon`) renders a zero-MapLibre
 forecast page for one launch with synchronized Windgram, Meteogram, Sounding
-(Skew-T), Models comparison, nearby launches, and a floating bottom day/hour
-dock. The [Pages Function](launch-worker.ts) adds titles, canonical URLs and Open Graph metadata to named launch pages. [Routes](public/_routes.json) keep the directory and assets static. Coordinate pages stay private and unindexed. [Vite](vite.config.ts) builds the launch shell and slug table together.
+(Skew-T), Models comparison, nearby launches and a bottom day/hour bar.
+[Vite](vite.config.ts) builds [launches.html](launches.html) separately from the map.
 
 Keyboard: **F** (or the first Tab stop, *Forecast at map centre*) opens the
 Windgram at the map center. Escape closes the top popover, then goes back one
