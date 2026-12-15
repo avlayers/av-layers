@@ -68,7 +68,7 @@ describe('numeric layers', () => {
   it('offers a samples-only layer the build can draw from its scalar field', () => {
     const build = climbBuild(true);
     expect(build.templates['thermal-velocity']).toBeUndefined();
-    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Climb' }, { id: 'cape-jkg', label: 'CAPE' }]);
+    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Dry climb' }, { id: 'cape-jkg', label: 'CAPE' }]);
     expect(validatedCustomLayer(build, 'thermal-velocity')).toBe('thermal-velocity');
     expect(activeLayer(build, 'agl', 'thermal-velocity')).toBe('thermal-velocity');
     // A published layer without a scalar record or field encoding stays off the map.
@@ -106,7 +106,7 @@ describe('Lift without raster tiles', () => {
   it('offers and selects Lift from map-data on a build with no lift tiles, at either reference', () => {
     const build = rasterFreeBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'thermal-velocity'] });
     expect(build.templates).toEqual({});
-    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Climb' }]);
+    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Dry climb' }]);
     expect(activeLayer(build, 'agl', null)).toBe('usable-lift-agl');
     expect(activeLayer(build, 'msl', null)).toBe('usable-lift-msl');
     expect(drawable(build, 'usable-lift-msl')).toBe(true);

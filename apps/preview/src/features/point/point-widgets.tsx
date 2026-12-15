@@ -54,7 +54,41 @@ function precipCueText(
   return `Precip ${rate} (${kind}, ${total})`;
 }
 /** A height that may sit below its reference, with a true minus. */
-export const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
+const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
+
+export function Ceiling({ id, values, units, reference, launch, pending, ground, select }: {
+  id: string;
+  values?: PointCardValues | null;
+  units: UnitSystem;
+  reference: 'agl' | 'msl';
+  launch?: number;
+  pending?: boolean;
+  ground?: number | null;
+  select(reference: 'agl' | 'msl'): void;
+}) {
+  const msl = reference === 'msl';
+  const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
+  const below = clearance !== null && clearance < 0;
+  const fromLaunch = launch != null || pending;
+  const height = msl ? values?.liftMslM : pending ? null : fromLaunch ? clearance : values?.liftAglM;
+  const over = msl && clearance !== null ? `${formatAltitude(Math.abs(clearance), units)} ${below ? 'below' : 'above'} launch` : undefined;
+  const model = values?.modelGroundM;
+  const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
+  return <>
+    {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
+      <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
+        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? below ? 'Launch' : '↑ Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
+      </button>}
+    {mismatch && <>
+      <button type="button" title="Terrain" aria-label="Terrain" popovertarget={id} class="ceiling-button"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 10h5V3h5" fill="none" stroke="currentColor" stroke-width="2" /></svg></button>
+      <span popover="auto" id={id} class="ceiling-levels">
+        {launch != null && <>Launch {formatAltitude(launch, units)} MSL<br /></>}
+        Ground {formatAltitude(ground, units)} MSL
+        {model != null && <><br />Model ground {formatAltitude(model, units)} MSL</>}
+      </span>
+    </>}
+  </>;
+}
 
 const NO_STORM_DATA = 'No storm data';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };

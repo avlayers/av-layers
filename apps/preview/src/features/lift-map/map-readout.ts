@@ -80,7 +80,7 @@ function fieldHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardL
   if (readout.hazardCell) return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(stormless(hazards?.(readout) ?? null, readout.storm));
   if (readout.cloudTier !== undefined) return glyphHtml('cloud-base', READOUT_GLYPH) + cloudReadout(readout, units);
   const glyph = fieldButton(readout.layer).glyph;
-  const lead = glyph ? glyphHtml(glyph, READOUT_GLYPH) : '';
+  const lead = readout.layer === 'thermal-velocity' ? '<span class="tol-badge">Dry climb</span>' : glyph ? glyphHtml(glyph, READOUT_GLYPH) : '';
   const text = formatReadout(readout, units);
   return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(peakNetClimbMps(readout.value))) : `<span>${text}</span>`);
 }

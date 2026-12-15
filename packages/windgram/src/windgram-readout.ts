@@ -177,6 +177,7 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
   return [
     `Model surface wind ${wind(reading.surfaceWindSpeedMps, reading.surfaceWindDirectionDeg)}`,
     reading.gustKt === null ? null : `${view.gustLabel} ${barbSpeed(reading.gustKt, system)}`,
+    `w* ${formatQuantity(view.sourceHours[reading.hourIndex]?.thermalVelocityMps ?? null, 'lift', 1, system)}`,
     shiftDetail,
     precipDetail,
     reading.warmLayerAloft ? 'Warm layer aloft (>0.5 °C above sub-freezing layer)' : null,

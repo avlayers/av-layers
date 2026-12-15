@@ -11,16 +11,16 @@ import { convergenceLinesNote, fieldNotes, legendModel, linesNote } from './lege
 it('keys a scalar field layer from its record: ramp steps over the range and its help text', () => {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] });
   const model = legendModel(build, 'thermal-velocity', 'metric', 'slate')!;
-  expect(model.title).toBe('Climb (m/s)');
+  expect(model.title).toBe('Dry climb (m/s)');
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '1', '2', '3', '4', '5+']);
-  expect(model.reference).toBe('Peak net climb');
+  expect(model.reference).toBe('Dry peak net');
   expect(new Set(model.stops.map(stop => stop.color)).size).toBe(6);
 });
 
 it('keys climb in ft/min for imperial units, as the readout and point card show it', () => {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'] });
   const model = legendModel(build, 'thermal-velocity', 'imperial', 'slate')!;
-  expect(model.title).toBe('Climb (ft/min)');
+  expect(model.title).toBe('Dry climb (ft/min)');
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '200', '390', '590', '790', '980+']);
   expect(model.noLift).toBe('Clear: < 60 ft/min');
   expect(legendModel(build, 'thermal-velocity', 'metric', 'slate')!.noLift).toBe('Clear: < 0.3 m/s');

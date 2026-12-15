@@ -43,7 +43,7 @@ import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, signedAltitude, TierPill, Verdict, WindRose } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
@@ -963,13 +963,6 @@ export function LaunchPage({
       copyTimerRef.current = window.setTimeout(() => { setCopied(false); copyTimerRef.current = null; }, 1800);
     }, () => {});
   };
-  const refTag = reference === 'msl' ? 'MSL' : 'AGL';
-  const ceilingMetres = reference === 'msl' ? cardValues?.liftMslM ?? null : cardValues?.liftAglM ?? null;
-  const ceilingLabel = cardValues?.noLift
-    ? `0 ${units === 'imperial' ? 'ft' : 'm'} ${refTag}`
-    : ceilingMetres === null
-      ? '–'
-      : `${signedAltitude(ceilingMetres, units)} ${refTag}`;
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
   const windSpd = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
   const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
@@ -1117,11 +1110,12 @@ export function LaunchPage({
                       <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
                       <span class="launch-kpi-val">
                         <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
-                        <span>{ceilingLabel}</span>
+                        <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
+                          ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
                       </span>
                     </div>
                     <div class="launch-kpi">
-                      <span class="launch-kpi-label">Climb</span>
+                      <span class="launch-kpi-label">Peak net</span>
                       <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
                     </div>
                   </div>

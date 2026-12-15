@@ -225,8 +225,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     }) : []));
     const heightsWord = heights.size === 1 ? [...heights][0] : 'top/base';
     note.textContent = mode === 'hour'
-      ? `${clock.format(new Date(selectedMs))} · BL mean wind · ${heightsWord} MSL`
-      : `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · BL mean wind · ${heightsWord} MSL`;
+      ? `${clock.format(new Date(selectedMs))} · Peak net · BL mean wind · ${heightsWord} MSL`
+      : `Peak net ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · BL mean wind · ${heightsWord} MSL`;
     body.replaceChildren(modes, table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));

@@ -155,9 +155,9 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     reference: 'agl', legendTitle: unit => `Dry top (${unit} AGL)`, publishedGroundColors: false
   }, sky: LIGHT_SKY },
   'precip-rate': { hidden: true },
-  'thermal-velocity': { shortName: 'Climb', scalar: {
+  'thermal-velocity': { shortName: 'Dry climb', scalar: {
     range: [0, 5], stops: { stone: CLIMB, chart: CLIMB, classic: CLIMB, slate: CLIMB }, field: thermalVelocityForNetClimb,
-    help: 'Peak net climb'
+    help: 'Dry peak net'
   }, sky: LIGHT_SKY },
   'thermal-top-msl': {},
   'pbl-height-agl': {},

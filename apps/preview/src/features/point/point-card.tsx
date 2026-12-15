@@ -8,7 +8,7 @@ import { Glyph } from '../../ui/glyphs';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
@@ -119,17 +119,13 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
-  const clearance = launchM !== undefined && values?.liftMslM != null ? values.liftMslM - launchM : null;
-  const agl = reference === 'agl', fromLaunch = agl && (launchM !== undefined || launchPending);
-  const lift = !agl ? values?.liftMslM ?? null : launchPending ? null : launchM !== undefined ? clearance : values?.liftAglM ?? null;
+  const agl = reference === 'agl';
   /** A height over the launch in words, for titles and labels. */
   const over = (m: number) => `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
     : launchM !== undefined && dryMsl !== undefined ? over(dryMsl - launchM) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
-  // In MSL the ceiling's height over the launch is its colour and its title.
-  const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = launchM ?? point.elevationM ?? null;
   const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
   const { stars } = hour;
@@ -233,11 +229,11 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
               {values?.cloudBase
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
-              {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>
-                : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined} title={overLaunch ?? undefined}>{signed(lift, units)} <span class="point-ref">{fromLaunch ? '↑ Launch' : reference.toUpperCase()}</span>{overLaunch ? <span class="sr-only">, {overLaunch}</span> : null}</span>}
+              <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={point.elevationM}
+                units={units} reference={reference} select={commands.selectReference} />
             </div>
             <div class="point-line">
-              <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
+              <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}

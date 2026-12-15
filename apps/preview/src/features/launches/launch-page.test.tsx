@@ -588,7 +588,7 @@ describe('LaunchPage model switching', () => {
     mountPage();
     await flushEffects();
 
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     // Switch A -> B while B is still in flight
     switchModel('icon-eu');
@@ -606,7 +606,7 @@ describe('LaunchPage model switching', () => {
     pendingB.reject(new TypeError('Failed to fetch'));
     await flushEffects();
 
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('ICON-EU unavailable');
     const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
@@ -624,7 +624,7 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
   it('A -> B (series fail): does not partially commit B build when B series fails, reverts to A, and preserves retry', async () => {
@@ -646,13 +646,13 @@ describe('LaunchPage model switching', () => {
 
     mountPage();
     await flushEffects();
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     switchModel('icon-eu');
     await flushEffects();
 
     // B's build resolved, but series failed -> selector, header, hero, and charts all remain on A
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
     const alert = host.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('Series unavailable');
 
@@ -661,7 +661,7 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
   it('A -> B -> C: aborts B, ignores late B response, and commits C atomically', async () => {
@@ -684,7 +684,7 @@ describe('LaunchPage model switching', () => {
 
     mountPage();
     await flushEffects();
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     // A -> B
     switchModel('icon-eu');
@@ -709,7 +709,7 @@ describe('LaunchPage model switching', () => {
     pendingC.resolve(buildC);
     await flushEffects();
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expectCommittedView({ model: 'icon', label: 'ICON', stars: '2★', ceiling: '900 m AGL', liftAglM: 900 });
+    expectCommittedView({ model: 'icon', label: 'ICON', stars: '2★', ceiling: '840 m ↑ Launch', liftAglM: 900 });
   });
 
   it('ignores delayed series callbacks from A arriving after switching to B', async () => {
@@ -733,7 +733,7 @@ describe('LaunchPage model switching', () => {
     mountPage();
     await flushEffects();
     expect(capturedACallbacks).not.toBeNull();
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     // Switch A -> B
     switchModel('icon-eu');
@@ -745,13 +745,13 @@ describe('LaunchPage model switching', () => {
     capturedACallbacks!.onProgress(delayedSeriesA, buildA.manifest.frames.length, false);
     await flushEffects();
     expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
-    expect(host.querySelector('section.launch-summary')?.textContent).toContain('1,500 m AGL');
-    expect(host.querySelector('section.launch-summary')?.textContent).not.toContain('600 m AGL');
+    expect(host.querySelector('section.launch-summary')?.textContent).toContain('1,440 m ↑ Launch');
+    expect(host.querySelector('section.launch-summary')?.textContent).not.toContain('540 m ↑ Launch');
 
     // B commits
     pendingB.resolve(buildB);
     await flushEffects();
-    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
 
     // Delayed A series progress and error arrive AFTER B is committed -> ignored
     capturedACallbacks!.onProgress(delayedSeriesA, buildA.manifest.frames.length, false);
@@ -759,7 +759,7 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
   it('1d -> A -> B (fail) -> 3d: restores full-horizon loading for reverted A without committing under B', async () => {
@@ -784,12 +784,12 @@ describe('LaunchPage model switching', () => {
 
     mountPage({ route: makeRoute({ model: 'gfs', span: '1d' }) });
     await flushEffects();
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     // Switch A -> B (fail) -> reverts to A
     switchModel('icon-eu');
     await flushEffects();
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     // Switch reverted A from 1d to 3d -> must load full horizon for A and stay under model A (not B)
     host.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="3"]')!.click();
@@ -798,7 +798,7 @@ describe('LaunchPage model switching', () => {
     const forecastCalls = mocks.seriesLoad.mock.calls.filter(([, , , horizon]) => horizon === 'forecast');
     expect(forecastCalls).toHaveLength(1);
     expect((forecastCalls[0]![0] as PinnedBuild).manifest.model).toBe('gfs');
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,650 m AGL', liftAglM: 1650 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1650 });
 
     // Retry still targets failed model B and commits B on success
     failB = false;
@@ -808,7 +808,7 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
   it('A (expired) -> B (fail): reverts selector to A so selector and expired header agree, and Retry retries B', async () => {
@@ -826,7 +826,7 @@ describe('LaunchPage model switching', () => {
 
     mountPage({ route: makeRoute({ model: 'gfs', run: pinnedId, span: '1d' }), now: () => clock });
     await flushEffects();
-    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
 
     // Expire pinned A
     clock = BASE_TIME_MS + 120_000;
@@ -855,7 +855,7 @@ describe('LaunchPage model switching', () => {
     await flushEffects();
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 });
 

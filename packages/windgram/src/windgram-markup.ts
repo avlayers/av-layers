@@ -1,6 +1,6 @@
 // SVG/HTML string helpers shared by the chart and its key.
 
-import { updraftClimbBand } from '@av/contracts/units';
+import type { climbBandForNet } from '@av/contracts/units';
 import { svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -12,15 +12,14 @@ export const svgText = (x: number, y: number, value: string, attrs = '') =>
 export const missingDataPattern = (id: string) =>
   `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#a7a4c0"/><path d="M0 0L8 8M-2 6L2 10M6-2L10 2" stroke="#77758f" stroke-width="1"/></pattern>`;
 /** The height axis's header at right-aligned `x`: heights in MSL, then the Lift w* row's name and unit. */
-export const heightAxisHeader = (x: number, system: UnitSystem) =>
+export const heightAxisHeader = (x: number, system: UnitSystem, peakNet = false) =>
   svgText(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +
-  `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">Lift w*<title>Thermal strength before glider sink</title></text>` +
+  `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">${peakNet ? 'Peak net' : 'Lift w*'}<title>${peakNet ? 'Peak net climb' : 'Thermal strength before glider sink'}</title></text>` +
   svgText(x, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"');
 const CHIP_DARK = new Set(['wg-climb-light', 'wg-climb-moderate', 'wg-climb-good']);
 
-/** A climb-band chip behind a lift label, or null when `wStarMps` makes no climb. */
-export function liftChipMarkup(x: number, baseline: number, wStarMps: number | null, label: string): { markup: string; ink: 'dark' | 'light' } | null {
-  const band = updraftClimbBand(wStarMps);
+/** A climb-band chip behind a lift label, or null without a band. */
+export function liftChipMarkup(x: number, baseline: number, band: ReturnType<typeof climbBandForNet>, label: string): { markup: string; ink: 'dark' | 'light' } | null {
   if (!band || label === '—' || label === '…') return null;
   const width = Math.max(26, label.length * 7 + 10);
   return {
