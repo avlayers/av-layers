@@ -54,8 +54,9 @@ export class WindDeck {
   private options: WindDeckOptions = { style: 'trails', visible: true, paused: false, units: 'metric' };
   private frame: string | null = null;
   private generation = 0;
-  private installedGeneration = 0;
   private renderedGeneration = 0;
+  private failed = false;
+  onDraw: (() => void) | undefined;
   private features: BarbFeature[] = [];
   private staticFeatures: BarbFeature[] = [];
   private dynamicFeatures: BarbFeature[] = [];
@@ -74,7 +75,13 @@ export class WindDeck {
    */
   constructor(private readonly map: Map, private readonly budget?: PreparationBudget, private readonly relieve?: (bytes: number) => void) {
     this.deck = mapDeck(map);
-    this.unsubscribeRender = this.deck.onAfterRender(() => { this.renderedGeneration = this.installedGeneration; });
+    this.unsubscribeRender = this.deck.onAfterRender(success => {
+      if (!this.attached || !this.frame || this.renderedEmpty || this.failed) return;
+      if (success && this.renderedGeneration === this.generation) return;
+      if (!success || !this.deck.mounted) return this.fail();
+      this.renderedGeneration = this.generation;
+      this.onDraw?.();
+    });
     this.lease = budget?.reserve('wind-display-gl', DISPLAY_BYTES, 'foreground') ?? null;
     if (budget && !this.lease) { this.unsubscribeRelease = budget.onRelease(this.retryLease); relieve?.(DISPLAY_BYTES); }
     else this.attached = this.deck.attach('wind');
@@ -83,8 +90,14 @@ export class WindDeck {
     map.on('idle', this.ensureAttached);
   }
 
-  get renderState(): { generation: number; frame: string | null; installedGeneration: number } {
-    return { generation: this.renderedGeneration, frame: this.frame, installedGeneration: this.installedGeneration };
+  get renderState() {
+    return { generation: this.renderedGeneration, frame: this.frame, installedGeneration: this.generation, failed: !this.attached || this.failed || !this.deck.mounted };
+  }
+
+  fail(): void {
+    this.failed = true;
+    this.renderedGeneration = 0;
+    this.onDraw?.();
   }
 
   get memory(): { canvasBytes: number; glBytes: number; limited: boolean } {
@@ -102,7 +115,8 @@ export class WindDeck {
     this.frame = frame;
     this.options = options;
     this.generation++;
-    this.installedGeneration++;
+    this.failed = false;
+    this.renderedGeneration = 0;
     this.refreshBarbs(true);
     this.render();
   }
@@ -111,23 +125,6 @@ export class WindDeck {
     if (this.destroyed) return;
     this.options = options;
     this.refreshBarbs(false);
-    this.render();
-  }
-
-  clear(): void {
-    if (this.destroyed) return;
-    this.field = null;
-    this.prepared = null;
-    this.fallbackPrepared = null;
-    this.fallbackKey = '';
-    this.barbWindow = null;
-    this.frame = null;
-    this.features = [];
-    this.staticFeatures = [];
-    this.dynamicFeatures = [];
-    this.labeledFeatures = [];
-    this.generation++;
-    this.installedGeneration++;
     this.render();
   }
 
@@ -178,8 +175,11 @@ export class WindDeck {
     if (this.destroyed) return;
     this.renderedEmpty = false;
     if (this.budget && !this.lease) return;
-    if (!this.attached || !this.deck.mounted) this.attached = this.deck.attach('wind');
-    else this.deck.restore();
+    this.failed = false;
+    this.renderedGeneration = 0;
+    if (!this.attached) this.attached = this.deck.attach('wind');
+    else if (!this.deck.restore()) return this.fail();
+    this.onDraw?.();
     if (this.attached) this.render();
   };
 
@@ -265,6 +265,7 @@ export class WindDeck {
     const prepared = trails ? this.activePrepared() : null;
     const hasSomething = (trails && !!prepared) || (barbs && this.features.length > 0);
     if (!hasSomething) {
+      if (this.renderedGeneration) { this.renderedGeneration = 0; this.onDraw?.(); }
       if (!this.renderedEmpty) {
         this.renderedEmpty = true;
         this.deck.setLayers('wind', []);
@@ -341,7 +342,8 @@ export class WindDeck {
         })
       ] : [])
     ];
-    this.deck.setLayers('wind', layers);
+    try { this.deck.setLayers('wind', layers); }
+    catch { this.fail(); }
   }
 
   private refreshBarbs(force: boolean): void {

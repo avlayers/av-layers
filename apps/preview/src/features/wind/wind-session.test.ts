@@ -69,13 +69,16 @@ vi.mock('@av/client/wind', async importOriginal => {
 });
 
 vi.mock('../../platform/discovery', async importOriginal => ({ ...await importOriginal<typeof import('../../platform/discovery')>(), windDetailMissed: (buildId: string) => { wind.detailChecked.push(buildId); return wind.detailMissing; } }));
+vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(readonly props: unknown) {} setProps() {} finalize() {} } }));
+vi.mock('./wind-barbs-atlas', () => ({ WindBarbAtlas: class {} }));
 
 import { createWindSession, warmOrder } from './wind-session';
+import { WindOverlay } from './wind-overlay';
 
 const opened: Array<{ destroy(): void }> = [];
 afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.unstubAllGlobals(); });
 
-function harness(initialZoom = 5, frameCount?: number) {
+function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   wind.status = 'ready'; wind.sampleStatus = 'valid'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
   const withWind = (suffix: string) => {
     const build = fixtureBuild({ buildId: `20260101T000000Z-${suffix.repeat(36)}` });
@@ -103,7 +106,7 @@ function harness(initialZoom = 5, frameCount?: number) {
     scheduler: { fetch: vi.fn() as unknown as typeof fetch },
     cache: { isBuildUnavailable: () => false, get allocatedBytes() { return wind.bytes; }, clear: vi.fn() },
     overlay: { setWindActive: vi.fn() },
-    field: { install: (_field, value, mode) => { fields.push(height); modes.push(mode); install(_field, value, mode); }, setField: (_field, mode) => { fields.push(height); modes.push(mode); }, setPrepared: prepared, clear },
+    field: overlay ?? { install: (_field, value, mode) => { fields.push(height); modes.push(mode); install(_field, value, mode); }, setField: (_field, mode) => { fields.push(height); modes.push(mode); }, setPrepared: prepared, clear },
     publish: {
       status: status => statuses.push(status), quality: overview => qualities.push(overview),
       displayed: value => displayed.push(value), reservation: vi.fn(), pointWind
@@ -135,6 +138,51 @@ async function ready(test: ReturnType<typeof harness>, interval?: number) {
 }
 
 describe('wind session acquisition and presentation status', () => {
+  it('waits for a mounted wind draw and recovers after mount and draw failures', async () => {
+    const mark = vi.spyOn(performance, 'mark');
+    const painted = () => mark.mock.calls.filter(([name]) => name === 'av:painted');
+    const map = {
+      on: vi.fn(), off: vi.fn(), addControl: vi.fn().mockImplementation(() => { throw new Error('mount'); }), hasControl: () => true, removeControl: vi.fn(),
+      getLayer: vi.fn(), getZoom: () => 5, getCenter: () => ({ lng: 45 }),
+      getBounds: () => ({ getWest: () => 44, getEast: () => 46, getSouth: () => 39, getNorth: () => 41 })
+    };
+    const overlay = new WindOverlay(map as never), test = harness(5, undefined, overlay);
+    opened.push(overlay);
+    const restore = map.on.mock.calls.find(([event]) => event === 'style.load')![1];
+    const check = (status: WindStatus, paints: number) => {
+      expect(test.statuses.at(-1)).toBe(status);
+      expect(test.displayed.at(-1)).toBe(status === 'ready');
+      expect(test.session.displayed).toBe(status === 'ready');
+      expect(painted()).toHaveLength(paints);
+    };
+    try {
+      test.session.update();
+      show(test);
+      await until(() => expect(test.session.installed).not.toBeNull());
+      expect(map.addControl).toHaveBeenCalledTimes(2);
+      check('unavailable', 0);
+      map.addControl.mockReset();
+      restore();
+      check('loading', 0);
+      const { props } = map.addControl.mock.calls[0]![0];
+      props.onError(new Error('draw'));
+      props.onAfterRender();
+      expect(overlay.renderState.generation).toBe(0);
+      check('unavailable', 0);
+      restore();
+      props.onAfterRender();
+      props.onAfterRender();
+      check('ready', 1);
+      expect(painted()[0]![1]?.detail).toMatchObject({ frame: test.framesA[0]!.id, layer: 'wind', buildId: test.buildA.manifest.buildId });
+      props.onError(new Error('lost'));
+      check('unavailable', 1);
+      test.session.clear();
+      restore();
+      props.onAfterRender();
+      expect(painted()).toHaveLength(1);
+    } finally { mark.mockRestore(); }
+  });
+
   it('reports ready after the raster catches up', async () => {
     const test = harness();
     await ready(test);

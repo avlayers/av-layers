@@ -22,7 +22,7 @@ export function traceMark(name: TraceMark, detail: TraceDetail): void {
     }
     performance.mark(name, { detail });
   } catch { /* marks are diagnostics */ }
-  if (name === 'av:uploaded' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
+  if (name === 'av:uploaded' && detail.layer !== 'wind' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
 }
 
 /** Longest wait for the first forecast on screen before deferred startup work proceeds anyway. */
@@ -65,6 +65,13 @@ export class SelectionTrace {
   /** The selection is already on screen: it is presented now, even if it was marked before. */
   shown(selection: TracedSelection): void {
     this.key = ''; this.mark('av:uploaded', selection); this.idle();
+  }
+
+  /** Wind confirms the upload on the first successful deck draw. */
+  painted(visible: boolean): void {
+    if (!this.uploaded || this.done.has('av:painted') === visible) return;
+    if (visible) this.done.add('av:painted'); else this.done.delete('av:painted');
+    traceMark(visible ? 'av:painted' : 'av:cleared', this.uploaded);
   }
 
   idle(): void {

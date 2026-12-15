@@ -16,13 +16,13 @@ export class MapDeck {
   private mode: boolean | null = null;
   private readonly layers = new globalThis.Map<DeckOwner, LayersList>();
   private readonly owners = new Set<DeckOwner>();
-  private readonly rendered = new Set<() => void>();
+  private readonly rendered = new Set<(success: boolean) => void>();
 
   constructor(private readonly map: Map) {}
 
   /** True when mounted interleaved, so layers may take a MapLibre `beforeId`. */
   get interleaved(): boolean { return this.mode === true; }
-  get mounted(): boolean { return !!this.overlay; }
+  get mounted(): boolean { return !!this.overlay && this.map.hasControl(this.overlay); }
 
   /** Joins `owner` and mounts the overlay if needed; false when it cannot mount. */
   attach(owner: DeckOwner): boolean {
@@ -38,16 +38,17 @@ export class MapDeck {
   }
 
   /** Re-adds the overlay after a style replacement removed it, and reinstalls the layers. */
-  restore(): void {
-    if (!this.overlay) return;
+  restore(): boolean {
+    if (!this.overlay) return false;
     try {
       if (!this.map.hasControl(this.overlay)) this.map.addControl(this.overlay);
       this.push();
-    } catch { /* style replacement in progress */ }
+      return true;
+    } catch { return false; }
   }
 
-  /** Called after each deck frame. */
-  onAfterRender(listener: () => void): () => void {
+  /** Report completed frames and draw failures to the wind renderer. */
+  onAfterRender(listener: (success: boolean) => void): () => void {
     this.rendered.add(listener);
     return () => this.rendered.delete(listener);
   }
@@ -68,13 +69,19 @@ export class MapDeck {
 
   private mount(interleaved: boolean): MapLibreOverlay | null {
     try {
+      let failed = false;
+      const notify = (success: boolean) => {
+        if (this.overlay === overlay) for (const listener of this.rendered) listener(success);
+        else if (!success) failed = true;
+      };
       const overlay = new MapLibreOverlay({
         interleaved,
         layers: ORDER.flatMap(owner => this.layers.get(owner) ?? []),
-        onAfterRender: () => { for (const listener of [...this.rendered]) listener(); },
-        onError: () => {}
+        onAfterRender: () => notify(true),
+        onError: (_, layer) => { if (!layer || this.layers.get('wind')?.includes(layer)) notify(false); }
       });
       this.map.addControl(overlay);
+      if (failed) { this.map.removeControl(overlay); return null; }
       this.mode = interleaved;
       return overlay;
     } catch {
