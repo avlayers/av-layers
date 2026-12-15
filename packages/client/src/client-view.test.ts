@@ -686,7 +686,7 @@ it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties a
   expect(capped.lowBandWind).toEqual({ mps: expect.closeTo(50 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 500 });
   expect(capped.aloftBandWind).toEqual({ mps: expect.closeTo(60 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 600 });
 
-  // Ties favour the lower height: 10 m surface gale tied with 300 m AGL; 500 m AGL tied with 1,000 m AGL.
+  // Ties favour the lower height: 10 m surface gale tied with 300 m AGL; 750 m AGL tied with 1,000 m AGL (aloft strictly > 500 m).
   const tied = pointCardValues({
     ...frame0,
     layers: { 'wind-10m-u': cell(45 / 3.6), 'wind-10m-v': cell(0) },
@@ -695,12 +695,13 @@ it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties a
       levels: [
         level(terrainM + 300, 45 / 3.6, 0, 920),
         level(terrainM + 500, 50 / 3.6, 0, 900),
-        level(terrainM + 1000, 50 / 3.6, 0, 850),
+        level(terrainM + 750, 46 / 3.6, 0, 875),
+        level(terrainM + 1000, 46 / 3.6, 0, 850),
       ]
     }
   });
   expect(tied.lowBandWind).toEqual({ mps: expect.closeTo(50 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 500 });
-  expect(tied.aloftBandWind).toEqual({ mps: expect.closeTo(50 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 500 });
+  expect(tied.aloftBandWind).toEqual({ mps: expect.closeTo(46 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 750 });
   const surfaceTie = pointCardValues({
     ...frame0,
     layers: { 'wind-10m-u': cell(45 / 3.6), 'wind-10m-v': cell(0) },
@@ -714,11 +715,28 @@ it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties a
   });
   expect(surfaceTie.lowBandWind).toEqual({ mps: expect.closeTo(45 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 10 });
 
-  // Wind-aloft hazard triggered by higher ridgeM / windHole falls back to the lowest profile level > 500 m AGL reaching 36 km/h.
+  // Strong 500 m AGL wind belongs to lowBandWind only and never masks an aloft peak at 1,500 m AGL.
+  const separateBands = pointCardValues({
+    ...frame0,
+    layers: { 'wind-10m-u': cell(10 / 3.6), 'wind-10m-v': cell(0), 'thermal-top-msl': cell(terrainM + 1800) },
+    profile: {
+      status: 'valid', modelTerrainM: terrainM, surfacePressureHpa: 950,
+      levels: [
+        level(terrainM + 500, 50 / 3.6, 0, 900),
+        level(terrainM + 1000, 25 / 3.6, 0, 850),
+        level(terrainM + 1500, 46 / 3.6, 0, 800),
+      ]
+    }
+  });
+  expect(separateBands.lowBandWind).toEqual({ mps: expect.closeTo(50 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 500 });
+  expect(separateBands.aloftBandWind).toEqual({ mps: expect.closeTo(46 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 1500 });
+
+  // Wind-aloft hazard triggered by higher ridgeM / windHole falls back to the lowest profile level > 500 m AGL reaching 36 km/h,
+  // even when 500 m AGL itself is windy (48 km/h).
   const windHoleProfile = {
     status: 'valid' as const, modelTerrainM: terrainM, surfacePressureHpa: 950,
     levels: [
-      level(terrainM + 500, 10 / 3.6, 0, 900),
+      level(terrainM + 500, 48 / 3.6, 0, 900),
       level(terrainM + 1000, 15 / 3.6, 0, 850),
       level(terrainM + 1500, 42 / 3.6, 0, 800),
       level(terrainM + 2500, 90 / 3.6, 0, 700),
@@ -735,6 +753,21 @@ it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties a
   expect(withAloftHazard.aloftBandWind).toEqual({ mps: expect.closeTo(42 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 1500 });
   const withoutAloftHazard = pointCardValues({ ...frame0, layers: {}, profile: windHoleProfile }, build);
   expect(withoutAloftHazard.aloftBandWind).toEqual({ mps: expect.closeTo(15 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 1000 });
+
+  // 500 m AGL peak interpolated between 10 m wind anchor at model terrain and first profile level > 20 m AGL (600 m AGL),
+  // skipping near-surface levels <= 20 m AGL to match bracketWindSpeed in native-fields.ts.
+  const surfaceBracket = pointCardValues({
+    ...frame0,
+    layers: { 'wind-10m-u': cell(12 / 3.6), 'wind-10m-v': cell(0) },
+    profile: {
+      status: 'valid', modelTerrainM: terrainM, surfacePressureHpa: 950,
+      levels: [
+        level(terrainM + 15, 0, 0, 948),
+        level(terrainM + 600, 60 / 3.6, 0, 890),
+      ]
+    }
+  });
+  expect(surfaceBracket.lowBandWind).toEqual({ mps: expect.closeTo(52 / 3.6, 6), fromDeg: expect.closeTo(270, 6), aglM: 500 });
 
   // Absent or unavailable profile omits band peaks.
   const noProfile = pointCardValues({ ...frame0, layers: { 'wind-10m-u': cell(7 / 3.6), 'wind-10m-v': cell(0) } });
