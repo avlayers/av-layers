@@ -8,7 +8,7 @@ import { lruSet } from '../../platform/lru';
 type Reader = Partial<Pick<ApiClient, 'latest' | 'sample' | 'run' | 'samples'>>;
 export interface ParentRequest {
   api: Reader;
-  cold?: () => Promise<typeof import('../packs/held-parent')>;
+  cold?: () => Promise<typeof import('../packs/held-parent').fromPack>;
   child: PinnedBuild;
   point: GeoPoint;
   validMs: number;

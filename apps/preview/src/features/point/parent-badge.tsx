@@ -10,7 +10,8 @@ export async function compareParent({ api, child, point, validMs, cold }: Parent
   const check = lookup({ ...point, validMs });
   let reading = check.reading;
   if (cold && !reading.assessment && globalThis.navigator?.onLine === false) {
-    await cold().then(async m => { reading = (await m.fromPack(child, [{ ...point, validMs }], [reading], signal))[0]!; }).catch(() => {});
+    const stored = await cold().then(read => read(child, [{ ...point, validMs }], [reading], signal)).catch(() => null);
+    reading = stored?.[0] ?? reading;
   } else if (check.build && api.sample) {
     const { lat, lon } = point;
     const hit = await api.sample(check.build, { ...check.request, lat, lon }).catch(() => null);

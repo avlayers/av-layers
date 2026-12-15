@@ -74,6 +74,7 @@ export interface LaunchPageProps {
   readonly now?: () => number;
 }
 
+const loadHeld = () => import('../packs/launch-offline').then(m => m.fromPack);
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 
@@ -1134,7 +1135,7 @@ export function LaunchPage({
                   <div class="launch-summary-hour">
                     <span>{hourStamp}</span>
                     {build?.manifest.source?.forcingModel && validMs != null && selectedFrame ?
-                      <ParentCheck request={{ api, child: build, point: site, validMs }} stars={hour.stars} units={units}
+                      <ParentCheck request={{ api, child: build, point: site, validMs, cold: loadHeld }} stars={hour.stars} units={units}
                         key={`${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}`} /> : null}
                     <Verdict stars={hour.stars} />
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}

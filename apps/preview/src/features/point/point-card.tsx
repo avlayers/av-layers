@@ -11,7 +11,7 @@ import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
-const loadHeld = () => import('../packs/held-parent');
+const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
