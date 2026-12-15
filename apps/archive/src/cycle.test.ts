@@ -246,6 +246,22 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     });
     expect(deferred.failures).toEqual([]);
     expect(deferred.deferredBuilds).toBe(2);
+    expect(deferred.recoverableBuilds).toBe(2);
+    expect(deferred.expiringSoonBuilds).toBe(1);
+    expect(deferred.permanentlyLostBuilds).toBe(0);
+    expect(deferred.newlyPermanentlyLostBuilds).toBe(0);
+    expect(deferred.models['gfs']).toMatchObject({
+      recoverableBuilds: 1,
+      expiringSoonBuilds: 1,
+      deferredBuilds: 1,
+      permanentlyLostBuilds: 0
+    });
+    expect(deferred.models['wrf-va-1km']).toMatchObject({
+      recoverableBuilds: 1,
+      expiringSoonBuilds: 0,
+      deferredBuilds: 1,
+      permanentlyLostBuilds: 0
+    });
     expect(deferred.gridsArchived).toHaveLength(0);
 
     // Run 2: full capture + UTC-day compaction (wholeShardThresholdBytes=100 forces 'range' mode on GFS & WRF points).
@@ -262,6 +278,10 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
 
     expect(summary.failures).toEqual([]);
     expect(summary.deferredBuilds).toBe(0);
+    expect(summary.recoverableBuilds).toBe(0);
+    expect(summary.expiringSoonBuilds).toBe(0);
+    expect(summary.permanentlyLostBuilds).toBe(0);
+    expect(summary.newlyPermanentlyLostBuilds).toBe(0);
     // Only wrf-va-1km (wrf-zarr-v3) gets full-grid archive; gfs does not!
     expect(summary.gridsArchived).toEqual([{ model: 'wrf-va-1km', buildId: wrfBuildId }]);
     // Urgency ordering: gfs expires 2026-12-14T20:00Z before wrf-va-1km 2026-12-15T12:00Z!
@@ -427,5 +447,47 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(lateRun.pointsExtracted.map(p => p.buildId)).toEqual([rolledOffBuildId, gfsBuildId]);
     // Auto-compaction merged late arrival into seq 2 without Duplicate buildId error!
     expect(lateRun.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-14', seq: 2 })]);
+  });
+
+  it('flags newly permanently_lost builds as failures once while continuing to report historical permanentlyLostBuilds', async () => {
+    const live = createMemoryArchiveStore();
+    const archive = createMemoryArchiveStore();
+    const lostBuildId = '20261214T000000Z-44444444-4444-4444-8444-444444444444';
+    const pointer: StoredModelPointer = {
+      version: 1,
+      model: 'gfs',
+      latestBuildId: lostBuildId,
+      retained: [{ buildId: lostBuildId, manifestKey: `builds/gfs/${lostBuildId}/manifest.json`, cycle: '2026-12-14T00:00:00.000Z', expiresAt: '2026-12-14T12:00:00.000Z' }],
+      epoch: 1,
+      nextSeq: 2,
+      activations: [{ seq: 1, buildId: lostBuildId, cycle: '2026-12-14T00:00:00.000Z', kind: 'publish', intentAt: '2026-12-14T00:05:00.000Z' }]
+    };
+    live.raw.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_MANIFEST_BYTES), etag: 'ptr-lost' });
+
+    const first = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      extractPoints: false,
+      now: () => Date.parse('2026-12-14T13:00:00.000Z')
+    });
+    expect(first.permanentlyLostBuilds).toBe(1);
+    expect(first.newlyPermanentlyLostBuilds).toBe(1);
+    expect(first.failures).toEqual([`permanently_lost(gfs/${lostBuildId})`]);
+
+    const second = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      extractPoints: false,
+      now: () => Date.parse('2026-12-14T14:00:00.000Z')
+    });
+    expect(second.permanentlyLostBuilds).toBe(1);
+    expect(second.newlyPermanentlyLostBuilds).toBe(0);
+    expect(second.failures).toEqual([]);
   });
 });

@@ -1,6 +1,9 @@
 name: Forecast archive
 run-name: Archive ${{ inputs.environment || 'production' }} ${{ inputs.models || 'all' }}
 on:
+  workflow_run:
+    workflows: [Forecast, Forecast maintenance]
+    types: [completed]
   schedule:
     # Off-burst at :35 past the hour, avoiding :00 forecast ingest bursts.
     - cron: '35 * * * *'
@@ -33,7 +36,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   archive:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        github.event_name != 'workflow_run' || (
+          github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_branch == 'main' &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        )
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: ${{ inputs.environment || 'production' }}
@@ -56,10 +66,6 @@ jobs:
           R2_ARCHIVE_SECRET_ACCESS_KEY: ${{ secrets.R2_ARCHIVE_SECRET_ACCESS_KEY }}
         run: |
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] || [ -z "${R2_ARCHIVE_ACCESS_KEY_ID:-}" ] || [ -z "${R2_ARCHIVE_SECRET_ACCESS_KEY:-}" ]; then
-            if [ "${EVENT_NAME}" = "schedule" ]; then
-              echo "R2 archive credentials not configured for ${TARGET_ENV}; skipping scheduled archive run."
-              exit 0
-            fi
             echo "Missing CLOUDFLARE_ACCOUNT_ID, R2_ARCHIVE_ACCESS_KEY_ID, or R2_ARCHIVE_SECRET_ACCESS_KEY for ${TARGET_ENV}." >&2
             exit 1
           fi
@@ -81,5 +87,15 @@ jobs:
             --extract-profiles "${EXTRACT_PROFILES}" \
             --auto-compact-yesterday "${AUTO_COMPACT}" \
             --max-duration-seconds 2100 \
+            --summary-path "${PWD}/output/archive/summary.json" \
             ${ARCHIVE_MODELS:+--models "${ARCHIVE_MODELS}"} \
             ${COMPACT_DATE:+--compact-date "${COMPACT_DATE}"}
+      - name: Upload archive summary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: archive-${{ inputs.environment || 'production' }}-${{ github.run_id }}
+          overwrite: true
+          path: output/archive/summary.json
+          if-no-files-found: warn
+          retention-days: 14
