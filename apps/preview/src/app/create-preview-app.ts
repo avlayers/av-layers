@@ -522,6 +522,9 @@ export function createPreviewApp(options: {
     const activeModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map,
+      pin: () => live.point?.at() ?? null,
+      instant: () => ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? null,
+      zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,
       foreground: forecastScheduler.foregroundBusy,
       model: activeModel, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast });

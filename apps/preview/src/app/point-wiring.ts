@@ -280,12 +280,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (again?.comparing) comparing = true; else stopComparing();
         if (!again) wanted = null;
         held = null;
-        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
+        writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         pinClock();
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      close: () => { forget(); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
       card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
       status: text => writer.point({ status: text }),
       busy: busy => {

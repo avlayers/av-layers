@@ -50,6 +50,8 @@ export interface Pack {
   readonly detail: readonly GeographicBounds[];
   /** Launches whose point forecasts the pack holds: the saved and lately opened ones inside it. */
   readonly points?: readonly PackPoint[];
+  /** Pins added by hand survive changes to recent launches. */
+  readonly added?: readonly PackPoint[];
   /** The route a route's pack follows: the planner's data is held along it. */
   readonly line?: readonly PackPoint[];
   /** Set when the area changed since its runs were stored: they serve what they hold until the next sync fills the new area. */
