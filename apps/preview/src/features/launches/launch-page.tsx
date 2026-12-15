@@ -1131,7 +1131,8 @@ export function LaunchPage({
                 >
                   {modelChoices.map(id => (
                     <option key={id} value={id}>
-                      {id === AUTO_MODEL_ID && build ? `Auto (${modelLabel(build.manifest.model)})` : modelLabel(id)}
+                      {id === AUTO_MODEL_ID && displayedModel === id && committed?.model === id
+                        ? `Auto (${modelLabel(committed.build.manifest.model)})` : modelLabel(id)}
                     </option>
                   ))}
                 </select>

@@ -623,6 +623,32 @@ describe('LaunchPage model switching', () => {
     expect(chart.liftAglM).toBe(expected.liftAglM);
   }
 
+  it('labels Auto with its resolved model only while Auto is active', async () => {
+    const wrf = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'wrf-va-1km');
+    const resolved = { build: wrf, frame: wrf.manifest.frames[0] };
+    const next = deferred<typeof resolved>();
+    mocks.resolveAutoBuild.mockResolvedValueOnce(resolved).mockReturnValueOnce(next.promise);
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
+    const label = () => modelSelect().querySelector('option[value="auto"]')?.textContent;
+
+    mountPage({ route: makeRoute({ model: null }) });
+    await flushEffects();
+    expect(label()).toBe('Auto (WRF-NOVA)');
+    switchModel('gfs');
+    await flushEffects();
+    expect(modelSelect().value).toBe('gfs');
+    expect(label()).toBe('Auto');
+    expect(mocks.latest).toHaveBeenCalledTimes(1);
+    expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(1);
+
+    switchModel('auto');
+    await flushEffects();
+    expect(label()).toBe('Auto');
+    next.resolve(resolved);
+    await flushEffects();
+    expect(label()).toBe('Auto (WRF-NOVA)');
+  });
+
   it('A -> B (fail): marks A stale and suppresses verdict while loading, reverts selector to A on failure, and retries B', async () => {
     const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
