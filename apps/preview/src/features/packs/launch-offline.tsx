@@ -96,7 +96,7 @@ export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Si
       window.removeEventListener('storage', change);
     };
   }, [packs, start, starred]);
-  const complete = held && held === buildId;
+  const complete = !!held && held === buildId;
   const progress = active?.total ? Math.floor(active.done / active.total * 100) : 0;
   return (
     <button type="button" class="launch-btn" disabled={!busy && (!online.value || complete)}
