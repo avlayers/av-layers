@@ -1,4 +1,4 @@
-import { isHazard, timeZoneOffsetMinutesAt, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { isHazard, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
 import { traverseRouteHazardCells } from './route-hazards';
 import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
@@ -62,19 +62,21 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
 } {
   const at = frames.find(frame => frame.id === selected);
   if (!at) return { day: null, days: [], hours: [] };
-  const local = (frame: Frame) => {
-    const clock = new Date(frame.validMs + timeZoneOffsetMinutesAt(frame.validMs, timeZone) * 60_000);
-    return { day: clock.toISOString().slice(0, 10), hour: clock.getUTCHours(), minute: clock.getUTCMinutes() };
-  };
-  const minutes = (frame: Frame) => local(frame).hour * 60 + local(frame).minute;
-  const byDay = new Map<string, Frame[]>();
-  for (const frame of frames) if (daylight(frame.validMs)) byDay.set(local(frame).day, [...(byDay.get(local(frame).day) ?? []), frame]);
-  // Each day opens at the frame nearest the selected time, so changing day keeps the plan's start time.
+  const chosen = zoneClock(at.validMs, timeZone)!;
+  const byDay = new Map<string, { frame: string; minute: number }[]>();
+  for (const frame of frames) {
+    if (!daylight(frame.validMs)) continue;
+    const { day, minute } = zoneClock(frame.validMs, timeZone)!;
+    const list = byDay.get(day) ?? [];
+    list.push({ frame: frame.id, minute });
+    byDay.set(day, list);
+  }
   const days = [...byDay].map(([key, list]) => ({
     key, weekday: new Date(key).getUTCDay(),
-    frame: list.reduce((best, frame) => Math.abs(minutes(frame) - minutes(at)) < Math.abs(minutes(best) - minutes(at)) ? frame : best).id
+    frame: list.reduce((best, entry) => Math.abs(entry.minute - chosen.minute) < Math.abs(best.minute - chosen.minute) ? entry : best).frame
   }));
-  const day = local(at).day, hours = (byDay.get(day) ?? []).map(frame => ({ frame: frame.id, hour: local(frame).hour, minute: local(frame).minute }));
+  const day = chosen.day;
+  const hours = (byDay.get(day) ?? []).map(({ frame, minute }) => ({ frame, hour: Math.floor(minute / 60), minute: minute % 60 }));
   return { day, days, hours };
 }
 

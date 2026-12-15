@@ -257,6 +257,7 @@
   .model-compare-detail, .model-compare-lineage, .model-compare-climb, .model-compare-sub { display: block; }
   .model-compare-detail, .model-compare-lineage, .model-compare-sub { font-size: 0.66rem; color: var(--av-text-muted); }
   .model-compare-climb { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .model-compare-day[data-partial], .launch-day-btn[data-partial] { outline: 1px dashed currentColor; outline-offset: -2px; }
   .model-compare-day[data-best] { background: color-mix(in srgb, var(--av-warn) 18%, transparent); }
   .model-compare-day[data-best] .model-compare-climb::after { content: " ★"; color: var(--av-text-warn); }
   .model-compare-hazard { color: var(--av-hazard); }

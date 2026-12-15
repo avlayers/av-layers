@@ -1,6 +1,5 @@
 import type { CloudBandTops } from '@av/contracts/layers';
-import { isUtcZone, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
-import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
+import { localMs, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
 import type { WindgramReading } from './scene-types.ts';
 import { METRES_PER_THOUSAND_FEET } from './windgram-format.ts';
 
@@ -106,14 +105,5 @@ export function localDateKey(iso: string, timeZone: string): string {
 
 /** Convert a local clock time to UTC milliseconds. */
 export function localInstantMs(dateKey: string, hour: number, timeZone: string): number {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const targetUtc = Date.UTC(y!, m! - 1, d!, 0, 0, 0) + hour * 3_600_000;
-  if (isUtcZone(timeZone)) return targetUtc;
-  let guess = targetUtc;
-  for (let i = 0; i < 3; i++) {
-    const diff = targetUtc - (guess + timeZoneOffsetMinutesAt(guess, timeZone) * 60_000);
-    if (diff === 0) break;
-    guess += diff;
-  }
-  return guess;
+  return localMs(dateKey, hour * 60, timeZone);
 }

@@ -111,8 +111,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const outOfHorizon = computed(() => flown.value && !flown.value.covered ? { askedMs: flown.value.askedMs, suggested: flown.value.suggested } : null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
-  // Daylight at the start: a whole degree of the route moves sunset by minutes, so it reads once per start point.
-  const origin = computed(() => { const first = points.value[0]; return first ? `${first.lat.toFixed(1)},${first.lon.toFixed(1)}` : ''; });
+  // The first turnpoint sets daylight for all departures.
+  const origin = computed(() => { const first = points.value[0]; return first ? `${first.lat},${first.lon}` : ''; });
   const hours = computed(() => {
     const [lat = 0, lon = 0] = origin.value.split(',').map(Number);
     return startHours(runFrames.value, start.value ?? '', timeZone.value, ms => solarPosition(lat, lon, ms).isDaylight);

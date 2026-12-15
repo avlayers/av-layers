@@ -6,17 +6,16 @@ import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
 import { assessHour, type HourAssessment } from './client-assessment.ts';
+import { comparisonInstant, expectedDaylight, siteDay } from './site-day.ts';
 import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 
 /** Layers one comparison reads, when the model publishes them. */
 const COMPARE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const satisfies readonly LayerId[];
 
-/** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
-export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
-
 /** One model's best hour of one local day at the point: the hour of strongest climb and what it holds. */
 export interface ModelDayPeak {
+  readonly partial?: { readonly received: number; readonly expected: number };
   /** Peak net climb (`cappedPeakNetClimbMps`) of the day's strongest flying hour; null without a value or at or below zero. */
   readonly climbMps: number | null;
   /** Valid time of the strongest climb. */
@@ -34,7 +33,7 @@ export interface ModelDayPeak {
   readonly assessment?: HourAssessment | null;
 }
 
-/** One model's sampled values at one UTC valid time during the flying hours (09–18 local). */
+/** One model's sampled values at one UTC valid time during daylight or at the selected clock. */
 export interface ModelHourSample {
   /** Exact UTC valid time of this frame. */
   readonly validTime: string;
@@ -65,7 +64,7 @@ export type ModelDaysRow =
       readonly state: 'ready';
       readonly build: PinnedBuild;
       readonly days: Readonly<Record<string, ModelDayPeak | null>>;
-      /** Already-fetched 09–18 local hourly samples keyed by canonical UTC ISO timestamp. */
+      /** Daylight and selected-clock samples keyed by canonical UTC ISO timestamp. */
       readonly hours?: Readonly<Record<string, ModelHourSample>>;
     };
 
@@ -75,6 +74,7 @@ interface CompareDaysOptions {
   readonly days: readonly string[];
   /** The point's IANA time zone, which sets the local days and flying hours. */
   readonly timeZone: string;
+  readonly selectedMs?: number;
   readonly signal: AbortSignal;
   /** The caller's own pinned builds, such as the map's, reused while live so the comparison matches them. */
   readonly pinned?: readonly PinnedBuild[];
@@ -87,12 +87,6 @@ interface CompareDaysOptions {
 
 const covers = (bounds: GeographicBounds | readonly number[] | undefined, point: GeoPoint) =>
   bounds !== undefined && withinGeographicBounds(point.lat, point.lon, bounds as GeographicBounds);
-
-/** Local date and hour of `iso` in `timeZone`. */
-function localDayHour(iso: string, format: Intl.DateTimeFormat): { day: string; hour: number } {
-  const parts = Object.fromEntries(format.formatToParts(new Date(iso)).map(part => [part.type, part.value]));
-  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) % 24 };
-}
 
 /**
  * Every published model at one point over a few local days: the models whose domain holds the
@@ -115,16 +109,20 @@ export async function compareModelDays(api: Pick<ApiClient, 'catalog' | 'latest'
   });
   const publish = () => { if (!signal.aborted) options.onRows?.(rows.slice()); };
   publish();
+  const dates = options.days.map(day => ({
+    day, ...siteDay(day, options.timeZone, point),
+    selected: comparisonInstant(day, options.selectedMs ?? NaN, options.timeZone),
+  }));
   await Promise.all(rows.map(async (row, index) => {
     if (row.state !== 'loading') return;
-    rows[index] = await compareOne(api, row, options, catalog?.find(item => item.model === row.model)?.latestBuildId);
+    rows[index] = await compareOne(api, row, options, dates, catalog?.find(item => item.model === row.model)?.latestBuildId);
     publish();
   }));
   signal.throwIfAborted();
   return rows;
 }
 
-async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBase, options: CompareDaysOptions, latestBuildId: string | undefined): Promise<ModelDaysRow> {
+async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBase, options: CompareDaysOptions, dates: readonly (ReturnType<typeof siteDay> & { day: string; selected: number })[], latestBuildId: string | undefined): Promise<ModelDaysRow> {
   const { point, signal, now = Date.now } = options;
   const base: RowBase = { model: row.model, label: row.label, spacingM: row.spacingM };
   try {
@@ -135,11 +133,12 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
     if (!withinGeographicBounds(point.lat, point.lon, build.manifest.descriptors.bounds)) return { ...base, state: 'outside' };
     const layers = COMPARE_LAYERS.filter(layer => build.manifest.layers.includes(layer));
     if (!layers.length) return { ...base, state: 'unavailable' };
-    const format = new Intl.DateTimeFormat('en-CA', { timeZone: options.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
-    const wanted = new Set(options.days);
     const hours = build.manifest.frames.flatMap(frame => {
-      const local = localDayHour(frame.validTime, format);
-      return wanted.has(local.day) && local.hour >= COMPARE_DAY_HOURS.first && local.hour <= COMPARE_DAY_HOURS.last ? [{ frame, day: local.day }] : [];
+      const ms = Date.parse(frame.validTime);
+      const date = dates.find(d => d.start <= ms && ms < d.end);
+      if (!date) return [];
+      const daylight = date.daylight(ms);
+      return daylight || ms === date.selected ? [{ frame, day: date.day, daylight }] : [];
     });
     const days: Record<string, ModelDayPeak | null> = Object.fromEntries(options.days.map(day => [day, null]));
     const hourSamples: Record<string, ModelHourSample> = {};
@@ -153,12 +152,14 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
       }
       const values = [...frames.values()].flatMap(frame => Object.values(frame.layers));
       if (values.length && values.every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
-      for (const day of options.days) {
+      for (const date of dates) {
+        const { day } = date;
         const dayHours = hours.filter(hour => hour.day === day);
         if (!dayHours.length) continue;
         let climb: number | null = null, climbAt: string | null = null, top: ReturnType<typeof pilotCeiling> = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
         let assessment: HourAssessment | null = null;
-        for (const { frame } of dayHours) {
+        let received = 0;
+        for (const { frame, daylight } of dayHours) {
           const hour = frames.get(frame.id), layers = hour?.layers ?? {};
           const card = hour && pointCardValues(hour);
           const hourAssessment = hour ? assessHour(hour, build) : null;
@@ -179,6 +180,8 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
               ...(hasHourAssessment ? { assessment: hourAssessment } : {})
             };
           }
+          if (!daylight) continue;
+          if (hour) received++;
           const rate = hourAssessment?.factor === 'night' ? null : (card?.climbMps ?? null);
           if (rate !== null && (climb === null || rate > climb)) {
             climb = rate; climbAt = frame.validTime;
@@ -188,9 +191,12 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
           }
           if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
         }
+        if (!received) continue;
+        const expected = expectedDaylight(date, build);
         const dayNoLift = lifts > 0 && noLift === lifts;
         const hasAssessment = assessment !== null && (assessment.status !== 'unavailable' || assessment.hazards.length > 0);
         days[day] = {
+          ...(received < expected ? { partial: { received, expected } } : {}),
           climbMps: climb, climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift,
           windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg,
           ...(hasAssessment ? { assessment } : {})

@@ -321,6 +321,9 @@ importers:
       '@av/soaring':
         specifier: workspace:*
         version: link:../soaring
+      '@av/solar':
+        specifier: workspace:*
+        version: link:../solar
       '@photostructure/tz-lookup':
         specifier: 11.8.0
         version: 11.8.0

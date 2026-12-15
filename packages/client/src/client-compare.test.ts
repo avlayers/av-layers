@@ -64,9 +64,9 @@ describe('compareModelDays', () => {
     const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
     expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', 'wrf-nz-alps-1p5km': 'outside', hrdps: 'outside' });
     expect(seen[0]).toContain('loading');
-    // 09:00–18:00 local on two days is 20 hours, sampled once per model without non-compare layers.
+    // December daylight gives 18 hourly samples over two days, sampled once per model without non-compare layers.
     expect(client.sample).toHaveBeenCalledTimes(2);
-    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(20);
+    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(18);
     expect(client.sample.mock.calls.every(call => !(call[1].layers as string[]).includes('bl-depth'))).toBe(true);
     const icon = rows.find(row => row.model === 'icon-eu')!, gfs = rows.find(row => row.model === 'gfs')!;
     if (icon.state !== 'ready' || gfs.state !== 'ready') throw new Error('not ready');
@@ -121,8 +121,8 @@ describe('compareModelDays', () => {
     expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'unavailable' });
     const gfs = rows.find(row => row.model === 'gfs')!;
     expect(gfs.state === 'ready' && gfs.days['2026-12-02']).toBeNull();
-    // 09:00–18:00 local is 08:00–17:00 UTC, 10 frames; 32 values over 4 layers allows 8 per request.
-    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 2]);
+    // December daylight gives 9 frames; 32 values over 4 layers allows 8 per request.
+    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 1]);
   });
 
   it('says which models have no live build and reuses pinned builds', async () => {
@@ -240,7 +240,7 @@ it('clips Models Compare peak climb to the subcloud LCL envelope (#486)', async 
   expect(icon.days['2026-12-02']).toMatchObject({ liftTopMslM: groundM + 1009, cloudBase: true });
 });
 
-it('retains 09–18 local hourly samples with zero extra fetches, matches exact UTC instants across offsets, and leaves 3-hourly off-hours null (#488)', async () => {
+it('retains daylight samples with zero extra fetches, matches exact UTC instants across offsets, and leaves 3-hourly off-hours null (#488)', async () => {
   // ICON-EU has 3-hourly tail frames (09Z, 12Z, 15Z, 18Z); GFS has hourly frames across 08Z–17Z.
   const threeHourly = ['2026-12-01T09:00:00.000Z', '2026-12-01T12:00:00.000Z', '2026-12-01T15:00:00.000Z', '2026-12-01T18:00:00.000Z']
     .map((at, i) => ({ id: `f3_${i}`, validTime: at, intervalStart: at, intervalEnd: at }));
@@ -271,8 +271,8 @@ it('retains 09–18 local hourly samples with zero extra fetches, matches exact 
   expect(client.latest).toHaveBeenCalledTimes(2);
   const gfs = rows.find(row => row.model === 'gfs')!, icon = rows.find(row => row.model === 'icon-eu')!;
   if (gfs.state !== 'ready' || icon.state !== 'ready') throw new Error('not ready');
-  // 10 local flying hours (09–18 CET = 08–17 UTC) retained on GFS; 3 frames (09Z, 12Z, 15Z) retained on 3-hourly ICON-EU.
-  expect(Object.keys(gfs.hours ?? {})).toHaveLength(10);
+  // 9 daylight hours (07–15 UTC) retained on GFS; 3 frames (09Z, 12Z, 15Z) retained on 3-hourly ICON-EU.
+  expect(Object.keys(gfs.hours ?? {})).toHaveLength(9);
   expect(Object.keys(icon.hours ?? {})).toHaveLength(3);
   // Exact UTC instant matching works across ISO timezone offsets (13:00+01:00 === 12:00Z).
   expect(hourSampleAt(gfs, '2026-12-01T13:00:00+01:00')).toMatchObject({ validTime: '2026-12-01T12:00:00.000Z', windSpeedMps: 4 });
@@ -399,18 +399,18 @@ it('keeps raw climbs on unassessed and incompletely checked rows while gating st
   expect(strongestHourClimb(rows, '2026-12-01T12:00:00Z')).toBe(peakNetClimbMps(2.5));
 });
 
-it('requests all 12 COMPARE_LAYERS in 1 /sample call per model for a 2-day 20-hour window (#690)', async () => {
+it('requests all 12 COMPARE_LAYERS in 1 /sample call per model for a 2-day 18-hour window (#690)', async () => {
   const client = api({ builds: { gfs: build('gfs', fullCompareLayers), 'icon-eu': build('icon-eu', fullCompareLayers) } });
   await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
   expect(client.sample).toHaveBeenCalledTimes(2);
   for (const call of client.sample.mock.calls) {
     expect(call[1].layers).toEqual(fullCompareLayers);
-    expect(call[1].frames).toHaveLength(20);
+    expect(call[1].frames).toHaveLength(18);
   }
-  // 3 days (30 hours) at 12 layers pages at floor(256 / 12) = 21 frames -> 2 requests (21 + 9).
+  // 3 days (27 hours) at 12 layers pages at floor(256 / 12) = 21 frames -> 2 requests (21 + 6).
   const threeDayClient = api({ builds: { gfs: build('gfs', fullCompareLayers, hourly('2026-12-01T00:00:00Z', 72)), 'icon-eu': new Error('404') } });
   await compareModelDays(threeDayClient as never, { point, days: ['2026-12-01', '2026-12-02', '2026-12-03'], timeZone, signal: new AbortController().signal });
-  expect(threeDayClient.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([21, 9]);
+  expect(threeDayClient.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([21, 6]);
 });
 
 it('rejects missing or unread gust, precip, cape, or storm-level from strongestClimb and strongestHourClimb (#690)', async () => {
@@ -533,7 +533,7 @@ it('rejects hazard-data-missing 3★ peaks and excludes post-sunset night hours 
       return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
     })
   }));
-  const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+  const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, selectedMs: Date.parse('2026-12-01T16:00:00Z'), signal: new AbortController().signal });
   const gfs = rows.find(row => row.model === 'gfs')!, iconEu = rows.find(row => row.model === 'icon-eu')!;
   if (gfs.state !== 'ready' || iconEu.state !== 'ready') throw new Error('not ready');
   // Post-sunset night hour (1.37 m/s at 16Z) does not overwrite ICON-EU's daytime peak (1.0 m/s at 13Z).
@@ -548,4 +548,31 @@ it('rejects hazard-data-missing 3★ peaks and excludes post-sunset night hours 
   expect(hourSampleAt(iconEu, '2026-12-01T16:00:00Z')?.climbMps).toBeCloseTo(1.37, 3);
   expect(isCleanPeak(hourSampleAt(iconEu, '2026-12-01T16:00:00Z'))).toBe(false);
   expect(strongestHourClimb(rows, '2026-12-01T16:00:00Z')).toBeNull();
+});
+
+it('samples a selected polar night hour once without inventing a daylight peak', async () => {
+  const client = api({
+    catalog: [{ model: 'gfs', available: true, bounds: [-180, -90, 180, 90] }],
+    builds: { gfs: build('gfs', all), 'icon-eu': new Error('404') },
+  });
+  const selectedMs = Date.parse('2026-12-01T11:00Z');
+  const rows = await compareModelDays(client as never, {
+    point: { lat: 69.65, lon: 18.95 }, days: ['2026-12-01'], timeZone: 'Europe/Oslo', selectedMs,
+    signal: new AbortController().signal,
+  });
+  const row = rows.find(r => r.model === 'gfs')!;
+  expect(row.state === 'ready' && row.days['2026-12-01']).toBeNull();
+  expect(hourSampleAt(row, selectedMs)?.validTime).toBe(new Date(selectedMs).toISOString());
+  expect(client.sample.mock.calls[0]![1].frames).toEqual(['f011']);
+});
+
+it('marks a cut-off run partial and deduplicates the selected daylight frame', async () => {
+  const frames = hourly('2026-12-01T11:00:00Z', 3);
+  const client = api({ builds: { gfs: build('gfs', all, frames), 'icon-eu': new Error('404') } });
+  const rows = await compareModelDays(client as never, {
+    point, days: [days[0]!], timeZone, selectedMs: Date.parse(frames[1]!.validTime), signal: new AbortController().signal,
+  });
+  const row = rows.find(r => r.model === 'gfs')!;
+  expect(row.state === 'ready' && row.days[days[0]!]?.partial).toEqual({ received: 3, expected: 9 });
+  expect(client.sample.mock.calls[0]![1].frames).toEqual(frames.map(f => f.id));
 });

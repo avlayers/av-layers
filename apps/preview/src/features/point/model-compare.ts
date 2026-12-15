@@ -1,7 +1,8 @@
 import {
-  COMPARE_DAY_HOURS, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, timeZoneOffsetMinutesAt, zoneClock,
+  comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type UnitSystem
 } from '@av/client';
+import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
@@ -39,18 +40,7 @@ export interface ModelComparison {
 const NO_VALUE = '—';
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
-const pad = (hour: number) => String(hour).padStart(2, '0');
 type CompareMode = 'hour' | 'peak';
-
-/** Resolve a day column to the exact UTC instant matching the selected map hour's local clock in `timeZone`. */
-function dayInstantMs(day: string, selectedMs: number, selectedClock: { readonly day: string; readonly minute: number }, timeZone: string): number {
-  if (day === selectedClock.day) return selectedMs;
-  const [y, m, d] = day.split('-').map(Number);
-  const approxUtc = Date.UTC(y!, m! - 1, d!, Math.floor(selectedClock.minute / 60), selectedClock.minute % 60);
-  const off1 = timeZoneOffsetMinutesAt(approxUtc, timeZone);
-  const off2 = timeZoneOffsetMinutesAt(approxUtc - off1 * 60_000, timeZone);
-  return approxUtc - off2 * 60_000;
-}
 
 type VisibleRow = Exclude<ModelDaysRow, { readonly state: 'outside' }>;
 
@@ -88,7 +78,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   let controller: AbortController | null = null;
   let request: { key: string; days: readonly string[]; timeZone: string; atMs: number } | null = null;
   let rows: readonly ModelDaysRow[] = [];
-  /** User's explicit mode choice while open; null auto-selects Selected Hour on 09–18 local, else Daily Peak. */
+  /** User's explicit mode choice while open; defaults to Selected Hour when a clock is available. */
   let modeChoice: CompareMode | null = null;
   /** Redraws when the first shown run expires, so it stops counting. */
   let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -108,6 +98,10 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   const sampleCell = (sample: (ModelDayPeak | ModelHourSample) | null | undefined, best: number | null, units: UnitSystem, clock: Intl.DateTimeFormat, showTime: boolean) => {
     const td = element('td', undefined, 'model-compare-day');
     if (!sample) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
+    if ('partial' in sample && sample.partial) {
+      td.title = `${sample.partial.received}/${sample.partial.expected} frames`;
+      td.dataset.partial = '';
+    }
     const climbAt = 'climbAt' in sample ? sample.climbAt : null;
     // A day with climb data but none above zero reads `–`, as the card and route do.
     const climb = element('span', sample.climbMps === null && climbAt ? '–' : formatClimbRate(sample.climbMps, units), 'model-compare-climb');
@@ -152,10 +146,12 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const units = options.units(), now = options.now?.() ?? Date.now(), current = options.currentModel(), { days, timeZone } = request;
     const selectedIso = options.selectedValidTime?.() ?? null;
     const selectedMs = selectedIso ? Date.parse(selectedIso) : Number.NaN;
-    const selectedClock = Number.isFinite(selectedMs) ? zoneClock(selectedMs, timeZone) : null;
-    const selectedHour = selectedClock ? Math.floor(selectedClock.minute / 60) : -1;
-    const inDayHours = selectedClock !== null && selectedHour >= COMPARE_DAY_HOURS.first && selectedHour <= COMPARE_DAY_HOURS.last;
-    const mode: CompareMode = inDayHours ? (modeChoice ?? 'hour') : 'peak';
+    const selectedClock = zoneClock(selectedMs, timeZone);
+    const repeated = selectedClock && [-1, 1].some(direction => {
+      const adjacent = zoneClock(selectedMs + direction * 3_600_000, timeZone);
+      return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
+    });
+    const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
     const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
@@ -177,13 +173,13 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       });
       return btn;
     };
-    modes.append(modeBtn('hour', 'Selected Hour', !inDayHours), modeBtn('peak', 'Daily Peak'));
+    modes.append(modeBtn('hour', 'Selected Hour', !selectedClock), modeBtn('peak', 'Daily Peak'));
     const table = element('table', undefined, 'model-compare-table');
     const head = element('tr');
     head.append(element('th', 'Model'), ...days.map(day => element('th', formatShortDayLabel(day))));
     table.createTHead().append(head);
-    const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    const dayTargets = mode === 'hour' && selectedClock ? days.map(day => dayInstantMs(day, selectedMs, selectedClock, timeZone)) : [];
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone, ...(repeated ? { timeZoneName: 'shortOffset' } : {}), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const dayTargets = mode === 'hour' && selectedClock ? days.map(day => comparisonInstant(day, selectedMs, timeZone)) : [];
     const cellSample = (row: ModelDaysRow, day: string, index: number): ModelDayPeak | ModelHourSample | null =>
       row.state !== 'ready' ? null : mode === 'hour' ? hourSampleAt(row, dayTargets[index]!) : row.days[day] ?? null;
     // The strongest climb is marked only where at least two models give one.
@@ -226,7 +222,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const heightsWord = heights.size === 1 ? [...heights][0] : 'top/base';
     note.textContent = mode === 'hour'
       ? `${clock.format(new Date(selectedMs))} · BL mean wind · ${heightsWord} MSL`
-      : `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · BL mean wind · ${heightsWord} MSL`;
+      : `Peak net · Daylight · BL mean wind · ${heightsWord} MSL`;
     body.replaceChildren(modes, table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));
@@ -234,7 +230,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     if (status.textContent !== text) status.textContent = text;
   }
 
-  return {
+  const comparison: ModelComparison = {
     show(target, days, timeZone) {
       if (host !== target) {
         host = target;
@@ -252,7 +248,12 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         return;
       }
       const current = options.builds();
-      const key = `${point.lat},${point.lon}|${days.join(',')}|${timeZone}|${current.map(build => build.manifest.buildId).join(',')}`;
+      const selectedMs = Date.parse(options.selectedValidTime?.() ?? '');
+      const extra = Number.isFinite(selectedMs) && days.some(day => {
+        const ms = comparisonInstant(day, selectedMs, timeZone);
+        return Number.isFinite(ms) && !solarPosition(point.lat, point.lon, ms).isDaylight;
+      });
+      const key = `${extra ? selectedMs : ''}|${point.lat},${point.lon}|${days.join(',')}|${timeZone}|${current.map(build => build.manifest.buildId).join(',')}`;
       const now = options.now?.() ?? Date.now(), started = request?.key === key ? request.atMs : null;
       // The same view refetches only for a run that expired since it loaded; its live rows stay until replaced.
       const stale = started !== null && rows.some(row => row.state === 'ready' && row.build.expiresAtMs > started && !(row.build.expiresAtMs > now));
@@ -262,7 +263,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       request = { key, days, timeZone, atMs: now }; rows = stale ? rows : [];
       for (const [model, build] of loaded) if (!(build.expiresAtMs > now)) loaded.delete(model);
       compareModelDays(options.api, {
-        point, days, timeZone, signal: active.signal, pinned: current, builds: [...loaded.values()], now: options.now,
+        point, days, timeZone, selectedMs, signal: active.signal, pinned: current, builds: [...loaded.values()], now: options.now,
         onRows: next => {
           if (controller !== active) return;
           rows = next.map(row => row.state === 'loading' ? kept.find(old => old.model === row.model) ?? row : row);
@@ -280,6 +281,9 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       host = status = body = null;
       drawn = ''; drawnRows = null;
     },
-    refresh: () => render(true)
+    refresh() {
+      if (host && request) comparison.show(host, request.days, request.timeZone);
+    }
   };
+  return comparison;
 }
