@@ -83,18 +83,23 @@ function savedPacks(saved: SavedPlaces): SavedPack[] {
 
 function pointsInBounds(bounds: GeographicBounds, launches: readonly PackPoint[], line?: readonly PackPoint[]): PackPoint[] {
   const seen = new Set<string>(), points: PackPoint[] = [];
-  const add = ({ lat, lon }: PackPoint): boolean => {
+  const add = ({ lat, lon }: PackPoint, target: PackPoint[] = points): boolean => {
     const key = pointKey({ lat, lon });
     if (seen.has(key)) return false;
     seen.add(key);
-    points.push({ lat, lon });
+    target.push({ lat, lon });
     return true;
   };
   for (const point of launches) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point);
-  let routeAdded = 0;
-  for (const point of line ?? []) {
-    if (routeAdded >= MAX_ROUTE_POINTS) break;
-    if (withinGeographicBounds(point.lat, point.lon, bounds) && add(point)) routeAdded++;
+  const candidates: PackPoint[] = [];
+  for (const point of line ?? []) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point, candidates);
+  if (candidates.length <= MAX_ROUTE_POINTS) {
+    points.push(...candidates);
+  } else {
+    const last = candidates.length - 1;
+    for (let i = 0; i < MAX_ROUTE_POINTS; i++) {
+      points.push(candidates[Math.round(i * last / (MAX_ROUTE_POINTS - 1))]!);
+    }
   }
   return points;
 }

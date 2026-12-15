@@ -181,7 +181,7 @@ it('says how old what a pack holds is, from its last sync or else its newest run
   expect(packAge({ createdAt: at, syncedAt: at + 5_000, builds: [run(at)] }, at)).toBe('just now');
 });
 
-it('includes route turnpoints in pack.points, deduplicated against saved/recent launches and bounded on long routes', async () => {
+it('includes route turnpoints in pack.points, deduplicated against saved/recent launches and evenly sampled on long routes', async () => {
   const { packs } = device();
   const tp1 = { lat: 46.2, lon: 7.1 }; // matches saved `launch`
   const tp2 = { lat: 46.25, lon: 7.2 };
@@ -191,12 +191,52 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
   expect(routePack.points).toEqual([tp1, { lat: 46.22, lon: 7.15 }, tp2, tp3]);
 
-  // Long route with 20 unique turnpoints inside ROUTE_MAX bounds: capped at 12 route turnpoints (plus any saved/recent launches).
-  const longRoute = Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
-  await packs.sync({ launches: [], recent: [], route: longRoute });
-  const capped = packs.state.value.packs.find(pack => pack.id === 'route')!;
-  expect(capped.line).toHaveLength(20);
-  expect(capped.points).toEqual(longRoute.slice(0, 12));
+  // Route with exactly 12 unique in-bounds turnpoints retains all turnpoints in order.
+  const twelvePointRoute = Array.from({ length: 12 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
+  await packs.sync({ launches: [], recent: [], route: twelvePointRoute });
+  const exact = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(exact.points).toEqual(twelvePointRoute);
+
+  // 20-turnpoint out-and-goal route retains 12 evenly spaced points including start and destination.
+  const route20 = Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
+  await packs.sync({ launches: [], recent: [], route: route20 });
+  const capped20 = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(capped20.line).toHaveLength(20);
+  expect(capped20.points).toEqual([0, 2, 3, 5, 7, 9, 10, 12, 14, 16, 17, 19].map(i => route20[i]!));
+  expect(capped20.points![0]).toEqual(route20[0]);
+  expect(capped20.points!.at(-1)).toEqual(route20.at(-1));
+
+  // 30-turnpoint out-and-goal route retains 12 evenly spaced points including start and destination.
+  const route30 = Array.from({ length: 30 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
+  await packs.sync({ launches: [], recent: [], route: route30 });
+  const capped30 = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(capped30.line).toHaveLength(30);
+  expect(capped30.points).toEqual([0, 3, 5, 8, 11, 13, 16, 18, 21, 24, 26, 29].map(i => route30[i]!));
+  expect(capped30.points![0]).toEqual(route30[0]);
+  expect(capped30.points!.at(-1)).toEqual(route30.at(-1));
+
+  // Closed-loop out-and-return route matching line[0] deduplicates cleanly and retains the far turnaround.
+  const outbound = Array.from({ length: 16 }, (_, i) => ({ lat: 46.2 + i * 0.05, lon: 7.1 + i * 0.05 }));
+  const farTurnaround = outbound.at(-1)!;
+  const outAndReturn = [...outbound, ...outbound.slice(0, -1).reverse()];
+  await packs.sync({ launches: [], recent: [], route: outAndReturn });
+  const loopPack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(loopPack.points).toHaveLength(12);
+  expect(loopPack.points![0]).toEqual(outbound[0]);
+  expect(loopPack.points!.at(-1)).toEqual(farTurnaround);
+
+  // Out-and-return anchored at saved `launch` keeps launches first, deduplicates to 5 decimals, and retains the far turnaround.
+  const recentPoint = { lat: 46.22, lon: 7.15 };
+  const launchLoop = [
+    { lat: launch.lat + 0.000001, lon: launch.lon }, // within 5-decimal pointKey of `launch`
+    ...outbound.slice(1),
+    { lat: launch.lat, lon: launch.lon }
+  ];
+  await packs.sync({ launches: [launch], recent: [recentPoint], route: launchLoop });
+  const launchLoopPack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(launchLoopPack.points).toHaveLength(14); // 2 launches + 12 route candidates
+  expect(launchLoopPack.points!.slice(0, 2)).toEqual([{ lat: launch.lat, lon: launch.lon }, recentPoint]);
+  expect(launchLoopPack.points!.at(-1)).toEqual(farTurnaround);
   packs.dispose();
 });
 
