@@ -256,15 +256,16 @@ type Size = Awaited<ReturnType<Packs['estimate']>>;
 interface Kept { readonly frame: string; readonly id: string }
 
 function Transfer({ packs, pack, download }: { packs: Packs; pack: Pack; download(id: string): void }) {
+  const connected = online.value;
   const [size, setSize] = useState<PackEstimate | null>(null);
   useEffect(() => {
     const stop = new AbortController();
     setSize(null);
-    if (online.peek()) void packs.estimate(pack, stop.signal).then(value => { if (!stop.signal.aborted) setSize(value); }, () => {});
+    if (connected) void packs.estimate(pack, stop.signal).then(value => { if (!stop.signal.aborted) setSize(value); }, () => {});
     return () => stop.abort();
-  }, [pack, packs]);
+  }, [pack, packs, connected]);
   return (
-    <button type="button" class="packs-name packs-transfer" disabled={!online.value || packs.state.value.busy}
+    <button type="button" class="packs-name packs-transfer" disabled={!connected || packs.state.value.busy}
       onClick={() => download(pack.id)} aria-label={`Download ${pack.name}`}>
       <span>Download<small>{pack.name}</small></span>
       <Glyph id="terrain" width={14} height={14} />{size ? megabytes(size.map) : '—'}
