@@ -3,7 +3,7 @@
 
 import { byRank, isNoGo, limitHeightM, UNKNOWN_TAG, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { svgText as text } from './windgram-markup.ts';
+import { escapeMarkup, svgText as text } from './windgram-markup.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
 
@@ -12,6 +12,8 @@ import type { WindgramScale } from './windgram-vertical.ts';
  * limits flight (`limitsFlight`), so it draws a box and counts for the limit line.
  */
 export interface RouteAirspace {
+  readonly equipment?: ChartAirspace['equipment'];
+  readonly terrainMissing?: boolean;
   readonly tag: string;
   readonly kind: ChartAirspace['kind'];
   readonly boxed: boolean;
@@ -33,13 +35,22 @@ const rawY = (scale: WindgramScale, m: number) => scale.bottom - (m - scale.floo
 
 /** Floor and ceiling lines for each airspace along `runs`: each run a line through x and the profile hour drawn there. */
 export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly ChartAirspace[], runs: readonly (readonly { x: number; hour: PublishedForecastHour | undefined }[])[]): string {
+  let row = 0;
   return airspace.map(zone => {
-    const line = (limit: ChartLimit | null, dash: boolean) => limit
+    const line = (limit: ChartLimit | null, dash: boolean) => limit && !(zone.equipment && limit.agl &&
+      runs.some(run => run.some(({ hour }) => hour?.fineTerrainM == null && hour?.modelTerrainM == null)))
       ? `<path d="${runs.map(run => run.map(({ x, hour }, i) => `${i ? 'L' : 'M'}${fmt(x)} ${fmt(rawY(scale, limitHeightM(limit, hour)))}`).join('')).join('')}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>`
       : '';
+    if (zone.equipment) {
+      const x = runs[0]?.[0]?.x;
+      if (x === undefined) return '';
+      return `<g class="wg-as"><title>${escapeMarkup(zone.tag)}</title>${line(zone.floor, true)}${line(zone.ceiling, true)}${equipmentLabel(x, scale.top + 12 * ++row, zone.equipment)}</g>`;
+    }
     return `<g class="wg-as"${isNoGo(zone) ? ' data-nogo=""' : ''}>${line(zone.floor, false)}${line(zone.ceiling, true)}</g>`;
   }).join('');
 }
+
+const equipmentLabel = (x: number, y: number, code: string) => text(x + 3, y, code, 'class="wg-equipment" text-anchor="start"');
 
 /** Note attached to route flight-level airspace floors (drawn at 960 hPa, ISA −20 °C). */
 export const FL_FLOOR_NOTE = 'conservative floor (960 hPa)';
@@ -116,7 +127,19 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     const ceil = ceilPath ? `<path d="${ceilPath}" class="wg-as-line" data-ceiling=""/>` : '';
     return `<g class="wg-as"${nogo ? ' data-nogo=""' : ''}>${halo}<path d="${sides}" class="wg-as-line"/>${floor}${ceil}</g>`;
   }).join('');
-  return { shade, line };
+  const labels = new Map<string, number>();
+  const equipment = airspace.map(zone => {
+    const code = zone.equipment;
+    if (!code || zone.terrainMissing || (zone.floorM ?? -Infinity) >= scale.topM || (zone.ceilingM ?? Infinity) <= scale.floorM) return '';
+    return (zone.spans ?? [[zone.fromM, zone.toM]]).map(([fromM, toM]) => {
+      const box = routeBoxRect(scale, x, { ...zone, fromM, toM });
+      if (box.width <= 0 || box.height <= 0) return '';
+      const key = `${Math.round(box.x)},${Math.round(box.y)}`, row = labels.get(key) ?? 0;
+      labels.set(key, row + 1);
+      return `<g class="wg-as"><title>${escapeMarkup(zone.tag)}</title><rect class="wg-as-line" data-ceiling="" x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}"/>${equipmentLabel(box.x, box.y + 12 * (row + 1), code)}</g>`;
+    }).join('');
+  }).join('');
+  return { shade, line: equipment + line };
 }
 
 /** The box holding the cursor at `atM`, `heightM` m MSL, by rank (no-go, controlled, danger), then the lowest floor, if any. */
@@ -139,7 +162,7 @@ export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirsp
   const lowest = new Map<string, RouteAirspace>();
   for (const zone of airspace) {
     const seen = lowest.get(zone.tag);
-    if (zone.fromM < toM && fromM < zone.toM && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
+    if ((zone.spans ?? [[zone.fromM, zone.toM]]).some(([a, b]) => a < toM && fromM < b) && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
   }
   return ordered(scale, [...lowest.values()].map(zone => ({
     tag: zone.tag, nogo: isNoGo(zone), floor: zone.floorM, ceiling: zone.ceilingM, flFloor: zone.flFloor ?? /(?:^| )FL\d+$/.test(zone.tag)

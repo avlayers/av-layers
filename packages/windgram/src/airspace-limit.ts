@@ -15,6 +15,7 @@ export interface ChartLimit { readonly m: number; readonly agl?: boolean; readon
  * limits; a null floor is the surface, a null ceiling unlimited.
  */
 export interface ChartAirspace {
+  readonly equipment?: 'TMZ' | 'RMZ';
   readonly tag: string;
   readonly kind: 'ctl' | 'radio' | 'nogo' | 'danger';
   readonly cls: string;
@@ -70,6 +71,7 @@ export function siteFineTerrainM(siteTerrain: PointTerrain | null | undefined, f
 
 /** The point card's airspace: one zone, as a chart's box prints it. */
 export interface CardAirspace {
+  readonly equipment?: readonly { code: 'TMZ' | 'RMZ'; tag: string }[];
   /** The airspace failed to load: the card shows `?`. */
   readonly unknown?: true;
   readonly kind: ChartAirspace['kind'];
@@ -87,11 +89,7 @@ const RANK = { nogo: 0, ctl: 1, danger: 2, radio: 3 } as const;
 /** Which kind wins where airspace overlaps: no-go, then controlled, then danger. */
 export const byRank = (a: ChartAirspace['kind'], b: ChartAirspace['kind']) => RANK[a] - RANK[b];
 
-/**
- * Whether an airspace limits flight (the card's box, the route's boxes): no-go, controlled and danger ones. RMZ and TMZ
- * only ask for a radio, and an uncontrolled (F, G) one counts only with a published ceiling, as an ATZ: open-topped ones
- * are advisory areas.
- */
+/** Equipment and uncapped class F/G controlled zones stay outside the flight limit. */
 export const limitsFlight = (kind: ChartAirspace['kind'], cls: string, unlimited: boolean) =>
   kind !== 'radio' && !(kind === 'ctl' && (cls === 'F' || cls === 'G') && unlimited);
 const counts = (zone: ChartAirspace) => limitsFlight(zone.kind, zone.cls, !zone.ceiling);
@@ -104,8 +102,15 @@ const counts = (zone: ChartAirspace) => limitsFlight(zone.kind, zone.cls, !zone.
 export function cardAirspace(airspace: readonly ChartAirspace[], hour: LimitHour | undefined, launchM?: number): CardAirspace | null {
   if (airspace.some(zone => zone.unknown)) return { unknown: true, kind: 'ctl', cls: '?', inside: false, top: '', bottom: '', tags: [] };
   const groundM = groundOf(hour);
-  if (groundM === null) return null;
-  const standM = Math.max(groundM, launchM ?? groundM);
+  const standM = groundM === null ? null : Math.max(groundM, launchM ?? groundM);
+  const equipment = airspace.flatMap(({ equipment, tag, ceiling }) =>
+    equipment && (standM === null || !ceiling || limitHeightM(ceiling, hour) > standM) ? [{ code: equipment, tag }] : []);
+  const limit = standM === null ? null : flightLimit(airspace, hour, standM);
+  if (!equipment.length) return limit;
+  return limit ? { ...limit, equipment } : { equipment, kind: 'radio', cls: '', inside: false, top: '', bottom: '', tags: [] };
+}
+
+function flightLimit(airspace: readonly ChartAirspace[], hour: LimitHour | undefined, standM: number): CardAirspace | null {
   const zones = airspace.filter(counts).map(zone => ({
     zone, floor: zone.floor ? limitHeightM(zone.floor, hour) : -Infinity, ceiling: zone.ceiling ? limitHeightM(zone.ceiling, hour) : Infinity
   })).filter(item => item.ceiling > standM);

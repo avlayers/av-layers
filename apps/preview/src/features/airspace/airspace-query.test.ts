@@ -33,6 +33,16 @@ describe('airspace query', () => {
   ]);
   for (const [key, bytes] of tiles(result.areas, result.labels)) served.set(key, bytes);
 
+  it('keeps both class G equipment codes through tile encoding without inferring from names', async () => {
+    const source = build([5, 6, 20].map(type => ({
+      record: record({ _id: `t${type}`, type, icaoClass: 6, name: 'TEST' }), geometry: square(12, 45, 5)
+    })));
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const here = await airspaceAt(45, 12);
+    expect(here.map(zone => zone.equipment).sort()).toEqual(['RMZ', 'TMZ', undefined]);
+    expect(here.every(zone => zone.cls === 'G')).toBe(true);
+  });
+
   it('lists the airspace over a point lowest first, flight levels on pressure, holes left out', async () => {
     expect(await airspaceAt(45.93, 6.1)).toEqual([
       { tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1219.2, text: '4000' } },

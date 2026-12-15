@@ -150,6 +150,12 @@ export function verifyArchiveDigest(archiveBytes: Uint8Array, manifest: Airspace
   }
 }
 
+// Keep the last verified v1 tag usable until two v2 releases are available.
+function releaseFormat(release: GitHubRelease, requested?: number) {
+  return (requested === undefined ? [TILE_FORMAT, 1] : [requested])
+    .find(version => release.assets.some(asset => asset.name === archiveAssetName(version)));
+}
+
 /**
  * Selects up to `limit` newest published `airspace-*` releases for `format`.
  * Fails closed when no release matches `format` or when the newest matching release lacks its manifest.
@@ -157,16 +163,14 @@ export function verifyArchiveDigest(archiveBytes: Uint8Array, manifest: Airspace
  */
 export function selectAirspaceReleases(
   releases: readonly GitHubRelease[],
-  format: number,
+  format: number | undefined,
   limit = RETAINED_RELEASES
 ): { readonly selected: readonly GitHubRelease[]; readonly skippedLegacy: readonly string[] } {
-  const archiveName = archiveAssetName(format);
-  const manifestName = manifestAssetName(format);
   const publishedAirspace = releases.filter(
     release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name)
   );
   const matching = publishedAirspace
-    .filter(release => release.assets.some(asset => asset.name === archiveName))
+    .filter(release => releaseFormat(release, format) !== undefined)
     .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.tag_name.localeCompare(a.tag_name));
 
   if (matching.length === 0) {
@@ -179,12 +183,13 @@ export function selectAirspaceReleases(
       )
     )].sort((a, b) => a - b);
     const available = otherFormats.length > 0 ? ` (published formats: ${otherFormats.map(value => `v${value}`).join(', ')})` : '';
-    throw new Error(`No published airspace release found for tile format v${format}${available}`);
+    throw new Error(`No published airspace release found for tile format v${format ?? TILE_FORMAT}${available}`);
   }
 
   const selected: GitHubRelease[] = [];
   const skippedLegacy: string[] = [];
   for (const [index, release] of matching.slice(0, limit).entries()) {
+    const manifestName = manifestAssetName(releaseFormat(release, format)!);
     const hasManifest = release.assets.some(asset => asset.name === manifestName);
     if (!hasManifest) {
       if (index === 0) {
@@ -220,17 +225,21 @@ const ghReleaseClient: ReleaseClient = {
   }
 };
 
+function skippedWarning(tag: string, releases: readonly GitHubRelease[], requested?: number): string {
+  const version = releaseFormat(releases.find(release => release.tag_name === tag)!, requested)!;
+  return `Skipping unverified legacy airspace release ${tag} without ${manifestAssetName(version)}`;
+}
+
 /** Verifies that at least one published airspace release satisfies `format` and has its manifest, without downloading archives. */
 export async function checkAirspaceReleases(options: CheckAirspaceOptions): Promise<CheckAirspaceResult> {
-  const format = options.format ?? TILE_FORMAT;
+  const requested = options.format;
   const client = options.client ?? ghReleaseClient;
-  const manifestName = manifestAssetName(format);
 
   const releases = await client.listReleases(options.repo);
-  const { selected, skippedLegacy } = selectAirspaceReleases(releases, format);
+  const { selected, skippedLegacy } = selectAirspaceReleases(releases, requested);
   const selectedTags = selected.map(release => release.tag_name);
   const warnings = skippedLegacy.map(
-    tag => `Skipping unverified legacy airspace release ${tag} without ${manifestName}`
+    tag => skippedWarning(tag, releases, requested)
   );
 
   return {
@@ -243,22 +252,22 @@ export async function checkAirspaceReleases(options: CheckAirspaceOptions): Prom
 
 /** Downloads, digest-verifies, and stages the two newest airspace releases matching `format`. */
 export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Promise<FetchAirspaceResult> {
-  const format = options.format ?? TILE_FORMAT;
+  const requested = options.format;
   const client = options.client ?? ghReleaseClient;
   const nowMs = options.nowMs ?? Date.now();
-  const archiveName = archiveAssetName(format);
-  const manifestName = manifestAssetName(format);
 
   const releases = await client.listReleases(options.repo);
-  const { selected, skippedLegacy } = selectAirspaceReleases(releases, format);
+  const { selected, skippedLegacy } = selectAirspaceReleases(releases, requested);
 
   const warnings: string[] = skippedLegacy.map(
-    tag => `Skipping unverified legacy airspace release ${tag} without ${manifestName}`
+    tag => skippedWarning(tag, releases, requested)
   );
   const stagedTags: string[] = [];
   const manifests: Record<string, AirspaceReleaseManifest> = {};
 
   for (const release of selected) {
+    const format = releaseFormat(release, requested)!;
+    const archiveName = archiveAssetName(format), manifestName = manifestAssetName(format);
     const tag = release.tag_name;
     const tagMatch = PRODUCTION_TAG_RE.exec(tag);
     if (!tagMatch) {
@@ -329,8 +338,7 @@ function requireFlag(flags: Record<string, string>, name: string): string {
   return value;
 }
 
-function parseFormatFlag(value: string | undefined): number {
-  if (value === undefined) return TILE_FORMAT;
+function parseFormatFlag(value: string): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) {
     throw new Error(`Invalid --format value: "${value}"`);
@@ -367,10 +375,10 @@ export async function runCli(argv: readonly string[], client?: ReleaseClient): P
   if (command === 'check') {
     const repo = flags.repo ?? process.env.GITHUB_REPOSITORY;
     if (!repo) throw new Error('Missing required --repo or GITHUB_REPOSITORY');
-    const format = parseFormatFlag(flags.format);
-    const result = await checkAirspaceReleases({ repo, format, client });
+    const version = flags.format === undefined ? {} : { format: parseFormatFlag(flags.format) };
+    const result = await checkAirspaceReleases({ repo, ...version, client });
     for (const warning of result.warnings) console.log(`::warning::${warning}`);
-    console.log(`Airspace release check passed (v${format}): ${result.selectedTags.join(', ')}`);
+    console.log(`Airspace release check passed: ${result.selectedTags.join(', ')}`);
     return;
   }
 
@@ -378,8 +386,8 @@ export async function runCli(argv: readonly string[], client?: ReleaseClient): P
     const repo = flags.repo ?? process.env.GITHUB_REPOSITORY;
     if (!repo) throw new Error('Missing required --repo or GITHUB_REPOSITORY');
     const destRoot = requireFlag(flags, 'dest');
-    const format = parseFormatFlag(flags.format);
-    const result = await fetchAirspaceReleases({ repo, destRoot, format, client });
+    const version = flags.format === undefined ? {} : { format: parseFormatFlag(flags.format) };
+    const result = await fetchAirspaceReleases({ repo, destRoot, ...version, client });
     for (const warning of result.warnings) console.log(`::warning::${warning}`);
     if (process.env.GITHUB_ENV) {
       appendFileSync(process.env.GITHUB_ENV, `VITE_AIRSPACE=${result.primaryTag}\n`);
