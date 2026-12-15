@@ -12,6 +12,16 @@ const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> =
 });
 
 describe('routeSectionSvg', () => {
+  it('breaks terrain at missing samples and preserves the known edges of each run', () => {
+    const data = input([600, 800, NaN, 1000, 900].map((groundM, i) => column(i * 10_000, { groundM })));
+    const { groundAt } = routeSectionLayout(data);
+    expect([5000, 10_000, 30_000, 35_000].map(groundAt)).toEqual([700, 800, 1000, 950]);
+    for (const at of [15_000, 20_000, 25_000]) expect(groundAt(at)).toBeNaN();
+    const svg = routeSectionSvg(data);
+    expect(svg.match(/class="route-section-ground"/g)).toHaveLength(2);
+    expect(svg).not.toContain('NaN');
+  });
+
   it('draws wind rows by height in place of the boundary-layer barbs, and the night after sunset', () => {
     const winds = [0, 20_000, 40_000].flatMap(atM => [1000, 1800, 2600].map(heightM => ({ atM, heightM, fromDeg: 270, mps: 8 })));
     const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)], { height: 220, winds, sunsetAtM: 30_000 }));
