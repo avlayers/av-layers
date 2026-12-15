@@ -75,7 +75,20 @@ describe('airspace query', () => {
     ]);
     expect(zones.map(zone => zone.flFloor ?? false)).toEqual([false, true, false, false]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
-    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
+    expect(r99).toMatchObject({ floorM: null, ceilingM: null, boxed: false });
+  });
+
+  it('withholds AGL projections across terrain gaps while keeping the published limits and tile coverage', async () => {
+    const agl = (value: number) => ({ value, unit: 0, referenceDatum: 0 });
+    const source = build([{ record: record({ lowerLimit: agl(150), upperLimit: agl(500) }), geometry: square(-81, 45, 5) }]);
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const route = [{ lat: 45, lon: -81 }, { lat: 45, lon: -80.99 }];
+    const gap = await read(route, [900, NaN, NaN, 900]);
+    expect(gap.unknown).toEqual([]);
+    expect(gap.zones).toMatchObject([{ tag: expect.stringContaining('150m AGL–500m AGL'), floorM: null, ceilingM: null, boxed: false }]);
+    expect(await along(route, [900, 2100, 1500, 900])).toMatchObject([{ floorM: 1050, ceilingM: 2600, boxed: true }]);
+    const fixed = [{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.07 }];
+    expect(await along(fixed, [900, NaN, NaN, 900])).toEqual(await along(fixed, [900, 2100, 1500, 900]));
   });
 
   it('counts AGL floors from the lowest ground and ceilings from the highest', async () => {

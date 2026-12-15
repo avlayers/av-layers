@@ -324,7 +324,9 @@ Caps can only lower quality, and the lowest names the reason:
 - Wind, in three bands. Low: the strongest within 500 m of the ground. Near
   the terrain: the strongest from there to 500 m above the ridge, whatever
   the thermal top, with the wind 1,000 m above model terrain weighed in by
-  relief. Clear: the strongest from there up to the usable top. Each band
+  relief. Clear: the strongest from there up to the usable top. From v14 each
+  non-empty band includes both endpoints and all interior levels. Interpolate
+  the horizontal wind components before taking the speed. Each band
   eases from the launch curve toward a gentler one as $w^*$ rises from 1.5 to
   3 m/s, fully in flat terrain and not at all near mountain ridges. Clear wind
   eases at least halfway, and fully once the usable top is 2,000 m above the

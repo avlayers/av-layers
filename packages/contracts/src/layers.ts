@@ -112,7 +112,8 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 13 sets the low-cloud check bit
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 14 samples both endpoints of
+ * every non-empty wind band. Version 13 sets the low-cloud check bit
  * (bit 12 in the reason code) whenever corroborated low cloud caps the column below `missingHazardDataStars`, so lower
  * or tying caps and hazards preserve it. Version 12 evaluates wind, rain and storm
  * hazards, weather flags and check bits at every valid hour while gating thermal quality and stars on daylight
@@ -133,7 +134,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 13;
+const STAR_RATING_METHOD_VERSION = 14;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave

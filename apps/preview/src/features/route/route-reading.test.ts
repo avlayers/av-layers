@@ -7,13 +7,15 @@ import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { METRES_PER_DEGREE } from '../map/mercator';
 import { PER_FRAME, RouteForecast } from './route-forecast';
-import { clearedGround, CONDITION_COLOUR, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legSpeeds, legWinds, roughArrival, segmentColour, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { clearedGround, CONDITION_COLOUR, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legWinds, roughArrival, segmentColour, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
   covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
+const legSpeeds = (points: Parameters<typeof legWinds>[0], samples: RouteSample[], values: RouteSampleValues[], speedMps: number) =>
+  legWinds(points, samples, values).map(leg => legSpeed(leg, speedMps));
 const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM / 111_000, leg, etaMs: 0, frame: 'f' });
 /** The verdict over `line`, or over one ground height per sample. */
 const verdict = (samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, line?: GroundLine) =>
