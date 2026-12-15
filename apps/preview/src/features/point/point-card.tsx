@@ -1,4 +1,6 @@
-import { formatAltitude, formatClimbRate } from '@av/client';
+import { online } from '../../platform/network';
+import { hasPacks } from '../packs/pack-flag';
+import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
@@ -110,12 +112,38 @@ export function pointLaunchHref(
 }
 
 /** The card for the store's point while its Windgram is closed: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
+function Nearest({ at, model, build, frame, units, open, list }: {
+  at: GeoPoint; model: string; build: string; frame: string; units: UnitSystem;
+  open(point: GeoPoint & { name: string }): void; list(): void;
+}) {
+  const [offer, setOffer] = useState<Awaited<ReturnType<typeof import('../packs/point-inventory').nearestHeld>>>(null);
+  useEffect(() => {
+    let active = true;
+    void import('../packs/point-inventory').then(module => module.nearestHeld(at, model, build, frame, Date.now())).then(result => {
+      if (active) setOffer(result);
+    }, () => {});
+    return () => { active = false; };
+  }, [at, model, build, frame]);
+  if (!offer) return <button type="button" class="point-place-edit" onClick={list}>Saved Windgrams</button>;
+  const { metres, name } = offer;
+  const distance = metres < 1000
+    ? units === 'imperial' ? `${Math.round(metres / 0.3048)} ft` : `${Math.round(metres)} m`
+    : units === 'imperial' ? `${(metres / 1609.344).toFixed(1)} mi` : `${(metres / 1000).toFixed(1)} km`;
+  return (
+    <button type="button" class="point-place-edit" aria-label={`Open nearest · ${name} · ${distance}`}
+      onClick={() => open({ ...offer.point, name })}>{name} · {distance} →</button>
+  );
+}
+
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
   const { units, reference, theme } = intent, { timeZone } = forecast;
+  const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
+  const miss = open && failed && !online.value && hasPacks();
+  const at = point.at, model = forecast.build?.manifest.model, build = forecast.build?.manifest.buildId, frame = forecast.selectedFrame;
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
@@ -183,6 +211,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
+        {back && at?.lat === back.to.lat && at.lon === back.to.lon ? (
+          <button type="button" class="point-place-edit" aria-label="Back" onClick={() => { setBack(null); commands.openSite({ ...back.from, name: '' }); }}>←</button>
+        ) : null}
         {place ? (
           <div class="point-summary-title">
             <span class="point-summary-name">
@@ -226,7 +257,12 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       <div class="point-summary-body">
         <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel} />
         {failed ? (
-          <p class="point-summary-failed" role="status">Forecast unavailable</p>
+          <div class="point-summary-failed" role="status">
+            {miss && at && model && build && frame
+              ? <Nearest key={`${at.lat}:${at.lon}:${build}:${frame}`} at={at} model={model} build={build} frame={frame} units={units}
+                  list={commands.togglePacks} open={destination => { setBack({ from: at, to: destination }); commands.openSite(destination); }} />
+              : 'Forecast unavailable'}
+          </div>
         ) : (
           <div class="point-summary-lines">
             <div class="point-line">

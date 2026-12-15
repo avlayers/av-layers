@@ -1,7 +1,7 @@
 import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
-import type { GeographicBounds } from '@av/contracts/geometry';
+import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
 import { PACK_POLICY, offlineRoute, setSyncPolicy, syncPolicy, ROUTE_PACK, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
@@ -9,7 +9,8 @@ import { browserPacks } from './browser-packs';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
-import { keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
+import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
+import { pointKey, type PackPoint, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
@@ -255,6 +256,62 @@ type Size = Awaited<ReturnType<Packs['estimate']>>;
 /** The frame the last press of Download took, and the pack it made. */
 interface Kept { readonly frame: string; readonly id: string }
 
+function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: PackPoint; deps: PackSessionDeps }) {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof inventory>>>([]);
+  const [size, setSize] = useState<number | null>(null);
+  const [replace, setReplace] = useState('');
+  const held = packs.state.value.packs;
+  const launch = deps.launch(pin, 50);
+  const point = launch && 'lat' in launch && 'lon' in launch ? launch as PackPoint : pin;
+  const key = pointKey(point);
+  const inside = withinGeographicBounds(point.lat, point.lon, pack.bounds);
+  const fresh = inside && !pack.points?.some(item => pointKey(item) === key);
+  const full = (pack.added?.length ?? 0) >= MAX_EXTRA_POINTS;
+  const name = (at: PackPoint) => deps.launch(at, 1)?.name ?? pointKey(at);
+  useEffect(() => {
+    let current = true;
+    void inventory(pack, held, deps.instant?.() ?? null, Date.now(), apiBaseUrl.replace(/\/+$/, '')).then(list => {
+      if (current) setRows(list);
+    }, () => {});
+    return () => { current = false; };
+  }, [pack, held, deps]);
+  useEffect(() => {
+    let current = true;
+    setSize(null);
+    if (fresh) void packs.pointSize(pack, { lat: point.lat, lon: point.lon }).then(bytes => { if (current) setSize(bytes); }, () => {});
+    return () => { current = false; };
+  }, [packs, pack, fresh, point.lat, point.lon]);
+  return (
+    <div class="packs-windgrams">
+      {rows.map(({ point: at, models }) => (
+        <div key={pointKey(at)}>
+          <strong>{name(at)}</strong>
+          {models.length ? models.map(run => (
+            <div key={run.buildId}>
+              <span>{run.model.toUpperCase()}</span>
+              <time>{new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: deps.zone?.(at) ?? 'UTC' }).format(run.throughMs)}</time>
+              <span>{run.status}</span>
+            </div>
+          )) : <span>Queued</span>}
+        </div>
+      ))}
+      {fresh && full ? (
+        <select aria-label="Replace point" value={replace} onChange={event => setReplace(event.currentTarget.value)}>
+          <option value="">Replace point</option>
+          {pack.added?.map(item => <option key={pointKey(item)} value={pointKey(item)}>{name(item)}</option>)}
+        </select>
+      ) : null}
+      {fresh ? (
+        <button class="packs-name" disabled={!online.value || size === null || (full && !replace) || packs.state.value.busy}
+          onClick={() => void packs.addPoint(pack.id, { lat: point.lat, lon: point.lon }, full ? replace : undefined)}>
+          <span>Add point<small>{name(point)}</small></span>
+          {size === null ? '—' : megabytes(size)}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function Transfer({ packs, pack, download }: { packs: Packs; pack: Pack; download(id: string): void }) {
   const [size, setSize] = useState<PackEstimate | null>(null);
   useEffect(() => {
@@ -273,8 +330,9 @@ function Transfer({ packs, pack, download }: { packs: Packs; pack: Pack; downloa
   );
 }
 
-function Panel({ packs, tab, onPolicy, bounds, bytes, stale, kept, listOpen, picked, clock, onFrame, onDownload, onClose, onFly, onRetry, onDelete }: {
+function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, listOpen, picked, clock, onFrame, onDownload, onClose, onFly, onRetry, onDelete }: {
   packs: Packs; tab: boolean; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>; clock: Signal<number>;
+  pin: Signal<PackPoint | null>; deps: PackSessionDeps;
   onPolicy(): void; onFrame(): void; onDownload(): void; onClose(): void; onFly(pack: Pack): void; onRetry(id?: string): void; onDelete(pack: Pack): void;
 }) {
   void clock.value;
@@ -293,6 +351,7 @@ function Panel({ packs, tab, onPolicy, bounds, bytes, stale, kept, listOpen, pic
   const ids = held.map(pack => pack.id).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
   const order = useMemo(() => listed(held, state, now).map(pack => pack.id), [listOpen.value, ids]);
+  const [expanded, setExpanded] = useState('');
   const keep = keepNoted(tab, held.length);
   const next = held.find(pack => pack.id === (picked.value ?? order[0]));
   // The frame is what downloads: measured once drawn, and again when the line moves its bottom edge.
@@ -324,13 +383,14 @@ function Panel({ packs, tab, onPolicy, bounds, bytes, stale, kept, listOpen, pic
             <ul class="packs-list">
               {order.flatMap(id => held.find(pack => pack.id === id) ?? []).map(pack => (
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
-                  <button type="button" class="packs-name" onClick={() => onFly(pack)}><span>{pack.name}<small>{facts(pack)}</small></span></button>
+                  <button type="button" class="packs-name" aria-expanded={expanded === pack.id} onClick={() => { setExpanded(expanded === pack.id ? '' : pack.id); onFly(pack); }}><span>{pack.name}<small>{facts(pack)} · {pack.points?.length ?? 0} Windgram{pack.points?.length === 1 ? '' : 's'}</small></span></button>
                   {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
                   <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state, now) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
                   <RowState pack={pack} state={state} now={now} onRetry={() => onRetry(pack.id)} />
                   {followsSaved(pack)
                     ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
                     : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
+                  {expanded === pack.id && listOpen.value && pin.value ? <Windgrams packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
                 </li>
               ))}
             </ul>
@@ -377,6 +437,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     void navigator.serviceWorker.ready.then(() => { if (!generation) shell.value = true; });
   }
   const packs = browserPacks(apiBaseUrl, followWorker, deps.foreground);
+  const pin = signal<PackPoint | null>(null);
   const bounds = signal<GeographicBounds | null>(null), bytes = signal<Size | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
   const deleted = new Set<string>(), pending = signal<Pack | null>(null), clock = signal(Date.now());
   // The list alone, not the state: progress changes the state ten times a second, and what reads the list must not run for each.
@@ -521,13 +582,18 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   function show(next: boolean): void {
     if (open === next) return;
     open = next;
+    if (open) {
+      const center = map.getCenter?.();
+      pin.value = deps.pin?.() ?? (center ? { lat: center.lat, lon: center.lng } : null);
+      if (!online.peek()) listOpen.value = true;
+    }
     deps.opened(open);
     if (open) {
       if (!iosHinted && !hasPacks() && packs.state.value.packs.length === 0 && tab) {
         iosHinted = true;
         deps.hint('Add to Home Screen');
       }
-      render(<Panel packs={packs} tab={tab} onPolicy={catchUp} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked} clock={clock} onFrame={measure}
+      render(<Panel packs={packs} tab={tab} pin={pin} deps={deps} onPolicy={catchUp} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked} clock={clock} onFrame={measure}
         onDownload={() => {
           const area = bounds.value, id = crypto.randomUUID();
           if (!area) return;

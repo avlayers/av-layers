@@ -29,7 +29,8 @@ const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES =
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
 /** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/preview-performance.md). */
-const STORED_RATIO = 0.3, POINT_FRAME_BYTES = 5_600;
+const STORED_RATIO = 0.3;
+export const POINT_FRAME_BYTES = 5_600;
 
 interface CatalogEntry { readonly model: string; readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds; readonly latestBuildId?: string }
 

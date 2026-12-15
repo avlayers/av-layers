@@ -377,6 +377,8 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       followsSaved: (pack: Pick<Pack, 'id'>) => pack.id === 'route' || pack.id.startsWith('site:'),
       createPacks: (): Packs => ({
         state: packsState,
+        pointSize: vi.fn(async () => 100),
+        addPoint: vi.fn(async () => {}),
         estimate: vi.fn(async () => ({ map: 0, weather: 0, headroom: 0 })),
         add: vi.fn(async () => {}),
         progress: () => null,
@@ -460,6 +462,18 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       get lastProgress() { return lastProgress!; }
     };
   }
+
+  it('shows the held Windgram count beside the area', async () => {
+    const pack = { ...makePack('area', 'Alps', [6, 45, 7, 46], [], 0), points: [{ lat: 45.2, lon: 6.2 }] };
+    const env = await mountSession({ now: Date.now(), packs: [pack] });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    session.toggle();
+    expect(env.host.querySelector('.packs-list small')?.textContent).toContain('1 Windgram');
+    env.fakeMap.emit('remove');
+  });
 
   it('waits for a tap on an unknown connection and stores the download preference', async () => {
     const env = await mountSession({ now: Date.now(), packs: [], online: true });

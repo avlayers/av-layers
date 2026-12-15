@@ -89,6 +89,9 @@ interface PackSession {
 
 export interface PackSessionDeps {
   readonly root: HTMLElement;
+  readonly pin?: () => { lat: number; lon: number } | null;
+  readonly instant?: () => string | null;
+  readonly zone?: (at: { lat: number; lon: number }) => string | undefined;
   readonly foreground?: () => boolean;
   readonly map: maplibregl.Map;
   /** The known launch nearest `at` within `radiusM` metres: a pack framed over it takes its name. */

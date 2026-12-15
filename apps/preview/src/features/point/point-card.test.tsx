@@ -6,6 +6,7 @@ import { Window } from 'happy-dom';
 import { assessHour, type PointCardStars, type PointCardValues, type StarFactor } from '@av/client';
 import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
 import { starHour } from '../../../../../tests/hour-fixture';
+import { online } from '../../platform/network';
 import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
@@ -14,6 +15,40 @@ import { DayStrip, hazardCue } from './point-widgets';
 import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
+
+it('keeps an offline miss empty until the pilot opens the nearby profile, with Back to the pin', async () => {
+  const win = new Window(), wasOnline = online.peek(), host = win.document.createElement('div') as unknown as HTMLElement;
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'av.packs' ? '1' : null });
+  const connection = online as { value: boolean };
+  connection.value = false;
+  const pin = { lat: 45, lon: 7 }, nearby = { lat: 45.01, lon: 7 };
+  const nearestHeld = vi.fn(async () => ({ point: nearby, name: 'Ridge', metres: 1112 }));
+  vi.doMock('../packs/point-inventory', () => ({ nearestHeld }));
+  const store = createPreviewStore(createStartup('', null).initial), openSite = vi.fn();
+  const commands = { pointElsewhere: () => null, openSite, togglePacks: vi.fn() };
+  try {
+    store.writer.forecast({ build: { manifest: { model: 'gfs', buildId: 'run', frames: [] } } as never, selectedFrame: 'f001' });
+    store.writer.point({ open: true, at: pin, failed: true });
+    render(<PointCard store={store} commands={commands as never} />, host);
+    await vi.waitFor(() => expect(host.textContent).toContain('Ridge'));
+    expect(nearestHeld).toHaveBeenCalledWith(pin, 'gfs', 'run', 'f001', expect.any(Number));
+    expect(openSite).not.toHaveBeenCalled();
+    expect(host.querySelector('.point-summary-lines')).toBeNull();
+    host.querySelector<HTMLButtonElement>('.point-summary-failed button')!.click();
+    expect(openSite).toHaveBeenCalledWith({ ...nearby, name: 'Ridge' });
+    store.writer.point({ at: nearby, failed: false });
+    render(<PointCard store={store} commands={commands as never} />, host);
+    host.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
+    expect(openSite).toHaveBeenLastCalledWith({ ...pin, name: '' });
+  } finally {
+    render(null, host);
+    connection.value = wasOnline;
+    vi.doUnmock('../packs/point-inventory');
+    vi.unstubAllGlobals();
+    await win.happyDOM.close();
+  }
+});
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 

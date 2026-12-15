@@ -74,11 +74,16 @@
   .packs-size[data-stale] { opacity: var(--av-disabled); }
   .packs-size[data-tone="warn"] { color: var(--av-text-warn); }
   .packs-pop {
+    overflow-y: auto;
     left: 0; bottom: calc(100% + 10px);
     display: flex; flex-direction: column; gap: 4px; width: min(300px, calc(100vw - 32px)); max-height: min(420px, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 96px)); padding: 6px;
   }
   .packs-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-  .packs-list > li { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+  .packs-windgrams { flex: 0 0 100%; font-size: 0.75rem; padding: 0 8px 6px; }
+  .packs-windgrams > div { padding: 5px 0; }
+  .packs-windgrams > div > div { display: flex; justify-content: space-between; }
+  .packs-windgrams .packs-name { width: 100%; color: var(--av-accent); }
+  .packs-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; }
   .packs-name {
     display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent;
     color: inherit; font: 600 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer;

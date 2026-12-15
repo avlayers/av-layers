@@ -4,8 +4,10 @@ import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from 
 import { readStored, writeStored } from '../../platform/storage';
 import { flagPacks } from './pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
-import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, assetKey, clearPackStore, openPackStore, PackQuotaError, pointKey, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { downloadPoints } from './pack-points';
+import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
+import { POINT_FRAME_BYTES, createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, pointKey, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -114,6 +116,8 @@ export interface Packs {
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
   progress(): number | null;
   remove(id: string): Promise<void>;
+  pointSize(pack: Pack, point: PackPoint): Promise<number | null>;
+  addPoint(id: string, point: PackPoint, replace?: string): Promise<void>;
   /**
    * Brings every pack up to date: resumes what stopped, fetches new runs. With `saved`, first makes the packs of
    * saved launches and the saved route follow it. `state.failed` says whether any stopped short.
@@ -282,7 +286,7 @@ export function createPacks(env: Environment): Packs {
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { if (paused.delete(pack.id)) persist(); await tx.store.delete(pack.id); changed = removed = true; }
     const keptPoints = new Set<string>();
     for (const pack of next) {
-      const points = pointsInBounds(pack.bounds, launches, pack.line);
+      const points = pointsInBounds(pack.bounds, [...(pack.added ?? []), ...launches], pack.line);
       for (const point of points) keptPoints.add(pointKey(point));
       const kept = { ...pack, points };
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await tx.store.put(kept); changed = true; }
@@ -323,9 +327,56 @@ export function createPacks(env: Environment): Packs {
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
+  async function pointSize(pack: Pack, point: PackPoint): Promise<number | null> {
+    const db = await open(), runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
+    if (!runs.length) return null;
+    let bytes = 0;
+    for (const run of runs) {
+      if (await hasPoint(db, run.buildId, point)) continue;
+      const frames = await heldFrames(env.caches, env.api, run);
+      if (!frames.length) return null;
+      bytes += frames.length * POINT_FRAME_BYTES;
+    }
+    return bytes;
+  }
+
   void list().catch(() => {});
   return {
     state,
+    pointSize,
+    addPoint(id, point, replace) {
+      return serial(async (signal, targets) => {
+        const db = await open();
+        if (await switchedOff(db) || signal.aborted) return;
+        const pack = await db.get('packs', id);
+        if (!pack || !withinGeographicBounds(point.lat, point.lon, pack.bounds) || pack.points?.some(item => pointKey(item) === pointKey(point))) return;
+        const keep = (item: PackPoint) => pointKey(item) !== replace;
+        const added = (pack.added ?? []).filter(keep);
+        if (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0))) return;
+        const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
+        if (bytes === null) { patch({ failed: 'network' }); return; }
+        if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
+        const runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
+        if (!runs.length) return;
+        const total = runs.length;
+        let done = 0;
+        patch({ failed: null, active: { id, done, total } });
+        try {
+          for (const run of runs) {
+            if (!await downloadPoints({ ...env, store: db }, run, [point], signal, () => patch({ active: { id, done: ++done, total } }))) throw new Error('Point unavailable');
+          }
+          const tx = db.transaction('packs', 'readwrite'), current = await tx.store.get(id);
+          if (!signal.aborted && current && JSON.stringify(current) === JSON.stringify(pack)) {
+            await tx.store.put({ ...current, added: [...added, point], points: [...(current.points ?? []).filter(keep), point] });
+          }
+          await tx.done;
+          broadcast();
+          targets.delete(id);
+        } catch (error) {
+          if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || (error instanceof DOMException && error.name === 'QuotaExceededError') ? 'full' : 'network' });
+        } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
+      }, true, id);
+    },
     async estimate(area, signal, saved) {
       const target = 'bounds' in area ? area : { bounds: area };
       const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
