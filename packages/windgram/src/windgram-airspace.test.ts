@@ -82,6 +82,17 @@ describe('charts', () => {
       expect(missing.line).not.toContain('<rect');
     });
 
+    it('stacks adjacent equipment labels inside the right edge without moving their spans', () => {
+      const { line } = routeAirspaceMarkup(scale, x, [
+        { ...zone('RMZ G', 'radio', 9300, 9700, null, 2000, false), equipment: 'RMZ' },
+        { ...zone('TMZ G', 'radio', 9800, 10000, null, 2000, false), equipment: 'TMZ' }
+      ], undefined, 100);
+      expect(line).toContain('x="93" y="110" width="4"');
+      expect(line).toContain('x="98" y="110" width="2"');
+      expect(line).toContain('<text x="71" y="122"');
+      expect(line).toContain('<text x="71" y="134"');
+    });
+
     it('hatches each volume and draws individual [floor, ceiling] perimeters without joining unrelated heights', () => {
       const { shade, line } = routeAirspaceMarkup(scale, x, [ctr, tma, zone('R', 'nogo', 20_000, 21_000, null, 1000)]);
       expect(shade.match(/wg-as-shade/g)).toHaveLength(3);

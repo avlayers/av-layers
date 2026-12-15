@@ -120,7 +120,7 @@ export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, z
  * it count as surface.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[],
-  lowestGround: (fromM: number, toM: number) => number = () => NaN): { shade: string; line: string } {
+  lowestGround: (fromM: number, toM: number) => number = () => NaN, right = Infinity): { shade: string; line: string } {
   // Draw lower-rank volumes first so higher-rank boundaries paint on top where zones overlap.
   const boxes = shown(scale, airspace)
     .map(zone => ({ zone, groundM: lowestGround(zone.fromM, zone.toM) }))
@@ -141,20 +141,29 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     const ceil = ceilPath ? `<path d="${ceilPath}" class="wg-as-line" data-ceiling=""/>` : '';
     return `<g class="wg-as"${nogo ? ' data-nogo=""' : ''}>${halo}<path d="${sides}" class="wg-as-line"/>${floor}${ceil}</g>`;
   }).join('');
-  const labels = new Map<string, number>();
+  const labels: { x: number; y: number }[] = [];
+  function label(at: number, top: number, code: string) {
+    const width = 32, height = 12, left = Math.max(x(0), Math.min(at, right - width));
+    const base = Math.min(top + height, scale.bottom - 2);
+    for (const y of [base, base + height, base - height]) {
+      if (y < scale.top + height || y > scale.bottom - 2) continue;
+      if (labels.some(p => Math.abs(left - p.x) < width && Math.abs(y - p.y) < height)) continue;
+      labels.push({ x: left, y });
+      return equipmentLabel(left, y, code);
+    }
+    return '';
+  }
   const equipment = airspace.map(zone => {
     const code = zone.equipment;
     if (!code || (zone.floorM ?? -Infinity) >= scale.topM || (zone.ceilingM ?? Infinity) <= scale.floorM) return '';
     return (zone.spans ?? [[zone.fromM, zone.toM]]).map(([fromM, toM]) => {
       const box = routeBoxRect(scale, x, { ...zone, fromM, toM });
       if (box.width <= 0 || box.height <= 0) return '';
-      const key = `${Math.round(box.x)},${Math.round(box.y)}`, row = labels.get(key) ?? 0;
-      labels.set(key, row + 1);
       const known = zone.floorM ?? zone.ceilingM;
       const outline = zone.terrainMissing
         ? known === null ? '' : `<path class="wg-as-line" data-ceiling="" d="M${fmt(box.x)} ${fmt(rawY(scale, known))}h${fmt(box.width)}"/>`
         : `<rect class="wg-as-line" data-ceiling="" x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}"/>`;
-      return `<g class="wg-as"><title>${escapeMarkup(zone.tag)}</title>${outline}${equipmentLabel(box.x, box.y + 12 * (row + 1), code)}</g>`;
+      return `<g class="wg-as"><title>${escapeMarkup(zone.tag)}</title>${outline}${label(box.x, box.y, code)}</g>`;
     }).join('');
   }).join('');
   return { shade, line: equipment + line };
