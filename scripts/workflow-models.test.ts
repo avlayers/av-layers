@@ -15,10 +15,35 @@ it('selects registered models with their fixed configured caps', () => {
   expect(selectWorkflowModels({ kind: 'health' })).toEqual(enrolled('production'));
   expect(selectWorkflowModels({ kind: 'health', environment: 'staging' })).toEqual(enrolled('staging'));
   expect(enrolled('production').map(model => model.model)).toEqual(['gfs', 'icon-eu', 'icon', 'rrfs', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km', 'hrdps']);
+  expect(enrolled('staging').map(model => model.model)).toEqual(['gfs', 'icon-eu', 'rrfs', 'hrdps']);
   expect(selectWorkflowModels({ kind: 'health', selection: 'wrf-va-1km' })).toEqual([all.find(model => model.model === 'wrf-va-1km')]);
   for (const model of all) expect(selectWorkflowModels({ selection: model.model })).toEqual([model]);
   for (const value of ['', 'unknown', 'constructor', 'toString', all.map(model => model.model).join(',')]) {
     expect(() => selectWorkflowModels({ selection: value })).toThrow('Unknown forecast model');
+  }
+});
+
+it('only enrolls health monitoring where a forecast source is provisioned for the environment', () => {
+  const selfProvisioned = new Set(selectWorkflowModels().map(model => model.model));
+  for (const environment of ['staging', 'production'] as const) {
+    for (const { model } of selectWorkflowModels({ kind: 'health', environment })) {
+      const product = PRODUCTS.find(item => item.modelId === model)!;
+      expect(typeof product.upstream.protocol === 'string' && product.upstream.protocol.length > 0).toBe(true);
+      if (environment === 'staging') {
+        // av-wrf only publishes wrf-zarr-v3 feeds to production; staging health may only monitor self-provisioned upstream models.
+        expect(product.upstream.protocol).not.toBe('wrf-zarr-v3');
+        expect(selfProvisioned.has(model)).toBe(true);
+      }
+    }
+  }
+  const wrfModels = PRODUCTS.filter(product => product.upstream.protocol === 'wrf-zarr-v3').map(product => product.modelId);
+  expect(wrfModels).toEqual(['av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']);
+  const productionHealth = selectWorkflowModels({ kind: 'health', environment: 'production' }).map(model => model.model);
+  const stagingHealth = selectWorkflowModels({ kind: 'health', environment: 'staging' }).map(model => model.model);
+  for (const model of wrfModels) {
+    expect(productionHealth).toContain(model);
+    expect(stagingHealth).not.toContain(model);
+    expect(selfProvisioned.has(model)).toBe(false);
   }
 });
 

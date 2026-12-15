@@ -68,7 +68,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
 - `cloud-cover-low` definition: `av-wrf-ecmwf-sigma-ge-0p8-max-random-overlap-v1`.
 - Publication timing: cycle age at most 36 hours; remaining horizon at least 36 hours.
-- Monitoring: environments `staging`, `production`; cycle age at most 36 hours; remaining horizon at least 36 hours.
+- Monitoring: environments `production`; cycle age at most 36 hours; remaining horizon at least 36 hours.
 
 ### GFS (gfs-soaring)
 
@@ -213,7 +213,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
 - `cloud-cover-low` definition: `av-wrf-ecmwf-sigma-ge-0p8-max-random-overlap-v1`.
 - Publication timing: cycle age at most 18 hours; remaining horizon at least 30 hours.
-- Monitoring: environments `staging`, `production`; cycle age at most 42 hours; remaining horizon at least 6 hours.
+- Monitoring: environments `production`; cycle age at most 42 hours; remaining horizon at least 6 hours.
 
 ### WRF-NOVA (wrf-va-1km-soaring)
 
@@ -236,7 +236,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
 - `cloud-cover-low` definition: `av-wrf-ecmwf-sigma-ge-0p8-max-random-overlap-v1`.
 - Publication timing: cycle age at most 6 hours; remaining horizon at least 18 hours.
-- Monitoring: environments `staging`, `production`; cycle age at most 30 hours; remaining horizon at least 0 hours.
+- Monitoring: environments `production`; cycle age at most 30 hours; remaining horizon at least 0 hours.
 
 ## Scalar quantities and units
 
