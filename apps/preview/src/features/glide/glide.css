@@ -115,7 +115,7 @@
   .glide-tip[data-below]::after { top: -15px; }
   .glide-tip[data-blocked] { color: var(--av-warn); }
   .glide-tip[data-probe] { visibility: hidden; }
-  .glide-probe { z-index: 2; pointer-events: none; box-shadow: var(--av-shadow-card); }
+  .glide-probe { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; box-shadow: var(--av-shadow-card); }
   .glide-tip::after, .glide-probe::after {
     content: ''; position: absolute; top: calc(100% + 3px); left: calc(50% - 6px);
     width: 12px; height: 12px; border-radius: 50%; background: var(--av-playhead);

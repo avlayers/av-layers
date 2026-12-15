@@ -14,7 +14,7 @@ export function createReach(request: ReadonlySignal<Parameters<typeof solveGlide
     let worker: Worker;
     try { worker = spawn(); }
     catch { failed.value = true; return; }
-    worker.onerror = () => { failed.value = true; };
+    worker.onerror = event => { event.preventDefault(); failed.value = true; };
     let terrainSent: Float32Array | undefined, busy = false, disposed = false;
     function send() {
       const job = request.peek();

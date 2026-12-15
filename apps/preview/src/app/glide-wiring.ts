@@ -23,7 +23,6 @@ export function glideRoute({ path }: NonNullable<ReturnType<typeof trace>>) {
   return route.map(([x, lat]) => ({ lon: lonNear(x / scale, 0), lat }));
 }
 
-
 /** The only bridge from Glide to the map's forecast, point card, planner and shared data sources. */
 export function createGlideWiring(ctx: PreviewContext, root: HTMLElement, map: Map, initial: Launch, syncChannels: () => void) {
   const { live, services, store: { view }, lifecycle: { signal } } = ctx;
@@ -50,6 +49,7 @@ export function createGlideWiring(ctx: PreviewContext, root: HTMLElement, map: M
 
   let visible = false;
   const stop = effect(() => {
+    if (routeOpen.value) glide.dismissLeg();
     if (visible === glide.active.value) return;
     visible = glide.active.value;
     untracked(() => {

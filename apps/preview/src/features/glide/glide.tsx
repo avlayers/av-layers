@@ -35,7 +35,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const { root, map, units, peeking, build } = options;
   const host = document.createElement('div');
   root.append(host);
-  const overlay = glideMap(map, moveLaunch, moveArrival, reveal);
+  const overlay = glideMap(map, moveLaunch, moveArrival, reveal, interrupt);
   let returnRoute: (() => void) | undefined;
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
@@ -54,15 +54,32 @@ export function installGlide(options: GlideHost, initial: Launch) {
     return !loaded ? loaded : at ? loaded.preview(at) : loaded.grid;
   });
   const active = computed(() => open.value && options.enabled.value);
+  const visible = computed(() => active.value && !peeking.value);
   const scrub = signal<string | null>(null);
   const frame = computed(() => scrub.value ?? options.frame.value);
   const needsWind = computed(() => mode.value !== 'Still air');
 
+  let dragFrame = 0;
+  function cancelDrag() {
+    cancelAnimationFrame(dragFrame);
+    dragging.value = null;
+  }
+  function interrupt() {
+    if (!visible.peek()) return;
+    cancelDrag();
+    overlay.launch(launch.peek());
+  }
+  window.addEventListener('blur', interrupt, { signal: options.signal });
+  window.addEventListener('touchcancel', interrupt, { signal: options.signal });
+  const stopLaunch = effect(() => {
+    const at = visible.value ? launch.value : null;
+    if (!at) cancelDrag();
+    overlay.launch(at);
+  });
   const stopTerrain = effect(() => {
     const at = active.value ? launch.value : null;
     root.toggleAttribute('data-glide', !!at);
     surface.value = undefined;
-    overlay.launch(at);
     if (!at) return;
     const controller = new AbortController();
     void loadTerrain(at, controller.signal, options.groundTile).then(grid => {
@@ -94,7 +111,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const source = needsWind.value && hours.value, loaded = surface.value;
     const at = pinned.value && !dragging.value && target.value;
     if (!source || !loaded || !at) return;
-    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units);
+    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units, () => pending.value ? null : inspection.value);
   });
 
   const solve = (flow: Wind | null | undefined) => {
@@ -121,11 +138,11 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const baseline = mode.value === 'Compare' ? still.value ?? undefined : undefined;
     return { grid, reach, baseline, area: footprint(grid, reach, minArrival.value, baseline) };
   });
-  const shown = computed(() => active.value && !peeking.value ? scene.value : null);
+  const shown = computed(() => visible.value ? scene.value : null);
   const stopDrawing = effect(() => {
     const current = shown.value;
     // Keep the last drag texture mounted until the full grid replaces it or a source fails.
-    if (!current && preview.peek() && active.value && !peeking.value && terrain.value !== null &&
+    if (!current && preview.peek() && visible.value && terrain.value !== null &&
         (!needsWind.value || wind.value !== null)) return;
     preview.value = null;
     if (current) overlay.draw(current.grid, current.area, !!dragging.value);
@@ -134,7 +151,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const inspection = computed(() => {
     const current = shown.value, at = target.value;
     if (!at || !current) return null;
-    return inspectGlide(current.grid, current.reach, at, surface.value!.height, current.baseline);
+    const flow = needsWind.value ? wind.value : null;
+    return inspectGlide(current.grid, current.reach, at, surface.value!.height, current.baseline,
+      flow?.field ? { ...settings.value, ...flow, field: flow.field } : undefined);
   });
   const stopPath = effect(() => {
     const hit = inspection.value;
@@ -209,10 +228,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
     options.plan(flight, settings.peek().speedKmh);
     return true;
   }
-  let dragFrame = 0;
   function moveLaunch(at: GeoPoint, done: boolean) {
     cancelAnimationFrame(dragFrame);
-    if (!active.peek()) return;
+    if (!visible.peek()) return;
     pinned.value = !!target.peek();
     if (done) {
       checkPins = true;
@@ -222,7 +240,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
         launch.value = at;
       });
     } else {
-      dragFrame = requestAnimationFrame(() => { if (active.peek()) dragging.value = at; });
+      dragFrame = requestAnimationFrame(() => { if (visible.peek()) dragging.value = at; });
     }
   }
   function moveArrival(at: GeoPoint) {
@@ -233,6 +251,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   }
   function pick(at: GeoPoint) {
     if (!active.peek()) return false;
+    if (peeking.peek()) return true;
     moveArrival(at);
     reveal();
     map.getCanvas().blur();
@@ -248,7 +267,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (i !== current.grid.ground.length >> 1 && current.area.image.data[i * 4 + 3] && (!previous || i !== current.grid.index(previous))) target.value = next;
   }
   function relocate(event: MapMouseEvent) {
-    if (!active.peek()) return;
+    if (!visible.peek()) return;
     event.preventDefault();
     moveLaunch({ lat: event.lngLat.lat, lon: lonNear(event.lngLat.lng, 0) }, true);
   }
@@ -296,7 +315,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     map.off('move', overlay.separateLabels);
     map.off('resize', reveal);
     map.off('contextmenu', relocate);
-    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, background.stop, stopTerrain, stopWind]) stop();
+    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, background.stop, stopTerrain, stopLaunch, stopWind]) stop();
     root.removeAttribute('data-glide');
     overlay.clear();
     overlay.launch(null);
@@ -312,8 +331,13 @@ export function installGlide(options: GlideHost, initial: Launch) {
       queueMicrotask(() => requestAnimationFrame(() => { if (scrub.peek() === id) scrub.value = null; }));
     },
     active,
+    dismissLeg() {
+      if (!returnRoute) return;
+      returnRoute = undefined;
+      open.value = false;
+    },
     open(at: Launch, destination?: GeoPoint, back?: () => void) {
-      returnRoute = back;
+      returnRoute = back ?? returnRoute;
       const reuse = !destination && !back && samePoint(launch.peek(), at) && pinned.peek();
       choose(at, destination ?? (reuse ? target.peek() : null));
       host.querySelector<HTMLElement>('.glide-panel')?.focus({ preventScroll: true });

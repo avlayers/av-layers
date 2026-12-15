@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vitest';
+import { METRES_PER_DEGREE } from '../map/mercator';
 import { glidePath, solveGlide } from './glide-model';
 import type { GlideTerrain } from './glide-terrain';
 import { formatClearance } from './glide-scale';
-import { footprint, inspectGlide, lowPoint, profilePoint, trace } from './glide-view';
+import { footprint, inspectGlide, lowPoint, profilePoint, trace, tracePin, windAt } from './glide-view';
 
 function terrain(size: number): GlideTerrain {
   const edge = size - 1;
@@ -25,6 +26,10 @@ it('applies the same minimum arrival to both footprints and keeps missing cells 
   expect(compare.limit).toBe(100);
   expect([...compare.image.data.filter((_, i) => i % 4 === 3)].map(Boolean))
     .toEqual([false, true, true, true, true, false, false, false, false]);
+  still.arrival[8] = 300;
+  const partial = footprint(grid, { ...wind, missingWind: true }, 150, still);
+  expect(partial.areas).toEqual(compare.areas);
+  expect(partial.image.data[35]).toBe(0);
   const empty = footprint(grid, wind, 450);
   expect(empty.limit).toBeNull();
   expect(empty.areas).toEqual([0, 0, 0]);
@@ -84,6 +89,14 @@ it('reads the cursor along the plotted distance, including changing ground speed
   expect(profilePoint(flight, 0, { ratio: 10, speedKmh: 36, extraM: 10 }, dragged).wind?.eastMs).toBe(4);
 });
 
+it('retains the outermost wind node after a round trip through longitude', () => {
+  const field = { size: 3, stepM: 12000, levels: [10], east: new Float32Array(9), north: new Float32Array(9), maxWindMs: 0 };
+  const origin = { lat: 0, lon: 5 };
+  const at = (m: number) => ({ lat: 0, lon: origin.lon + m / METRES_PER_DEGREE });
+  expect(windAt(field, origin, at(12000), 10)?.windX).toBe(12000);
+  expect(windAt(field, origin, at(12000.01), 10)).toBeNull();
+});
+
 it('highlights the tightest interior clearance without marking the launch or the approach', () => {
   const path = (heights: number[]) => heights.map((agl, i) => ({ xy: [0, 0], altitude: 500, ground: 500 - agl, distance: i * 20 }));
   expect(lowPoint(path([10, 30, 70, 50, 60, 25, 8]))).toBeUndefined();
@@ -105,6 +118,50 @@ it('keeps ground speed to the exact pin and gives the same arrival for the hour 
   expect(pin.stillM).toBe(pin.flight?.arrival);
   expect(inspectGlide(grid, reach, at, () => 593).flight).toBeNull();
   expect(reach.arrival[5]).toBe(90);
+});
+
+function localTerrain(pin: number) {
+  return { ...terrain(9), stepM: 40, index: () => pin,
+    at: (i: number) => ({ lat: (4 - Math.floor(i / 9)) * 40 / METRES_PER_DEGREE, lon: (i % 9 - 4) * 40 / METRES_PER_DEGREE }) };
+}
+
+it.each([NaN, -16])('checks wind in a dip between reachable cells with %s m/s at 100 m AGL', upper => {
+  const grid = localTerrain(41), at = grid.at(41);
+  const field = { size: 3, stepM: 1500, levels: [10, 20, 100], east: new Float32Array(27).fill(-6), north: new Float32Array(27), maxWindMs: 16 };
+  field.east.fill(upper, 18);
+  const air = { extraM: 20, ratio: 8, speedKmh: 36, field };
+  const input = { ...grid, ...air, eastMs: -6, northMs: 0 };
+  const reach = solveGlide(input), hourly = glidePath(solveGlide(input, 41), 41);
+  expect(inspectGlide(grid, reach, at, () => 500, undefined, air).flight?.arrival).toBeCloseTo(7.5);
+  const height = (p: { lon: number }) => p.lon === at.lon / 2 ? 460 : 500;
+  const missing = Number.isNaN(upper) ? 'Wind gap' : 'Out of reach';
+  expect(inspectGlide(grid, reach, at, height, undefined, air)).toMatchObject({ flight: null, missing });
+  expect(tracePin(grid, hourly, at, height, air)).toBe(Number.isNaN(upper) ? 'Wind gap' : null);
+});
+
+it('solves the exact final heading for the pin and the hour even when the cell centre is reachable', () => {
+  const grid = localTerrain(50);
+  const field = { size: 3, stepM: 1500, levels: [10, 100], east: new Float32Array(18).fill(13), north: new Float32Array(18), maxWindMs: 13 };
+  const air = { extraM: 100, ratio: 8, speedKmh: 36, field };
+  const input = { ...grid, ...air, eastMs: 13, northMs: 0 };
+  const reach = solveGlide(input), hourly = glidePath(solveGlide(input, 50), 50);
+  const height = () => 500;
+  const inspect = (east: number, south: number) => {
+    const at = { lon: east / METRES_PER_DEGREE, lat: -south / METRES_PER_DEGREE };
+    const pin = inspectGlide(grid, reach, at, height, undefined, air);
+    expect(tracePin(grid, hourly, at, height, air)).toEqual(pin.flight);
+    return pin.flight;
+  };
+  expect(reach.arrival[50]).toBeGreaterThan(0);
+  expect(inspect(21, 59)).toBeNull();
+  const flight = inspect(48, 36)!;
+  const speed = 13 * 0.8 + Math.sqrt(10 ** 2 - (13 * 0.6) ** 2);
+  expect(flight.arrival).toBeCloseTo(100 - 60 * 1.25 / speed);
+  expect(profilePoint(flight, 1, air).groundSpeed).toBeCloseTo(speed);
+  const at = { lon: 48 / METRES_PER_DEGREE, lat: -36 / METRES_PER_DEGREE };
+  const below = () => 480;
+  expect(inspectGlide(grid, reach, at, below, undefined, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
+  expect(tracePin(grid, hourly, at, below, air)).toBe('Wind gap');
 });
 
 it('blocks a ridge or missing terrain between adjacent cells, including the still-air comparison', () => {

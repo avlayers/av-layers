@@ -83,6 +83,9 @@ describe('glide reach', () => {
     const n = ground.length, east = new Float32Array(n * levels.length);
     const input = { ...settings, ground, extraM: 10, field: { ...winds(0, 0), levels, east, north: east.slice() } };
     expect(solveGlide(input).arrival[start + 1]).toBe(250);
+    // A hole beyond the flight must not block the slope at this location.
+    east[2 * n] = NaN;
+    expect(solveGlide(input).arrival[start + size]).toBe(250);
     east.fill(NaN, 2 * n, 3 * n);
     const gap = solveGlide(input);
     expect(gap.missingWind).toBe(true);

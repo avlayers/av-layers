@@ -514,6 +514,7 @@ export function createPreviewApp(options: {
         if (!module) { commands.hint('Glide unavailable'); return; }
         live.glide = module.createGlideWiring(ctx, root, map, at, ops.syncChannels);
       }
+      commands.setPeeking(false);
       live.glide.open(at, destination);
     };
     commands.glideFromHere = () => {

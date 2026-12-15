@@ -2,7 +2,6 @@ import type { GeoJSONSource, ImageSource, Map } from 'maplibre-gl';
 import { render } from 'preact';
 import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
 import { Glyph } from '../../ui/glyphs';
-import { maplibregl } from '../map/map-controller';
 import { lonNear } from '../map/mercator';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { contourLines } from '../sky/contours';
@@ -13,7 +12,7 @@ import { formatClearance } from './glide-scale';
 const fill = 'glide-area', edge = 'glide-edge', line = 'glide-line', casing = 'glide-casing';
 
 /** A single texture below roads and labels. Only the path and its marker change on inspection. */
-export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint) => void, reveal: () => void) {
+export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint) => void, reveal: () => void, interrupt: () => void) {
   const launch = document.createElement('div'), tip = document.createElement('div');
   launch.className = 'glide-origin';
   tip.className = 'glide-tip';
@@ -24,28 +23,66 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
   launch.append(direction);
   let firstStep: number[] | undefined;
   let contourTimer: ReturnType<typeof setTimeout> | undefined;
-  const start = new maplibregl.Marker({ element: launch, draggable: true });
-  const end = new maplibregl.Marker({ element: tip, anchor: 'bottom', draggable: true });
   const cursor = document.createElement('div');
   cursor.className = 'glide-probe';
-  const crosshair = new maplibregl.Marker({ element: cursor, anchor: 'bottom' });
-  const point = (marker: typeof start) => {
-    const { lat, lng } = marker.getLngLat();
-    return { lat, lon: lonNear(lng, 0) };
-  };
+  let origin: GeoPoint | null = null, arrival: GeoPoint | null = null, probe: GeoPoint | null = null;
+  let drag: { element: HTMLElement; id: number; x: number; y: number; dx: number; dy: number; moved: boolean } | undefined;
+
+  function place(element: HTMLElement, at: GeoPoint | null) {
+    if (!at) {
+      if (drag?.element === element) drag = undefined;
+      element.remove();
+      return;
+    }
+    if (!element.isConnected) map.getContainer().append(element);
+    const p = map.project([lonNear(at.lon, map.getCenter().lng), at.lat]);
+    element.style.transform = `translate3d(${p.x}px,${p.y}px,0) translate(-50%,${element === launch ? '-50%' : '-100%'})`;
+    return p;
+  }
+
   launch.title = 'Drag launch';
   tip.title = 'Drag arrival';
-  // Let the marker receive the first few pixels of movement before the browser starts a scroll.
-  for (const marker of [launch, tip]) marker.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
-  launch.addEventListener('click', event => event.stopPropagation());
-  tip.addEventListener('click', event => { event.stopPropagation(); moveArrival(point(end)); });
-  start.on('drag', () => moveLaunch(point(start), false));
-  start.on('dragend', () => moveLaunch(point(start), true));
-  end.on('drag', () => moveArrival(point(end)));
-  end.on('dragend', reveal);
+  for (const element of [launch, tip]) {
+    element.onpointerdown = event => {
+      const at = element === launch ? origin : arrival;
+      if (drag || !at || event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      const p = map.project([lonNear(at.lon, map.getCenter().lng), at.lat]);
+      element.setPointerCapture(event.pointerId);
+      drag = { element, id: event.pointerId, x: event.clientX, y: event.clientY, dx: p.x - event.clientX, dy: p.y - event.clientY, moved: false };
+    };
+    element.onpointermove = event => {
+      if (drag?.id !== event.pointerId || drag.element !== element) return;
+      if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+      const { lat, lng } = map.unproject([event.clientX + drag.dx, event.clientY + drag.dy]);
+      const at = { lat, lon: lonNear(lng, 0) };
+      drag.moved = true;
+      if (element === launch) {
+        origin = at;
+        place(launch, at);
+        moveLaunch(at, false);
+      } else moveArrival(at);
+    };
+    element.onpointerup = event => {
+      if (drag?.id !== event.pointerId) return;
+      const { moved } = drag;
+      drag = undefined;
+      if (element === launch) {
+        if (moved && origin) moveLaunch(origin, true);
+      } else if (arrival) {
+        if (!moved) moveArrival(arrival);
+        reveal();
+      }
+    };
+    element.onlostpointercapture = event => { if (drag?.id === event.pointerId) interrupt(); };
+    element.onclick = event => event.stopPropagation();
+  }
+
   function separateLabels() {
-    if (!tip.isConnected || !launch.isConnected) return;
-    const a = map.project(start.getLngLat()), b = map.project(end.getLngLat());
+    if (probe) place(cursor, probe);
+    if (!origin) return;
+    const a = place(launch, origin), b = place(tip, arrival);
+    if (!a || !b) return;
     if (firstStep) {
       const next = map.project([firstStep[0]!, firstStep[1]!]);
       direction.style.transform = `rotate(${Math.atan2(next.y - a.y, next.x - a.x)}rad) translateX(19px)`;
@@ -63,10 +100,9 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     separateLabels,
     probe(at: GeoPoint | null, label?: string) {
       tip.toggleAttribute('data-probe', !!at);
-      if (!at) { crosshair.remove(); return; }
       cursor.textContent = label ?? '';
-      crosshair.setLngLat([at.lon, at.lat]);
-      if (!cursor.isConnected) crosshair.addTo(map);
+      probe = at;
+      place(cursor, at);
     },
     pending(value: boolean) {
       const opacity = value ? 0.3 : 1;
@@ -77,14 +113,15 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       else launch.dataset.ground = formatAltitude(m, units) + ' MSL';
     },
     launch(at: GeoPoint | null) {
-      if (!at) { start.remove(); return; }
-      start.setLngLat([at.lon, at.lat]);
-      if (!launch.isConnected) start.addTo(map);
+      drag = undefined;
+      origin = at;
+      place(launch, at);
     },
     clear() {
       clearTimeout(contourTimer);
-      crosshair.remove();
-      end.remove();
+      probe = arrival = null;
+      place(cursor, null);
+      place(tip, null);
       removeStyle(map, [line, casing, edge, fill], [line, edge, fill]);
     },
     draw(terrain: GlideTerrain, area: ReturnType<typeof footprint>, preview: boolean) {
@@ -118,7 +155,8 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     inspect(at: GeoPoint | null, flight: ReturnType<typeof trace>, units: UnitSystem, missing: string, minArrival: number, cached?: number | null) {
       firstStep = flight?.path[1]?.xy;
       direction.hidden = !firstStep;
-      if (!at) { end.remove(); clearPath(); return; }
+      arrival = at;
+      if (!at) { place(tip, null); clearPath(); return; }
       if (!flight) clearPath();
       else {
         map.getSource<GeoJSONSource>(line)?.setData({ type: 'LineString', coordinates: flight.path.map(p => p.xy) });
@@ -127,8 +165,6 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       const height = flight?.arrival ?? cached;
       tip.textContent = height == null ? missing : height > 0 ? formatClearance(height, units) + ' AGL' : 'Out of reach';
       tip.toggleAttribute('data-blocked', height == null || !(height >= minArrival));
-      end.setLngLat([at.lon, at.lat]);
-      if (!tip.isConnected) end.addTo(map);
       separateLabels();
     }
   };

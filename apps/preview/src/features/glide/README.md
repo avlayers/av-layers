@@ -29,8 +29,8 @@ Hover, drag or use arrow keys on the profile to read local clearance, ground ele
 - [Terrain](glide-terrain.ts) shares the route DEM cache. The 24 km square uses up to four base tiles plus four finer tiles around launch. The 40 m grid sets the computational spacing. Source detail varies with latitude and tile availability.
 - [Reach](glide-model.ts) starts 10 m above ground at 8:1 and 36 km/h. The first 80 m favour the steepest downhill headings on a slope. Sixteen tracks account for headwind, tailwind and the airspeed needed to hold course in crosswind. Each step loses height at airspeed divided by glide ratio plus any extra sink. Turns are instantaneous. Retaining one altitude per cell can miss alternatives in strong shear.
 - [Wind](glide-forecast.ts) samples the production overview at 11 levels from 10 to 4,000 m AGL on a 17 × 17 lattice. The 1.5 km spacing resamples the source forecast. Each departure reads both vector components at its position and height over terrain. Below 10 m the surface wind holds. Missing 20 m vectors use the 10 and 100 m pair when available. Other gaps block the affected steps.
-- [Inspection](glide-view.ts) follows the chosen track to the exact pin, adjusting the last step at its solved ground speed. It checks the cached DEM every 20 m or closer. A ridge or missing sample can reject the track inside a coloured cell. The hour bars use the same check. A low pass can coexist with a large arrival margin.
-- One forecast instant covers the descent. Vertical air motion, gusts, rotor, obstacles and landing suitability are outside the calculation. Extra sink is a uniform sensitivity input. Arrival by hour measures glide reach alone.
+- [Inspection](glide-view.ts) follows the chosen track to the exact pin, recomputing ground speed for the final bearing. It checks the cached DEM every 20 m or closer. A ridge, missing wind or an untrackable heading can reject the track inside a coloured cell. The hour bars use the same check. A low pass can coexist with a large arrival margin.
+- One forecast instant covers the descent. Ground speed holds across each 40–89 m step, which can bias the result in steep wind shear. Vertical air motion, gusts, rotor, obstacles and landing suitability are outside the calculation. Extra sink is a uniform sensitivity input. Arrival by hour measures glide reach alone.
 
 ## Cost and validation
 
@@ -44,7 +44,7 @@ Measurements used Chromium on an M4 Max and the 15 Dec 2026 12 UTC ICON-EU run.
 - At Forclaz and Brévent the median full solve plus raster took 3–6 ms at +10 m and 17–28 ms at +1,000 m across three hours. These timings exclude network, worker scheduling and map rendering.
 - Two 40-step touch drags of the landing and launch made zero external requests. Their p95 frame intervals were 16.7 ms. The launch preview took 11 ms at p95.
 - A warmed touch scrub at 390 × 844 issued zero forecast requests. The p95 frame interval was 16.7 ms. Each sampled pin matched the selected hour.
-- At 17 UTC the example landing gave 221 m AGL. Adding 0.5 m/s of sink reduced arrival to 9 m. This measures sensitivity on one run.
+- At 36 km/h, 8:1 gives 1.25 m/s sink. Adding 0.5 m/s gives 1.75 m/s, equivalent to 5.7:1 at that speed. Changing airspeed scales the ratio term and leaves extra sink fixed.
 
 ## Further validation
 

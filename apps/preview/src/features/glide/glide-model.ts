@@ -111,7 +111,7 @@ function glideStep(size: number, dx: number, dy: number) {
   return { distance, offset, a, b: offset - a, exit: distance > 2 ? 0.75 : 0.5 };
 }
 
-function moveLoss(move: { east: number; north: number; distanceM: number }, speed: number, sink: number, wind: { eastMs: number; northMs: number }) {
+export function moveLoss(move: { east: number; north: number; distanceM: number }, speed: number, sink: number, wind: { eastMs: number; northMs: number }) {
   const along = wind.eastMs * move.east + wind.northMs * move.north;
   const cross = wind.eastMs * move.north - wind.northMs * move.east;
   const progress = along + Math.sqrt(speed * speed - cross * cross);
@@ -136,7 +136,7 @@ function headings(input: GlideInput, speed: number, sink: number) {
       const grade = lower ? (z - (far < first ? far : first)) / (stride * distance * stepM) : 0;
       steepest = Math.max(steepest, grade);
       allDownhill &&= lower;
-      const move = { dx, offset, a, b, exit, grade, east: dx / distance, north: -dy / distance, distanceM: distance * stepM, drop: 0 };
+      const move = { dx, dy, offset, a, b, exit, grade, east: dx / distance, north: -dy / distance, distanceM: distance * stepM, drop: 0 };
       if (!input.field) move.drop = moveLoss(move, speed, sink, input);
       if (Number.isFinite(move.drop)) moves.push(move);
     }
