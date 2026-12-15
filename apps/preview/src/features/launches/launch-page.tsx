@@ -930,6 +930,11 @@ export function LaunchPage({
     });
   }, [catalog, committedModel, committedRun, reference, route.slug, route.spot, route.validTime, site, span, theme, validIso, wgTheme, worldLoaded]);
 
+  const chartsReady = !!visibleDays?.length;
+  useEffect(() => {
+    if (chartsReady && content.current) return trackScroll(content.current);
+  }, [chartsReady]);
+
   // Debounced URL sync so scrubbing hours does not hit Safari's replaceState rate limit
   useEffect(() => {
     if (!canonicalPath || expired) return;
@@ -938,11 +943,6 @@ export function LaunchPage({
     }, 300);
     return () => window.clearTimeout(timer);
   }, [canonicalPath, expired]);
-
-  const chartsReady = !!visibleDays?.length;
-  useEffect(() => {
-    if (chartsReady && content.current) return trackScroll(content.current);
-  }, [chartsReady]);
 
   if (siteState === 'loading') {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme });
