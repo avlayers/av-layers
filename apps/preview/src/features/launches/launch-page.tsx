@@ -39,6 +39,7 @@ import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
+import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
@@ -442,6 +443,36 @@ export function LaunchPage({
     return () => ac.abort();
   }, [api, siteLat, siteLon]);
 
+  const airspaceUnknown = useMemo(() => airspace.some(zone => zone.unknown), [airspace]);
+
+  // Retry failed airspace lookup when the network returns or the tab becomes visible again
+  useEffect(() => {
+    if (siteLat === null || siteLon === null || !airspaceUnknown) return;
+    let active = true;
+    let inFlight = false;
+    const retry = () => {
+      if (!active || inFlight || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      inFlight = true;
+      resetAirspacePresence();
+      airspaceAt(siteLat, siteLon).then(
+        boxes => {
+          inFlight = false;
+          if (active) setAirspace(boxes);
+        },
+        () => {
+          inFlight = false;
+        }
+      );
+    };
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      active = false;
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [airspaceUnknown, siteLat, siteLon]);
+
   // 3. Stream full horizon for the active committed controller
   const loadFullHorizon = useMemo(() => (expectedGen = loadGenRef.current) => {
     const current = committedRef.current;
@@ -844,8 +875,7 @@ export function LaunchPage({
 
   const boxAirspace = useMemo(() => {
     if (!airspace.length || !selectedFrame) return null;
-    const box = cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude);
-    return box && !box.unknown ? box : null;
+    return cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude);
   }, [airspace, selectedFrame, series?.siteTerrain, site?.altitude]);
 
   // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)

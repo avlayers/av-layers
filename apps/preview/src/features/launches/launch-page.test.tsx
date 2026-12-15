@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import { pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { STAR_FLAG_STORM } from '@av/soaring';
+import type { ChartAirspace } from '@av/windgram/airspace';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
@@ -30,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   compareClose: vi.fn(),
   compareShow: vi.fn(),
   compareRefresh: vi.fn(),
+  airspaceAt: vi.fn<(lat: number, lon: number) => Promise<ChartAirspace[]>>(async () => []),
+  resetAirspacePresence: vi.fn(),
   useRealSlugIndex: false,
   airspaceTag: ''
 }));
@@ -88,8 +91,12 @@ vi.mock('@av/windgram/launch-deck', () => ({
 }));
 
 vi.mock('../airspace/airspace-query', () => ({
-  airspaceAt: () => Promise.resolve([]),
-  UNKNOWN_AIRSPACE: { unknown: true }
+  airspaceAt: (lat: number, lon: number) => mocks.airspaceAt(lat, lon),
+  UNKNOWN_AIRSPACE: { tag: '?', kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true }
+}));
+
+vi.mock('../airspace/airspace-tiles', () => ({
+  resetAirspacePresence: () => mocks.resetAirspacePresence()
 }));
 
 vi.mock('../airspace/airspace-release', () => ({
@@ -2106,5 +2113,187 @@ describe('LaunchPage Peak shortcut', () => {
     expect(new URL(mapHref!, win.location.origin).searchParams.get('t')).toBe(ratedFrame.validTime);
     expect(host.querySelector('section.launch-summary')?.textContent).toContain('1★');
     expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
+});
+
+describe('LaunchPage unknown airspace badge and retry (#698)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const TMA_D: ChartAirspace = {
+    tag: 'TMA GENEVE D FL065–FL115',
+    kind: 'ctl',
+    cls: 'D',
+    floor: { m: 1981, fl: 65, text: 'FL065' },
+    ceiling: { m: 3505, fl: 115, text: 'FL115' }
+  };
+
+  const RADIO_RMZ: ChartAirspace = {
+    tag: 'RMZ ANNECY SFC–3500',
+    kind: 'radio',
+    cls: '',
+    floor: null,
+    ceiling: { m: 1067, text: '3500' }
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+    mocks.airspaceTag = '';
+    mocks.airspaceAt.mockResolvedValue([]);
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) {
+        callbacks.onProgress(
+          { ...makeSeries(build), siteTerrain: { status: 'valid', elevationM: 1200, source: 'dem' } } as unknown as PointSeries,
+          build.manifest.frames.length,
+          false
+        );
+      }
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    mocks.airspaceAt.mockResolvedValue([]);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function renderLaunch() {
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('renders ? badge on LaunchPage summary when airspaceAt rejects, then retries on online and updates summary', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.airspaceAt
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([TMA_D]);
+
+    renderLaunch();
+    await flushEffects();
+
+    const unknownBadge = host.querySelector('.launch-summary .point-airspace');
+    expect(unknownBadge).not.toBeNull();
+    expect(unknownBadge?.textContent?.trim()).toBe('?');
+    expect(unknownBadge?.getAttribute('aria-label')).toBe("Airspace didn't load");
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+    expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
+
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+
+    expect(mocks.resetAirspacePresence).toHaveBeenCalledTimes(1);
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(2);
+    expect(mocks.airspaceAt).toHaveBeenLastCalledWith(SITE.lat, SITE.lon);
+
+    const resolvedBadge = host.querySelector('.launch-summary .point-airspace');
+    expect(resolvedBadge).not.toBeNull();
+    expect(resolvedBadge?.textContent).toContain('D');
+    expect(resolvedBadge?.textContent).toContain('FL115');
+    expect(resolvedBadge?.textContent).toContain('FL065');
+    expect(resolvedBadge?.getAttribute('aria-label')).toContain('TMA GENEVE D FL065–FL115');
+
+    // Once resolved, subsequent online/visibilitychange events do not re-fetch airspace.
+    win.dispatchEvent(new win.Event('online'));
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries failed airspaceAt on visibilitychange when visible and online, clearing badge for uncontrolled sky', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.airspaceAt
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce([]);
+
+    renderLaunch();
+    await flushEffects();
+
+    expect(host.querySelector('.launch-summary .point-airspace')?.textContent?.trim()).toBe('?');
+    expect(host.querySelector('.launch-summary .point-airspace')?.getAttribute('aria-label')).toBe("Airspace didn't load");
+
+    // Hidden tab does not trigger retry.
+    Object.defineProperty(win.document, 'visibilityState', { value: 'hidden', configurable: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+    expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
+
+    // Visible but offline does not trigger retry.
+    Object.defineProperty(win.document, 'visibilityState', { value: 'visible', configurable: true });
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+
+    // Visible and online retries and clears the badge when uncontrolled sky loads cleanly.
+    Object.defineProperty(win.navigator, 'onLine', { value: true, configurable: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+
+    expect(mocks.resetAirspacePresence).toHaveBeenCalledTimes(1);
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.launch-summary .point-airspace')).toBeNull();
+  });
+
+  it('keeps summary badge hidden when airspace loads cleanly with no counting zone', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000003', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.airspaceAt.mockResolvedValueOnce([RADIO_RMZ]);
+
+    renderLaunch();
+    await flushEffects();
+
+    expect(host.querySelector('.launch-summary .point-airspace')).toBeNull();
+    win.dispatchEvent(new win.Event('online'));
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+    expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
   });
 });
