@@ -142,9 +142,12 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
   const { units, reference, theme } = intent, { timeZone } = forecast;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
+  const arrived = useRef(false);
+  const destination = !!back && point.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon;
   useLayoutEffect(() => {
-    if (!point.open || point.at?.lat !== back?.to.lat || point.at?.lon !== back?.to.lon) setBack(null);
-  }, [point.open, point.at, back]);
+    if (arrived.current && !destination) setBack(null);
+    arrived.current = destination;
+  }, [destination]);
   const miss = open && failed && !online.value && hasPacks();
   const at = point.at, model = forecast.build?.manifest.model, build = forecast.build?.manifest.buildId, frame = forecast.selectedFrame;
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
@@ -214,7 +217,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
-        {back && at?.lat === back.to.lat && at.lon === back.to.lon ? (
+        {back && destination ? (
           <button type="button" class="point-place-edit" aria-label="Back" onClick={() => { setBack(null); commands.openSite({ ...back.from, name: '' }); }}>←</button>
         ) : null}
         {place ? (

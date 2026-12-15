@@ -37,10 +37,26 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     expect(host.querySelector('.point-summary-lines')).toBeNull();
     host.querySelector<HTMLButtonElement>('.point-summary-failed button')!.click();
     expect(openSite).toHaveBeenCalledWith({ ...nearby, name: 'Ridge' });
-    store.writer.point({ at: nearby, failed: false });
+    const close = () => {
+      store.writer.point({ open: false, at: null });
+      render(<PointCard store={store} commands={commands as never} />, host);
+    };
+    close();
+    store.writer.point({ open: true, at: nearby, failed: false });
     render(<PointCard store={store} commands={commands as never} />, host);
     host.querySelector<HTMLButtonElement>('[aria-label="Back"]')!.click();
     expect(openSite).toHaveBeenLastCalledWith({ ...pin, name: '' });
+    store.writer.point({ at: pin, failed: true });
+    render(<PointCard store={store} commands={commands as never} />, host);
+    await vi.waitFor(() => expect(host.textContent).toContain('Ridge'));
+    host.querySelector<HTMLButtonElement>('.point-summary-failed button')!.click();
+    store.writer.point({ at: nearby, failed: false });
+    render(<PointCard store={store} commands={commands as never} />, host);
+    expect(host.querySelector('[aria-label="Back"]')).not.toBeNull();
+    close();
+    store.writer.point({ open: true, at: nearby });
+    render(<PointCard store={store} commands={commands as never} />, host);
+    expect(host.querySelector('[aria-label="Back"]')).toBeNull();
   } finally {
     render(null, host);
     connection.value = wasOnline;
