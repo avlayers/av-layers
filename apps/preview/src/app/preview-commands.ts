@@ -72,8 +72,8 @@ export interface PreviewCommands {
   searchMarks(): SearchMarks | null;
   /** Answers with the pilot's position at once and again if a fresh fix moves it; null when unknown or denied. */
   locateForSearch(answer: (at: GeoPoint | null) => void): void;
-  /** Moves the map to `site` and opens its forecast. */
-  openSite(site: Site): void;
+  /** Moves the map to `site` and opens its forecast, or frames the map only for a broad place (`place: true`). */
+  openSite(site: Site & { readonly place?: true }): void;
   /** Saves the open point, or drops it from saved places. */
   toggleSaved(): void;
   /** Renames the open saved point; empty restores its coordinate name. */
