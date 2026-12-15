@@ -179,10 +179,10 @@ function modelLabel(id: ModelId): string {
 }
 
 function onResume(check: () => void) {
-  const events = new AbortController();
-  window.addEventListener('pageshow', check, events);
-  document.addEventListener('visibilitychange', check, events);
-  window.addEventListener('online', check, events);
+  const events = new AbortController(), options = { signal: events.signal };
+  window.addEventListener('pageshow', check, options);
+  document.addEventListener('visibilitychange', check, options);
+  window.addEventListener('online', check, options);
   return () => events.abort();
 }
 
@@ -236,13 +236,13 @@ interface CommittedForecast {
 interface ForecastRequest {
   readonly model: ModelId;
   readonly run: string | null;
-  readonly update?: boolean;
+  readonly replacing?: string;
 }
 
 /** Keep the choices current, and remember withdrawals even after the next publication. */
-function useRunCatalog(api: ApiClient, enabled: boolean) {
+function useRunCatalog(api: ForecastClient, enabled: boolean) {
   const [models, setModels] = useState<readonly CatalogModelEntry[]>([]);
-  const withdrawn = useRef(new Set<string>()).current;
+  const withdrawn = useMemo(() => new Map<string, string | undefined>(), []);
   useEffect(() => {
     if (!enabled) return;
     let pending: AbortController | null = null;
@@ -250,10 +250,11 @@ function useRunCatalog(api: ApiClient, enabled: boolean) {
     const check = () => {
       if (document.hidden) return cancel();
       if (pending) return;
-      const { signal } = pending = new AbortController();
+      pending = new AbortController();
+      const { signal } = pending;
       void api.catalog({ signal }).then(entries => {
         if (signal.aborted) return;
-        for (const entry of entries) entry.rolledBackFrom?.forEach(id => withdrawn.add(id));
+        for (const entry of entries) entry.rolledBackFrom?.forEach(id => withdrawn.set(id, entry.latestBuildId));
         setModels(entries);
       }, () => {}).finally(() => { if (!signal.aborted) pending = null; });
     };
@@ -362,7 +363,7 @@ export function LaunchPage({
   const totalFrames = committed?.totalFrames;
   const isSwitching = !expired && requestStatus === 'loading' && committed !== null;
   const isSwitchError = requestStatus === 'error' && committed !== null
-    && (request.update || request.model !== committed.model || request.run !== committed.run);
+    && (request.replacing === committed.build.manifest.buildId || request.model !== committed.model || request.run !== committed.run);
   const displayedModel = isSwitchError ? committed.model : request.model;
   const committedModel = committed?.model ?? displayedModel;
   const committedRun = committed ? committed.run : request.run;
@@ -376,11 +377,11 @@ export function LaunchPage({
     setFrameId(id);
   }, [build]);
 
-  const selectModel = useMemo(() => (model: ModelId, update = false) => {
+  const selectModel = useMemo(() => (model: ModelId, replacing?: string) => {
     fallbackRunModelRef.current = null;
     setRunFallbackNotice(null);
     setRequestError(null);
-    setRequest({ model, run: null, update });
+    setRequest({ model, run: null, replacing });
   }, []);
 
   const retryForecast = useMemo(() => () => {
@@ -678,7 +679,10 @@ export function LaunchPage({
           fail(null);
           return;
         }
-        if (request.update && previous && previous.build.manifest.model === nextBuild.manifest.model && !laterBuild(nextBuild, previous.build)) {
+        // Offline latest has no rollback history. Accept the exact restoration already seen in the catalog.
+        if (request.replacing && previous?.build.manifest.buildId === request.replacing
+          && previous.build.manifest.model === nextBuild.manifest.model
+          && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)) {
           fail('Run not ready');
           return;
         }
@@ -778,7 +782,7 @@ export function LaunchPage({
         activeCtrl = null;
       }
     };
-  }, [api, loadFullHorizon, now, request, siteLat, siteLon, timeZone]);
+  }, [api, loadFullHorizon, now, request, siteLat, siteLon, timeZone, withdrawn]);
 
   // 4b. Watch active build expiry via timer plus visibilitychange, pageshow, and focus resume events
   useEffect(() => {
@@ -1161,7 +1165,7 @@ export function LaunchPage({
             </div>
 
             <div class="launch-primary-controls">
-              {isSaved && Download && route.slug ? <Download key={route.slug} site={site} slug={route.slug.toLowerCase()} api={apiBaseUrl} buildId={build?.manifest.buildId} starred={starred} /> : null}
+              {isSaved && Download && route.slug ? <Download key={route.slug} site={site} slug={route.slug.toLowerCase()} api={apiBaseUrl} buildId={expired ? undefined : build?.manifest.buildId} starred={starred} /> : null}
               <label class="launch-control">
                 <span class="sr-only">Model</span>
                 <select
@@ -1232,7 +1236,7 @@ export function LaunchPage({
             {isSwitchError ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
             ) : committedRun || revoked ? (
-              <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => selectModel(committedModel, !!revoked)}>Latest</button>
+              <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => selectModel(committedModel, revoked ? build.manifest.buildId : undefined)}>Latest</button>
             ) : requestStatus !== 'loading' ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Reload</button>
             ) : null}
@@ -1243,10 +1247,10 @@ export function LaunchPage({
             {savedFallback}
             <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
           </div>
-        ) : update && !isSwitching ? (
+        ) : build && update && !isSwitching ? (
           <div class="launches-notice-row" role="status">
-            <span>{update} {modelLabel(build!.manifest.model)} run</span>
-            <button type="button" class="launch-chip" onClick={() => selectModel(committedModel, true)}>Update</button>
+            <span>{update} {modelLabel(build.manifest.model)} run</span>
+            <button type="button" class="launch-chip" onClick={() => selectModel(committedModel, build.manifest.buildId)}>Update</button>
           </div>
         ) : runFallbackNotice ? (
           <div class="launches-notice-row" role="status">
@@ -1339,7 +1343,7 @@ export function LaunchPage({
               {nearbyLaunches.map(({ hit, slug }) => {
                 const href = launchPageUrl(slug, {
                   model: committedModel,
-                  run: committedRun,
+                  run: expired ? null : committedRun,
                   reference,
                   validTime: requestedTime,
                   span,

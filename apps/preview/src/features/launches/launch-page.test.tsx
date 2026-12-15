@@ -361,7 +361,8 @@ describe('LaunchPage build expiry', () => {
 
   it('withdraws an unexpired linked run on resume, even after stale catalog and latest responses', async () => {
     const displaced = makeBuild(run06, BASE_TIME_MS + 3_600_000);
-    const restored = { ...makeBuild(run00, displaced.expiresAtMs), rolledBackFrom: [run06] };
+    // The device's cached latest omits rollback provenance.
+    const restored = makeBuild(run00, displaced.expiresAtMs);
     win.history.replaceState(null, '', `?model=gfs&run=${run06}`);
     mocks.run.mockResolvedValueOnce(displaced);
     mocks.latest.mockResolvedValueOnce(displaced).mockResolvedValueOnce(restored);
