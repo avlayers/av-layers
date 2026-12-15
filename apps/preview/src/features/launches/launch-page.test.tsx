@@ -2277,7 +2277,7 @@ describe('LaunchPage Peak shortcut', () => {
   });
 });
 
-describe('LaunchPage unknown airspace badge and retry (#698)', () => {
+describe('LaunchPage selected hour', () => {
   let win: Window;
   let host: HTMLDivElement;
   let prevWindow: typeof globalThis.window;
@@ -2366,6 +2366,22 @@ describe('LaunchPage unknown airspace badge and retry (#698)', () => {
       host
     );
   }
+
+  it('reveals terrain above the time dock only when opened', async () => {
+    mocks.latest.mockResolvedValue(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
+    renderLaunch();
+    await flushEffects();
+
+    const panel = host.querySelector<HTMLElement>('#launch-terrain')!;
+    panel.scrollIntoView = vi.fn();
+    const details = panel.closest('details')!;
+    details.open = true;
+    await flushEffects();
+    expect(panel.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    details.open = false;
+    await flushEffects();
+    expect(panel.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
 
   it('renders ? badge on LaunchPage summary when airspaceAt rejects, then retries on online and updates summary', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');

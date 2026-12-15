@@ -423,7 +423,7 @@
   .point-line .ceiling-button > span, .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .25em; white-space: nowrap; }
   .point-line:first-child { overflow: visible; }
   .ceiling-terrain summary { width: 24px; height: 20px; border-radius: 6px; }
-  .ceiling-terrain summary::before { left: -2px; }
+  .ceiling-button + .ceiling-terrain summary::before { left: -2px; }
   .ceiling-terrain[open] summary { color: var(--av-accent-on); background: var(--av-accent); }
   .ceiling-levels { top: calc(100% + 6px); left: 0; width: max-content; max-width: calc(100vw - 24px); }
   .point-summary .ceiling-levels { right: 0; margin-inline: auto; }

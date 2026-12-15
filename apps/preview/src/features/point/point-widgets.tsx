@@ -74,7 +74,10 @@ function Terrain({ id, units, launch, ground, model }: {
     </tr>;
   };
   return (
-    <details class="pop ceiling-terrain">
+    <details class="pop ceiling-terrain" onToggle={event => {
+      const details = event.currentTarget as HTMLDetailsElement;
+      if (details.open && details.closest('.launch-page')) details.lastElementChild?.scrollIntoView({ block: 'nearest' });
+    }}>
       <summary class="point-close" aria-label="Terrain" aria-controls={id}><Glyph id="terrain" width={15} height={10} /></summary>
       <div id={id} class="pop-body ceiling-levels">
         <table>
