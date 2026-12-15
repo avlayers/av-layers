@@ -78,7 +78,13 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
     const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 };
     const start = encodeRoute([a, b]), loop = encodeRoute([a, b, a]);
     const briefing = { routeAt: '2026-03-30T09:30:00.000Z', routeSpeed: 33 };
-    session.restore(start, false, briefing);
+    const fit = vi.spyOn(ctx.live.map!, 'fitBounds');
+    session.restore(start, true, briefing, () => false);
+    expect(session.encoded()).toBeNull();
+    expect(writeUrl).not.toHaveBeenCalled();
+    session.restore(start, true, briefing, () => true);
+    expect(writeUrl).toHaveBeenCalledExactlyOnceWith('push');
+    expect(writeUrl).toHaveBeenCalledBefore(fit);
     session.fromPoint({ ...a, name: 'Ridge', altitude: 1400 });
     const inspect = () => {
       for (const type of ['pointerdown', 'pointerup']) {

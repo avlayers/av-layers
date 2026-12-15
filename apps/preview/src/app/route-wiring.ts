@@ -29,11 +29,7 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     briefing: () => session?.briefing() ?? {},
     suspend: push => session?.suspend(push),
     restore(encoded, fit, briefing, pushIfCurrent) {
-      const apply = (route: RouteWiring) => {
-        if (pushIfCurrent && !pushIfCurrent()) return;
-        route.restore(encoded, fit, briefing);
-        if (pushIfCurrent) ops.writeUrl('push');
-      };
+      const apply = (route: RouteWiring) => route.restore(encoded, fit, briefing, pushIfCurrent);
       if (session) apply(session);
       else if (encoded !== null) later(apply);
     }

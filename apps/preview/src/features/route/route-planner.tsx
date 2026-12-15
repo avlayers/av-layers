@@ -563,7 +563,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
    * Opens on `given`, or on the default line when it is null and `orDefault`; otherwise stays closed.
    * The default line is placed once the strip exists, so it sits clear of it.
    */
-  function open(given: readonly Turnpoint[] | null, fit: boolean, orDefault = false, briefing: RouteBriefing = {}, edits?: Edits): void {
+  function open(given: readonly Turnpoint[] | null, { fit, orDefault, briefing = {}, edits, push }: {
+    fit?: boolean; orDefault?: boolean; briefing?: RouteBriefing; edits?: Edits; push?: boolean
+  }): void {
     const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
     if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
     suspended = null;
@@ -606,7 +608,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const launched = atLaunch(map, line, deps.launch, scale);
       if (launched) planner.edit(launched);
     }
-    else if (fit) settling = fitSettled(map, points, host);
+    // fitBounds fires moveend synchronously and replaces the current history entry.
+    if (push) ops.writeUrl('push');
+    if (given && fit) settling = fitSettled(map, points, host);
   }
 
   /** The route on screen is the one the URL carries and the Route button reopens; the route kept offline follows `offlineAfter`. */
@@ -643,8 +647,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (planner) { close(true); ops.writeUrl('push'); return; }
       // The last route comes back only where the map already shows it: the button never moves the map.
       const map = ctx.live.map, kept = readStored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
-      open(map && last && inView(map, last) ? last : null, false, true);
-      ops.writeUrl('push');
+      open(map && last && inView(map, last) ? last : null, { orDefault: true, push: true });
     },
     fromPoint(at) {
       const map = ctx.live.map;
@@ -658,8 +661,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // A route off screen (the map moved to another place) gives way to a new one here.
       if (planner) close();
       const start = map.project([point.lon, point.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
-      open([point, shortened(point, { lat: end.lat, lon: end.lng })], false);
-      ops.writeUrl('push');
+      open([point, shortened(point, { lat: end.lat, lon: end.lng })], { push: true });
     },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,
@@ -675,19 +677,20 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       return () => {
         // Back or another route may already have taken over.
         if (suspended !== draft || ctx.aborted()) return;
-        open(draft.points, true, false, draft.briefing, draft.edits);
-        ops.writeUrl('push');
+        open(draft.points, { fit: true, briefing: draft.briefing, edits: draft.edits, push: true });
       };
     },
-    restore(encoded, fit, briefing = {}) {
+    restore(encoded, fit, briefing = {}, pushIfCurrent) {
+      if (pushIfCurrent && !pushIfCurrent()) return;
+      const push = !!pushIfCurrent;
       if (encoded === encodedNow) { planner?.restoreBriefing(briefing); return; }
       if (encoded === null) { close(); return; }
       if (encoded === suspended?.encoded) {
-        open(suspended.points, fit, false, { ...suspended.briefing, ...briefing }, suspended.edits);
+        open(suspended.points, { fit, briefing: { ...suspended.briefing, ...briefing }, edits: suspended.edits, push });
         return;
       }
       const points = decodeRoute(encoded);
-      if (!planner) { open(points, fit, false, briefing); return; }
+      if (!planner) { open(points, { fit, briefing, push }); return; }
       if (points) { settling(); planner.replace(points); planner.restoreBriefing(briefing); remember(points); }
     }
   };

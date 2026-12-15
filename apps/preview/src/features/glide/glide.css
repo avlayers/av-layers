@@ -147,8 +147,6 @@
     .glide-reading .glide-plan .glyph { display: none; }
     .glide-key { gap: 8px; }
     .glide-ramp span:nth-last-child(5) { display: none; }
-  }
-  @media (max-height: 620px) {
     .glide-head { height: 38px; }
     .glide-reading { min-height: 0; padding-block: 1px; }
     .glide-key, .glide-changes { padding-block: 4px; }
