@@ -168,13 +168,22 @@ export function writtenSectors(text: string | null | undefined, o?: 'E' | 'W'): 
 export type TerrainFinder = (lat: number, lon: number) => LaunchTerrain | undefined;
 const noTerrain: TerrainFinder = () => undefined;
 
+function closedLaunch(name: string | null | undefined, tags: SourceSite['tags']): boolean {
+  if (/\b(?:closed|stengt for all flyving)\b/i.test(name ?? '')) return true;
+  if (!tags) return false;
+  if (tags.access === 'no' || tags.status === 'inactive' || tags.disused === 'yes' || tags.abandoned === 'yes') return true;
+  return Object.entries(tags).some(([key, value]) =>
+    /^(?:disused|abandoned):(?:free_flying(?::site)?|sport|leisure)$/.test(key) && !!value && value !== 'no');
+}
+
 /**
  * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
  * counts first, else its written directions and OpenStreetMap orientation tags, else the sectors the launch's slope faces. Every sector
  * beside a good one counts as at least possible, since a launch takes wind up to 45° across its slope, even where the
  * source marks it unsuitable (ParaglidingEarth marks every sector it does not rate).
  */
-export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
+export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tags'>>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
+  if (closedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
   const written = [wind?.direction_ideal, wind?.direction, tags?.['free_flying:site_orientation'], tags?.['free_flying:orientation']]
     .reduce((mask, text) => mask | writtenSectors(text, o), 0);

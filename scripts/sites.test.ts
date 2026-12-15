@@ -118,6 +118,37 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors(null)).toBe(0);
 });
 
+it('retains the name, point and source id of a closed launch without a wind mark', () => {
+  const name = 'Lower Ripley - CLOSED DO NOT FLY';
+  const collection = { schema_version: '2', generated_utc: '', sites: [
+    site('takeoff', 46.12345, 7.12345, { name, source_id: '123', wind: { N: 'good' } })
+  ] };
+  const tile = siteTiles(collection, () => ({ altitudeM: 700, wind: 2 })).get(tileKey(46, 7));
+  const point = { name: [name], lat: [4612345], lon: [712345] };
+  expect(tile?.pge).toEqual({ ...point, ref: [123] });
+  expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
+});
+
+it('withholds sourced and terrain sectors for denied access, retired takeoffs and closure titles', () => {
+  for (const source of [
+    { tags: { access: 'no' } }, { tags: { status: 'inactive' } }, { tags: { disused: 'yes' } },
+    { tags: { 'disused:free_flying:site': 'takeoff' } }, { tags: { abandoned: 'yes' } },
+    { tags: { 'abandoned:leisure': 'pitch' } }, { name: 'Abington (Site Closed!)' },
+    { name: 'Mynydd Llangorse [closed]' }, { name: 'Sola, Vigdel. Er stengt for all flyving' }
+  ]) {
+    for (const wind of [undefined, { N: 'good' }, { direction: 'S' }]) {
+      expect(launchWind({ ...source, wind }, { altitudeM: 100, wind: 2 })).toEqual({ code: 0, estimated: false });
+    }
+  }
+});
+
+it('keeps wind at hang-gliding launches and sites with unrelated restrictions', () => {
+  for (const name of ['Fort Funston (no PG)', 'Yosemite (Glacier point) (no PG)', 'Closeburn', 'Cow Close',
+    'Geiranger (om Dalsnibba er stengt)', 'Bunyola Do Not Land']) {
+    expect(launchWind({ name, tags: { access: 'private', 'disused:highway': 'path' }, wind: { N: 'possible' } }, undefined).code).toBe(1);
+  }
+});
+
 it('widens every good sector to its neighbours, takes written directions, then the terrain, marking only the terrain as estimated', () => {
   const terrain = { altitudeM: 900, wind: 2 << 8 };
   expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain).code)).toEqual([0, 0, 0, 0, 1, 1, 2, 1]);
