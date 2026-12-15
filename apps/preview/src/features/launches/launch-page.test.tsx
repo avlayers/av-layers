@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   latest: vi.fn(),
   run: vi.fn(),
+  sample: vi.fn(),
   resolveAutoBuild: vi.fn(),
   seriesDispose: vi.fn(),
   seriesLoad: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('@av/client', async importOriginal => {
     catalog = mocks.catalog;
     latest = mocks.latest;
     run = mocks.run;
+    sample = mocks.sample;
   }
   class MockPointSeriesController {
     current: { build: PinnedBuild; point: { lat: number; lon: number } } | null = null;
@@ -1054,5 +1056,251 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     expect(suppressed.status).toBeNull();
     expect(suppressed.hazard).toBe(false);
     expect(suppressed.ariaLabel).toBe('Wind from the west, 18 km/h, gusts 33');
+  });
+});
+
+describe('LaunchPage shared horizon timestamps (#687)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const CYCLE_ISO = '2026-10-30T00:00:00.000Z';
+  const CYCLE_MS = Date.parse(CYCLE_ISO);
+
+  function buildFrames(hours: readonly number[]) {
+    return hours.map((hour, index) => {
+      const prevHour = index > 0 ? hours[index - 1]! : Math.max(0, hour - 1);
+      return {
+        id: `f${String(hour).padStart(3, '0')}`,
+        validTime: new Date(CYCLE_MS + hour * 3_600_000).toISOString(),
+        intervalStart: new Date(CYCLE_MS + prevHour * 3_600_000).toISOString(),
+        intervalEnd: new Date(CYCLE_MS + hour * 3_600_000).toISOString()
+      };
+    });
+  }
+
+  // 40 map frames (1..24 hourly + 27..72 3-hourly) plus 3-hourly outlook tail through f168 (7 days).
+  const GFS_HOURS = [
+    ...Array.from({ length: 24 }, (_, i) => i + 1),
+    ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)
+  ];
+  const SHORT_HOURS = [
+    ...Array.from({ length: 24 }, (_, i) => i + 1),
+    ...Array.from({ length: 16 }, (_, i) => 27 + i * 3)
+  ];
+
+  function makeOutlookBuild(model: ModelId, hours: readonly number[], mapFrameCount: number): PinnedBuild {
+    return fixtureBuild({
+      model,
+      buildId: `20261030T000000Z-00000000-0000-4000-8000-000000000${model === 'gfs' ? '101' : '102'}`,
+      cycle: CYCLE_ISO,
+      createdAt: new Date(BASE_TIME_MS - 3_600_000).toISOString(),
+      expiresAt: new Date(BASE_TIME_MS + 3_600_000).toISOString(),
+      frames: buildFrames(hours),
+      mapFrameCount,
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'star-rating']
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.sample.mockResolvedValue({
+      frames: [{ layers: { 'star-rating': { status: 'valid', value: 3.5 } } }]
+    });
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(route: LaunchRoute) {
+    render(
+      <LaunchPage
+        route={route}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('selects f132 beyond mapFrameCount = 40 for concrete ?model=gfs&t=<day-6-iso>, loads forecast horizon once, and keeps ?t= after 300 ms URL sync', async () => {
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const day6Frame = gfsBuild.manifest.frames.find(f => f.id === 'f132')!;
+    expect(day6Frame).toBeDefined();
+
+    win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${encodeURIComponent(day6Frame.validTime)}`);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(gfsBuild);
+
+    mountPage(makeRoute({ model: 'gfs', validTime: day6Frame.validTime, span: '3d' }));
+    await flushEffects(6);
+
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    const [loadedBuild, loadedFrameId, , loadedHorizon] = mocks.seriesLoad.mock.calls[0]!;
+    expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
+    expect(loadedFrameId).toBe('f132');
+    expect(loadedHorizon).toBe('forecast');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+
+    // Advance past the 300 ms debounced URL sync and verify ?t= is preserved.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day6Frame.validTime);
+  });
+
+  it('resolves a covering 7-day point model in Auto (?t=<day-5-iso>, model omitted) when map-horizon Auto returns null', async () => {
+    const iconEuBuild = makeOutlookBuild('icon-eu', SHORT_HOURS, 40);
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const day5Frame = gfsBuild.manifest.frames.find(f => f.id === 'f120')!;
+    expect(day5Frame).toBeDefined();
+
+    win.history.replaceState(null, '', `/launches/annecy?t=${encodeURIComponent(day5Frame.validTime)}`);
+    mocks.catalog.mockResolvedValue([
+      { model: 'icon-eu', available: true },
+      { model: 'gfs', available: true }
+    ]);
+    mocks.resolveAutoBuild.mockResolvedValue(null);
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'icon-eu') return Promise.resolve(iconEuBuild);
+      if (model === 'gfs') return Promise.resolve(gfsBuild);
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+
+    mountPage(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
+    await flushEffects(6);
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.textContent).not.toContain('Forecast unavailable');
+    expect(mocks.sample).toHaveBeenCalledWith(
+      gfsBuild,
+      expect.objectContaining({
+        lat: SITE.lat,
+        lon: SITE.lon,
+        layers: ['star-rating'],
+        frames: ['f120']
+      })
+    );
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    const [loadedBuild, loadedFrameId, , loadedHorizon] = mocks.seriesLoad.mock.calls[0]!;
+    expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
+    expect(loadedFrameId).toBe('f120');
+    expect(loadedHorizon).toBe('forecast');
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day5Frame.validTime);
+  });
+
+  it('skips a finer model whose native star-rating probe returns outside-domain in Auto point-horizon fallback', async () => {
+    const iconEuBuild = makeOutlookBuild('icon-eu', GFS_HOURS, 40);
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const day5Frame = gfsBuild.manifest.frames.find(f => f.id === 'f120')!;
+
+    mocks.catalog.mockResolvedValue([
+      { model: 'icon-eu', available: true },
+      { model: 'gfs', available: true }
+    ]);
+    mocks.resolveAutoBuild.mockResolvedValue(null);
+    mocks.latest.mockImplementation((model: ModelId) => (
+      model === 'icon-eu' ? Promise.resolve(iconEuBuild) : Promise.resolve(gfsBuild)
+    ));
+    mocks.sample.mockImplementation((build: PinnedBuild) => Promise.resolve({
+      frames: [{
+        layers: {
+          'star-rating': {
+            status: build.manifest.model === 'icon-eu' ? 'outside-domain' : 'valid',
+            value: build.manifest.model === 'icon-eu' ? null : 3.5
+          }
+        }
+      }]
+    }));
+
+    mountPage(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
+    await flushEffects(6);
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    const [loadedBuild, loadedFrameId, , loadedHorizon] = mocks.seriesLoad.mock.calls[0]!;
+    expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
+    expect(loadedFrameId).toBe('f120');
+    expect(loadedHorizon).toBe('forecast');
+  });
+
+  it('clamps cleanly to the nearest available point frame when ?t= is past the end of manifest.frames (concrete and Auto)', async () => {
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const lastFrame = gfsBuild.manifest.frames.at(-1)!;
+    const pastEndIso = new Date(Date.parse(lastFrame.validTime) + 48 * 3_600_000).toISOString();
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(gfsBuild);
+
+    // 1. Concrete model (?model=gfs&t=<past-end>)
+    mountPage(makeRoute({ model: 'gfs', validTime: pastEndIso, span: '3d' }));
+    await flushEffects(6);
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(lastFrame.id);
+    expect(mocks.seriesLoad.mock.calls[0]![3]).toBe('forecast');
+
+    // 2. Auto (?t=<past-end>, model omitted) falls back to validTimeMs: undefined and clamps to lastFrame
+    render(null, host);
+    vi.clearAllMocks();
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(gfsBuild);
+    mocks.resolveAutoBuild.mockImplementation((_api: unknown, opts: { validTimeMs?: number }) => {
+      if (opts.validTimeMs !== undefined) return Promise.resolve(null);
+      return Promise.resolve({ build: gfsBuild, frame: gfsBuild.manifest.frames[0]! });
+    });
+
+    mountPage(makeRoute({ model: null, validTime: pastEndIso, span: '3d' }));
+    await flushEffects(6);
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(2);
+    expect(mocks.resolveAutoBuild.mock.calls[1]![1]).toEqual(expect.objectContaining({ validTimeMs: undefined }));
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(lastFrame.id);
+    expect(mocks.seriesLoad.mock.calls[0]![3]).toBe('forecast');
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(lastFrame.validTime);
   });
 });

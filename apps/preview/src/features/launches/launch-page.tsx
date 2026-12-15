@@ -7,14 +7,17 @@ import {
   formatRunAge,
   frameStepMs,
   isGoneRun,
+  lateRun,
   pointCardValues,
   pointHourStars,
   PointSeriesController,
   resolveAutoBuild,
   runCycle,
+  selectAutoFrame,
   selectHostFrame,
   setNumberLanguage,
   watchBuildExpiry,
+  type AutoForecastSelection,
   type GeoPoint,
   type PinnedBuild,
   type PointCardValues,
@@ -23,7 +26,7 @@ import {
   type UnitSystem
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
-import { withinGeographicBounds } from '@av/contracts/geometry';
+import { locateSampleCell, withinGeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
@@ -69,6 +72,102 @@ export interface LaunchPageProps {
 }
 
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
+const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
+
+/**
+ * Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`.
+ * Ranks covering catalog models by freshness and native spacing, then checks full `manifest.frames` and native
+ * (`star-rating`) point coverage.
+ */
+async function resolvePointHorizonBuild(
+  api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>,
+  options: {
+    readonly lat: number;
+    readonly lon: number;
+    readonly validTimeMs: number;
+    readonly now: () => number;
+    readonly signal: AbortSignal;
+  }
+): Promise<AutoForecastSelection | null> {
+  const { lat, lon, validTimeMs, now, signal } = options;
+  let models: CatalogModelEntry[];
+  try {
+    models = await api.catalog({ signal });
+    signal.throwIfAborted();
+  } catch {
+    signal.throwIfAborted();
+    models = MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
+  }
+  const nowMs = now();
+  const candidates = models.flatMap(entry => {
+    const id = entry.model;
+    const published = MODEL_OPTIONS.find(option => option.modelId === id);
+    const bounds = entry.bounds ?? published?.bounds;
+    const spacing = entry.nominalDxMeters ?? published?.nominalDxMeters;
+    const expiresAt = entry.expiresAt ?? entry.freshness?.expiresAt;
+    if (!entry.available || id === AUTO_MODEL_ID || !bounds || spacing === undefined || !(spacing > 0) || !Number.isFinite(spacing)) return [];
+    if (expiresAt !== undefined && !(Date.parse(expiresAt) > nowMs)) return [];
+    if (!withinGeographicBounds(lat, lon, bounds)) return [];
+    const earliestMs = entry.freshness?.earliestValidTime !== undefined ? Date.parse(entry.freshness.earliestValidTime) : Number.NaN;
+    if (Number.isFinite(earliestMs) && validTimeMs < earliestMs) return [];
+    return [{
+      model: id,
+      spacing,
+      cycle: Date.parse(entry.cycle ?? '') || 0,
+      late: lateRun(id, entry.cycle, nowMs)
+    }];
+  });
+  candidates.sort((a, b) =>
+    Number(a.late) - Number(b.late)
+    || a.spacing - b.spacing
+    || b.cycle - a.cycle
+    || (a.model < b.model ? -1 : Number(a.model > b.model))
+  );
+
+  let bestLate: { selection: AutoForecastSelection; spacing: number } | null = null;
+  let fallback: { selection: AutoForecastSelection; late: boolean; spacing: number } | null = null;
+  for (const { model, spacing } of candidates) {
+    signal.throwIfAborted();
+    try {
+      const build = await api.latest(model, { signal });
+      signal.throwIfAborted();
+      const checkNow = now();
+      const parsedExpiry = Date.parse(build.manifest.expiresAt);
+      const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
+      if (expiresAtMs <= checkNow) continue;
+      if (!withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
+      const frame = selectAutoFrame(build.manifest.frames, validTimeMs);
+      if (!frame) continue;
+      const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
+      if (!native || locateSampleCell(native.grid, lat, lon) === null) continue;
+      const actualLate = lateRun(model, build.manifest.cycle, checkNow);
+      const probeLayer = native.layers.includes('star-rating') ? 'star-rating' : native.layers[0];
+      if (probeLayer) {
+        let status: string | undefined;
+        try {
+          const sample = await api.sample(build, { lat, lon, layers: [probeLayer], frames: [frame.id], signal });
+          status = sample.frames[0]?.layers[probeLayer]?.status;
+        } catch {
+          signal.throwIfAborted();
+          if (expiresAtMs > now() && (!fallback || Number(actualLate) < Number(fallback.late) || (actualLate === fallback.late && spacing < fallback.spacing))) {
+            fallback = { selection: { build, frame }, late: actualLate, spacing };
+          }
+          continue;
+        }
+        signal.throwIfAborted();
+        if (expiresAtMs <= now()) continue;
+        if (!status || !USABLE_PROBE_STATUSES.has(status)) continue;
+      }
+      const selection: AutoForecastSelection = { build, frame };
+      if (!actualLate) return selection;
+      if (!bestLate || spacing < bestLate.spacing) bestLate = { selection, spacing };
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  signal.throwIfAborted();
+  return bestLate?.selection ?? fallback?.selection ?? null;
+}
 
 function modelLabel(id: ModelId): string {
   return id === AUTO_MODEL_ID ? 'Auto' : MODEL_LABELS.get(id) ?? id.toUpperCase();
@@ -397,17 +496,40 @@ export function LaunchPage({
         let nextBuild: PinnedBuild | null = null;
         let preferredFrameId: string | null = null;
         if (request.model === AUTO_MODEL_ID) {
-          const picked = await resolveAutoBuild(api, {
+          const validTimeMs = Number.isFinite(targetMs) ? targetMs : undefined;
+          let picked = await resolveAutoBuild(api, {
             lat: siteLat,
             lon: siteLon,
-            validTimeMs: Number.isFinite(targetMs) ? targetMs : undefined,
+            validTimeMs,
             layers: ['usable-lift-agl', 'usable-lift-msl'],
             now,
             signal: ac.signal
           });
+          if (!isActive()) return;
+          if (!picked && validTimeMs !== undefined) {
+            picked = await resolvePointHorizonBuild(api, {
+              lat: siteLat,
+              lon: siteLon,
+              validTimeMs,
+              now,
+              signal: ac.signal
+            });
+            if (!isActive()) return;
+          }
           if (picked) {
             nextBuild = picked.build;
             preferredFrameId = picked.frame.id;
+          } else if (validTimeMs !== undefined) {
+            const clamped = await resolveAutoBuild(api, {
+              lat: siteLat,
+              lon: siteLon,
+              validTimeMs: undefined,
+              layers: ['usable-lift-agl', 'usable-lift-msl'],
+              now,
+              signal: ac.signal
+            });
+            if (!isActive()) return;
+            if (clamped) nextBuild = clamped.build;
           }
         } else if (request.run) {
           try {
@@ -439,17 +561,19 @@ export function LaunchPage({
           fail('Forecast expired');
           return;
         }
-        const frames = renderedFrames(nextBuild.manifest);
-        const pickedFrame = preferredFrameId && frames.some(f => f.id === preferredFrameId)
+        const allFrames = nextBuild.manifest.frames;
+        const mapFrames = renderedFrames(nextBuild.manifest);
+        const pickedFrame = preferredFrameId && allFrames.some(f => f.id === preferredFrameId)
           ? preferredFrameId
-          : selectHostFrame(frames, Number.isFinite(targetMs) ? targetMs : nowMs)?.id ?? nextBuild.manifest.frames[0]?.id ?? null;
+          : selectHostFrame(allFrames, Number.isFinite(targetMs) ? targetMs : nowMs)?.id ?? allFrames[0]?.id ?? null;
+        const initialHorizon = pickedFrame && !mapFrames.some(f => f.id === pickedFrame) ? 'forecast' : 'day';
 
         const ctrl = new PointSeriesController(api);
         activeCtrl = ctrl;
         ctrl.open(nextBuild, { lat: siteLat, lon: siteLon });
         const buildForLoad = nextBuild;
 
-        await ctrl.load('day', pickedFrame, {
+        await ctrl.load(initialHorizon, pickedFrame, {
           onLoading: () => {
             if (!isActive() || activeCtrl !== ctrl) return;
             setSeriesLoading(true);
@@ -461,6 +585,7 @@ export function LaunchPage({
             if (firstCommit) {
               seriesCtrlRef.current?.dispose();
               seriesCtrlRef.current = ctrl;
+              if (initialHorizon === 'forecast') fullHorizonLoaded.current = true;
               if (fallbackRunModelRef.current === buildForLoad.manifest.model) {
                 fallbackRunModelRef.current = null;
                 setRunFallbackNotice(`Linked ${modelLabel(buildForLoad.manifest.model)} run expired — showing latest`);
@@ -484,6 +609,7 @@ export function LaunchPage({
           },
           onError: msg => {
             if (!isActive() || activeCtrl !== ctrl) return;
+            if (initialHorizon === 'forecast') fullHorizonLoaded.current = false;
             if (!committedThisLoad) {
               ctrl.dispose();
               activeCtrl = null;
