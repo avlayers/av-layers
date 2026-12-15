@@ -629,7 +629,7 @@ export function LaunchPage({
           return;
         }
         const allFrames = nextBuild.manifest.frames;
-        if (navigator.onLine === false && route.validTime && !allFrames.some(frame => Date.parse(frame.validTime) === Date.parse(targetIso))) { fail(null); return; }
+        if (navigator.onLine === false && route.validTime && !allFrames.some(frame => Date.parse(frame.validTime) === targetMs)) { fail(null); return; }
         const mapFrames = renderedFrames(nextBuild.manifest);
         const pickedFrame = preferredFrameId && allFrames.some(f => f.id === preferredFrameId)
           ? preferredFrameId
