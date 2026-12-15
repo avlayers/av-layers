@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import type { GeoPoint } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -7,8 +8,13 @@ const REPO = 'https://github.com/avlayers/av-layers';
 /** The deployed commit; empty in a dev server. */
 const revision = (): string => document.querySelector<HTMLMetaElement>('meta[name="build-deployment"]')?.content.replace(/^%.*/, '') ?? '';
 
-/** What a report pins so it reopens exactly: the model on screen, its run and hour; null fields stay as the URL has them. */
-interface ReportView { readonly model: string | null; readonly run: string | null; readonly time: string | null }
+/** The view at report time. Null fields keep their URL values. */
+export interface ReportView {
+  readonly model: string | null;
+  readonly run: string | null;
+  readonly time: string | null;
+  readonly point?: GeoPoint | null;
+}
 
 type ReportTemplate = 'bug.yml' | 'forecast.yml';
 
@@ -24,6 +30,10 @@ function reportUrl(template: ReportTemplate, view: ReportView): string {
   link.search = '';
   link.hash = '';
   const overrides: Partial<Record<string, string | null>> = { model: view.model, run: view.run, t: view.time };
+  if (template === 'forecast.yml' && view.point) {
+    overrides.lat = view.point.lat.toFixed(4);
+    overrides.lon = view.point.lon.toFixed(4);
+  }
   for (const key of REPORT_QUERY_ALLOWLIST[template]) {
     const value = overrides[key] || current.get(key);
     if (value) link.searchParams.set(key, value);

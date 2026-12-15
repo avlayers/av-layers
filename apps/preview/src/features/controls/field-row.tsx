@@ -225,8 +225,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
           }}>
             <summary class="more-row"><Glyph id="info" width={18} height={18} /><span class="more-row-label">About</span></summary>
             {About ? <About view={() => {
-              const { build, selectedFrame } = store.view.forecast.value;
-              return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null };
+              const { build, selectedFrame } = store.view.forecast.value, point = store.view.point.value;
+              return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, point: point.open ? point.at : null,
+                time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null };
             }} onClearLocation={commands.clearLocationData} /> : null}
           </details>
         </div>
