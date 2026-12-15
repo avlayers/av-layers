@@ -15,8 +15,11 @@ import {
   pointKey,
   readPoint,
   readTiles,
+  selectHeldBuilds,
   servedBuilds,
   sweepPackStore,
+  trimPacks,
+  withdrawn,
   writePoint,
   writeTiles,
   type Pack,
@@ -67,6 +70,29 @@ const makePack = (id: string, bounds: Pack['bounds'], points: readonly PackPoint
   siteVersion: release.siteVersion,
   createdAt: now - 60_000,
   builds
+});
+
+it('withdraws held and partial runs across packs and sweeps their data and expired exclusions', async () => {
+  const now = Date.UTC(2026, 11, 3, 18);
+  const restored = gfsBuild('00Z', now);
+  const displaced = { ...gfsBuild('06Z', now), cycle: '2026-12-03T18:00:00.000Z' };
+  const both = makePack('both', [0, 0, 1, 1], [], [restored, displaced], now);
+  const partial = { ...both, id: 'partial', builds: [{ ...displaced, held: false }] };
+  for (const pack of [both, partial]) await db.put('packs', pack);
+  expect(servedBuilds([both], now).get('gfs')).toBe('06Z');
+  await trimPacks(db, now, ['06Z']);
+  const blocked = withdrawn(await db.get('meta', 'withdrawn'));
+  expect(servedBuilds([both], now, blocked).get('gfs')).toBe('00Z');
+  expect(selectHeldBuilds([partial], now, blocked).latest.size).toBe(0);
+  expect((await db.get('packs', 'partial'))!.builds).toEqual([]);
+  // A tab that started before the rollback can still hold an old copy.
+  await db.put('packs', both);
+  const caches = cacheStorage([buildCache('00Z'), buildCache('06Z')]);
+  await sweepPackStore(db, caches, now);
+  expect((await db.get('packs', 'both'))!.builds).toEqual([restored]);
+  expect([...caches.held]).toEqual([buildCache('00Z')]);
+  await sweepPackStore(db, caches, displaced.throughMs + 3_600_000);
+  expect(withdrawn(await db.get('meta', 'withdrawn')).size).toBe(0);
 });
 
 const pointBody = (frameIds: readonly string[]) => ({

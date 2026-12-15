@@ -148,7 +148,7 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
-  const { packs, open, serial, patch, switchedOff, room, broadcast } = session(env);
+  const { packs, open, serial, transfer, patch, switchedOff, room, broadcast } = session(env);
   const estimate = createEstimator({ ...env, store: open });
   /** Local asset cache state used for deduping static asset estimates without network calls. */
   async function cachedAssets(): Promise<AssetEstimateOptions> {
@@ -186,6 +186,18 @@ export function createPacks(env: Environment): Packs {
   return {
     ...packs,
     pointSize,
+    add(area, saved) {
+      const id = area.id ?? crypto.randomUUID();
+      return transfer(true, id, saved, db => createPack(db, { ...area, id }, (env.now ?? Date.now)()));
+    },
+    sync(saved, explicit = false, only) {
+      if (saved) packs.cancel(true);
+      return transfer(explicit, only, saved);
+    },
+    progress() {
+      const { active, pass } = packs.state.value, part = active?.total ? active.done / active.total : 0;
+      return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
+    },
     addPoint(id, point, replace) {
       return serial(async (signal, targets) => {
         const db = await open();
@@ -402,38 +414,32 @@ function session(env: Environment) {
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
+  function transfer(explicit: boolean, only?: string, saved?: SavedPlaces, prepare?: (db: PackStore, signal: AbortSignal) => Promise<unknown>) {
+    // A queued download follows the latest saved places.
+    if (saved) wanted = saved;
+    return serial(async (signal, targets) => {
+      const db = await open();
+      if (await switchedOff(db) || signal.aborted) return;
+      if (prepare) await prepare(db, signal);
+      if (signal.aborted) return;
+      patch({ failed: null });
+      if (prepare && !saved) { void requestPersistence(); await worker(true); }
+      await refresh(db, signal, targets, saved && wanted, explicit, only);
+    }, explicit, only);
+  }
+
   void list().catch(() => {});
-  const packs: Omit<Packs, 'estimate' | 'pointSize' | 'addPoint'> = {
+  const packs: ReturnType<typeof createLaunchPacks> & Pick<Packs, 'retitle'> = {
     state,
-    async add(area, saved) {
-      // A pass that waits behind this download follows what is saved now.
-      if (saved) wanted = saved;
-      const id = area.id ?? crypto.randomUUID();
-      return serial(async (signal, targets) => {
-        const db = await open();
-        if (await switchedOff(db) || signal.aborted) return;
-        await createPack(db, { ...area, id }, (env.now ?? Date.now)());
-        if (signal.aborted) return;
-        patch({ failed: null });
-        if (!saved) { void requestPersistence(); await worker(true); }
-        await refresh(db, signal, targets, saved && (wanted ?? saved), true, id);
-      }, true, id);
-    },
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
       const [area] = savedPacks({ launches: [site], route: null, recent: [] });
       if (!area || (!explicit && paused.has(id))) return Promise.resolve();
-      return serial(async (signal, targets) => {
-        const db = await open();
-        if (await switchedOff(db) || signal.aborted) return;
+      return transfer(explicit, id, undefined, async (db, signal) => {
         const pack = await db.get('packs', id) ?? await createPack(db, { ...area, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
         if (signal.aborted) return;
         await db.put('packs', { ...pack, launch: detail });
-        patch({ failed: null });
-        void requestPersistence();
-        await worker(true);
-        await refresh(db, signal, targets, undefined, explicit, id);
-      }, explicit, id);
+      });
     },
     async remove(id) {
       if (paused.delete(id)) persist();
@@ -449,10 +455,6 @@ function session(env: Environment) {
       }
       if (!(await db.count('packs')) && !env.keepWorker?.()) await worker(false);
       await list();
-    },
-    progress() {
-      const { active, pass } = state.value, part = active?.total ? active.done / active.total : 0;
-      return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
     },
     retitle(next) {
       wanted = next;
@@ -473,20 +475,11 @@ function session(env: Environment) {
       });
     },
     cancel,
-    sync(saved, explicit = false, only) {
-      if (saved) { cancel(true); wanted = saved; }
-      return serial(async (signal, targets) => {
-        const db = await open();
-        if (await switchedOff(db) || signal.aborted) return;
-        patch({ failed: null });
-        await refresh(db, signal, targets, saved && (wanted ?? saved), explicit, only);
-      }, explicit, only);
-    },
     dispose() {
       for (const controller of jobs.keys()) controller.abort();
       channel?.close();
       void queue.finally(() => store?.then(db => db.close())).catch(() => {});
     }
   };
-  return { packs, open, serial, patch, switchedOff, room, broadcast };
+  return { packs, open, serial, transfer, patch, switchedOff, room, broadcast };
 }

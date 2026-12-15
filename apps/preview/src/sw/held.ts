@@ -94,7 +94,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     held = state; nextExpiry = earliest;
     return state;
   };
-  const current = (at = now()): typeof held => (held && at >= nextExpiry ? track({ ...selectHeldBuilds(held.packs, at), packs: held.packs }) : held);
+  const current = (at = now()): typeof held => (held && at >= nextExpiry ? track(selectHeldBuilds(held.packs, at)) : held);
   // The latest call wins, whichever read finishes first.
   const load = async () => {
     const turn = ++loads, db = await deps.store(), [next, keys] = await Promise.all([heldBuilds(db, now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);

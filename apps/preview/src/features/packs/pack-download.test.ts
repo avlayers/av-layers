@@ -73,7 +73,7 @@ const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) %
 const routePackBytes = (buildId: string, block: string, day: string): Uint8Array<ArrayBuffer> => encodeRoutePack({ version: 1, buildId, block: block.split(',').map(Number) as [number, number], columns: 1, rows: 1, frames: [`day-${day}`], layers: [], scales: [], values: new Int16Array(0), flags: new Uint8Array(0) }) as Uint8Array<ArrayBuffer>;
 
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; packs?: boolean; series?: number; routePacks?: boolean | 'swapped' | 'none'; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+function network(state: { buildId: string; packs?: boolean; series?: number; routePacks?: boolean | 'swapped' | 'none'; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; rolledBackFrom?: string[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
   const seen: string[] = [], past: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -84,7 +84,10 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
     if (status) return new Response(null, { status });
     const manifest = manifestOf(state.buildId, state.cycle), root = `${API}/v1/models/gfs/runs/${state.buildId}`;
     if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
-    if (url === `${API}/v1/models/gfs/latest?expand=manifest`) return Response.json(fixtureLatest(manifest, API));
+    if (url === `${API}/v1/models/gfs/latest?expand=manifest`) {
+      const latest = fixtureLatest(manifest, API);
+      return Response.json({ ...latest, pointer: { ...latest.pointer, rolledBackFrom: state.rolledBackFrom } });
+    }
     if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
     const frames = manifest.frames.map(frame => frame.id);
     let planned: ReturnType<typeof packTiles> | undefined;
@@ -151,6 +154,21 @@ afterEach(async () => { airspaceRelease.tag = ''; siteRelease.version = INITIAL_
 const NOW = Date.parse('2026-10-30T00:30:00.000Z');
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
 const live = new AbortController().signal;
+
+it.each(['catalog', 'latest'])('persists rollback from %s before a replacement read fails', async source => {
+  const pack = await createPack(db, { name: 'Area', bounds: BOUNDS }, NOW);
+  const old = { buildId: B, model: 'gfs', cycle: '2026-10-30T06:00:00.000Z', held: true, throughMs: NOW + 86_400_000 };
+  await db.put('packs', { ...pack, builds: [old] });
+  const catalog = [{ model: 'gfs', available: true, latestBuildId: A, rolledBackFrom: [B] }];
+  const net = network({ buildId: A, ...(source === 'catalog' ? { catalog } : { rolledBackFrom: [B] }),
+    status: url => url.includes(source === 'catalog' ? '/latest' : '/data-layout') ? 400 : undefined });
+  await expect(syncPack(deps(net.fetchImpl), pack.id, live)).rejects.toThrow('400');
+  db.close();
+  db = await openPackStore();
+  expect(await db.get('meta', 'withdrawn')).toContain(B);
+  expect((await heldBuilds(db, NOW)).latest.size).toBe(0);
+  expect((await db.get('packs', pack.id))!.builds).toEqual([]);
+});
 
 it('takes the finest models that reach the area and a global one behind them', async () => {
   const model = (name: string, dx: number, bounds: GeographicBounds, available = true) => ({ model: name, available, nominalDxMeters: dx, bounds, latestBuildId: 'b' });

@@ -82,6 +82,20 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
   expect((await get(held, `${RUN}/profile?lat=3&lon=4`)).status).toBe(404);
 });
 
+it('excludes a withdrawn newer build from cached catalog, latest and run reads after reload', async () => {
+  const latest = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const caches = cacheStorage({ [buildCache('build-a')]: {
+    [latest]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [] }, manifest: {} })
+  } });
+  await db.put('packs', pack([build(), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' })]));
+  await db.put('meta', JSON.stringify({ models: [{ model: 'gfs', available: true, latestBuildId: 'build-b' }] }), 'catalog');
+  await db.put('meta', JSON.stringify([['build-b', EXPIRES]]), 'withdrawn');
+  const held = responder(offline, caches);
+  expect(await (await get(held, `${API}/v1/catalog`)).json()).toMatchObject({ models: [{ latestBuildId: 'build-a' }] });
+  expect(await (await get(held, latest)).json()).toMatchObject({ pointer: { latestBuildId: 'build-a' } });
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-b/data-layout`))).toBe(false);
+});
+
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, served = new Date(Date.now() - 1).toISOString();
   const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom } : {}) }, manifest: { expiresAt } });
