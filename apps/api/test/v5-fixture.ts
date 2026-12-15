@@ -185,7 +185,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
 
 /** Pack genuine profile records with the same block and frame-group layout as publication. */
 export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>, options: {
-  levels?: number; groupSize?: number;
+  levels?: number; groupSize?: number | ((firstFrame: number) => number);
   profile?: (frame: number, x: number, y: number) => NativeProfileInput;
 } = {}) {
   const surface = fixture.manifest.surfaces.find(surface => surface.kind === 'native');
@@ -194,8 +194,10 @@ export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>
   const blockIds = fixture.native.mask.coverage.blockIds;
   const groups: NonNullable<ForecastSurfaceV5['profiles']>['groups'] = [];
   const prefix = `builds/${fixture.manifest.model}/${fixture.buildId}/surfaces/${surface.id}/profiles`;
-  for (let firstFrame = 0, group = 0; firstFrame < fixture.manifest.frames.length; firstFrame += groupSize, group++) {
-    const frameCount = Math.min(groupSize, fixture.manifest.frames.length - firstFrame);
+  for (let firstFrame = 0, group = 0; firstFrame < fixture.manifest.frames.length; group++) {
+    const size = typeof groupSize === 'function' ? groupSize(firstFrame) : groupSize;
+    if (!Number.isSafeInteger(size) || size < 1) throw new RangeError('Invalid profile group size');
+    const frameCount = Math.min(size, fixture.manifest.frames.length - firstFrame);
     const layout = prepareShardedSamplePackLayout(surface.grid, blockIds, frameCount, undefined, recordBytes);
     const data = layout.shards.map(shard => new Uint8Array(shard.byteLength));
     for (let ordinal = 0; ordinal < layout.blockCount; ordinal++) {
@@ -223,6 +225,7 @@ export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>
         storedCells: part.byteLength / (frameCount * recordBytes), bytes: bytes.length, key, sha256 });
     }
     groups.push({ firstFrame, frameCount, shards });
+    firstFrame += frameCount;
   }
   surface.profiles = { format: 'native-column-profile-v1', blockSize: SAMPLE_BLOCK_SIZE, levelCount: levels, recordBytes,
     coverageHash: surface.coverage.hash, blockCount: surface.samples.blockCount, storedCells: surface.samples.storedCells, groups };
