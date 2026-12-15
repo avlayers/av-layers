@@ -339,16 +339,17 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     });
   }
 
+  parts.push('</g>');
   // The crux, as the route's head reads it: a mark from the ground to the ceiling line over it, with the room between.
   if (input.crux) {
     const { atM, groundM, clearanceM } = input.crux, shown = shownClearanceM(clearanceM, system), label = formatQuantity(shown, 'elevation', undefined, system).replace('-', '−');
-    const at = Math.min(right - 4, Math.max(left + 4, x(atM))), y0 = y(groundM), y1 = y(groundM + clearanceM), wide = cruxWidth(label);
+    const at = x(atM), y0 = y(groundM), y1 = y(groundM + clearanceM), wide = cruxWidth(label);
     if (shown < 0) {
       // The ground stands above the ceiling: a mark on the crest, its drop to the ceiling, and the deficit in the nearest sky clear of the ground, under the sky strip and hazard band.
       const pillY = Math.max(scale.top + SKY_STRIP + 1 + HAZARD_BAND + 8.5, y0 - 16);
       const inSky = (from: number) => {
         if (from < left + 2 || from + wide > right - 2) return false;
-        for (let px = from - 2; px <= from + wide + 2; px += 2) if (y(layout.groundAt((px - left) / plotW * lengthM)) < pillY + 9.5) return false;
+        for (let px = from - 2; px <= from + wide + 2; px += 2) if (y(layout.groundAt((px - left) / plotW * lengthM)) < pillY + 8.5) return false;
         return true;
       };
       let pill = '';
@@ -359,7 +360,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
         + cruxLabel(at + 6 + wide > right ? at - 6 - wide : at + 6, (y0 + y1) / 2, label) + '</g>');
     }
   }
-  parts.push('</g>');
 
   // Heights left, as the compact Windgram labels them.
   for (const heightM of ticks) {

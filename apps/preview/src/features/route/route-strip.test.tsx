@@ -14,7 +14,7 @@ import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { ownHour, hourConditions } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+import { chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
@@ -143,18 +143,22 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   }
 });
 
-it('prints the same least clearance in the head and on the chart, at the gap the chart draws', () => {
+it.each([undefined, { atM: 39_855, m: 2320 }])('draws the least clearance from terrain to ceiling with approach %j', approach => {
   // 40 km over a 2,430 m crest at 26 km; the ceiling falls from 2,600 m to 2,300 m across it, so the least room lies between samples.
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.36 }], groundAt = Array.from({ length: 81 }, (_, i) => i * 500);
   const ground = Float32Array.from(groundAt, atM => 600 + 1830 * Math.max(0, 1 - Math.abs(atM - 26_000) / 9000));
   const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => ({ atM, lat: 0, lon: atM / 111_000, leg: 0, etaMs: 0, frame: 'f13' }));
   const values = [2600, 2600, 2600, 2300, 2300].map(liftMslM => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM, climbMps: 2, wStarMps: 2.5 }));
+  if (approach) ground[ground.length - 1] = approach.m;
   const profile: RouteProfile = {
     points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, approach, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
-  expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
+  expect(chartGround(profile).at(-1)).toEqual({ atM: 40_000, m: 600 });
+  expect(least).toEqual(approach
+    ? { atM: approach.atM, groundM: approach.m, clearanceM: -20, drawn: true }
+    : { atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
   for (const units of ['metric', 'imperial'] as const) {
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
@@ -164,7 +168,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
     const svg = routeSectionSvg({
       width: 390, height: 300, lengthM: 40_000, system: units, southern: false, crux: least,
       columns: samples.map((item, i) => ({ ...values[i]!, atM: item.atM, groundM: ground[item.atM / 500]! })),
-      ground: groundAt.map((atM, i) => ({ atM, m: ground[i]! })), turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:06' }]
+      ground: chartGround(profile), turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:06' }]
     });
     const figure = html.match(/class="route-verdict" data-tone="below"[^>]*>.*?<\/svg>([^<]*)</)![1];
     expect(figure).toBe(units === 'metric' ? '−50 m' : '−100 ft');

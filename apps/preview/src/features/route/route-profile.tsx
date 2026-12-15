@@ -44,6 +44,15 @@ export interface RouteProfile extends GroundLine {
   readonly winds?: readonly RouteWind[];
 }
 
+export function chartGround({ groundAt, ground, approach, turnpointGround }: GroundLine) {
+  const points = groundAt.map((atM, i) => ({ atM, m: ground[i] ?? NaN }));
+  if (approach && Number.isFinite(approach.m)) {
+    points.at(-1)!.m = turnpointGround.at(-1) ?? NaN;
+    points.splice(-1, 0, approach);
+  }
+  return points;
+}
+
 type Section = typeof import('@av/windgram/route-section');
 type Mounted = ReturnType<Section['mountRouteSection']>;
 type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
@@ -126,6 +135,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     }
     // The chart marks the crux only under a ceiling line it draws.
     const least = profile.pending ? null : crux(profile, samples, values);
+    const ground = chartGround(profile);
     const columnValues = profile.pending ? values : applyHazardSpans(samples, values, length, profile.hazardSpans);
     const parentAt = (index: number) => {
       const reading = profile.parent?.[index];
@@ -137,7 +147,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
+        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: sample.atM === length ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
         // Times wait for the ground-speed read: until then they are still-air guesses.
         ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
@@ -149,7 +159,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       theme,
       ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
       ...(shownZones?.unknown.length ? { airspaceUnknown: shownZones.unknown } : {}),
-      ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
+      ground,
       groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({
         atM: cumulative[i]!,

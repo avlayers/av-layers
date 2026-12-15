@@ -89,9 +89,8 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
     const from = step > 0 ? Math.max(0, Math.ceil(visit.atM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.atM / step + 0.5 + 1e-9)) : count - 1;
     for (let j = from; j <= to; j++) {
       // NaN sticks: an entry with any unknown pixel is unknown.
-      if (Number.isNaN(m) || Number.isNaN(high[j]!)) { high[j] = low[j] = NaN; continue; }
-      if (m > high[j]!) high[j] = m;
-      if (m < low[j]!) low[j] = m;
+      high[j] = Math.max(high[j]!, m);
+      low[j] = Math.min(low[j]!, m);
     }
   }
   return { high, low, mid, approach, turnpoints: Float32Array.from(turnpointPixels, height), failed };
