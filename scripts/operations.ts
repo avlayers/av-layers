@@ -92,8 +92,9 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
   if (active && active.environment !== 'production') throw new Error('Invalid canonical Pages deployment');
   return {
     url: `https://${project.subdomain}`, id: active?.id ?? null, revision: active?.deployment_trigger.metadata.commit_message,
-    failed: latest?.environment === 'production' && latest.latest_stage.status === 'failure'
-      ? latest.deployment_trigger.metadata.commit_message : undefined
+    latest: latest?.environment === 'production' ? {
+      id: latest.id, status: latest.latest_stage.status, revision: latest.deployment_trigger.metadata.commit_message
+    } : undefined
   };
 }
 
@@ -227,8 +228,10 @@ export async function deployPair(environment: Environment, revision: string, ste
   const owned = async (id: string | null, version: LiveWorker) => {
     if (await steps.superseded()) throw skipped;
     const live = await steps.live();
+    const current = await steps.pages();
+    if (current.latest && !['failure', 'success', 'canceled'].includes(current.latest.status)) throw new Error('Pending Pages deployment');
     if ((typeof version === 'object' ? typeof live !== 'object' || version.version !== live.version : live !== version)
-      || (await steps.pages()).id !== id) throw new Error('Deployment ownership changed');
+      || current.id !== id) throw new Error('Deployment ownership changed');
   };
   const rollback = async (version: string) => {
     if (!candidate) throw new Error('Unknown candidate Worker');
@@ -242,7 +245,9 @@ export async function deployPair(environment: Environment, revision: string, ste
   };
   const readCandidate = async (reconcile = false) => {
     const current = await steps.pages();
-    if (reconcile && current.id === prior.id && current.failed === revision) return;
+    const latest = current.latest;
+    if (reconcile && current.id === prior.id && latest?.status === 'failure' && latest.revision === revision
+      && latest.id !== prior.latest?.id && !pagesId) return;
     if (!current.id || current.id === prior.id || current.revision !== revision || (pagesId && current.id !== pagesId)) {
       throw new Error('Cannot confirm candidate Pages deployment');
     }

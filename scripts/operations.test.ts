@@ -349,11 +349,11 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
 describe('paired Worker and Pages release', () => {
   const release = (first = false) => {
     let worker: LiveWorker = first ? 'first-deploy' : { version: 'before' };
-    let id: string | null = first ? null : 'old', failed: string | undefined;
+    let id: string | null = first ? null : 'old', latest: { id: string; status: string; revision: string } | undefined;
     const writes: string[] = [];
     const steps = {
       live: async () => worker, available: async () => new Map(),
-      pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, failed }),
+      pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest }),
       revision: async () => 'prior',
       deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
       verify: async () => {},
@@ -366,7 +366,7 @@ describe('paired Worker and Pages release', () => {
     };
     return {
       steps, writes, deploy: () => deployPair('production', 'revision', steps),
-      failure: () => { failed = 'revision'; }, replace: () => { id = 'newer'; },
+      failure: () => { latest = { id: 'failed', status: 'failure', revision: 'revision' }; }, replace: () => { id = 'newer'; },
       replaceWorker: () => { worker = { version: 'newer' }; }
     };
   };
@@ -409,6 +409,13 @@ describe('paired Worker and Pages release', () => {
     await expect(deploy()).rejects.toThrow('timeout');
     expect(writes).toEqual(status === 'promoted' ? ['worker', 'pages', 'restore:old', 'rollback:before']
       : status === 'failed' ? ['worker', 'rollback:before'] : ['worker']);
+  });
+  it('does not treat an earlier failure of the same revision as a terminal promotion', async () => {
+    const { steps, deploy, writes, failure } = release();
+    failure();
+    steps.promote.mockRejectedValueOnce(new Error('timeout'));
+    await expect(deploy()).rejects.toThrow('unresolved');
+    expect(writes).toEqual(['worker']);
   });
   it.each(['restore', 'newer Pages', 'newer Worker'])('keeps a compatible Worker on failed %s', async cause => {
     const { steps, deploy, writes, replace, replaceWorker } = release();
