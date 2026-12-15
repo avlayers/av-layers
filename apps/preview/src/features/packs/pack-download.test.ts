@@ -10,6 +10,7 @@ import { routePackReads } from '../../../../../packages/client/src/client-route'
 import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
+import { fromPack } from './held-parent';
 import { createHeldResponder } from '../../sw/held';
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
@@ -21,6 +22,7 @@ import { routePackBounds } from './pack-ids';
 import { createPacks } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, type PackStore } from './pack-store';
 
+vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 const siteRelease = vi.hoisted(() => ({ version: '' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 7 }));
@@ -421,10 +423,24 @@ it('takes the worker\'s own 404 for a failure, never for a chunk the API lacks',
   expect([...(await heldBuilds(db, NOW)).builds.values()].some(build => build.held)).toBe(false);
 });
 
+async function expectColdRead(caches: CacheStorage, manifest: ReturnType<typeof manifestOf>, at: { lat: number; lon: number }) {
+  vi.stubGlobal('caches', caches);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  try {
+    const child = { ...fixtureBuild(), manifest: { ...manifest, source: { ...manifest.source, forcingModel: 'gfs' } } };
+    const unknown = { model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, gustType: '', assessment: null };
+    const point = { ...at, validMs: Date.parse(manifest.frames[0]!.validTime) };
+    const read = await fromPack(child, [point, { ...point, lat: 46 }, { ...point, validMs: point.validMs + 1 }], [unknown, unknown, unknown], live);
+    expect(read[0]?.assessment?.rain.state).toBe('value');
+    expect(read.slice(1)).toEqual([unknown, unknown]);
+  } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
+}
+
 it('stores the forecast of a launch inside the pack, and the worker answers any page of it', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), launch = { lat: 45.5, lon: 6.5 };
   const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS, points: [launch] }, NOW);
   await syncPack(env, pack.id, live);
+  await expectColdRead(env.caches, manifestOf(A), launch);
   const asked = net.seen.filter(url => url.includes('/sample?'));
   expect(asked.length).toBeGreaterThan(0);
   const held = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
@@ -904,6 +920,7 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
     const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
     expect(routePack.whole).toBe(true);
     expect(routePack.points).toEqual(route);
+    await expectColdRead(caches, manifest, route[0]!);
 
     const sampleAsked = net.seen.find(url => url.includes('/sample?'))!;
     const profileAsked = net.seen.find(url => url.includes('/profile?'))!;

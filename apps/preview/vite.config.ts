@@ -214,11 +214,12 @@ export default defineConfig(({ mode }) => ({
   }, launchesBundle(apiBase(mode)), serviceWorker()],
   build: {
     minify: 'terser',
+    terserOptions: { compress: { passes: 2 } },
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
-    rollupOptions: { input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
+    rollupOptions: { output: { chunkFileNames: 'assets/c-[hash].js' }, input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
   }
 }));

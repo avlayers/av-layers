@@ -8,6 +8,7 @@ import { lruSet } from '../../platform/lru';
 type Reader = Partial<Pick<ApiClient, 'latest' | 'sample' | 'run' | 'samples'>>;
 export interface ParentRequest {
   api: Reader;
+  cold?: () => Promise<typeof import('../packs/held-parent')>;
   child: PinnedBuild;
   point: GeoPoint;
   validMs: number;
@@ -23,7 +24,7 @@ export interface ParentReading {
   state: ReturnType<typeof checkedHour>;
 }
 
-const layers = ['star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const;
+export const parentLayers = ['star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const;
 const pinned = new WeakMap<PinnedBuild, PinnedBuild[]>();
 const held = new WeakMap<PinnedBuild, Map<string, ParentReading>>();
 const option = (model: unknown) => MODEL_OPTIONS.find(o => o.modelId === model);
@@ -59,7 +60,7 @@ export async function parentLookup(api: Reader, child: PinnedBuild, signal: Abor
   const builds = offline ? pinned.get(child) ?? [] : await parents(api, child, parent.modelId, forcing, signal).catch(() => []);
   signal.throwIfAborted();
   const runs = builds.map(build => ({
-    build, wanted: layers.filter(layer => build.manifest.layers.includes(layer)),
+    build, wanted: parentLayers.filter(layer => build.manifest.layers.includes(layer)),
     frames: new Map(build.manifest.frames.map(frame => [Date.parse(frame.validTime), frame.id])),
   }));
   return ({ lat, lon, validMs }: GeoPoint & { validMs: number }) => {
@@ -73,10 +74,7 @@ export async function parentLookup(api: Reader, child: PinnedBuild, signal: Abor
       held.set(build, saved);
       const accept = (hit?: FrameSample): ParentReading => {
         if (!hit || hit.id !== frame || signal.aborted || build.expiresAtMs <= Date.now()) return unknown;
-        const assessment = assessHour(hit, build);
-        const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
-        const gustType = support === 'interval-maximum' ? 'Max gust' : support === 'valid-time' ? 'Gust sample' : 'Gust';
-        const result = { ...unknown, cycle: build.manifest.cycle, assessment, gustType, state: checkedHour(assessment) };
+        const result = parentReading(unknown, build, hit);
         lruSet(saved, key, result, MAX_SAMPLE_POINTS * 4);
         return result;
       };
@@ -85,4 +83,11 @@ export async function parentLookup(api: Reader, child: PinnedBuild, signal: Abor
     }
     return { reading: unknown };
   };
+}
+
+export function parentReading(unknown: ParentReading, build: PinnedBuild, hit: FrameSample): ParentReading {
+  const assessment = assessHour(hit, build);
+  const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
+  const gustType = support === 'interval-maximum' ? 'Max gust' : support === 'valid-time' ? 'Gust sample' : 'Gust';
+  return { ...unknown, cycle: build.manifest.cycle, assessment, gustType, state: checkedHour(assessment) };
 }

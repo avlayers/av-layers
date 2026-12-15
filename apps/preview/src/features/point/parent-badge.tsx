@@ -4,12 +4,14 @@ import { Glyph } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
 import { parentLookup, type ParentReading, type ParentRequest } from './parent-forecast';
 
-export async function compareParent({ api, child, point, validMs }: ParentRequest, signal: AbortSignal) {
+export async function compareParent({ api, child, point, validMs, cold }: ParentRequest, signal: AbortSignal) {
   const lookup = await parentLookup(api, child, signal);
   if (!lookup) return null;
   const check = lookup({ ...point, validMs });
   let reading = check.reading;
-  if (check.build && api.sample) {
+  if (cold && !reading.assessment && globalThis.navigator?.onLine === false) {
+    await cold().then(async m => { reading = (await m.fromPack(child, [{ ...point, validMs }], [reading], signal))[0]!; }).catch(() => {});
+  } else if (check.build && api.sample) {
     const { lat, lon } = point;
     const hit = await api.sample(check.build, { ...check.request, lat, lon }).catch(() => null);
     signal.throwIfAborted();
@@ -27,11 +29,13 @@ function Badge({ reading, stars, units }: { reading: ParentReading; stars?: Poin
   const wind = gust === null ? '' : ` ${gust} ${windSpeedUnitLabel(units)}`;
   const detail = `${model} ${cycle ?? '—'} · ${hazards.map(h => h.word).join(' · ')} · ${gustType}${wind} · ${child} forcing ${forcing ?? '—'}`;
   return <>
-    <span class="parent-check" data-warning={known || undefined} title={detail} aria-label={detail}>
+    <button type="button" class="parent-check" data-warning={known || undefined} popovertarget="parent-run"
+      aria-label={detail} onClick={event => event.stopPropagation()}>
       {model} {known ? hazards.filter(h => !childItems.some(c => c.glyph === h.glyph)).map(h =>
         <Glyph key={h.glyph} id={h.glyph} width={14} height={14} />) : '?'}
       {known && wind}
-    </span>
+    </button>
+    <span popover="auto" id="parent-run" class="parent-run">{detail}</span>
     <span class="parent-child">{child}{stars?.status === 'valid' && stars.stars === 0 ? ' 0★' : ''}</span>
   </>;
 }

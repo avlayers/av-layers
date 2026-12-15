@@ -9,6 +9,9 @@ export async function readParent(api: ParentRequest['api'], child: PinnedBuild, 
   const lookup = await parentLookup(api, child, signal);
   if (!lookup) return [];
   const checks = locations.map(lookup), readings = checks.map(c => c.reading);
+  if (globalThis.navigator?.onLine === false && readings.some(r => !r.assessment)) {
+    return import('../packs/held-parent').then(m => m.fromPack(child, locations, readings, signal)).catch(() => readings);
+  }
   const groups = new Map<string, Map<string, Point>>();
   for (const [index, { build, request }] of checks.entries()) {
     if (!build) continue;

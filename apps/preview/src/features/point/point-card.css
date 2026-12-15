@@ -151,7 +151,8 @@
   .point-ref, .point-muted { color: var(--av-text-muted); font-size: 0.72rem; font-weight: 650; }
   .point-ref { font-size: 0.66rem; }
   .point-verdict:has(.parent-check) { flex-wrap: wrap; }
-  .parent-check { display: inline-flex; gap: 3px; align-items: center; flex-basis: 100%; font-weight: 700; }
+  .parent-check { display: inline-flex; gap: 3px; align-items: center; flex-basis: 100%; font-weight: 700; background: transparent; color: inherit; border: 0; padding: 0; }
+  .parent-run { max-width: min(300px, 84vw); white-space: normal; background: var(--av-surface); color: var(--av-text); font-size: .8rem; border: 0; }
   .parent-check[data-warning] { color: var(--av-text-error); }
   .parent-child, .parent-check { font-size: .72rem; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }

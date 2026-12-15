@@ -235,6 +235,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const forget = (): void => {
     stopComparing(); wanted = null; held = null; keepHeight(null);
+    writer.point({ parent: null });
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
     syncSite();
     options.timeline()?.setHighlightedDays?.(null);
@@ -272,6 +273,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (!again && !samePoint(coords, point)) session++;
         ease = again ? null : { point, settled: false };
         coords = point;
+        writer.point({ parent: api ? { api, point } : null });
         syncSite();
         elevation = { metres: null, reference: null };
         marker.show(point); anchor.show(point);
@@ -283,13 +285,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, parent: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
-      card: ({ values, validMs, failed, hours, airspace }) => {
-        const child = options.build();
-        const parent = child?.manifest.source?.forcingModel && api && coords && validMs != null && values
-          ? { api, child, point: coords, validMs } : null;
-        writer.point({ card: values, validMs, failed, hours, airspace, parent });
-      },
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });

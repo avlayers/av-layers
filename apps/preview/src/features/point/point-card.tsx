@@ -5,11 +5,14 @@ import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, ParentCheck, Verdict, WindRose } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
+const loadHeld = () => import('../packs/held-parent');
+
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
 /** A press this long on an icon action names it (field-row's long press). */
@@ -117,6 +120,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
   const { units, reference, theme } = intent, { timeZone } = forecast;
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
+  const child = forecast.build;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
   const clearance = launchM !== undefined && values?.liftMslM != null ? values.liftMslM - launchM : null;
@@ -242,8 +246,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
             <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>
-              {open && point.parent && <ParentCheck request={point.parent} stars={stars} units={units}
-                key={`${point.parent.child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}`} />}
+              {open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent &&
+                <ParentCheck request={{ ...point.parent, child, validMs, cold: loadHeld }} stars={stars} units={units}
+                  key={`${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}`} />}
               <Verdict stars={stars} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
               {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openChart} /> : null}
             </div>
