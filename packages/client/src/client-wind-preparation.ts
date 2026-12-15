@@ -166,7 +166,8 @@ export function finishPreparation(task: WindPreparationTask): WindPreparedGrid {
 export async function finishPreparationSliced(task: WindPreparationTask, signal?: AbortSignal): Promise<WindPreparedGrid> {
   const abort = () => task.cancel(signal?.reason);
   const { port1, port2 } = new MessageChannel();
-  port1.onmessage = () => task.resume?.();
+  port1.addEventListener('message', () => task.resume?.());
+  port1.start();
   signal?.addEventListener('abort', abort, { once: true });
   try {
     let started = performance.now(), rows = 0;
