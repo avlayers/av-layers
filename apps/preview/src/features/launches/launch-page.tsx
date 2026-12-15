@@ -138,7 +138,8 @@ async function resolvePointHorizonBuild(
       const build = await api.latest(model, { signal });
       signal.throwIfAborted();
       const checkNow = now();
-      const { expiresAtMs } = build;
+      const parsedExpiry = Date.parse(build.manifest.expiresAt);
+      const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
       if (expiresAtMs <= checkNow) continue;
       if (!withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
       const frame = selectAutoFrame(build.manifest.frames, validTimeMs);
@@ -178,12 +179,8 @@ function modelLabel(id: ModelId): string {
   return id === AUTO_MODEL_ID ? 'Auto' : MODEL_LABELS.get(id) ?? id.toUpperCase();
 }
 
-function onResume(check: () => void) {
-  const events = new AbortController(), options = { signal: events.signal };
-  window.addEventListener('pageshow', check, options);
-  document.addEventListener('visibilitychange', check, options);
-  window.addEventListener('online', check, options);
-  return () => events.abort();
+function shouldHandleNav(event: MouseEvent): boolean {
+  return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
 }
 
 function syncBrowserPath(nextUrl: string): void {
@@ -237,6 +234,14 @@ interface ForecastRequest {
   readonly model: ModelId;
   readonly run: string | null;
   readonly replacing?: string;
+}
+
+function onResume(check: () => void) {
+  const events = new AbortController(), options = { signal: events.signal };
+  window.addEventListener('pageshow', check, options);
+  document.addEventListener('visibilitychange', check, options);
+  window.addEventListener('online', check, options);
+  return () => events.abort();
 }
 
 /** Keep the choices current, and remember withdrawals even after the next publication. */
@@ -321,12 +326,10 @@ export function LaunchPage({
   const [copied, setCopied] = useState(false);
 
   const content = useRef<HTMLElement>(null);
-  const onNavigate = (url: string) => (event: MouseEvent) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
+  function onNavigate(url: string) {
     if (content.current) saveScroll(content.current);
     navigate(url);
-  };
+  }
   const windgramHost = useRef<HTMLDivElement>(null);
   const windgramTools = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
@@ -641,21 +644,37 @@ export function LaunchPage({
           nextBuild = previous.build;
         } else if (request.model === AUTO_MODEL_ID) {
           const validTimeMs = Number.isFinite(targetMs) ? targetMs : undefined;
-          const point = { lat: siteLat, lon: siteLon, now, signal: ac.signal };
-          const resolve = (validTimeMs?: number) => resolveAutoBuild(api, {
-            ...point, validTimeMs, layers: ['usable-lift-agl', 'usable-lift-msl']
+          let picked = await resolveAutoBuild(api, {
+            lat: siteLat,
+            lon: siteLon,
+            validTimeMs,
+            layers: ['usable-lift-agl', 'usable-lift-msl'],
+            now,
+            signal: ac.signal
           });
-          let picked = await resolve(validTimeMs);
           if (!isActive()) return;
           if (!picked && validTimeMs !== undefined) {
-            picked = await resolvePointHorizonBuild(api, { ...point, validTimeMs });
+            picked = await resolvePointHorizonBuild(api, {
+              lat: siteLat,
+              lon: siteLon,
+              validTimeMs,
+              now,
+              signal: ac.signal
+            });
             if (!isActive()) return;
           }
           if (picked) {
             nextBuild = picked.build;
             preferredFrameId = picked.frame.id;
           } else if (validTimeMs !== undefined) {
-            const clamped = await resolve();
+            const clamped = await resolveAutoBuild(api, {
+              lat: siteLat,
+              lon: siteLon,
+              validTimeMs: undefined,
+              layers: ['usable-lift-agl', 'usable-lift-msl'],
+              now,
+              signal: ac.signal
+            });
             if (!isActive()) return;
             if (clamped) nextBuild = clamped.build;
           }
@@ -679,19 +698,21 @@ export function LaunchPage({
           fail(null);
           return;
         }
-        // Offline latest has no rollback history. Accept the exact restoration already seen in the catalog.
-        if (request.replacing && previous?.build.manifest.buildId === request.replacing
-          && previous.build.manifest.model === nextBuild.manifest.model
-          && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)) {
-          fail('Run not ready');
-          return;
-        }
-        if (nextBuild.expiresAtMs <= now()) {
+        const parsedExpiry = Date.parse(nextBuild.manifest.expiresAt);
+        const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : nextBuild.expiresAtMs;
+        if (expiresAtMs <= now()) {
           const currentCommitted = committedRef.current;
           if (!currentCommitted || (currentCommitted.model === request.model && currentCommitted.run === request.run)) {
             setExpired(true);
           }
           fail('Forecast expired');
+          return;
+        }
+        // Offline latest has no rollback history. Accept the exact restoration already seen in the catalog.
+        if (request.replacing && previous?.build.manifest.buildId === request.replacing
+          && previous.build.manifest.model === nextBuild.manifest.model
+          && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)) {
+          fail('Run not ready');
           return;
         }
         const allFrames = nextBuild.manifest.frames;
@@ -787,7 +808,9 @@ export function LaunchPage({
   // 4b. Watch active build expiry via timer plus visibilitychange, pageshow, and focus resume events
   useEffect(() => {
     if (!build || expired) return;
-    return watchBuildExpiry(build.expiresAtMs, () => {
+    const parsedExpiry = Date.parse(build.manifest.expiresAt);
+    const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
+    return watchBuildExpiry(expiresAtMs, () => {
       setExpired(true);
       if (!pinnedRunRef.current) {
         setRequest(prev => ({ ...prev }));
@@ -999,7 +1022,7 @@ export function LaunchPage({
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
           <div class="launch-sticky-inner">
             <div class="launch-sticky-left">
-              <a class="launch-back" href={dirUrl} onClick={onNavigate(dirUrl)}>
+              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>
                 <span>← Launches</span>
               </a>
             </div>
@@ -1027,7 +1050,7 @@ export function LaunchPage({
         <section class="launch-missing">
           <h1>Launch not found</h1>
           {savedFallback}
-          <a class="launch-btn" href={dirUrl} onClick={onNavigate(dirUrl)}>Browse launches</a>
+          <a class="launch-btn" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>Browse launches</a>
         </section>
       </main>
     );
@@ -1091,7 +1114,7 @@ export function LaunchPage({
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={onNavigate(backUrl)}>
+            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(backUrl); } }}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
@@ -1355,7 +1378,7 @@ export function LaunchPage({
                     key={`${hit.lat},${hit.lon}`}
                     class="launch-nearby-chip"
                     href={href}
-                    onClick={onNavigate(href)}
+                    onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(href); } }}
                   >
                     <span class="launch-nearby-name">{hit.english || hit.name}</span>
                     <span class="launch-nearby-dist">{formatAway(hit, units)}</span>
