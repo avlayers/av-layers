@@ -10,7 +10,7 @@ import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 
 /** Layers one comparison reads, when the model publishes them. */
-const COMPARE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level'] as const satisfies readonly LayerId[];
+const COMPARE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const satisfies readonly LayerId[];
 
 /** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
 export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
@@ -179,7 +179,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
               ...(hasHourAssessment ? { assessment: hourAssessment } : {})
             };
           }
-          const rate = card?.climbMps ?? null;
+          const rate = hourAssessment?.factor === 'night' ? null : (card?.climbMps ?? null);
           if (rate !== null && (climb === null || rate > climb)) {
             climb = rate; climbAt = frame.validTime;
             top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
@@ -208,9 +208,23 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
 export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
   Boolean(peak?.assessment && (peak.assessment.status === 'hazard' || peak.assessment.hazards.length > 0));
 
-/** Whether a peak's hour has a complete, non-hazard assessment eligible to win strongest climb. */
-export const isCleanPeak = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
-  peak?.assessment?.status === 'valid' && peak.assessment.hazards.length === 0 && peak.assessment.missing.length === 0;
+/** Whether a peak's hour has a complete, daytime, non-hazard assessment eligible to win strongest climb. */
+export function isCleanPeak(peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean {
+  const a = peak?.assessment;
+  return Boolean(
+    a
+    && a.status === 'valid'
+    && a.stars !== null && a.stars > 0
+    && a.factor !== null && a.factor !== 'hazard-data-missing' && a.factor !== 'night'
+    && a.hazards.length === 0
+    && a.missing.length === 0
+    && a.windChecks === 'read'
+    && a.gust.state === 'value'
+    && a.rain.state === 'value'
+    && a.cape.state === 'value'
+    && a.stormLevel.kind === 'level'
+  );
+}
 
 /** Exact UTC-instant lookup in a ready row's retained hourly samples; returns null when absent (e.g. 3-hourly off-hour). */
 export function hourSampleAt(row: ModelDaysRow, validTime: string | number): ModelHourSample | null {

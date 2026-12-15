@@ -46,6 +46,7 @@ export interface HourAssessment {
   readonly lowCloud: boolean;
   readonly gust: Reading<{ readonly kmh: number }>;
   readonly rain: Reading<{ readonly mmPerHour: number }>;
+  readonly cape: Reading<{ readonly jkg: number }>;
   readonly stormLevel: StormLevel;
 }
 
@@ -139,6 +140,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
     status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown', lowCloud,
     gust: gust === undefined ? UNREAD : gust === null ? MISSING : { state: 'value', kmh: gust * 3.6 },
     rain: rain === undefined ? UNREAD : rain === null ? MISSING : { state: 'value', mmPerHour: rain },
+    cape: cape === undefined ? UNREAD : cape === null ? MISSING : { state: 'value', jkg: cape },
     stormLevel
   };
 }
