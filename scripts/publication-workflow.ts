@@ -18,6 +18,7 @@ import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
 import { type ValidatedBuild } from '../apps/batch/src/validate.js';
+import { probeCandidate, recoverPublication, type Candidate } from './candidate-probe.js';
 import { confirmActivation } from './activation-confirm.js';
 import { apiHealth, ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { parseWorkflowEnv } from './workflow-env.js';
@@ -111,7 +112,6 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
       // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
-      // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
       const product = getProduct(manifest.model);
       if (!product) throw new Error(`No forecast product for ${manifest.model}`);
       await assertCompatibleApiReader(apiUrl, product, signal);
@@ -121,7 +121,16 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'publishing', publication: 'unconfirmed', buildId: manifest.buildId, resumedFromRun, startedAt: new Date(started).toISOString() }, null, 2));
       const timings: { r2UploadWallMs?: number; casCommitWallMs?: number } = {};
       let recordedActivation: RecordedActivation | undefined;
-      await publish(storage, root, manifest, { authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings, onActivation(recorded) { recordedActivation = recorded; } });
+      const context = { store: storage, authority, signal, apiBaseUrl: apiUrl.origin };
+      let candidate: Candidate | undefined;
+      await publish(storage, root, manifest, {
+        authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings,
+        preflight: async (manifest, entry, digest) => {
+          candidate = { manifest, entry, digest };
+          await probeCandidate(context, candidate);
+        },
+        onActivation(recorded) { recordedActivation = recorded; }
+      });
       committed = true;
       const committedAt = clock.now();
       await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'committed', publication: 'committed', buildId: manifest.buildId, resumedFromRun, ...(recordedActivation ? { epoch: recordedActivation.epoch, seq: recordedActivation.activation.seq } : {}), elapsedMs: committedAt - started, publicationWallMs: committedAt - started, ...timings, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024, validationReused }, null, 2));
@@ -155,7 +164,13 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
           // with a warning, and the hourly health probe reads the same routes.
           const slow = !signal.aborted && error instanceof ServingSlow;
           const record = signal.aborted ? { ...cancelled('not-attempted'), error: String(error) } : { status: slow ? 'slow' : 'failed', publication: 'committed', error: String(error) };
-          await writeFile(servingPath, JSON.stringify({ ...record, smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId }, null, 2)).catch(() => {});
+          let recovery;
+          if (!signal.aborted && !slow && recordedActivation && candidate) {
+            try { recovery = await recoverPublication(context, recordedActivation, candidate); }
+            catch (failure) { recovery = { failed: recordedActivation, status: 'unresolved', error: String(failure) }; }
+            if (recovery) console.error(JSON.stringify({ event: 'publication-recovery', model: manifest.model, ...recovery }));
+          }
+          await writeFile(servingPath, JSON.stringify({ ...record, recovery, smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId }, null, 2)).catch(() => {});
           if (slow) {
             const note = `Published ${manifest.buildId}; ${error.message}`.replace(/\s+/g, ' ');
             console.log(`::warning::${note.replaceAll('%', '%25')}`);

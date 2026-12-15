@@ -100,7 +100,9 @@ function matchesActivation(pointer: StoredModelPointer | null, target: PointerAc
   );
 }
 
-export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; receiptsOnly?: boolean; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number }; onActivation?: (recorded: RecordedActivation) => void }): Promise<void> {
+type Preflight = (manifest: ManifestV5, entry: RetainedBuild, digest: string) => Promise<void>;
+
+export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; preflight?: Preflight; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; receiptsOnly?: boolean; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number }; onActivation?: (recorded: RecordedActivation) => void }): Promise<void> {
   const now = options.now ?? Date.now, manifest = manifestV5Schema.parse(raw);
   if (options.validated) assertValidatedBuild(root, manifest, options.validated, options.receiptsOnly ? store : undefined);
   assertAuthority(options.authority, manifest.model);
@@ -206,6 +208,11 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const deadline = options.deadlineAt === undefined ? Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs : Date.parse(options.deadlineAt);
   if (!isForecastPlanDeadline(manifest.createdAt, deadline)) throw new Error('Invalid publication deadline');
   if (now() > deadline - SMOKE_VERIFY_RESERVE_MS) throw new Error('Build exceeds pre-publication deadline');
+  if (options.preflight) {
+    await options.preflight(manifest, entry, sha256(content));
+    check();
+    if (now() > deadline - SMOKE_VERIFY_RESERVE_MS) throw new Error('Build exceeds pre-publication deadline after preflight');
+  }
   retained.unshift(entry);
   const state = nextActivationState(captured.pointer, { kind: 'publish', buildId: manifest.buildId, cycle: manifest.cycle, intentAt: new Date(now()).toISOString() });
   const casStarted = Date.now();
@@ -296,12 +303,18 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
 const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
 const ROLLBACK_CAS_ATTEMPTS = 3;
 
-export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void; onActivation?: (recorded: RecordedActivation) => void } = {}): Promise<void> {
+export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; guard?: RecordedActivation & { etag: string }; preflight?: Preflight; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void; onActivation?: (recorded: RecordedActivation) => void } = {}): Promise<void> {
   const started = Date.now(), check = (): void => options.signal?.throwIfAborted();
   check();
   modelIdSchema.parse(model);
   assertAuthority(authority, model);
   const captured = await readPointer(store, model, options.signal), pointer = captured.pointer;
+  const guard = options.guard;
+  if (guard && (captured.etag !== guard.etag || !guard.etag || pointer?.epoch !== guard.epoch ||
+    pointer.latestBuildId !== guard.activation.buildId || pointer.activations?.[0]?.seq !== guard.activation.seq ||
+    pointer.activations[0].kind !== 'publish' || pointer.activations[0].previousBuildId !== target)) {
+    throw new Error('Failed activation changed before recovery');
+  }
   const retained = pointer?.retained.find(item => item.buildId === target && Date.parse(item.expiresAt) > now);
   if (!pointer || !retained || retained.manifestKey !== manifestKey(model, target)) throw new Error('Rollback target is not retained and unexpired');
   check();
@@ -332,6 +345,7 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.mapData && (!retained.mapData || retained.mapData.sha256 !== manifest.mapData.sha256 || retained.mapData.bytes !== manifest.mapData.bytes)) throw new Error('Rollback wind identity mismatch');
   const windRef = retained.mapData ?? manifest.mapData;
   if (windRef) await verifyRemoteWind(store, manifest, windRef, options.signal);
+  await options.preflight?.(manifest, retained, sha256(object.bytes));
   // Verification can take minutes: recheck both bars at the time of the pointer write.
   const checkBars = (targetRetained: RetainedBuild): void => {
     const elapsed = Date.now() - started;
@@ -349,12 +363,13 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
       // Never let cancellation suppress authoritative reconciliation after a possible commit.
       const reconciled = await readPointer(store, model);
       const matched = matchesActivation(reconciled.pointer, state.activation);
-      if (matched && reconciled.pointer?.retained.some(item => sameRetained(item, retained))) {
+      if (matched && (!guard || (reconciled.pointer?.latestBuildId === target && reconciled.pointer.epoch === state.epoch
+        && reconciled.pointer.activations?.[0]?.seq === matched.seq)) && reconciled.pointer?.retained.some(item => sameRetained(item, retained))) {
         options.onPointerOutcome?.('confirmed');
         options.onActivation?.({ epoch: reconciled.pointer.epoch ?? state.epoch, activation: matched });
         return;
       }
-      if (attempt < ROLLBACK_CAS_ATTEMPTS && reconciled.etag !== current.etag) {
+      if (!guard && attempt < ROLLBACK_CAS_ATTEMPTS && reconciled.etag !== current.etag) {
         check();
         const currentRetained = reconciled.pointer?.retained.find(item => sameRetained(item, retained));
         if (!reconciled.pointer || !currentRetained) throw new Error('Rollback target is not retained and unexpired');

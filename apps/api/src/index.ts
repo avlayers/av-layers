@@ -6,6 +6,7 @@ import {
   LAYER_IDS,
   MAX_RETAINED_BUILDS,
   PALETTES,
+  PROBE_PREFIX,
   computeFreshness,
   isPaletteId,
   isTileCovered,
@@ -29,6 +30,7 @@ import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './w
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
+import { admitProbe } from './probe';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
 import { ROUTES, type Route } from './routes';
@@ -43,6 +45,7 @@ type Env = {
     AV_DEPLOYMENT_ID?: string;
     AV_REQUEST_METRICS?: string;
     AV_RESPONSE_CACHE?: string;
+    AV_PROBE_ENV?: string;
   };
 };
 
@@ -316,9 +319,11 @@ async function pinnedBuild(c: Context<Env>) {
   const metrics = (c.executionCtx as WaitContext).metrics, started = performance.now();
   const beforeReads = metrics?.r2Reads ?? 0, beforeBytes = metrics?.r2Bytes ?? 0;
   try {
-    const entry = await admit(c.env.BUCKET, model, buildId, c.executionCtx, undefined, signal);
+    const probe = c.req.header('authorization')?.startsWith('AV-Probe ')
+      ? await admitProbe(c.env.BUCKET, c.req.raw, c.executionCtx, c.env.AV_PROBE_ENV, model, buildId) : undefined;
+    const entry = probe?.entry ?? await admit(c.env.BUCKET, model, buildId, c.executionCtx, undefined, signal);
     if (metrics) metrics.buildId = buildId;
-    return { entry, manifest: await manifest(c.env.BUCKET, model, buildId, entry, c.executionCtx, products[model], signal) };
+    return { entry, manifest: await manifest(c.env.BUCKET, model, buildId, entry, c.executionCtx, products[model], signal, probe?.digest) };
   } finally {
     if (metrics) {
       metrics.admitMs = performance.now() - started;
@@ -533,9 +538,15 @@ app.onError(handleError);
 
 return {
   async fetch(request: Request, env: Env['Bindings'], ctx: WaitContext): Promise<Response> {
+    const url = new URL(request.url), probing = url.pathname.startsWith(PROBE_PREFIX + '/');
     const start = performance.now();
     const metrics: RequestMetrics = { r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 };
     const complete = (result: Response) => {
+      if (probing) {
+        result.headers.set('cache-control', 'private, no-store');
+        result.headers.set('cloudflare-cdn-cache-control', 'no-store');
+        result.headers.set('x-av-probe', '1');
+      }
       const finished = performance.now(), elapsed = finished - start;
       const r2WaitMs = r2WaitDuration(metrics, finished);
       // Only verified immutable build objects (`edgeRevalidate`) opt into front caching; point rate limits and discovery run per request.
@@ -579,7 +590,6 @@ return {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return complete(reject(new Problem(405, 'method-not-allowed', 'Only GET and HEAD are supported'), { allow: 'GET, HEAD, OPTIONS' }));
     }
-    const url = new URL(request.url);
     if (request.url.length > 16 * 1024 || url.pathname.includes('%')) {
       return complete(reject(new Problem(400, 'invalid-parameter', 'Request URL exceeds its budget or uses noncanonical path encoding')));
     }
@@ -587,7 +597,26 @@ return {
       metrics.route = url.pathname;
       return complete(reject(unknownQuery(url.searchParams.keys().next().value ?? '')));
     }
-    const req = request.method === 'HEAD' ? new Request(request, { method: 'GET' }) : request;
+    let req = request.method === 'HEAD' ? new Request(request, { method: 'GET' }) : request;
+    if (!probing && request.headers.get('authorization')?.startsWith('AV-Probe ')) {
+      return complete(reject(new Problem(404, 'not-found', 'Route not found')));
+    }
+    // Isolate caches are keyed by bucket. A probe reads fresh objects and never warms a public cache.
+    if (probing) {
+      url.pathname = url.pathname.slice(PROBE_PREFIX.length);
+      if (request.method !== 'GET' || !request.headers.get('authorization')?.startsWith('AV-Probe ') ||
+        !/^\/(?:tiles\/|v1\/models\/[^/]+\/runs\/[^/]+)/.test(url.pathname)) {
+        return complete(reject(new Problem(404, 'not-found', 'Route not found')));
+      }
+      req = new Request(url, { headers: request.headers, signal: request.signal });
+      const bucket = env.BUCKET;
+      env = { ...env, AV_RESPONSE_CACHE: 'off', BUCKET: new Proxy(bucket, {
+        get(target, key) {
+          const value = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+      }) };
+    }
     const observed = { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise), metrics, cacheOrigin: url.origin, responseCacheEnabled: env.AV_RESPONSE_CACHE !== 'off' };
     let result: Response;
     try { result = boundResponse(finish(request, await app.fetch(req, env, observed as unknown as Parameters<typeof app.fetch>[2]))); }
