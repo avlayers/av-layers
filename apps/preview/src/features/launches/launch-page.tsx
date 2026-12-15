@@ -138,8 +138,7 @@ async function resolvePointHorizonBuild(
       const build = await api.latest(model, { signal });
       signal.throwIfAborted();
       const checkNow = now();
-      const parsedExpiry = Date.parse(build.manifest.expiresAt);
-      const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
+      const { expiresAtMs } = build;
       if (expiresAtMs <= checkNow) continue;
       if (!withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
       const frame = selectAutoFrame(build.manifest.frames, validTimeMs);
@@ -179,8 +178,12 @@ function modelLabel(id: ModelId): string {
   return id === AUTO_MODEL_ID ? 'Auto' : MODEL_LABELS.get(id) ?? id.toUpperCase();
 }
 
-function shouldHandleNav(event: MouseEvent): boolean {
-  return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
+function onResume(check: () => void) {
+  const events = new AbortController();
+  window.addEventListener('pageshow', check, events);
+  document.addEventListener('visibilitychange', check, events);
+  window.addEventListener('online', check, events);
+  return () => events.abort();
 }
 
 function syncBrowserPath(nextUrl: string): void {
@@ -255,16 +258,12 @@ function useRunCatalog(api: ApiClient, enabled: boolean) {
       }, () => {}).finally(() => { if (!signal.aborted) pending = null; });
     };
     const timer = setInterval(check, NEW_RUN_CHECK_MS);
-    window.addEventListener('pageshow', check);
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('online', check);
+    const stop = onResume(check);
     check();
     return () => {
       clearInterval(timer);
       cancel();
-      window.removeEventListener('pageshow', check);
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('online', check);
+      stop();
     };
   }, [api, enabled, withdrawn]);
   return { models, withdrawn };
@@ -321,10 +320,12 @@ export function LaunchPage({
   const [copied, setCopied] = useState(false);
 
   const content = useRef<HTMLElement>(null);
-  function onNavigate(url: string) {
+  const onNavigate = (url: string) => (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
     if (content.current) saveScroll(content.current);
     navigate(url);
-  }
+  };
   const windgramHost = useRef<HTMLDivElement>(null);
   const windgramTools = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
@@ -537,46 +538,26 @@ export function LaunchPage({
     [siteLat, siteLon]
   );
 
-  // 2. Load airspace when the site coordinates change.
+  // Retry missing airspace on resume. Ignore a late response after the launch changes.
   useEffect(() => {
     if (siteLat === null || siteLon === null) return;
-    const ac = new AbortController();
-    airspaceAt(siteLat, siteLon).then(
-      boxes => { if (!ac.signal.aborted) setAirspace(boxes); },
-      () => { if (!ac.signal.aborted) setAirspace([UNKNOWN_AIRSPACE]); }
-    );
-    return () => ac.abort();
+    let active = true, missing = false;
+    const read = async () => {
+      missing = false;
+      const zones = await airspaceAt(siteLat, siteLon).catch(() => [UNKNOWN_AIRSPACE]);
+      if (!active) return;
+      missing = zones.some(zone => zone.unknown);
+      setAirspace(zones);
+    };
+    void read();
+    const stop = onResume(() => {
+      if (missing && document.visibilityState === 'visible' && navigator.onLine !== false) {
+        resetAirspacePresence();
+        void read();
+      }
+    });
+    return () => { active = false; stop(); };
   }, [siteLat, siteLon]);
-
-  const airspaceUnknown = useMemo(() => airspace.some(zone => zone.unknown), [airspace]);
-
-  // Retry failed airspace lookup when the network returns or the tab becomes visible again
-  useEffect(() => {
-    if (siteLat === null || siteLon === null || !airspaceUnknown) return;
-    let active = true;
-    let inFlight = false;
-    const retry = () => {
-      if (!active || inFlight || document.visibilityState !== 'visible' || navigator.onLine === false) return;
-      inFlight = true;
-      resetAirspacePresence();
-      airspaceAt(siteLat, siteLon).then(
-        boxes => {
-          inFlight = false;
-          if (active) setAirspace(boxes);
-        },
-        () => {
-          inFlight = false;
-        }
-      );
-    };
-    window.addEventListener('online', retry);
-    document.addEventListener('visibilitychange', retry);
-    return () => {
-      active = false;
-      window.removeEventListener('online', retry);
-      document.removeEventListener('visibilitychange', retry);
-    };
-  }, [airspaceUnknown, siteLat, siteLon]);
 
   // 3. Stream full horizon for the active committed controller
   const loadFullHorizon = useMemo(() => (expectedGen = loadGenRef.current) => {
@@ -659,37 +640,21 @@ export function LaunchPage({
           nextBuild = previous.build;
         } else if (request.model === AUTO_MODEL_ID) {
           const validTimeMs = Number.isFinite(targetMs) ? targetMs : undefined;
-          let picked = await resolveAutoBuild(api, {
-            lat: siteLat,
-            lon: siteLon,
-            validTimeMs,
-            layers: ['usable-lift-agl', 'usable-lift-msl'],
-            now,
-            signal: ac.signal
+          const point = { lat: siteLat, lon: siteLon, now, signal: ac.signal };
+          const resolve = (validTimeMs?: number) => resolveAutoBuild(api, {
+            ...point, validTimeMs, layers: ['usable-lift-agl', 'usable-lift-msl']
           });
+          let picked = await resolve(validTimeMs);
           if (!isActive()) return;
           if (!picked && validTimeMs !== undefined) {
-            picked = await resolvePointHorizonBuild(api, {
-              lat: siteLat,
-              lon: siteLon,
-              validTimeMs,
-              now,
-              signal: ac.signal
-            });
+            picked = await resolvePointHorizonBuild(api, { ...point, validTimeMs });
             if (!isActive()) return;
           }
           if (picked) {
             nextBuild = picked.build;
             preferredFrameId = picked.frame.id;
           } else if (validTimeMs !== undefined) {
-            const clamped = await resolveAutoBuild(api, {
-              lat: siteLat,
-              lon: siteLon,
-              validTimeMs: undefined,
-              layers: ['usable-lift-agl', 'usable-lift-msl'],
-              now,
-              signal: ac.signal
-            });
+            const clamped = await resolve();
             if (!isActive()) return;
             if (clamped) nextBuild = clamped.build;
           }
@@ -717,9 +682,7 @@ export function LaunchPage({
           fail('Run not ready');
           return;
         }
-        const parsedExpiry = Date.parse(nextBuild.manifest.expiresAt);
-        const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : nextBuild.expiresAtMs;
-        if (expiresAtMs <= now()) {
+        if (nextBuild.expiresAtMs <= now()) {
           const currentCommitted = committedRef.current;
           if (!currentCommitted || (currentCommitted.model === request.model && currentCommitted.run === request.run)) {
             setExpired(true);
@@ -820,9 +783,7 @@ export function LaunchPage({
   // 4b. Watch active build expiry via timer plus visibilitychange, pageshow, and focus resume events
   useEffect(() => {
     if (!build || expired) return;
-    const parsedExpiry = Date.parse(build.manifest.expiresAt);
-    const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
-    return watchBuildExpiry(expiresAtMs, () => {
+    return watchBuildExpiry(build.expiresAtMs, () => {
       setExpired(true);
       if (!pinnedRunRef.current) {
         setRequest(prev => ({ ...prev }));
@@ -1034,7 +995,7 @@ export function LaunchPage({
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
           <div class="launch-sticky-inner">
             <div class="launch-sticky-left">
-              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>
+              <a class="launch-back" href={dirUrl} onClick={onNavigate(dirUrl)}>
                 <span>← Launches</span>
               </a>
             </div>
@@ -1062,7 +1023,7 @@ export function LaunchPage({
         <section class="launch-missing">
           <h1>Launch not found</h1>
           {savedFallback}
-          <a class="launch-btn" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>Browse launches</a>
+          <a class="launch-btn" href={dirUrl} onClick={onNavigate(dirUrl)}>Browse launches</a>
         </section>
       </main>
     );
@@ -1126,7 +1087,7 @@ export function LaunchPage({
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(backUrl); } }}>
+            <a class="launch-back" href={backUrl} onClick={onNavigate(backUrl)}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
@@ -1390,7 +1351,7 @@ export function LaunchPage({
                     key={`${hit.lat},${hit.lon}`}
                     class="launch-nearby-chip"
                     href={href}
-                    onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(href); } }}
+                    onClick={onNavigate(href)}
                   >
                     <span class="launch-nearby-name">{hit.english || hit.name}</span>
                     <span class="launch-nearby-dist">{formatAway(hit, units)}</span>
