@@ -311,6 +311,49 @@ describe('LaunchPage build expiry', () => {
     expect(charts.querySelectorAll('.launch-wg-panel, .launch-mg-panel, .launch-snd-panel, .launch-models-panel')).toHaveLength(4);
   });
 
+  it('saves a scroll before navigation, even without scrollend', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    const onNavigate = vi.fn(() => window.history.state?.launchScroll);
+    mountPage({ now: () => BASE_TIME_MS, onNavigate });
+    await flushEffects();
+    mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+    await flushEffects();
+    const main = host.querySelector('main')!;
+    main.scrollTop = 450;
+    main.dispatchEvent(new win.Event('scroll') as unknown as Event);
+    await flushEffects();
+    expect(window.history.state?.launchScroll).toBe(450);
+    main.scrollTop = 800;
+    host.querySelector<HTMLElement>('.launch-back')!.click();
+    expect(onNavigate).toHaveReturnedWith(800);
+  });
+
+  it('restores the last row as models arrive', async () => {
+    let resize!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    try {
+      win.history.replaceState({ launchScroll: 850 }, '');
+      mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+      mountPage({ now: () => BASE_TIME_MS });
+      await flushEffects();
+      const main = host.querySelector('main')!;
+      let height = 600, top = 0;
+      Object.defineProperty(main, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.min(height, value); } });
+      mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+      await flushEffects();
+      expect(top).toBe(600);
+      height = 900;
+      resize();
+      expect(top).toBe(850);
+      expect(disconnect).toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('expires a live build when its timer fires, suppresses summary/sharing while refreshing, and restores on fresh build', async () => {
     let clock = BASE_TIME_MS;
     const first = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000);
