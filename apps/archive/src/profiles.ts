@@ -1,4 +1,5 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+import pMap from 'p-map';
 import * as z from 'zod';
 import {
   assertProfileLayoutBindingV5,
@@ -376,20 +377,13 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     }
     const expectedEtag = await readRangeShardHead(shard);
     const spans = coalesceByteRanges(items);
-    let next = 0;
-    const workers = Math.min(RANGE_CONCURRENCY, spans.length);
-    await Promise.all(Array.from({ length: workers }, async () => {
-      for (;;) {
-        const idx = next++;
-        if (idx >= spans.length) return;
-        const span = spans[idx]!;
-        const spanBytes = await readRangeSlice(shard, expectedEtag, { offset: span.offset, length: span.length });
-        for (const item of span.items) {
-          const rel = item.byteRange.offset - span.offset;
-          apply(item, spanBytes.subarray(rel, rel + item.byteRange.length));
-        }
+    await pMap(spans, async span => {
+      const spanBytes = await readRangeSlice(shard, expectedEtag, { offset: span.offset, length: span.length });
+      for (const item of span.items) {
+        const rel = item.byteRange.offset - span.offset;
+        apply(item, spanBytes.subarray(rel, rel + item.byteRange.length));
       }
-    }));
+    }, { concurrency: RANGE_CONCURRENCY, signal });
   }
 
   // 1. Read atmospheric profile shards grouped by shard index (at most one 64 MiB shard resident at a time).

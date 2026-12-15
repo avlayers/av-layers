@@ -10,6 +10,9 @@
   "dependencies": {
     "@av/contracts": "workspace:*",
     "@av/forecast": "workspace:*",
+    "@aws-sdk/client-s3": "3.1160.0",
+    "p-map": "7.1.2",
+    "p-retry": "9.0.0",
     "zod": "catalog:"
   }
 }

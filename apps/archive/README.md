@@ -1,10 +1,10 @@
 # `@av/archive`
 
-Isolated historical forecast archival, verification join, and dataset preparation workspace. Source files under `apps/archive/src/` stay outside `apps/batch/src/identity.ts` producer inputs so `recipe.hash` and `scienceHash` remain invariant.
+Isolated historical forecast archival, verification join, and dataset preparation workspace. Archive sources stay outside the [producer hash groups](../batch/src/identity.ts). The shared lockfile contributes to `recipe.hash`.
 
 ## Modules
 
-- [`storage.ts`](src/storage.ts) & [`r2-store.ts`](src/r2-store.ts): append-only `ArchiveWriteStore` (`If-None-Match: "*"`) and read-only `ArchiveReadStore` backed by local directories or Cloudflare R2 S3 (AWS SigV4 with transient backoff retries and bounded streaming reads).
+- [`storage.ts`](src/storage.ts) & [`r2-store.ts`](src/r2-store.ts): append-only `ArchiveWriteStore` (`If-None-Match: "*"`) and read-only `ArchiveReadStore` backed by local directories or Cloudflare R2 S3 (`@aws-sdk/client-s3`, bounded streaming reads and `p-retry`).
 - [`ledger.ts`](src/ledger.ts): drains live `catalog/{model}/latest.json` activation history and `ledger/v1/{env}/{model}/confirmed/{epoch}-{seq}-{buildId}.json` receipts into immutable `segments/{epoch}-{firstSeq}-{lastSeq}.json` files, and resolves authoritative as-issued builds via `resolveAsOf`.
 - [`roster.ts`](src/roster.ts) & [`launches.ts`](src/launches.ts): canonicalizes `1e5` coordinates, computes 64-bit coordinate IDs and Morton `spatialCellId`s, enforces rights clearance on station rosters, and decodes delta-encoded `pge`/`osm` launch catalogs with isolated source attribution.
 - [`extract.ts`](src/extract.ts): generation-scoped point forecast and provenance extractor using flat TypedArrays, coalesced concurrent range reads, and bounded Zstd JSON parts.

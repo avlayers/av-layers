@@ -1,324 +1,199 @@
-import { describe, expect, it } from 'vitest';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { afterEach, expect, it } from 'vitest';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
-import { putImmutableVerified } from './storage.js';
+import { putImmutableVerified, sha256Hex } from './storage.js';
 
-describe('zero-dependency Cloudflare R2 S3 adapter', () => {
-  it('signs requests with AWS SigV4, enforces Range/If-None-Match/maxBytes, and paginates ListObjectsV2', async () => {
-    const requests: { url: string; method: string; headers: Record<string, string> }[] = [];
-    const objects = new Map<string, { bytes: Uint8Array; etag: string; meta: Record<string, string> }>();
+const credentials = { accountId: 'test-account', bucket: 'windy-av-archive', accessKeyId: 'AKIA_TEST', secretAccessKey: 'SECRET_TEST' };
+let server: ReturnType<typeof createServer>;
 
-    const mockFetch: typeof fetch = async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const method = init?.method ?? 'GET';
-      const hdrs: Record<string, string> = {};
-      new Headers(init?.headers).forEach((v, k) => { hdrs[k.toLowerCase()] = v; });
-      requests.push({ url, method, headers: hdrs });
+async function localR2(handle: (req: IncomingMessage, res: ServerResponse) => void) {
+  server = createServer(handle).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test address');
+  return { ...credentials, endpoint: `http://127.0.0.1:${address.port}`, retryBaseDelayMs: 1, maxAttempts: 3 };
+}
 
-      const parsed = new URL(url);
-      expect(hdrs['authorization']).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIA_TEST\/20261214\/auto\/s3\/aws4_request/);
-      expect(hdrs['x-amz-date']).toBe('20261214T120000Z');
+afterEach(() => {
+  server.close();
+  server.closeAllConnections();
+});
 
-      const key = parsed.pathname.replace(/^\/windy-av-archive\/?/, '');
-      if (method === 'PUT') {
-        expect(hdrs['if-none-match']).toBe('*');
-        if (objects.has(key)) return new Response('', { status: 412 });
-        const body = init?.body ? new Uint8Array(init.body as Uint8Array) : new Uint8Array(0);
-        const meta: Record<string, string> = {};
-        for (const [k, v] of Object.entries(hdrs)) {
-          if (k.startsWith('x-amz-meta-')) meta[k.slice('x-amz-meta-'.length)] = v;
-        }
-        objects.set(key, { bytes: body, etag: '"etag-1"', meta });
-        return new Response('', { status: 200 });
-      }
-      if (method === 'HEAD') {
-        const obj = objects.get(key);
-        if (!obj) return new Response('', { status: 404 });
-        const h = new Headers({ 'content-length': String(obj.bytes.byteLength), etag: obj.etag });
-        for (const [k, v] of Object.entries(obj.meta)) h.set(`x-amz-meta-${k}`, v);
-        return new Response('', { status: 200, headers: h });
-      }
-      if (method === 'GET' && parsed.searchParams.get('list-type') === '2') {
-        const token = parsed.searchParams.get('continuation-token');
-        if (!token) {
-          return new Response(
-            '<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>tok-2</NextContinuationToken><Contents><Key>a/1&amp;2.json</Key><Size>10</Size></Contents></ListBucketResult>',
-            { status: 200 }
-          );
-        }
-        return new Response(
-          '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a/3.json</Key><Size>20</Size></Contents></ListBucketResult>',
-          { status: 200 }
-        );
-      }
-      if (method === 'GET') {
-        const obj = objects.get(key);
-        if (!obj) return new Response('', { status: 404 });
-        const range = hdrs['range'];
-        if (range) {
-          const m = /^bytes=(\d+)-(\d+)$/.exec(range);
-          const start = Number(m![1]);
-          const end = Number(m![2]);
-          const slice = obj.bytes.subarray(start, end + 1);
-          return new Response(Buffer.from(slice), {
-            status: 206,
-            headers: {
-              etag: obj.etag,
-              'content-length': String(slice.byteLength),
-              'content-range': `bytes ${start}-${end}/${obj.bytes.byteLength}`
-            }
-          });
-        }
-        return new Response(Buffer.from(obj.bytes), { status: 200, headers: { etag: obj.etag, 'content-length': String(obj.bytes.byteLength) } });
-      }
-      return new Response('', { status: 500 });
-    };
-
-    const store = createR2ArchiveStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-archive',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      fetchImpl: mockFetch,
-      now: () => new Date('2026-12-14T12:00:00.000Z')
-    });
-
-    // Immutable write + idempotent 412 handling via putImmutableVerified.
-    const payload = new Uint8Array([10, 20, 30, 40, 50, 60]);
-    const firstPut = await putImmutableVerified(store, 'ledger/v1/test.bin', payload, 'application/octet-stream');
-    expect(firstPut.written).toBe(true);
-    const secondPut = await putImmutableVerified(store, 'ledger/v1/test.bin', payload, 'application/octet-stream');
-    expect(secondPut.written).toBe(false);
-
-    // HEAD parses stripped etag + metadata.
-    const head = await store.head('ledger/v1/test.bin');
-    expect(head?.size).toBe(6);
-    expect(head?.etag).toBe('etag-1');
-    expect(head?.metadata?.sha256).toBe(firstPut.sha256);
-
-    // Range GET.
-    const rangeRes = await store.get('ledger/v1/test.bin', { offset: 2, length: 3 }, 3);
-    expect([...rangeRes!.bytes]).toEqual([30, 40, 50]);
-
-    // maxBytes enforcement rejects oversized responses.
-    await expect(store.get('ledger/v1/test.bin', undefined, 4)).rejects.toThrow('exceeds maxBytes');
-
-    // ListObjectsV2 pagination + XML entity unescaping.
-    const listed = await store.list('a/');
-    expect(listed.map(x => x.key)).toEqual(['a/1&2.json', 'a/3.json']);
-
-    // Reject invalid metadata keys/values.
-    await expect(store.put('ledger/v1/bad.bin', payload, { ifNoneMatch: '*' }, 'application/octet-stream', { 'bad key': 'ok' }))
-      .rejects.toThrow('Invalid R2 metadata key');
-    await expect(store.put('ledger/v1/bad.bin', payload, { ifNoneMatch: '*' }, 'application/octet-stream', { ok: 'line1\nline2' }))
-      .rejects.toThrow('Invalid R2 metadata value');
-
-    // Read-only store has no put method.
-    const ro = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-archive',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      fetchImpl: mockFetch,
-      now: () => new Date('2026-12-14T12:00:00.000Z')
-    });
-    expect('put' in ro).toBe(false);
-    expect(requests.length).toBeGreaterThan(5);
+it('signs append-only PUTs and verifies a lost reply by reading back the 412', async () => {
+  const payload = Uint8Array.of(10, 20, 30, 40);
+  const requests: IncomingMessage[] = [];
+  const puts: Buffer[] = [];
+  const config = await localR2((req, res) => {
+    requests.push(req);
+    if (req.method === 'PUT') {
+      const chunks: Buffer[] = [];
+      req.on('data', chunk => chunks.push(chunk));
+      req.on('end', () => {
+        puts.push(Buffer.concat(chunks));
+        if (puts.length === 1) res.destroy();
+        else res.writeHead(412).end();
+      });
+    } else res.end(payload);
   });
+  const live = createR2ReadOnlyStore(config);
+  expect(Object.keys(live).sort()).toEqual(['get', 'head', 'list']);
+  const archive = createR2ArchiveStore(config);
+  expect('delete' in archive).toBe(false);
+  const write = (bytes: Uint8Array) => putImmutableVerified(archive, 'ledger/a b+?.bin', bytes, 'application/octet-stream');
+  expect(await write(payload)).toMatchObject({ written: false, sha256: sha256Hex(payload) });
+  expect(requests.map(req => req.method)).toEqual(['PUT', 'PUT', 'GET']);
+  for (const req of requests) {
+    expect(req.url).toMatch(/^\/windy-av-archive\/ledger\/a%20b%2B%3F.bin/);
+    expect(req.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIA_TEST\/\d{8}\/auto\/s3\/aws4_request/);
+    expect(req.headers['x-amz-date']).toMatch(/^\d{8}T\d{6}Z$/);
+    if (req.method === 'PUT') {
+      expect(req.headers['if-none-match']).toBe('*');
+      expect(req.headers.authorization).toContain('if-none-match');
+      expect(req.headers['x-amz-meta-sha256']).toBe(sha256Hex(payload));
+    }
+  }
+  expect(puts).toEqual([Buffer.from(payload), Buffer.from(payload)]);
+  await expect(write(Uint8Array.of(1, 2, 3, 4))).rejects.toThrow('different payload');
+});
 
-  it('returns size -1 on HEAD when Content-Length is omitted (e.g. compressed JSON) and rejects malformed Content-Length', async () => {
-    const mockFetch: typeof fetch = async input => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.endsWith('/gzip-manifest.json')) {
-        return new Response('', { status: 200, headers: { etag: '"gz-1"', 'content-encoding': 'gzip' } });
-      }
-      return new Response('', { status: 200, headers: { etag: '"bad-1"', 'content-length': 'not-a-number' } });
-    };
-    const store = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-layer',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      fetchImpl: mockFetch,
-      now: () => new Date('2026-12-14T12:00:00.000Z')
-    });
-    const gzHead = await store.head('gzip-manifest.json');
-    expect(gzHead).toEqual({ size: -1, etag: 'gz-1', metadata: {} });
-    await expect(store.head('bad-len.bin')).rejects.toThrow('invalid Content-Length');
+it('validates write conditions and metadata before sending, and preserves HEAD identity', async () => {
+  let calls = 0;
+  const store = createR2ArchiveStore(await localR2((req, res) => {
+    calls++;
+    if (req.method === 'HEAD') res.writeHead(200, { 'content-length': '2', etag: '"one"', 'x-amz-meta-sha256': 'test' });
+    res.end();
+  }));
+  const bytes = Uint8Array.of(1, 2);
+  await expect(store.put('x', bytes, { ifNoneMatch: '' as '*' })).rejects.toThrow('immutable');
+  await expect(store.put('x', bytes, { ifNoneMatch: '*' }, undefined, { 'bad key': 'ok' })).rejects.toThrow('metadata key');
+  await expect(store.put('x', bytes, { ifNoneMatch: '*' }, undefined, { ok: 'a\nb' })).rejects.toThrow('metadata value');
+  expect(calls).toBe(0);
+  expect((await putImmutableVerified(store, 'x', bytes, 'application/octet-stream')).written).toBe(true);
+  expect(await store.head('x')).toEqual({ size: 2, etag: 'one', metadata: { sha256: 'test' } });
+});
+
+it('distinguishes unknown size from malformed length and missing keys', async () => {
+  const store = createR2ReadOnlyStore(await localR2((req, res) => {
+    if (req.url?.includes('/gzip')) res.writeHead(200, { 'content-encoding': 'gzip', etag: '"gz"' });
+    else if (req.url?.includes('/bad')) res.writeHead(200, { 'content-length': 'invalid' });
+    else res.writeHead(404);
+    res.end();
+  }));
+  expect(await store.head('gzip')).toEqual({ size: -1, etag: 'gz', metadata: {} });
+  await expect(store.head('bad')).rejects.toThrow(/Content-Length/i);
+  expect(await store.head('missing')).toBeNull();
+  expect(await store.get('missing')).toBeNull();
+});
+
+it('retries a short range and requires the requested interval and HTTP 206', async () => {
+  const ranges: (string | undefined)[] = [];
+  const store = createR2ReadOnlyStore(await localR2((req, res) => {
+    ranges.push(req.headers.range);
+    if (req.url?.includes('/whole')) res.end('123');
+    else if (req.url?.includes('/wrong')) res.writeHead(206, { 'content-range': 'bytes 0-2/9' }).end('123');
+    else if (req.url?.includes('/omitted')) res.writeHead(206).end('345');
+    else if (req.url?.includes('/impossible')) res.writeHead(206, { 'content-range': 'bytes 2-4/4' }).end('345');
+    else if (req.url?.includes('/unknown')) res.writeHead(206, { 'content-range': 'bytes 2-4/*' }).end('345');
+    else if (ranges.length === 1) res.writeHead(206, { 'content-range': 'bytes 2-3/9' }).end('34');
+    else res.writeHead(206, { etag: '"id"', 'content-range': 'bytes 2-4/9' }).end('345');
+  }));
+  const range = { offset: 2, length: 3 };
+  await expect(store.get('bad', { offset: -1, length: 3 })).rejects.toThrow('Invalid byte range');
+  expect(await store.get('part', range, 3)).toEqual({ bytes: Uint8Array.of(51, 52, 53), etag: 'id' });
+  await expect(store.get('whole', range)).rejects.toThrow('HTTP 206');
+  for (const key of ['wrong', 'omitted', 'impossible']) {
+    await expect(store.get(key, range)).rejects.toThrow('Content-Range mismatch');
+  }
+  expect((await store.get('unknown', range))?.bytes).toEqual(Uint8Array.of(51, 52, 53));
+  expect(ranges).toEqual(Array(7).fill('bytes=2-4'));
+});
+
+it('stops oversized declared and chunked replies before the body finishes', async () => {
+  let calls = 0;
+  const store = createR2ReadOnlyStore(await localR2((req, res) => {
+    calls++;
+    if (req.url?.includes('/chunks')) res.write('1234');
+    else res.writeHead(200, { 'content-length': String(16 * 1024 * 1024 + 1) }).flushHeaders();
+  }));
+  await expect(store.get('chunks', undefined, 3)).rejects.toThrow('exceeds maxBytes');
+  await expect(store.get('large', undefined, 3)).rejects.toThrow('exceeds maxBytes');
+  await expect(store.list('prefix')).rejects.toThrow('exceeds maxBytes');
+  expect(calls).toBe(3);
+});
+
+it('keeps the deadline through a stalled listing', async () => {
+  let calls = 0;
+  const config = await localR2((_req, res) => {
+    if (++calls === 1) res.write('<ListBucketResult>');
+    else res.end('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
   });
+  const store = createR2ReadOnlyStore({ ...config, attemptTimeoutMs: 200 });
+  expect(await store.list('test/')).toEqual([]);
+  expect(calls).toBe(2);
+});
 
-  it('retries transient HTTP 503/429 responses and fails immediately on non-retryable 403', async () => {
-    let attempts = 0;
-    const mockFetch: typeof fetch = async input => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      attempts++;
-      if (url.endsWith('/forbidden.bin')) {
-        return new Response('', { status: 403 });
-      }
-      if (attempts < 3) {
-        return new Response('', { status: attempts === 1 ? 503 : 429 });
-      }
-      return new Response(Buffer.from([1, 2, 3]), { status: 200, headers: { etag: '"ok"', 'content-length': '3' } });
-    };
-    const store = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-layer',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      fetchImpl: mockFetch,
-      retryBaseDelayMs: 1,
-      maxAttempts: 4
-    });
-    const ok = await store.get('flaky.bin');
-    expect([...ok!.bytes]).toEqual([1, 2, 3]);
-    expect(attempts).toBe(3);
+it('retries 503 and 429 once each and stops on 403', async () => {
+  let calls = 0;
+  const store = createR2ReadOnlyStore(await localR2((_req, res) => {
+    res.writeHead([503, 429, 200, 403][calls++] ?? 500).end('123');
+  }));
+  expect((await store.get('flaky'))?.bytes).toEqual(Uint8Array.of(49, 50, 51));
+  await expect(store.get('forbidden')).rejects.toMatchObject({ $metadata: { httpStatusCode: 403 } });
+  expect(calls).toBe(4);
+});
 
-    attempts = 0;
-    await expect(store.get('forbidden.bin')).rejects.toThrow('HTTP 403');
-    expect(attempts).toBe(1);
+it('does not retry a permanent TLS handshake error', async () => {
+  const config = await localR2(() => {});
+  let calls = 0;
+  server.on('connection', () => { calls++; });
+  const store = createR2ReadOnlyStore({ ...config, endpoint: config.endpoint.replace('http:', 'https:') });
+  await expect(store.get('x')).rejects.toMatchObject({ code: 'EPROTO' });
+  expect(calls).toBe(1);
+});
+
+it('bounds hung and interrupted bodies per attempt and stops on caller abort', async () => {
+  let calls = 0;
+  const caller = new AbortController();
+  const config = await localR2((_req, res) => {
+    calls++;
+    res.writeHead(200, { 'content-length': '3' });
+    if (calls === 1) res.write('1');
+    else if (calls === 2) { res.write('12'); setImmediate(() => res.destroy()); }
+    else if (calls === 3) res.end('123');
+    else { res.write('1'); caller.abort(new DOMException('Cancelled', 'AbortError')); }
   });
+  const store = createR2ReadOnlyStore({ ...config, attemptTimeoutMs: 200 });
+  expect((await store.get('slow'))?.bytes).toEqual(Uint8Array.of(49, 50, 51));
+  await expect(store.get('cancel', undefined, undefined, caller.signal)).rejects.toThrow('Cancelled');
+  expect(calls).toBe(4);
+});
 
-  it('handles DOMException numeric codes, attempt timeouts, truncated streams, permanent TLS errors, and caller aborts', async () => {
-    // 1. Mid-body stream hang triggers attemptTimeoutMs and retries cleanly; DOMException numeric .code does not crash.
-    let timeoutAttempts = 0;
-    const timeoutStore = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-layer',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      attemptTimeoutMs: 120,
-      retryBaseDelayMs: 1,
-      maxAttempts: 3,
-      fetchImpl: async (_input, init) => {
-        timeoutAttempts++;
-        if (timeoutAttempts === 1) {
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(new Uint8Array([9]));
-              // Hang indefinitely until attemptSignal cancels the reader.
-            }
-          });
-          return new Response(stream, { status: 200, headers: { etag: '"e1"', 'content-length': '3' } });
-        }
-        init?.signal?.throwIfAborted();
-        return new Response(Buffer.from([9, 8, 7]), { status: 200, headers: { etag: '"e1"', 'content-length': '3' } });
-      }
-    });
-    const recovered = await timeoutStore.get('slow-stream.bin');
-    expect([...recovered!.bytes]).toEqual([9, 8, 7]);
-    expect(timeoutAttempts).toBe(2);
+it('paginates with opaque tokens and decodes XML keys once', async () => {
+  const queries: URLSearchParams[] = [];
+  const store = createR2ReadOnlyStore(await localR2((req, res) => {
+    queries.push(new URL(req.url!, 'http://localhost').searchParams);
+    const content = queries.length === 1
+      ? '<IsTruncated>true</IsTruncated><NextContinuationToken>t+2=</NextContinuationToken><Contents><Key>a/1&amp;2.json</Key><Size>10</Size></Contents>'
+      : '<IsTruncated>false</IsTruncated><Contents><Key>a&#43;b&#x2F;c&#38;lt;.bin</Key><Size>4</Size></Contents>';
+    res.end(`<ListBucketResult>${content}</ListBucketResult>`);
+  }));
+  expect((await store.list('a/')).map(({ key, size }) => [key, size])).toEqual([['a/1&2.json', 10], ['a+b/c&lt;.bin', 4]]);
+  expect(queries.map(query => query.get('prefix'))).toEqual(['a/', 'a/']);
+  expect(queries.map(query => query.get('continuation-token'))).toEqual([null, 't+2=']);
+});
 
-    // 2. Truncated stream (fewer bytes than declared Content-Length) is detected and retried.
-    let truncAttempts = 0;
-    const truncStore = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-layer',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      retryBaseDelayMs: 1,
-      maxAttempts: 3,
-      fetchImpl: async () => {
-        truncAttempts++;
-        if (truncAttempts === 1) {
-          const partial = new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(new Uint8Array([1, 2]));
-              controller.close();
-            }
-          });
-          return new Response(partial, { status: 200, headers: { etag: '"e2"', 'content-length': '4' } });
-        }
-        return new Response(Buffer.from([1, 2, 3, 4]), { status: 200, headers: { etag: '"e2"', 'content-length': '4' } });
-      }
-    });
-    const full = await truncStore.get('trunc.bin');
-    expect([...full!.bytes]).toEqual([1, 2, 3, 4]);
-    expect(truncAttempts).toBe(2);
-
-    // 3. Permanent TLS certificate error inside TypeError('fetch failed', { cause }) fails immediately on attempt 1.
-    let tlsAttempts = 0;
-    const tlsStore = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-layer',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      retryBaseDelayMs: 1,
-      maxAttempts: 4,
-      fetchImpl: async () => {
-        tlsAttempts++;
-        const cause = Object.assign(new Error('Hostname/IP does not match certificate'), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
-        throw new TypeError('fetch failed', { cause });
-      }
-    });
-    await expect(tlsStore.get('tls.bin')).rejects.toThrow('fetch failed');
-    expect(tlsAttempts).toBe(1);
-
-    // 4. Caller AbortSignal aborts immediately without retrying, and putImmutableVerified recovers when a timed-out PUT landed (412).
-    const callerAc = new AbortController();
-    let abortAttempts = 0;
-    const abortStore = createR2ArchiveStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-archive',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      retryBaseDelayMs: 1,
-      maxAttempts: 4,
-      fetchImpl: async () => {
-        abortAttempts++;
-        callerAc.abort(new DOMException('Caller cancelled', 'AbortError'));
-        throw new DOMException('Caller cancelled', 'AbortError');
-      }
-    });
-    await expect(abortStore.get('cancel.bin', undefined, undefined, callerAc.signal)).rejects.toThrow();
-    expect(abortAttempts).toBe(1);
-
-    // 5. ListObjectsV2 rejects non-ListBucketResult / permanent <Error> XML instead of silently returning [].
-    const badXmlStore = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-archive',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      retryBaseDelayMs: 1,
-      maxAttempts: 2,
-      fetchImpl: async () => new Response('<Error><Code>AccessDenied</Code></Error>', { status: 200 })
-    });
-    await expect(badXmlStore.list('runs/')).rejects.toThrow('AccessDenied');
-
-    // 6. ListObjectsV2 decodes numeric/hex XML entities without double-unescaping, rejects repeated NextContinuationToken,
-    // and retries short 206 range payloads.
-    let shortRangeAttempts = 0;
-    const guardStore = createR2ReadOnlyStore({
-      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
-      bucket: 'windy-av-archive',
-      accessKeyId: 'AKIA_TEST',
-      secretAccessKey: 'SECRET_TEST',
-      retryBaseDelayMs: 1,
-      maxAttempts: 2,
-      fetchImpl: async input => {
-        const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
-        if (u.searchParams.get('list-type') === '2') {
-          if (u.searchParams.get('prefix') === 'loop/') {
-            return new Response(
-              '<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>same-tok</NextContinuationToken></ListBucketResult>',
-              { status: 200 }
-            );
-          }
-          return new Response(
-            '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a&#43;b&#x2F;c&#38;lt;.bin</Key><Size>4</Size></Contents></ListBucketResult>',
-            { status: 200 }
-          );
-        }
-        shortRangeAttempts++;
-        if (shortRangeAttempts === 1) {
-          return new Response(Buffer.from([1, 2]), { status: 206, headers: { etag: '"e"', 'content-length': '2', 'content-range': 'bytes 0-1/10' } });
-        }
-        return new Response(Buffer.from([1, 2, 3, 4]), { status: 206, headers: { etag: '"e"', 'content-length': '4', 'content-range': 'bytes 0-3/10' } });
-      }
-    });
-    const decoded = await guardStore.list('entities/');
-    expect(decoded.map(item => item.key)).toEqual(['a+b/c&lt;.bin']);
-    await expect(guardStore.list('loop/')).rejects.toThrow(/repeated NextContinuationToken/);
-    const ranged = await guardStore.get('slice.bin', { offset: 0, length: 4 }, 4);
-    expect([...ranged!.bytes]).toEqual([1, 2, 3, 4]);
-    expect(shortRangeAttempts).toBe(2);
-  });
+it('rejects repeated tokens, XML errors and incomplete list replies', async () => {
+  let calls = 0;
+  const store = createR2ReadOnlyStore(await localR2((_req, res) => {
+    calls++;
+    if (calls < 3) res.end('<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>same</NextContinuationToken></ListBucketResult>');
+    else if (calls === 3) res.end('<Error><Code>AccessDenied</Code></Error>');
+    else res.end('<Wrong/>');
+  }));
+  await expect(store.list('loop/')).rejects.toThrow(/repeated NextContinuationToken/);
+  await expect(store.list('denied/')).rejects.toMatchObject({ name: 'AccessDenied' });
+  expect(calls).toBe(3);
+  await expect(store.list('incomplete/')).rejects.toThrow('Incomplete R2 listing');
+  expect(calls).toBe(6);
 });
