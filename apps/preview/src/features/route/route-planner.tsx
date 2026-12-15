@@ -15,7 +15,7 @@ import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
 import { collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legSpeedSpans, legWinds, retimed, segmentColour, verdict as routeVerdict, type Condition } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, integrateRoute, legWinds, segmentColour, verdict as routeVerdict, type Condition } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -339,21 +339,22 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * i / (GROUND_SAMPLES - 1));
     const base = { points: p, cumulative, startMs: departure, speedMps, buildId: build.manifest.buildId, groundAt };
-    // The pilot flies at ground speed: each leg's wind along it from a still-air read gives the leg times, and the
-    // columns are read again at those times. Both reads come from route packs, so the second is in memory unless
-    // the flight runs into the next day's pack.
+    // The pilot flies causally forward from the start across sample spans and frame support boundaries.
+    // The initial still-air read loads the day's packs; shifted frames on loaded days read synchronously from memory,
+    // fetching through `forecast.read` only when causal ETA crosses into an unloaded solar-day pack.
     // Packs that failed to load for this read: their columns read as no data.
     const still = planSamples(p, plan), lost = new Set<string>();
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
       const stillValues = await forecast.read(build, still, signal, 'foreground', part, lost);
-      const stillLegs = legWinds(p, still, stillValues);
-      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)), speedSpans: legSpeedSpans(cumulative, stillLegs, speedMps) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
-      const arrived = arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps);
-      const done = await retimed(p, plan, arrived, samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
+      const done = await integrateRoute(
+        p, plan, { samples: still, values: stillValues },
+        moved => forecast.read(build, moved, signal, 'foreground', undefined, lost),
+        sample => forecast.readIfLoaded(build, sample, lost)
+      );
       const traversal = traverseRouteHazardCells(build, p, {
         startMs: departure, speedMps, frames,
         legSpeedMps: done.legSpeedMps,
-        speedSpans: legSpeedSpans(cumulative, arrived.legs, speedMps, done.legSpeedMps),
+        speedSpans: done.speedSpans,
         stallAtM: done.stallAtM
       });
       const hazardValues = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, 'foreground', undefined, lost) : [];

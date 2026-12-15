@@ -11,7 +11,7 @@ import { RouteForecast, PER_FRAME } from './route-forecast';
 import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './route-hazards';
 import { departure, frameHalfStepMs, hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { arrivalLegs, clearedGround, crux, hazardRuns, legSpeed, legSpeedSpans, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
+import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict as routeVerdict, type GroundLine } from './route-reading';
 import { peekShape } from './route-strip';
 
 const HOUR = 3_600_000;
@@ -194,16 +194,12 @@ describe('route start hours', () => {
     const hGround = clearedGround(flatLine, hStill.along);
     const unselectedChip = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along)[0]!;
 
-    // Selected departure chip via planSamples() -> retimed() -> verdict() -> ownHour().
+    // Selected departure chip via planSamples() -> integrateRoute() -> verdict() -> ownHour().
     const plan = { startMs: 10 * HOUR, speedMps, minSpacingM: 5000, perFrame: PER_FRAME, frames: routeFrames };
     const still = planSamples(points, plan), stillValues = still.map(s => sampleValue(s.atM, s.frame));
-    const stillLegs = legWinds(points, still, stillValues);
-    const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-    const pass2Values = pass2.map(s => sampleValue(s.atM, s.frame));
-    const final = await retimed(
-      points, plan, arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
-      pass2, pass2Values, async moved => moved.map(s => sampleValue(s.atM, s.frame)),
-      { samples: still, values: stillValues }
+    const final = await integrateRoute(
+      points, plan, { samples: still, values: stillValues },
+      async moved => moved.map(s => sampleValue(s.atM, s.frame))
     );
     const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
     const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
@@ -308,16 +304,13 @@ describe('route start hours', () => {
       const hGround = clearedGround(flatLine, hStill.along);
       const previewChip = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along)[0]!;
 
-      // Selected profile via planSamples() -> Pass 1 -> Pass 2 -> Pass 3 retimed() -> verdict -> ownHour.
+      // Selected profile via planSamples() -> integrateRoute() -> verdict -> ownHour.
       const still = planSamples(route, plan);
       const stillValues = await forecast.read(build, still, signal, 'foreground');
-      const stillLegs = legWinds(route, still, stillValues);
-      const pass2 = planSamples(route, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-      const pass2Values = await forecast.read(build, pass2, signal, 'foreground');
-      const final = await retimed(
-        route, plan, arrivalLegs(stillLegs, legWinds(route, pass2, pass2Values), speedMps),
-        pass2, pass2Values, moved => forecast.read(build, moved, signal, 'foreground'),
-        { samples: still, values: stillValues }
+      const final = await integrateRoute(
+        route, plan, { samples: still, values: stillValues },
+        moved => forecast.read(build, moved, signal, 'foreground'),
+        sample => forecast.readIfLoaded(build, sample)
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
       const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
@@ -900,34 +893,31 @@ describe('route start hours', () => {
     const cappedChips = hourConditions(cleanStill.byStart, cleanStillVals, clearedGround(flatLine, cleanStill.along), [false], cleanStill.along, { byStart: cappedDense.byStart, values: cappedDenseVals, truncated: cappedDense.truncated });
     expect(cappedChips[0]).toEqual({ condition: 'none', hazard: false });
 
-    // 9. Mid-leg Pass-3 stallAtM: traversal uses pre-recheck arrived.legs speeds so reached cells right up to
-    // stallAtM are preserved (not dropped by a rechecked null speed span starting half a sample spacing earlier),
-    // while post-stall hazards stay excluded, and null speedSpans cap reachedEndM cleanly.
+    // 9. Mid-leg causal stallAtM: traversal uses causal speedSpans so reached cells right up to
+    // stallAtM are preserved while post-stall hazards stay excluded, and null speedSpans cap reachedEndM cleanly.
     const pass3Plan = { startMs, speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
     const pass3Still = planSamples(route, pass3Plan);
-    // Pass 1 sees a light headwind (-1 m/s -> 4.55 m/s ground speed); Pass 2 sees a slower headwind (-2.5 m/s -> 3.05 m/s)
-    // so Pass 3 retiming shifts late samples into f010 where a stalling -5 m/s northerly headwind hits.
+    // Light headwind (-2.5 m/s -> 3.05 m/s ground speed) through f009, strengthening to stalling -5 m/s at f010.
     const cleanVal = (windMps: number, hazard: 'gusts' | null = null) => ({
       covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2,
       cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: 2400, lclM: null,
       wStarMps: 2.5, windFromDeg: 0, windMps, hazard, advisories: [],
       surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
     });
-    const p3StillVals = pass3Still.map(() => cleanVal(1));
-    const p3StillLegs = legWinds(route, pass3Still, p3StillVals);
-    const p3Pass2Samples = planSamples(route, { ...pass3Plan, legSpeedMps: p3StillLegs.map(l => legSpeed(l, speedMps)), speedSpans: legSpeedSpans(cumulative, p3StillLegs, speedMps) });
-    const p3Pass2Vals = p3Pass2Samples.map(() => cleanVal(2.5));
-    const p3Arrived = arrivalLegs(p3StillLegs, legWinds(route, p3Pass2Samples, p3Pass2Vals), speedMps);
-    const p3Done = await retimed(route, pass3Plan, p3Arrived, p3Pass2Samples, p3Pass2Vals, async moved =>
-      moved.map(s => cleanVal(s.frame === 'f010' ? 5 : 2.5)), { samples: pass3Still, values: p3StillVals });
+    const windForFrame = (frame: string | null) => cleanVal(frame === 'f010' ? 5 : 2.5);
+    const p3StillVals = pass3Still.map(s => windForFrame(s.frame));
+    const p3Done = await integrateRoute(
+      route, pass3Plan, { samples: pass3Still, values: p3StillVals },
+      async moved => moved.map(s => windForFrame(s.frame))
+    );
     expect(p3Done.stallAtM).not.toBeNull();
     expect(p3Done.stallAtM!).toBeGreaterThan(20_000);
     expect(p3Done.stallAtM!).toBeLessThan(length);
-    // Using arrived.legs (as route-planner.tsx does) reaches all the way to stallAtM without premature abort.
+    // Using causal speedSpans (as route-planner.tsx does) reaches all the way to stallAtM without premature abort.
     const p3Trav = traverseRouteHazardCells(build, route, {
       startMs, speedMps, frames: routeFrames,
       legSpeedMps: p3Done.legSpeedMps,
-      speedSpans: legSpeedSpans(cumulative, p3Arrived.legs, speedMps, p3Done.legSpeedMps),
+      speedSpans: p3Done.speedSpans,
       stallAtM: p3Done.stallAtM
     });
     expect(p3Trav.reachedEndM).toBeCloseTo(p3Done.stallAtM!, 6);

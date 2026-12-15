@@ -194,6 +194,30 @@ export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
 
 const HOUR_MS = 3_600_000;
 
+/** One forecast frame's contiguous support interval `[startMs, endMs]` under `nearestFrame`. */
+export interface FrameInterval {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly id: string;
+}
+
+/** Contiguous support intervals of `nearestFrame(frames, ms)`, in chronological order. */
+export function frameIntervals(frames: readonly RouteFrame[]): FrameInterval[] {
+  const out: FrameInterval[] = [];
+  for (let i = 0; i < frames.length; i++) {
+    const cur = frames[i]!, prev = frames[i - 1], next = frames[i + 1];
+    const own = Math.max(HOUR_MS, cur.stepMs ?? HOUR_MS);
+    const after = Math.max(HOUR_MS, next?.stepMs ?? HOUR_MS);
+    const upperStep = next && after > own && next.validMs - cur.validMs <= after ? after : own;
+    const prevMid = prev ? (prev.validMs + cur.validMs) / 2 : -Infinity;
+    const nextMid = next ? (cur.validMs + next.validMs) / 2 : Infinity;
+    const startMs = Math.max(cur.validMs - own / 2, prevMid);
+    const endMs = Math.min(cur.validMs + upperStep / 2, nextMid);
+    if (startMs <= endMs) out.push({ startMs, endMs, id: cur.id });
+  }
+  return out;
+}
+
 /**
  * The frame within half its scheduled step of `ms` (±30 min for hourly frames, ±90 min for scheduled 3-hourly frames);
  * missing-frame gaps and times outside that support stay unknown.

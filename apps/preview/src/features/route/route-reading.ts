@@ -1,7 +1,7 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, type RouteWeatherCap } from '@av/client';
 import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
-import { alongTrackMps, bearingDeg, cumulativeM, flightMs, nearestFrame, planSamples, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 import type { RouteHazardSpan } from './route-hazards';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
@@ -239,136 +239,253 @@ export function legSpeed(leg: LegWind, speedMps: number): number | null {
   return m / s;
 }
 
-/**
- * Per-span ground speeds along a route from each leg's wind parts, preserving whole-leg stalls (`null` speed)
- * and filling any missing-wind gaps on a leg with that leg's harmonic-mean ground speed (or still air).
- */
-export function legSpeedSpans(
-  cumulative: readonly number[],
-  legs: readonly LegWind[],
-  speedMps: number,
-  legSpeedMps?: readonly (number | null)[]
-): SpeedSpan[] {
-  const out: SpeedSpan[] = [];
-  for (let leg = 0; leg + 1 < cumulative.length; leg++) {
-    const legStart = cumulative[leg]!, legEnd = cumulative[leg + 1]!;
-    if (legEnd <= legStart) continue;
-    const wind = legs[leg];
-    const fallback = legSpeedMps?.[leg] !== undefined ? legSpeedMps[leg]! : wind ? legSpeed(wind, speedMps) : speedMps;
-    if (fallback === null) {
-      out.push({ startM: legStart, endM: legEnd, speedMps: null });
-      continue;
-    }
-    if (!wind?.parts?.length) {
-      out.push({ startM: legStart, endM: legEnd, speedMps: fallback });
-      continue;
-    }
-    const bounds = wind.partBounds;
-    let cursor = legStart;
-    for (let i = 0; i < wind.parts.length; i++) {
-      const [along, cross, m] = wind.parts[i]!;
-      const startM = bounds?.[i] ? Math.max(legStart, Math.min(legEnd, bounds[i]![0])) : cursor;
-      const endM = bounds?.[i] ? Math.max(startM, Math.min(legEnd, bounds[i]![1])) : Math.min(legEnd, cursor + m);
-      if (startM > cursor) out.push({ startM: cursor, endM: startM, speedMps: fallback });
-      if (endM > startM) out.push({ startM, endM, speedMps: groundSpeedMps(speedMps, along, cross) });
-      cursor = Math.max(cursor, endM);
-    }
-    if (cursor < legEnd) out.push({ startM: cursor, endM: legEnd, speedMps: fallback });
+const CAUSAL_EPS = 1e-9;
+/** 1 µs time tolerance (~4× 1 ULP at Unix epoch ms) so frame boundary guards remain effective at epoch timestamps. */
+const TIME_EPS_MS = 1e-3;
+/** Cap on async pack fetches during causal integration so crossing into unloaded solar-day packs stays bounded. */
+const MAX_CAUSAL_PACK_FETCHES = 32;
+
+/** Active frame support interval `(t, endMs]` for forward causal integration at instant `t`. */
+function activeInterval(intervals: readonly FrameInterval[], t: number): { readonly frame: string | null; readonly endMs: number } {
+  for (const iv of intervals) {
+    if (iv.endMs <= t + TIME_EPS_MS) continue;
+    if (t < iv.startMs - TIME_EPS_MS) return { frame: null, endMs: iv.startMs };
+    return { frame: iv.id, endMs: iv.endMs };
   }
-  return out;
+  return { frame: null, endMs: Infinity };
+}
+
+/** Result of causally integrating a route forward from `(atM = 0, etaMs = startMs)` to `length`. */
+interface CausalRouteResult {
+  readonly legs: LegWind[];
+  readonly legSpeedMps: (number | null)[];
+  readonly speedSpans: SpeedSpan[];
+  readonly stallAtM: number | null;
+  readonly samples: RouteSample[];
+  readonly values: (RouteSampleValues | null)[];
+  readonly unreached: (RouteSampleValues | null)[];
 }
 
 /**
- * The legs a route is shown with, from the still-air read's legs and the second read's (at the still-air leg
- * times): the second read's, except from the still-air read's first leg with no progress on (nothing past its start
- * is read again) and where the second read has no wind (past the run's last frame). The leg times shown and the
- * verdict both come from these legs, so the head never names a stall on a leg it still prints an arrival for.
+ * Integrates a route causally forward from `(atM = 0, etaMs = startMs)` to `length`, marching monotonically across
+ * sample span boundaries, leg turnpoints, and forecast frame support boundaries (`validMs ± frameHalfStepMs`).
+ * Each `(span, frame)` sub-interval advances `dx = min(spanEnd - x, (frameEndMs - t) * v)` using that interval's wind,
+ * stopping at the first `groundSpeedMps === null` stall (`stallAtM` mid-leg, or `legSpeedMps[leg] = null` at a leg start).
+ * Shifted frames read synchronously via `readSync` when their packs are already in memory, issuing `again` only for
+ * unloaded solar-day packs (bounded). `legs`, `legSpeedMps`, and `speedSpans` derive directly from the settled traverse.
  */
-export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[], speedMps: number): { legs: LegWind[]; legSpeedMps: (number | null)[] } {
-  let stalled = false;
-  const legs = read.map((leg, i) => (stalled ||= legSpeed(still[i]!, speedMps) === null) || leg.along === null ? still[i]! : leg);
-  return { legs, legSpeedMps: legs.map(leg => legSpeed(leg, speedMps)) };
-}
-
-/**
- * The shown legs with the samples timed again at their speeds, so the columns, the scrub and the head share one set
- * of times. A sample whose frame moved from the one it was `read` at is read `again` (its pack is in memory), so a
- * column shows the forecast of the hour it names; a sample with no frame then (past a leg with no progress, or the
- * run) has no values. If a retimed sample meets a wind with no progress (`groundSpeedMps === null`), `stallAtM` marks
- * that first failing sample and arrival is cut off from there onward without another timing pass, keeping upstream
- * ETAs and dome values intact. Past a stall, `unreached` keeps each column's counterfactual forecast at timestamps
- * never earlier than the stall instant (`stallMs`), for the chart curtain only: never a time, a verdict or a line
- * colour.
- */
-export async function retimed<T extends { readonly legSpeedMps: readonly (number | null)[]; readonly legs?: readonly LegWind[] }>(
+export async function integrateRoute(
   points: readonly Turnpoint[],
-  plan: Parameters<typeof planSamples>[1],
-  legs: T,
-  read: readonly RouteSample[],
-  values: readonly (RouteSampleValues | null)[],
+  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[] },
+  still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] },
   again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>,
-  still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] } = { samples: read, values }
-) {
-  const cumulative = cumulativeM(points);
-  const speedSpans = legs.legs ? legSpeedSpans(cumulative, legs.legs, plan.speedMps, legs.legSpeedMps) : undefined;
-  const planned = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps, speedSpans });
-  const nullLeg = legs.legSpeedMps.indexOf(null);
-  const preStallAtM = nullLeg >= 0 ? cumulative[nullLeg]! : Infinity;
-  const preStallMs = nullLeg >= 0 ? plan.startMs + flightMs(cumulative, preStallAtM, plan.speedMps, legs.legSpeedMps, speedSpans) : Infinity;
-  const unreachedPlan = planned.map((sample, i) => {
-    if (sample.etaMs !== Infinity) return null;
-    const rawEtaMs = preStallMs + Math.max(0, sample.atM - preStallAtM) / plan.speedMps * 1000;
-    const stillEta = still.samples[i]?.etaMs;
-    const etaMs = stillEta !== undefined && Math.abs(rawEtaMs - stillEta) < 1 ? stillEta : rawEtaMs;
-    const frame = nearestFrame(plan.frames, etaMs);
-    return frame ? { ...sample, etaMs, frame } : null;
-  });
-  const moved: RouteSample[] = [];
-  planned.forEach((sample, i) => { if (sample.frame && sample.frame !== read[i]?.frame) moved.push(sample); });
-  unreachedPlan.forEach((sample, i) => {
-    if (sample && sample.frame !== still.samples[i]?.frame && sample.frame !== read[i]?.frame) moved.push(sample);
-  });
-  const fresh = moved.length ? await again(moved) : [];
-  let k = 0;
-  const nextValues = planned.map((sample, i) => !sample.frame ? null : sample.frame === read[i]?.frame ? values[i]! : fresh[k++] ?? null);
-  const preUnreached = unreachedPlan.map((sample, i) => {
-    if (!sample) return null;
-    if (sample.frame === still.samples[i]?.frame) return still.values[i] ?? null;
-    if (sample.frame === read[i]?.frame) return values[i] ?? null;
-    return fresh[k++] ?? null;
-  });
-  const spans = sampleSpans(planned.map(sample => sample.atM), cumulative.at(-1) ?? 0);
+  readSync?: (sample: RouteSample) => { readonly hit: true; readonly value: RouteSampleValues | null } | { readonly hit: false }
+): Promise<CausalRouteResult> {
+  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
+  if (points.length < 2 || length <= 0 || !still.samples.length) {
+    return { legs: [], legSpeedMps: [], speedSpans: [], stallAtM: null, samples: [], values: [], unreached: [] };
+  }
+  const spans = sampleSpans(still.samples.map(sample => sample.atM), length);
   const courses = points.slice(1).map((to, leg) => bearingDeg(points[leg]!, to));
-  let stallIdx = -1, stallLeg = -1;
-  for (let i = 0; i < planned.length && stallIdx < 0; i++) {
-    const sample = planned[i]!, value = nextValues[i];
-    if (!Number.isFinite(sample.etaMs)) break;
-    if (value?.windMps == null || value.windFromDeg == null) continue;
-    const [start, end] = spans[i]!;
-    for (let leg = 0; leg < courses.length; leg++) {
-      if (legs.legSpeedMps[leg] === null || Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!) <= 0) continue;
-      const course = courses[leg]!, along = alongTrackMps(value.windMps, value.windFromDeg, course), cross = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
-      if (groundSpeedMps(plan.speedMps, along, cross) === null) { stallIdx = i; stallLeg = leg; break; }
+  const intervals = frameIntervals(plan.frames);
+
+  const cache = new Map<string, RouteSampleValues | null>();
+  still.samples.forEach((sample, i) => {
+    if (sample.frame) cache.set(`${i}|${sample.frame}`, still.values[i] ?? null);
+  });
+  let fetches = 0;
+  const maxFetches = readSync ? MAX_CAUSAL_PACK_FETCHES : still.samples.length + intervals.length + 16;
+
+  const valueAt = async (i: number, frame: string | null, etaMs: number): Promise<RouteSampleValues | null> => {
+    if (!frame) return null;
+    const key = `${i}|${frame}`;
+    if (cache.has(key)) return cache.get(key) ?? null;
+    const candidate: RouteSample = { ...still.samples[i]!, etaMs, frame };
+    if (readSync) {
+      const hit = readSync(candidate);
+      if (hit.hit) { cache.set(key, hit.value); return hit.value; }
+    }
+    if (fetches >= maxFetches) { cache.set(key, null); return null; }
+    fetches++;
+    const [val = null] = await again([candidate]);
+    cache.set(key, val);
+    return val;
+  };
+
+  interface SpatialSegment { readonly startM: number; readonly endM: number; readonly sampleIndex: number; readonly leg: number }
+  const segments: SpatialSegment[] = [];
+  for (let leg = 0; leg < courses.length; leg++) {
+    const legStart = cumulative[leg]!, legEnd = cumulative[leg + 1]!;
+    if (legEnd <= legStart + CAUSAL_EPS) continue;
+    for (let i = 0; i < still.samples.length; i++) {
+      const [s0, s1] = spans[i]!;
+      const startM = Math.max(s0, legStart), endM = Math.min(s1, legEnd);
+      if (endM > startM + CAUSAL_EPS) segments.push({ startM, endM, sampleIndex: i, leg });
     }
   }
-  const stallAtM = stallIdx < 0 ? null : planned[stallIdx]!.atM;
-  const cutFrom = stallIdx < 0 ? planned.length : planned[stallIdx]!.atM <= cumulative[stallLeg]! ? stallIdx + 1 : stallIdx;
-  const samples = stallIdx < 0 ? planned : planned.map((sample, i) => i < cutFrom ? sample : { ...sample, etaMs: Infinity, frame: null });
-  const keptValues = stallIdx < 0 ? nextValues : nextValues.map((value, i) => i < cutFrom ? value : null);
-  const nextLegs = stallIdx >= 0 && legs.legs
-    ? (() => {
-        const rechecked = legWinds(points, planned, nextValues.map((value, i) => i <= stallIdx ? value : null));
-        return legs.legs.map((leg, i) => i === stallLeg ? rechecked[i]! : leg);
-      })()
-    : null;
-  return {
-    ...legs,
-    ...(nextLegs ? { legs: nextLegs } : {}),
-    stallAtM,
-    samples,
-    values: keptValues,
-    unreached: samples.map((sample, i) => sample.etaMs !== Infinity ? null : planned[i]!.etaMs === Infinity ? preUnreached[i] ?? null : nextValues[i] ?? null)
+
+  const legStats = courses.map(() => ({
+    parts: [] as [number, number, number][],
+    partBounds: [] as [number, number][],
+    along: 0, cross: 0, total: 0, u: 0, v: 0, dtSec: 0, distM: 0
+  }));
+
+  const samples: RouteSample[] = still.samples.map(sample => ({ ...sample, etaMs: Infinity, frame: null }));
+  const values: (RouteSampleValues | null)[] = still.samples.map(() => null);
+  const frame0 = nearestFrame(plan.frames, plan.startMs);
+  samples[0] = { ...still.samples[0]!, etaMs: plan.startMs, frame: frame0 };
+  values[0] = await valueAt(0, frame0, plan.startMs);
+
+  const speedSpans: SpeedSpan[] = [];
+  const pushSpan = (startM: number, endM: number, speedMps: number | null) => {
+    if (endM <= startM + CAUSAL_EPS) return;
+    const last = speedSpans.at(-1);
+    if (last && last.speedMps === speedMps && Math.abs(last.endM - startM) <= CAUSAL_EPS) {
+      speedSpans[speedSpans.length - 1] = { startM: last.startM, endM, speedMps };
+    } else {
+      speedSpans.push({ startM, endM, speedMps });
+    }
   };
+
+  let x = 0, elapsedMs = 0, nextSample = 1;
+  let stalled = false, stallX = Infinity, stallMs = Infinity, stallLeg = -1;
+  const maxSteps = (segments.length + intervals.length + 2) * 4;
+  let steps = 0;
+
+  march: for (const seg of segments) {
+    if (x < seg.startM - CAUSAL_EPS) x = seg.startM;
+    const course = courses[seg.leg]!, stat = legStats[seg.leg]!;
+    while (x < seg.endM - CAUSAL_EPS && steps++ < maxSteps) {
+      const t = plan.startMs + elapsedMs;
+      const { frame, endMs } = activeInterval(intervals, t);
+      const val = await valueAt(seg.sampleIndex, frame, t);
+      let v: number | null = plan.speedMps;
+      let hasWind = false, along = 0, cross = 0, windMps = 0, windFromDeg: number | null = null;
+      if (val?.windMps != null && (val.windMps === 0 || val.windFromDeg != null)) {
+        hasWind = true;
+        windMps = val.windMps;
+        windFromDeg = val.windFromDeg;
+        if (windMps > 0) {
+          along = alongTrackMps(windMps, windFromDeg!, course);
+          cross = -windMps * Math.sin((windFromDeg! - course) * RAD);
+        }
+        v = groundSpeedMps(plan.speedMps, along, cross);
+      }
+      if (v === null) {
+        const weight = Math.max(1, seg.endM - x);
+        stat.parts.push([along, cross, weight]);
+        stat.partBounds.push([x, seg.endM]);
+        stat.along += along * weight;
+        stat.cross += cross * cross * weight;
+        stat.total += weight;
+        if (windMps > 0 && windFromDeg != null) {
+          stat.u -= weight * windMps * Math.sin(windFromDeg * RAD);
+          stat.v -= weight * windMps * Math.cos(windFromDeg * RAD);
+        }
+        stalled = true;
+        stallX = x;
+        stallMs = t;
+        stallLeg = seg.leg;
+        pushSpan(x, cumulative[seg.leg + 1]!, null);
+        for (let k = seg.leg + 1; k < courses.length; k++) pushSpan(cumulative[k]!, cumulative[k + 1]!, null);
+        break march;
+      }
+      const distToSegEnd = seg.endM - x;
+      const dtRemainMs = endMs - t;
+      const distToFrameEnd = Number.isFinite(dtRemainMs) ? (dtRemainMs / 1000) * v : Infinity;
+      let dx: number, dtSec: number, x1: number, nextElapsedMs: number;
+      if (distToSegEnd <= distToFrameEnd + CAUSAL_EPS) {
+        dx = distToSegEnd;
+        dtSec = dx / v;
+        x1 = seg.endM;
+        nextElapsedMs = elapsedMs + dtSec * 1000;
+      } else {
+        dx = distToFrameEnd;
+        dtSec = dtRemainMs / 1000;
+        x1 = x + dx;
+        nextElapsedMs = endMs - plan.startMs;
+      }
+      pushSpan(x, x1, v);
+      stat.distM += dx;
+      stat.dtSec += dtSec;
+      if (hasWind) {
+        stat.parts.push([along, cross, dx]);
+        stat.partBounds.push([x, x1]);
+        stat.along += along * dx;
+        stat.cross += cross * cross * dx;
+        stat.total += dx;
+        if (windMps > 0 && windFromDeg != null) {
+          stat.u -= dx * windMps * Math.sin(windFromDeg * RAD);
+          stat.v -= dx * windMps * Math.cos(windFromDeg * RAD);
+        }
+      }
+      while (nextSample < still.samples.length && still.samples[nextSample]!.atM <= x1 + CAUSAL_EPS) {
+        const atM = still.samples[nextSample]!.atM;
+        const etaMs = plan.startMs + elapsedMs + Math.max(0, atM - x) / v * 1000;
+        const sFrame = nearestFrame(plan.frames, etaMs);
+        samples[nextSample] = { ...still.samples[nextSample]!, etaMs, frame: sFrame };
+        values[nextSample] = await valueAt(nextSample, sFrame, etaMs);
+        nextSample++;
+      }
+      x = x1;
+      elapsedMs = nextElapsedMs;
+    }
+  }
+
+  const legs: LegWind[] = legStats.map(stat => {
+    if (!stat.total) return { along: null, cross: null, towardDeg: null, speedMps: null };
+    const mean = windFromComponents(stat.u / stat.total, stat.v / stat.total);
+    return {
+      along: stat.along / stat.total,
+      cross: Math.sqrt(stat.cross / stat.total),
+      towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360,
+      speedMps: mean.speedMps,
+      parts: stat.parts,
+      partBounds: stat.partBounds
+    };
+  });
+
+  const wholeLegStall = stalled && stallX <= cumulative[stallLeg]! + CAUSAL_EPS;
+  const legSpeedMps: (number | null)[] = legStats.map((stat, leg) => {
+    if (stalled && leg > stallLeg) return null;
+    if (stalled && leg === stallLeg) return wholeLegStall ? null : stat.dtSec > 0 ? stat.distM / stat.dtSec : null;
+    return stat.dtSec > 0 ? stat.distM / stat.dtSec : plan.speedMps;
+  });
+  const stallAtM = stalled && !wholeLegStall ? stallX : null;
+
+  const unreached: (RouteSampleValues | null)[] = samples.map(() => null);
+  if (stalled) {
+    const missingIdx: number[] = [];
+    const missingSamples: RouteSample[] = [];
+    for (let i = 0; i < samples.length; i++) {
+      if (Number.isFinite(samples[i]!.etaMs)) continue;
+      const rawEtaMs = stallMs + Math.max(0, still.samples[i]!.atM - stallX) / plan.speedMps * 1000;
+      const stillEta = still.samples[i]!.etaMs;
+      const etaMs = Math.abs(rawEtaMs - stillEta) < 1 ? stillEta : rawEtaMs;
+      const frame = nearestFrame(plan.frames, etaMs);
+      if (!frame) continue;
+      const key = `${i}|${frame}`;
+      if (cache.has(key)) { unreached[i] = cache.get(key) ?? null; continue; }
+      const candidate: RouteSample = { ...still.samples[i]!, etaMs, frame };
+      if (readSync) {
+        const hit = readSync(candidate);
+        if (hit.hit) { cache.set(key, hit.value); unreached[i] = hit.value; continue; }
+      }
+      missingIdx.push(i);
+      missingSamples.push(candidate);
+    }
+    if (missingSamples.length && fetches < maxFetches) {
+      fetches++;
+      const fresh = await again(missingSamples);
+      missingIdx.forEach((idx, k) => {
+        const val = fresh[k] ?? null;
+        cache.set(`${idx}|${missingSamples[k]!.frame}`, val);
+        unreached[idx] = val;
+      });
+    }
+  }
+
+  return { legs, legSpeedMps, speedSpans, stallAtM, samples, values, unreached };
 }
 
 /** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */

@@ -3,7 +3,7 @@ import { frameStepMs } from '@av/client';
 import { clockText } from './route-profile';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
+  pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, frameIntervals, nearestFrame,
   answers, distanceAt, etaAt, flightMs
 } from './route-model';
 import { distanceM } from '../map/mercator';
@@ -306,5 +306,28 @@ describe('scheduled 3-hourly tail frames', () => {
     // Explicit 3h intervalEnd - intervalStart on any model gives 3h step; hourly-only RRFS stays 1h.
     expect(frameStepMs({ model: 'custom', cycle }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
     expect(frameStepMs({ model: 'rrfs', cycle }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
+  });
+
+  it('derives contiguous half-step frame support intervals matching nearestFrame across transitions and gaps', () => {
+    const gfs = buildSchedule('gfs', 24, 36).filter(frame => frame.id !== 'f033');
+    const intervals = frameIntervals(gfs);
+    const f23 = intervals.find(iv => iv.id === 'f023')!;
+    const f24 = intervals.find(iv => iv.id === 'f024')!;
+    const f27 = intervals.find(iv => iv.id === 'f027')!;
+    const f30 = intervals.find(iv => iv.id === 'f030')!;
+    const f36 = intervals.find(iv => iv.id === 'f036')!;
+    // Hourly f023 ends at 23.5h; transition frame f024 spans [23.5h, 25.5h]; 3-hourly f027 spans [25.5h, 28.5h].
+    expect(f23.endMs).toBe(cycleMs + 23.5 * HOUR);
+    expect(f24.startMs).toBe(cycleMs + 23.5 * HOUR);
+    expect(f24.endMs).toBe(cycleMs + 25.5 * HOUR);
+    expect(f27.startMs).toBe(cycleMs + 25.5 * HOUR);
+    expect(f27.endMs).toBe(cycleMs + 28.5 * HOUR);
+    // Dropped f033 leaves a gap between f030 (ends 31.5h) and f036 (starts 34.5h).
+    expect(f30.endMs).toBe(cycleMs + 31.5 * HOUR);
+    expect(f36.startMs).toBe(cycleMs + 34.5 * HOUR);
+    for (const iv of intervals) {
+      const mid = (iv.startMs + iv.endMs) / 2;
+      expect(nearestFrame(gfs, mid)).toBe(iv.id);
+    }
   });
 });

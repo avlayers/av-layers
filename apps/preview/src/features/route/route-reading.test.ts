@@ -6,7 +6,7 @@ import { starReasonCode } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { PER_FRAME, RouteForecast } from './route-forecast';
-import { arrivalLegs, clearedGround, CONDITION_COLOUR, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeed, legSpeeds, legSpeedSpans, legWinds, segmentColour, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { clearedGround, CONDITION_COLOUR, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legSpeeds, legWinds, roughArrival, segmentColour, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
@@ -218,43 +218,54 @@ describe('route reading', () => {
   });
 
   it('shows the legs\' times from the same winds the verdict reads', async () => {
-    const wind = (along: number, cross = 0) => ({ along, cross, towardDeg: 0, speedMps: Math.hypot(along, cross) });
-    const none = { along: null, cross: null, towardDeg: null, speedMps: null };
-    // The second read stalls leg 1 where the still-air read did not: its time is unknown, and the verdict names it.
-    const crossed = arrivalLegs([wind(0), wind(0, 4)], [wind(0), wind(0, 10)], 10);
-    expect(crossed.legSpeedMps).toEqual([10, null]);
-    expect(routeVerdict([sample(0)], [value()], [500], crossed.legs, 10_000, 10, null)).toEqual({ kind: 'crosswind', leg: 1, mps: 10 });
-    // The still-air read's stall holds from its leg on; a leg the second read has no wind for keeps the still air's.
-    const stalled = arrivalLegs([wind(-3), wind(-12), wind(5)], [wind(-2), wind(0), wind(0)], 10);
-    expect(stalled.legSpeedMps).toEqual([8, null, 15]);
-    expect(arrivalLegs([wind(-3), wind(2)], [wind(-2), none], 10).legSpeedMps).toEqual([8, 12]);
-    // The columns are timed at those speeds too, so the goal's hour is the head's landing time, and past a stall only
-    // the second read finds, no column keeps a time or a forecast; the chart keeps the one it was read at, veiled.
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }], cumulative = cumulativeM(points);
     const plan = { startMs: 0, speedMps: 10, minSpacingM: 2000, perFrame: 20, frames: Array.from({ length: 9 }, (_, h) => ({ id: `h${h}`, validMs: h * 3_600_000 })) };
-    const marked = (i: number) => ({ ...value(), climbMps: 10 + i });
-    const still = planSamples(points, plan), read = still.map((_, i) => marked(i)), again = async (moved: readonly unknown[]) => moved.map(() => marked(-1));
-    expect((await retimed(points, plan, { legSpeedMps: [5, 10] }, still, read, again)).samples.at(-1)!.etaMs).toBe(flightMs(cumulative, cumulative[2]!, 10, [5, 10]));
-    const cut = await retimed(points, plan, crossed, still, read, again);
-    expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM <= cumulative[1]! ? 'good' : 'none'));
+    const still = planSamples(points, plan);
+    // Leg 0 has 5 m/s headwind (gs 5 m/s), leg 1 calm (gs 10 m/s): endpoint ETA matches flightMs(legSpeedMps).
+    const twoSpeedAt = (s: RouteSample) => value({ windFromDeg: 90, windMps: s.atM <= cumulative[1]! ? 5 : 0 });
+    const twoSpeed = await integrateRoute(points, plan, { samples: still, values: still.map(twoSpeedAt) }, async moved => moved.map(twoSpeedAt));
+    expect(twoSpeed.legSpeedMps[0]).toBeCloseTo(5, 6);
+    expect(twoSpeed.samples.at(-1)!.etaMs).toBeCloseTo(flightMs(cumulative, cumulative[2]!, 10, twoSpeed.legSpeedMps), 3);
+    // Leg 1 turns north into a 10 m/s west crosswind (tailwind on eastbound leg 0): whole-leg stall at TP1.
+    const turned = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0.1, lon: 0.1 }], turnedCum = cumulativeM(turned);
+    const turnedStill = planSamples(turned, plan);
+    const crossAt = (i: number) => value({ windFromDeg: 270, windMps: 10, climbMps: 10 + i });
+    const cut = await integrateRoute(
+      turned, plan, { samples: turnedStill, values: turnedStill.map((_, i) => crossAt(i)) },
+      async moved => moved.map(s => crossAt(turnedStill.findIndex(st => st.atM === s.atM)))
+    );
+    expect(cut.legSpeedMps[0]).toBeCloseTo(20, 6);
+    expect(cut.legSpeedMps[1]).toBeNull();
+    expect(cut.stallAtM).toBeNull();
+    expect(routeVerdict(cut.samples, cut.values, cut.samples.map(() => 500), cut.legs, turnedCum[2]!, 10, null)).toEqual({ kind: 'crosswind', leg: 1, mps: 10 });
+    expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM <= turnedCum[1]! ? 'good' : 'none'));
     expect(cut.samples.map(item => item.etaMs)).toContain(Infinity);
     expect(cut.unreached.map(item => item?.climbMps ?? null)).toEqual(cut.samples.map((item, i) => item.etaMs === Infinity ? 10 + i : null));
-    // A stall the still-air read finds stops the second read too: the chart's columns past it come from the still-air read.
-    const blocked = { legSpeedMps: [null, null] }, unread = planSamples(points, { ...plan, legSpeedMps: blocked.legSpeedMps });
-    const held = await retimed(points, plan, blocked, unread, unread.map(() => marked(-2)), again, { samples: still, values: read });
+    // A stall on leg 0 stops at launch: unreached columns reuse the still-air read with no extra fetches.
+    const blockedAt = (_s: RouteSample, i: number) => value({ windFromDeg: 90, windMps: 12, climbMps: 10 + i });
+    let blockedCalls = 0;
+    const held = await integrateRoute(points, plan, { samples: still, values: still.map(blockedAt) }, async moved => { blockedCalls++; return moved.map(() => value()); });
+    expect(blockedCalls).toBe(0);
+    expect(held.legSpeedMps).toEqual([null, null]);
     expect(held.values.slice(1).every(item => item === null)).toBe(true);
     expect(held.unreached.map(item => item?.climbMps ?? null)).toEqual(held.samples.map((_, i) => i ? 10 + i : null));
   });
 
   it('shows each column the forecast of the hour it names', async () => {
-    // Slowed on leg 0, columns cross into later hours: those are read again at their new frames, the rest keep theirs.
-    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }];
+    // Slowed on leg 0, columns cross into later hours: those are read at their new frames, the rest keep theirs.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }], cumulative = cumulativeM(points);
     const plan = { startMs: 0, speedMps: 10, minSpacingM: 2000, perFrame: 20, frames: Array.from({ length: 9 }, (_, h) => ({ id: `h${h}`, validMs: h * 3_600_000 })) };
     const still = planSamples(points, plan), asked: string[] = [];
-    const read = still.map(sample => ({ ...value(), climbMps: Number(sample.frame!.slice(1)) }));
-    const shown = await retimed(points, plan, { legSpeedMps: [4, 10] }, still, read, async moved => moved.map(sample => (asked.push(sample.frame!), { ...value(), climbMps: Number(sample.frame!.slice(1)) })));
+    const sampleVal = (sample: RouteSample) => value({
+      windFromDeg: 90,
+      windMps: sample.atM <= cumulative[1]! ? 6 : 0,
+      climbMps: Number(sample.frame!.slice(1))
+    });
+    const shown = await integrateRoute(
+      points, plan, { samples: still, values: still.map(sampleVal) },
+      async moved => moved.map(sample => (asked.push(sample.frame!), sampleVal(sample)))
+    );
     expect(asked.length).toBeGreaterThan(0);
-    expect(asked.length).toBeLessThan(still.length);
     expect(shown.values.map(item => item!.climbMps)).toEqual(shown.samples.map(sample => Number(sample.frame!.slice(1))));
   });
 
@@ -392,12 +403,9 @@ describe('route reading', () => {
     const run = async (reachedHazardOnLeg0 = false) => {
       const read = (list: readonly RouteSample[]) => list.map(s => forecastAt(s, reachedHazardOnLeg0));
       const still = planSamples(points, plan), stillValues = read(still);
-      const stillLegs = legWinds(points, still, stillValues);
-      const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-      const pass2Values = read(pass2);
-      const final = await retimed(
-        points, plan, arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
-        pass2, pass2Values, async moved => read(moved), { samples: still, values: stillValues }
+      const final = await integrateRoute(
+        points, plan, { samples: still, values: stillValues },
+        async moved => read(moved)
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
       const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
@@ -408,7 +416,7 @@ describe('route reading', () => {
     const stalled = await run(false);
     const tp1 = stalled.final.samples.find(s => Math.abs(s.atM - cumulative[1]!) < 1)!;
     expect(tp1.etaMs).toBeGreaterThan(15 * HOUR);
-    expect(stalled.final.legSpeedMps[1]).toBeNull();
+    expect(stalled.final.legSpeedMps[1] === null || (stalled.final.stallAtM !== null && stalled.final.stallAtM >= cumulative[1]! && stalled.final.stallAtM < cumulative[2]!)).toBe(true);
     // Leg 2 unreached samples must never leak the pre-stall h12..h14 morning rain; they evaluate at >= stallMs (h16+ storm).
     const leg2Indices = stalled.final.samples.map((s, i) => s.atM > cumulative[2]! ? i : -1).filter(i => i >= 0);
     expect(leg2Indices.length).toBeGreaterThan(0);
@@ -596,13 +604,10 @@ describe('route reading', () => {
       const signal = new AbortController().signal;
       const still = planSamples(route, plan);
       const stillValues = await forecast.read(build, still, signal, 'foreground');
-      const stillLegs = legWinds(route, still, stillValues);
-      const pass2 = planSamples(route, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-      const pass2Values = await forecast.read(build, pass2, signal, 'foreground');
-      const final = await retimed(
-        route, plan, arrivalLegs(stillLegs, legWinds(route, pass2, pass2Values), speedMps),
-        pass2, pass2Values, moved => forecast.read(build, moved, signal, 'foreground'),
-        { samples: still, values: stillValues }
+      const final = await integrateRoute(
+        route, plan, { samples: still, values: stillValues },
+        moved => forecast.read(build, moved, signal, 'foreground'),
+        sample => forecast.readIfLoaded(build, sample)
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
       const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
@@ -660,24 +665,18 @@ describe('route reading', () => {
     const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500] };
 
     type WindProfile = (frame: string | null, sample: RouteSample) => RouteSampleValues | null;
-    const runThreePass = async (speedKmh: number, sampleValue: WindProfile, useFrames = frames) => {
+    const runCausal = async (speedKmh: number, sampleValue: WindProfile, useFrames = frames) => {
       const speedMps = speedKmh / 3.6;
       const plan = { startMs, speedMps, minSpacingM: 3000, perFrame: PER_FRAME, frames: useFrames };
       const read = (list: readonly RouteSample[]) => list.map(s => sampleValue(s.frame, s));
       const still = planSamples(route, plan), stillValues = read(still);
-      const stillLegs = legWinds(route, still, stillValues);
-      const pass2 = planSamples(route, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-      const pass2Values = read(pass2);
-      let againCalls = 0;
-      const final = await retimed(
-        route, plan, arrivalLegs(stillLegs, legWinds(route, pass2, pass2Values), speedMps),
-        pass2, pass2Values,
-        async moved => { againCalls++; return read(moved); },
-        { samples: still, values: stillValues }
+      const final = await integrateRoute(
+        route, plan, { samples: still, values: stillValues },
+        async moved => read(moved)
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
       const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
-      return { final, shown, againCalls, speedMps };
+      return { final, shown, speedMps };
     };
 
     const strengthening: WindProfile = frame => {
@@ -687,28 +686,27 @@ describe('route reading', () => {
       return value({ windFromDeg: 180, windMps });
     };
 
-    // 1. Strengthening 0.1 / 1 / 4 / 5 m/s profile: Pass 3 shifts late return samples into f014 (5 m/s headwind),
-    // stalling mid-leg at the first f014 sample without a 4th timing iteration.
-    const stalled = await runThreePass(20, strengthening);
-    expect(stalled.againCalls).toBe(1);
+    // 1. Strengthening 0.1 / 1 / 4 / 5 m/s profile: causal march enters f014 (5 m/s headwind) mid-leg on leg 1,
+    // stalling cleanly at stallAtM while keeping upstream ETAs and dome values intact.
+    const stalled = await runCausal(20, strengthening);
     expect(stalled.final.legSpeedMps[0]).not.toBeNull();
     expect(stalled.final.legSpeedMps[1]).not.toBeNull();
     expect(stalled.final.stallAtM).not.toBeNull();
     expect(stalled.final.stallAtM!).toBeGreaterThan(cumulative[1]!);
     expect(stalled.final.stallAtM!).toBeLessThanOrEqual(length);
-    const stallIdx = stalled.final.samples.findIndex(s => s.atM === stalled.final.stallAtM);
+    const stallIdx = stalled.final.samples.findIndex(s => !Number.isFinite(s.etaMs));
     expect(stallIdx).toBeGreaterThan(0);
     // Upstream samples before stallIdx keep proven finite ETAs and dome values.
     expect(stalled.final.samples.slice(0, stallIdx).every(s => Number.isFinite(s.etaMs) && s.frame !== null)).toBe(true);
     expect(stalled.final.values.slice(0, stallIdx).every(v => v !== null)).toBe(true);
-    // Samples from stallIdx onward are cut off (etaMs Infinity, frame null, values null) with still-air unreached preserved.
+    // Samples from stallIdx onward are cut off (etaMs Infinity, frame null, values null) with post-stall unreached preserved.
     expect(stalled.final.samples.slice(stallIdx).every(s => s.etaMs === Infinity && s.frame === null)).toBe(true);
     expect(stalled.final.values.slice(stallIdx).every(v => v === null)).toBe(true);
     expect(stalled.final.unreached.slice(stallIdx).every(v => v !== null)).toBe(true);
     expect(stalled.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
 
-    // 2. Reachable upstream hazard takes precedence in verdict() over the downstream Pass-3 stall.
-    const withUpstreamHazard = await runThreePass(20, (frame, s) => {
+    // 2. Reachable upstream hazard takes precedence in verdict() over the downstream mid-leg stall.
+    const withUpstreamHazard = await runCausal(20, (frame, s) => {
       const base = strengthening(frame, s);
       return base && s.atM > 20_000 && s.atM < 30_000 ? { ...base, hazard: 'storm' } : base;
     });
@@ -716,24 +714,24 @@ describe('route reading', () => {
     expect(withUpstreamHazard.shown).toEqual({ kind: 'hazard', factor: 'storm' });
 
     // 3. Steady calm control: no stall, full arrival preserved.
-    const calm = await runThreePass(20, frame => frame ? value({ windFromDeg: 180, windMps: 0.1 }) : null);
+    const calm = await runCausal(20, frame => frame ? value({ windFromDeg: 180, windMps: 0.1 }) : null);
     expect(calm.final.stallAtM).toBeNull();
     expect(calm.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
     expect(calm.shown).toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
 
-    // 4. Earlier Pass-2 (f012) stall: whole-leg stall on leg 1 from Pass 2 (legSpeedMps[1] === null, stallAtM === null).
-    const pass2Stall = await runThreePass(20, frame => {
+    // 4. Earlier f009+ stall at TP1: whole-leg stall on leg 1 (legSpeedMps[1] === null, stallAtM === null).
+    const wholeLegStall = await runCausal(20, frame => {
       if (!frame) return null;
       const h = Number(frame.slice(1));
-      return value({ windFromDeg: 180, windMps: h <= 9 ? 0.1 : 5 });
+      return value({ windFromDeg: 180, windMps: h <= 8 ? 0.1 : 5 });
     });
-    expect(pass2Stall.final.legSpeedMps[0]).not.toBeNull();
-    expect(pass2Stall.final.legSpeedMps[1]).toBeNull();
-    expect(pass2Stall.final.stallAtM).toBeNull();
-    expect(pass2Stall.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+    expect(wholeLegStall.final.legSpeedMps[0]).not.toBeNull();
+    expect(wholeLegStall.final.legSpeedMps[1]).toBeNull();
+    expect(wholeLegStall.final.stallAtM).toBeNull();
+    expect(wholeLegStall.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
 
     // 5. Brief sub-cutoff gust (4.5 m/s headwind -> 1.056 m/s > 1 m/s NO_PROGRESS_MPS) clears without stalling.
-    const subCutoff = await runThreePass(20, frame => {
+    const subCutoff = await runCausal(20, frame => {
       if (!frame) return null;
       const h = Number(frame.slice(1));
       const windMps = h <= 9 ? 0.1 : h <= 12 ? 1 : h === 13 ? 4 : h === 14 ? 4.5 : 1;
@@ -743,11 +741,11 @@ describe('route reading', () => {
     expect(subCutoff.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
 
     // 6. Missing final frame (null wind / run ends before f014): does not fabricate a stall.
-    const truncated = await runThreePass(20, strengthening, frames.filter(f => Number(f.id.slice(1)) <= 13));
+    const truncated = await runCausal(20, strengthening, frames.filter(f => Number(f.id.slice(1)) <= 13));
     expect(truncated.final.stallAtM).toBeNull();
     expect(truncated.final.legSpeedMps[1]).not.toBeNull();
     expect(truncated.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
-    const nullWind = await runThreePass(20, frame => {
+    const nullWind = await runCausal(20, frame => {
       if (!frame) return null;
       const h = Number(frame.slice(1));
       if (h >= 14) return value({ windFromDeg: null, windMps: null });
@@ -757,11 +755,11 @@ describe('route reading', () => {
     expect(nullWind.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
 
     // 7. Airspeed edit: 20 -> 25 km/h restores arrival cleanly; 20 -> 15 km/h stalls earlier with no stale ETA carryover.
-    const faster = await runThreePass(25, strengthening);
+    const faster = await runCausal(25, strengthening);
     expect(faster.final.stallAtM).toBeNull();
     expect(faster.final.legSpeedMps.every(s => s !== null)).toBe(true);
     expect(faster.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
-    const slower = await runThreePass(15, strengthening);
+    const slower = await runCausal(15, strengthening);
     expect(slower.final.legSpeedMps[1] === null || (slower.final.stallAtM ?? Infinity) < stalled.final.stallAtM!).toBe(true);
     expect(slower.final.samples.at(-1)!.etaMs).toBe(Infinity);
   });
@@ -789,30 +787,30 @@ describe('route reading', () => {
     expect(flightMs(cumulative, length, speedMps, [speed])).toBeLessThan((length / (speedMps - 3)) * 1000);
   });
 
-  it('all-calm evening leg overrides Pass-1 wind instead of falling back to still-air frame', () => {
+  it('all-calm evening leg flies at full airspeed instead of falling back to daytime headwind', async () => {
+    const HOUR = 3_600_000;
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5 }], length = cumulativeM(points)[1]!;
-    const samples = [sample(0), sample(length / 2), sample(length)];
     const speedMps = 25 / 3.6;
+    const frames: RouteFrame[] = Array.from({ length: 6 }, (_, h) => ({ id: `h${h}`, validMs: h * HOUR }));
+    const plan = { startMs: 0, speedMps, minSpacingM: 10_000, perFrame: 10, frames };
+    const still = planSamples(points, plan);
 
-    // Pass 1 sees a 4 m/s daytime headwind; Pass 2 sees all-calm evening air (windMps: 0, windFromDeg: null).
-    const stillLegs = legWinds(points, samples, samples.map(() => value({ windMps: 4, windFromDeg: 90 })));
-    const calmLegs = legWinds(points, samples, samples.map(() => value({ windMps: 0, windFromDeg: null })));
-    expect(calmLegs[0]!.along).toBe(0);
-    expect(calmLegs[0]!.cross).toBe(0);
-    expect(calmLegs[0]!.speedMps).toBe(0);
-    expect(calmLegs[0]!.towardDeg).toBeNull();
+    // All-calm air (windMps: 0, windFromDeg: null) yields zero wind and full airspeed.
+    const calmAt = () => value({ windMps: 0, windFromDeg: null });
+    const calm = await integrateRoute(points, plan, { samples: still, values: still.map(calmAt) }, async moved => moved.map(calmAt));
+    expect(calm.legs[0]!.along).toBe(0);
+    expect(calm.legs[0]!.cross).toBe(0);
+    expect(calm.legs[0]!.speedMps).toBe(0);
+    expect(calm.legs[0]!.towardDeg).toBeNull();
+    expect(calm.legSpeedMps[0]).toBeCloseTo(speedMps, 6);
 
-    const arrived = arrivalLegs(stillLegs, calmLegs, speedMps);
-    expect(arrived.legs[0]!.along).toBe(0);
-    expect(arrived.legs[0]!.towardDeg).toBeNull();
-    expect(arrived.legSpeedMps[0]).toBeCloseTo(speedMps, 6);
-
-    // Genuine post-horizon missing wind (windMps: null) still yields along: null and falls back to Pass 1.
-    const missingLegs = legWinds(points, samples, samples.map(() => value({ windMps: null, windFromDeg: null })));
-    expect(missingLegs[0]).toEqual({ along: null, cross: null, towardDeg: null, speedMps: null });
-    const fallback = arrivalLegs(stillLegs, missingLegs, speedMps);
-    expect(fallback.legs[0]!.along).toBeCloseTo(-4, 6);
-    expect(fallback.legSpeedMps[0]).toBeCloseTo(speedMps - 4, 6);
+    // Genuine missing wind (windMps: null) yields along: null, flies at still air, and counts as unforecastM / roughArrival.
+    const missingAt = () => value({ windMps: null, windFromDeg: null });
+    const missing = await integrateRoute(points, plan, { samples: still, values: still.map(missingAt) }, async moved => moved.map(missingAt));
+    expect(missing.legs[0]).toEqual({ along: null, cross: null, towardDeg: null, speedMps: null });
+    expect(missing.legSpeedMps[0]).toBeCloseTo(speedMps, 6);
+    expect(unforecastM(missing.samples, missing.values, length)).toBeCloseTo(length, 3);
+    expect(roughArrival(unforecastM(missing.samples, missing.values, length), length)).toBe(true);
   });
 
   it('nonzero wind with null direction remains excluded as missing', () => {
@@ -935,84 +933,169 @@ describe('route reading', () => {
     // 1. Exact 20 km +10 km/h headwind then 20 km +10 km/h tailwind at 20 km/h airspeed:
     //    ground speeds 10 km/h then 30 km/h -> midpoint ETA 120 min (h2), endpoint ETA 160 min (h3),
     //    unlike harmonic mean 15 km/h which mis-times the midpoint at 80 min (h1).
-    const splitLeg: LegWind = {
-      along: 0, cross: 0, towardDeg: null, speedMps: 0,
-      parts: [[-10 / 3.6, 0, length / 2], [10 / 3.6, 0, length / 2]]
-    };
-    const harmonicSpeed = legSpeed(splitLeg, speedMps)!;
-    expect(harmonicSpeed * 3.6).toBeCloseTo(15, 6);
-    const harmonicRead = planSamples(points, { ...plan, legSpeedMps: [harmonicSpeed] });
-    const midIdx = harmonicRead.findIndex(s => Math.abs(s.atM - length / 2) < 1);
-    expect(midIdx).toBeGreaterThan(0);
-    expect(harmonicRead[midIdx]!.etaMs / MIN).toBeCloseTo(80, 3);
-    expect(harmonicRead[midIdx]!.frame).toBe('h1');
-
+    const splitPlan = { ...plan, minSpacingM: length / 7 };
+    const splitEven = planSamples(points, splitPlan);
     const forecastAt = (s: RouteSample) => value({
-      windFromDeg: s.atM <= length / 2 ? 90 : 270,
+      windFromDeg: s.atM < length / 2 ? 90 : 270,
       windMps: 10 / 3.6,
       climbMps: s.frame ? Number(s.frame.slice(1)) + 1 : null
     });
-    const asked: RouteSample[] = [];
-    let againCalls = 0;
-    const shown = await retimed(
-      points,
-      plan,
-      { legs: [splitLeg], legSpeedMps: [harmonicSpeed] },
-      harmonicRead,
-      harmonicRead.map(forecastAt),
-      async moved => { againCalls++; asked.push(...moved); return moved.map(forecastAt); }
+    const shown = await integrateRoute(
+      points, splitPlan, { samples: splitEven, values: splitEven.map(forecastAt) },
+      async moved => moved.map(forecastAt)
     );
-    expect(againCalls).toBe(1);
-    expect(shown.samples[midIdx]!.etaMs / MIN).toBeCloseTo(120, 3);
-    expect(shown.samples[midIdx]!.frame).toBe('h2');
+    expect(flightMs(cumulative, length / 2, speedMps, shown.legSpeedMps, shown.speedSpans) / MIN).toBeCloseTo(120, 3);
     expect(shown.samples.at(-1)!.etaMs / MIN).toBeCloseTo(160, 3);
     expect(shown.samples.at(-1)!.frame).toBe('h3');
-    expect(asked.some(s => Math.abs(s.atM - length / 2) < 1 && s.frame === 'h2')).toBe(true);
-    expect(shown.values[midIdx]!.climbMps).toBe(3); // h2 forecast, not h1's 2.
+    // Sample just past the 20 km boundary arrives in h2 (not h1) and reads h2's climb value.
+    const pastMidIdx = shown.samples.findIndex(s => s.atM > length / 2);
+    expect(shown.samples[pastMidIdx]!.frame).toBe('h2');
+    expect(shown.values[pastMidIdx]!.climbMps).toBe(3);
 
-    // 2. End-to-end 3-pass pipeline with legWinds() partBounds and opposing frame winds:
-    //    midpoint reaches 120 min (h2), moved frames re-read once (bounded, no frame-boundary oscillation).
+    // 2. Opposing frame winds at midpoint: causal march advances monotonically without frame-boundary oscillation.
+    const still = planSamples(points, plan);
+    const splitPoints = [{ lat: 0, lon: 0 }, { lat: 0, lon: 20_000 / DEG }, { lat: 0, lon: 40_000 / DEG }];
+    const splitStill = planSamples(splitPoints, plan);
+    const splitMidIdx = splitStill.findIndex(s => Math.abs(s.atM - length / 2) < 1);
     const oscillatingAt = (s: RouteSample) => {
       const h = s.frame ? Number(s.frame.slice(1)) : 0;
-      const head = s.atM <= length / 2;
-      // At h2 the midpoint switches to tailwind, which would oscillate back to h1 if retiming looped unboundedly.
-      const windFromDeg = head && h < 2 ? 90 : head && s.atM === length / 2 ? 270 : head ? 90 : 270;
+      const head = s.atM < length / 2;
+      const windFromDeg = head && h < 2 ? 90 : head ? 90 : 270;
       return value({ windFromDeg, windMps: 10 / 3.6, climbMps: h + 1 });
     };
-    const still = planSamples(points, plan), stillValues = still.map(oscillatingAt);
-    const stillLegs = legWinds(points, still, stillValues);
-    const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-    const pass2Values = pass2.map(oscillatingAt);
-    let boundedCalls = 0;
-    const final = await retimed(
-      points,
-      plan,
-      arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
-      pass2,
-      pass2Values,
-      async moved => { boundedCalls++; return moved.map(oscillatingAt); },
-      { samples: still, values: stillValues }
+    const final = await integrateRoute(
+      splitPoints, plan, { samples: splitStill, values: splitStill.map(oscillatingAt) },
+      async moved => moved.map(oscillatingAt)
     );
-    expect(boundedCalls).toBe(1);
-    expect(final.samples[midIdx]!.etaMs / MIN).toBeCloseTo(120, 3);
-    expect(final.samples[midIdx]!.frame).toBe('h2');
-    expect(final.values[midIdx]!.climbMps).toBe(3);
+    expect(final.samples[splitMidIdx]!.frame).toBe('h2');
+    expect(final.values[splitMidIdx]!.climbMps).toBe(3);
     expect(final.stallAtM).toBeNull();
 
-    // 3. Missing-wind interior span flies at the leg's harmonic mean while known spans keep their own speeds,
-    //    preserving exact leg-end ETA equality with flightMs(..., legSpeedMps).
-    const three = [sample(0), sample(length / 2), sample(length)];
-    const gapped = legWinds(points, three, [
-      value({ windFromDeg: 90, windMps: 10 / 3.6 }),
-      value({ windFromDeg: null, windMps: null }),
-      value({ windFromDeg: 270, windMps: 10 / 3.6 })
-    ]);
-    const gappedSpeed = legSpeed(gapped[0]!, speedMps)!;
-    const gappedSpans = legSpeedSpans(cumulative, gapped, speedMps, [gappedSpeed]);
-    expect(flightMs(cumulative, length, speedMps, [gappedSpeed], gappedSpans))
-      .toBeCloseTo(flightMs(cumulative, length, speedMps, [gappedSpeed]), 6);
-    expect(flightMs(cumulative, length / 4, speedMps, [gappedSpeed], gappedSpans))
-      .toBeCloseTo((length / 4) / (10 / 3.6) * 1000, 6);
+    // 3. Missing-wind interior span flies at still air while known spans keep their own speeds,
+    //    preserving exact leg-end ETA equality between speedSpans and legSpeedMps.
+    const gappedAt = (s: RouteSample) => {
+      if (Math.abs(s.atM - length / 2) < 1) return value({ windFromDeg: null, windMps: null });
+      return value({ windFromDeg: s.atM < length / 2 ? 90 : 270, windMps: 10 / 3.6 });
+    };
+    const gapped = await integrateRoute(
+      points, plan, { samples: still, values: still.map(gappedAt) },
+      async moved => moved.map(gappedAt)
+    );
+    expect(flightMs(cumulative, length, speedMps, gapped.legSpeedMps, gapped.speedSpans))
+      .toBeCloseTo(flightMs(cumulative, length, speedMps, gapped.legSpeedMps), 6);
+    expect(gapped.samples.at(-1)!.etaMs)
+      .toBeCloseTo(flightMs(cumulative, length, speedMps, gapped.legSpeedMps), 6);
+    expect(unforecastM(gapped.samples, gapped.values, length)).toBeGreaterThan(0);
+  });
+
+  it('integrates WM-TIME 60 km northbound 20 km/h cases causally across frame boundaries (#701)', async () => {
+    const HOUR = 3_600_000;
+    const DEG = 111_194.92664455873;
+    const points = [{ lat: 0, lon: 0 }, { lat: 60_000 / DEG, lon: 0 }];
+    const cumulative = cumulativeM(points), length = cumulative[1]!;
+    const speedMps = 20 / 3.6;
+    const frames: RouteFrame[] = Array.from({ length: 10 }, (_, h) => ({ id: `h${h}`, validMs: h * HOUR }));
+    const plan = { startMs: 0, speedMps, minSpacingM: 3000, perFrame: 20, frames };
+    const still = planSamples(points, plan);
+
+    const runCase = async (alongKmhByHour: readonly number[]) => {
+      const valueFor = (s: RouteSample): RouteSampleValues | null => {
+        if (!s.frame) return null;
+        const h = Number(s.frame.slice(1));
+        const alongKmh = alongKmhByHour[Math.min(h, alongKmhByHour.length - 1)]!;
+        // Northbound course (0°): negative along-track = headwind from north (0°), positive = tailwind from south (180°).
+        return value({
+          windMps: Math.abs(alongKmh) / 3.6,
+          windFromDeg: alongKmh === 0 ? null : alongKmh < 0 ? 0 : 180,
+          climbMps: h + 1
+        });
+      };
+      let asyncFetches = 0;
+      const done = await integrateRoute(
+        points, plan, { samples: still, values: still.map(valueFor) },
+        async moved => { asyncFetches++; return moved.map(valueFor); },
+        // Single-day in-memory pack hit: zero extra async fetches.
+        sample => ({ hit: true, value: valueFor(sample) })
+      );
+      expect(asyncFetches).toBe(0);
+      expect(unforecastM(done.samples, done.values, length)).toBe(0);
+      expect(done.stallAtM).toBeNull();
+      // Elapsed travel time from samples, speedSpans, and legSpeedMps all agree.
+      const endMs = done.samples.at(-1)!.etaMs;
+      expect(flightMs(cumulative, length, speedMps, done.legSpeedMps, done.speedSpans)).toBeCloseTo(endMs, 3);
+      expect(flightMs(cumulative, length, speedMps, done.legSpeedMps)).toBeCloseTo(endMs, 3);
+      // Every sample's value matches the forecast of its causal arrival frame.
+      done.samples.forEach((s, i) => {
+        expect(done.values[i]!.climbMps).toBe(Number(s.frame!.slice(1)) + 1);
+      });
+      return { done, hours: endMs / HOUR };
+    };
+
+    // 1. Still air [0] -> 3h00 (3.00 h).
+    const c1 = await runCase([0]);
+    expect(c1.hours).toBeCloseTo(3.0, 4);
+
+    // 2. Steady -10 km/h headwind [-10] -> 6h00 (6.00 h).
+    const c2 = await runCase([-10]);
+    expect(c2.hours).toBeCloseTo(6.0, 4);
+
+    // 3. Reversing [-15, -15, -10, -5, 0, 5, 10, 15] -> 4h48 (4.80 h), not Pass-2's 3h56.
+    const c3 = await runCase([-15, -15, -10, -5, 0, 5, 10, 15]);
+    expect(c3.hours).toBeCloseTo(4.8, 4);
+    // Leg arrow reflects the traversed headwind mean (-4.17 km/h, blowing south toward 180°), agreeing with sample barbs.
+    expect(c3.done.legs[0]!.along! * 3.6).toBeCloseTo(-250 / 60, 2);
+    expect(c3.done.legs[0]!.towardDeg).toBeCloseTo(180, 1);
+
+    // 4. Symmetric headwind trough [0, -5, -10, -15, -15, -10, -5, 0] -> 5h50 (5.8333... h).
+    const c4 = await runCase([0, -5, -10, -15, -15, -10, -5, 0]);
+    expect(c4.hours).toBeCloseTo(5 + 5 / 6, 4);
+
+    // 5. Crossing into an unloaded solar-day pack fetches through `again` once per unloaded day and caches synchronously after.
+    const loadedDays = new Set<number>([0]);
+    let packFetches = 0;
+    const dayOf = (frame: string | null) => frame && Number(frame.slice(1)) >= 4 ? 1 : 0;
+    const revValue = (s: RouteSample) => {
+      const h = Number(s.frame!.slice(1));
+      const alongKmh = [-15, -15, -10, -5, 0, 5, 10, 15][Math.min(h, 7)]!;
+      return value({ windMps: Math.abs(alongKmh) / 3.6, windFromDeg: alongKmh === 0 ? null : alongKmh < 0 ? 0 : 180 });
+    };
+    const multiDay = await integrateRoute(
+      points, plan, { samples: still, values: still.map(revValue) },
+      async moved => {
+        packFetches++;
+        for (const m of moved) loadedDays.add(dayOf(m.frame));
+        return moved.map(revValue);
+      },
+      sample => loadedDays.has(dayOf(sample.frame)) ? { hit: true, value: revValue(sample) } : { hit: false }
+    );
+    expect(packFetches).toBe(1);
+    expect(multiDay.samples.at(-1)!.etaMs / HOUR).toBeCloseTo(4.8, 4);
+
+    // 6. Real Unix epoch startMs: multiple segments reaching an exact half-hour boundary cleanly advance into
+    //    the entering frame (calm) without tripping a false stall on the expired frame's headwind.
+    const epochStart = Date.parse('2026-06-15T12:00:00.000Z');
+    const epochPoints = [{ lat: 0, lon: 0 }, { lat: 20_000 / DEG, lon: 0 }];
+    const epochLen = cumulativeM(epochPoints)[1]!;
+    const epochSpeed = epochLen / 3600;
+    const epochFrames: RouteFrame[] = Array.from({ length: 4 }, (_, h) => ({ id: `h${h}`, validMs: epochStart + h * HOUR }));
+    // 8 evenly spaced samples -> span boundary between sample 3 and sample 4 sits at exactly epochLen / 2 (= 0.5 h).
+    const epochPlan = { startMs: epochStart, speedMps: epochSpeed, minSpacingM: epochLen / 7, perFrame: 16, frames: epochFrames };
+    const epochStill = planSamples(epochPoints, epochPlan);
+    const epochVal = (s: RouteSample): RouteSampleValues | null => {
+      if (!s.frame) return null;
+      // Expired h0 has a stalling headwind past midpoint; entering h1 is calm everywhere.
+      const stallOnExpired = s.frame === 'h0' && s.atM > epochLen / 2;
+      return value({ windMps: stallOnExpired ? epochSpeed : 0, windFromDeg: stallOnExpired ? 0 : null });
+    };
+    const epochDone = await integrateRoute(
+      epochPoints, epochPlan, { samples: epochStill, values: epochStill.map(epochVal) },
+      async moved => moved.map(epochVal),
+      sample => ({ hit: true, value: epochVal(sample) })
+    );
+    expect(epochDone.stallAtM).toBeNull();
+    expect(epochDone.legSpeedMps[0]).toBeCloseTo(epochSpeed, 6);
+    expect(epochDone.samples.at(-1)!.etaMs - epochStart).toBeCloseTo(HOUR, 3);
+    expect(epochDone.speedSpans).toHaveLength(1);
   });
 
   it('colours route map segments from accessible subcloud climb while keeping missing-DEM and hazard overlays (#695)', () => {
