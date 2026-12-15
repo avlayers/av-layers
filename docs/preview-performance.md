@@ -300,7 +300,7 @@ without MapLibre GL), the first forecast (entry plus the dynamically imported
 app: MapLibre GL, the soaring basemap, raster previews, numeric wind and the
 pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
 `@av/windgram` renderer, wind controls, the route planner and the download
-panel). The HTML preloads only the first forecast's chunks; the rest load on use.
+panel). Glide has its own lazy JS and CSS caps. The HTML preloads only the first forecast's chunks; the rest load on use.
 The service worker has its own cap; only devices that hold a pack load it.
 
 Each cap holds until a pull request of its own moves it, says why, and updates
@@ -314,6 +314,7 @@ logs). Any other change states its measured delta in its pull request.
 | Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
 | First-forecast JS (`index.html`) | #802, 15 Dec 2026 | Launch checks, altitude reference, cell-aligned clouds and flight windows |
 | Lazy JS (`index.html`) | #802, 15 Dec 2026 | Charts, equipment zones, parent warnings and held point inventory |
+| [Glide](../apps/preview/src/features/glide/README.md) JS and CSS | #818, 15 Dec 2026 | On-demand calculator, map and profile. Initial measurement 13,877 B JS and 2,582 B CSS |
 | Entry CSS (`index.html`) | #651, 15 Dec 2026 | Shared app tokens and startup chrome |
 | First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch elevation header, 320 px narrow card layout, and rem font sizes |
 | Lazy CSS (`index.html`) | #651, 15 Dec 2026 | Windgram, route, airspace, and offline pack styles |
