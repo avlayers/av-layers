@@ -187,8 +187,40 @@ function shouldHandleNav(event: MouseEvent): boolean {
 
 function syncBrowserPath(nextUrl: string): void {
   if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-    try { window.history.replaceState(null, '', nextUrl); } catch { /* Safari rate limit */ }
+    try { window.history.replaceState(window.history.state, '', nextUrl); } catch { /* Safari rate limit */ }
   }
+}
+
+function saveScroll(main: HTMLElement): void {
+  if (!main.isConnected || main.scrollTop === window.history.state?.launchScroll) return;
+  try { window.history.replaceState({ ...window.history.state, launchScroll: main.scrollTop }, ''); } catch { /* history rate limit */ }
+}
+
+/** Keep restoring a clamped position as chart rows load, until the user scrolls. */
+function trackScroll(main: HTMLElement) {
+  const top = window.history.state?.launchScroll;
+  let observer: ResizeObserver | undefined, timer: ReturnType<typeof setTimeout> | undefined, applied = 0;
+  if (typeof top === 'number' && top > 0 && !main.scrollTop) {
+    const restore = () => {
+      if (main.scrollTop !== applied) return observer?.disconnect();
+      main.scrollTop = top;
+      applied = main.scrollTop;
+      if (applied >= top - 1) observer?.disconnect();
+    };
+    observer = new ResizeObserver(restore);
+    for (const child of main.children) observer.observe(child);
+    restore();
+  }
+  const scrolled = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => saveScroll(main), 180);
+  };
+  main.addEventListener('scroll', scrolled);
+  return () => {
+    main.removeEventListener('scroll', scrolled);
+    clearTimeout(timer);
+    observer?.disconnect();
+  };
 }
 
 interface CommittedForecast {
@@ -218,7 +250,7 @@ export function LaunchPage({
   onThemeChange,
   onWgThemeChange,
   onUnitsChange,
-  onNavigate,
+  onNavigate: navigate,
   now = Date.now
 }: LaunchPageProps) {
   const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, now }), [apiBaseUrl, now]);
@@ -249,6 +281,11 @@ export function LaunchPage({
   const [hasSounding, setHasSounding] = useState(true);
   const [copied, setCopied] = useState(false);
 
+  const content = useRef<HTMLElement>(null);
+  function onNavigate(url: string) {
+    if (content.current) saveScroll(content.current);
+    navigate(url);
+  }
   const windgramHost = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
   const meteogramHost = useRef<HTMLDivElement>(null);
@@ -910,6 +947,11 @@ export function LaunchPage({
     });
   }, [catalog, committedModel, committedRun, reference, route.slug, route.spot, route.validTime, site, span, theme, validIso, wgTheme, worldLoaded]);
 
+  const chartsReady = !!visibleDays?.length;
+  useEffect(() => {
+    if (chartsReady && content.current) return trackScroll(content.current);
+  }, [chartsReady]);
+
   // Debounced URL sync so scrubbing hours does not hit Safari's replaceState rate limit
   useEffect(() => {
     if (!canonicalPath || expired) return;
@@ -1022,7 +1064,7 @@ export function LaunchPage({
   const errorMessage = requestError ?? (isSwitchError ? `${modelLabel(request.model)} unavailable` : 'Forecast unavailable');
 
   return (
-    <>
+    <div class="launch-forecast">
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
@@ -1082,7 +1124,7 @@ export function LaunchPage({
         </div>
       </nav>
 
-      <main class="launches-main launch-page">
+      <main class="launches-main launch-page" ref={content} tabIndex={0} aria-label="Forecast">
         <header class="launch-head">
           <div class="launch-identity-row">
             <div class="launch-identity">
@@ -1314,13 +1356,11 @@ export function LaunchPage({
               })}
             </div>
           </div>
-          {validMs !== null && pointHours.length > 0 ? (
-            <div class="launch-dock-track">
-              <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
-            </div>
-          ) : null}
+          <div class="launch-dock-track">
+            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+          </div>
         </aside>
       ) : null}
-    </>
+    </div>
   );
 }

@@ -78,8 +78,22 @@
     gap: var(--av-space-4);
   }
 
+  .launch-forecast {
+    display: grid;
+    height: 100dvh;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
   .launch-page {
-    padding-bottom: calc(156px + env(safe-area-inset-bottom));
+    overflow: auto;
+    width: 100%;
+    scroll-padding-block: var(--av-space-3);
+  }
+
+  .launch-page > * {
+    flex: none;
   }
 
   .launches-hero,
@@ -643,10 +657,7 @@
   }
 
   .launch-time-dock {
-    position: fixed;
-    left: 50%;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    transform: translateX(-50%);
+    margin: 0 auto 8px;
     width: min(760px, calc(100% - 24px));
     z-index: var(--av-z-chrome);
     padding: 10px 14px 12px;
@@ -928,10 +939,6 @@
       padding: var(--av-space-3);
     }
 
-    .launch-page {
-      padding-bottom: calc(168px + env(safe-area-inset-bottom));
-    }
-
     .launches-hero,
     .launch-head,
     .launch-card-panel {
@@ -944,7 +951,6 @@
     }
 
     .launch-time-dock {
-      bottom: max(8px, env(safe-area-inset-bottom));
       width: calc(100% - 16px);
       padding: 8px 10px 10px;
     }
