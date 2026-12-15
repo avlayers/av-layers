@@ -3,7 +3,6 @@ import {
   assertNoSplitLeakage,
   buildVerificationEligibilityMatrix,
   coarseGfsDonorIds,
-  coarseGfsFootprintId,
   generateHoldoutSplits
 } from './splits.js';
 
@@ -37,7 +36,7 @@ describe('manifest-driven verification eligibility matrix & holdout splits', () 
       { stationId: 's4-no-eval', epochId: 's4-e1', coordId: '5', latE5: 4700000, lonE5: 1100000, allowRetention: true, allowEvaluation: false }
     ];
 
-    expect(coarseGfsFootprintId(3830000, -7810000)).toBe(coarseGfsFootprintId(3831000, -7811000));
+    expect(coarseGfsDonorIds(3830000, -7810000)).toEqual(coarseGfsDonorIds(3831000, -7811000));
 
     const split = generateHoldoutSplits({
       splitVersion: 'v2026-12-14',

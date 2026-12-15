@@ -267,6 +267,7 @@ describe('read-only worker', () => {
       methods: Object.fromEntries(Object.entries(descriptors.methods).map(([id, method]) => id === from ? [to, { ...method, id: to }] : [id, method])) });
     const star = current.layers['star-rating']!.methodId, convergence = current.layers['bl-convergence']!.methodId;
     const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
+    const sameContentV12V2 = earlier(earlier(current, star, 'native-star-rating-v12'), convergence, 'native-convergence-v2');
     const later = earlier(current, star, 'native-star-rating-v14'), renamed = earlier(current, star, 'other-star-rating-v1');
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
@@ -280,9 +281,9 @@ describe('read-only worker', () => {
     };
     const starV5 = published(starV5Fixture.gfs), starV4 = earlier(starV5, 'native-star-rating-v5', 'native-star-rating-v4');
     const starV3 = published(starV3Fixture.gfs), starV2 = earlier(starV3, 'native-star-rating-v3', 'native-star-rating-v2');
-    const cases = [[both, 200], [v2, 200], [starV5, 200], [starV4, 200], [starV3, 200], [starV2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [starV5, 200], [starV4, 200], [starV3, 200], [starV2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`, now);
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
       const ids = new Set(publication.manifest.layers.map(layer => descriptors.layers[layer]!.methodId)), method = { ...publication.manifest.method, id: [...ids].join('+') };
       publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));

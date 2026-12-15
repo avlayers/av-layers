@@ -11,16 +11,17 @@ import {
 } from './archive-dispatch.js';
 
 describe('archive-dispatch', () => {
-  it('routes staging and production published builds and confirmed rollbacks to their own environment', () => {
+  it('routes staging and production published builds and confirmed/unconfirmed rollbacks to their own environment', () => {
     const matrix = archiveTargetsFromArtifacts([
       { name: 'forecast-published-gfs', body: { model: 'gfs', environment: 'staging', buildId: '20261214T060000Z-00000000-0000-4000-8000-000000000001' } },
       { name: 'forecast-published-rrfs', body: { model: 'rrfs', environment: 'production', buildId: '20261214T060000Z-00000000-0000-4000-8000-000000000002' } },
       { name: 'maintenance-rollback-12345', body: { action: 'rollback', model: 'icon-eu', authority: { environment: 'production' }, activation: { epoch: 1 } } },
-      { name: 'maintenance-rollback-99999', body: { action: 'rollback', model: 'hrdps', authority: { environment: 'staging' } } }
+      { name: 'maintenance-rollback-55555', body: { action: 'rollback', model: 'av-wrf', authority: { environment: 'staging' }, rollbackOutcome: 'unconfirmed' } },
+      { name: 'maintenance-rollback-99999', body: { action: 'rollback', model: 'hrdps', authority: { environment: 'staging' }, rollbackOutcome: 'not-attempted' } }
     ]);
     expect(matrix).toEqual({
       include: [
-        { environment: 'staging', models: 'gfs' },
+        { environment: 'staging', models: 'av-wrf,gfs' },
         { environment: 'production', models: 'icon-eu,rrfs' }
       ]
     });

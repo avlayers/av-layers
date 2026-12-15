@@ -96,7 +96,7 @@ published packages at those versions.
   vite 7.3.7                               MIT
   preact 10.29.8                           MIT
   @preact/signals 2.11.4                   MIT
-  @preact/signals-core 1.15.0              MIT
+  @preact/signals-core 1.14.5              MIT
   idb 8.0.4                                ISC
   workbox-core 7.4.1                       MIT
   workbox-precaching 7.4.1                 MIT

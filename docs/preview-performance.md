@@ -308,20 +308,20 @@ group's measured bytes against its cap. CI's verify job builds as deploy does
 and lists them, with the headroom, in its job summary (kept as long as the run's
 logs). Any other change states its measured delta in its pull request.
 
-| Group | Cap (gzip) | Cap set by | Why |
-| --- | ---: | --- | --- |
-| Entry JS (`index.html`) | 74,000 B | #403, 13 Dec 2026 | Headroom for the audit fixes |
-| First-forecast JS (`index.html`) | 778,000 B | #698, 14 Dec 2026 | MapLibre GL, deck.gl/luma.gl wind and lift, pinned-run fallback notices, and airspace query |
-| Lazy JS (`index.html`) | 240,000 B | #725, 15 Dec 2026 | `@av/windgram` charts, route planner, `.xctsk` task exports, and offline download panel |
-| Entry CSS (`index.html`) | 14,000 B | #698, 14 Dec 2026 | Shared app tokens and startup chrome |
-| First-forecast CSS (`index.html`) | 17,500 B | #698, 14 Dec 2026 | Stacked launch elevation header, 320 px narrow card layout, and rem font sizes |
-| Lazy CSS (`index.html`) | 17,000 B | #715, 15 Dec 2026 | Windgram, route, airspace, and offline pack styles |
-| Worker | 152,000 B | #291, 8 Dec 2026 | The MapLibre GL worker, 146,670 B measured |
-| Service worker (`sw.js`) | 10,600 B | #715, 15 Dec 2026 | Shell precaching (`index.html` and `launches.html`) plus offline build and tile serving |
-| Launches Entry / First-forecast JS (`launches.html`) | 65,000 B | #685, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
-| Launches Lazy JS (`launches.html`) | 140,000 B | #749, 15 Dec 2026 | `LaunchPage` and synchronized `@av/windgram/launch-deck` (Windgram, Meteogram, Sounding, Models) |
-| Launches Entry / First-forecast CSS (`launches.html`) | 5,500 B | #685, 14 Dec 2026 | Standalone `/launches` directory shell styles |
-| Launches Lazy CSS (`launches.html`) | 12,500 B | #749, 15 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |
+| Group | Cap set by | Why |
+| --- | --- | --- |
+| Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
+| First-forecast JS (`index.html`) | #651, 15 Dec 2026 | MapLibre GL, deck.gl/luma.gl wind and lift, pinned-run fallback notices, and airspace query |
+| Lazy JS (`index.html`) | #651, 15 Dec 2026 | `@av/windgram` charts, route planner, `.xctsk` task exports, and offline download panel |
+| Entry CSS (`index.html`) | #651, 15 Dec 2026 | Shared app tokens and startup chrome |
+| First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch elevation header, 320 px narrow card layout, and rem font sizes |
+| Lazy CSS (`index.html`) | #651, 15 Dec 2026 | Windgram, route, airspace, and offline pack styles |
+| Worker | #651, 15 Dec 2026 | The MapLibre GL worker |
+| Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
+| Launches Entry / First-forecast JS (`launches.html`) | #494, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
+| Launches Lazy JS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage` and synchronized `@av/windgram/launch-deck` (Windgram, Meteogram, Sounding, Models) |
+| Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
+| Launches Lazy CSS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |
 
 Earlier steps are in the history of [vite.config.ts](../apps/preview/vite.config.ts)
 and this file.

@@ -155,23 +155,7 @@ function formatGfsNodeId(row: number, col: number): string {
   return `gfs025_${String(row).padStart(3, '0')}_${String(col).padStart(4, '0')}`;
 }
 
-/**
- * Coarse 0.25° GFS lower-left donor footprint key (matching GFS 0.25° native grid spacing).
- * @internal
- */
-export function coarseGfsFootprintId(latE5: number, lonE5: number): string {
-  const lat = latE5 / 1e5;
-  const lon = lonE5 / 1e5;
-  const row = Math.min(719, Math.max(0, Math.floor((lat + 90) / 0.25)));
-  const normLon = ((lon + 180) % 360 + 360) % 360;
-  const col = Math.min(1439, Math.max(0, Math.floor(normLon / 0.25)));
-  return formatGfsNodeId(row, col);
-}
-
-/**
- * All 1–4 bilinear GFS 0.25° donor grid nodes contributing to `(latE5, lonE5)` (wrapping longitude at 360°).
- * @internal
- */
+/** All 1–4 bilinear GFS 0.25° donor grid nodes contributing to `(latE5, lonE5)` (wrapping longitude at 360°). */
 export function coarseGfsDonorIds(latE5: number, lonE5: number): readonly string[] {
   const lat = Math.min(90, Math.max(-90, latE5 / 1e5));
   const lon = lonE5 / 1e5;
