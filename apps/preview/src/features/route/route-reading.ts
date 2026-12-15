@@ -67,7 +67,7 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
  */
 export function segmentColour(value: RouteSampleValues | null | undefined, kind: Condition): string {
   if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
-  if (kind === 'nolift' || value.climbMps === null) return CONDITION_COLOUR.nolift;
+  if (kind === 'nolift' || value.noLift || value.night || value.climbMps === null) return CONDITION_COLOUR.nolift;
   return climbBandForNet(value.climbMps)?.color ?? CONDITION_COLOUR.nolift;
 }
 

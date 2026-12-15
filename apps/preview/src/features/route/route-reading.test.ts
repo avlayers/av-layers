@@ -1046,6 +1046,10 @@ describe('route reading', () => {
     expect(segmentColour(goodClimb, condition(goodClimb, Number.NaN))).toBe(climbBandForNet(2.0)!.color);
     const postSunset = value({ night: true, climbMps: 2.0 });
     expect(segmentColour(postSunset, condition(postSunset, 400))).toBe(CONDITION_COLOUR.nolift);
+    // Nighttime hazard with residual positive climbMps still renders dashed nolift under the red hazard overlay.
+    const nightStorm = value({ night: true, hazard: 'storm', climbMps: 2.0 });
+    expect(condition(nightStorm, 400)).toBe('hazard');
+    expect(segmentColour(nightStorm, condition(nightStorm, 400))).toBe(CONDITION_COLOUR.nolift);
     expect(segmentColour(value({ climbMps: 0 }), 'weak')).toBe(CONDITION_COLOUR.nolift);
 
     // 4. Uncovered hazard emits 'none' for base climb while hazardRuns still emits its red overlay stretch.
