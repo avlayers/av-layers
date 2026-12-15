@@ -82,9 +82,33 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
   expect((await get(held, `${RUN}/profile?lat=3&lon=4`)).status).toBe(404);
 });
 
+it('excludes a withdrawn newer build from cached catalog, latest and run reads after reload', async () => {
+  const latest = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const caches = cacheStorage({ [buildCache('build-a')]: {
+    [latest]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [] }, manifest: { buildId: 'build-a' } })
+  } });
+  await db.put('packs', pack([build(), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' })]));
+  await db.put('meta', JSON.stringify({ models: [{ model: 'gfs', available: true, latestBuildId: 'build-b' }] }), 'catalog');
+  await db.put('meta', JSON.stringify([['build-b', EXPIRES]]), 'withdrawn');
+  const held = responder(offline, caches);
+  expect(await (await get(held, `${API}/v1/catalog`)).json()).toMatchObject({ models: [{ latestBuildId: 'build-a' }] });
+  expect(await (await get(held, latest)).json()).toMatchObject({ pointer: { latestBuildId: 'build-a' } });
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-b/data-layout`))).toBe(false);
+});
+
+it.each([['build-a', 'build-b'], ['build-b', 'build-a']])('rejects a mismatched cached pointer %s and manifest %s', async (latestBuildId, buildId) => {
+  const latest = `${API}/v1/models/gfs/latest?expand=manifest`;
+  await db.put('meta', JSON.stringify([['build-b', EXPIRES]]), 'withdrawn');
+  const held = responder(offline, cacheStorage({ [buildCache('build-a')]: {
+    [latest]: JSON.stringify({ pointer: { latestBuildId, retained: [] }, manifest: { buildId } })
+  } }));
+  expect((await get(held, latest)).status).toBe(404);
+  expect((await get(held, RUN)).status).toBe(404);
+});
+
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, served = new Date(Date.now() - 1).toISOString();
-  const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom } : {}) }, manifest: { expiresAt } });
+  const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom } : {}) }, manifest: { buildId: 'build-a', expiresAt } });
   // The API's copy expired; the device draws the run to its last stored hour and strips rollback provenance.
   const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served, ['displaced'])) } });
   const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
@@ -491,7 +515,7 @@ it('reselects a live held build for catalog and latest when the served majority 
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
   const catalogUrl = `${API}/v1/catalog`;
   const latestBody = (id: string) => JSON.stringify({
-    pointer: { retained: [{ buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }] },
+    pointer: { latestBuildId: id, retained: [{ buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }] },
     manifest: { buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }
   });
   const caches = cacheStorage({
@@ -556,7 +580,7 @@ it('reselects a live held build for catalog and latest when the served majority 
 
 it('falls back to stored catalog and latest on truncated, invalid, or stalled 200 JSON bodies (#598)', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
-  const stored = (expiresAt: string) => ({ pointer: { retained: [{ buildId: 'build-a', expiresAt }] }, manifest: { expiresAt } });
+  const stored = (expiresAt: string) => ({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt }] }, manifest: { buildId: 'build-a', expiresAt } });
   const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored('2026-12-03T12:00:00.000Z')) } });
   const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
   await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
@@ -622,7 +646,7 @@ it('falls back to stored catalog and latest on truncated, invalid, or stalled 20
 
 it('falls back to stored() on HTTP 429 and honours Retry-After backoff (#598)', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
-  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
   await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
 
   // Numeric Retry-After > NETWORK_DOWN_MS (60 s): falls back to stored() and suppresses fetch for the full 60 s.
@@ -681,7 +705,7 @@ it('falls back to stored() on HTTP 429 and honours Retry-After backoff (#598)', 
 
 it('preserves caller AbortSignal, 400/404/410 client errors, and unbuffered binary streams (#598)', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
-  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
   await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
 
   // Genuine 400, 404, 410 client errors propagate untouched.

@@ -70,10 +70,13 @@ combined work across all grids selected by a request.
   aligns multi-tile span requests to canonical 64-tile stripes (`<= 1 MiB`), keeps
   up to 12 foreground or 4 background requests in flight per load, and
   falls back to overview data if a detail chunk is unavailable.
-  An overview holds one wind height at a time: a height change fetches that
+  The wind display holds one overview height at a time. A height change fetches that
   height's `5,120`-byte chunks and returns the previous height's to the cache,
   before the fetch when the byte budget is full. Chunk responses are gzip
-  compressed on send; budgets charge decoded bytes.
+  compressed on send. Budgets charge decoded bytes.
+  [Glide](../apps/preview/src/features/glide/README.md) reads several overview
+  heights together through the same cache and releases the stack after sampling.
+  Its hour rail warms one pin and one frame at a time.
   Raster admission charges each visible and offscreen tile once at RGBA storage;
   large viewports shrink the prepared window.
   The displayed/replacement pair can exceed that estimate when required for a switch.

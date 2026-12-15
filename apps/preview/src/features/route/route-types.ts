@@ -35,6 +35,8 @@ export interface RouteHost {
   selectFrame(id: string): void;
   /** Opens the point card at `at`. */
   openPoint(at: { lat: number; lon: number }): void;
+  /** Inspect the selected leg, keeping the original endpoint coordinates. */
+  openGlide?(from: Turnpoint, to: Turnpoint): void;
   /** Closes the point card, if one is open. */
   closePoint(): void;
   /** Routes closed lately, newest first, without the one open. */
@@ -83,8 +85,10 @@ export interface RouteWiring {
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   briefing(): RouteBriefing;
-  /** Follows a link or Back: opens `encoded` (fitting the map to it when `fit`), or closes the planner on null. */
-  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing): void;
+  /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
+  suspend(push?: boolean): (() => void) | undefined;
+  /** Opens a route or closes on null. A handoff pushes history only while its source still shows the same track. */
+  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): void;
 }
 
 /** What the route session needs beyond the app context. */
@@ -96,6 +100,7 @@ export interface RouteSessionDeps {
   readonly launch: (at: { lat: number; lon: number }, radiusM: number) => At | null;
   readonly selectFrame: (id: string) => void;
   readonly openPoint: (at: { lat: number; lon: number }) => void;
+  readonly openGlide?: RouteHost['openGlide'];
   readonly closePoint: () => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;

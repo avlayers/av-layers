@@ -4,12 +4,13 @@ import { installExclusivePanels } from './exclusive-panels';
 import { packsOpen } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 
-function setup() {
+function setup(suspend = false) {
   const point = signal({ open: false });
   const calls: string[] = [];
   let encoded: string | null = null;
   const route = {
     encoded: () => encoded,
+    suspend: suspend ? (push?: boolean) => { calls.push(`suspend:${push}`); encoded = null; routeOpen.value = false; return undefined; } : undefined,
     restore(next: string | null) { calls.push(`restore:${next}`); encoded = next; routeOpen.value = next !== null; }
   };
   const controller = new AbortController();
@@ -21,6 +22,15 @@ function setup() {
 }
 
 describe('exclusive panels', () => {
+  it('suspends edits without a history entry while inspecting a point', () => {
+    const { point, calls, openRoute, stop } = setup(true);
+    openRoute('abc');
+    point.value = { open: true };
+    point.value = { open: false };
+    expect(calls).toEqual(['suspend:false', 'restore:abc', 'url']);
+    stop();
+  });
+
   it('closes the forecast when the route opens', () => {
     const { point, calls, openRoute, stop } = setup();
     point.value = { open: true };

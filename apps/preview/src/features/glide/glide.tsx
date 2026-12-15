@@ -1,0 +1,358 @@
+import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
+import { render } from 'preact';
+import type { Map, MapMouseEvent } from 'maplibre-gl';
+import { samePoint, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
+import { launchHours, markHours } from './glide-hours';
+import { lonNear } from '../map/mercator';
+import { glideMap } from './glide-map';
+import { solveGlide } from './glide-model';
+import { GlidePanel } from './glide-panel';
+import { createReach } from './glide-reach';
+import { loadTerrain } from './glide-terrain';
+import { type trace, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
+import type { WindField } from './glide-wind';
+import './glide.css';
+
+interface GlideHost {
+  root: HTMLElement;
+  map: Map;
+  signal: AbortSignal;
+  enabled: ReadonlySignal<boolean>;
+  peeking: ReadonlySignal<boolean>;
+  units: ReadonlySignal<UnitSystem>;
+  build: ReadonlySignal<PinnedBuild | null>;
+  resolving: ReadonlySignal<boolean>;
+  frame: ReadonlySignal<string | null>;
+  groundTile: Parameters<typeof loadTerrain>[2];
+  source: Parameters<typeof launchHours>[0];
+  forecast(at: GeoPoint): void;
+  close(at: GeoPoint): void;
+  plan?(flight: NonNullable<ReturnType<typeof trace>>, speedKmh: number, current: () => boolean): void;
+}
+
+/** Own the pins, map layers and panel. The host owns navigation, sources and the clock. */
+export function installGlide(options: GlideHost, initial: Launch) {
+  const { root, map, units, peeking, build } = options;
+  const host = document.createElement('div');
+  root.append(host);
+  const overlay = glideMap(map, moveLaunch, moveArrival, reveal, interrupt);
+  let returnRoute: (() => void) | undefined;
+  const open = signal(false), pinned = signal(false);
+  const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
+  const mode = signal<Mode>('Forecast');
+  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0 });
+  const minArrival = signal(0);
+  const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
+  const field = signal<WindField | null | undefined>(undefined);
+  const dragging = signal<GeoPoint | null>(null);
+  const wind = computed(() => {
+    const current = field.value;
+    return current && windAt(current, launch.value, dragging.value ?? launch.value, settings.value.extraM);
+  });
+  const terrain = computed(() => {
+    const loaded = surface.value, at = dragging.value;
+    return !loaded ? loaded : at ? loaded.preview(at) : loaded.grid;
+  });
+  const active = computed(() => open.value && options.enabled.value);
+  const visible = computed(() => active.value && !peeking.value);
+  const scrub = signal<string | null>(null);
+  const frame = computed(() => scrub.value ?? options.frame.value);
+  const needsWind = computed(() => mode.value !== 'Still air');
+
+  let dragFrame = 0;
+  function cancelDrag() {
+    cancelAnimationFrame(dragFrame);
+    dragging.value = null;
+  }
+  function interrupt() {
+    if (!visible.peek()) return;
+    cancelDrag();
+    overlay.launch(launch.peek());
+  }
+  window.addEventListener('blur', interrupt, { signal: options.signal });
+  window.addEventListener('touchcancel', interrupt, { signal: options.signal });
+  const stopLaunch = effect(() => {
+    const at = visible.value ? launch.value : null;
+    if (!at) cancelDrag();
+    overlay.launch(at);
+  });
+  const stopTerrain = effect(() => {
+    const at = active.value ? launch.value : null;
+    root.toggleAttribute('data-glide', !!at);
+    surface.value = undefined;
+    if (!at) return;
+    const controller = new AbortController();
+    void loadTerrain(at, controller.signal, options.groundTile).then(grid => {
+      if (!controller.signal.aborted) surface.value = grid;
+    }, () => { if (!controller.signal.aborted) surface.value = null; });
+    return () => controller.abort();
+  });
+  const hours = computed(() => {
+    const run = active.value && build.value;
+    return run && run.manifest.mapData ? launchHours(options.source, run, launch.value) : null;
+  });
+  const fetching = signal(false);
+  let previous: ReturnType<typeof launchHours> | null = null;
+  const stopWind = effect(() => {
+    const source = needsWind.value ? hours.value : null, hour = frame.value;
+    if (source !== previous) { previous = source; field.value = undefined; }
+    fetching.value = false;
+    if (!source || !hour) { field.value = null; return; }
+    const warmed = source.winds.get(hour);
+    if (warmed) { field.value = warmed; return; }
+    const controller = new AbortController();
+    fetching.value = !!field.peek();
+    void source.read(hour, controller.signal, 'foreground').then(next => {
+      if (!controller.signal.aborted) batch(() => { field.value = next; fetching.value = false; });
+    });
+    return () => controller.abort();
+  });
+  const stopHours = effect(() => {
+    const source = needsWind.value && hours.value, loaded = surface.value;
+    const at = pinned.value && !dragging.value && target.value;
+    if (!source || !loaded || !at) return;
+    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units, () => {
+      const hour = frame.value, flow = wind.value;
+      return hour && flow && flow.field === source.winds.get(hour) && !pending.value ? inspection.value : null;
+    });
+  });
+
+  const solve = (flow: Wind | null | undefined) => {
+    const grid = terrain.value;
+    if (!grid || !flow) return null;
+    return solveGlide({ ...grid, ...settings.value, ...flow });
+  };
+  const still = computed(() => solve({ eastMs: 0, northMs: 0 }));
+  const request = computed(() => {
+    const grid = surface.value?.grid, flow = needsWind.value && !dragging.value && wind.value;
+    if (!grid || !flow) return null;
+    const { ground, size, stepM } = grid;
+    return { ground, size, stepM, ...settings.value, ...flow };
+  });
+  const background = createReach(request, active);
+  const preview = signal<ReturnType<typeof footprint> | null>(null);
+  const pending = computed(() => fetching.value || background.pending.value || !!preview.value);
+  const forecast = computed(() => dragging.value ? solve(wind.value) : background.reach.value);
+  const scene = computed(() => {
+    const grid = terrain.value;
+    if (!grid) return null;
+    const reach = needsWind.value ? forecast.value : still.value;
+    if (!reach) return null;
+    const baseline = mode.value === 'Compare' ? still.value ?? undefined : undefined;
+    return { grid, reach, baseline, area: footprint(grid, reach, minArrival.value, baseline) };
+  });
+  const shown = computed(() => visible.value ? scene.value : null);
+  const stopDrawing = effect(() => {
+    const current = shown.value;
+    // Keep the last drag texture mounted until the full grid replaces it or a source fails.
+    if (!current && preview.peek() && visible.value && terrain.value !== null &&
+        (!needsWind.value || wind.value !== null)) return;
+    preview.value = null;
+    if (current) overlay.draw(current.grid, current.area, !!dragging.value);
+    else overlay.clear();
+  });
+  const inspection = computed(() => {
+    const current = shown.value, at = target.value;
+    if (!at || !current) return null;
+    const flow = needsWind.value ? wind.value : null;
+    return inspectGlide(current.grid, current.reach, at, surface.value!.height, current.baseline,
+      flow?.field ? { ...settings.value, ...flow, field: flow.field } : undefined);
+  });
+  const stopPath = effect(() => {
+    const hit = inspection.value;
+    overlay.status(pending.value, pinned.value);
+    if (pending.value && (hit || preview.value)) {
+      const arrival = hit ? hours.value?.arrivals.get(frame.value ?? '') : null;
+      overlay.inspect(target.value, null, units.value, '…', minArrival.value, arrival);
+      return;
+    }
+    overlay.inspect(hit?.at ?? null, hit?.flight ?? null, units.value, hit?.missing ?? '', minArrival.value);
+  });
+
+  let fitLaunch: Launch | null = null, checkPins = false;
+  function padding() {
+    const panel = host.querySelector('.glide-panel')?.getBoundingClientRect();
+    if (!panel) return null;
+    const sheet = panel.width > root.clientWidth * 0.7;
+    const bottom = sheet ? panel.top : root.querySelector('#map-controls')!.getBoundingClientRect().top;
+    const short = bottom < 400;
+    return { top: short ? 73 : 94, bottom: root.clientHeight - bottom + (short ? 37 : 58),
+      left: sheet ? 39 : panel.right + 40, right: 80 };
+  }
+  function fit() {
+    const pad = padding();
+    if (!pad || pad.top + pad.bottom >= root.clientHeight || pad.left + pad.right >= root.clientWidth) return;
+    const at = launch.peek(), area = scene.peek()?.area;
+    const pin = pinned.peek() ? target.peek() ?? at : at, lon = lonNear(pin.lon, at.lon);
+    const sw = area?.sw ?? at, ne = area?.ne ?? at;
+    const west = Math.min(sw.lon, lon), east = Math.max(ne.lon, lon);
+    const south = Math.min(sw.lat, pin.lat), north = Math.max(ne.lat, pin.lat);
+    if (west < east || south < north) {
+      map.fitBounds([[west, south], [east, north]], { padding: pad, maxZoom: 14, duration: 0 });
+    } else map.easeTo({ center: [at.lon, at.lat], zoom: 11, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 0 });
+  }
+  function reveal() {
+    requestAnimationFrame(() => {
+      const pad = padding();
+      if (!active.peek() || !pad || dragging.peek()) return;
+      for (const point of [launch.peek(), pinned.peek() && target.peek()]) {
+        if (!point) continue;
+        const p = map.project([point.lon, point.lat]);
+        if (p.x < pad.left - 15 || p.x > root.clientWidth - pad.right + 10 ||
+            p.y < pad.top - 16 || p.y > root.clientHeight - pad.bottom + 10) { fit(); break; }
+      }
+    });
+  }
+
+  function choose(at: Launch, destination: GeoPoint | null = null) {
+    fitLaunch = at;
+    batch(() => {
+      pinned.value = !!destination;
+      dragging.value = null;
+      target.value = destination;
+      launch.value = at;
+      open.value = true;
+    });
+    if (!scene.peek()) fit();
+  }
+  function close() {
+    open.value = false;
+    const back = returnRoute;
+    returnRoute = undefined;
+    if (back) back();
+    else options.close(launch.peek());
+  }
+  function plan() {
+    if (!active.peek() || !options.plan) return false;
+    if (returnRoute) { close(); return true; }
+    if (pending.peek()) return false;
+    const flight = pinned.peek() && inspection.peek()?.flight;
+    if (!flight) return false;
+    options.plan(flight, settings.peek().speedKmh, () =>
+      visible.peek() && pinned.peek() && !pending.peek() && inspection.peek()?.flight === flight);
+    return true;
+  }
+  function moveLaunch(at: GeoPoint, done: boolean) {
+    cancelAnimationFrame(dragFrame);
+    if (!visible.peek()) return;
+    pinned.value = !!target.peek();
+    if (done) {
+      checkPins = true;
+      batch(() => {
+        preview.value = dragging.peek() ? shown.peek()?.area ?? null : null;
+        dragging.value = null;
+        launch.value = at;
+      });
+    } else {
+      dragFrame = requestAnimationFrame(() => { if (visible.peek()) dragging.value = at; });
+    }
+  }
+  function moveArrival(at: GeoPoint) {
+    batch(() => {
+      pinned.value = true;
+      target.value = at;
+    });
+  }
+  function pick(at: GeoPoint) {
+    if (!active.peek()) return false;
+    if (peeking.peek()) return true;
+    moveArrival(at);
+    reveal();
+    map.getCanvas().blur();
+    return true;
+  }
+  function hover(event: MapMouseEvent) {
+    if (pinned.peek() || dragging.peek() || map.isMoving() || event.originalEvent.buttons) return;
+    if ((event.originalEvent.target as Element)?.closest?.('.glide-origin')) return;
+    const current = shown.peek();
+    if (!current) return;
+    const next = { lat: event.lngLat.lat, lon: event.lngLat.lng }, i = current.grid.index(next);
+    const previous = target.peek();
+    if (i !== current.grid.ground.length >> 1 && current.area.image.data[i * 4 + 3] && (!previous || i !== current.grid.index(previous))) target.value = next;
+  }
+  function relocate(event: MapMouseEvent) {
+    if (!visible.peek()) return;
+    event.preventDefault();
+    moveLaunch({ lat: event.lngLat.lat, lon: lonNear(event.lngLat.lng, 0) }, true);
+  }
+  map.on('mousemove', hover);
+  map.on('move', overlay.separateLabels);
+  map.on('resize', reveal);
+  map.on('contextmenu', relocate);
+
+  const stopPanel = effect(() => {
+    if (!active.value) {
+      if (open.value) fitLaunch = launch.peek();
+      render(null, host);
+      return;
+    }
+    const grid = terrain.value, flow = wind.value;
+    const status = preview.value ? null : !grid ? (grid === null ? 'No terrain' : 'Loading terrain')
+      : needsWind.value && !flow ? (flow === null && !options.resolving.value ? 'No wind data' : 'Loading wind') : null;
+    const props = {
+      mode: mode.value, units: units.value, settings: settings.value, minArrival: minArrival.value, at: dragging.value ?? launch.value,
+      ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value,
+      area: scene.value?.area ?? preview.value ?? undefined, hit: inspection.value, pinned: pinned.value
+    };
+    overlay.ground(dragging.value ? props.ground : null, props.units);
+    untracked(() => render(<GlidePanel {...props} onMode={value => { mode.value = value; }}
+      onChange={next => { settings.value = next; }} onFit={fit} onClose={close}
+      onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
+      onProbe={overlay.probe}
+      onForecast={options.forecast}
+      onMinimum={value => { minArrival.value = value; }}
+      onRelease={() => { pinned.value = false; target.value = null; }}
+      onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
+    if (props.area && props.at === fitLaunch) {
+      fitLaunch = null;
+      checkPins = false;
+      requestAnimationFrame(() => { if (active.peek() && launch.peek() === props.at) fit(); });
+    } else if (checkPins && !dragging.value && !props.pending && (props.area || status?.startsWith('No '))) {
+      checkPins = false;
+      reveal();
+    }
+  });
+
+  options.signal.addEventListener('abort', () => {
+    cancelAnimationFrame(dragFrame);
+    map.off('mousemove', hover);
+    map.off('move', overlay.separateLabels);
+    map.off('resize', reveal);
+    map.off('contextmenu', relocate);
+    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, background.stop, stopTerrain, stopLaunch, stopWind]) stop();
+    root.removeAttribute('data-glide');
+    overlay.clear();
+    overlay.launch(null);
+    render(null, host);
+    host.remove();
+  }, { once: true });
+  return {
+    previewHour(index: number) {
+      const source = hours.peek(), id = source?.frames[index]?.id;
+      if (!needsWind.peek() || !id || !source?.winds.has(id)) { scrub.value = null; return; }
+      // The timeline commits the map on the next frame. Start cached work under the pointer now.
+      scrub.value = id;
+      queueMicrotask(() => requestAnimationFrame(() => { if (scrub.peek() === id) scrub.value = null; }));
+    },
+    active,
+    dismissLeg() {
+      if (!returnRoute) return;
+      returnRoute = undefined;
+      open.value = false;
+    },
+    open(at: Launch, destination?: GeoPoint, back?: () => void) {
+      returnRoute = back ?? returnRoute;
+      const reuse = !destination && !back && samePoint(launch.peek(), at) && pinned.peek();
+      choose(at, destination ?? (reuse ? target.peek() : null));
+      host.querySelector<HTMLElement>('.glide-panel')?.focus({ preventScroll: true });
+    },
+    plan,
+    pick,
+    escape() {
+      if (!active.peek()) return false;
+      if (pinned.peek()) { pinned.value = false; target.value = null; }
+      else close();
+      return true;
+    }
+  };
+}

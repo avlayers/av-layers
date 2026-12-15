@@ -142,6 +142,7 @@ function Nearest({ at, model, build, frame, units, open, list }: {
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
+  const glide = commands.glideFromHere;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
   const [phone, setPhone] = useState(() => isPhoneLayout());
@@ -231,7 +232,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         {place ? (
           <div class="point-summary-title">
             <span class="point-summary-name">
-              {!canRename ? <Glyph id="launch" class="point-launch" width={15} height={15} /> : null}
+              {!canRename && !glide ? <Glyph id="launch" class="point-launch" width={15} height={15} /> : null}
               {canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
                 : launchHref ? (
                   <a class="point-place-edit" href={launchHref} target="_blank" rel="noopener" title={place} aria-label={`${place}, open launch page`}>
@@ -247,8 +248,13 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         ) : elevation === null ? null : (
           <span class="point-summary-elev" data-lead="">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
         )}
-        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span> {cardHour(validMs, timeZone)}</>}</span>
+        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span><br />{cardHour(validMs, timeZone)}</>}</span>
         <span class="point-head-tools">
+          {glide && (
+            <button type="button" class="point-close" data-point-action="glide" aria-label="Glide" title="Glide from here" onClick={glide}>
+              <Glyph id="launch" width={19} height={19} />
+            </button>
+          )}
           <SaveStar id="point-save" saved={saved} pack={pack} onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>

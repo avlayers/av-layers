@@ -91,7 +91,7 @@ interface Schema extends DBSchema {
    */
   points: { key: [string, string, string, string]; value: string };
   packs: { key: string; value: Pack };
-  /** `catalog`: the last `/v1/catalog` body. */
+  /** `catalog`: last catalog body. `withdrawn`: displaced build IDs and their last offline expiry. */
   meta: { key: string; value: string };
 }
 export type PackStore = IDBPDatabase<Schema>;
@@ -183,10 +183,10 @@ export function packCoverage(
 }
 
 /** Drops `covered` once the served run is the newest this pack holds, so a later refresh does not keep the pre-move box. */
-export function releaseCovered<T extends Pack>(pack: T, served: ReadonlyMap<string, string>, now: number): T {
+function releaseCovered(pack: Pack, served: ReadonlyMap<string, string>, now: number): Pack {
   if (!pack.covered || pack.moved || aheadOfServed(pack, served, now)) return pack;
   const { covered: _covered, ...kept } = pack;
-  return kept as T;
+  return kept;
 }
 /** Empties every store: what the kill switch does, in the app and in the worker. */
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all((['tiles', 'points', 'packs', 'meta'] as const).map(store => db.clear(store)));
@@ -279,11 +279,11 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
  * that stopped half way leaves the packs it did not reach drawing. Packs with no run in common (one framed since
  * the others last refreshed) get the run most of them hold until the next refresh evens them out.
  */
-export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
+export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number, blocked?: ReadonlyMap<string, number>): Map<string, string> {
   /** Per model and build: `[cycle, packCount, firstHeldAt]`. */
   const models = new Map<string, Map<string, [string, number, number]>>();
   for (const pack of packs) for (const build of pack.builds) {
-    if (!live(build, now)) continue;
+    if (!live(build, now) || blocked?.has(build.buildId)) continue;
     let builds = models.get(build.model);
     if (!builds) models.set(build.model, builds = new Map());
     const entry = builds.get(build.buildId) ?? [build.cycle, 0, Infinity];
@@ -300,25 +300,58 @@ export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number
  * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
  * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
-export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now()): { builds: Map<string, PackBuild>; latest: Map<string, PackBuild> } {
+export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: ReadonlyMap<string, number>) {
+  if (blocked?.size) packs = packs.map(({ builds }) => ({ builds: builds.filter(build => !blocked.has(build.buildId)) }));
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
-    if (!live(build, now)) continue;
+    const id = served.get(build.model);
+    if (!(build.held ? live(build, now) : !id && build.throughMs > now)) continue;
     builds.set(build.buildId, build);
-    if (served.get(build.model) === build.buildId) latest.set(build.model, build);
+    if (id ? id === build.buildId : !latest.has(build.model)) latest.set(build.model, build);
   }
-  // Every run begun answers for what it has stored; of two, the first is the one served: a later one has stored less.
-  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.throughMs > now && !served.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
-  return { builds, latest };
+  return { builds, latest, packs };
 }
 
 /**
  * Reads every pack from `db` and selects the live runs (`selectHeldBuilds`), keeping each pack's build list
  * so the worker can reselect in memory when a served run expires.
  */
-export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild>; packs: readonly Pick<Pack, 'builds'>[] }> {
-  const packs = (await db.getAll('packs')).map(pack => ({ builds: pack.builds }));
-  return { ...selectHeldBuilds(packs, now), packs };
+export async function heldBuilds(db: PackStore, now = Date.now()) {
+  const [packs, text] = await Promise.all([db.getAll('packs'), db.get('meta', 'withdrawn')]);
+  return selectHeldBuilds(packs, now, withdrawn(text));
+}
+
+/** A rollback outlives the API pointer that reported it, including an interrupted replacement. */
+export const withdrawn = (text?: string): Map<string, number> => new Map(JSON.parse(text ?? '[]'));
+
+/** Record withdrawals atomically with removing held and begun runs from every pack. */
+export async function trimPacks(db: PackStore, now: number, ids?: readonly string[]): Promise<Pack[]> {
+  const tx = db.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs'), meta = tx.objectStore('meta');
+  const [packs, text] = await Promise.all([store.getAll(), meta.get('withdrawn')]);
+  const blocked = withdrawn(text);
+  for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
+  if (ids) {
+    for (const pack of packs) for (const build of pack.builds) {
+      if (ids.includes(build.buildId)) blocked.set(build.buildId, Math.max(blocked.get(build.buildId) ?? 0, keptUntil(build)));
+    }
+    // A run unseen by this tab can still be arriving elsewhere. Allow the seven-day forecast plus its held hour.
+    for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
+  }
+  const nextText = JSON.stringify([...blocked]);
+  if (nextText !== (text ?? '[]')) await meta.put(nextText, 'withdrawn');
+  const served = servedBuilds(packs, now, blocked);
+  for (const [i, pack] of packs.entries()) {
+    const valid = pack.builds.filter(build => !blocked.has(build.buildId) && keptUntil(build) > now);
+    const last = new Map(valid.filter(build => build.held).map(build => [build.model, build.buildId]));
+    const builds = valid.filter(build => !build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model));
+    const next = releaseCovered(builds.length < pack.builds.length ? { ...pack, builds } : pack, served, now);
+    if (next !== pack) {
+      packs[i] = next;
+      await store.put(next);
+    }
+  }
+  await tx.done;
+  return packs;
 }
 
 /**
@@ -327,15 +360,9 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
  * point forecasts on surviving builds, and the basemap files once no pack is left. Runs after a refresh, a delete
  * and on open, so an interrupted change leaves nothing behind.
  */
-export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 'keys' | 'delete'>, now = Date.now()): Promise<void> {
-  const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedBuilds(packs, now);
-  for (const pack of packs) {
-    const last = new Map(pack.builds.filter(build => live(build, now)).map(build => [build.model, build.buildId]));
-    const builds = pack.builds.filter(build => keptUntil(build) > now && (!build.held || build.buildId === served.get(build.model) || build.buildId === last.get(build.model)));
-    if (builds.length < pack.builds.length) await tx.store.put({ ...pack, builds });
-    for (const build of builds) listed.add(build.buildId);
-  }
-  await tx.done;
+export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 'keys' | 'delete'>, now = Date.now()): Promise<Pack[]> {
+  const packs = await trimPacks(db, now);
+  const listed = new Set(packs.flatMap(pack => pack.builds.map(build => build.buildId)));
   if (!packs.length) await storage.delete(ASSET_CACHE);
   const stored = new Set<string>();
   for (let cursor = await db.transaction('tiles').store.openKeyCursor(); cursor;) {
@@ -363,4 +390,5 @@ export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 
   }
   const prefix = buildCache('');
   for (const name of await storage.keys()) if (name.startsWith(prefix) && !listed.has(name.slice(prefix.length))) await storage.delete(name);
+  return packs;
 }

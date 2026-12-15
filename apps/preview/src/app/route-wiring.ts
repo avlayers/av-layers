@@ -27,9 +27,10 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     key: event => session?.key(event) ?? false,
     encoded: () => session?.encoded() ?? null,
     briefing: () => session?.briefing() ?? {},
-    restore(encoded, fit, briefing) {
-      if (session) session.restore(encoded, fit, briefing);
-      else if (encoded !== null) later(route => route.restore(encoded, fit, briefing));
+    suspend: push => session?.suspend(push),
+    restore(encoded, ...options) {
+      if (session) session.restore(encoded, ...options);
+      else if (encoded !== null) later(route => route.restore(encoded, ...options));
     }
   };
 }

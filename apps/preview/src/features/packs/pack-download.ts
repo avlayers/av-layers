@@ -14,7 +14,7 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import { airspaceIndexUrl, packAssets, packAssetUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, hasPoint, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, hasPoint, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackPoint, type PackStore } from './pack-store';
 import { lonNear } from '../map/mercator';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
@@ -32,7 +32,7 @@ const PAST_FRAME_MS = 3_600_000;
 const STORED_RATIO = 0.3;
 export const POINT_FRAME_BYTES = 5_600;
 
-interface CatalogEntry { readonly model: string; readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds; readonly latestBuildId?: string }
+interface CatalogEntry { readonly model: string; readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds; readonly latestBuildId?: string; readonly rolledBackFrom?: readonly string[] }
 
 interface PackProgress { readonly done: number; readonly total: number }
 
@@ -95,21 +95,28 @@ type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now'>;
  */
 const FRESH: RequestInit = { cache: 'no-store' };
 
-async function loadRun(deps: ApiDeps & { readonly caches?: CacheStorage }, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
+/** A corrupt or mismatched device listing falls through to a fresh API read. */
+async function storedManifest(response: Response | undefined, buildId: string | undefined) {
+  if (!response?.ok) return;
+  try {
+    const body = await response.json() as { manifest: unknown; pointer: { latestBuildId: string } };
+    if (body.pointer.latestBuildId !== buildId) return;
+    const { manifest } = projectClientManifest(body.manifest);
+    if (manifest.buildId === buildId) return manifest;
+  } catch { /* refetch */ }
+}
+
+async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/latest?expand=manifest`;
   const cached = deps.caches && entry.latestBuildId ? await deps.caches.open(buildCache(entry.latestBuildId)) : null;
-  let latest: Response | undefined, manifest: Run['manifest'] | undefined;
-  const storedLatest = cached ? await cached.match(latestUrl) : undefined;
-  if (storedLatest?.ok) {
-    try {
-      const parsed = projectClientManifest(((await storedLatest.clone().json()) as { manifest: unknown }).manifest).manifest;
-      if (parsed.buildId === entry.latestBuildId) { latest = storedLatest; manifest = parsed; }
-    } catch { /* corrupt cached latest: re-fetch */ }
-  }
+  let latest = await cached?.match(latestUrl);
+  let manifest = await storedManifest(latest?.clone(), entry.latestBuildId);
   if (!latest || !manifest) {
     latest = await ask(deps, latestUrl, signal);
     if (!latest.ok) throw new Error(`latest ${latest.status}`);
-    manifest = projectClientManifest(((await latest.clone().json()) as { manifest: unknown }).manifest).manifest;
+    const body = await latest.clone().json() as { manifest: unknown; pointer?: Pick<CatalogEntry, 'rolledBackFrom'> };
+    await recordWithdrawals(deps, body.pointer?.rolledBackFrom);
+    manifest = projectClientManifest(body.manifest).manifest;
   }
   const root = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/runs/${encodeURIComponent(manifest.buildId)}`;
   if (!manifest.mapData) return { entry, root, latestUrl, latest, manifest, layout: null };
@@ -243,11 +250,20 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   };
 }
 
-async function catalogOf(deps: ApiDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
+async function recordWithdrawals(deps: EstimateDeps, ids?: readonly string[]) {
+  if (!ids?.length || !deps.store) return;
+  const db = typeof deps.store === 'function' ? await deps.store() : deps.store;
+  await trimPacks(db, (deps.now ?? Date.now)(), ids).catch(quota);
+  announce();
+}
+
+async function catalogOf(deps: EstimateDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
   const response = await ask(deps, `${deps.api}/v1/catalog`, signal);
   if (!response.ok) throw new Error(`catalog ${response.status}`);
   const text = await response.text();
-  return { text, models: (JSON.parse(text) as { models: CatalogEntry[] }).models };
+  const { models } = JSON.parse(text) as { models: CatalogEntry[] };
+  await recordWithdrawals(deps, models.flatMap(model => model.rolledBackFrom ?? []));
+  return { text, models };
 }
 
 /** How long an estimator trusts the catalog it read. */
@@ -649,8 +665,10 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   return missing.lift || missing.fine || missing.route ? missing : undefined;
 }
 
-/** Deletes the stored map files that `needed` does not name by key, under whichever address each is stored. The basemap document stays. */
-async function dropAssets(cache: Cache, needed: { has(key: string): boolean }): Promise<void> {
+/** An area or asset update still in progress needs the old generation until its replacement is complete. */
+async function dropAssets(cache: Cache, packs: readonly Pack[], origin: string, tiles?: string, airspace?: ReadonlySet<number>) {
+  if (!tiles || packs.some(pack => pack.moved || (packMap(pack) && !packAssetsCurrent(pack)))) return;
+  const needed = new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, origin, airspace)).map(assetKey));
   await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
 }
 
@@ -755,12 +773,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       await download(missing.filter(([, asset]) => isTerrain(asset.url)), step, signal);
     },
     async prune() {
-      // By the packs there are now: one deleted meanwhile frees its files. A moved pack or one still on an older
-      // airspace/site generation draws from its old files until a sync fills the new ones, so nothing goes while one waits.
-      const now = await deps.store.getAll('packs');
-      if (!now.some(item => item.moved || (packMap(item) && !packAssetsCurrent(item)))) {
-        await dropAssets(cache, new Set(now.flatMap(item => packAssetUrls(item.bounds, tileJson.tiles[0]!, deps.origin, airspaceTiles)).map(assetKey)));
-      }
+      await dropAssets(cache, await deps.store.getAll('packs'), deps.origin, tileJson.tiles[0], airspaceTiles);
     }
   };
 }
@@ -783,26 +796,27 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   let pack = first;
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
-    const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
-    if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
-    if (signal.aborted) { await tx.done; signal.throwIfAborted(); }
-    pack = { ...current, builds: builds(current.builds), ...patch };
-    await Promise.all([tx.store.put(pack), tx.done]).catch(quota);
+    const tx = deps.store.transaction(['packs', 'meta'], 'readwrite'), store = tx.objectStore('packs');
+    const [current, text] = await Promise.all([store.get(id), tx.objectStore('meta').get('withdrawn')]);
+    signal.throwIfAborted();
+    const next = current && builds(current.builds);
+    const blocked = withdrawn(text);
+    if (!current || !next || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)
+      || next.some(b => blocked.has(b.buildId))) throw new PackChangedError(`Pack ${id} changed`);
+    pack = { ...current, builds: next, ...patch };
+    await Promise.all([store.put(pack), tx.done]).catch(quota);
   };
   const { text, models } = await catalogOf(deps, signal);
   const wanted = packModels(models, pack.bounds);
   // A moved pack's runs lack the new area: each is planned again, and only its missing chunks download.
-  const holds = async (model: string, buildId: string | undefined, manifest?: Run['manifest']): Promise<boolean> => {
+  const holds = async (model: string, buildId?: string): Promise<boolean> => {
     if (first.moved || !buildId) return false;
     const heldBuild = pack.builds.find(build => build.held && build.buildId === buildId && keptUntil(build) > now());
     if (!heldBuild || buildMissing(heldBuild)) return false;
     const cache = await deps.caches.open(buildCache(buildId));
-    let resolved = manifest;
-    if (!resolved) {
-      const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
-      if (!stored?.ok) return false;
-      try { resolved = projectClientManifest(((await stored.json()) as { manifest: unknown }).manifest).manifest; } catch { return false; }
-    }
+    const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
+    const resolved = await storedManifest(stored, buildId);
+    if (!resolved) return false;
     const root = `${deps.api}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`;
     const host = selectHostFrame(renderedFrames(resolved), now());
     if (host && !await cache.match(`${root}/data/${encodeURIComponent(host.id)}`)) return false;
@@ -853,7 +867,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const runs = await Promise.all(missing.map(entry => loadRun(deps, entry, signal)));
   const plans = (await Promise.all(runs.map(async run => {
     const plan = planRun(run, pack, now());
-    return plan && !await holds(run.entry.model, plan.build.buildId, run.manifest) ? plan : null;
+    // A lagging catalog may have sent us to a different run, already complete on this device.
+    return plan && (run.entry.latestBuildId === plan.build.buildId || !await holds(run.entry.model, plan.build.buildId)) ? plan : null;
   }))).filter((plan): plan is BuildPlan => plan !== null);
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
   // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
@@ -887,7 +902,6 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
           ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
           { ...plan.build, held: true, heldAt: now(), ...(buildMissingKeys ? { missing: buildMissingKeys } : {}) }
         ]);
-        await deps.store.put('meta', text, 'catalog');
         announce();
       }
       // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
@@ -933,19 +947,19 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       ...(hasRetained ? {} : { syncedAt: checked })
     });
     await assets.prune();
-    await sweepPackStore(deps.store, deps.caches, now());
-    // `covered` stays while the device still serves the pre-move run. It goes once this pack's newest run is that run.
-    const all = await deps.store.getAll('packs'), served = servedBuilds(all, now()), current = all.find(item => item.id === id) ?? pack;
-    const released = releaseCovered(current, served, now());
-    if (released !== current) await deps.store.put('packs', released).catch(quota);
-    return released;
+    const all = await sweepPackStore(deps.store, deps.caches, now());
+    return all.find(item => item.id === id) ?? pack;
   } finally { announce(); }
 }
 
-/** Records a new pack, not whole and without its map until `syncPack` fills it: a download that stops at the map must not read as done. */
-export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail' | 'points' | 'line'>>, now = Date.now()): Promise<Pack> {
-  const pack: Pack = { id: area.id ?? crypto.randomUUID(), name: area.name, bounds: area.bounds, detail: area.detail ?? [], points: area.points ?? [], ...(area.line ? { line: area.line } : {}), createdAt: now, builds: [], whole: false, map: false };
-  await store.put('packs', pack);
+/** Save launch details on the latest stored row. A new pack starts empty until sync fills it. */
+export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail' | 'points' | 'line' | 'launch'>>, now = Date.now()): Promise<Pack> {
+  const tx = store.transaction('packs', 'readwrite'), id = area.id ?? crypto.randomUUID();
+  const current = area.launch && await tx.store.get(id);
+  const pack: Pack = current ? { ...current, launch: area.launch } : {
+    ...area, id, detail: area.detail ?? [], points: area.points ?? [], createdAt: now, builds: [], whole: false, map: false
+  };
+  await Promise.all([tx.store.put(pack), tx.done]);
   return pack;
 }
 
@@ -957,11 +971,11 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
   if (id) await deps.store.delete('packs', id);
   try {
     if (!sweep) return;
-    await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
+    const packs = await sweepPackStore(deps.store, deps.caches, (deps.now ?? Date.now)());
     // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
     // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.
     // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.
-    const packs = await deps.store.getAll('packs'), cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
+    const cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
     const tileJson = await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[]; maxzoom?: number } | undefined;
     if (cache && tileJson) {
       const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.moved && pack.covered ? pack.covered : pack.bounds)));
@@ -969,7 +983,7 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
         await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(() => {});
       }
       const tiles = tileJson.tiles?.[0];
-      if (tiles && !packs.some(pack => pack.moved || (packMap(pack) && !packAssetsCurrent(pack)))) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+      await dropAssets(cache, packs, deps.origin, tiles).catch(() => {});
     }
   } finally { announce(); }
 }
