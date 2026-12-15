@@ -99,7 +99,11 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const td = element('td', undefined, 'model-compare-day');
     if (!sample) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
     if ('partial' in sample && sample.partial) {
-      td.title = `${sample.partial.received}/${sample.partial.expected} frames`;
+      const count = `${sample.partial.received}/${sample.partial.expected}`;
+      td.title = `${count} frames`;
+      const frames = element('small', count, 'model-compare-sub');
+      frames.setAttribute('aria-label', td.title);
+      td.append(frames);
       td.dataset.partial = '';
     }
     const climbAt = 'climbAt' in sample ? sample.climbAt : null;

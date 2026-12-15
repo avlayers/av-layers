@@ -55,7 +55,10 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   comparison.show(host, [DAY], 'UTC');
   // ICON-EU has the stronger climb but its run expires in 10 minutes.
   const clean = cleanAssessment();
-  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), ready('gfs', 2, 600 * MIN, clean)]);
+  const partial = ready('gfs', 2, 600 * MIN, clean);
+  if (partial.state === 'ready') Object.assign(partial.days[DAY]!, { partial: { received: 2, expected: 9 } });
+  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), partial]);
+  expect(host.querySelector('[data-partial] [aria-label="2/9 frames"]')?.textContent).toBe('2/9');
   const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
   expect(row('icon-eu').querySelector('[data-best]')).not.toBeNull();
   vi.advanceTimersByTime(11 * MIN);

@@ -1244,6 +1244,7 @@ export function LaunchPage({
             <div class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
                 const summary = daySummaries.get(day);
+                const count = summary && summary.received < summary.expected ? `${summary.received}/${summary.expected}` : null;
                 const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
                 const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★` : null;
                 return (
@@ -1251,7 +1252,7 @@ export function LaunchPage({
                     key={day}
                     type="button"
                     class="launch-day-btn"
-                    data-partial={summary && summary.received < summary.expected ? '' : undefined}
+                    data-partial={count ? '' : undefined}
                     title={summary && summary.expected ? `${summary.received}/${summary.expected} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}
@@ -1259,6 +1260,7 @@ export function LaunchPage({
                     {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
                     <span>{formatShortDayLabel(day)}</span>
                     {starsNum ? <span class="launch-day-stars">{starsNum}</span> : null}
+                    {count && <small aria-label={`${count} frames`}>{count}</small>}
                   </button>
                 );
               })}
