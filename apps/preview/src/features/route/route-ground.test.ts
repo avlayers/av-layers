@@ -152,6 +152,22 @@ describe('groundEnvelope', () => {
     expect(Array.from(turnpoints)).toEqual([100, 100]);
   });
 
+  it.each([100, 1160])('separates a %i m approach from a higher landing pixel', async m => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.895 }];
+    const length = 99_500, along = [0, length];
+    const at = Array.from({ length: 200 }, (_, i) => i * 500);
+    const height = (atM: number) => {
+      const p = pixel(0, pointAlong(points, along, atM).lon, DEM_PACK_ZOOM);
+      return `${p.key} ${p.px} ${p.py}`;
+    };
+    serve({ [height(length - 145)]: m, [height(length)]: 1900 });
+    const result = await groundEnvelope(points, along, at, new AbortController().signal);
+    expect(result.turnpoints[1]).toBe(1900);
+    expect(result.approach?.m).toBe(m);
+    expect(result.approach!.atM).toBeGreaterThanOrEqual(length - 250);
+    expect(result.approach!.atM).toBeLessThan(length);
+  });
+
   it('gives every entry of a short route a height, and still catches a crest between two', async () => {
     // 2 km at z10 is about 40 pixels for 200 entries: most entries have no pixel step of their own.
     const short = [{ lat: 45.9, lon: 6.9 }, { lat: 45.9, lon: 6.9258 }], along = cumulativeM(short);
@@ -174,6 +190,9 @@ describe('groundEnvelope', () => {
     serve({ [`${DEM_PACK_ZOOM}/548/360 100 101`]: 3000 });
     const { high } = await groundEnvelope(line, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
     expect(Array.from(high)).toEqual([100, 3000, 100]);
+    const reverse = await groundEnvelope(line.reverse(), along, [0, along[1]!], new AbortController().signal);
+    expect(reverse.approach?.m).toBe(3000);
+    expect(reverse.approach!.atM).toBeLessThan(along[1]!);
   });
 
   it('leaves the ground unknown where a tile failed, and says so', async () => {

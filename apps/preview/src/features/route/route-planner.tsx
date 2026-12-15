@@ -337,7 +337,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const speedMps = speed / 3.6;
     const plan = { startMs: departure, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
-    const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * i / (GROUND_SAMPLES - 1));
+    const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * (i / (GROUND_SAMPLES - 1)));
     const base = { points: p, cumulative, startMs: departure, speedMps, buildId: build.manifest.buildId, groundAt };
     // The pilot flies causally forward from the start across sample spans and frame support boundaries.
     // The initial still-air read loads the day's packs; shifted frames on loaded days read synchronously from memory,
@@ -492,7 +492,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 }
 
 /** A profile's ground fields from its envelope read. */
-const grounds = ({ high, low, mid, turnpoints }: GroundEnvelope) => ({ ground: high, groundLow: low, groundMid: mid, turnpointGround: Array.from(turnpoints) });
+const grounds = ({ high, low, mid, turnpoints, approach }: GroundEnvelope) => ({ approach, ground: high, groundLow: low, groundMid: mid, turnpointGround: Array.from(turnpoints) });
 
 /** The opening route: across the map left free by the top bar and the strip, a fifth of its width each side of its centre. */
 function defaultLine(map: Map, scale = 1): Turnpoint[] {

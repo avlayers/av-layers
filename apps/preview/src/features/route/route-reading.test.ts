@@ -275,6 +275,20 @@ describe('route reading', () => {
     expect(conditionRuns([sample(0), sample(1000), sample(2000)], ['good', 'good', 'hazard'], 2000)).toEqual([[0, 1500, 'good'], [1500, 2000, 'hazard']]);
   });
 
+  it('clears the crest 145 m before goal even when the landing is higher', () => {
+    const length = 99_500, groundAt = Array.from({ length: 200 }, (_, i) => i * 500);
+    const line = { groundAt, ground: groundAt.map(at => at === length ? 1900 : 950), cumulative: [0, length], turnpointGround: [950, 1900] };
+    const samples = [sample(0), sample(length)], values = samples.map(() => value({ liftMslM: 1500 }));
+    const approach = { atM: length - 145, m: 1160 };
+    const ridge = { ...line, approach };
+    const heights = clearedGround(ridge, [0, length]);
+    expect(heights).toEqual([950, 1160]);
+    expect(clearedGround({ ...line, approach: { ...approach, m: NaN } }, [0, length])[1]).toBeNaN();
+    expect(crux(ridge, samples, values)).toMatchObject({ atM: approach.atM, clearanceM: 340 });
+    expect(verdict(samples, values, heights, [], length, 10, ridge)).toEqual({ kind: 'low', clearanceM: 340 });
+    expect(crux(line, samples, values)?.clearanceM).toBe(550);
+  });
+
   it('clears the final approach while exempting the landing point', () => {
     for (let lengthM = 1000.3; lengthM < 200_000; lengthM *= 1.37) {
       const groundAt = Array.from({ length: 200 }, (_, i) => lengthM * i / 199);

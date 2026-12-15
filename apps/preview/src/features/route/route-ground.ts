@@ -41,6 +41,8 @@ export function groundPixels(points: readonly { lat: number; lon: number }[]): {
 export interface GroundEnvelope {
   /** The highest ground the line crosses within half an entry's spacing: what a ceiling must clear. */
   readonly high: Float32Array;
+  /** Highest terrain in the final half-spacing before the touchdown pixel. */
+  readonly approach?: { readonly atM: number; readonly m: number };
   /** The lowest ground there: what an airspace floor counts AGL from. */
   readonly low: Float32Array;
   /** Ground under the entry's own point. */
@@ -74,18 +76,24 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
   };
   const mid = Float32Array.from(midPixels, height), high = Float32Array.from(mid), low = Float32Array.from(mid), count = groundAt.length;
   const step = count > 1 ? length / (count - 1) : 0;
-  for (const visit of visits) {
+  const goal = turnpointPixels.at(-1)!;
+  const lastApproach = visits.findLastIndex(p => p.x !== goal.x || p.y !== goal.y || p.key !== goal.key);
+  let approach: GroundEnvelope['approach'];
+  for (let i = 0; i < visits.length; i++) {
+    const visit = visits[i]!;
     const m = height(visit);
+    if (i <= lastApproach && visit.atM >= length - step / 2 && (!approach || m > approach.m || Number.isNaN(m))) {
+      approach = { atM: visit.atM, m };
+    }
     // The entries whose half-spacing holds this pixel; one on a boundary counts for both, a route with no length for all.
     const from = step > 0 ? Math.max(0, Math.ceil(visit.atM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.atM / step + 0.5 + 1e-9)) : count - 1;
     for (let j = from; j <= to; j++) {
       // NaN sticks: an entry with any unknown pixel is unknown.
-      if (Number.isNaN(m) || Number.isNaN(high[j]!)) { high[j] = low[j] = NaN; continue; }
-      if (m > high[j]!) high[j] = m;
-      if (m < low[j]!) low[j] = m;
+      high[j] = Math.max(high[j]!, m);
+      low[j] = Math.min(low[j]!, m);
     }
   }
-  return { high, low, mid, turnpoints: Float32Array.from(turnpointPixels, height), failed };
+  return { high, low, mid, approach, turnpoints: Float32Array.from(turnpointPixels, height), failed };
 }
 
 /** How many tiles the route's line crosses at `zoom`. */
@@ -114,7 +122,11 @@ function walk(points: readonly { lat: number; lon: number }[], cumulative: reado
       let t1 = k / steps, p1 = at(t1);
       while (Math.max(Math.abs(p1.px - p0.px), Math.abs(p1.py - p0.py)) > 1 && t1 - t0 > 1e-9) { t1 = (t0 + t1) / 2; p1 = at(t1); }
       const atM = from + span * t1;
-      if (p1.px !== p0.px && p1.py !== p0.py) { visit(p1.px, p0.py, atM); visit(p0.px, p1.py, atM); }
+      if (p1.px !== p0.px && p1.py !== p0.py) {
+        // The two cells clipped on the final step precede touchdown.
+        const cornerM = t1 === 1 && leg === points.length - 2 ? from + span * (t0 + t1) / 2 : atM;
+        visit(p1.px, p0.py, cornerM); visit(p0.px, p1.py, cornerM);
+      }
       visit(p1.px, p1.py, atM);
       t0 = t1; p0 = p1;
       if (t1 < k / steps) k--;

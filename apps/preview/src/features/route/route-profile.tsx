@@ -10,12 +10,11 @@ import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from '.
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
 import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
-import { crux, groundNear, type LegWind } from './route-reading';
+import { crux, groundNear, type GroundLine, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
-export interface RouteProfile {
+export interface RouteProfile extends GroundLine {
   readonly points: readonly Turnpoint[];
-  readonly cumulative: readonly number[];
   readonly startMs: number;
   readonly speedMps: number;
   /** Reached distance timed without wind data, in metres. */
@@ -35,20 +34,25 @@ export interface RouteProfile {
   readonly stallAtM?: number | null;
   /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
   readonly hazardSpans?: readonly RouteHazardSpan[];
-  /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
-  readonly groundAt: readonly number[];
   /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
   /** The lowest ground there: airspace floors AGL count from it. */
   readonly groundLow: Float32Array;
   /** Ground under each entry's own point: winds pick their level from it. */
   readonly groundMid: Float32Array;
-  /** Ground at each turnpoint, for export. */
-  readonly turnpointGround: readonly number[];
   /** Samples still loading: the chart shows them filling in. */
   readonly pending?: ReadonlySet<number>;
   /** Wind at several heights along the route, once read. */
   readonly winds?: readonly RouteWind[];
+}
+
+export function chartGround({ groundAt, ground, approach, turnpointGround }: GroundLine) {
+  const points = groundAt.map((atM, i) => ({ atM, m: ground[i] ?? NaN }));
+  if (approach && Number.isFinite(approach.m)) {
+    points.at(-1)!.m = turnpointGround.at(-1) ?? NaN;
+    points.splice(-1, 0, approach);
+  }
+  return points;
 }
 
 type Section = typeof import('@av/windgram/route-section');
@@ -133,6 +137,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     }
     // The chart marks the crux only under a ceiling line it draws.
     const least = profile.pending ? null : crux(profile, samples, values);
+    const ground = chartGround(profile);
     const columnValues = profile.pending ? values : applyHazardSpans(samples, values, length, profile.hazardSpans);
     const parentAt = (index: number) => {
       const reading = profile.parent?.[index];
@@ -144,7 +149,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
+        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
         // Times wait for the ground-speed read: until then they are still-air guesses.
         ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
@@ -156,7 +161,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       theme,
       ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
       ...(shownZones?.unknown.length ? { airspaceUnknown: shownZones.unknown } : {}),
-      ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
+      ground,
       groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({
         atM: cumulative[i]!,
