@@ -93,6 +93,7 @@ async function resolvePointHorizonBuild(
   let models: CatalogModelEntry[];
   try {
     models = await api.catalog({ signal });
+    signal.throwIfAborted();
   } catch {
     signal.throwIfAborted();
     models = MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
@@ -164,6 +165,7 @@ async function resolvePointHorizonBuild(
       signal.throwIfAborted();
     }
   }
+  signal.throwIfAborted();
   return bestLate?.selection ?? fallback?.selection ?? null;
 }
 
@@ -503,6 +505,7 @@ export function LaunchPage({
             now,
             signal: ac.signal
           });
+          if (!isActive()) return;
           if (!picked && validTimeMs !== undefined) {
             picked = await resolvePointHorizonBuild(api, {
               lat: siteLat,
@@ -511,6 +514,7 @@ export function LaunchPage({
               now,
               signal: ac.signal
             });
+            if (!isActive()) return;
           }
           if (picked) {
             nextBuild = picked.build;
@@ -524,6 +528,7 @@ export function LaunchPage({
               now,
               signal: ac.signal
             });
+            if (!isActive()) return;
             if (clamped) nextBuild = clamped.build;
           }
         } else if (request.run) {
@@ -562,7 +567,6 @@ export function LaunchPage({
           ? preferredFrameId
           : selectHostFrame(allFrames, Number.isFinite(targetMs) ? targetMs : nowMs)?.id ?? allFrames[0]?.id ?? null;
         const initialHorizon = pickedFrame && !mapFrames.some(f => f.id === pickedFrame) ? 'forecast' : 'day';
-        if (initialHorizon === 'forecast') fullHorizonLoaded.current = true;
 
         const ctrl = new PointSeriesController(api);
         activeCtrl = ctrl;
@@ -581,6 +585,7 @@ export function LaunchPage({
             if (firstCommit) {
               seriesCtrlRef.current?.dispose();
               seriesCtrlRef.current = ctrl;
+              if (initialHorizon === 'forecast') fullHorizonLoaded.current = true;
               if (fallbackRunModelRef.current === buildForLoad.manifest.model) {
                 fallbackRunModelRef.current = null;
                 setRunFallbackNotice(`Linked ${modelLabel(buildForLoad.manifest.model)} run expired — showing latest`);
