@@ -149,23 +149,32 @@ export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds' | 'airsp
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
 /** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */
-const aheadOfServed = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, string>, now: number): boolean => pack.builds.some(build => {
-  if (!live(build, now)) return false;
+const aheadOfServed = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, string>, now: number, model?: string | null): boolean => pack.builds.some(build => {
+  if (!live(build, now) || (model != null && build.model !== model)) return false;
   const current = pack.builds.find(other => other.buildId === served.get(build.model) && live(other, now));
   if (!current || current.buildId === build.buildId) return false;
   return build.cycle > current.cycle || (build.cycle === current.cycle && (build.heldAt ?? 0) > (current.heldAt ?? 0));
 });
 
 /**
- * The box whose stored run the device draws. While a pack is `moved`, or it already holds a later run than the one
- * served, that box is `covered`. Once the served run is the newest it holds, the current box draws.
- * A pack holding a live run of its own when another run is served globally still covers its box via per-pack fallback.
+ * The box whose stored run the device draws. A pack contributes coverage only when it holds the served run
+ * for `model` (when provided) or for every live model on the pack. While a pack is `moved`, or it already holds
+ * a later run than the one served, that box is `covered`. Once the served run is the newest it holds, the
+ * current box draws.
  */
-export function packCoverage(pack: Pick<Pack, 'covered' | 'bounds' | 'moved' | 'builds'>, served: ReadonlyMap<string, string>, now: number): GeographicBounds | null {
+export function packCoverage(
+  pack: Pick<Pack, 'covered' | 'bounds' | 'moved' | 'builds'>,
+  served: ReadonlyMap<string, string>,
+  now: number,
+  model?: string | null
+): GeographicBounds | null {
   const liveBuilds = pack.builds.filter(build => live(build, now));
   if (!liveBuilds.length) return null;
-  const holdsServed = liveBuilds.some(build => served.get(build.model) === build.buildId);
-  if (pack.moved || (holdsServed && pack.covered && aheadOfServed(pack, served, now))) return pack.covered ?? null;
+  const holdsServed = model != null
+    ? liveBuilds.some(build => build.model === model && served.get(model) === build.buildId)
+    : liveBuilds.every(build => liveBuilds.some(other => other.model === build.model && served.get(build.model) === other.buildId));
+  if (!holdsServed) return null;
+  if (pack.moved || (pack.covered && aheadOfServed(pack, served, now, model))) return pack.covered ?? null;
   return pack.bounds;
 }
 
