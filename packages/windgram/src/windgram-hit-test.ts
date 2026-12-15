@@ -75,11 +75,12 @@ export function resolveChartPointer(
     return position.y >= 0 && position.y <= view.height ? { hourIndex, snapTol: true } : null;
   }
   const tolM = visibleTolM(view, hourIndex);
-  if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
+  // At full height a 16 px hit area can absorb an entire layer and the gap above it.
+  const rawM = yToHeight(view, position.y);
+  if (tolM !== null && Math.abs(rawM - tolM) <= 250 && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
     return { hourIndex, heightM: tolM, snapTol: true };
   }
   const minFloorM = minInspectHeightM(view, hourIndex);
-  const rawM = yToHeight(view, position.y);
   const heightM = rawM <= minFloorM
     ? minFloorM
     : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);

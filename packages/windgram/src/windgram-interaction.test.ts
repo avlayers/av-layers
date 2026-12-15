@@ -103,6 +103,47 @@ describe('Windgram interaction', () => {
     chart.dispose();
   });
 
+  it('keeps the bracket inside a panned plot beside the pinned axis', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 640 });
+    const { host, attr, pointer } = svgHost(view);
+    const chart = mountWindgram(host, { view, idPrefix: 'panned' });
+    const x = view.hours.find(h => h.label === '12')!.x;
+    const axis = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    axis.classList.add('wg-axis-pin');
+    host.querySelector('svg.windgram')!.after(axis);
+    vi.spyOn(axis, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, x - 8, view.height));
+    pointer('pointermove', x, heightToY(view, 1900));
+    const path = attr('cursor-span', 'd')!;
+    expect(Number(path.slice(1).split(' ')[0])).toBeGreaterThan(x);
+    chart.dispose();
+  });
+
+  it('steps through a full-height gap and stops at lift once in either direction', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 320, heightRange: 'full' });
+    const selectedValidAt = view.hours.find(h => h.label === '16')!.validAt;
+    const { host, text, attr, pointer } = svgHost(view);
+    const readout = document.createElement('p');
+    const chart = mountWindgram(host, { view, idPrefix: 'full-gap', readout, selectedValidAt });
+    const press = (key: string) => host.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    for (let i = 0; i < 4; i++) press('ArrowUp');
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 129 m');
+    expect(readout.textContent).toContain('Cloud gap 129 m');
+    expect(attr('cursor-span', 'd')).toMatch(/^M/);
+    for (let i = 0; i < 4; i++) press('ArrowDown');
+    expect(text('cursor-badge')).toBe('▲ TOL');
+    press('ArrowDown');
+    expect(text('cursor-msl')).toBe('1,761 m MSL');
+    press('ArrowUp');
+    expect(text('cursor-badge')).toBe('▲ TOL');
+    press('Escape');
+    expect(attr('cursor-span', 'd')).toBe('');
+    pointer('pointermove', view.hours.find(h => h.label === '16')!.x, heightToY(view, 2240));
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 129 m');
+    chart.dispose();
+  });
+
   it('shows the tile on hover and pin, and hides it on leave, blur and Escape', () => {
     const { sample, view } = fixture([20, 21]);
     sample.frames[1].layers['usable-lift-msl']!.value = 2200;

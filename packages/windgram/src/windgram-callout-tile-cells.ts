@@ -336,7 +336,7 @@ export function paintSkyCell(
   setAttr(skyCodeEl, 'class', skyCodeClass);
 
   const cuLayer = layers.find(l => l.kind !== 'stratiform') ?? (activeLayer?.kind !== 'stratiform' ? activeLayer : null);
-  const outsidePrefix = suppliedDisagreesWithLayer ? 'Moist RH' : 'Clear';
+  const outsidePrefix = !localRhKnown ? 'RH —' : suppliedDisagreesWithLayer ? 'Moist RH' : 'Clear';
   const depth = cloudDepthText(reading, unitSystem);
   const cold = inSaturatedCloud && !inLiquidSaturatedCloud && tempC !== null && tempC < 0;
   if (moist) {

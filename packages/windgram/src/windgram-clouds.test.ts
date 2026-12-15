@@ -79,9 +79,44 @@ describe('Stacked cloud profiles', () => {
     expect(count({ ...scene, clouds: middle.filter(c => c !== split) })).toBe(2);
     expect(count({ ...scene, clouds: middle, sourceHours: scene.sourceHours.map((h, i) =>
       i === split.hourIndex ? { ...h, levels: [] } : h) })).toBe(2);
-    const withGap = { ...scene, clouds: middle.map((c, i) => i < 2 ? c : { ...c, x: c.x + scene.columnWidth }) };
-    expect(count(withGap)).toBe(2);
     expect(count({ ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' } } : c) })).toBe(3);
+  });
+
+  it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
+    const h = day('cumulus-streets').sourceHours.find(h => (h.thermalTopM ?? 0) > 3200)!;
+    const count = (times: number[]) => {
+      const hours = times.map(t => ({ ...h, validAt: new Date(Date.parse(h.validAt) + 3_600_000 * t).toISOString() }));
+      const view = buildWindgramView({ ...baseSite, hours }, { hours, widthPx: 800, unitSystem: 'metric', timeZone: 'UTC' });
+      return renderWindgramSvg(view).match(/class="wg-stack/g)?.length;
+    };
+    expect(count([0, 1, 3])).toBe(2);
+    expect(count([0, 1, 2, 3, 4, 5, 8, 11])).toBe(1);
+    expect(count([0, 5])).toBe(2);
+  });
+
+  it('reveals the whole layer above a launch inside cloud, even with a short profile', () => {
+    const storm = day('overdevelopment');
+    const h = storm.sourceHours[storm.hours.findIndex(h => h.label === '15')]!;
+    const hour = { ...h, thermalTopM: 8000, cuPotentialM: 5500, fineTerrainM: 2400, nativeUsableLiftTopM: 2600,
+      mapLift: { ...h.mapLift, mslM: null }, levels: h.levels.filter(l => (l.heightM ?? Infinity) < 3000) };
+    const site = { ...baseSite, hours: [hour] };
+    const plot = (heightRange: 'soaring' | 'full') =>
+      buildWindgramView(site, { heightRange, widthPx: 800, unitSystem: 'metric', timeZone: 'UTC' });
+    const view = plot('soaring'), full = plot('full');
+    expect(view.clouds[0]!.y).toBeGreaterThan(view.bottom);
+    expect(renderWindgramSvg(view)).toContain('data-cloud-overflow');
+    expect(full.topM).toBeGreaterThan(view.clouds[0]!.cumulus.topM);
+    expect(renderWindgramSvg(full)).not.toContain('data-cloud-overflow');
+  });
+
+  it('limits the cold rim to cold samples without doubling the clipped-top mark', () => {
+    const view = day('overdevelopment');
+    const od = view.clouds.filter(c => c.cumulus.topM > view.topM).slice(0, 2);
+    const clouds = od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, glaciated: i === 1 } }));
+    const svg = renderWindgramSvg({ ...view, clouds });
+    expect(svg).toContain('class="wg-stack" data-cumulus="od"');
+    expect(svg).toContain('class="wg-stack wg-cloud-od-glaciated"');
+    expect(svg.match(/data-cloud-overflow/g)).toHaveLength(1);
   });
 
   it('marks each off-scale stretch once and retains the full depth in the SVG', () => {

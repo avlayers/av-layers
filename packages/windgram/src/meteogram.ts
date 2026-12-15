@@ -15,7 +15,7 @@ import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { formatWindgramClock, formatWindgramHourLabel } from './windgram-time-axis.ts';
+import { formatWindgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
@@ -55,8 +55,6 @@ export interface Meteogram {
   readout(validAt: string): string;
 }
 
-/** An hour spans at most this far: a failed hour stays a gap. */
-const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
 /** Weather symbols keep at least this far apart, px, so they draw at about 0.8 of full size or more (a phone day steps
  * them every 2 h rather than shrink them; only a chart too narrow for 6-hourly ones at that size goes down to half); wind barbs keep BARB_PX apart; the barb staff, px. */
@@ -100,14 +98,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Spans come from the axis, so an hour keeps its place before and after it loads.
   const loaded = new Map(input.hours.map(hour => [hour.validAt, hour]));
-  const step = (i: number) => i > 0 && i < axisMs.length ? axisMs[i]! - axisMs[i - 1]! : null;
-  // A step longer than half again both its neighbours (or past `MAX_STEP_MS`) is a failed hour: a gap.
-  const gapBefore = axisMs.map((_, i) => {
-    const d = step(i);
-    if (d === null) return false;
-    const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
-    return d > MAX_STEP_MS || (around > 0 && d > 1.5 * around);
-  });
+  const { step, gapBefore } = hourSteps(axisMs);
   const hours: Hour[] = input.axis.flatMap((validAt, i) => {
     const ms = axisMs[i]!;
     if (ms < t0 || ms >= t1) return [];

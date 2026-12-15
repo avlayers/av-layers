@@ -206,6 +206,8 @@ describe('Windgram callout', () => {
     expect(formatWindgramReading(view, reading, 'height')).toEqual(expect.arrayContaining([
       '2 cloud layers', 'Cloud gap 129 m · 2,179 m–2,308 m MSL',
     ]));
+    tileView.paint({ ...reading, cloudGap: { baseM: 2240, topM: 2240.2 } }, '', '');
+    expect(tileView.text('tile-cloud-text')).toBe('Gap ↕ <1 m');
     tileView.paint({ ...reading, precipitationMmHr: 1 }, '', '', { unit: 'imperial' });
     expect(tileView.text('tile-cloud-text')).toBe('Gap ↕ 424 ft');
     expect(tileView.text('tile-hazard')).toContain('in/h');
@@ -226,6 +228,8 @@ describe('Windgram callout', () => {
     const missing = readWindgram({ ...view, sampling: view.sampling.map(m => m === sample ? { ...m, cloudHumidityPercent: rh } : m) }, i, 2240);
     expect(missing.cloudGap).toBeNull();
     expect(missing.nearestCloudBaseAboveM).toBe(high!.baseM);
+    tileView.paint({ ...missing, relativeHumidityPercent: null, cloudHumidityPercent: null }, '', '');
+    expect(tileView.text('tile-cloud-text')).toContain('RH — · Base');
   });
 
   it('recovers physical liquid RH and dewpoint on GFS cold clouds without false Icing risk', () => {

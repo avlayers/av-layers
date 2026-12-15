@@ -206,7 +206,8 @@ export function cloudDepthText(reading: WindgramReading, system: UnitSystem): st
   const span = reading.activeCloudLayer ?? reading.cloudGap;
   if (!span || !(span.topM > span.baseM)) return null;
   const depth = span.topM - span.baseM;
-  return reading.outlook ? outlookSpan(depth, system, !!reading.cloudGap) : formatQuantity(depth, 'elevation', 0, system);
+  if (reading.outlook) return outlookSpan(depth, system, !!reading.cloudGap);
+  return formatQuantity(depth, 'elevation', 0, system).replace(/^0 /, '<1 ');
 }
 
 export function formatWindgramReading(view: WindgramView, reading: WindgramReading, scope: 'surface' | 'height'): string[] {

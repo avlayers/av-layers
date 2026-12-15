@@ -187,6 +187,11 @@
     .wg-chip { padding-inline: 6px; }
     .wg-chip span { display: none; }
     .av-windgram-key-btn { padding-inline: 5px; }
+    /* Split each gap between adjacent touch targets, including the pill rim. */
+    .wg-chip::before, .wg-models-btn::before { right: -2px; }
+    .wg-view-btn:first-child::before { left: -4px; }
+    .wg-view-btn:last-child::before { right: -3px; }
+    .wg-models-btn::before, .av-windgram-key-btn::before { left: -3px; }
   }
 
   .av-windgram-key-pop {

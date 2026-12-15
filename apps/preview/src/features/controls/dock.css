@@ -35,6 +35,8 @@
       grid-template-columns: 228px minmax(0, 1fr);
       grid-template-areas: "readout rail" "key rail";
       column-gap: 14px;
+      /* Separate the two 44px touch rows within the 74px rail. */
+      &:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { row-gap: 14px; }
     }
   }
   .distance-scale {

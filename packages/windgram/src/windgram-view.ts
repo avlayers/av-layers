@@ -40,6 +40,7 @@ import { heightToY, type WindgramScale } from './windgram-vertical.ts';
 import {
   buildWindgramTimeLayout,
   formatWindgramHourLabel,
+  hourSteps,
   hourX,
   visibleWindgramHourIndices,
   selectWindgramHours,
@@ -63,10 +64,12 @@ export interface WindgramCloud {
   x: number;
   y: number;
   cumulus: WindgramCloudLayerSummary;
+  gapBefore: boolean;
   left: number;
   right: number;
   columnWidth: number;
   panelLeft: number;
+  panelRight: number;
 }
 interface WindgramSeries {
   key: string;
@@ -132,7 +135,7 @@ type WindgramSeriesSpec = readonly [
   heightFn: (hour: ProfileHour, floorM: number) => number | null,
 ];
 
-export function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: UnitSystem): string[] {
+function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: UnitSystem): string[] {
   return hours
     .flatMap(hour => [
       hour.modelTerrainM,
@@ -145,7 +148,7 @@ export function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: 
     .map(height => roundedElevationLabel(height, system));
 }
 
-export function resolveSceneTimeZoneMeta(
+function resolveSceneTimeZoneMeta(
   profile: SiteForecast,
   timeZone: string,
   firstHour: ProfileHour | undefined,
@@ -236,6 +239,7 @@ function populateHourColumnMarks(args: {
   panelLeft: number;
   panelRight: number;
   defaultColWidth: number;
+  gapBefore: readonly boolean[];
   barbIndices?: ReadonlySet<number>;
   barbs: WindgramBarb[];
   freezing: { x: number; y: number; hourIndex: number }[];
@@ -298,11 +302,13 @@ function populateHourColumnMarks(args: {
       freezing.push({ x, y: y(freeze), hourIndex: i });
     }
     const cumulus = cloudAnalyses[i]?.convectiveLayer;
-    if (inPanel && cumulus && cumulus.baseM >= floorM && cumulus.baseM <= topM) {
+    if (inPanel && cumulus && cumulus.baseM <= topM && (cumulus.baseM >= floorM || cumulus.topM > floorM)) {
       const { left, width } = bounds[i]!;
       const radius = Math.min(23, defaultColWidth * 0.44);
+      // The crest is measured from the true base. Let the plot clip a base below launch.
+      const baseY = bottom - (cumulus.baseM - floorM) / (topM - floorM) * (bottom - scale.top);
       clouds.push({
-        hourIndex: i, x, y: y(cumulus.baseM), cumulus, columnWidth: defaultColWidth, panelLeft,
+        hourIndex: i, x, y: baseY, cumulus, gapBefore: args.gapBefore[i]!, columnWidth: defaultColWidth, panelLeft, panelRight,
         left: Math.max(panelLeft, left, x - radius),
         right: Math.min(panelRight, left + width, x + radius),
       });
@@ -364,7 +370,8 @@ export function buildWindgramDay(
   const { plotHeight } = presentation;
   const { left, columnWidth, plotWidth, xAt, emptyTimes } = buildWindgramTimeLayout(profile, selection, presentation, stitchedCadence);
   const right = left + plotWidth;
-  const hours = sourceHours.map(h => toWindgramHour(h, xAt(Date.parse(h.validAt)), labelTime));
+  const times = sourceHours.map(h => Date.parse(h.validAt));
+  const hours = sourceHours.map((h, i) => toWindgramHour(h, xAt(times[i]!), labelTime));
   const sampling = sourceHours.map(hourSampling);
   const cloudAnalyses = sourceHours.map((h, i) => analyzeHourCloudLayers(h, sampling[i], topM));
   const emptyTick = (time: number): WindgramTimeTick => ({
@@ -417,7 +424,7 @@ export function buildWindgramDay(
   populateHourColumnMarks({
     hours: sourceHours, sampling, cloudAnalyses, viewHours: hours, bounds, scale,
     southernHemisphere: profile.site.latitude < 0,
-    panelLeft: left, panelRight: right, defaultColWidth: columnWidth, barbIndices,
+    panelLeft: left, panelRight: right, defaultColWidth: columnWidth, barbIndices, gapBefore: hourSteps(times).gapBefore,
     barbs: day.barbs, freezing: day.freezing, clouds: day.clouds,
   });
 
@@ -431,21 +438,20 @@ export function buildWindgramDay(
   return day;
 }
 
-export function buildWindgramView(profile: SiteForecast, options: WindgramOptions): WindgramView {
-  const system: UnitSystem = options.unitSystem;
-  const selection = selectWindgramHours(profile, options);
-  const { hours } = selection;
-  const altitudeLabels = formatAltitudeAxisLabels(hours, system);
+// Dimensions, clock, units and forecast labels belong to the whole chart.
+export function windgramFrame(profile: SiteForecast, options: WindgramOptions, source: readonly ProfileHour[], altitudeHours = source) {
+  const system = options.unitSystem;
+  const altitudeLabels = formatAltitudeAxisLabels(altitudeHours, system);
   const presentation = resolveWindgramPresentation({ widthPx: options.widthPx, heightPx: options.heightPx, altitudeLabels });
-  const { left, right, top, plotWidth, plotHeight } = presentation;
+  const { left, top, plotWidth, plotHeight } = presentation;
   const bottom = top + plotHeight;
-  const { floorM, topM } = buildWindgramVerticalScale(hours, options.heightRange);
+  const { floorM, topM } = buildWindgramVerticalScale(altitudeHours, options.heightRange);
   const labelTime = new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
-  const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, options.timeZone, hours[0]);
-  const view: WindgramView = {
+  const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, options.timeZone, source[0]);
+  const frame = {
     unitSystem: system,
     presentation,
-    width: left + plotWidth + right,
+    width: presentation.width,
     height: presentation.height,
     left,
     top,
@@ -463,7 +469,17 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     offsetMinutes,
     timeZone: options.timeZone,
     ...(isUtcFallback ? { isUtcFallback: true } : {}),
-    ...buildWindgramDay(profile, selection, presentation, { top, bottom, floorM, topM }, system, labelTime),
+  };
+  return { frame, labelTime };
+}
+
+export function buildWindgramView(profile: SiteForecast, options: WindgramOptions): WindgramView {
+  const selection = selectWindgramHours(profile, options);
+  const { hours } = selection;
+  const { frame, labelTime } = windgramFrame(profile, options, hours);
+  const view: WindgramView = {
+    ...frame,
+    ...buildWindgramDay(profile, selection, frame.presentation, frame, frame.unitSystem, labelTime),
     selectedHourIndex: 0,
   };
   const visibleHours = visibleWindgramHourIndices(view, 0);

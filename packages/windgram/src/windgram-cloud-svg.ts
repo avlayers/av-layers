@@ -49,13 +49,17 @@ function cloudTitle(view: WindgramView, c: WindgramCloud) {
     (topTempC == null ? '' : ` · ${formatQuantity(topTempC, 'temperature', 0, view.unitSystem)}`);
 }
 
+function coldTop({ cumulus: layer }: WindgramCloud) {
+  return layer.kind === 'overdeveloped' && layer.glaciated && layer.depthM >= 1500;
+}
+
 function cloudBody(run: WindgramCloud[], view: WindgramView, id: string) {
   const first = run[0]!, last = run.at(-1)!;
   const od = first.cumulus.kind === 'overdeveloped';
   const pxPerM = view.plotHeight / (view.topM - view.floorM);
   const floor = run.slice().reverse().map(c => 'L' + xy(c.x, c.y)).join('') + 'L' + xy(first.left, first.y);
   const base = 'M' + xy(last.right, last.y) + floor;
-  const cold = od && run.some(c => c.cumulus.glaciated && c.cumulus.depthM >= 1500);
+  const cold = coldTop(first);
   const title = run.map(c => cloudTitle(view, c)).join('\n');
   const outline = crest(run, 1, pxPerM);
   let body = `<g class="wg-stack${cold ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${od ? 'od' : 'cu'}"><title>${od ? 'OD' : 'Cu'} · ${escape(title)}</title>` +
@@ -88,25 +92,30 @@ function overflow(run: WindgramCloud[], view: WindgramView) {
 export function cloudDrawing(view: WindgramView, scale: number, id: string) {
   const glyphs: WindgramCloud[] = [];
   const runs: WindgramCloud[][] = [];
+  const stretches: WindgramCloud[][] = [];
   for (const c of view.clouds) {
     const layer = c.cumulus;
-    if (!(layer.depthM > 0) || c.y - heightToY(view, layer.topM) < 2.5 || !view.sourceHours[c.hourIndex]!.levels.some(l => l.heightM != null)) {
+    if (!(layer.depthM > 0) || (layer.topM <= view.topM && c.y - heightToY(view, layer.topM) < 2.5) || !view.sourceHours[c.hourIndex]!.levels.some(l => l.heightM != null)) {
       // Thin only the unresolved base marks. A resolved sample always shapes the outline.
+      if (c.y > view.bottom || (view.dayPanels && (c.x - c.panelLeft < 29 * scale || c.panelRight - c.x < 33 * scale))) continue;
       const last = glyphs.at(-1);
       if (!last || last.panelLeft !== c.panelLeft || c.x - last.x >= Math.max(20, 38 * scale)) glyphs.push(c);
       else if (layer.kind === 'overdeveloped') glyphs[glyphs.length - 1] = c;
       continue;
     }
     const run = runs.at(-1), prev = run?.at(-1);
-    if (run && prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
-      c.x - prev.x <= c.columnWidth * 1.5 && prev.cumulus.kind === layer.kind &&
-      prev.cumulus.topM > layer.baseM && layer.topM > prev.cumulus.baseM) run.push(c);
+    const joined = prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
+      !c.gapBefore && prev.cumulus.kind === layer.kind &&
+      prev.cumulus.topM > layer.baseM && layer.topM > prev.cumulus.baseM;
+    if (joined) stretches.at(-1)!.push(c);
+    else stretches.push([c]);
+    if (joined && coldTop(prev) === coldTop(c)) run!.push(c);
     else runs.push([c]);
   }
   const bodies = runs.length ? `<defs><linearGradient id="${id}-cu" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#8faecb"/></linearGradient></defs>` +
     runs.map(run => cloudBody(run, view, id)).join('') : '';
   const marks = glyphs.map(c => cloudGlyph(c.x, c.y, scale, c.cumulus.kind === 'overdeveloped', cloudTitle(view, c))).join('') +
-    runs.map(run => overflow(run, view)).join('');
+    stretches.map(run => overflow(run, view)).join('');
   return { bodies, glyphs, marks };
 }
 

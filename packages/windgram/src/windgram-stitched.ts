@@ -7,15 +7,11 @@ import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast }
 import { formatShortDayLabel } from './point-view-mode.ts';
 import type { WindgramOptions } from './scene-types.ts';
 import type { HourCloudAnalysis, SkyCoverSpan } from './windgram-clouds.ts';
-import { gustNoun, type UnitSystem } from './windgram-format.ts';
 import { visiblePanelHourIndices } from './windgram-panels.ts';
-import { resolveWindgramPresentation } from './windgram-presentation.ts';
-import { buildWindgramVerticalScale } from './windgram-scale.ts';
 import { stitchedPanel } from './windgram-stitched-panel.ts';
 import { selectWindgramHours, type WindgramTimeTick } from './windgram-time-axis.ts';
 import {
-  formatAltitudeAxisLabels,
-  resolveSceneTimeZoneMeta,
+  windgramFrame,
   windgramSeriesDefinitions,
   type OutlookChange,
   type WindgramDayPanel,
@@ -37,7 +33,6 @@ export function buildStitchedWindgramView(
   profile: SiteForecast,
   options: StitchedWindgramOptions,
 ): WindgramView {
-  const system: UnitSystem = options.unitSystem;
   const timeZone = options.timeZone;
   const dateKeys = options.dateKeys.slice(0, 4);
 
@@ -52,33 +47,16 @@ export function buildStitchedWindgramView(
     return { dateKey, selection: effective };
   });
 
-  const allHours: ProfileHour[] = slices.flatMap((s) => s.selection.hours);
-  const altitudeSource = allHours.length ? allHours : profile.hours;
-  const altitudeLabels = formatAltitudeAxisLabels(altitudeSource, system);
-
-  const presentation = resolveWindgramPresentation({
-    widthPx: options.widthPx,
-    heightPx: options.heightPx,
-    altitudeLabels,
-  });
-  const { left, top, plotWidth, plotHeight } = presentation;
-  const bottom = top + plotHeight;
-  const { floorM, topM } = buildWindgramVerticalScale(altitudeSource, options.heightRange);
+  const sourceHours: ProfileHour[] = slices.flatMap(s => s.selection.hours);
+  const { frame, labelTime } = windgramFrame(profile, options, sourceHours, sourceHours.length ? sourceHours : profile.hours);
+  const { left, plotWidth, presentation } = frame;
 
   const panelCount = Math.max(1, slices.length);
   const seamWidth = panelCount > 1 ? (plotWidth < 380 ? 6 : 8) : 0;
   const totalSeamsWidth = (panelCount - 1) * seamWidth;
   const panelWidth = Math.max(24, (plotWidth - totalSeamsWidth) / panelCount);
 
-  const labelTime = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour: 'numeric',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-
   const viewHours: WindgramHour[] = [];
-  const sourceHours: ProfileHour[] = [];
   const sampling: HourSampling[] = [];
   const cloudAnalyses: HourCloudAnalysis[] = [];
   const timeAxis: WindgramTimeTick[] = [];
@@ -92,8 +70,6 @@ export function buildStitchedWindgramView(
   };
   const asFields = (paths: Map<string, string>) => Array.from(paths, ([className, path]) => ({ className, path }));
   const skyCoverSpans: SkyCoverSpan[] = [];
-
-  const scale = { top, bottom, floorM, topM };
 
   const seriesDefs = windgramSeriesDefinitions();
   const seriesPaths = new Map<string, string[]>();
@@ -115,11 +91,11 @@ export function buildStitchedWindgramView(
       dateKey: slice.dateKey,
       selection: slice.selection,
       timeZone,
-      system,
+      system: frame.unitSystem,
       presentation,
       panelLeft,
       panelWidth,
-      scale,
+      scale: frame,
       labelTime,
     });
 
@@ -129,7 +105,6 @@ export function buildStitchedWindgramView(
     }
 
     const startHourIndex = viewHours.length;
-    for (const h of panelHours) sourceHours.push(h);
     for (const s of built.sampling) sampling.push(s);
     cloudAnalyses.push(...built.cloudAnalyses);
     for (const vh of built.hours) viewHours.push(vh);
@@ -192,31 +167,11 @@ export function buildStitchedWindgramView(
       (viewHours[index]!.thermalVelocityMps ?? -1) > (viewHours[best]!.thermalVelocityMps ?? -1) ? index : best,
     visibleHours[0] ?? 0,
   );
-  const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, timeZone, sourceHours[0]);
 
   return {
-    unitSystem: system,
-    presentation,
-    width: presentation.width,
-    height: presentation.height,
-    left,
-    top,
-    plotWidth,
-    plotHeight,
-    bottom,
+    ...frame,
     columnWidth: avgColumnWidth,
-    floorM,
-    topM,
-    launchM: options.launchM,
-    ...(options.airspace?.length ? { airspace: options.airspace } : {}),
-    gustLabel: gustNoun(profile.semantics.gust),
-    capeLabel: profile.semantics.capeLabel ?? 'CAPE',
-    capeFactor: profile.semantics.capeFactor,
-    precipitationSemantics: profile.semantics.precipitation,
     sourceHours,
-    offsetMinutes,
-    timeZone,
-    ...(isUtcFallback ? { isUtcFallback: true } : {}),
     sampling,
     cloudAnalyses,
     timeAxis,

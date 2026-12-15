@@ -102,6 +102,18 @@ export function formatWindgramHourLabel(validAtOrMs: string | number, labelTime:
 export const formatWindgramClock = (validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string =>
   labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').padStart(5, '0');
 
+// Preserve cadence changes. A step over three hours or 1.5× both neighbours breaks the series.
+export function hourSteps(axisMs: readonly number[]) {
+  const step = (i: number) => i > 0 && i < axisMs.length ? axisMs[i]! - axisMs[i - 1]! : null;
+  const gapBefore = axisMs.map((_, i) => {
+    const d = step(i);
+    if (d === null) return false;
+    const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
+    return d > 3 * 3_600_000 || (around > 0 && d > 1.5 * around);
+  });
+  return { step, gapBefore };
+}
+
 export function windgramCadence(profile: SiteForecast, { hours, daySource }: ReturnType<typeof selectWindgramHours>) {
   const stepSource = hours.length > 1 ? hours : daySource && daySource.length > 1 ? daySource : profile.hours;
   const steps = stepSource
