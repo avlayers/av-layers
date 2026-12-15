@@ -34,8 +34,8 @@ the run covers them
 `/launches` serves a standalone launch directory (by country, region and search)
 and `/launches/<slug>` (or `/launches/@lat,lon`) renders a zero-MapLibre
 forecast page for one launch with synchronized Windgram, Meteogram, Sounding
-(Skew-T), Models comparison, nearby launches, and a floating bottom day/hour
-dock. Cloudflare Pages routes `/launches/*` via [public/_redirects](public/_redirects),
+(Skew-T), Models comparison, nearby launches, and a day/hour bar
+below the scrolling charts. Cloudflare Pages routes `/launches/*` via [public/_redirects](public/_redirects),
 and [vite.config.ts](vite.config.ts) builds [launches.html](launches.html) in an
 isolated bundle so `index.html` and `sw.js` budgets stay untouched.
 

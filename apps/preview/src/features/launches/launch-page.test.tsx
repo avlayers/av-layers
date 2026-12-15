@@ -301,6 +301,16 @@ describe('LaunchPage build expiry', () => {
     return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
   }
 
+  it('keeps the time bar outside the focusable chart scroller', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects();
+    const charts = host.querySelector<HTMLElement>('.launch-forecast > main')!;
+    expect(charts.tabIndex).toBe(0);
+    expect(charts.nextElementSibling?.classList.contains('launch-time-dock')).toBe(true);
+    expect(charts.querySelectorAll('.launch-wg-panel, .launch-mg-panel, .launch-snd-panel, .launch-models-panel')).toHaveLength(4);
+  });
+
   it('expires a live build when its timer fires, suppresses summary/sharing while refreshing, and restores on fresh build', async () => {
     let clock = BASE_TIME_MS;
     const first = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000);

@@ -184,7 +184,7 @@ function shouldHandleNav(event: MouseEvent): boolean {
 
 function syncBrowserPath(nextUrl: string): void {
   if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-    try { window.history.replaceState(null, '', nextUrl); } catch { /* Safari rate limit */ }
+    try { window.history.replaceState(window.history.state, '', nextUrl); } catch { /* Safari rate limit */ }
   }
 }
 
@@ -244,6 +244,8 @@ export function LaunchPage({
   const [hasSounding, setHasSounding] = useState(true);
   const [copied, setCopied] = useState(false);
 
+  const content = useRef<HTMLElement>(null);
+  const restored = useRef(false);
   const windgramHost = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
   const meteogramHost = useRef<HTMLDivElement>(null);
@@ -902,6 +904,16 @@ export function LaunchPage({
     return () => window.clearTimeout(timer);
   }, [canonicalPath, expired]);
 
+  useEffect(() => {
+    const main = content.current, top = window.history.state?.launchScroll;
+    if (!visibleDays?.length || !main || restored.current || typeof top !== 'number') return;
+    const frame = requestAnimationFrame(() => {
+      restored.current = true;
+      if (!main.scrollTop) main.scrollTop = top;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visibleDays]);
+
   if (siteState === 'loading') {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme });
     return (
@@ -998,7 +1010,7 @@ export function LaunchPage({
   const errorMessage = requestError ?? (isSwitchError ? `${modelLabel(request.model)} unavailable` : 'Forecast unavailable');
 
   return (
-    <>
+    <div class="launch-forecast">
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
@@ -1054,7 +1066,11 @@ export function LaunchPage({
         </div>
       </nav>
 
-      <main class="launches-main launch-page">
+      <main class="launches-main launch-page" ref={content} tabIndex={0} aria-label="Forecast"
+        onScrollEnd={event => {
+          try { window.history.replaceState({ ...window.history.state, launchScroll: event.currentTarget.scrollTop }, ''); } catch { /* history rate limit */ }
+        }}
+      >
         <header class="launch-head">
           <div class="launch-identity-row">
             <div class="launch-identity">
@@ -1281,13 +1297,11 @@ export function LaunchPage({
               })}
             </div>
           </div>
-          {validMs !== null && pointHours.length > 0 ? (
-            <div class="launch-dock-track">
-              <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
-            </div>
-          ) : null}
+          <div class="launch-dock-track">
+            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+          </div>
         </aside>
       ) : null}
-    </>
+    </div>
   );
 }
