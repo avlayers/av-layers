@@ -6,9 +6,9 @@ import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
 import { assessHour, type HourAssessment } from './client-assessment.ts';
-import { comparisonInstant, expectedDaylight, siteDay } from './site-day.ts';
 import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
+import { comparisonInstant, expectedDaylight, siteDay } from './site-day.ts';
 
 /** Layers one comparison reads, when the model publishes them. */
 const COMPARE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const satisfies readonly LayerId[];
