@@ -81,7 +81,7 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   return <>
     {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
       <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
-        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? below ? 'Launch' : '↑ Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
+        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
       </button>}
     {mismatch && <>
       <button type="button" aria-label="Terrain" popovertarget={id} class="ceiling-button"><Glyph id="step" width={12} height={12} /></button>

@@ -2,7 +2,7 @@ import { outlookDayName } from '@av/client';
 import { cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
-import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT, hourPilotCeiling } from './windgram-clouds.ts';
+import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import {
   compactLift,
   compassDegrees,
@@ -301,7 +301,7 @@ export function renderWindgramSvg(
     const outlook = tick.hourIndex !== null && view.sourceHours[tick.hourIndex]?.outlook === true;
     const source = tick.hourIndex === null ? null : view.sourceHours[tick.hourIndex];
     const peak = source && source.mapLift.msl?.status !== 'no-usable-lift' ? cappedPeakNetClimbMps(
-      source.thermalVelocityMps, source.mapLift.mslM, source.mapLift.agl?.value ?? null, hourPilotCeiling(source)?.baseM ?? null,
+      source.thermalVelocityMps, source.mapLift.mslM, source.mapLift.agl?.value ?? null, hour?.usableLiftTopM ?? null,
     ) : null;
     const lift = convertQuantity(peak, 'lift', system), step = system === 'metric' ? 1 : 100;
     const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);

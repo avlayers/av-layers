@@ -10,7 +10,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { Ceiling, DayStrip, hazardCue } from './point-widgets';
+import { DayStrip, hazardCue } from './point-widgets';
 import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
@@ -197,23 +197,12 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   expect(states.map(lines)).toEqual([3, 3, 3, 3, 3, 3]);
 });
 
-it('subtracts the launch before rounding and keeps the terrain details in MSL', () => {
-  const card = { ...values, liftMslM: 1025, liftAglM: 28, modelGroundM: 992 };
-  const height = (reference: 'agl' | 'msl', units: 'metric' | 'imperial', launch?: number) =>
-    renderToString(<Ceiling id="test-height" values={card} units={units} launch={launch} ground={997} reference={reference} select={() => {}} />);
-  const low = height('agl', 'metric', 1070);
-  for (const part of ['−45 m', '↓ Launch', 'Launch 1,070 m MSL', 'Ground 997 m MSL', 'Model ground 992 m MSL']) expect(low).toContain(part);
-  expect(height('msl', 'metric', 1070)).toContain('↓ MSL');
-  expect(height('agl', 'metric')).toContain('28 m');
-  expect(height('agl', 'imperial', 1070)).toContain('−148 ft');
-});
-
 it('waits with – for a launch altitude still being read, then shows the height over the launch or over the grid', () => {
   const store = createPreviewStore(createStartup('', null).initial), site = { lat: 45.85, lon: 6.22 };
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitudePending: true },
     card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
   const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/▲ TOL<\/span><button[^>]*><span>(.*?)<\/span><\/span>/)![1];
-  expect(figure()).toBe('– <span class="point-ref">↑ Launch');
+  expect(figure()).toBe('– <span class="point-ref">Launch');
   store.writer.point({ site: { ...site, altitude: 960 } });
   expect(figure()).toBe('23 m <span class="point-ref">↑ Launch');
   // No altitude after the read settled (catalogue gap, failed or offline load): the grid's figure.

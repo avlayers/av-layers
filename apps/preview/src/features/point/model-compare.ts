@@ -180,7 +180,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     modes.append(modeBtn('hour', 'Selected Hour', !inDayHours), modeBtn('peak', 'Daily Peak'));
     const table = element('table', undefined, 'model-compare-table');
     const head = element('tr');
-    head.append(element('th', 'Model'), ...days.map(day => element('th', formatShortDayLabel(day))));
+    head.append(element('th', 'Peak net'), ...days.map(day => element('th', formatShortDayLabel(day))));
     table.createTHead().append(head);
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const dayTargets = mode === 'hour' && selectedClock ? days.map(day => dayInstantMs(day, selectedMs, selectedClock, timeZone)) : [];
@@ -225,8 +225,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     }) : []));
     const heightsWord = heights.size === 1 ? [...heights][0] : 'top/base';
     note.textContent = mode === 'hour'
-      ? `${clock.format(new Date(selectedMs))} · Peak net · BL mean wind · ${heightsWord} MSL`
-      : `Peak net ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · BL mean wind · ${heightsWord} MSL`;
+      ? `${clock.format(new Date(selectedMs))} · BL mean wind · ${heightsWord} MSL`
+      : `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · BL mean wind · ${heightsWord} MSL`;
     body.replaceChildren(modes, table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));
