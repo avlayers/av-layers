@@ -464,7 +464,7 @@ describe('Meteogram', () => {
     // A band above the total (sources disagree) reads as the total — including profile-derived low cover when low is null.
     const readout = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 50, cloudCoverLowPercent: 60, cloudCoverMidPercent: 0, cloudCoverHighPercent: 90 } })) })).readout(lows[0]!.validAt);
     expect(readout).toContain('cloud 50% (low 50, mid 0, high 50)');
-    const lowBandHour = fc.hours.find(h => analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.altitudeBand === 'low' && l.coverPercent > 20))!;
+    const lowBandHour = fc.hours.find(h => analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.kind !== 'stratiform' && l.altitudeBand === 'low' && l.coverPercent > 20))!;
     expect(lowBandHour).toBeDefined();
     const lowFromProfile = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 20, cloudCoverLowPercent: null, cloudCoverMidPercent: 0, cloudCoverHighPercent: 0 } })) })).readout(lowBandHour.validAt);
     expect(lowFromProfile).toContain('cloud 20% (low 20, mid 0, high 0)');

@@ -175,13 +175,14 @@ export function analyzeHourCloudLayers(
   const moisture: MoistInterval[] = [];
   const stratiformLayers: WindgramCloudLayerSummary[] = [];
   const fractions = { low: lowPct, mid: finiteScalar(hour.surface.cloudCoverMidPercent), high: finiteScalar(hour.surface.cloudCoverHighPercent) };
-  for (const m of intervals) {
+  // Only the part of a moist interval inside a band's bounds can use its cloud fraction.
+  const addLayer = (m: MoistInterval) => {
     const saturated = m.maxRh >= CLOUD_RH_THRESHOLD_PERCENT;
     const altitudeBand = bandFor(m.baseM, m.topM);
     const coverPercent = fractions[altitudeBand];
     if (coverPercent === null || coverPercent <= CLEAR_SKY_MAX_PERCENT) {
       moisture.push(m);
-      continue;
+      return;
     }
     const topTempC = tempAt(m.topM);
     stratiformLayers.push({
@@ -191,6 +192,17 @@ export function analyzeHourCloudLayers(
       maxRhPercent: Math.round(clamp(m.maxRh, 0, 100)),
       saturated, topTempC, glaciated: topTempC !== null && topTempC <= -20,
     });
+  };
+  for (const m of intervals) {
+    let baseM = m.baseM;
+    for (const topM of [lowTop, midTop, m.topM]) {
+      if (topM <= baseM || topM > m.topM) continue;
+      if (baseM === m.baseM && topM === m.topM) { addLayer(m); break; }
+      let maxRh = Math.max(sampleHeight(rhNodes, baseM) ?? 0, sampleHeight(rhNodes, topM) ?? 0);
+      for (const node of rhNodes) if (node.altitudeM > baseM && node.altitudeM < topM) maxRh = Math.max(maxRh, node.value);
+      addLayer({ baseM, topM, maxRh });
+      baseM = topM;
+    }
   }
 
   // 2) Resolve convective Cumulus / Overdeveloped cloud layer with parcel/moist depth and cloud-top glaciation

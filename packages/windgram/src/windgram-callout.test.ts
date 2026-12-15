@@ -106,6 +106,21 @@ describe('Windgram callout', () => {
     }
   });
 
+  it.each([[0, 95, 0], [95, 0, 95]])('splits a humid column at both band tops for %i/%i/%i cover', (low, mid, high) => {
+    const fix = fixture([15], 1), frames = merged(fix);
+    noLift(frames[0]!);
+    const hour = dayView(forecastOf(fix.build, point, frames), { heightRange: 'soaring' }).sourceHours[0]!;
+    const sample = { ...hourSampling(hour), cloudHumidityPercent: [1000, 7000].map(altitudeM => ({ altitudeM, value: 94 })) };
+    const result = analyzeHourCloudLayers({
+      ...hour, fineTerrainM: null, modelTerrainM: 0, levels: [],
+      surface: { ...hour.surface, cloudCoverLowPercent: low, cloudCoverMidPercent: mid, cloudCoverHighPercent: high },
+    }, sample);
+    const edges = ({ baseM, topM }: { baseM: number; topM: number }) => [baseM, topM];
+    const outer = [[1000, 2000], [6000, 7000]], middle = [[2000, 6000]];
+    expect(result.layers.map(edges)).toEqual(mid ? middle : outer);
+    expect(result.moisture.map(edges)).toEqual(mid ? outer : middle);
+  });
+
   it('models cloud depth, FEW/SCT/BKN/OVC scatteredness, multi-layer cloud decks, high cirrus vs low OVC, and Clear vs Whiteout/Cu-tower hover states', () => {
     const fix = fixture([15, 17, 19], 3);
     const frames = merged(fix);
