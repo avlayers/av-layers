@@ -47,7 +47,7 @@ export const FIELD_TILE_SIZE = 64;
 /** uint16 stored value, uint8 flags (status bits 0–1, support bits 2–7). */
 export const FIELD_CELL_BYTES = 3;
 export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
-/** Most scalar fields one frame descriptor carries: room past the eight published, so clients already installed read a build that adds one. */
+/** Most scalar fields one frame descriptor carries: room past the published layers, so clients already installed read a build that adds one. */
 const MAX_FRAME_FIELDS = 12;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
 export const fieldKind = (layer: string): string => `field-${layer}`;
@@ -59,9 +59,11 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * `stars` reads the native cells under each coarser cell: the second-best valid value, and the
  * hazard (no-lift) share of rated cells in flag bits 2–5 as fifteenths (`STAR_HAZARD_SHIFT`).
  * `rain` is `mean` with the strongest storm level of the covered children in bits 2–3 (`PRECIP_STORM_MASK`).
+ * `cover` packs native mean and maximum percent into the low and high bytes respectively. The six
+ * support bits hold valid share, 0 for empty, 63 for complete.
  * `cloud-base` reads the native cells under each coarser cell, as `stars` does, for the cloud tier, hilltop and land bits (`CLOUD_TIER_SHIFT`).
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' | 'cloud-base' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' | 'cloud-base' | 'cover' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
 export const STAR_HAZARD_SHIFT = 2;
 /**

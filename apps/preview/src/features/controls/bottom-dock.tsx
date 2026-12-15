@@ -25,6 +25,7 @@ interface DockProps {
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
   readonly cloudsVisible: boolean;
+  readonly coarseClouds?: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
   /** What the convergence lines over another field show, or why they cannot draw; null without lines. */
@@ -213,7 +214,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
         <div class="mini-scale-block">
           {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
               low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}
-          <p class="mini-scale-label">Cloud</p>
+          <p class="mini-scale-label">Cloud{props.coarseClouds ? ' · coarse' : ''}</p>
           <div class="mini-scale-row">
             {/* A ramp without numbers: only the lines carry cover percentages. */}
             <span class="mini-chip" role="img" aria-label="Less to more cloud">
@@ -384,7 +385,7 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
   const refOff = referenceOff(intent.customLayer, windActive, typeof intent.windHeight === 'number');
   const props: DockProps = {
     build: displayed?.build ?? null, frame: displayed?.frame ?? forecast.selectedFrame ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
-    liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
+    liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,

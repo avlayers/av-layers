@@ -40,7 +40,7 @@ const rain = {
 let remapSupported = true;
 vi.mock('./remap-support', () => ({ canRemapTiles: () => remapSupported }));
 vi.mock('./synoptic-sampler', async importActual => ({ ...await importActual<object>(), SynopticSampler: class { constructor() { return sampler; } } }));
-vi.mock('./cloud-layer', () => ({ CloudLayerController: class { constructor() { return clouds; } } }));
+vi.mock('./cloud-layer', () => ({ CLOUD_CANVAS_W: 352, CloudLayerController: class { constructor() { return clouds; } } }));
 vi.mock('./isobar-layer', () => ({ IsobarLayerController: class { constructor() { return isobars; } } }));
 vi.mock('./rain-layer', () => ({ RainLayerController: class { constructor() { return rain; } } }));
 
@@ -56,12 +56,12 @@ const field = (buildId: string, frame: string, extra: Partial<SynopticField> = {
   ({ id: `${buildId}:${frame}`, buildId, frame, hasClouds: true, hasMslp: true, cloudsEvaluated: true, mslpEvaluated: true, ...extra }) as SynopticField;
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean } = {}) {
+function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean; load?: () => Promise<unknown> } = {}) {
   const statuses: unknown[] = [];
   const sky = new SkyComposite(map, {} as ApiClient, {
     theme: DEFAULT_THEME,
     cloudsVisible: options.clouds ?? true, rainVisible: options.rain ?? false, isobarsVisible: options.isobars ?? true,
-    fields: { load: async () => 'unavailable', dispose() {} } as never,
+    fields: { load: options.load ?? (async () => 'unavailable'), dispose() {} } as never,
     onStatus: status => statuses.push(status)
   });
   return { sky, statuses };
@@ -75,6 +75,58 @@ beforeEach(() => {
 
 describe('SkyComposite selection identity', () => {
   const b1 = build('b1');
+
+  const grid = { kind: 'regular-latlon', width: 3, height: 3, lat0: 35, lon0: 40, dx: 5, dy: 5, wrapLongitude: false, earthRadiusM: 6371000 };
+  const numeric = { ...b1, manifest: { ...b1.manifest, surfaces: [{ kind: 'native', grid }] } } as unknown as PinnedBuild;
+
+  it('reads cover only when shown, independently of pressure, and releases it on hide', async () => {
+    const release = vi.fn();
+    const load = vi.fn().mockResolvedValue({ stride: 1, flags: new Uint8Array([252]), release });
+    const { sky, statuses } = create({ clouds: false, load });
+    sky.select(numeric, 'f1');
+    expect(load).not.toHaveBeenCalled();
+    sky.setVisibility({ cloudsVisible: true });
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'loading' });
+    sampler.loads.get('b1:f1')!.resolve(field('b1', 'f1', { cloudsEvaluated: false, hasClouds: false }));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+    expect(sampler.loadNeeds.every(n => !n.needClouds)).toBe(true);
+    sky.setVisibility({ cloudsVisible: false });
+    expect(release).toHaveBeenCalledOnce();
+    sky.destroy();
+  });
+
+  it('uses the sampler and prepares later hours on a retained build with map data', async () => {
+    const { sky, statuses } = create({ isobars: false });
+    sky.select(numeric, 'f1');
+    await flush();
+    sampler.loads.get('b1:f1')!.resolve(field('b1', 'f1'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true });
+    sky.prepare(numeric, 'f2');
+    expect(sampler.loads.has('b1:f2')).toBe(true);
+    sky.destroy();
+  });
+
+  it('hides old paint and frees a masked replacement, ignoring a late hour', async () => {
+    const release = vi.fn(), late = deferred<unknown>();
+    const load = vi.fn().mockResolvedValueOnce({ stride: 1, flags: new Uint8Array([252]), release })
+      .mockReturnValueOnce(late.promise).mockResolvedValueOnce({ stride: 1, flags: new Uint8Array([2]), release });
+    const { sky, statuses } = create({ isobars: false, load });
+    sky.select(numeric, 'f1');
+    await flush();
+    expect(clouds.visible).toBe(true);
+    sky.select(numeric, 'f2');
+    sky.select(numeric, 'f1');
+    await flush();
+    late.resolve({ stride: 1, flags: new Uint8Array([252]), release });
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable' });
+    expect(clouds.visible).toBe(false);
+    expect(release).toHaveBeenCalledTimes(3);
+    sky.destroy();
+  });
 
   it('hides the previous hour while the next loads, and keeps it hidden when the load returns nothing', async () => {
     const { sky, statuses } = create();
@@ -101,7 +153,7 @@ describe('SkyComposite selection identity', () => {
     await flush();
     expect(clouds.visible).toBe(true);
     expect(isobars.visible).toBe(false);
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'unavailable' });
     // Data the model lacks is not a failure: a retry leaves it alone.
     const said = statuses.length;
     sky.retry();
@@ -117,7 +169,7 @@ describe('SkyComposite selection identity', () => {
     sampler.loads.get('b1:f1')!.resolve(field('b1', 'f1'));
     await flush();
     expect(clouds.visible).toBe(true);
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready' });
   });
 
   it('ignores a late result for an hour no longer selected', async () => {
@@ -168,7 +220,7 @@ describe('SkyComposite selection identity', () => {
     sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
     rain.refreshes[1]!.resolve(true);
     await flush();
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', rain: 'ready' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, rain: 'ready' });
     sky.retry();
     expect(rain.refreshes).toHaveLength(2);
   });
@@ -185,7 +237,7 @@ describe('SkyComposite selection identity', () => {
       sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
       rain.refreshes[0]!.resolve(true);
       await flush();
-      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready', rain: 'ready' });
       expect(marks.filter(m => m.name === 'av:uploaded').map(m => m.layer)).toEqual(['clouds', 'isobars', 'rain']);
 
       marks.length = 0;
@@ -198,7 +250,7 @@ describe('SkyComposite selection identity', () => {
       rain.refreshes[1]!.resolve(true);
       await flush();
       expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
-      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready', rain: 'ready' });
       expect(marks.filter(m => m.name === 'av:uploaded').map(m => m.layer)).toEqual(['clouds', 'isobars', 'rain']);
     } finally {
       markSpy.mockRestore();
@@ -217,7 +269,7 @@ describe('SkyComposite selection identity', () => {
       sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
       rain.refreshes[0]!.resolve(true);
       await flush();
-      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready', rain: 'ready' });
 
       marks.length = 0;
       sky.select(b1, 'f0');
@@ -247,7 +299,7 @@ describe('SkyComposite selection identity', () => {
       sampler.cache.set('b1:f0', field('b1', 'f0'));
       rain.cached.add('b1:f0');
       sky.select(b1, 'f0');
-      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready', rain: 'ready' });
 
       marks.length = 0;
       sampler.cache.clear();
@@ -263,13 +315,13 @@ describe('SkyComposite selection identity', () => {
       rain.cached.add('b1:f0');
       sky.select(b1, 'f0');
       expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
-      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready', rain: 'ready' });
       expect(marks.filter(m => m.name === 'av:uploaded').map(m => m.layer)).toEqual(['clouds', 'isobars', 'rain']);
 
       heldSynoptic.resolve(null);
       heldRain.resolve(false);
       await flush();
-      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready', rain: 'ready' });
     } finally {
       markSpy.mockRestore();
     }
@@ -280,7 +332,7 @@ describe('SkyComposite selection identity', () => {
     sky.select(b1, 'f0');
     sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
     await flush();
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready' });
 
     // Hide clouds while an uncovered same-hour pan load is in flight, then let that load settle.
     sky.select(b1, 'f0');
@@ -295,7 +347,7 @@ describe('SkyComposite selection identity', () => {
     expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
     sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
     await flush();
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready' });
 
     // Same when peeking while an uncovered same-hour pan load settles.
     sky.select(b1, 'f0');
@@ -307,7 +359,7 @@ describe('SkyComposite selection identity', () => {
     expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
     sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
     await flush();
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready' });
   });
 
   it('reports rain unavailable when a pan at the same hour fails, keeps the old picture, and ready again once a pan lands', async () => {
@@ -353,7 +405,7 @@ describe('SkyComposite selection identity', () => {
     expect(clouds.visible).toBe(true);
     sampler.cache.set('b1:f0', field('b1', 'f0'));
     sky.select(b1, 'f0');
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'ready' });
   });
 
   it('keeps pressure ready when clouds switched on fail to load over a view pressure already covers', async () => {
@@ -378,13 +430,13 @@ describe('SkyComposite selection identity', () => {
     sky.select(b1, 'f0');
     sampler.loads.get('b1:f0')!.resolve(null);
     await flush();
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'unavailable' });
     const before = clouds.painted.length;
     sky.setTheme('slate' as never);
     expect(clouds.painted.length).toBeGreaterThan(before);
     expect(clouds.ids.at(-1)).toBe('clouds-only');
     sky.setVisibility({ peeking: true }); sky.setVisibility({ peeking: false });
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'unavailable' });
     sampler.current = null;
   });
 
@@ -398,12 +450,12 @@ describe('SkyComposite selection identity', () => {
     sky.select(b1, 'f0');
     sampler.loads.get('b1:f0')!.resolve(null);
     await flush();
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'unavailable' });
     sky.setTheme('slate' as never);
     expect(clouds.visible).toBe(true);
     expect(clouds.ids.at(-1)).toBe('clouds-only');
     sky.setVisibility({ peeking: true }); sky.setVisibility({ peeking: false });
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'unavailable' });
     sampler.current = null;
   });
 
@@ -471,7 +523,7 @@ describe('SkyComposite selection identity', () => {
     const cloudsOnly = { ...build('n1'), manifest: { buildId: 'n1', layers: ['cloud-cover-total'] } } as unknown as PinnedBuild;
     sampler.cache.set('n1:f1', field('n1', 'f1', { hasMslp: false, mslpEvaluated: false }));
     sky.select(cloudsOnly, 'f1');
-    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', coarseClouds: true, isobars: 'unavailable' });
   });
 });
 
