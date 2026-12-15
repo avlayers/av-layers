@@ -83,8 +83,11 @@ it('disposes active and queued work without dispatching it', async () => {
 it('prefers queued foreground requests over speculative requests', async () => {
   const first = streamResponse(), fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(first.response).mockImplementation(async () => new Response(null));
   const scheduler = createForecastRequestScheduler({ fetchImpl, maxActive: 1 });
-  const response = await scheduler.fetch(url('first'));
-  const prefetch = scheduler.fetch(url('prefetch'), low), foreground = scheduler.fetch(url('foreground'));
+  const response = await scheduler.fetch(url('first'), low);
+  const prefetch = scheduler.fetch(url('prefetch'), low);
+  expect(scheduler.foregroundBusy()).toBe(false);
+  const foreground = scheduler.fetch(url('foreground'));
+  expect(scheduler.foregroundBusy()).toBe(true);
   await response.body!.cancel();
   await Promise.all([prefetch, foreground]);
   expect(fetchImpl.mock.calls.map(call => call[0])).toEqual([url('first'), url('foreground'), url('prefetch')]);

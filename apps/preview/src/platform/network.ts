@@ -24,9 +24,12 @@ export function constrainedNetwork(nav: Navigator | undefined = globalThis.navig
   return connection?.saveData === true || connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g';
 }
 
-/** True on a constrained network or a cellular one, where downloads wait for the pilot. Only Chromium on Android reports cellular. */
-export function meteredNetwork(nav: Navigator | undefined = globalThis.navigator): boolean {
-  return constrainedNetwork(nav) || (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type === 'cellular';
+export type SyncPolicy = 'manual' | 'wifi' | 'any';
+
+/** Automatic downloads require a positive match. A fast connection can still be cellular. */
+export function autoDownload(policy: SyncPolicy, nav: Navigator | undefined = globalThis.navigator): boolean {
+  if (policy === 'manual' || nav?.onLine === false || constrainedNetwork(nav)) return false;
+  return policy === 'any' || (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type === 'wifi';
 }
 
 /** Subscribes to `navigator.connection` `change` events; returns an unsubscribe function. */

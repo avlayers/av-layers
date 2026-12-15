@@ -66,8 +66,10 @@
     color: var(--av-text-warn); font-size: 0.625rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2;
   }
   .packs-menu { position: relative; }
-  /* No area yet: the slot stays, so nothing moves when the first lands. */
-  .packs-menu[data-empty] { visibility: hidden; }
+  .packs-network { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .packs-network select { min-height: 44px; padding: 4px; background: var(--av-surface-hover); color: inherit; border: 0; border-radius: 7px; }
+  .packs-network .packs-name { flex: none; color: var(--av-text-warn); }
+  .packs-pop .packs-transfer { flex: none; color: var(--av-accent); }
   .packs-close { margin-left: 8px; border-radius: 50%; background: var(--av-surface-hover); }
   .packs-size[data-stale] { opacity: var(--av-disabled); }
   .packs-size[data-tone="warn"] { color: var(--av-text-warn); }

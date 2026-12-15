@@ -784,6 +784,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
+    if (signal.aborted) { await tx.done; signal.throwIfAborted(); }
     pack = { ...current, builds: builds(current.builds), ...patch };
     await Promise.all([tx.store.put(pack), tx.done]).catch(quota);
   };

@@ -1,6 +1,7 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './pack-assets';
+import { readStored, writeStored } from '../../platform/storage';
 import { flagPacks } from './pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
@@ -108,7 +109,7 @@ export interface Packs {
   readonly state: ReadonlySignal<PacksState>;
   /** Incremental bytes a download takes: uncached map assets, uncached forecasts, and overlapping-run headroom. */
   estimate(area: GeographicBounds | (Pick<Pack, 'bounds'> & Partial<Pick<Pack, 'detail' | 'line' | 'points'>>), signal: AbortSignal, saved?: SavedPlaces): Promise<PackEstimate>;
-  /** Records a new pack and downloads it. With `saved`, the same job then brings the other packs up to date, as `sync` does. */
+  /** Records and downloads only the area the pilot picked. */
   add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id'>>, saved?: SavedPlaces): Promise<void>;
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
   progress(): number | null;
@@ -117,7 +118,9 @@ export interface Packs {
    * Brings every pack up to date: resumes what stopped, fetches new runs. With `saved`, first makes the packs of
    * saved launches and the saved route follow it. `state.failed` says whether any stopped short.
    */
-  sync(saved?: SavedPlaces, awake?: boolean): Promise<void>;
+  sync(saved?: SavedPlaces, explicit?: boolean, only?: string): Promise<void>;
+  /** Stop queued and active transfers. A policy change pauses only automatic work. */
+  cancel(automaticOnly?: boolean): void;
   /** Updates saved packs from `saved` without starting a download, sweeping removed packs and points locally. */
   retitle(saved: SavedPlaces): Promise<void>;
   dispose(): void;
@@ -140,9 +143,12 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
   const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
-  let jobs = 0, measured = 0, persistedState: boolean | null = null;
+  const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
+  const paused = new Set(readStored('av.packs.paused')?.split('|').filter(Boolean));
+  const persist = () => writeStored('av.packs.paused', [...paused].join('|') || null);
+  let measured = 0, persistedState: boolean | null = null;
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
-  let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
+  let store: Promise<PackStore> | undefined, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   /** Registers or removes the worker; a failure leaves the packs stored and no area checked (pack-panel.tsx). */
   const worker = (wanted: boolean): Promise<void> => env.worker?.(wanted).catch((error: unknown) => { console.error('Service worker registration failed', error); }) ?? Promise.resolve();
@@ -191,16 +197,39 @@ export function createPacks(env: Environment): Packs {
   }
   if (channel) channel.onmessage = () => { void list(); };
 
-  /** Runs `work` after the work before it, in this tab and in others; `awake` keeps the screen on meanwhile. */
-  const serial = (work: (signal: AbortSignal) => Promise<void>, awake = false): Promise<void> => {
-    jobs++; patch({ busy: true });
+  /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
+  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string): Promise<void> => {
+    const controller = new AbortController(), { signal } = controller;
+    const targets = new Set(only ? [only] : state.peek().packs.map(pack => pack.id));
+    if (!only && wanted) for (const pack of savedPacks(wanted)) targets.add(pack.id);
+    jobs.set(controller, { explicit, targets });
+    patch({ busy: true });
     return queue = queue.catch(() => {}).then(async () => {
-      const controller = running = new AbortController();
-      const release = awake ? await env.awake?.().catch(() => undefined) : undefined;
-      try { await (env.locks ? env.locks.request(LOCK, () => work(controller.signal)) : work(controller.signal)); }
-      finally { release?.(); running = null; jobs--; patch({ active: null, pass: null, busy: jobs > 0 }); await list().catch(() => {}); }
+      const run = async () => {
+        if (signal.aborted) return;
+        const release = explicit ? await env.awake?.().catch(() => undefined) : undefined;
+        try { if (!signal.aborted) await work(signal, targets); }
+        finally { release?.(); }
+      };
+      try {
+        if (!signal.aborted) await (env.locks ? env.locks.request(LOCK, { signal }, run) : run());
+      } catch (error) {
+        if (!signal.aborted) throw error;
+      } finally {
+        jobs.delete(controller);
+        patch({ active: null, pass: null, busy: jobs.size > 0 });
+        await list().catch(() => {});
+      }
     });
   };
+  function cancel(automaticOnly = false): void {
+    for (const [controller, { explicit, targets }] of jobs) {
+      if (controller.signal.aborted || (automaticOnly && explicit)) continue;
+      if (!automaticOnly) for (const id of targets) paused.add(id);
+      controller.abort();
+    }
+    if (!automaticOnly) persist();
+  }
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
   async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
@@ -240,7 +269,7 @@ export function createPacks(env: Environment): Packs {
   const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
 
   /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
-  async function follow(db: PackStore, saved: SavedPlaces): Promise<{ changed: boolean; removed: boolean }> {
+  async function follow(db: PackStore, saved: SavedPlaces, download = false): Promise<{ changed: boolean; removed: boolean }> {
     const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
     const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
@@ -250,7 +279,7 @@ export function createPacks(env: Environment): Packs {
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     let changed = false, removed = false;
-    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { await tx.store.delete(pack.id); changed = removed = true; }
+    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { if (paused.delete(pack.id)) persist(); await tx.store.delete(pack.id); changed = removed = true; }
     const keptPoints = new Set<string>();
     for (const pack of next) {
       const points = pointsInBounds(pack.bounds, launches, pack.line);
@@ -265,19 +294,32 @@ export function createPacks(env: Environment): Packs {
       }
     }
     await tx.done;
-    if (next.length) { void requestPersistence(); await worker(true); }
-    else if (!env.keepWorker?.()) await worker(false);
+    if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
+    else if (!next.length && !env.keepWorker?.()) await worker(false);
     return { changed, removed };
   }
 
-  /** Brings every pack up to date, `first` before the others; with `saved`, first makes the packs follow it. */
-  async function refresh(db: PackStore, signal: AbortSignal, saved?: SavedPlaces, first?: string): Promise<void> {
-    if (saved) await follow(db, saved);
+  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlaces, explicit = false, only?: string): Promise<void> {
+    if (signal.aborted) return;
+    if (explicit) {
+      if (only) paused.delete(only);
+      else paused.clear();
+      persist();
+    }
+    if (saved) await follow(db, saved, true);
+    if (signal.aborted) return;
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await list();
-    // One pack failing (a model's run not yet whole) leaves the others their turn; a full device ends the pass.
-    const ids = (await db.getAll('packs')).map(pack => pack.id).sort((a, b) => Number(b === first) - Number(a === first));
-    for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index, count: ids.length } }); await syncOne(id, signal); }
+    if (signal.aborted) return;
+    const ids = state.peek().packs.map(pack => pack.id).filter(id => (!only || only === id) && (explicit || !paused.has(id)));
+    targets.clear();
+    for (const id of ids) targets.add(id);
+    for (const [index, id] of ids.entries()) {
+      if (signal.aborted || state.value.failed === 'full') break;
+      patch({ pass: { index, count: ids.length } });
+      await syncOne(id, signal);
+      targets.delete(id);
+    }
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
@@ -301,20 +343,19 @@ export function createPacks(env: Environment): Packs {
     async add(area, saved) {
       // A pass that waits behind this download follows what is saved now.
       if (saved) wanted = saved;
-      const db = await open();
-      if (await switchedOff(db)) return;
-      const pack = await createPack(db, area, (env.now ?? Date.now)());
-      void requestPersistence();
-      await worker(true);
-      await list();
-      return serial(async signal => {
-        patch({ failed: null, pass: { index: 0, count: 1 } });
-        // With what is saved, the new pack takes its launches before it downloads, and the other packs follow it.
-        if (saved) await refresh(db, signal, wanted, pack.id);
-        else await syncOne(pack.id, signal);
-      }, true);
+      const id = area.id ?? crypto.randomUUID();
+      return serial(async (signal, targets) => {
+        const db = await open();
+        if (await switchedOff(db) || signal.aborted) return;
+        await createPack(db, { ...area, id }, (env.now ?? Date.now)());
+        if (signal.aborted) return;
+        patch({ failed: null });
+        if (!saved) { void requestPersistence(); await worker(true); }
+        await refresh(db, signal, targets, saved && (wanted ?? saved), true, id);
+      }, true, id);
     },
     async remove(id) {
+      if (paused.delete(id)) persist();
       // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
       if (state.value.active?.id === id) current?.abort();
       const db = await open(), deps = { ...env, store: db };
@@ -350,19 +391,20 @@ export function createPacks(env: Environment): Packs {
         await list();
       });
     },
-    sync(saved, awake = false) {
-      // What was saved changed: a running pass stops after the requests in flight, and this one starts from the new list. A download the pilot started runs on.
-      if (saved && running === pass) pass?.abort();
-      // A pass that waited its turn follows what is saved when it starts.
-      if (saved) wanted = saved;
-      return serial(async signal => {
-        pass = running;
+    cancel,
+    sync(saved, explicit = false, only) {
+      if (saved) { cancel(true); wanted = saved; }
+      return serial(async (signal, targets) => {
         const db = await open();
-        if (await switchedOff(db)) return;
+        if (await switchedOff(db) || signal.aborted) return;
         patch({ failed: null });
-        await refresh(db, signal, saved && (wanted ?? saved));
-      }, awake);
+        await refresh(db, signal, targets, saved && (wanted ?? saved), explicit, only);
+      }, explicit, only);
     },
-    dispose() { running?.abort(); channel?.close(); void store?.then(db => db.close()); }
+    dispose() {
+      for (const controller of jobs.keys()) controller.abort();
+      channel?.close();
+      void queue.finally(() => store?.then(db => db.close())).catch(() => {});
+    }
   };
 }
