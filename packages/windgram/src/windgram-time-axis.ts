@@ -2,14 +2,14 @@
 // Keeps `timeAxis` (which includes unavailable daylight ticks) distinct from
 // `hours` and `sampling` (which contain real forecast source data).
 
-import { sunriseSunsetInRange } from '@av/solar';
-import { localDateKey, localInstantMs, type SiteForecast } from './internal-meteo.ts';
+import { siteDay } from '@av/client';
+import { localDateKey, type SiteForecast } from './internal-meteo.ts';
 import type { WindgramHourFilterOptions } from './scene-types.ts';
 import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-presentation.ts';
 
 type ProfileHour = SiteForecast['hours'][number];
 const DAYLIGHT_CACHE_LIMIT = 16;
-const daylightCache = new Map<string, ReturnType<typeof sunriseSunsetInRange>>();
+const daylightCache = new Map<string, ReturnType<typeof siteDay>['sun']>();
 
 export interface WindgramTimeTick {
   validAt: string;
@@ -56,7 +56,7 @@ export function daylightForDate(profile: SiteForecast, dateKey: string, timeZone
   const cached = daylightCache.get(key);
   if (cached !== undefined) return cached;
   // Resolve both midnights locally: DST days can have 23 or 25 hours.
-  const daylight = sunriseSunsetInRange(latitude, longitude, localInstantMs(dateKey, 0, timeZone), localInstantMs(dateKey, 24, timeZone));
+  const daylight = siteDay(dateKey, timeZone, { lat: latitude, lon: longitude }).sun;
   if (daylightCache.size >= DAYLIGHT_CACHE_LIMIT) daylightCache.delete(daylightCache.keys().next().value!);
   daylightCache.set(key, daylight);
   return daylight;

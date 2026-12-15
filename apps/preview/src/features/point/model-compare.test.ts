@@ -55,7 +55,10 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   comparison.show(host, [DAY], 'UTC');
   // ICON-EU has the stronger climb but its run expires in 10 minutes.
   const clean = cleanAssessment();
-  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), ready('gfs', 2, 600 * MIN, clean)]);
+  const partial = ready('gfs', 2, 600 * MIN, clean);
+  if (partial.state === 'ready') Object.assign(partial.days[DAY]!, { partial: { received: 2, expected: 9 } });
+  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), partial]);
+  expect(host.querySelector('[data-partial] [aria-label="2/9 frames"]')?.textContent).toBe('2/9');
   const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
   expect(row('icon-eu').querySelector('[data-best]')).not.toBeNull();
   vi.advanceTimersByTime(11 * MIN);
@@ -107,7 +110,7 @@ it('never assigns data-best to a thunderstorm peak and renders a hazard indicato
   comparison.close();
 });
 
-it('defaults to Selected Hour on 09–18 local, toggles to Daily Peak with 0 extra fetches, leaves 3-hourly off-hours blank, and labels BL mean wind (#488)', () => {
+it('defaults to Selected Hour across day and night, toggles to Daily Peak with 0 extra fetches, leaves 3-hourly off-hours blank, and labels BL mean wind (#488)', () => {
   vi.useFakeTimers({ now: 0 });
   const window = new Window();
   vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
@@ -165,13 +168,14 @@ it('defaults to Selected Hour on 09–18 local, toggles to Daily Peak with 0 ext
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
   expect(cell('gfs').textContent).toContain('1.8');
 
-  // Night hour (02:00 CET = 01:00Z) auto-selects Daily Peak and disables Selected Hour.
+  // Night hour (02:00 CET = 01:00Z) keeps the selected exact instant and leaves off-step models blank.
   comparison.close();
   selectedIso = '2026-12-13T01:00:00Z';
   comparison.show(host, [DAY], 'Europe/Zurich');
   calls[1]!.onRows!([ready('icon-eu', 3.0, 600 * MIN), ready('gfs', 2.0, 600 * MIN)]);
-  expect(modeBtn('peak').getAttribute('aria-pressed')).toBe('true');
-  expect(modeBtn('hour').disabled).toBe(true);
+  expect(modeBtn('hour').getAttribute('aria-pressed')).toBe('true');
+  expect(modeBtn('hour').disabled).toBe(false);
+  expect(cell('icon-eu').textContent).toBe('—');
 
   comparison.close();
 });

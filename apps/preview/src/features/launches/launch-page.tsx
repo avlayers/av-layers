@@ -6,6 +6,9 @@ import {
   formatClimbRate,
   formatRunAge,
   frameStepMs,
+  expectedDaylight,
+  siteDay,
+  zoneDateKey,
   isGoneRun,
   lateRun,
   pointCardValues,
@@ -30,7 +33,6 @@ import { locateSampleCell, withinGeographicBounds } from '@av/contracts/geometry
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { sunriseSunsetInRange } from '@av/solar';
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/airspace';
 import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
@@ -52,8 +54,6 @@ import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex } from '../sites/site-slug';
 import { firstVisitTime } from '../timeline/arrival-hour';
-import { localTimeFromMs } from '../timeline/day-scale';
-import { localMs, nextDay } from '../timeline/hour-scale';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
 
@@ -175,10 +175,6 @@ async function resolvePointHorizonBuild(
 
 function modelLabel(id: ModelId): string {
   return id === AUTO_MODEL_ID ? 'Auto' : MODEL_LABELS.get(id) ?? id.toUpperCase();
-}
-
-function localDayKey(validMs: number, timeZone: string): string {
-  return localTimeFromMs(validMs, timeZone)?.day ?? new Date(validMs).toISOString().slice(0, 10);
 }
 
 function shouldHandleNav(event: MouseEvent): boolean {
@@ -869,54 +865,39 @@ export function LaunchPage({
     }));
   }, [build, series]);
 
-  // Daylight days only (drops night-only partial days like the evening before the first flying day)
-  const availableDays = useMemo(() => {
-    if (!build) return [];
-    const counts = new Map<string, number>();
+  const dates = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof siteDay>>();
+    if (!build || siteLat === null || siteLon === null) return map;
     for (const frame of build.manifest.frames) {
-      const local = localTimeFromMs(Date.parse(frame.validTime), timeZone);
-      if (!local) continue;
-      if (local.hour >= 7 && local.hour <= 19) counts.set(local.day, (counts.get(local.day) ?? 0) + 1);
-    }
-    const days = [...counts.entries()].filter(([, n]) => n >= 2).map(([day]) => day);
-    if (days.length) return days.slice(0, 7);
-    const fallback = new Set<string>();
-    for (const frame of build.manifest.frames) fallback.add(localDayKey(Date.parse(frame.validTime), timeZone));
-    return [...fallback].slice(0, 7);
-  }, [build, timeZone]);
-
-  const activeDayKey = validMs !== null ? localDayKey(validMs, timeZone) : availableDays[0] ?? null;
-
-  // Peak XC star summary per day (for day-chip swatches/badges) and peak rated lift hour for the active day
-  const daySummaries = useMemo(() => {
-    const map = new Map<string, { peak: PointHour['stars'] | null; peakScore: number; bestFrameId: string | null; bestStars: number }>();
-    for (const hour of pointHours) {
-      const local = localTimeFromMs(hour.validMs, timeZone);
-      if (!local || local.hour < 6 || local.hour > 21) continue;
-      const cur = map.get(local.day) ?? { peak: null, peakScore: -1, bestFrameId: null, bestStars: 0 };
-      const score = typeof hour.stars === 'number' ? hour.stars : hour.stars === 'hazard' ? -0.5 : -1;
-      if (score > cur.peakScore) {
-        cur.peakScore = score;
-        cur.peak = hour.stars;
-      }
-      if (typeof hour.stars === 'number' && hour.stars >= 0.5 && hour.stars > cur.bestStars) {
-        cur.bestStars = hour.stars;
-        cur.bestFrameId = hour.id;
-      }
-      map.set(local.day, cur);
+      const key = zoneDateKey(Date.parse(frame.validTime), timeZone);
+      if (!map.has(key)) map.set(key, siteDay(key, timeZone, { lat: siteLat, lon: siteLon }));
+      if (map.size === 7) break;
     }
     return map;
-  }, [pointHours, timeZone]);
-
-  const activeDayPeakId = activeDayKey ? daySummaries.get(activeDayKey)?.bestFrameId ?? null : null;
-
-  // Sunrise / sunset for the active day at the launch
-  const daylightStamp = useMemo(() => {
-    if (siteLat === null || siteLon === null || !activeDayKey) return null;
-    const sun = sunriseSunsetInRange(siteLat, siteLon, localMs(activeDayKey, 0, timeZone), localMs(nextDay(activeDayKey), 0, timeZone));
-    if (!sun) return null;
-    return `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}`;
-  }, [activeDayKey, siteLat, siteLon, timeZone]);
+  }, [build, siteLat, siteLon, timeZone]);
+  const availableDays = [...dates.keys()];
+  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : availableDays[0] ?? null;
+  const daySummaries = useMemo(() => {
+    const map = new Map<string, { peak: PointHour['stars']; bestFrameId: string | null; received: number; expected: number }>();
+    if (!build) return map;
+    for (const [day, date] of dates) {
+      map.set(day, { peak: null, bestFrameId: null, received: 0, expected: expectedDaylight(date, build) });
+    }
+    for (const hour of pointHours) {
+      const day = zoneDateKey(hour.validMs, timeZone);
+      const cur = map.get(day);
+      if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
+      cur.received++;
+      if (typeof hour.stars === 'number' && (typeof cur.peak !== 'number' || hour.stars > cur.peak)) {
+        cur.peak = hour.stars;
+        if (hour.stars >= 0.5) cur.bestFrameId = hour.id;
+      } else if (cur.peak === null && hour.stars === 'hazard') cur.peak = 'hazard';
+    }
+    return map;
+  }, [build, dates, pointHours, timeZone]);
+  const activeDayPeakId = activeDayKey ? daySummaries.get(activeDayKey)?.bestFrameId : null;
+  const sun = activeDayKey ? dates.get(activeDayKey)?.sun : null;
+  const daylightStamp = sun ? `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}` : null;
 
   // Nearest other named launches within 60 km for 1-click aspect switching
   const nearbyLaunches = useMemo(() => {
@@ -1338,6 +1319,7 @@ export function LaunchPage({
             <div class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
                 const summary = daySummaries.get(day);
+                const count = summary && summary.received < summary.expected ? `${summary.received}/${summary.expected}` : null;
                 const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
                 const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★` : null;
                 return (
@@ -1345,12 +1327,15 @@ export function LaunchPage({
                     key={day}
                     type="button"
                     class="launch-day-btn"
+                    data-partial={count ? '' : undefined}
+                    title={summary && summary.expected ? `${summary.received}/${summary.expected} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}
                   >
                     {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
                     <span>{formatShortDayLabel(day)}</span>
                     {starsNum ? <span class="launch-day-stars">{starsNum}</span> : null}
+                    {count && <small aria-label={`${count} frames`}>{count}</small>}
                   </button>
                 );
               })}
