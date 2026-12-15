@@ -51,12 +51,14 @@ function pagesOutput(base: string | undefined): Plugin {
       const headers = join(outDir, '_headers'), served = existsSync(headers) ? /^ {2}Content-Security-Policy: (.+)$/m.exec(readFileSync(headers, 'utf8'))?.[1] : undefined;
       server.middlewares.use((_request, response, next) => { response.setHeader('Content-Security-Policy', served ?? policy); next(); });
     },
-    async closeBundle() {
-      if (config.command !== 'build') return;
-      const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
-      if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
-      await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
-      await launchPreviews(config.root, outDir, policy);
+    writeBundle: {
+      order: 'post', sequential: true,
+      async handler() {
+        const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
+        if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
+        await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
+        await launchPreviews(config.root, outDir, policy);
+      }
     }
   };
 }
