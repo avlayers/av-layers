@@ -6,7 +6,7 @@ import { CHART_THEMES } from '../../themes/windgram';
 import { Glyph } from '../../ui/glyphs';
 
 const REPO = 'https://github.com/avlayers/av-layers';
-const extLink = (href: string, text: string) => <a href={href} target="_blank" rel="noopener">{text}</a>;
+const extLink = (href: string, text: string) => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
 const airspaceSnapshotDate = (tag: string): string =>
   tag.startsWith('airspace-') ? tag.slice('airspace-'.length, 'airspace-'.length + 10) : '';
 

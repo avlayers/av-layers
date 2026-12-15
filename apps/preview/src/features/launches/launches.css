@@ -51,6 +51,10 @@
     min-width: 0;
   }
 
+  .launch-sticky-right {
+    position: relative;
+  }
+
   .launch-sticky-sep {
     color: var(--av-text-faint);
     font-size: 0.81rem;
@@ -442,10 +446,6 @@
     opacity: 0.45;
     cursor: not-allowed;
     pointer-events: none;
-  }
-
-  .launch-display-pop {
-    position: relative;
   }
 
   .launch-display-body {

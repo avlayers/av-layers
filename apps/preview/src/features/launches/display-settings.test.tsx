@@ -26,7 +26,14 @@ function assertCoreCredits(container: HTMLElement) {
   expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
   expect(text).toContain('© OpenStreetMap contributors');
 
-  const hrefs = Array.from(credits!.querySelectorAll<HTMLAnchorElement>('a')).map(a => a.getAttribute('href'));
+  const anchors = Array.from(credits!.querySelectorAll<HTMLAnchorElement>('a'));
+  expect(anchors.length).toBeGreaterThan(0);
+  for (const anchor of anchors) {
+    expect(anchor.getAttribute('target')).toBe('_blank');
+    expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
+  }
+
+  const hrefs = anchors.map(a => a.getAttribute('href'));
   expect(hrefs).toEqual(expect.arrayContaining([
     'https://www.noaa.gov/',
     'https://opendata.dwd.de/',
