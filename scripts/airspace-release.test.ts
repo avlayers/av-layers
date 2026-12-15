@@ -4,19 +4,22 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   archiveAssetName,
   buildAirspaceManifest,
+  checkAirspaceReleases,
   fetchAirspaceReleases,
   manifestAssetName,
   parseAirspaceManifest,
   parseTileCount,
+  runCli,
   selectAirspaceReleases,
   sha256Hex,
   type GitHubRelease,
   type ReleaseClient
 } from './airspace-release.js';
+import { TILE_FORMAT } from '../apps/preview/src/features/airspace/airspace-format.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -323,5 +326,104 @@ describe('fetchAirspaceReleases', () => {
       'Skipping unverified legacy airspace release airspace-2026-11-10-1 without manifest-v1.json',
       'Airspace airspace-2026-11-15-2 is 29 days old'
     ]);
+  });
+});
+
+describe('checkAirspaceReleases and check CLI', () => {
+  it('passes without downloading assets when a published non-draft release matches TILE_FORMAT with its manifest', async () => {
+    const downloadAsset = vi.fn<ReleaseClient['downloadAsset']>();
+    const extractArchive = vi.fn<ReleaseClient['extractArchive']>();
+    const archive = archiveAssetName(TILE_FORMAT);
+    const manifest = manifestAssetName(TILE_FORMAT);
+    const client: ReleaseClient = {
+      async listReleases() {
+        return [
+          { tag_name: 'airspace-2026-12-15-9', draft: true, published_at: null, assets: [{ name: archive }, { name: manifest }] },
+          { tag_name: 'airspace-2026-12-14-3', draft: false, published_at: '2026-12-14T05:00:00Z', assets: [{ name: archive }, { name: manifest }] },
+          { tag_name: 'airspace-2026-12-07-2', draft: false, published_at: '2026-12-07T05:00:00Z', assets: [{ name: archive }] }
+        ];
+      },
+      downloadAsset,
+      extractArchive
+    };
+
+    const result = await checkAirspaceReleases({ repo: 'avlayers/av-layers', client });
+
+    expect(result).toEqual({
+      primaryTag: 'airspace-2026-12-14-3',
+      selectedTags: ['airspace-2026-12-14-3'],
+      skippedLegacy: ['airspace-2026-12-07-2'],
+      warnings: [`Skipping unverified legacy airspace release airspace-2026-12-07-2 without ${manifest}`]
+    });
+    expect(downloadAsset).not.toHaveBeenCalled();
+    expect(extractArchive).not.toHaveBeenCalled();
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runCli(['check', '--repo', 'avlayers/av-layers'], client);
+      expect(logSpy).toHaveBeenCalledWith(`::warning::Skipping unverified legacy airspace release airspace-2026-12-07-2 without ${manifest}`);
+      expect(logSpy).toHaveBeenCalledWith(`Airspace release check passed (v${TILE_FORMAT}): airspace-2026-12-14-3`);
+    } finally {
+      logSpy.mockRestore();
+    }
+    expect(downloadAsset).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when no published release matches TILE_FORMAT or an explicit --format', async () => {
+    const nextFormat = TILE_FORMAT + 1;
+    const client: ReleaseClient = {
+      async listReleases() {
+        return [
+          {
+            tag_name: 'airspace-2026-12-15-2',
+            draft: true,
+            published_at: null,
+            assets: [{ name: archiveAssetName(nextFormat) }, { name: manifestAssetName(nextFormat) }]
+          },
+          {
+            tag_name: 'airspace-2026-12-14-1',
+            draft: false,
+            published_at: '2026-12-14T05:00:00Z',
+            assets: [{ name: archiveAssetName(TILE_FORMAT) }, { name: manifestAssetName(TILE_FORMAT) }]
+          }
+        ];
+      },
+      async downloadAsset() { throw new Error('downloadAsset must not be called by check'); },
+      async extractArchive() { throw new Error('extractArchive must not be called by check'); }
+    };
+
+    await expect(
+      runCli(['check', '--repo', 'avlayers/av-layers', '--format', String(nextFormat)], client)
+    ).rejects.toThrow(new RegExp(`No published airspace release found for tile format v${nextFormat} \\(published formats: v${TILE_FORMAT}\\)`));
+  });
+
+  it('fails closed when the newest matching published release lacks its manifest', async () => {
+    const archive = archiveAssetName(TILE_FORMAT);
+    const manifest = manifestAssetName(TILE_FORMAT);
+    const client: ReleaseClient = {
+      async listReleases() {
+        return [
+          { tag_name: 'airspace-2026-12-14-2', draft: false, published_at: '2026-12-14T05:00:00Z', assets: [{ name: archive }] },
+          { tag_name: 'airspace-2026-12-07-1', draft: false, published_at: '2026-12-07T05:00:00Z', assets: [{ name: archive }, { name: manifest }] }
+        ];
+      },
+      async downloadAsset() { throw new Error('downloadAsset must not be called by check'); },
+      async extractArchive() { throw new Error('extractArchive must not be called by check'); }
+    };
+
+    await expect(runCli(['check', '--repo', 'avlayers/av-layers'], client)).rejects.toThrow(
+      new RegExp(`airspace-2026-12-14-2 is missing ${manifest.replace('.', '\\.')}`)
+    );
+  });
+
+  it('rejects invalid --format values in check CLI', async () => {
+    const client: ReleaseClient = {
+      async listReleases() { return []; },
+      async downloadAsset() { throw new Error('unexpected'); },
+      async extractArchive() { throw new Error('unexpected'); }
+    };
+
+    await expect(runCli(['check', '--repo', 'avlayers/av-layers', '--format', '0'], client)).rejects.toThrow(/Invalid --format value/);
+    await expect(runCli(['check', '--repo', 'avlayers/av-layers', '--format', 'abc'], client)).rejects.toThrow(/Invalid --format value/);
   });
 });
