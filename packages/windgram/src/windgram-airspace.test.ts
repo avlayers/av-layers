@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { airspaceRows, pointZonesAt, routeAirspaceMarkup, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceLinesMarkup, airspaceRows, pointZonesAt, routeAirspaceMarkup, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 import { flightLevelM } from './airspace-limit.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
@@ -10,6 +10,25 @@ const scale = { top: 10, bottom: 210, floorM: 0, topM: 4000 };
 const level = (pressureHpa: number, heightM: number) => ({ pressureHpa, heightM }) as never;
 
 describe('pointZonesAt', () => {
+  it('labels equipment zones and dashes both boundaries', () => {
+    const svg = airspaceLinesMarkup(scale, [
+      { tag: 'TMZ G', kind: 'radio', equipment: 'TMZ', cls: 'G', floor: { m: 500, text: '500' }, ceiling: { m: 2000, text: '2000' } }
+    ], [[{ x: 0, hour: undefined }, { x: 50, hour: undefined }]]);
+    expect(svg).toContain('>TMZ</text>');
+    expect(svg.match(/data-ceiling/g)).toHaveLength(2);
+  });
+
+  it('breaks only the AGL boundary where terrain is missing', () => {
+    const zone = { tag: 'TMZ G', kind: 'radio', equipment: 'TMZ', cls: 'G', floor: { m: 500, agl: true, text: '500 AGL' }, ceiling: { m: 2000, text: '2000' } } as const;
+    const hour = { modelTerrainM: 500 } as never;
+    const run = [0, 10, 20, 30, 40].map(x => ({ x, hour: x === 20 ? undefined : hour }));
+    const svg = airspaceLinesMarkup(scale, [zone], [run]);
+    expect(svg).toContain('M0 160L10 160M30 160L40 160');
+    expect(svg).toContain('M0 110L10 110L20 110L30 110L40 110');
+    expect(svg).toContain('>TMZ</text>');
+    expect(pointZonesAt(scale, [zone], undefined)[0]).toMatchObject({ floor: null, ceiling: 2000 });
+  });
+
   it('names the zones over the point in readout order, flight levels on the hour, only the lowest floor above the chart', () => {
     const hour = { levels: [level(1000, 100), level(850, 1500), level(700, 3100)], modelTerrainM: 400, fineTerrainM: null } as never;
     const zones = pointZonesAt(scale, [
@@ -47,6 +66,32 @@ describe('charts', () => {
     const zone = (tag: string, kind: 'ctl' | 'nogo' | 'danger' | 'radio', fromM: number, toM: number, floorM: number | null, ceilingM: number | null, boxed = true) =>
       ({ tag, kind, boxed, fromM, toM, floorM, ceilingM });
     const ctr = zone('CTR', 'ctl', 0, 5000, null, 1000), tma = zone('TMA', 'ctl', 5000.3, 9000, 1500, 3000);
+
+    it('draws equipment over exact spans without shading or blocking a gap', () => {
+      const tmz = { ...zone('TMZ G', 'radio', 0, 4000, null, 1000, false), equipment: 'TMZ' as const,
+        spans: [[0, 1700], [2000, 4000]] as const };
+      const { shade, line } = routeAirspaceMarkup(scale, x, [tmz]);
+      expect(shade).toBe('');
+      expect(line.match(/class="wg-equipment"/g)).toHaveLength(2);
+      expect(line).toContain('width="17"');
+      expect(routeBoxAt(scale, [tmz], 3000, 800)).toBeUndefined();
+      expect(routeZonesAt(scale, [tmz], 1800, 1900)).toEqual([]);
+      const missing = routeAirspaceMarkup(scale, x, [{ ...tmz, terrainMissing: true }]);
+      expect(missing.line).toContain('>TMZ</text>');
+      expect(missing.line).toContain('M0 160h17');
+      expect(missing.line).not.toContain('<rect');
+    });
+
+    it('stacks adjacent equipment labels inside the right edge without moving their spans', () => {
+      const { line } = routeAirspaceMarkup(scale, x, [
+        { ...zone('RMZ G', 'radio', 9300, 9700, null, 2000, false), equipment: 'RMZ' },
+        { ...zone('TMZ G', 'radio', 9800, 10000, null, 2000, false), equipment: 'TMZ' }
+      ], undefined, 100);
+      expect(line).toContain('x="93" y="110" width="4"');
+      expect(line).toContain('x="98" y="110" width="2"');
+      expect(line).toContain('<text x="71" y="122"');
+      expect(line).toContain('<text x="71" y="134"');
+    });
 
     it('hatches each volume and draws individual [floor, ceiling] perimeters without joining unrelated heights', () => {
       const { shade, line } = routeAirspaceMarkup(scale, x, [ctr, tma, zone('R', 'nogo', 20_000, 21_000, null, 1000)]);

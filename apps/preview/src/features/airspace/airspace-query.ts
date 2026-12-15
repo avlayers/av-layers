@@ -3,7 +3,7 @@ import { PbfReader } from 'pbf';
 import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
-  boxText, ceilingHighM, floorLowM, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
+  boxText, ceilingHighM, limitText, floorLowM, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
   type AirspaceLimit, type AreaProps
 } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
@@ -137,6 +137,14 @@ async function airspaceOver(lat: number, lon: number): Promise<AreaProps[]> {
   return overIn(await partsIn(x, y), px, py);
 }
 
+function identity(props: AreaProps, floor: AirspaceLimit, ceiling: AirspaceLimit) {
+  const kind = props.k as ChartAirspace['kind'];
+  const equipment: ChartAirspace['equipment'] = props.e === 5 ? 'TMZ' : props.e === 6 ? 'RMZ' : undefined;
+  if (!equipment || kind !== 'radio') return { kind, tag: tagText(props.s, props.c, floor, ceiling) };
+  const tag = [equipment, props.n, props.c, `${limitText(floor)}–${limitText(ceiling)}`].filter(Boolean).join(' ');
+  return { kind, tag, equipment } as const;
+}
+
 const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: parseLimitKey(props.t) });
 
 /** Airspace over the point for the Windgram, lowest floor first: flight levels drawn on each hour's pressure, AGL on the chart's ground. */
@@ -147,7 +155,7 @@ export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspac
       : { m: limitMetres(limit), ...limit.d === 'GND' ? { agl: true } : {}, text: boxText(limit) };
   return (await airspaceOver(lat, lon)).sort((a, b) => a.lo - b.lo).map(props => {
     const { floor, ceiling } = limits(props);
-    return { tag: tagText(props.s, props.c, floor, ceiling), kind: props.k as ChartAirspace['kind'], cls: props.c, floor: isSurface(floor) ? null : chartLimit(floor, false), ceiling: chartLimit(ceiling, true) };
+    return { ...identity(props, floor, ceiling), cls: props.c, floor: isSurface(floor) ? null : chartLimit(floor, false), ceiling: chartLimit(ceiling, true) };
   });
 }
 
@@ -213,15 +221,17 @@ export async function airspaceAlong(
   const groundIn = (fromM: number, toM: number) => {
     const inReach = (heights: ArrayLike<number>) => Array.from(heights).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
     const lows = inReach(groundLow), highs = inReach(ground);
-    return { low: lows.length ? Math.min(...lows) : 0, high: highs.length ? Math.max(...highs) : null };
+    return { low: lows.length ? Math.min(...lows) : null, high: highs.length ? Math.max(...highs) : null };
   };
   const zones = [...runs.values()].flat().map(({ props, fromM, toM, spans }) => {
     const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
     const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND', unknownTop = agl(ceiling) && high === null;
+    const unknownFloor = props.e && agl(floor) && !isSurface(floor) && low === null;
     return {
-      tag: tagText(props.s, props.c, floor, ceiling), kind, fromM, toM, ...spans.length > 1 ? { spans } : {},
-      floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
+      ...identity(props, floor, ceiling), fromM, toM, ...spans.length > 1 ? { spans } : {},
+      floorM: isSurface(floor) || unknownFloor ? null : agl(floor) ? limitMetres(floor) + (low ?? 0) : floorLowM(floor),
       ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
+      ...props.e && (unknownTop || unknownFloor) ? { terrainMissing: true } : {},
       ...floor.u === 'FL' ? { flFloor: true } : {},
       boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !unknownTop
     };

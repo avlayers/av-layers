@@ -110,9 +110,9 @@ export function Verdict({ stars, cueOpen, onToggleCue }: { stars: PointCardStars
 /** The airspace over the point, as a VFR chart prints it. */
 export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
   const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
-  const content = airspace.unknown ? (
+  const limit = airspace.unknown ? (
     <span class="point-airspace-badge">?</span>
-  ) : (
+  ) : kind === 'radio' ? null : (
     <>
       <span class="point-airspace-badge" data-inside={inside ? '' : undefined} data-kind={kind}>
         {kind === 'ctl' ? cls : <Glyph id="no-go" width={11} height={11} stroke-width="2.4" />}
@@ -121,9 +121,14 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
       {tags.length > 1 ? <span class="point-airspace-more">+{tags.length - 1}</span> : null}
     </>
   );
-  const title = airspace.unknown ? "Airspace didn't load" : tags.join('\n');
-  const label = airspace.unknown ? "Airspace didn't load" : `Airspace ${top} over ${bottom}: ${tags.join(', ')}`;
-  const swatch = airspace.unknown ? 'var(--av-text-muted)' : kind === 'ctl' ? airspaceControl : airspaceNoGo;
+  const equipment = airspace.equipment ?? [];
+  const content = <>{limit}{equipment.length > 0 && (
+    <span class="point-equipment">{[...new Set(equipment.map(item => item.code))].map(code => <span key={code}>{code}</span>)}</span>
+  )}</>;
+  const names = [...tags, ...equipment.map(item => item.tag)];
+  const title = airspace.unknown ? "Airspace didn't load" : names.join('\n');
+  const label = airspace.unknown ? title : `Airspace ${top ? `${top} over ${bottom}: ` : ''}${names.join(', ')}`;
+  const swatch = airspace.unknown ? 'var(--av-text-muted)' : kind === 'ctl' || kind === 'radio' ? airspaceControl : airspaceNoGo;
   if (!onOpen) {
     return <span class="point-airspace" title={title} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': swatch }} onClick={event => event.stopPropagation()}>{content}</span>;
   }

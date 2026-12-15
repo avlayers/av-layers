@@ -24,3 +24,7 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
 - Local runs: copy a build's `tiles/` to `apps/preview/public/airspace/<tag>/` and start the app with `VITE_AIRSPACE=<tag>`.
 - Offline packs hold the deployed tag's tiles; their next sync (automatic online, except on Save-Data or 2G) replaces them.
 - Publishing: [operations](../../../../../docs/operations.md#airspace-data).
+
+Area tile v2 records the OpenAIP type for TMZ and RMZ in `e`. The point card lists each requirement beside
+the flight limit. Dashed chart bounds follow the same zones. V1 radio zones stay generic. Deploys verify and
+retain the previous tag across the transition. The archive migration in #405 can reuse these properties.

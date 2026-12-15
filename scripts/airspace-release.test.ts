@@ -277,6 +277,9 @@ describe('fetchAirspaceReleases', () => {
     expect(result.primaryTag).toBe('airspace-2026-12-14-2');
     expect(result.stagedTags).toEqual(['airspace-2026-12-14-2']);
     expect(existsSync(join(destRoot, 'airspace-2026-12-07-1'))).toBe(false);
+    const mixed = await fetchAirspaceReleases({ repo: 'avlayers/av-layers', client, destRoot: await makeTempDir() });
+    expect(mixed.stagedTags).toEqual(['airspace-2026-12-14-2', 'airspace-2026-12-07-1']);
+    expect(mixed.stagedTags.map(tag => mixed.manifests[tag]?.format)).toEqual([2, 1]);
   });
 
   it('fails closed when extracted tiles.json count disagrees with manifest.tileCount', async () => {
@@ -365,7 +368,7 @@ describe('checkAirspaceReleases and check CLI', () => {
     try {
       await runCli(['check', '--repo', 'avlayers/av-layers'], client);
       expect(logSpy).toHaveBeenCalledWith(`::warning::Skipping unverified legacy airspace release airspace-2026-12-07-2 without ${manifest}`);
-      expect(logSpy).toHaveBeenCalledWith(`Airspace release check passed (v${TILE_FORMAT}): airspace-2026-12-14-3`);
+      expect(logSpy).toHaveBeenCalledWith(`Airspace release check passed: airspace-2026-12-14-3`);
     } finally {
       logSpy.mockRestore();
     }

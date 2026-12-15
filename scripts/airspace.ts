@@ -122,7 +122,8 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
   }
   const name = record.name.replace(/\s+/g, ' ').trim();
   const lo = Math.round(floorLowM(floor));
-  const props = { id: record._id, k: kind, c: cls, s: shortName(record.type, name), n: name, f: limitKey(floor), t: limitKey(ceiling), lo };
+  const props: Omit<AreaProps, 'r'> = { id: record._id, k: kind, c: cls, s: shortName(record.type, name), n: name, f: limitKey(floor), t: limitKey(ceiling), lo };
+  if (record.type === 5 || record.type === 6) props.e = record.type;
   const labelProps: LabelProps = { k: kind, lab: floorText(floor, ceiling), lo, pri: labelPriority(kind, lo) };
   const kept: AreaFeature[] = [];
   const labels: LabelFeature[] = [];

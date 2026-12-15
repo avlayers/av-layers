@@ -186,7 +186,7 @@ export function shortName(type: number, name: string): string {
 /** Tile zoom (overzoomed by the map) and extent: one unit is about 38 m at the equator. */
 export const TILE_ZOOM = 7, TILE_EXTENT = 8192;
 /** Version of this tile contract. Raise it with any change the app reads differently: a release names it in its `tiles-v<n>.tgz`, and the deploy serves only releases of the app's version. */
-export const TILE_FORMAT = 1;
+export const TILE_FORMAT = 2;
 /** A tile's number in `tiles.json`, the index of tiles a release holds. */
 export const tileKey = (x: number, y: number) => x * 2 ** TILE_ZOOM + y;
 
@@ -194,6 +194,8 @@ export const tileKey = (x: number, y: number) => x * 2 ** TILE_ZOOM + y;
 export interface AreaProps {
   /** OpenAIP `_id`. */
   id: string;
+  /** OpenAIP equipment type. Absent on v1 and other dashed zones. */
+  e?: 5 | 6;
   k: AirspaceKind;
   /** ICAO class letter, or ''. */
   c: string;

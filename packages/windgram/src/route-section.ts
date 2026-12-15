@@ -259,7 +259,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const near = known.filter((point, i) => (known[i - 1]?.atM ?? point.atM) <= toM && (known[i + 1]?.atM ?? point.atM) >= fromM);
     return near.length ? Math.min(...near.map(point => point.m)) : NaN;
   };
-  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround, right) : null;
   // Airspace that failed to load: a strip of grey dots on the chart's paper along the foot of the plot, over the ground.
   const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
 

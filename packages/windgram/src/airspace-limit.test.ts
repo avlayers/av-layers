@@ -34,6 +34,16 @@ describe('cardAirspace', () => {
     ({ tag, kind, cls, floor, ceiling });
   const ctr = zone('CTR', 'ctl', null, at(1219, '4000')), tma = zone('TMA', 'ctl', at(2240, 'FL95', { fl: 95 }), at(6000, 'FL195', { fl: 195 }), 'C');
 
+  it('lists class G requirements separately from ceiling rank and zone count', () => {
+    const radio = zone('G', 'radio', null, at(2000), 'G');
+    const tmz = { ...radio, equipment: 'TMZ' as const }, rmz = { ...radio, equipment: 'RMZ' as const };
+    expect(cardAirspace([tmz], hour)).toMatchObject({ equipment: [{ code: 'TMZ' }], tags: [], top: '' });
+    expect(cardAirspace([rmz], undefined)?.equipment?.[0]?.code).toBe('RMZ');
+    expect(cardAirspace([tmz, ctr, rmz], hour)).toMatchObject({ tags: ['CTR'], top: '4000', equipment: [{ code: 'TMZ' }, { code: 'RMZ' }] });
+    expect(cardAirspace([tmz], hour, 2100)).toBeNull();
+    expect(cardAirspace([radio], hour)).toBeNull();
+  });
+
   it('is the zone you are in from the surface, as published, the others listed after it', () => {
     expect(cardAirspace([tma, ctr], hour)).toEqual({ kind: 'ctl', cls: 'D', inside: true, top: '4000', bottom: 'SFC', tags: ['CTR', 'TMA'] });
     expect(cardAirspace([zone('CTR', 'ctl', null, null)], hour)).toMatchObject({ top: 'UNL', bottom: 'SFC' });

@@ -11,7 +11,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { DayStrip, hazardCue } from './point-widgets';
+import { AirspaceBox, DayStrip, hazardCue } from './point-widgets';
 import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
@@ -67,6 +67,15 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
 });
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
+
+it('stacks equipment badges separately from the limit count and exposes each zone', () => {
+  const equipment = [{ code: 'TMZ', tag: 'TMZ East G SFC–FL95' }, { code: 'RMZ', tag: 'RMZ West G SFC–FL55' }] as const;
+  const box = renderToString(<AirspaceBox theme="stone" onOpen={null}
+    airspace={{ equipment, kind: 'ctl', cls: 'D', tags: ['CTR'], inside: true, bottom: 'SFC', top: '2500' }} />);
+  expect(box).toContain('<span>TMZ</span><span>RMZ</span>');
+  expect(box).not.toContain('point-airspace-more');
+  for (const { tag } of equipment) expect(box).toContain(tag);
+});
 
 it('says the ground wind and the launch sectors, and when the sectors come from terrain', () => {
   const sectors = 2 | 1 << 2 | 2 << 14;

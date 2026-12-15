@@ -192,6 +192,8 @@
   .point-airspace-badge[data-inside] { background: var(--swatch-bg); color: var(--av-surface); }
   .point-airspace-badge[data-kind="danger"] { box-shadow: none; outline: 1.4px dashed var(--swatch-bg); outline-offset: -1.4px; }
   .point-airspace-badge[data-kind="danger"][data-inside] { outline-color: var(--av-surface); outline-offset: -3px; }
+  .point-equipment { display: grid; gap: 1px; color: var(--av-text); font-size: 0.66rem; line-height: 12px; }
+  .point-equipment > span { padding: 0 2px; border: 1px dashed currentcolor; border-radius: 3px; }
   .point-airspace-box { display: inline-grid; justify-items: center; font-size: 0.66rem; line-height: 12px; }
   .point-airspace-box > :first-child { border-bottom: 1.2px solid currentcolor; }
   .point-airspace-more { color: var(--av-text-muted); font-size: 0.75rem; }
