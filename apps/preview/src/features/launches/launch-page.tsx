@@ -76,8 +76,7 @@ export interface LaunchPageProps {
   readonly now?: () => number;
 }
 
-const loadOffline = () => import('../packs/launch-offline');
-const loadHeld = () => loadOffline().then(m => m.fromPack);
+const loadHeld = () => import('../packs/launch-offline').then(m => m.fromPack);
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 
@@ -248,7 +247,7 @@ function onResume(check: () => void) {
 /** The worker can have no catalog during a rollback. Read persisted withdrawals even then. */
 async function deviceWithdrawals() {
   if (!hasPacks() || !packsSupported()) return;
-  const { openPackStore, withdrawn } = await loadOffline();
+  const { openPackStore, withdrawn } = await import('../packs/launch-offline');
   const db = await openPackStore();
   try {
     const blocked = withdrawn(await db.get('meta', 'withdrawn'));
@@ -499,7 +498,7 @@ export function LaunchPage({
     const resolve = async () => {
       let fallback: Site | null = null;
       if (route.slug && hasPacks() && packsSupported()) {
-        fallback = await loadOffline().then(module => module.savedLaunch(route.slug!)).catch(() => null);
+        fallback = await import('../packs/launch-offline').then(module => module.savedLaunch(route.slug!)).catch(() => null);
         if (!active) return;
         if (fallback) {
           setSite(fallback);
@@ -1045,7 +1044,7 @@ export function LaunchPage({
 
   const isSaved = site !== null && saved(site);
   useEffect(() => {
-    if (isSaved && !Download && packsSupported()) void loadOffline().then(module => setDownload(() => module.LaunchDownload), () => {});
+    if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);
   const savedFallback = !online.value ? savedList.map(item =>
     <a key={launchPageUrl(item)} class="launch-btn" href={launchPageUrl(item)}>{item.name}</a>) : null;
@@ -1164,7 +1163,7 @@ export function LaunchPage({
               aria-label={isSaved ? 'Remove saved place' : 'Save place'}
               title={isSaved ? 'Remove saved place' : 'Save place'}
               onClick={() => {
-                if (isSaved && packsSupported()) void loadOffline().then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
+                if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
                 setStarred(!isSaved);
                 onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) });
               }}
