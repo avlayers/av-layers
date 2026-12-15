@@ -2,57 +2,81 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { frameIntent } from '../../app/frame-intent';
+import type { WindReference } from '@av/client/wind';
 import type { WindHeight, WindStatus } from './wind-model';
 
-const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<WindHeight>; heights: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
+const keyOf = (height: WindHeight, ref: WindReference = 'agl') => typeof height === 'number' ? `${ref}:${height}` : String(height);
 
-vi.mock('@av/client/wind', () => ({
-  WindCapacityError: class extends Error { readonly code = 'capacity'; },
-  WindDataSource: class {
-    get isOverview() { return wind.overview; }
-    readonly overviewStride = wind.stride;
-    readonly admitted = undefined;
-    readonly horizon: number | undefined;
-    signal: AbortSignal | undefined;
-    frame = '';
-    readonly prepared = new Set<WindHeight>();
-    readonly heights = new Set<WindHeight>();
-    constructor(_baseUrl?: string, options?: { horizon?: number }) { this.horizon = options?.horizon; wind.sources.push(this); }
-    readonly load = vi.fn(async (request?: { frame?: string; height?: WindHeight; overview?: boolean; signal?: AbortSignal }) => {
-      this.frame = request?.frame ?? '';
-      this.signal = request?.signal;
-      this.heights.add(request?.height ?? 'surface');
-      wind.overviews.set(this.frame, request?.overview === true);
-      wind.loads.push(this.frame);
-      const pending = wind.loadGate?.(this.frame);
-      if (pending) await pending;
-      if (wind.capacity.has(this.frame)) throw new RangeError('Wind cache exceeds byte budget');
-      return wind.unavailable.has(this.frame) ? 'unavailable' : wind.status;
-    });
-    readonly dispose = vi.fn(() => { wind.bytes = Math.max(0, wind.bytes - 1024); });
-    readonly sample = vi.fn((_lat: number, _lon: number, height: WindHeight) => ({ u: 1, v: 2, status: 'valid', height }));
-    readonly prepare = vi.fn((height: WindHeight) => { this.prepared.add(height); return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `prepared:${height}` }; });
-    readonly prepareAsync = async (height: WindHeight) => this.prepare(height);
-    readonly hasPrepared = (height: WindHeight) => this.prepared.has(height);
-    readonly hasHeight = (height: WindHeight) => !wind.overview || this.heights.has(height);
-    readonly loadHeight = vi.fn(async (height: WindHeight) => { this.heights.add(height); });
-    readonly trimHeights = vi.fn((height: WindHeight, retain?: WindHeight) => {
-      for (const item of [...this.heights]) if (item !== height && item !== retain) this.heights.delete(item);
-    });
-    readonly keepHeights = vi.fn<(heights: WindHeight[]) => void>();
-    readonly warmHeight = vi.fn(async (height: WindHeight, signal: AbortSignal) => { wind.warmed.push({ frame: this.frame, height, signal }); await wind.gate; });
-  }
-}));
+const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', sampleStatus: 'valid' as 'valid' | 'no-lift' | 'unavailable', bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<string>; heights: Set<string>; prepare: ReturnType<typeof vi.fn>; keepHeights: (heights: WindHeight[], ref?: WindReference) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; reference: WindReference; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
+
+vi.mock('@av/client/wind', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/client/wind')>();
+  return {
+    ...actual,
+    WindCapacityError: class extends Error { readonly code = 'capacity'; },
+    WindDataSource: class {
+      get isOverview() { return wind.overview; }
+      readonly overviewStride = wind.stride;
+      readonly admitted = undefined;
+      readonly horizon: number | undefined;
+      signal: AbortSignal | undefined;
+      frame = '';
+      readonly prepared = new Set<string>();
+      readonly heights = new Set<string>();
+      constructor(_baseUrl?: string, options?: { horizon?: number }) { this.horizon = options?.horizon; wind.sources.push(this); }
+      readonly load = vi.fn(async (request?: { frame?: string; height?: WindHeight; reference?: WindReference; overview?: boolean; signal?: AbortSignal }) => {
+        this.frame = request?.frame ?? '';
+        this.signal = request?.signal;
+        this.heights.add(keyOf(request?.height ?? 'surface', request?.reference ?? 'agl'));
+        wind.overviews.set(this.frame, request?.overview === true);
+        wind.loads.push(this.frame);
+        const pending = wind.loadGate?.(this.frame);
+        if (pending) await pending;
+        if (wind.capacity.has(this.frame)) throw new RangeError('Wind cache exceeds byte budget');
+        return wind.unavailable.has(this.frame) ? 'unavailable' : wind.status;
+      });
+      readonly dispose = vi.fn(() => { wind.bytes = Math.max(0, wind.bytes - 1024); });
+      readonly sample = vi.fn((_lat: number, _lon: number, height: WindHeight, reference: WindReference = 'agl') => ({
+        u: wind.sampleStatus === 'valid' ? 1 : null,
+        v: wind.sampleStatus === 'valid' ? 2 : null,
+        status: wind.sampleStatus,
+        height,
+        reference
+      }));
+      readonly sampleRender = vi.fn((lat: number, lon: number, height: WindHeight, reference: WindReference = 'agl') => this.sample(lat, lon, height, reference));
+      readonly prepare = vi.fn((height: WindHeight, _size?: number, reference: WindReference = 'agl') => {
+        const k = keyOf(height, reference);
+        this.prepared.add(k);
+        const data = new Uint8Array([128, 128, 0, wind.sampleStatus === 'valid' ? 255 : 0]);
+        return { bounds: [40, 35, 50, 45] as [number, number, number, number], data, size: 1, height, key: `prepared:${k}` };
+      });
+      readonly prepareAsync = async (height: WindHeight, options?: { reference?: WindReference }) => {
+        const ref = options?.reference ?? 'agl';
+        if (wind.overview && !this.hasHeight(height, ref)) await this.loadHeight(height, undefined, true, ref);
+        return this.prepare(height, undefined, ref);
+      };
+      readonly hasPrepared = (height: WindHeight, _size?: number, reference: WindReference = 'agl') => this.prepared.has(keyOf(height, reference));
+      readonly hasHeight = (height: WindHeight, reference: WindReference = 'agl') => !wind.overview || this.heights.has(keyOf(height, reference));
+      readonly loadHeight = vi.fn(async (height: WindHeight, _signal?: AbortSignal, _evict?: boolean, reference: WindReference = 'agl') => { this.heights.add(keyOf(height, reference)); });
+      readonly trimHeights = vi.fn((height: WindHeight, retain?: WindHeight, reference: WindReference = 'agl', retainReference: WindReference = 'agl') => {
+        const keepA = keyOf(height, reference), keepB = retain !== undefined ? keyOf(retain, retainReference) : null;
+        for (const item of [...this.heights]) if (item !== keepA && item !== keepB) this.heights.delete(item);
+      });
+      readonly keepHeights = vi.fn<(heights: WindHeight[], ref?: WindReference) => void>();
+      readonly warmHeight = vi.fn(async (height: WindHeight, signal: AbortSignal, reference: WindReference = 'agl') => { wind.warmed.push({ frame: this.frame, height, reference, signal }); await wind.gate; });
+    }
+  };
+});
 
 vi.mock('../../platform/discovery', async importOriginal => ({ ...await importOriginal<typeof import('../../platform/discovery')>(), windDetailMissed: (buildId: string) => { wind.detailChecked.push(buildId); return wind.detailMissing; } }));
 
 import { createWindSession, warmOrder } from './wind-session';
 
 const opened: Array<{ destroy(): void }> = [];
-afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.unstubAllGlobals(); });
+afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.unstubAllGlobals(); });
 
 function harness(initialZoom = 5, frameCount?: number) {
-  wind.status = 'ready'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
+  wind.status = 'ready'; wind.sampleStatus = 'valid'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
   const withWind = (suffix: string) => {
     const build = fixtureBuild({ buildId: `20260101T000000Z-${suffix.repeat(36)}` });
     (build as { expiresAtMs: number }).expiresAtMs = Date.now() + 86_400_000;
@@ -69,7 +93,7 @@ function harness(initialZoom = 5, frameCount?: number) {
   const buildA = withWind('a'), buildB = withWind('b');
   const framesA = renderedFrames(buildA.manifest), framesB = renderedFrames(buildB.manifest);
   const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [];
-  let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', failed = false, zoom = initialZoom;
+  let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', reference: WindReference = 'agl', failed = false, zoom = initialZoom;
   let shownHour: { build: typeof buildA; frame: string } | null = null;
   let bounds = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
   const clear = vi.fn(), prepared = vi.fn(), install = vi.fn(), pointWind = vi.fn();
@@ -84,7 +108,7 @@ function harness(initialZoom = 5, frameCount?: number) {
       status: status => statuses.push(status), quality: overview => qualities.push(overview),
       displayed: value => displayed.push(value), reservation: vi.fn(), pointWind
     },
-    state: () => ({ build, selectedFrame: frame, height, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
+    state: () => ({ build, selectedFrame: frame, height, reference, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
     shownHour: () => shownHour,
     replacementFailed: () => failed
   });
@@ -93,8 +117,8 @@ function harness(initialZoom = 5, frameCount?: number) {
     session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, clear, prepared, install, pointWind,
     setBuild: (value: typeof buildA) => { build = value; }, setFrame: (value: string) => { frame = value; },
     setDisplayed: (value: typeof shownHour) => { shownHour = value; }, setFailed: (value: boolean) => { failed = value; },
-    setHeight: (value: WindHeight) => { height = value; }, setBounds: (value: typeof bounds) => { bounds = value; },
-    setZoom: (value: number) => { zoom = value; }
+    setHeight: (value: WindHeight) => { height = value; }, setReference: (value: WindReference) => { reference = value; },
+    setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; }
   };
 }
 
@@ -162,7 +186,7 @@ describe('wind session acquisition and presentation status', () => {
     expect(wind.warmed).toHaveLength(0);
     // One stop either side, then Top of lift and Ground; the ones already prepared are kept first.
     await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750, 250, 'lift', 'surface']));
-    expect(wind.sources[0]!.keepHeights).toHaveBeenCalledWith([750, 250, 'lift', 'surface']);
+    expect(wind.sources[0]!.keepHeights).toHaveBeenCalledWith([750, 250, 'lift', 'surface'], 'agl');
     expect(wind.warmed.every(item => item.frame === test.framesA[0]!.id && !item.signal.aborted)).toBe(true);
     test.setFrame(test.framesA[1]!.id);
     test.session.update();
@@ -196,13 +220,17 @@ describe('wind session acquisition and presentation status', () => {
     expect(wind.warmed[0]!.signal.aborted).toBe(true);
   });
 
-  it('orders warm heights by the likely next switch, Ground and Top of lift included', () => {
+  it('orders warm heights by the likely next switch, Ground and Top of lift included, across AGL and MSL ladders', () => {
     expect(warmOrder(500, 500)).toEqual([750, 250, 'lift', 'surface']);
     expect(warmOrder(20, 20)).toEqual([100, 'lift', 'surface']);
     expect(warmOrder(4000, 4000)).toEqual([3000, 'lift', 'surface']);
     expect(warmOrder('surface', 1000)).toEqual([1000, 'lift', 1500, 750]);
     expect(warmOrder('lift', 20)).toEqual([20, 'surface', 100]);
     expect(warmOrder('lift', undefined)).toEqual(['surface']);
+    expect(warmOrder(100, 100, 'msl')).toEqual([250, 'lift', 'surface']);
+    expect(warmOrder(3500, 3500, 'msl')).toEqual([4500, 3000, 'lift', 'surface']);
+    expect(warmOrder(5500, 5500, 'msl')).toEqual([4500, 'lift', 'surface']);
+    expect(warmOrder('surface', 3500, 'msl')).toEqual([3500, 'lift', 4500, 3000]);
   });
 
   it('restarts the dwell at a new height and stops warming the old height\'s neighbours', async () => {
@@ -322,8 +350,70 @@ it('prepares every retained time for a changed height without another acquisitio
   test.setHeight(500);
   test.session.heightChanged('surface');
   await until(() => expect(test.session.preparation.ready).toBe(test.session.preparation.admitted), 50);
-  expect(wind.sources.every(source => source.prepared.has(500))).toBe(true);
+  expect(wind.sources.every(source => source.prepared.has('agl:500'))).toBe(true);
   expect(wind.loads.length).toBe(loads);
+});
+
+it('rebuilds numeric wind when switching AGL <-> MSL at the same numeric value, while keeping surface and lift shared', async () => {
+  const test = harness();
+  test.setHeight(1000);
+  await ready(test);
+  show(test);
+  expect(test.session.installed).toMatchObject({ height: 1000, reference: 'agl' });
+  expect(test.install.mock.calls.at(-1)![1]).toMatchObject({ key: 'prepared:agl:1000' });
+
+  // Switching to MSL at the same numeric 1000 m must rebuild and install `msl:1000`, never reuse `agl:1000`.
+  test.setReference('msl');
+  test.session.heightChanged(1000, 'agl');
+  await until(() => expect(test.session.installed).toMatchObject({ height: 1000, reference: 'msl' }));
+  expect(test.install.mock.calls.at(-1)![1]).toMatchObject({ key: 'prepared:msl:1000' });
+
+  // Switching to `'surface'` and toggling reference back to `'agl'` shares `'surface'` without reinstalling.
+  test.setHeight('surface');
+  test.session.heightChanged(1000, 'msl');
+  await until(() => expect(test.session.installed).toMatchObject({ height: 'surface' }));
+  const installsOnSurface = test.install.mock.calls.length;
+  test.setReference('agl');
+  test.session.heightChanged('surface', 'msl');
+  expect(test.install.mock.calls.length).toBe(installsOnSurface);
+});
+
+it('reports below-terrain when a numeric MSL height is below ground across the camera, while lift no-lift stays ready', async () => {
+  const test = harness();
+  test.setReference('msl');
+  test.setHeight(1000);
+  wind.sampleStatus = 'no-lift';
+  test.session.update();
+  await until(() => expect(test.session.current).not.toBeNull());
+  show(test);
+  await until(() => expect(test.statuses.at(-1)).toBe('below-terrain'));
+
+  test.setHeight('lift');
+  test.session.heightChanged(1000, 'msl');
+  await until(() => expect(test.statuses.at(-1)).toBe('ready'));
+
+  // Antimeridian world-copy wrap: when grid.bounds is in [176.5, 182.5] (+179.5° center) and camera wraps to [-180.8, -177.8]
+  // (-179.3° center) with visible wind texels (alpha = 255) while sparse point probes return 'no-lift', cameraBelowTerrain finds
+  // the visible texels and stays 'ready'.
+  const wrap = harness();
+  (wrap.buildA.manifest.descriptors as { bounds: [number, number, number, number] }).bounds = [-180, -85, 180, 85];
+  wrap.setReference('msl');
+  wrap.setHeight(1000);
+  wrap.setBounds({ west: 179.2, east: -177.8, south: -19, north: -11 });
+  wind.sampleStatus = 'valid';
+  await ready(wrap);
+  wind.sampleStatus = 'no-lift';
+  for (const s of wind.sources) {
+    s.prepare.mockImplementation((h: WindHeight, _sz?: number, r: WindReference = 'agl') => ({
+      bounds: [176.5, -20, 182.5, -10] as [number, number, number, number],
+      data: new Uint8Array([128, 128, 0, 255]),
+      size: 1,
+      height: h,
+      key: `prepared:${keyOf(h, r)}`
+    }));
+  }
+  show(wrap);
+  expect(wrap.statuses.at(-1)).toBe('ready');
 });
 
 it('prefetches and retains 750 m overview wind alongside surface when launches are active (z >= 6)', async () => {
@@ -337,15 +427,19 @@ it('prefetches and retains 750 m overview wind alongside surface when launches a
   const callsBefore = test.pointWind.mock.calls.length;
   test.setZoom(6);
   test.session.update();
-  await until(() => expect(first.loadHeight).toHaveBeenCalledWith(750, undefined, false));
+  await until(() => expect(first.loadHeight).toHaveBeenCalledWith(750, undefined, false, 'agl'));
   await until(() => expect(test.pointWind.mock.calls.length).toBeGreaterThan(callsBefore));
   expect(first.heights.has('surface')).toBe(true);
-  expect(first.heights.has(750)).toBe(true);
-  // Stepping to the next hour at z >= 6 retains 750 m on the left-behind overview source.
+  expect(first.heights.has('agl:750')).toBe(true);
+  // Stepping to the next hour at z >= 6 retains 750 m AGL on the left-behind overview source, even when reference is MSL.
+  test.setReference('msl');
+  test.setHeight(2500);
+  test.session.heightChanged('surface', 'agl');
+  await until(() => expect(first.heights.has('msl:2500')).toBe(true));
   test.setFrame(test.framesA[1]!.id);
   test.session.update();
-  expect(first.trimHeights).toHaveBeenCalledWith('surface', 750);
-  expect(first.heights.has(750)).toBe(true);
+  expect(first.trimHeights).toHaveBeenCalledWith(2500, 750, 'msl', 'agl');
+  expect(first.heights.has('agl:750')).toBe(true);
 });
 
 it('does not retry a rejected 750 m overview prefetch across subsequent reconcile/update calls on the same job', async () => {
@@ -392,9 +486,9 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(wind.sources.every(source => source.horizon === 2)).toBe(true);
     expect(test.session.horizonFrames).toEqual(ids.slice(0, 2));
 
-    // Guardrail: ensureAloft() still prefetches 750 m on the installed selected hour at z >= 6.
+    // Guardrail: ensureAloft() still prefetches 750 m AGL on the installed selected hour at z >= 6.
     const first = wind.sources.find(source => source.frame === ids[0])!;
-    await until(() => expect(first.loadHeight).toHaveBeenCalledWith(750, undefined, false));
+    await until(() => expect(first.loadHeight).toHaveBeenCalledWith(750, undefined, false, 'agl'));
 
     // Step to frame 1 so frame 0 is no longer the installed job, then jump to frame 25 and hit capacity:
     // full-horizon ordered() eviction removes the furthest resident frame (frame 0) first.

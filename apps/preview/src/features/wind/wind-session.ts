@@ -1,12 +1,12 @@
 import { normalizeLon } from '@av/contracts/geometry';
 import type { ForecastRequestHandle, ForecastRequestSpec, PinnedBuild, PreparationBudget } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
-import { type WindDataCache, type WindPreparedGrid, WindCapacityError, WindDataSource } from '@av/client/wind';
+import { type WindDataCache, type WindPreparedGrid, type WindReference, WindCapacityError, WindDataSource, preparedBounds } from '@av/client/wind';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import type { MapBoundsPort, Bounds } from '../map/viewport-policy';
 import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField } from './wind-overlay';
-import { WIND_STOPS, type WindHeight, type WindStatus } from './wind-model';
+import { windStopsFor, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark } from '../../platform/trace';
 import { constrainedNetwork, onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
@@ -43,7 +43,7 @@ interface WindSessionOptions {
     pointWind(): void;
   };
   readonly state: () => {
-    build: PinnedBuild | null; selectedFrame: string | null; height: WindHeight; visible: boolean;
+    build: PinnedBuild | null; selectedFrame: string | null; height: WindHeight; reference?: WindReference; visible: boolean;
     /** The slider height that leaving Ground or Top of lift returns to. */
     fixedHeight?: number;
     mapReady: boolean; expired: boolean; mapFailed: boolean; aborted: boolean;
@@ -57,23 +57,24 @@ interface WindView { zoom: number; build: PinnedBuild; frame: string; bounds: Bo
 interface WindJob extends WindView {
   controller: AbortController;
   status: 'loading' | 'ready';
-  heights: Set<WindHeight>;
+  heights: Set<string>;
   done: Promise<void>;
   aloftFailed?: boolean;
+  terrainWarmed?: boolean;
 }
 interface Failure { attempts: number; retryAt: number | null }
 /** How long the pilot stays on an hour and height before its neighbouring heights warm. */
 const WARM_DWELL_MS = 600;
 /** Maximum frames acquired/prepared in the background on Save-Data / 2G connections. */
 const CONSTRAINED_HORIZON_FRAMES = 2;
-interface WindPreparation { job: WindJob; height: WindHeight; controller: AbortController }
-interface WindUpgrade { job: WindJob; source: WindDataSource; controller: AbortController; view: string; height: WindHeight }
+interface WindPreparation { job: WindJob; height: WindHeight; reference: WindReference; controller: AbortController }
+interface WindUpgrade { job: WindJob; source: WindDataSource; controller: AbortController; view: string; height: WindHeight; reference: WindReference }
 
 export interface WindSession {
   update(): void;
   reconcile(): void;
   clear(): void;
-  heightChanged(previous: WindHeight): void;
+  heightChanged(previous: WindHeight, previousReference?: WindReference): void;
   /** Shows `target`'s wind, or none when its field is not ready. */
   showHour(target: { build: PinnedBuild; frame: string }): void;
   /** Whether `target` can show now: wind is off, or its field is ready at this height and view. */
@@ -91,18 +92,27 @@ export interface WindSession {
   readonly resident: boolean;
   readonly preparation: { promised: number; admitted: number; ready: number; limited: boolean };
   readonly current: { build: PinnedBuild; frame: string; source: WindDataSource } | null;
-  readonly installed: { build: PinnedBuild; frame: string; source: WindDataSource; height: WindHeight; isOverview: boolean } | null;
+  readonly installed: { build: PinnedBuild; frame: string; source: WindDataSource; height: WindHeight; reference: WindReference; isOverview: boolean } | null;
   destroy(): void;
 }
+
+const slotKey = (height: WindHeight, reference: WindReference): string =>
+  typeof height === 'number' ? `${reference}:${height}` : height;
+const slotHeight = (slot: string, reference: WindReference): WindHeight | null => {
+  if (slot === 'surface' || slot === 'lift') return slot;
+  const prefix = `${reference}:`;
+  return slot.startsWith(prefix) ? Number(slot.slice(prefix.length)) : null;
+};
 
 /**
  * Heights to ready next to `height`, most likely switch first: one stop either side and the Top of lift and Ground
  * buttons (or, from a button, the slider height a tap returns to, the other button, and that height's neighbours; a
  * drag passes through the stops on its way). Four, so with the grid on screen they fit the prepared-grid store.
  */
-export function warmOrder(height: WindHeight, fixedHeight: number | undefined): WindHeight[] {
-  const stop = (index: number) => WIND_STOPS[index], at = typeof height === 'number' ? WIND_STOPS.indexOf(height) : -1;
-  const fixed = fixedHeight !== undefined && WIND_STOPS.includes(fixedHeight) ? WIND_STOPS.indexOf(fixedHeight) : -1;
+export function warmOrder(height: WindHeight, fixedHeight: number | undefined, reference: WindReference = 'agl'): WindHeight[] {
+  const stops = windStopsFor(reference);
+  const stop = (index: number) => stops[index], at = typeof height === 'number' ? stops.indexOf(height) : -1;
+  const fixed = fixedHeight !== undefined && stops.includes(fixedHeight) ? stops.indexOf(fixedHeight) : -1;
   const order = typeof height === 'number'
     ? [stop(at + 1), stop(at - 1), 'lift', 'surface']
     : [stop(fixed), height === 'lift' ? 'surface' : 'lift', fixed < 0 ? undefined : stop(fixed + 1), fixed < 0 ? undefined : stop(fixed - 1)];
@@ -114,10 +124,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   const jobs = new Map<string, WindJob>(), failures = new Map<string, Failure>();
   const parked = new Map<string, WindJob>();
   const inflight = new Set<WindJob>();
-  let build: PinnedBuild | null = null, installed: WindJob | null = null, installedHeight: WindHeight = 'surface';
-  let displayFailure: { job: WindJob; height: WindHeight } | null = null;
+  let build: PinnedBuild | null = null, installed: WindJob | null = null, installedHeight: WindHeight = 'surface', installedReference: WindReference = 'agl';
+  let displayFailure: { job: WindJob; key: string } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null, timerAt = 0, preparationTimer: ReturnType<typeof setTimeout> | null = null, expiryTimer: ReturnType<typeof setTimeout> | null = null, upgradeTimer: ReturnType<typeof setTimeout> | null = null;
-  let warmTimer: ReturnType<typeof setTimeout> | null = null, warm: { job: WindJob; height: WindHeight | null; controller: AbortController } | null = null;
+  let warmTimer: ReturnType<typeof setTimeout> | null = null, warm: { job: WindJob; key: string | null; controller: AbortController } | null = null;
   let destroyed = false, numericBlocked = false, acquisitionBlocked = false, preparationBlocked = false, direction = 1, lastFrame: string | null = null, viewKey = '';
   let preferred: readonly string[] = [];
   let preferredNear: number | null = null;
@@ -136,11 +146,15 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const camera = cameraBounds(map), padded = windBounds(map, options.lowMemory);
     return `${frame}:${camera.join(',')}:${padded.join(',')}`;
   };
+  const refOf = (s = state()): WindReference => s.reference === 'msl' ? 'msl' : 'agl';
   const coversJob = (job: WindJob, camera = cameraBounds(map)) => job.build === state().build && coversBounds(job.bounds, camera);
   const trimHistory = () => {
-    const height = state().height;
-    for (const job of [...jobs.values(), ...parked.values()]) job.source.trimHeights?.(height);
-    upgrade?.source.trimHeights(height);
+    const s = state(), ref = refOf(s);
+    for (const job of [...jobs.values(), ...parked.values()]) {
+      if (job !== installed) job.terrainWarmed = false;
+      job.source.trimHeights?.(s.height, undefined, ref, 'agl', job === installed);
+    }
+    upgrade?.source.trimHeights(s.height, undefined, ref);
   };
   const capacity = (frame: string, error: unknown, phase: 'acquisition' | 'preparation') => {
     const numeric = phase === 'acquisition' && error instanceof WindCapacityError && error.resource === 'numeric';
@@ -185,14 +199,52 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     return !destroyed && s.visible && s.mapReady && !s.expired && !s.mapFailed && !s.aborted && !!s.build?.manifest.mapData && s.build.expiresAtMs > Date.now() && !!s.selectedFrame;
   };
   const selected = () => { const s = state(); return s.selectedFrame ? jobs.get(s.selectedFrame) : undefined; };
-  const readyAt = (job: WindJob | undefined, height: WindHeight) => !!job && job.status === 'ready' && job.heights.has(height) && (typeof job.source.hasPrepared !== 'function' || job.source.hasPrepared(height)) && (typeof job.source.hasField !== 'function' || job.source.hasField(height));
+  const readyAt = (job: WindJob | undefined, height: WindHeight, ref = refOf()) => !!job && job.status === 'ready'
+    && job.heights.has(slotKey(height, ref))
+    && (typeof job.source.hasPrepared !== 'function' || job.source.hasPrepared(height, undefined, ref))
+    && (typeof job.source.hasField !== 'function' || job.source.hasField(height, ref));
   /** A job of the live build. One that no longer covers the camera stays installed until its replacement is ready. */
   const live = (job: WindJob | undefined): job is WindJob => {
     const s = state();
     return !!job && !!s.build && !s.expired && job.build === s.build && s.build.expiresAtMs > Date.now();
   };
-  const usableAt = (job: WindJob | undefined, height?: WindHeight): boolean => {
-    return live(job) && (height === undefined || readyAt(job, height)) && coversBounds(job.bounds, cameraBounds(map));
+  const usableAt = (job: WindJob | undefined, height?: WindHeight, ref = refOf()): boolean => {
+    return live(job) && (height === undefined || readyAt(job, height, ref)) && coversBounds(job.bounds, cameraBounds(map));
+  };
+  const cameraBelowTerrain = (job: WindJob | undefined, height: WindHeight, ref: WindReference): boolean => {
+    if (!job || ref !== 'msl' || typeof height !== 'number' || typeof job.source.prepare !== 'function' || typeof job.source.sample !== 'function') return false;
+    const grid = job.source.prepare(height, undefined, ref);
+    if (!grid) return false;
+    const [rawWest, south, rawEast, north] = preparedBounds(cameraBounds(map));
+    const [gWest, gSouth, gEast, gNorth] = grid.bounds, gSpanX = gEast - gWest, gSpanY = gNorth - gSouth;
+    if (gSpanX <= 0 || gSpanY <= 0) return false;
+    const shift = gSpanX >= 359 ? 0 : Math.round((((gWest + gEast) - (rawWest + rawEast)) * 0.5) / 360) * 360;
+    const west = rawWest + shift, east = rawEast + shift;
+    const y0 = Math.max(0, Math.floor(((south - gSouth) / gSpanY) * grid.size));
+    const y1 = Math.min(grid.size - 1, Math.ceil(((north - gSouth) / gSpanY) * grid.size));
+    if (gSpanX >= 359) {
+      const rx0 = Math.floor(((west - gWest) / gSpanX) * grid.size);
+      const rx1 = Math.min(rx0 + grid.size - 1, Math.ceil(((east - gWest) / gSpanX) * grid.size));
+      for (let y = y0; y <= y1; y++) for (let rx = rx0; rx <= rx1; rx++) {
+        const x = ((rx % grid.size) + grid.size) % grid.size;
+        if (grid.data[(y * grid.size + x) * 4 + 3] !== 0) return false;
+      }
+    } else {
+      const x0 = Math.max(0, Math.floor(((west - gWest) / gSpanX) * grid.size));
+      const x1 = Math.min(grid.size - 1, Math.ceil(((east - gWest) / gSpanX) * grid.size));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (grid.data[(y * grid.size + x) * 4 + 3] !== 0) return false;
+      }
+    }
+    let sawNoLift = false;
+    for (const fy of [0.125, 0.375, 0.625, 0.875] as const) {
+      for (const fx of [0.125, 0.375, 0.625, 0.875] as const) {
+        const s = job.source.sample(south + (north - south) * fy, normalizeLon(rawWest + (rawEast - rawWest) * fx), height, 'msl');
+        if (s.status === 'valid') return false;
+        if (s.status === 'no-lift') sawNoLift = true;
+      }
+    }
+    return sawNoLift;
   };
   function setPending(value: boolean): void {
     if (pending === value) return;
@@ -227,50 +279,55 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     try { field.clear(); }
     finally { publish.displayed(false); publish.quality(false); publish.pointWind(); }
   }
-  function clearPresentation(job: WindJob | undefined, height: WindHeight): void {
+  function clearPresentation(job: WindJob | undefined, height: WindHeight, ref = refOf()): void {
     try { clearField(); }
-    catch { if (job) displayFailure = { job, height }; }
+    catch { if (job) displayFailure = { job, key: slotKey(height, ref) }; }
   }
   function dispose(job: WindJob): void {
     if (displayFailure?.job === job) displayFailure = null;
     if (preparing?.job === job) cancelPreparation();
     if (upgrade?.job === job) cancelUpgrade();
     if (warm?.job === job) cancelWarm();
-    try { if (installed === job) clearPresentation(job, installedHeight); }
+    try { if (installed === job) clearPresentation(job, installedHeight, installedReference); }
     finally { job.controller.abort(); job.source.dispose(); }
   }
   function cancelWarm(): void {
     if (warmTimer !== null) clearTimeout(warmTimer);
     warmTimer = null; warm?.controller.abort(); warm = null;
   }
-  /** When launches are active (`z >= 6`), prefetch and retain `ALOFT_M` (750 m) on overview sources alongside surface so lee rotors are detected. */
+  /** When launches are active (`z >= 6`), prefetch and retain `ALOFT_M` (750 m AGL) on overview sources alongside surface so lee rotors are detected; also warm coarse overview terrain on the shown overview hour so zoomed-out AGL <-> MSL toggles resolve local ground elevation. */
   function ensureAloft(): void {
     const job = installed;
-    if (!destroyed && active() && !blocked() && job?.source.isOverview && !job.aloftFailed && map.getZoom() >= 6 && job.source.hasHeight?.('surface') && !job.source.hasHeight(ALOFT_M)) {
-      void job.source.loadHeight?.(ALOFT_M, undefined, false).then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => { job.aloftFailed = true; });
+    if (destroyed || !active() || blocked() || !job?.source.isOverview) return;
+    if (!job.terrainWarmed && typeof job.source.warmTerrain === 'function') {
+      job.terrainWarmed = true;
+      void job.source.warmTerrain().then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => {});
+    }
+    if (!job.aloftFailed && map.getZoom() >= 6 && job.source.hasHeight?.('surface') && !job.source.hasHeight(ALOFT_M, 'agl')) {
+      void job.source.loadHeight?.(ALOFT_M, undefined, false, 'agl').then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => { job.aloftFailed = true; });
     }
   }
   /** Once the hour on screen shows at this height and the pilot dwells, ready the heights next to it so a switch is instant. */
   function scheduleWarm(): void {
-    const s = state(), job = selected();
-    if (destroyed || warmTimer !== null || options.lowMemory || blocked() || !job || installed !== job || installedHeight !== s.height || warm?.job === job && warm.height === s.height) return;
+    const s = state(), ref = refOf(s), key = slotKey(s.height, ref), job = selected();
+    if (destroyed || warmTimer !== null || options.lowMemory || blocked() || !job || installed !== job || slotKey(installedHeight, installedReference) !== key || warm?.job === job && warm.key === key) return;
     warmTimer = setTimeout(() => { warmTimer = null; void runWarm(); }, WARM_DWELL_MS);
   }
   async function runWarm(): Promise<void> {
-    const s = state(), job = selected();
-    if (destroyed || !active() || blocked() || !job || installed !== job || installedHeight !== s.height || upgrade || upgradeTimer !== null
+    const s = state(), ref = refOf(s), key = slotKey(s.height, ref), job = selected();
+    if (destroyed || !active() || blocked() || !job || installed !== job || slotKey(installedHeight, installedReference) !== key || upgrade || upgradeTimer !== null
       || constrainedNetwork() || globalThis.document?.hidden) return;
     if (warm && warm.job !== job) cancelWarm();
     // A height change keeps chunk fetches in flight (aborting one would make a quick switch back wait for it to drain);
     // zoomed in, the switch's own preparation cancels a grid fill.
-    const controller = warm?.controller ?? new AbortController(), current = warm = { job, height: s.height, controller };
-    const heights = warmOrder(s.height, s.fixedHeight);
-    job.source.keepHeights?.(heights);
+    const controller = warm?.controller ?? new AbortController(), current = warm = { job, key, controller };
+    const heights = warmOrder(s.height, s.fixedHeight, ref);
+    job.source.keepHeights?.(heights, ref);
     for (const height of heights) {
       if (controller.signal.aborted || warm !== current || selected() !== job) return;
       // A pending reload may replace the job: stop, and let the upgrade's end start warming again if it is not adopted.
-      if (upgrade || upgradeTimer !== null) { warm = { ...current, height: null }; return; }
-      await job.source.warmHeight?.(height, controller.signal);
+      if (upgrade || upgradeTimer !== null) { warm = { ...current, key: null }; return; }
+      await job.source.warmHeight?.(height, controller.signal, ref);
     }
   }
   function reset(): void {
@@ -329,16 +386,17 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     }
     if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
   }
-  function prepare(job: WindJob, height: WindHeight): boolean {
+  function prepare(job: WindJob, height: WindHeight, ref = refOf()): boolean {
     if (!usableAt(job)) return false;
-    if (readyAt(job, height)) return true;
+    if (readyAt(job, height, ref)) return true;
+    const key = slotKey(height, ref);
     const complete = (prepared: WindPreparedGrid | null | undefined) => {
       if (!prepared) {
         if (jobs.get(job.frame) === job) { jobs.delete(job.frame); dispose(job); recordFailure(job.frame); }
         return false;
       }
-      job.source.field?.(height);
-      job.heights.add(height);
+      job.source.field?.(height, ref);
+      job.heights.add(key);
       failures.delete(job.frame);
       return true;
     };
@@ -347,20 +405,20 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (jobs.get(job.frame) === job) { jobs.delete(job.frame); dispose(job); recordFailure(job.frame); }
       return false;
     };
-    if (job.source.hasPrepared?.(height)) {
-      try { return complete(job.source.prepare(height)); } catch (error) { return failed(error); }
+    if (job.source.hasPrepared?.(height, undefined, ref)) {
+      try { return complete(job.source.prepare(height, undefined, ref)); } catch (error) { return failed(error); }
     }
-    if (preparing?.job === job && preparing.height === height) return false;
+    if (preparing?.job === job && slotKey(preparing.height, preparing.reference) === key) return false;
     if (preparing) {
-      if (job !== selected() && preparing.height === height) return false;
+      if (job !== selected() && slotKey(preparing.height, preparing.reference) === key) return false;
       cancelPreparation();
     }
-    const task: WindPreparation = { job, height, controller: new AbortController() };
+    const task: WindPreparation = { job, height, reference: ref, controller: new AbortController() };
     preparing = task;
     let completed = false;
     const current = () => preparing === task && !destroyed && !task.controller.signal.aborted
-      && jobs.get(job.frame) === job && state().height === height && usableAt(job);
-    void job.source.prepareAsync(height, { signal: task.controller.signal }).then(prepared => {
+      && jobs.get(job.frame) === job && slotKey(state().height, refOf()) === key && usableAt(job);
+    void job.source.prepareAsync(height, { signal: task.controller.signal, reference: ref }).then(prepared => {
       if (current()) { completed = true; complete(prepared); }
     }).catch(error => { if (current()) { completed = true; failed(error); } }).finally(() => {
       if (preparing !== task && !completed) return;
@@ -370,15 +428,16 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
     return false;
   }
-  function install(job: WindJob, height: WindHeight): boolean {
-    const current = () => !destroyed && build === job.build && selected() === job && state().height === height;
-    if (!current() || !readyAt(job, height) || displayFailure?.job === job && displayFailure.height === height) return false;
+  function install(job: WindJob, height: WindHeight, ref = refOf()): boolean {
+    const key = slotKey(height, ref);
+    const current = () => !destroyed && build === job.build && selected() === job && slotKey(state().height, refOf()) === key;
+    if (!current() || !readyAt(job, height, ref) || displayFailure?.job === job && displayFailure.key === key) return false;
     try {
-      const prepared = job.source.prepare(height);
+      const prepared = job.source.prepare(height, undefined, ref);
       if (!prepared) return false;
-      const sampler = typeof job.source.field === 'function' ? job.source.field(height) : {
+      const sampler = typeof job.source.field === 'function' ? job.source.field(height, ref) : {
         sample: (lat: number, lon: number) => {
-          const sample = job.source.sample(lat, normalizeLon(lon), height);
+          const sample = job.source.sample(lat, normalizeLon(lon), height, ref);
           const status = sample.status === 'valid' ? STATUS_VALID : sample.status === 'no-lift' ? STATUS_NO_LIFT : sample.status === 'outside' ? STATUS_OUTSIDE : STATUS_UNAVAILABLE;
           return { ...sample, status };
         }
@@ -390,7 +449,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         field.setPrepared(prepared, job.frame);
       }
       if (!current()) return false;
-      installed = job; installedHeight = height;
+      installed = job; installedHeight = height; installedReference = ref;
       displayFailure = null;
       trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame }, job.bounds.join());
       publish.displayed(true); publish.quality(job.source.isOverview === true); publish.pointWind();
@@ -400,7 +459,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current()) return false;
       if (isCapacity(error)) capacity(job.frame, error, 'preparation');
       else {
-        displayFailure = { job, height };
+        displayFailure = { job, key };
         try { clearField(); } catch { /* Keep failed presentation detached while healthy data stays retained. */ }
       }
       return false;
@@ -408,19 +467,21 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   function reconcile(): void {
     if (destroyed) return;
-    const s = state(), shown = options.shownHour(), job = selected();
-    if (installed && (installedHeight !== s.height || !live(installed))) clearPresentation(job, s.height);
+    const s = state(), ref = refOf(s), key = slotKey(s.height, ref), shown = options.shownHour(), job = selected();
+    if (installed && (slotKey(installedHeight, installedReference) !== key || !live(installed))) clearPresentation(job, s.height, ref);
     const matches = !!shown && shown.build === s.build && shown.frame === s.selectedFrame;
-    if (matches && usableAt(job, s.height) && job && (installed !== job || installedHeight !== s.height)) {
-      if (installed) clearPresentation(job, s.height);
-      install(job, s.height);
+    if (matches && usableAt(job, s.height, ref) && job && (installed !== job || slotKey(installedHeight, installedReference) !== key)) {
+      if (installed) clearPresentation(job, s.height, ref);
+      install(job, s.height, ref);
     }
     if (destroyed || build !== s.build) return;
-    const available = usableAt(job, s.height);
+    const available = usableAt(job, s.height, ref);
     const failure = s.selectedFrame ? failures.get(s.selectedFrame) : undefined;
-    const displayFailed = displayFailure?.job === job && displayFailure?.height === s.height;
+    const displayFailed = displayFailure?.job === job && displayFailure?.key === key;
     setPending(active() && !available && !blocked() && (!failure || job?.status === 'loading'));
-    publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable' : available ? 'ready' : active() ? 'loading' : 'unavailable');
+    publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable'
+      : available ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : 'ready')
+      : active() ? 'loading' : 'unavailable');
     options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();
     ensureAloft();
@@ -431,10 +492,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     preparationTimer = setTimeout(() => {
       preparationTimer = null;
       if (!active()) return;
-      const height = state().height;
-      const job = allowedFrames().map(frame => jobs.get(frame)).find(value => value?.status === 'ready' && !readyAt(value, height));
+      const s = state(), ref = refOf(s);
+      const job = allowedFrames().map(frame => jobs.get(frame)).find(value => value?.status === 'ready' && !readyAt(value, s.height, ref));
       if (!job) return;
-      if (prepare(job, height)) { reconcile(); schedulePreparation(); }
+      if (prepare(job, s.height, ref)) { reconcile(); schedulePreparation(); }
     }, 0);
   }
   function recordFailure(frame: string): void {
@@ -462,7 +523,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     jobs.set(frame, job); inflight.add(job);
     // Every pan restarts the background hours: offline, away from saved launches, each would ask for detail the device lacks first.
     const overview = !foreground && windDetailMissed(s.build.manifest.buildId);
-    job.done = source.load({ build: job.build, frame, bounds, core, height: state().height, signal: controller.signal, overview }).then(status => {
+    job.done = source.load({ build: job.build, frame, bounds, core, height: s.height, reference: refOf(s), signal: controller.signal, overview }).then(status => {
       if (jobs.get(frame) !== job || controller.signal.aborted || destroyed) return;
       if (status === 'ready') {
         if (source.admitted) job.bounds = [...source.admitted] as Bounds;
@@ -483,8 +544,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       inflight.delete(job);
       if (destroyed || build !== job.build || !active()) return;
       if (controller.signal.aborted) { schedule(); return; }
-      const current = selected();
-      if (!preparationBlocked && current?.status === 'ready') prepare(current, state().height);
+      const current = selected(), cur = state();
+      if (!preparationBlocked && current?.status === 'ready') prepare(current, cur.height, refOf(cur));
       reconcile(); schedule(); schedulePreparation();
     });
   }
@@ -501,23 +562,23 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current || current.source !== job.source) return;
       upgradeKey = key;
       const bounds = windBounds(map, options.lowMemory), core = cameraBounds(map);
-      const source = makeSource(job.build, false, false);
-      const attempt: WindUpgrade = { job, source, controller: new AbortController(), view: viewKey, height: state().height };
+      const source = makeSource(job.build, false, false), cur = state(), curRef = refOf(cur);
+      const attempt: WindUpgrade = { job, source, controller: new AbortController(), view: viewKey, height: cur.height, reference: curRef };
       upgrade = attempt;
       const relevant = () => upgrade === attempt && !destroyed && !attempt.controller.signal.aborted
-        && selected() === job && viewKey === attempt.view && state().height === attempt.height;
+        && selected() === job && viewKey === attempt.view && slotKey(state().height, refOf()) === slotKey(attempt.height, attempt.reference);
       void (async () => {
         let adopted = false, failure: 'numeric' | 'preparation' | null = null;
         try {
-          const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, height: attempt.height, signal: attempt.controller.signal });
+          const status = await source.load({ build: job.build, frame: job.frame, bounds, core, finerThan: stride, height: attempt.height, reference: attempt.reference, signal: attempt.controller.signal });
           if (!relevant()) return;
           const admitted = source.admitted, camera = cameraBounds(map);
           const finer = status === 'ready' && !!admitted && coversBounds(admitted, camera)
             && !(source.isOverview && (source.overviewStride == null || source.overviewStride >= stride));
           if (!finer) return;
-          const prepared = await source.prepareAsync(attempt.height, { signal: attempt.controller.signal });
-          if (!relevant() || !prepared || !coversBounds(admitted, cameraBounds(map)) || !source.field(attempt.height)) return;
-          const replacement: WindJob = { zoom: map.getZoom(), build: job.build, frame: job.frame, bounds: [...admitted] as Bounds, controller: attempt.controller, source, status: 'ready', heights: new Set([attempt.height]), done: Promise.resolve() };
+          const prepared = await source.prepareAsync(attempt.height, { signal: attempt.controller.signal, reference: attempt.reference });
+          if (!relevant() || !prepared || !coversBounds(admitted, cameraBounds(map)) || !source.field(attempt.height, attempt.reference)) return;
+          const replacement: WindJob = { zoom: map.getZoom(), build: job.build, frame: job.frame, bounds: [...admitted] as Bounds, controller: attempt.controller, source, status: 'ready', heights: new Set([slotKey(attempt.height, attempt.reference)]), done: Promise.resolve() };
           source.promote();
           jobs.set(job.frame, replacement); upgrade = null; adopted = true; upgradeBlocked = null;
           dispose(job);
@@ -534,16 +595,16 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   function pump(): void {
     if (build !== state().build || !active()) { setPending(false); return; }
-    const s = state(), frames = allowedFrames(), current = selected();
+    const s = state(), ref = refOf(s), frames = allowedFrames(), current = selected();
     if (!current && s.selectedFrame) {
       const failure = failures.get(s.selectedFrame);
       if (!admissionBlocked() && (!failure || failure.retryAt !== null && failure.retryAt <= Date.now())) start(s.selectedFrame, true);
     }
     const selectedJob = selected();
-    if (!preparationBlocked && selectedJob?.status === 'ready' && !readyAt(selectedJob, s.height)) prepare(selectedJob, s.height);
+    if (!preparationBlocked && selectedJob?.status === 'ready' && !readyAt(selectedJob, s.height, ref)) prepare(selectedJob, s.height, ref);
     reconcile();
     const selectedFailure = s.selectedFrame ? failures.get(s.selectedFrame) : undefined;
-    if (!admissionBlocked() && (readyAt(selected(), s.height) || !selected() && selectedFailure && (selectedFailure.retryAt === null || selectedFailure.retryAt > Date.now()))) {
+    if (!admissionBlocked() && (readyAt(selected(), s.height, ref) || !selected() && selectedFailure && (selectedFailure.retryAt === null || selectedFailure.retryAt > Date.now()))) {
       let background = [...jobs.values()].filter(job => job.status === 'loading' && job.frame !== s.selectedFrame).length;
       for (const frame of frames) {
         if (background >= 6) break;
@@ -611,11 +672,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (lastFrame !== s.selectedFrame) {
       cancelUpgrade();
       // The hour left behind, live or parked by a pan, goes to the background and gives its warmed heights back to the cache.
-      const keepAloft = map.getZoom() >= 6 ? ALOFT_M : undefined;
+      const keepAloft = map.getZoom() >= 6 ? ALOFT_M : undefined, ref = refOf(s);
       for (const left of lastFrame ? [jobs.get(lastFrame), parked.get(lastFrame)] : []) {
+        if (left) left.terrainWarmed = false;
         const previousSource = left?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined;
         previousSource?.setPriority?.('background');
-        previousSource?.trimHeights?.(s.height, keepAloft);
+        previousSource?.trimHeights?.(s.height, keepAloft, ref, 'agl');
       }
       cancelWarm();
       const frames = renderedFrames(s.build.manifest).map(frame => frame.id), previous = lastFrame ? frames.indexOf(lastFrame) : -1, next = frames.indexOf(s.selectedFrame);
@@ -668,34 +730,42 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   });
   return {
     update, reconcile, clear: reset,
-    heightChanged(previous) {
-      const s = state();
-      if (previous === s.height || destroyed) return;
+    heightChanged(previous, previousReference) {
+      const s = state(), ref = refOf(s), prevRef = previousReference ?? ref;
+      if (slotKey(previous, prevRef) === slotKey(s.height, ref) || destroyed) return;
       // The dwell starts again at the new height; warm fills already in flight finish.
       if (warmTimer !== null) { clearTimeout(warmTimer); warmTimer = null; }
       // The old height's loop stops at its next step; a warm restarts even on a return to that height.
-      if (warm) warm = { ...warm, height: null };
+      if (warm) warm = { ...warm, key: null };
       displayFailure = null;
       if (preparationTimer !== null) { clearTimeout(preparationTimer); preparationTimer = null; }
       cancelPreparation(); cancelUpgrade();
       failures.clear(); releaseLimit();
       const job = selected();
-      if (installed && installedHeight !== s.height) clearPresentation(job, s.height);
-      if (job?.status === 'ready') prepare(job, s.height);
+      if (prevRef === 'msl' && (ref !== 'msl' || typeof s.height !== 'number')) {
+        const keepAloft = map.getZoom() >= 6 ? ALOFT_M : undefined;
+        for (const other of [...jobs.values(), ...parked.values()]) {
+          if (other === job) continue;
+          other.terrainWarmed = false;
+          other.source.trimHeights?.(s.height, keepAloft, ref, 'agl');
+        }
+      }
+      if (installed && slotKey(installedHeight, installedReference) !== slotKey(s.height, ref)) clearPresentation(job, s.height, ref);
+      if (job?.status === 'ready') prepare(job, s.height, ref);
       reconcile(); schedule(); schedulePreparation();
     },
     canShow(target) {
-      const s = state();
-      return destroyed || !active() || (target.build === s.build && target.frame === s.selectedFrame && usableAt(selected(), s.height));
+      const s = state(), ref = refOf(s);
+      return destroyed || !active() || (target.build === s.build && target.frame === s.selectedFrame && usableAt(selected(), s.height, ref));
     },
     showHour(target) {
       if (destroyed) return;
-      const s = state(), job = selected();
-      const fresh = active() && target.build === s.build && target.frame === s.selectedFrame && !!job && usableAt(job, s.height);
+      const s = state(), ref = refOf(s), job = selected();
+      const fresh = active() && target.build === s.build && target.frame === s.selectedFrame && !!job && usableAt(job, s.height, ref);
       // This hour's field from the previous view stays until the current view's is ready.
-      if (installed && installed.build === target.build && installed.frame === target.frame && installedHeight === s.height && (!fresh || installed === job)) return;
-      clearPresentation(job, s.height);
-      if (fresh) install(job!, s.height);
+      if (installed && installed.build === target.build && installed.frame === target.frame && slotKey(installedHeight, installedReference) === slotKey(s.height, ref) && (!fresh || installed === job)) return;
+      clearPresentation(job, s.height, ref);
+      if (fresh) install(job!, s.height, ref);
     },
     preferFrames(frames, near) {
       const nextNear = typeof near === 'number' && Number.isFinite(near) ? Math.max(0, Math.floor(near)) : null;
@@ -712,9 +782,17 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     },
     get horizonFrames() { return horizonWindow(); },
     get ready() {
-      return new Map([...jobs].filter(([, job]) => job.status === 'ready' && usableAt(job)).map(([frame, job]) => [frame, new Set([...job.heights].filter(height => usableAt(job, height)))]));
+      const ref = refOf();
+      return new Map([...jobs].filter(([, job]) => job.status === 'ready' && usableAt(job)).map(([frame, job]) => {
+        const heights = new Set<WindHeight>();
+        for (const slot of job.heights) {
+          const h = slotHeight(slot, ref);
+          if (h !== null && usableAt(job, h, ref)) heights.add(h);
+        }
+        return [frame, heights] as const;
+      }));
     },
-    get staged() { const s = state(), job = selected(); return job && usableAt(job, s.height) ? { build: job.build, frame: job.frame, height: s.height } : null; },
+    get staged() { const s = state(), ref = refOf(s), job = selected(); return job && usableAt(job, s.height, ref) ? { build: job.build, frame: job.frame, height: s.height } : null; },
     get failed() { return new Map(failures); },
     get horizonNumericRemaining() { return selected()?.source.memoryUsage?.().horizonNumericRemaining ?? null; },
     get memory() {
@@ -733,11 +811,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     get displayed() { return !!installed; },
     get resident() { return jobs.size + parked.size > 0; },
     get preparation() {
-      const promised = horizonWindow().length, height = state().height;
-      return { promised, admitted: jobs.size, ready: [...jobs.values()].filter(job => usableAt(job, height)).length, limited: blocked() };
+      const promised = horizonWindow().length, s = state(), ref = refOf(s);
+      return { promised, admitted: jobs.size, ready: [...jobs.values()].filter(job => usableAt(job, s.height, ref)).length, limited: blocked() };
     },
     get current() { const job = selected(); return job?.status === 'ready' && usableAt(job) ? job : null; },
-    get installed() { return installed ? { build: installed.build, frame: installed.frame, source: installed.source, height: installedHeight, isOverview: installed.source.isOverview === true } : null; },
+    get installed() { return installed ? { build: installed.build, frame: installed.frame, source: installed.source, height: installedHeight, reference: installedReference, isOverview: installed.source.isOverview === true } : null; },
     destroy() {
       if (destroyed) return;
       try { reset(); }

@@ -101,7 +101,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'X': commands.toggleRoute(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A': {
-        const off = referenceOff(cur.customLayer);
+        const off = referenceOff(cur.customLayer, cur.windVisible && options.store.view.wind.value.supported, typeof cur.windHeight === 'number');
         if (off === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(off);
         return true;
       }

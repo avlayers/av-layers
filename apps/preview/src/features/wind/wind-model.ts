@@ -1,10 +1,12 @@
 import { formatNumber } from '@av/client';
-import { WIND_HEIGHTS } from '@av/contracts/wind-data';
+import type { WindReference } from '@av/client/wind';
+import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 
+export type { WindReference };
 export type WindStyle = 'trails' | 'barbs' | 'hybrid';
 export type WindHeight = 'surface' | number | 'lift';
 export type WindUnits = 'metric' | 'imperial';
-export type WindStatus = 'ready' | 'loading' | 'unavailable';
+export type WindStatus = 'ready' | 'loading' | 'unavailable' | 'below-terrain';
 
 export interface WindControlState {
   readonly style: WindStyle;
@@ -15,25 +17,50 @@ export interface WindControlState {
 
 const WIND_STYLES: readonly WindStyle[] = ['trails', 'barbs', 'hybrid'];
 export const WIND_STOPS: readonly number[] = WIND_HEIGHTS;
+export const WIND_MSL_STOPS: readonly number[] = WIND_MSL_HEIGHTS;
+export const windStopsFor = (reference: WindReference = 'agl'): readonly number[] =>
+  reference === 'msl' ? WIND_MSL_STOPS : WIND_STOPS;
+/** Labelled major tick indices for each ladder; every imperial label stays <= 4 characters inside the 24 px tick gutter. */
+export const windLabelledTicks = (reference: WindReference = 'agl'): readonly number[] =>
+  reference === 'msl' ? [0, 4, 8, 11] : [0, 2, 5, 9];
 export const WIND_STYLE_LABELS: Record<WindStyle, string> = {
   trails: 'White trails', barbs: 'WMO barbs', hybrid: 'Flow and sparse barbs'
 };
 export const WIND_STATUS_LABELS: Record<WindStatus, string> = {
-  ready: '', loading: 'Loading wind', unavailable: 'Wind unavailable'
+  ready: '', loading: 'Loading wind', unavailable: 'Wind unavailable', 'below-terrain': 'Below terrain'
 };
 export const WIND_STORAGE_KEY = 'av.wind-controls.v1';
 const METRES_PER_FOOT = 0.3048;
 
 const isWindStyle = (value: unknown): value is WindStyle => WIND_STYLES.includes(value as WindStyle);
+const isWindReference = (value: unknown): value is WindReference => value === 'agl' || value === 'msl';
 
-export function snapWindHeight(value: unknown): number | undefined {
+export function snapWindHeight(value: unknown, reference: WindReference = 'agl'): number | undefined {
+  const stops = windStopsFor(reference);
   return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? WIND_STOPS.reduce((best, stop) => Math.abs(stop - value) < Math.abs(best - value) ? stop : best)
+    ? stops.reduce((best, stop) => Math.abs(stop - value) < Math.abs(best - value) ? stop : best)
     : undefined;
 }
 
-function windHeightFromStorage(value: unknown): WindHeight | undefined {
-  return value === 'surface' || value === 'lift' ? value : snapWindHeight(value);
+/**
+ * Translates a numeric wind stop across `from -> to` using local `groundM` (m MSL) when available,
+ * choosing the nearest MSL stop strictly above `groundM` so toggling `AGL -> MSL` over high terrain stays in open air.
+ */
+export function translateWindHeight(height: WindHeight, from: WindReference, to: WindReference, groundM?: number | null): WindHeight {
+  if (from === to || typeof height !== 'number') return height;
+  if (groundM != null && Number.isFinite(groundM)) {
+    if (to === 'msl') {
+      const target = groundM + height, above = WIND_MSL_STOPS.filter(stop => stop > groundM);
+      const pool = above.length ? above : [WIND_MSL_STOPS[WIND_MSL_STOPS.length - 1]!];
+      return pool.reduce((best, stop) => Math.abs(stop - target) < Math.abs(best - target) ? stop : best);
+    }
+    return snapWindHeight(Math.max(WIND_STOPS[0]!, height - groundM), 'agl')!;
+  }
+  return snapWindHeight(height, to) ?? windStopsFor(to)[0]!;
+}
+
+function windHeightFromStorage(value: unknown, reference: WindReference = 'agl'): WindHeight | undefined {
+  return value === 'surface' || value === 'lift' ? value : snapWindHeight(value, reference);
 }
 
 export interface StoredWindPreferences {
@@ -41,25 +68,40 @@ export interface StoredWindPreferences {
   readonly visible?: boolean;
   readonly height?: WindHeight;
   readonly fixedHeight?: number;
+  readonly fixedMslHeight?: number;
+  readonly reference?: WindReference;
 }
 
-export function parseWindPreferences(raw: string | null): StoredWindPreferences | null {
+export function parseWindPreferences(raw: string | null, reference?: WindReference): StoredWindPreferences | null {
   try {
     const parsed = JSON.parse(raw ?? '') as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object') return null;
+    const savedRef = isWindReference(parsed.reference) ? parsed.reference : 'agl';
+    const ref = reference ?? savedRef;
+    const fixedHeight = snapWindHeight(parsed.fixedHeight, 'agl');
+    const fixedMslHeight = snapWindHeight(parsed.fixedMslHeight, 'msl');
+    const height = parsed.height === 'surface' || parsed.height === 'lift' || ref === savedRef
+      ? windHeightFromStorage(parsed.height, ref)
+      : (ref === 'msl' ? fixedMslHeight : fixedHeight);
     return {
       style: isWindStyle(parsed.style) ? parsed.style : undefined,
       visible: typeof parsed.visible === 'boolean' ? parsed.visible : undefined,
-      height: windHeightFromStorage(parsed.height),
-      fixedHeight: snapWindHeight(parsed.fixedHeight)
+      height,
+      fixedHeight,
+      fixedMslHeight,
+      ...(isWindReference(parsed.reference) ? { reference: parsed.reference } : {})
     };
   } catch {
     return null;
   }
 }
 
-export function serializeWindPreferences(state: WindControlState, fixedHeight: number): string {
-  return JSON.stringify({ style: state.style, visible: state.visible, height: state.height, fixedHeight });
+export function serializeWindPreferences(state: WindControlState, fixedHeight: number, fixedMslHeight?: number, reference?: WindReference): string {
+  return JSON.stringify({
+    style: state.style, visible: state.visible, height: state.height, fixedHeight,
+    ...(fixedMslHeight !== undefined ? { fixedMslHeight } : {}),
+    ...(reference !== undefined ? { reference } : {})
+  });
 }
 
 /** The sampled height in display units: metres as published, or its real conversion to feet (nearest 10 ft below 1,000, else 100 ft). */

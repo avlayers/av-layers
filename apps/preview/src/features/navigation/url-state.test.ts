@@ -121,6 +121,16 @@ describe('previewUrl', () => {
     const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 4, windHeight: 'surface' });
     expect(previewQuery(url.slice(url.indexOf('?')), false).windHeight).toBe('surface');
   });
+
+  it('round-trips high MSL wind stops up to 5500 m without clamping to the 4000 m AGL ceiling', () => {
+    for (const windHeight of [100, 750, 3500, 4500, 5500]) {
+      const url = previewUrl('/', { model: 'gfs', reference: 'msl', lat: 1, lon: 2, zoom: 4, windHeight });
+      const parsed = previewQuery(url.slice(url.indexOf('?')), false);
+      expect(parsed).toMatchObject({ reference: 'msl', windHeight });
+    }
+    expect(previewQuery('?ref=agl&wheight=5500', false).windHeight).toBe(4000);
+    expect(previewQuery('?ref=msl&wheight=20', false).windHeight).toBe(100);
+  });
 });
 
 describe('route links', () => {

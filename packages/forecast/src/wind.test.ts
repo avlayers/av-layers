@@ -143,8 +143,11 @@ describe('wind columns', () => {
     const blended = samplePackedWindColumns(uphill, [sloped, sloped, sloped, sloped], [0, 1, 2, 3], 1055);
     expect(blended).toEqual({ status: STATUS_VALID, interpolated: true,
       u: expect.closeTo((6.5 + (4 + 25 / 90 * 9)) / 2, 5), v: expect.closeTo((13 + (8 + 25 / 90 * 18)) / 2, 5) });
-    // Below all 4 columns remains unavailable instead of extrapolating underground.
+    // Below all 4 columns remains unavailable by default, or reports custom undergroundStatus (also next to an outside-domain cell).
     expect(samplePackedWindColumns(uphill, [sloped, sloped, sloped, sloped], [0, 1, 2, 3], 1005)).toEqual({ u: null, v: null, status: STATUS_UNAVAILABLE, interpolated: false });
+    expect(samplePackedWindColumns(uphill, [sloped, sloped, sloped, sloped], [0, 1, 2, 3], 1005, 1)).toEqual({ u: null, v: null, status: 1, interpolated: false });
+    const border = decodePackedWindChunk(encodeWindColumns([null, null, ridge, ridge]));
+    expect(samplePackedWindColumns(uphill, [border, border, border, border], [0, 1, 2, 3], 1005, 1)).toEqual({ u: null, v: null, status: 1, interpolated: false });
     // A column with genuinely missing near-surface wind is not treated as underground.
     const gapped = decodePackedWindChunk(encodeWindColumns([valley, midSlope, missingNearSurface, missingNearSurface]));
     expect(samplePackedWindColumns(uphill, [gapped, gapped, gapped, gapped], [0, 1, 2, 3], 1055)).toEqual({ u: null, v: null, status: STATUS_UNAVAILABLE, interpolated: false });

@@ -194,6 +194,7 @@
     font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
+  .wind-controls-tick[hidden] { display: none; }
   .wind-controls-tick::after {
     content: "";
     position: absolute;

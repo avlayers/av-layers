@@ -1,6 +1,5 @@
-import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController } from '@av/client';
+import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, WindDataCache } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { WindDataCache } from '@av/client/wind';
 import { discoveryFetch } from '../platform/discovery';
 import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 

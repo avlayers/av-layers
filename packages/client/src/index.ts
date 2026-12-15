@@ -17,6 +17,8 @@ export * from './client-seam.ts';
 
 export { ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';
+export { WIND_FIELD_SAMPLER_BYTES, WindDataCache } from './client-wind-cache.ts';
+export { WIND_PREPARED_GRID_BYTES } from './client-wind-preparation.ts';
 export { LiftMapSource, type LiftLayer, type LiftMosaic } from './client-lift-map.ts';
 export { FieldMapSource, fieldValue, mosaicTexelAt, sampleFieldMosaic, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
 export { sampleFieldAt } from './client-field-sample.ts';

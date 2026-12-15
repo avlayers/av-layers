@@ -315,3 +315,42 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
     packsOpen.value = false;
   }
 });
+
+it('translates wind height across local terrain on selectReference, round-trips paired stops, and preserves wind-only visibility', () => {
+  const test = setupFieldSwitch();
+  let ground: number | null = 1400;
+  const setReference = vi.fn();
+  Object.assign(test.ctx.live.wind!, { setReference, groundAt: () => ground });
+
+  // 20 m AGL over 1400 m ground -> 1420 m MSL -> snaps to 1500 m MSL, then round-trips back to 20 m AGL when ground is unchanged.
+  test.store.writer.intent({ windHeight: 20, fixedWindHeight: 20, liftVisible: false, windVisible: true });
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value).toMatchObject({ reference: 'msl', windHeight: 1500, fixedMslWindHeight: 1500, liftVisible: false });
+  expect(setReference).toHaveBeenLastCalledWith('msl', 'agl', 1500);
+  expect(new URLSearchParams(test.location.search).get('ref')).toBe('msl');
+  expect(new URLSearchParams(test.location.search).get('wheight')).toBe('1500');
+
+  test.commands.selectReference('agl');
+  expect(test.store.view.intent.value).toMatchObject({ reference: 'agl', windHeight: 20, fixedWindHeight: 20, liftVisible: false });
+
+  // Panning to sea level (ground = 0) invalidates the 1400 m paired stop instead of jumping back to 20 m AGL from 1500 m MSL.
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value.windHeight).toBe(1500);
+  ground = 0;
+  test.commands.selectReference('agl');
+  expect(test.store.view.intent.value.windHeight).toBe(1500);
+
+  // A closed PointCard with stale elevationM (2800 m) is ignored; an open launch card with site.altitude (1800 m) is used,
+  // and toggling AGL -> MSL on Ground replaces a coastal fixedMslWindHeight (250 m <= 1800 m) with 1800 + fixedWindHeight.
+  test.store.writer.point({ open: false, elevationM: 2800 });
+  ground = 100;
+  test.store.writer.intent({ windHeight: 250, fixedWindHeight: 250, fixedMslWindHeight: 250 });
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value.windHeight).toBe(250);
+
+  test.commands.selectReference('agl');
+  test.store.writer.point({ open: true, elevationM: null, site: { lat: 46, lon: 7, altitude: 1800 } });
+  test.store.writer.intent({ windHeight: 'surface', fixedWindHeight: 250, fixedMslWindHeight: 250 });
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value).toMatchObject({ reference: 'msl', windHeight: 'surface', fixedMslWindHeight: 2000 });
+});

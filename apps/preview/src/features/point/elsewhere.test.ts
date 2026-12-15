@@ -27,6 +27,16 @@ describe('windyLink', () => {
     expect(windyLink(view({ wind: 250, groundM: 1500 })).url).toContain(',800h,');
     expect(windyLink(view({ wind: 250, groundM: 0 })).url).toContain(',975h,');
   });
+  it('treats numeric MSL wind directly as altitude MSL without adding groundM or emitting Windy 100m AGL', () => {
+    // 1500 m MSL over 1000 m ground stays 1500 m MSL (850 hPa), not 2500 m MSL (700 hPa).
+    expect(windyLink(view({ wind: 1500, reference: 'msl', groundM: 1000 })).url).toContain(',850h,');
+    // 100 m MSL over sea level maps to pressure level (975h), never Windy's terrain-following `100m`; underground falls back to surface.
+    expect(windyLink(view({ wind: 100, reference: 'msl', groundM: 0 })).url).toContain(',975h,');
+    expect(windyLink(view({ wind: 100, reference: 'msl', groundM: 1949 })).url).toContain(',surface,');
+    // MSL wind places its pressure level even when `groundM` is unknown.
+    expect(windyLink(view({ wind: 3000, reference: 'msl', groundM: null })).url).toContain(',700h,');
+    expect(meteoblueLink(view({ wind: 3000, reference: 'msl', groundM: null })).target).toBe('700 hPa');
+  });
   it('echoes the 800 hPa to 700 hPa jump across 1,948 m -> 1,949 m ground at +250 m AGL while 100 m stays 100 m', () => {
     const at12Z = Date.UTC(2026, 11, 13, 12);
     const low = windyLink(view({ wind: 250, groundM: 1948, validMs: at12Z }));

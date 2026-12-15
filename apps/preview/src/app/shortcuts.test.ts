@@ -133,13 +133,24 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   Object.assign(intent, { requestedLayer: 'bl-convergence' });
   key('a');
   expect(commands.selectReference).toHaveBeenCalledTimes(2);
-  Object.assign(intent, { requestedLayer: null });
+  // Non-Lift Field (Stars or Cloud base): A hints when Wind is off (or on Ground over Cloud base), and toggles reference when numeric Wind is active.
+  Object.assign(intent, { customLayer: 'star-rating', requestedLayer: 'star-rating', windVisible: false, windHeight: 'surface' });
+  key('a');
+  expect(commands.selectReference).toHaveBeenCalledTimes(2);
+  expect(hint).toHaveBeenLastCalledWith('Lift or wind only');
+  Object.assign(intent, { customLayer: 'surface-lcl-msl', requestedLayer: 'surface-lcl-msl', windVisible: true, windHeight: 'surface' });
+  key('a');
+  expect(hint).toHaveBeenLastCalledWith('MSL only');
+  Object.assign(intent, { windHeight: 1500 });
+  key('a');
+  expect(commands.selectReference).toHaveBeenCalledTimes(3);
+  Object.assign(intent, { customLayer: null, requestedLayer: null, windVisible: false, windHeight: 'surface' });
   // A non-Latin layout reaches letters by key position.
   key('д', { code: 'KeyL' });
   expect(commands.selectLayer).toHaveBeenLastCalledWith('lift');
   // AltGr letters (Polish ą) type a character, never a shortcut.
   key('ą', { code: 'KeyA', altGr: true });
-  expect(commands.selectReference).toHaveBeenCalledTimes(2);
+  expect(commands.selectReference).toHaveBeenCalledTimes(3);
   // Typing, and Space on a button, belong to the control.
   key('r', { target: input });
   expect(commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);

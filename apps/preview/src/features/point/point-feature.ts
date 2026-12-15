@@ -9,6 +9,7 @@ import type { PointCardState, PointSession, PointSessionOptions } from './point-
 export interface PointWind {
   readonly build: PinnedBuild;
   readonly frame: string;
+  readonly height?: 'surface' | number | 'lift';
   readonly overview?: boolean;
   sample(lat: number, lon: number): { u: number | null; v: number | null; status: string };
   aloft?(lat: number, lon: number): { mps: number; fromDeg: number } | null;
@@ -137,8 +138,9 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     if (!validTime) { options.publish.wind(''); return; }
     const sample = wind.sample(context.point.lat, context.point.lon), units = options.getUnits();
     const speed = sample.status === 'valid' && sample.u !== null && sample.v !== null ? displayedWindSpeed(Math.hypot(sample.u, sample.v), units) : null;
+    const noLiftLabel = typeof wind.height === 'number' ? 'Below terrain' : 'No lift';
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
-      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? 'No lift' : 'Wind unavailable';
+      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
     const label = wind.overview ? 'Map wind overview' : 'Map wind';
     options.publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
   }

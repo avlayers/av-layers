@@ -92,7 +92,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
         });
         ops.syncChannels();
-        live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight });
+        live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight, previousReference: cur.reference });
         // The entry's flying site replaces the one shown; a point that is no site stays.
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();

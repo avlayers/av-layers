@@ -275,18 +275,21 @@ export function PeekButton({ peeking, disabled, onPeek }: { peeking: boolean; di
 }
 
 /** The wind height in use as a chip; it opens the height slider, which drops down beneath it over the map. */
-export function WindChip({ height, units, active, supported, onHint }: { height: WindHeight; units: UnitSystem; active: boolean; supported: boolean; onHint: (text: string) => void }) {
-  const label = compactWindHeight(height, units);
+export function WindChip({ height, reference = 'agl', units, active, supported, onHint }: { height: WindHeight; reference?: 'agl' | 'msl'; units: UnitSystem; active: boolean; supported: boolean; onHint: (text: string) => void }) {
+  const label = compactWindHeight(height, units), refLabel = reference.toUpperCase();
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
     <details id="wind-height" class="wind-height pop" data-dimmed={active && supported ? undefined : ''}>
-      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${windStopLabel(height, units)} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
+      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${windStopLabel(height, units)} ${units === 'imperial' ? 'ft' : 'm'} ${refLabel}`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
         <Glyph id="wind-mini" width={17} height={13} stroke-width="1.5" stroke-linejoin={undefined} />
         {height === 'surface'
           ? <Glyph id="terrain" class="wind-chip-ground" width={16} height={9} />
-          : <span class="wind-chip-height">{label}</span>}
+          : <>
+              <span class="wind-chip-height">{label}</span>
+              {typeof height === 'number' ? <span class="wind-chip-ref">{refLabel}</span> : null}
+            </>}
       </summary>
       <div class="wind-pop"><div id="wind-controls" class="wind-controls-host" /></div>
     </details>

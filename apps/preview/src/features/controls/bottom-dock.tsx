@@ -8,7 +8,7 @@ import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_POINTS, BOLT_RIM, LIGHTNING_BOLT_PX, LIGHTNING_DIAMOND_PX, LIGHTNING_RIM_PX } from '../sky/bolt-shape';
 import type { AltitudeReference } from '../../layers/registry';
-import { liftLayerFor } from '../../layers/registry';
+import { isLiftLayer, liftLayerFor } from '../../layers/registry';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
@@ -63,14 +63,16 @@ interface ResolvedDockProps extends DockProps {
 }
 
 function ReferenceToggle(props: {
+  layer: LayerId | null;
   reference: AltitudeReference;
   referenceOff: string | null;
   disabled: boolean;
   onReference: (reference: AltitudeReference) => void;
   onPrepareLayer: (layer: 'lift' | LayerId) => void;
 }) {
+  const prepareLift = (reference: AltitudeReference) => { if (props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); };
   return (
-    <div id="reference" class="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
+    <div id="reference" class="reference" role="group" aria-label="Altitude reference" hidden={props.referenceOff !== null}>
       {(['agl', 'msl'] as const).map(reference => (
         <button
           key={reference}
@@ -79,9 +81,9 @@ function ReferenceToggle(props: {
           class="ref"
           aria-pressed={props.reference === reference}
           disabled={props.disabled}
-          onPointerEnter={() => props.onPrepareLayer(liftLayerFor(reference))}
-          onFocus={() => props.onPrepareLayer(liftLayerFor(reference))}
-          onPointerDown={() => props.onPrepareLayer(liftLayerFor(reference))}
+          onPointerEnter={() => prepareLift(reference)}
+          onFocus={() => prepareLift(reference)}
+          onPointerDown={() => prepareLift(reference)}
           onClick={() => props.onReference(reference)}
         >{reference.toUpperCase()}</button>
       ))}
@@ -157,6 +159,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
         <div class="capsule-popover-row">
           <span class="lift-units">{props.unitLabel}</span>
           <ReferenceToggle
+            layer={props.layer}
             reference={props.reference}
             referenceOff={props.referenceOff}
             disabled={props.disabled}
@@ -294,7 +297,7 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
         </details>
         {(
           // Both references stay visible with the active one filled, so it reads as a two-way switch; off the Lift field it stays, dimmed.
-          <div class="capsule-ref-seg" role="group" aria-label="Lift reference">
+          <div class="capsule-ref-seg" role="group" aria-label="Altitude reference">
             {props.referenceOff ? <span id="reference-off" class="sr-only">{props.referenceOff}</span> : null}
             {(['agl', 'msl'] as const).map(reference => (
               <button
@@ -305,10 +308,10 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
                 aria-disabled={props.referenceOff ? 'true' : undefined}
                 aria-describedby={props.referenceOff ? 'reference-off' : undefined}
                 disabled={props.disabled}
-                title={props.referenceOff ?? (reference === 'agl' ? 'Lift above ground level' : 'Lift above mean sea level')}
-                onPointerEnter={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onFocus={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onPointerDown={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
+                title={props.referenceOff ?? (reference === 'agl' ? 'Above ground level (A)' : 'Above mean sea level (A)')}
+                onPointerEnter={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onFocus={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onPointerDown={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
                 onClick={() => { if (props.referenceOff) props.onHint?.(props.referenceOff); else if (props.reference !== reference) props.onReference(reference); }}
               >{reference.toUpperCase()}</button>
             ))}
@@ -377,14 +380,17 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
+  const windActive = intent.windVisible && store.view.wind.value.supported;
+  const refOff = referenceOff(intent.customLayer, windActive, typeof intent.windHeight === 'number');
   const props: DockProps = {
     build: displayed?.build ?? null, frame: displayed?.frame ?? forecast.selectedFrame ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
     liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: notes.field || cloudNote, drawsNothing: !notes.field && !!cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units, reference: intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference,
-    referenceOff: referenceOff(intent.customLayer),
+    fieldNote: notes.field || cloudNote, drawsNothing: !notes.field && !!cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
+    reference: refOff !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference,
+    referenceOff: refOff,
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
     scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: overlayStatus(store.view).frameStatus, quality: overlay.quality ?? 'none',
     onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,

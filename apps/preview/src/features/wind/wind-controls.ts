@@ -3,9 +3,9 @@ import { prefersReducedMotion } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
-  WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
-  windStopLabel as stopLabel, windStopValue as stopValue,
-  type WindControlState, type WindHeight, type WindStatus, type WindUnits
+  WIND_MSL_STOPS, WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS,
+  windLabelledTicks, windStopLabel as stopLabel, windStopsFor, windStopValue as stopValue,
+  type WindControlState, type WindHeight, type WindReference, type WindStatus, type WindUnits
 } from './wind-model';
 import { readStored, writeStored } from '../../platform/storage';
 
@@ -14,14 +14,15 @@ export type { WindControlState } from './wind-model';
 export interface WindControlsOptions {
   onChange(state: WindControlState): void;
   onCommit?(): void;
-  initial?: Partial<Pick<WindControlState, 'style' | 'visible' | 'paused' | 'height'>>;
+  initial?: Partial<Pick<WindControlState, 'style' | 'visible' | 'paused' | 'height'>> & { reference?: WindReference; fixedHeight?: number; fixedMslHeight?: number };
 }
 
 export interface WindControls {
   readonly state: WindControlState;
   setStatus(status: WindStatus): void;
   setQuality?(overview: boolean): void;
-  setState?(next: Partial<Pick<WindControlState, 'style' | 'visible' | 'paused' | 'height'>>): void;
+  setState?(next: Partial<Pick<WindControlState, 'style' | 'visible' | 'paused' | 'height'>> & { reference?: WindReference; fixedHeight?: number; fixedMslHeight?: number }): void;
+  setReference?(reference: WindReference, height?: WindHeight, fixed?: number): void;
   setUnits(units: WindUnits): void;
   destroy(): void;
 }
@@ -36,8 +37,8 @@ type IconName = keyof typeof ICONS;
 const attr = (n: Element, map: Record<string, string | boolean>) => { for (const [k, v] of Object.entries(map)) n.setAttribute(k, String(v)); };
 
 
-const persist = (s: WindControlState, fixedHeight: number) => {
-  writeStored(STORAGE_KEY, serializeWindPreferences(s, fixedHeight));
+const persist = (s: WindControlState, fixedAgl: number, fixedMsl: number | undefined, reference: WindReference) => {
+  writeStored(STORAGE_KEY, serializeWindPreferences(s, fixedAgl, fixedMsl, reference));
 };
 
 function compactTickValue(v: number): string {
@@ -46,23 +47,34 @@ function compactTickValue(v: number): string {
 
 /** The wind height rail (top of lift, fixed heights, ground) and its status line; style and visibility live in the ⋯ menu. */
 export function createWindControls(parent: HTMLElement, options: WindControlsOptions): WindControls {
-  const doc = parent.ownerDocument, stored = parseWindPreferences(readStored(STORAGE_KEY)), init = options.initial;
+  const doc = parent.ownerDocument, init = options.initial;
+  let reference: WindReference = init?.reference === 'msl' ? 'msl' : 'agl';
+  const stored = parseWindPreferences(readStored(STORAGE_KEY), reference);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const n = doc.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n;
   };
   const btn = (cls: string, text?: string) => { const b = el('button', cls, text); b.type = 'button'; return b; };
   const icon = (name: IconName, cls: string) => { const s = el('span', cls); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ICONS[name]; return s; };
 
+  const initialRawHeight = init?.height ?? stored?.height ?? 'surface';
   let state: WindControlState = {
     style: init?.style ?? stored?.style ?? 'trails',
     visible: init?.visible ?? stored?.visible ?? true,
     // Reduced motion starts trails paused; Play still runs them.
     paused: init?.paused ?? prefersReducedMotion(doc.defaultView),
-    height: init?.height ?? stored?.height ?? 'surface'
+    height: typeof initialRawHeight === 'number' ? storedStop(initialRawHeight, reference) ?? windStopsFor(reference)[0]! : initialRawHeight
   };
-  let fixedHeight = typeof state.height === 'number' ? state.height : stored?.fixedHeight ?? STOPS[0];
+  let fixedAgl = reference === 'agl' && typeof state.height === 'number'
+    ? state.height
+    : storedStop(init?.fixedHeight, 'agl') ?? stored?.fixedHeight ?? WIND_STOPS[0]!;
+  let fixedMsl: number | undefined = reference === 'msl' && typeof state.height === 'number'
+    ? state.height
+    : storedStop(init?.fixedMslHeight, 'msl') ?? stored?.fixedMslHeight;
+  const currentStops = () => windStopsFor(reference);
+  const currentFixed = () => reference === 'msl' ? (fixedMsl ?? WIND_MSL_STOPS[0]!) : fixedAgl;
+  const setCurrentFixed = (value: number) => { if (reference === 'msl') fixedMsl = value; else fixedAgl = value; };
   let units: WindUnits = 'metric', status: WindStatus = 'ready', overview = false, destroyed = false;
-  let delivered = state, committed = state, committedFixedHeight = fixedHeight, changeRequest: number | null = null;
+  let delivered = state, committed = state, committedFixedHeight = currentFixed(), changeRequest: number | null = null;
   let pendingCommit = false;
 
   const root = el('div', 'wind-controls');
@@ -91,14 +103,16 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   track.append(trackFill);
   axis.append(track);
 
-  const ticks = STOPS.map((height, index) => {
+  const maxTicks = Math.max(WIND_STOPS.length, WIND_MSL_STOPS.length);
+  const ticks = Array.from({ length: maxTicks }, () => {
     const tick = el('span', 'wind-controls-tick');
     tick.setAttribute('aria-hidden', 'true');
-    tick.style.setProperty('--wind-controls-position', String(index / (STOPS.length - 1)));
     axis.append(tick);
-    return { tick, height, labelled: [0, 2, 5, 9].includes(index) };
+    return tick;
   });
-  const range = Object.assign(el('input', 'wind-controls-range'), { type: 'range', min: '0', max: String(STOPS.length - 1), step: '1', value: String(STOPS.indexOf(fixedHeight)) });
+  const range = Object.assign(el('input', 'wind-controls-range'), {
+    type: 'range', min: '0', max: String(currentStops().length - 1), step: '1', value: String(Math.max(0, currentStops().indexOf(currentFixed())))
+  });
   range.setAttribute('aria-label', 'Wind height');
   const readout = el('output', 'wind-controls-value');
 
@@ -124,9 +138,9 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     if (!sameState(state, delivered)) { delivered = state; pendingCommit = true; options.onChange(snapshot()); }
     if (destroyed) return;
     const changed = !sameState(state, committed);
-    if (commit && (changed || pendingCommit || fixedHeight !== committedFixedHeight)) {
+    if (commit && (changed || pendingCommit || currentFixed() !== committedFixedHeight)) {
       const publish = changed || pendingCommit;
-      committed = state; committedFixedHeight = fixedHeight; pendingCommit = false; persist(state, fixedHeight);
+      committed = state; committedFixedHeight = currentFixed(); pendingCommit = false; persist(state, fixedAgl, fixedMsl, reference);
       if (publish) options.onCommit?.();
     }
   };
@@ -144,18 +158,29 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   }
 
   function renderHeight(): void {
-    const numeric = typeof state.height === 'number', index = STOPS.indexOf(fixedHeight), unit = units === 'imperial' ? 'ft AGL' : 'm AGL';
-    const shown = state.height === 'lift' ? STOPS.length - 1 : state.height === 'surface' ? 0 : index;
-    const normPos = String(shown / (STOPS.length - 1));
-    const fixedPos = String(index / (STOPS.length - 1));
-    const valueText = numeric ? `${stopLabel(fixedHeight, units)} ${unit}` : state.height === 'lift' ? 'Top of lift' : 'Ground';
+    const stops = currentStops(), labelled = windLabelledTicks(reference), fixed = currentFixed();
+    const numeric = typeof state.height === 'number', index = Math.max(0, stops.indexOf(fixed));
+    const suffix = reference.toUpperCase(), unit = units === 'imperial' ? `ft ${suffix}` : `m ${suffix}`;
+    const shown = state.height === 'lift' ? stops.length - 1 : state.height === 'surface' ? 0 : index;
+    const normPos = String(shown / (stops.length - 1));
+    const fixedPos = String(index / (stops.length - 1));
+    const valueText = numeric ? `${stopLabel(fixed, units)} ${unit}` : state.height === 'lift' ? 'Top of lift' : 'Ground';
+    range.max = String(stops.length - 1);
     range.value = String(shown);
     range.setAttribute('aria-valuetext', valueText);
     unitLine.textContent = unit;
-    for (const { tick, height, labelled } of ticks) {
-      tick.textContent = labelled ? compactTickValue(stopValue(height, units)) : '';
+    for (let i = 0; i < ticks.length; i++) {
+      const tick = ticks[i]!;
+      if (i >= stops.length) {
+        tick.hidden = true;
+        tick.textContent = '';
+        continue;
+      }
+      tick.hidden = false;
+      tick.style.setProperty('--wind-controls-position', String(i / (stops.length - 1)));
+      tick.textContent = labelled.includes(i) ? compactTickValue(stopValue(stops[i]!, units)) : '';
     }
-    readout.textContent = stopLabel(fixedHeight, units);
+    readout.textContent = stopLabel(fixed, units);
     readout.hidden = !numeric;
     readout.style.setProperty('--wind-controls-position', fixedPos);
     trackFill.style.setProperty('--wind-controls-position', normPos);
@@ -173,7 +198,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   lift.addEventListener('click', () => selectHeight('lift'));
   surface.addEventListener('click', () => selectHeight('surface'));
   let rangeGesture: { id: number; parked: 'surface' | 'lift' | null; cancelled: boolean } | null = null;
-  const parkedIndex = () => rangeGesture?.parked === 'lift' ? STOPS.length - 1 : rangeGesture?.parked === 'surface' ? 0 : -1;
+  const parkedIndex = () => rangeGesture?.parked === 'lift' ? currentStops().length - 1 : rangeGesture?.parked === 'surface' ? 0 : -1;
   range.addEventListener('pointerdown', event => {
     if (destroyed || !event.isPrimary || event.button !== 0 || rangeGesture && !rangeGesture.cancelled) return;
     rangeGesture = { id: event.pointerId, parked: state.height === 'lift' || state.height === 'surface' ? state.height : null, cancelled: false };
@@ -181,10 +206,11 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   range.addEventListener('input', () => {
     if (destroyed) return;
     if (rangeGesture?.cancelled) { renderHeight(); return; }
-    const index = Number(range.value);
-    if (!Number.isInteger(index) || index < 0 || index >= STOPS.length || index === parkedIndex() || state.height === STOPS[index]) return;
+    const stops = currentStops(), index = Number(range.value);
+    if (!Number.isInteger(index) || index < 0 || index >= stops.length || index === parkedIndex() || state.height === stops[index]) return;
     if (rangeGesture) rangeGesture.parked = null;
-    fixedHeight = STOPS[index]; state = { ...state, height: fixedHeight }; renderHeight(); queueChange();
+    const nextFixed = stops[index]!;
+    setCurrentFixed(nextFixed); state = { ...state, height: nextFixed }; renderHeight(); queueChange();
   });
   range.addEventListener('change', () => { if (!rangeGesture?.cancelled) notify(true); });
   const onRangeEnd = (event: PointerEvent): void => {
@@ -192,7 +218,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     if (!gesture || gesture.id !== event.pointerId) return;
     rangeGesture = null;
     if (destroyed || gesture.cancelled) return;
-    if (event.type === 'pointerup' && gesture.parked !== null && state.height === gesture.parked) selectHeight(fixedHeight);
+    if (event.type === 'pointerup' && gesture.parked !== null && state.height === gesture.parked) selectHeight(currentFixed());
     else notify(true);
   };
   range.addEventListener('pointerup', onRangeEnd); range.addEventListener('pointercancel', onRangeEnd);
@@ -208,8 +234,11 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
       if (destroyed) return;
       cancelChange();
       if (rangeGesture) rangeGesture.cancelled = true;
-      const height = next.height !== undefined ? (typeof next.height === 'number' ? storedStop(next.height) ?? fixedHeight : next.height) : state.height;
-      if (typeof height === 'number') fixedHeight = height;
+      if (next.reference) reference = next.reference === 'msl' ? 'msl' : 'agl';
+      if (next.fixedHeight !== undefined) fixedAgl = storedStop(next.fixedHeight, 'agl') ?? fixedAgl;
+      if (next.fixedMslHeight !== undefined) fixedMsl = storedStop(next.fixedMslHeight, 'msl') ?? fixedMsl;
+      const height = next.height !== undefined ? (typeof next.height === 'number' ? storedStop(next.height, reference) ?? currentFixed() : next.height) : state.height;
+      if (typeof height === 'number') setCurrentFixed(height);
       state = {
         ...state,
         ...(next.style ? { style: next.style } : {}),
@@ -217,7 +246,26 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
         ...(next.paused !== undefined ? { paused: next.paused } : {}),
         height
       };
-      delivered = committed = state; committedFixedHeight = fixedHeight; pendingCommit = false;
+      delivered = committed = state; committedFixedHeight = currentFixed(); pendingCommit = false;
+      render();
+    },
+    setReference(next: WindReference, height?: WindHeight, fixed?: number) {
+      if (destroyed) return;
+      cancelChange();
+      if (rangeGesture) rangeGesture.cancelled = true;
+      reference = next === 'msl' ? 'msl' : 'agl';
+      if (fixed !== undefined) setCurrentFixed(storedStop(fixed, reference) ?? currentFixed());
+      if (height !== undefined) {
+        const resolved = typeof height === 'number' ? storedStop(height, reference) ?? currentFixed() : height;
+        if (typeof resolved === 'number') setCurrentFixed(resolved);
+        state = { ...state, height: resolved };
+      } else if (typeof state.height === 'number') {
+        const snapped = storedStop(state.height, reference) ?? currentFixed();
+        setCurrentFixed(snapped);
+        state = { ...state, height: snapped };
+      }
+      delivered = committed = state; committedFixedHeight = currentFixed(); pendingCommit = false;
+      persist(state, fixedAgl, fixedMsl, reference);
       render();
     },
     setUnits(next: WindUnits) { units = next === 'imperial' ? 'imperial' : 'metric'; renderHeight(); },

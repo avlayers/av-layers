@@ -6,6 +6,8 @@ import type { ForecastRequestHandle } from './client-request-scheduler.ts';
 export const WIND_NUMERIC_BYTES = 8 * 1024 * 1024;
 export const WIND_WINDOW_BYTES = 128 * 1024 * 1024;
 export const WIND_WINDOW_ENTRIES = 4096;
+export const WIND_FIELD_SLOTS = 8192;
+export const WIND_FIELD_SAMPLER_BYTES = WIND_FIELD_SLOTS * 17;
 const UNAVAILABLE_BUILD_TTL_MS = 30_000;
 
 /** Typed capacity outcome, separate from validation RangeErrors. */

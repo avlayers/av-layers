@@ -43,6 +43,7 @@ export interface PreviewIntent {
   readonly windPaused: boolean;
   readonly windHeight: WindHeight;
   readonly fixedWindHeight: number;
+  readonly fixedMslWindHeight?: number;
   readonly pointHorizon: PointHorizon;
   readonly pointViewMode: PointViewMode;
   /** Chart theme for the Windgram and the route section. Kept in the browser, not the link. */
