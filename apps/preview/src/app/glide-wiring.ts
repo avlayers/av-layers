@@ -44,7 +44,7 @@ export function createGlideWiring(ctx: PreviewContext, root: HTMLElement, map: M
         requestAnimationFrame(() => root.querySelector<HTMLElement>('[data-point-action="glide"]')?.focus({ preventScroll: true }));
       });
     },
-    plan: live.route ? (flight, routeSpeed) => live.route?.restore(encodeRoute(glideRoute(flight)), true, { routeSpeed }, true) : undefined
+    plan: live.route ? (flight, routeSpeed, current) => live.route?.restore(encodeRoute(glideRoute(flight)), true, { routeSpeed }, current) : undefined
   }, initial);
 
   let visible = false;

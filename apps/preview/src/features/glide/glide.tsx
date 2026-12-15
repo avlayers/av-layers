@@ -27,7 +27,7 @@ interface GlideHost {
   source: Parameters<typeof launchHours>[0];
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
-  plan?(flight: NonNullable<ReturnType<typeof trace>>, speedKmh: number): void;
+  plan?(flight: NonNullable<ReturnType<typeof trace>>, speedKmh: number, current: () => boolean): void;
 }
 
 /** Own the pins, map layers and panel. The host owns navigation, sources and the clock. */
@@ -225,7 +225,8 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (pending.peek()) return false;
     const flight = pinned.peek() && inspection.peek()?.flight;
     if (!flight) return false;
-    options.plan(flight, settings.peek().speedKmh);
+    options.plan(flight, settings.peek().speedKmh, () =>
+      visible.peek() && pinned.peek() && !pending.peek() && inspection.peek()?.flight === flight);
     return true;
   }
   function moveLaunch(at: GeoPoint, done: boolean) {

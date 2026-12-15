@@ -87,8 +87,8 @@ export interface RouteWiring {
   briefing(): RouteBriefing;
   /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
   suspend(push?: boolean): (() => void) | undefined;
-  /** Opens a route or closes on null. In-app navigation can push an entry once the planner has loaded. */
-  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, push?: boolean): void;
+  /** Opens a route or closes on null. A handoff pushes history only while its source still shows the same track. */
+  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): void;
 }
 
 /** What the route session needs beyond the app context. */

@@ -221,7 +221,7 @@ export function createPreviewApp(options: {
     } satisfies MapChannel & { follow(): void };
     const clock: PresentationClock = live.clock = new PresentationClock({
       selected: () => { const build = ctx.build(), frame = ctx.selectedFrame(); return build && frame ? { build, frame } : null; },
-      fieldLeads: () => ctx.intent().liftVisible && !live.glide?.active.peek()
+      fieldLeads: ops.fieldLeads
     }, [
       { ready: hour => wind.session.canShow(hour), show: hour => wind.session.showHour(hour) },
       { ready: () => true, show: () => ops.syncSky() },
@@ -512,7 +512,7 @@ export function createPreviewApp(options: {
         if (signal.aborted || id !== glideRequest || session !== point.openSession() || shown !== point.shownAs()
           || route !== live.route?.encoded() || packsOpen.peek()) return;
         if (!module) { commands.hint('Glide unavailable'); return; }
-        live.glide = module.createGlideWiring(ctx, root, map, at, ops.syncChannels);
+        live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); });
       }
       commands.setPeeking(false);
       live.glide.open(at, destination);

@@ -248,7 +248,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         ) : elevation === null ? null : (
           <span class="point-summary-elev" data-lead="">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
         )}
-        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span> {cardHour(validMs, timeZone)}</>}</span>
+        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span><br />{cardHour(validMs, timeZone)}</>}</span>
         <span class="point-head-tools">
           {glide && (
             <button type="button" class="point-close" data-point-action="glide" aria-label="Glide" title="Glide from here" onClick={glide}>

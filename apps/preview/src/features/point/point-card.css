@@ -97,7 +97,6 @@
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
   }
   .point-star { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 0; }
-  .point-summary-head:has([data-point-action="glide"]) .point-summary-time { display: grid; line-height: 1.2; text-align: right; }
   .point-star[data-status] { width: auto; min-width: 30px; padding: 0 7px; border-radius: var(--av-radius-pill); font-size: 0.69rem; font-weight: 750; }
   .point-star[data-status="waiting"] .point-star-mark { color: var(--av-text-muted); }
   .point-star[data-status="whole"] .point-star-mark { color: var(--av-accent); }
