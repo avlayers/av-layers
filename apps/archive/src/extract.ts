@@ -1,4 +1,5 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+import pMap from 'p-map';
 import {
   assertSampleLayoutBindingV5, buildIdSchema, CELL_BYTES, decodeSparseCoverage, encodeBoundedJson,
   getProvenanceReference, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES,
@@ -182,24 +183,6 @@ export function coalesceByteRanges<T extends { readonly byteRange: { readonly of
     }
   }
   return spans.map(s => ({ offset: s.offset, length: s.end - s.offset, items: s.items }));
-}
-
-async function mapConcurrent<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const workerCount = Math.min(Math.max(1, concurrency), items.length);
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    for (;;) {
-      const idx = next++;
-      if (idx >= items.length) return;
-      results[idx] = await fn(items[idx]!, idx);
-    }
-  }));
-  return results;
 }
 
 /**
@@ -447,7 +430,7 @@ export async function extractBuildPoints(options: {
           }
           const expectedEtag = head.etag;
           const spans = coalesceByteRanges(items);
-          await mapConcurrent(spans, RANGE_CONCURRENCY, async span => {
+          await pMap(spans, async span => {
             assertByteRangeBounds(span.offset, span.length, shard.bytes, shard.key);
             const obj = await liveStore.get(shard.key, { offset: span.offset, length: span.length }, span.length, signal);
             if (!obj || obj.bytes.byteLength !== span.length || obj.etag !== expectedEtag) {
@@ -457,7 +440,7 @@ export async function extractBuildPoints(options: {
               const relStart = item.byteRange.offset - span.offset;
               applyItem(item, obj.bytes.subarray(relStart, relStart + item.byteRange.length));
             }
-          });
+          }, { concurrency: RANGE_CONCURRENCY, signal });
         }
       }
     }

@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+import pMap from 'p-map';
 import * as z from 'zod';
 import {
   manifestV5Schema,
@@ -465,24 +466,6 @@ function isBuildIdNearUtcDate(buildId: string, utcDate: string, daysBefore: numb
   return dayMs >= targetMs - daysBefore * 86_400_000 && dayMs <= targetMs + daysAfter * 86_400_000;
 }
 
-async function mapConcurrent<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  fn: (item: T) => Promise<R>
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const workers = Math.min(Math.max(1, concurrency), items.length);
-  await Promise.all(Array.from({ length: workers }, async () => {
-    for (;;) {
-      const idx = next++;
-      if (idx >= items.length) return;
-      out[idx] = await fn(items[idx]!);
-    }
-  }));
-  return out;
-}
-
 interface RunArchiveCycleOptions {
   readonly liveStore: ArchiveReadStore;
   readonly archiveStore: ArchiveWriteStore;
@@ -830,7 +813,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
         }
         if (candidateManifestKeys.length === 0 && lockedByBuildId.size === 0) continue;
 
-        const inspected = await mapConcurrent(candidateManifestKeys, COMPACT_DISCOVERY_CONCURRENCY, async ({ buildId, manifestKey }) => {
+        const inspected = await pMap(candidateManifestKeys, async ({ buildId, manifestKey }) => {
           const manObj = await archiveStore.get(manifestKey, undefined, MAX_MANIFEST_BYTES, signal);
           if (!manObj) return null;
           const genMan = parseArchiveGenerationManifest(manObj.bytes);
@@ -853,7 +836,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
           const desc = parseBoundedJson(descObj.bytes, MAX_MANIFEST_JSON_TOKENS) as { cycle?: unknown };
           const matchesDate = typeof desc.cycle === 'string' && desc.cycle.slice(0, 10) === targetCompactDate;
           return { buildId, manifestKey, rosterHash: genMan.rosterHash, matchesDate };
-        });
+        }, { concurrency: COMPACT_DISCOVERY_CONCURRENCY, signal });
 
         const byBuild = new Map<string, { manifestKey: string; rosterHash: string }>();
         const activeHash = rosterSnapshot?.rosterHash;
