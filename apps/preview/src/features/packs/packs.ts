@@ -7,7 +7,7 @@ import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
 import { POINT_FRAME_BYTES, createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packWhole, pointKey, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -286,21 +286,25 @@ function savedPlan(saved: SavedPlaces) {
   const ranked = saved.launches.filter(inRange);
   const wanted = new Map(savedPacks(ranked, saved.route).map(pack => [pack.id, pack]));
   const older = ranked.slice(MAX_LAUNCH_PACKS).map(launchPack);
-  const reserve = new Set<string>();
+  const reserve = new Map<string, number>();
   // Count the runs the device would serve after eviction. A stopped refresh can leave different cycles on each pack.
   function backups(stored: readonly Pack[], now: number) {
     if (!older.length) return [];
     const active = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id));
     const served = servedBuilds(active, now);
     const ready = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK && packWhole(pack, now, served));
-    const held = new Set(stored.filter(pack => packWhole(pack, now)).map(pack => pack.id));
-    return older.filter(id => held.has(id)).slice(0, MAX_LAUNCH_PACKS - ready.length);
+    const held = new Map(stored.filter(pack => packHeld(pack, now)).map(pack => [pack.id, pack]));
+    return older.flatMap(id => held.get(id) ?? []).slice(0, MAX_LAUNCH_PACKS - ready.length);
   }
 
   async function finish(db: PackStore, env: Environment, unpause: (id: string) => void) {
     const tx = db.transaction('packs', 'readwrite');
-    const keep = backups(await tx.store.getAll(), (env.now ?? Date.now)());
-    for (const id of reserve) if (!keep.includes(id)) { await tx.store.delete(id); unpause(id); }
+    const stored = await tx.store.getAll(), keep = backups(stored, (env.now ?? Date.now)());
+    // Another tab can unstar and recreate the same launch during this transfer.
+    for (const pack of stored) if (reserve.get(pack.id) === pack.createdAt && !keep.includes(pack)) {
+      await tx.store.delete(pack.id);
+      unpause(pack.id);
+    }
     await tx.done;
     await deletePack({ ...env, store: db });
   }
@@ -308,7 +312,7 @@ function savedPlan(saved: SavedPlaces) {
   async function reconcile(db: PackStore, now: number, unpause: (id: string) => void) {
     const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
     reserve.clear();
-    for (const id of backups(stored, now)) reserve.add(id);
+    for (const pack of backups(stored, now)) reserve.set(pack.id, pack.createdAt);
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id) || reserve.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.

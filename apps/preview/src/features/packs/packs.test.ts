@@ -226,7 +226,9 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
   const ready = { whole: true, siteVersion: SITE_TILES.version, airspaceTag: AIRSPACE_TAG, builds: [build] };
   try {
     await packs.retitle({ ...saved, launches: launches.slice(1) });
-    for (const pack of packs.state.value.packs) await db.put('packs', { ...pack, ...ready });
+    for (const pack of packs.state.value.packs) await db.put('packs', {
+      ...pack, ...ready, ...(pack.id === launchPack(oldest) ? { siteVersion: 'old', airspaceTag: 'old' } : {})
+    });
     await markPoint(db, build.buildId, oldest);
     await packs.sync(saved);
     expect(sync).toHaveBeenCalledTimes(8);
@@ -257,6 +259,33 @@ it('sweeps a displaced launch only after its replacement finishes with a live he
       expect(packs.state.value.packs).toHaveLength(whole ? 8 : 9);
       expect(await hasPoint(db, build.buildId, oldest)).toBe(!whole);
     }
+  } finally { sync.mockRestore(); db.close(); packs.dispose(); }
+});
+
+it('bounds displaced packs to eight and preserves a launch re-created by another tab', async () => {
+  const { packs } = device(), db = await openPackStore(), sync = vi.spyOn(download, 'syncPack');
+  const launches = Array.from({ length: 18 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` }));
+  const saved = { launches, recent: [], route: null };
+  const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
+  const old = launches.at(-1)!, id = launchPack(old);
+  try {
+    await packs.retitle({ ...saved, launches: launches.slice(-8) });
+    for (const pack of packs.state.value.packs) await db.put('packs', {
+      ...pack, whole: true, builds: [build], siteVersion: 'old', airspaceTag: 'old'
+    });
+    await packs.retitle({ ...saved, launches: launches.slice(2) });
+    await packs.retitle(saved);
+    expect(packs.state.value.packs).toHaveLength(16);
+    expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
+    const original = (await db.get('packs', id))!;
+    const fresh = { ...original, createdAt: original.createdAt + 1, builds: [], whole: false, launch: { site: old, slug: 'fresh', version: SITE_TILES.version } };
+    sync.mockImplementationOnce(async () => {
+      await db.delete('packs', id);
+      await db.put('packs', fresh);
+      throw new Error('offline');
+    });
+    await packs.sync(saved, true, launchPack(launches[0]!));
+    expect(await db.get('packs', id)).toEqual(fresh);
   } finally { sync.mockRestore(); db.close(); packs.dispose(); }
 });
 
