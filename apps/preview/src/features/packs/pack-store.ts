@@ -301,7 +301,7 @@ export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number
  * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
 export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now(), blocked?: ReadonlyMap<string, number>) {
-  packs = packs.map(({ builds }) => ({ builds: blocked?.size ? builds.filter(build => !blocked.has(build.buildId)) : builds }));
+  if (blocked?.size) packs = packs.map(({ builds }) => ({ builds: builds.filter(build => !blocked.has(build.buildId)) }));
   const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
     const id = served.get(build.model);
@@ -331,11 +331,11 @@ export async function trimPacks(db: PackStore, now: number, ids?: readonly strin
   const blocked = withdrawn(text);
   for (const [id, until] of blocked) if (until <= now) blocked.delete(id);
   if (ids) {
+    for (const pack of packs) for (const build of pack.builds) {
+      if (ids.includes(build.buildId)) blocked.set(build.buildId, Math.max(blocked.get(build.buildId) ?? 0, keptUntil(build)));
+    }
     // A run unseen by this tab can still be arriving elsewhere. Allow the seven-day forecast plus its held hour.
     for (const id of ids) if (!blocked.has(id)) blocked.set(id, now + 169 * 3_600_000);
-    for (const pack of packs) for (const build of pack.builds) {
-      if (ids.includes(build.buildId)) blocked.set(build.buildId, keptUntil(build));
-    }
   }
   const nextText = JSON.stringify([...blocked]);
   if (nextText !== (text ?? '[]')) await meta.put(nextText, 'withdrawn');

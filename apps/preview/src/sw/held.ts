@@ -168,10 +168,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const run = MODEL.exec(url.pathname);
     if (run && run[3] && !run[4] && dec(run[1]!) === build.model && keptUntil(build) > now()) {
       const stored = await cache.match(`${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, { ignoreVary: true });
-      if (stored?.ok) {
-        const body = await (await heldLatest(stored, build)).json() as { manifest: { buildId: string } };
-        if (body.manifest.buildId === build.buildId) return fromDevice(body.manifest);
-      }
+      if (stored?.ok) return heldLatest(stored, build, true);
     }
     return undefined;
   };
@@ -183,10 +180,12 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   };
 
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
-  async function heldLatest(response: Response | undefined, build: PackBuild): Promise<Response> {
+  async function heldLatest(response: Response | undefined, build: PackBuild, manifestOnly = false): Promise<Response> {
     if (!response?.ok) return response ?? deviceMiss();
-    const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown }; manifest: { expiresAt: string } };
+    const body = await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown }; manifest: { buildId: string; expiresAt: string } };
+    if (body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return deviceMiss();
     const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
+    if (manifestOnly) return fromDevice(body.manifest);
     delete body.pointer.rolledBackFrom;
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
     return fromDevice(body);

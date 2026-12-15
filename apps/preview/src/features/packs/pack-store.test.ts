@@ -77,11 +77,12 @@ it('withdraws held and partial runs across packs and sweeps their data and expir
   const restored = gfsBuild('00Z', now);
   const displaced = { ...gfsBuild('06Z', now), cycle: '2026-12-03T18:00:00.000Z' };
   const both = makePack('both', [0, 0, 1, 1], [], [restored, displaced], now);
-  const partial = { ...both, id: 'partial', builds: [{ ...displaced, held: false }] };
+  const partial = { ...both, id: 'partial', builds: [{ ...displaced, held: false, throughMs: displaced.throughMs - 3_600_000 }] };
   for (const pack of [both, partial]) await db.put('packs', pack);
   expect(servedBuilds([both], now).get('gfs')).toBe('06Z');
   await trimPacks(db, now, ['06Z']);
   const blocked = withdrawn(await db.get('meta', 'withdrawn'));
+  expect(blocked.get('06Z')).toBe(displaced.throughMs + 3_600_000);
   expect(servedBuilds([both], now, blocked).get('gfs')).toBe('00Z');
   expect(selectHeldBuilds([partial], now, blocked).latest.size).toBe(0);
   expect((await db.get('packs', 'partial'))!.builds).toEqual([]);

@@ -148,7 +148,7 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
-  const { packs, open, serial, transfer, patch, switchedOff, room, broadcast } = session(env);
+  const { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, room, broadcast } = session(env);
   const estimate = createEstimator({ ...env, store: open });
   /** Local asset cache state used for deduping static asset estimates without network calls. */
   async function cachedAssets(): Promise<AssetEstimateOptions> {
@@ -188,11 +188,27 @@ export function createPacks(env: Environment): Packs {
     pointSize,
     add(area, saved) {
       const id = area.id ?? crypto.randomUUID();
-      return transfer(true, id, saved, db => createPack(db, { ...area, id }, (env.now ?? Date.now)()));
+      return transfer(true, id, saved, { ...area, id });
     },
     sync(saved, explicit = false, only) {
       if (saved) packs.cancel(true);
       return transfer(explicit, only, saved);
+    },
+    retitle(next) {
+      return schedule(next, async target => {
+        const db = await open(), deps = { ...env, store: db };
+        const apply = async (sweep: boolean) => {
+          const { changed, removed } = await follow(db, target);
+          if (removed && sweep) await deletePack(deps);
+          else if (changed) broadcast();
+          return removed;
+        };
+        if (!env.locks) await apply(true);
+        else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await apply(true); return Boolean(lock); })) {
+          if (await apply(false)) void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
+        }
+        await list();
+      });
     },
     progress() {
       const { active, pass } = packs.state.value, part = active?.total ? active.done / active.total : 0;
@@ -414,32 +430,34 @@ function session(env: Environment) {
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
-  function transfer(explicit: boolean, only?: string, saved?: SavedPlaces, prepare?: (db: PackStore, signal: AbortSignal) => Promise<unknown>) {
+  // Retitle after the current download so its writes are never replaced mid-pass.
+  function schedule(saved: SavedPlaces, apply: (target: SavedPlaces) => Promise<void>) {
+    wanted = saved;
+    return queue = queue.catch(() => {}).then(() => apply(wanted ?? saved));
+  }
+
+  function transfer(explicit: boolean, only?: string, saved?: SavedPlaces, area?: Parameters<typeof createPack>[1]) {
     // A queued download follows the latest saved places.
     if (saved) wanted = saved;
     return serial(async (signal, targets) => {
       const db = await open();
       if (await switchedOff(db) || signal.aborted) return;
-      if (prepare) await prepare(db, signal);
+      if (area) await createPack(db, area, (env.now ?? Date.now)());
       if (signal.aborted) return;
       patch({ failed: null });
-      if (prepare && !saved) { void requestPersistence(); await worker(true); }
+      if (area && !saved) { void requestPersistence(); await worker(true); }
       await refresh(db, signal, targets, saved && wanted, explicit, only);
     }, explicit, only);
   }
 
   void list().catch(() => {});
-  const packs: ReturnType<typeof createLaunchPacks> & Pick<Packs, 'retitle'> = {
+  const packs: ReturnType<typeof createLaunchPacks> = {
     state,
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
       const [area] = savedPacks({ launches: [site], route: null, recent: [] });
       if (!area || (!explicit && paused.has(id))) return Promise.resolve();
-      return transfer(explicit, id, undefined, async (db, signal) => {
-        const pack = await db.get('packs', id) ?? await createPack(db, { ...area, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
-        if (signal.aborted) return;
-        await db.put('packs', { ...pack, launch: detail });
-      });
+      return transfer(explicit, id, undefined, { ...area, launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
     },
     async remove(id) {
       if (paused.delete(id)) persist();
@@ -456,24 +474,6 @@ function session(env: Environment) {
       if (!(await db.count('packs')) && !env.keepWorker?.()) await worker(false);
       await list();
     },
-    retitle(next) {
-      wanted = next;
-      // After the download in progress, so its writes are not replaced mid-pass. Idle, this is the next turn of the queue.
-      return queue = queue.catch(() => {}).then(async () => {
-        const db = await open(), deps = { ...env, store: db }, target = wanted ?? next;
-        const apply = async (sweep: boolean) => {
-          const { changed, removed } = await follow(db, target);
-          if (removed && sweep) await deletePack(deps);
-          else if (changed) broadcast();
-          return removed;
-        };
-        if (!env.locks) await apply(true);
-        else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await apply(true); return Boolean(lock); })) {
-          if (await apply(false)) void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
-        }
-        await list();
-      });
-    },
     cancel,
     dispose() {
       for (const controller of jobs.keys()) controller.abort();
@@ -481,5 +481,5 @@ function session(env: Environment) {
       void queue.finally(() => store?.then(db => db.close())).catch(() => {});
     }
   };
-  return { packs, open, serial, transfer, patch, switchedOff, room, broadcast };
+  return { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, room, broadcast };
 }

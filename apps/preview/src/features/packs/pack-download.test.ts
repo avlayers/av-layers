@@ -20,7 +20,7 @@ import { estimateAssetBytes, packAssetUrls, vectorMaxZoom } from './pack-assets'
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { routePackBounds } from './pack-ids';
 import { createPacks } from './packs';
-import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, trimPacks, type PackStore } from './pack-store';
 
 vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
@@ -155,6 +155,16 @@ const NOW = Date.parse('2026-10-30T00:30:00.000Z');
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
 const live = new AbortController().signal;
 
+it('saving a launch during a rollback preserves the replacement and drops the displaced run', async () => {
+  const area = { id: 'site', name: 'Site', bounds: BOUNDS };
+  const launch = { slug: 'site', version: '1', site: { name: 'Site', lat: 45, lon: 7 } };
+  const restored = { buildId: A, model: 'gfs', cycle: '2026-10-30T00:00:00.000Z', held: true, throughMs: NOW + 86_400_000 };
+  const pack = await createPack(db, area, NOW);
+  await db.put('packs', { ...pack, builds: [restored, { ...restored, buildId: B, cycle: '2026-10-30T06:00:00.000Z' }] });
+  await Promise.all([createPack(db, { ...area, launch }, NOW), trimPacks(db, NOW, [B])]);
+  expect(await db.get('packs', pack.id)).toMatchObject({ launch, builds: [restored] });
+});
+
 it.each(['catalog', 'latest'])('persists rollback from %s before a replacement read fails', async source => {
   const pack = await createPack(db, { name: 'Area', bounds: BOUNDS }, NOW);
   const old = { buildId: B, model: 'gfs', cycle: '2026-10-30T06:00:00.000Z', held: true, throughMs: NOW + 86_400_000 };
@@ -224,6 +234,19 @@ it('stores a run so the worker can serve it, and resumes without fetching what i
   expect(await (await assets.get(VECTOR_TILEJSON_URL)!.clone().json() as { maxzoom: number }).maxzoom).toBe(13);
   expect([...assets.keys()].some(url => url.startsWith('https://tiles.test/v1/13/'))).toBe(true);
   expect([...assets.keys()].some(url => url.startsWith('https://app.test/sites/'))).toBe(true);
+});
+
+it('repairs a stored latest whose pointer and manifest disagree', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl);
+  const pack = await createPack(db, { name: 'Area', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  const cache = await env.caches.open(buildCache(A)), latest = fixtureLatest(manifestOf(A), API);
+  const url = `${API}/v1/models/gfs/latest?expand=manifest`;
+  await cache.put(url, Response.json({ ...latest, pointer: { ...latest.pointer, latestBuildId: B } }));
+  net.seen.length = 0;
+  await syncPack(env, pack.id, live);
+  expect(net.seen).toContain(url);
+  expect(await (await cache.match(url))!.json()).toMatchObject({ pointer: { latestBuildId: A } });
 });
 
 it('holds the old run until the new one is whole, then drops it', async () => {

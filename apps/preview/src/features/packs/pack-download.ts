@@ -99,7 +99,9 @@ const FRESH: RequestInit = { cache: 'no-store' };
 async function storedManifest(response: Response | undefined, buildId: string | undefined) {
   if (!response?.ok) return;
   try {
-    const { manifest } = projectClientManifest(((await response.json()) as { manifest: unknown }).manifest);
+    const body = await response.json() as { manifest: unknown; pointer: { latestBuildId: string } };
+    if (body.pointer.latestBuildId !== buildId) return;
+    const { manifest } = projectClientManifest(body.manifest);
     if (manifest.buildId === buildId) return manifest;
   } catch { /* refetch */ }
 }
@@ -811,17 +813,14 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const { text, models } = await catalogOf(deps, signal);
   const wanted = packModels(models, pack.bounds);
   // A moved pack's runs lack the new area: each is planned again, and only its missing chunks download.
-  const holds = async (model: string, buildId: string | undefined, manifest?: Run['manifest']): Promise<boolean> => {
+  const holds = async (model: string, buildId?: string): Promise<boolean> => {
     if (first.moved || !buildId) return false;
     const heldBuild = pack.builds.find(build => build.held && build.buildId === buildId && keptUntil(build) > now());
     if (!heldBuild || buildMissing(heldBuild)) return false;
     const cache = await deps.caches.open(buildCache(buildId));
-    let resolved = manifest;
-    if (!resolved) {
-      const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
-      resolved = await storedManifest(stored, buildId);
-      if (!resolved) return false;
-    }
+    const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
+    const resolved = await storedManifest(stored, buildId);
+    if (!resolved) return false;
     const root = `${deps.api}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`;
     const host = selectHostFrame(renderedFrames(resolved), now());
     if (host && !await cache.match(`${root}/data/${encodeURIComponent(host.id)}`)) return false;
@@ -872,7 +871,8 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const runs = await Promise.all(missing.map(entry => loadRun(deps, entry, signal)));
   const plans = (await Promise.all(runs.map(async run => {
     const plan = planRun(run, pack, now());
-    return plan && !await holds(run.entry.model, plan.build.buildId, run.manifest) ? plan : null;
+    // A lagging catalog may have sent us to a different run, already complete on this device.
+    return plan && (run.entry.latestBuildId === plan.build.buildId || !await holds(run.entry.model, plan.build.buildId)) ? plan : null;
   }))).filter((plan): plan is BuildPlan => plan !== null);
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
   // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
@@ -956,10 +956,14 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   } finally { announce(); }
 }
 
-/** Records a new pack, not whole and without its map until `syncPack` fills it: a download that stops at the map must not read as done. */
-export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail' | 'points' | 'line'>>, now = Date.now()): Promise<Pack> {
-  const pack: Pack = { id: area.id ?? crypto.randomUUID(), name: area.name, bounds: area.bounds, detail: area.detail ?? [], points: area.points ?? [], ...(area.line ? { line: area.line } : {}), createdAt: now, builds: [], whole: false, map: false };
-  await store.put('packs', pack);
+/** Save launch details on the latest stored row. A new pack starts empty until sync fills it. */
+export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id' | 'detail' | 'points' | 'line' | 'launch'>>, now = Date.now()): Promise<Pack> {
+  const tx = store.transaction('packs', 'readwrite'), id = area.id ?? crypto.randomUUID();
+  const current = area.launch && await tx.store.get(id);
+  const pack: Pack = current ? { ...current, launch: area.launch } : {
+    ...area, id, detail: area.detail ?? [], points: area.points ?? [], createdAt: now, builds: [], whole: false, map: false
+  };
+  await Promise.all([tx.store.put(pack), tx.done]);
   return pack;
 }
 
