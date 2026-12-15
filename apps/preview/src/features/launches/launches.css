@@ -365,6 +365,12 @@
     color: var(--av-text-muted);
   }
 
+  .launches-more-row {
+    display: flex;
+    justify-content: center;
+    padding-top: 4px;
+  }
+
   .launches-error-row,
   .launches-notice-row {
     display: flex;

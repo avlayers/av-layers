@@ -1,11 +1,11 @@
 import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { spotKey, type SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
-import { searchSites } from '../sites/site-search';
+import { prepareSearch, searchSites } from '../sites/site-search';
 import { catalogSlugIndex, type SiteSlugIndex } from '../sites/site-slug';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch } from './launch-route';
@@ -23,6 +23,8 @@ interface LaunchDirectoryProps {
   readonly onUnitsChange: (units: UnitSystem) => void;
   readonly onNavigate: (url: string) => void;
 }
+
+const PAGE_SIZE = 60;
 
 const REGION_NAMES = (() => {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; }
@@ -65,6 +67,8 @@ export function LaunchDirectory({
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const pendingFocusRef = useRef<{ readonly scope: string; readonly index: number } | null>(null);
 
   useEffect(() => {
     document.title = 'Launches · Windmark';
@@ -120,6 +124,21 @@ export function LaunchDirectory({
   const allSites = useMemo(() => (loaded ? catalog.named() : []), [catalog, loaded]);
   const allPlaces = useMemo(() => (loaded ? catalog.places() : []), [catalog, loaded]);
 
+  // Pre-warm search folding after first paint so the first keystroke avoids synchronous NFKD folding
+  useEffect(() => {
+    if (!loaded || !allSites.length) return;
+    const warm = () => {
+      prepareSearch(allSites);
+      if (allPlaces.length) prepareSearch(allPlaces);
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 2000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(warm, 300);
+    return () => window.clearTimeout(id);
+  }, [allPlaces, allSites, loaded]);
+
   const countries = useMemo(() => {
     const counts = new Map<string, number>();
     for (const site of allSites) {
@@ -144,7 +163,7 @@ export function LaunchDirectory({
   const searchResults = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed || !loaded) return null;
-    return searchSites(allSites, allPlaces, trimmed, { lat: 0, lon: 0 }).flatMap(group => group.hits).filter(hit => !hit.place && hit.name).slice(0, 60);
+    return searchSites(allSites, allPlaces, trimmed, { lat: 0, lon: 0 }).flatMap(group => group.hits).filter(hit => !hit.place && hit.name).slice(0, PAGE_SIZE);
   }, [allPlaces, allSites, loaded, query]);
 
   const regionGroups = useMemo(() => {
@@ -169,6 +188,56 @@ export function LaunchDirectory({
     () => (selectedRegion ? regionGroups.filter(group => group.region === selectedRegion) : regionGroups),
     [regionGroups, selectedRegion]
   );
+
+  const pageScope = `${activeCountry}\0${selectedRegion ?? ''}`;
+  const [pageState, setPageState] = useState<{ readonly scope: string; readonly limit: number }>(() => ({
+    scope: pageScope,
+    limit: PAGE_SIZE
+  }));
+  const visibleLimit = pageState.scope === pageScope ? pageState.limit : PAGE_SIZE;
+
+  useEffect(() => {
+    setPageState(prev => (prev.scope === pageScope ? prev : { scope: pageScope, limit: PAGE_SIZE }));
+  }, [pageScope]);
+
+  const { pagedGroups, renderedCount, totalVisibleCount } = useMemo(() => {
+    let total = 0;
+    for (const group of visibleGroups) total += group.sites.length;
+    const groups: { readonly region: string; readonly total: number; readonly sites: readonly Site[] }[] = [];
+    let rendered = 0;
+    for (const group of visibleGroups) {
+      const room = visibleLimit - rendered;
+      if (room <= 0) break;
+      const sites = group.sites.length <= room ? group.sites : group.sites.slice(0, room);
+      groups.push({ region: group.region, total: group.sites.length, sites });
+      rendered += sites.length;
+    }
+    return { pagedGroups: groups, renderedCount: rendered, totalVisibleCount: total };
+  }, [visibleGroups, visibleLimit]);
+
+  const remainingCount = Math.max(0, totalVisibleCount - renderedCount);
+
+  useLayoutEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    if (pending.scope !== pageScope || searchResults) {
+      pendingFocusRef.current = null;
+      return;
+    }
+    if (renderedCount > pending.index) {
+      pendingFocusRef.current = null;
+      const links = mainRef.current?.querySelectorAll<HTMLAnchorElement>('[data-directory-group] .launch-card-link');
+      links?.[pending.index]?.focus({ preventScroll: true });
+    }
+  }, [pageScope, renderedCount, searchResults]);
+
+  const onShowMore = () => {
+    pendingFocusRef.current = { scope: pageScope, index: renderedCount };
+    setPageState(prev => ({
+      scope: pageScope,
+      limit: (prev.scope === pageScope ? prev.limit : PAGE_SIZE) + PAGE_SIZE
+    }));
+  };
 
   const linkOpts = { theme, wgTheme, units } as const;
   const openLaunch = (event: MouseEvent, url: string) => {
@@ -252,7 +321,7 @@ export function LaunchDirectory({
         </div>
       </nav>
 
-      <main class="launches-main">
+      <main ref={mainRef} class="launches-main">
         <section class="launches-hero">
           <div class="launches-hero-head">
             <div class="launches-hero-title">
@@ -362,17 +431,27 @@ export function LaunchDirectory({
             )}
           </section>
         ) : (
-          visibleGroups.map(group => (
-            <section key={group.region} class="launches-group">
-              <h2 class="launches-group-title">
-                <span>{group.region}</span>
-                <span class="launches-count">{group.sites.length}</span>
-              </h2>
-              <div class="launches-grid">
-                {group.sites.map(site => renderCard(site, false))}
+          <>
+            {pagedGroups.map(group => (
+              <section key={group.region} class="launches-group" data-directory-group="">
+                <h2 class="launches-group-title">
+                  <span>{group.region}</span>
+                  <span class="launches-count">{group.total}</span>
+                </h2>
+                <div class="launches-grid">
+                  {group.sites.map(site => renderCard(site, false))}
+                </div>
+              </section>
+            ))}
+            {remainingCount > 0 ? (
+              <div class="launches-more-row">
+                <button type="button" class="launch-chip launches-more-btn" onClick={onShowMore}>
+                  <span>Show more</span>
+                  <span class="launches-count">{`+${remainingCount.toLocaleString()}`}</span>
+                </button>
               </div>
-            </section>
-          ))
+            ) : null}
+          </>
         )}
       </main>
     </>
