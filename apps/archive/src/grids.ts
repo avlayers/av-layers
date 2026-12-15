@@ -424,8 +424,27 @@ export async function archiveBuildGrid(options: ArchiveBuildGridOptions): Promis
   });
 
   const indexBytes = encodeBoundedJson(gridManifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
-  await putImmutableVerified(archiveStore, indexKey, indexBytes, 'application/json', signal);
-  return gridManifest;
+  const stripArchivedAt = ({ archivedAt: _a, ...rest }: GridArchiveManifest) => rest;
+  const expectedGridCore = JSON.stringify(stripArchivedAt(gridManifest));
+  const indexRes = await putImmutableVerified(
+    archiveStore,
+    indexKey,
+    indexBytes,
+    'application/json',
+    signal,
+    { archived_at: gridManifest.archivedAt },
+    existingBytes => {
+      try {
+        const parsed = gridArchiveManifestSchema.parse(parseBoundedJson(existingBytes, MAX_MANIFEST_JSON_TOKENS));
+        return JSON.stringify(stripArchivedAt(parsed)) === expectedGridCore;
+      } catch {
+        return false;
+      }
+    }
+  );
+  return indexRes.existingBytes
+    ? gridArchiveManifestSchema.parse(parseBoundedJson(indexRes.existingBytes, MAX_MANIFEST_JSON_TOKENS))
+    : gridManifest;
 }
 
 interface RestoreGridSampleOptions {

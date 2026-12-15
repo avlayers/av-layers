@@ -69,9 +69,7 @@ Live queue:
   delayed-launch sensitivity and audit follow-ups
   ([#398](https://github.com/avlayers/av-layers/issues/398)), PointCard vs Point
   Details wind alignment and stored Bowen/shear/lee-sink surfacing
-  ([#440](https://github.com/avlayers/av-layers/issues/440)), donor-weight
-  gating for local OD on routes
-  ([#586](https://github.com/avlayers/av-layers/issues/586)), unified site-day
+  ([#440](https://github.com/avlayers/av-layers/issues/440)), unified site-day
   solar bounds and comparison hour range
   ([#606](https://github.com/avlayers/av-layers/issues/606)), aligned launch
   altitude and climb labels
@@ -85,10 +83,9 @@ Live queue:
   controller, tests and unsuitable-sector handling
   ([#605](https://github.com/avlayers/av-layers/issues/605),
   [#607](https://github.com/avlayers/av-layers/issues/607),
-  [#608](https://github.com/avlayers/av-layers/issues/608)), and offline space
-  accounting, iOS warnings and held Windgram fallback
-  ([#600](https://github.com/avlayers/av-layers/issues/600),
-  [#613](https://github.com/avlayers/av-layers/issues/613),
+  [#608](https://github.com/avlayers/av-layers/issues/608)), and iOS offline
+  warnings and held Windgram fallback
+  ([#613](https://github.com/avlayers/av-layers/issues/613),
   [#614](https://github.com/avlayers/av-layers/issues/614)).
 - **API, pipeline, performance & GFS outlook** (`apps/batch`, `apps/api`,
   `av-clock`): GFS tail-shard terrain staging and earlier dispatch
@@ -97,11 +94,9 @@ Live queue:
   ([#401](https://github.com/avlayers/av-layers/issues/401), split perf and CI
   items in [#441](https://github.com/avlayers/av-layers/issues/441)), dead-man
   heartbeat alerting
-  ([#615](https://github.com/avlayers/av-layers/issues/615)), Pages rollback and
-  older-shell compatibility checks
-  ([#616](https://github.com/avlayers/av-layers/issues/616)), and staging health
-  enrollment alignment for WRF feeds
-  ([#617](https://github.com/avlayers/av-layers/issues/617)).
+  ([#615](https://github.com/avlayers/av-layers/issues/615)), and Pages rollback
+  and older-shell compatibility checks
+  ([#616](https://github.com/avlayers/av-layers/issues/616)).
 
 ## Later
 

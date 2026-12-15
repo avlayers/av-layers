@@ -79,6 +79,7 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
 }
 
 const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
+export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
 export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string): string[] {
@@ -363,8 +364,10 @@ export async function runOperation(command: string): Promise<void> {
   });
   await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName, '--branch', 'main']);
   const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);
-  for (const url of pagesUrls) {
-    await verifyPagesRevision({ url, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
+  for (const origin of pagesUrls) {
+    for (const path of PAGES_VERIFICATION_PATHS) {
+      await verifyPagesRevision({ url: new URL(path, origin).href, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
+    }
   }
   console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pagesUrls.join(', ')}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pagesUrls.join(', ')}\n`);

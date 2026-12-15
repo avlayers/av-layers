@@ -283,6 +283,22 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
   const latestChained = await (await call(fixture, '/v1/models/gfs/latest')).json() as { pointer: Record<string, unknown> };
   expect(latestChained.pointer).toMatchObject({ latestBuildId: buildA, rolledBackFrom: [buildB, buildC] });
 
+  // Multi-publish skip rollback (publish A -> publish B -> publish C -> rollback A): lists both [C, B] while excluding older Z.
+  const buildZ = '20261029T000000Z-00000000-0000-0000-0000-000000000000';
+  writePointer(fixture, {
+    version: 1, model: 'gfs', latestBuildId: buildA, retained, epoch: 1, nextSeq: 6,
+    activations: [
+      { seq: 5, kind: 'rollback', buildId: buildA, cycle: fixture.manifest.cycle, intentAt: at(4500), previousBuildId: buildC },
+      { seq: 4, kind: 'publish', buildId: buildC, cycle: fxC.manifest.cycle, intentAt: at(3500), previousBuildId: buildB },
+      { seq: 3, kind: 'publish', buildId: buildB, cycle: fxB.manifest.cycle, intentAt: at(2500), previousBuildId: buildA },
+      { seq: 2, kind: 'publish', buildId: buildA, cycle: fixture.manifest.cycle, intentAt: at(1500), previousBuildId: buildZ },
+      { seq: 1, kind: 'publish', buildId: buildZ, cycle: fixture.manifest.cycle, intentAt: at(500) }
+    ]
+  });
+  vi.setSystemTime(NOW + 31_000);
+  const catMultiSkip = await (await call(fixture, '/v1/catalog')).json() as { models: Array<Record<string, unknown>> };
+  expect(catMultiSkip.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildA, rolledBackFrom: [buildC, buildB] });
+
   // Newer publish D over A: rolledBackFrom is omitted on both endpoints.
   writePointer(fixture, {
     version: 1, model: 'gfs', latestBuildId: buildD, retained, epoch: 1, nextSeq: 8,
@@ -291,7 +307,7 @@ it('exposes rolledBackFrom on /v1/catalog and /v1/models/:model/latest until a n
       { seq: 6, kind: 'rollback', buildId: buildA, cycle: fixture.manifest.cycle, intentAt: at(5000), previousBuildId: buildB }
     ]
   });
-  vi.setSystemTime(NOW + 30_000);
+  vi.setSystemTime(NOW + 47_000);
   const catPublished = await (await call(fixture, '/v1/catalog')).json() as { models: Array<Record<string, unknown>> };
   expect(catPublished.models[0]).toMatchObject({ model: 'gfs', latestBuildId: buildD });
   expect(catPublished.models[0]).not.toHaveProperty('rolledBackFrom');

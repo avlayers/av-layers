@@ -158,10 +158,13 @@ describe('airspace release manifest', () => {
 });
 
 describe('selectAirspaceReleases', () => {
-  it('fails closed on an empty release list or when only drafts/non-airspace releases exist', () => {
+  it('fails closed on an empty release list or when only drafts, branch builds, prereleases, or non-airspace releases exist', () => {
     expect(() => selectAirspaceReleases([], 1)).toThrow(/No published airspace release found for tile format v1/);
     const onlyDrafts: GitHubRelease[] = [
       { tag_name: 'airspace-2026-12-14-1', draft: true, published_at: null, assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] },
+      { tag_name: 'airspace-branch-2026-12-14-2', draft: false, published_at: '2026-12-14T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] },
+      { tag_name: 'airspace-2026-12-14-3', draft: false, prerelease: true, published_at: '2026-12-14T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] },
+      { tag_name: 'airspace-2026-12-14-1/../pwn', draft: false, published_at: '2026-12-14T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] },
       { tag_name: 'v1.0.0', draft: false, published_at: '2026-12-14T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }] }
     ];
     expect(() => selectAirspaceReleases(onlyDrafts, 1)).toThrow(/No published airspace release found for tile format v1/);

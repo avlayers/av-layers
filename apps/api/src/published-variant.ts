@@ -36,6 +36,27 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
 export const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {};
 export const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
 
+function convergenceCandidates(m: ManifestV5): readonly (LegacyConvergence | undefined)[] {
+  const methodId = m.descriptors.layers['bl-convergence']?.methodId;
+  if (!methodId) return [undefined];
+  const ver = Number(methodVersion.exec(methodId)?.[2]);
+  if (ver === 3) return [undefined];
+  if (ver === 2) return ['v2'];
+  if (ver === 1) return ['v1', 'pre-upfit'];
+  return [undefined, ...LEGACY_CONVERGENCES];
+}
+
+function starCandidates(m: ManifestV5): readonly (LegacyStar | undefined)[] {
+  const methodId = m.descriptors.layers['star-rating']?.methodId;
+  if (!methodId) return [undefined];
+  const ver = Number(methodVersion.exec(methodId)?.[2]);
+  if (ver === 13) return [undefined];
+  if (ver >= 6 && ver <= 12) return [`v${ver}` as LegacyStar];
+  if (ver === 5 || ver === 4) return ['v5'];
+  if (ver === 3 || ver === 2) return ['v3'];
+  return [undefined, ...LEGACY_STARS];
+}
+
 /**
  * The descriptors a build was published under: today's (no legacy variant) or a legacy convergence or star rating the
  * API still reads; undefined when none matches. Delete each legacy branch once
@@ -44,8 +65,8 @@ export const readsCoverage = (product: ProductDefinition, id: string) => id === 
 export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar; legacyLiftDelivery?: true } | undefined {
   const admitted = { ...product, layers: m.layers };
   const legacyLiftDelivery = m.descriptors.layers['usable-lift-msl']?.delivery !== 'samples-only';
-  for (const convergence of [undefined, ...LEGACY_CONVERGENCES]) {
-    for (const star of [undefined, ...LEGACY_STARS]) {
+  for (const convergence of convergenceCandidates(m)) {
+    for (const star of starCandidates(m)) {
       const expected = createWholeDomainDescriptors(admitted, {
         legacyConvergence: convergence, legacyStar: star,
         ...(legacyLiftDelivery ? { legacyLiftDelivery: true } : {})

@@ -45,7 +45,10 @@ The bar's Sounding button swaps the chart for a skew-T of the selected hour
 ([`sounding.ts`](src/sounding.ts), loaded on first use): air, dew point and the
 surface parcel the lift model starts at the drawn ground
 ([`sounding-physics.ts`](src/sounding-physics.ts)), with the chart's top of lift
-and cloud base.
+and cloud base. The Meteogram button swaps in [`meteogram.ts`](src/meteogram.ts)
+(temperature, dew point, pressure, precipitation, wind, gusts and sky cover).
+[`launch-deck.ts`](src/launch-deck.ts) (`@av/windgram/launch-deck`) mounts
+synchronized Windgram, Meteogram and Sounding charts together on `/launches/<slug>`.
 
 [`route-section.ts`](src/route-section.ts) (`@av/windgram/route-section`) draws the
 route planner's profile; [`wind-barb.ts`](src/wind-barb.ts) (`@av/windgram/wind-barb`)

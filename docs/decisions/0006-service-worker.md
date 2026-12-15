@@ -66,7 +66,8 @@ repository's patched `minimatch` override.
   do that is replaced by deploying an `sw.js` that unregisters on activation.
 - `/404.html` makes Cloudflare Pages answer 404 for a missing file in place of
   the page, site-wide, so a precache install during a deploy fails cleanly and
-  retries. The app has one page, `/`.
+  retries. The app serves `/` (`index.html`) and `/launches/*` (`launches.html`,
+  routed via `public/_redirects` and precached alongside `index.html`).
 - Only `apps/preview/src/sw` and `apps/preview/src/features/packs` use
   `caches`, `indexedDB` or `navigator.serviceWorker`; `pnpm lint` enforces it.
 

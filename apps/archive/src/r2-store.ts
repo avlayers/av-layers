@@ -92,12 +92,21 @@ function formatAmzDates(date: Date): { amzDate: string; dateStamp: string } {
 }
 
 function unescapeXml(value: string): string {
-  return value
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
+  return value.replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|lt|gt|quot|apos|amp);/g, (full, dec: string | undefined, hex: string | undefined) => {
+    if (dec !== undefined) {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isSafeInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    if (hex !== undefined) {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isSafeInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    if (full === '&lt;') return '<';
+    if (full === '&gt;') return '>';
+    if (full === '&quot;') return '"';
+    if (full === '&apos;') return "'";
+    return '&';
+  });
 }
 
 function stripEtagQuotes(etag: string | null): string {
@@ -380,6 +389,9 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
           throw new NonRetryableR2Error(`R2 GET ${key} failed with HTTP ${res.status}`);
         }
         const bytes = await readBoundedResponseBytes(res, maxBytes, key, attemptSignal);
+        if (range && bytes.byteLength !== range.length) {
+          throw new TransientHttpError(`R2 range GET ${key} returned ${bytes.byteLength} bytes, expected ${range.length}`);
+        }
         return { bytes, etag: stripEtagQuotes(res.headers.get('etag')) };
       });
     },
@@ -423,6 +435,7 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
 
     async list(prefix, signal) {
       const all: { key: string; size?: number; lastModified?: Date }[] = [];
+      const seenTokens = new Set<string>();
       let continuationToken: string | undefined;
       for (let page = 0; page < MAX_LIST_PAGES; page++) {
         const query: Record<string, string> = { 'list-type': '2', prefix };
@@ -442,7 +455,12 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
         });
         all.push(...parsed.items);
         if (!parsed.isTruncated) return all;
-        continuationToken = parsed.nextContinuationToken;
+        const nextToken = parsed.nextContinuationToken;
+        if (!nextToken || seenTokens.has(nextToken)) {
+          throw new NonRetryableR2Error(`R2 LIST ${prefix} returned empty or repeated NextContinuationToken`);
+        }
+        seenTokens.add(nextToken);
+        continuationToken = nextToken;
       }
       throw new Error(`R2 LIST ${prefix} exceeded ${MAX_LIST_PAGES} pages without completing`);
     },

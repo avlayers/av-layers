@@ -1,0 +1,68 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  archiveDispatchMatrix,
+  archiveTargetsFromArtifacts,
+  isArchiveTriggerArtifact,
+  listArchiveTriggerArtifacts,
+  readArchiveArtifacts
+} from './archive-dispatch.js';
+
+describe('archive-dispatch', () => {
+  it('routes staging and production published builds and confirmed rollbacks to their own environment', () => {
+    const matrix = archiveTargetsFromArtifacts([
+      { name: 'forecast-published-gfs', body: { model: 'gfs', environment: 'staging', buildId: '20261214T060000Z-00000000-0000-4000-8000-000000000001' } },
+      { name: 'forecast-published-rrfs', body: { model: 'rrfs', environment: 'production', buildId: '20261214T060000Z-00000000-0000-4000-8000-000000000002' } },
+      { name: 'maintenance-rollback-12345', body: { action: 'rollback', model: 'icon-eu', authority: { environment: 'production' }, activation: { epoch: 1 } } },
+      { name: 'maintenance-rollback-99999', body: { action: 'rollback', model: 'hrdps', authority: { environment: 'staging' } } }
+    ]);
+    expect(matrix).toEqual({
+      include: [
+        { environment: 'staging', models: 'gfs' },
+        { environment: 'production', models: 'icon-eu,rrfs' }
+      ]
+    });
+  });
+
+  it('validates dispatch inputs and filters trigger artifacts across pagination', async () => {
+    expect(archiveDispatchMatrix({ environment: 'staging', models: 'gfs, rrfs ,gfs' })).toEqual({
+      include: [{ environment: 'staging', models: 'gfs,rrfs' }]
+    });
+    expect(() => archiveDispatchMatrix({ environment: 'staging', models: 'not-a-model' })).toThrow(/Unknown forecast model/);
+    expect(isArchiveTriggerArtifact('forecast-published-gfs')).toBe(true);
+    expect(isArchiveTriggerArtifact('maintenance-rollback-42')).toBe(true);
+    expect(isArchiveTriggerArtifact('maintenance-report-42')).toBe(false);
+
+    const listed = await listArchiveTriggerArtifacts('12345', 'avlayers/av-layers', 'tok', async url => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => (url.includes('page=2') ? null : '<https://api.github.com/next?page=2>; rel="next"') },
+      json: async () => ({
+        artifacts: url.includes('page=2')
+          ? [{ name: 'maintenance-rollback-12345', expired: false }, { name: 'maintenance-cleanup-12345', expired: false }]
+          : [{ name: 'forecast-published-gfs', expired: false }, { name: 'forecast-published-rrfs', expired: true }]
+      })
+    }));
+    expect(listed).toEqual(['forecast-published-gfs', 'maintenance-rollback-12345']);
+  });
+
+  it('reads downloaded forecast-published and maintenance-rollback artifact directories', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'archive-dispatch-'));
+    try {
+      await mkdir(join(dir, 'forecast-published-gfs'), { recursive: true });
+      await writeFile(join(dir, 'forecast-published-gfs', 'published.json'), JSON.stringify({ model: 'gfs', environment: 'staging' }));
+      await mkdir(join(dir, 'maintenance-rollback-77'), { recursive: true });
+      await writeFile(join(dir, 'maintenance-rollback-77', 'maintenance.json'), JSON.stringify({
+        action: 'rollback', model: 'rrfs', authority: { environment: 'staging' }, activation: { epoch: 2 }
+      }));
+      const entries = await readArchiveArtifacts(dir);
+      expect(archiveTargetsFromArtifacts(entries)).toEqual({
+        include: [{ environment: 'staging', models: 'gfs,rrfs' }]
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

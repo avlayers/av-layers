@@ -34,7 +34,9 @@ describe('declarative workflows', () => {
     const terrain = workflow('terrain.yml'), jobs = record(terrain.jobs);
     expect(Object.keys(record(terrain.on))).toEqual(['workflow_dispatch']);
     expect(record(terrain.concurrency)['cancel-in-progress']).toBe(false);
+    expect(record(jobs.verify).if).toBe("github.ref == 'refs/heads/main'");
     expect(record(jobs.verify).uses).toBe('./.github/workflows/ci.yml');
+    expect(record(jobs.inventory).if).toBe("github.ref == 'refs/heads/main'");
     expect(record(jobs.inventory).needs).toBe('verify');
     const sync = record(jobs.sync), strategy = record(sync.strategy);
     expect(sync.needs).toBe('inventory');
@@ -243,6 +245,13 @@ describe('declarative workflows', () => {
     expect(String(discover.if)).toContain("github.event.workflow_run.head_branch == 'main'");
     expect(steps(discover).find(step => step.run === 'node --import tsx scripts/series-dispatch.ts list')?.env).toMatchObject({ GH_TOKEN: '${{ github.token }}' });
     expect(record(discover.env ?? {}).R2_SECRET_ACCESS_KEY).toBeUndefined();
+
+    const archiveWf = workflow('forecast-archive.yml'), archiveJobs = record(archiveWf.jobs);
+    const archiveDiscover = record(archiveJobs.discover), archiveRun = record(archiveJobs.archive);
+    expect(String(archiveDiscover.if)).not.toContain("conclusion == 'success'");
+    expect(String(archiveDiscover.if)).toContain("github.event.workflow_run.head_branch == 'main'");
+    expect(archiveRun.environment).toBe('${{ matrix.environment }}');
+    expect(record(archiveRun.concurrency)).toEqual({ group: 'forecast-archive-${{ matrix.environment }}', 'cancel-in-progress': false });
   });
 
   it('isolates forecast shards from publication credentials and preserves the resume path', () => {

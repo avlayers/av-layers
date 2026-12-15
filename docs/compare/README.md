@@ -60,7 +60,7 @@ Models: GFS 28 km for 55°S–65°N, ICON-EU 7 km for Europe, RRFS 3 km for the
 US, HRDPS 2.5 km for Canada, ICON 13 km for New Zealand, and WRF at 1.5 km
 (central Southern Alps), 1 km (northern Virginia) and 3 km (Caucasus)
 ([all models](../reference.md#configured-models)). Maps run 3 days on GFS,
-ICON-EU, ICON and the Caucasus WRF, 3½ on RRFS, 2 on HRDPS and WRF-NZ, and 1
+ICON-EU, ICON and the Caucasus WRF, 3½ on RRFS, 2 on HRDPS and WRF-NZ, and 1½
 on WRF-NOVA; GFS points run 7. Steps are hourly for 24 h (48 h on ICON), then
 3-hourly on GFS, ICON-EU, ICON and HRDPS; RRFS and WRF stay hourly.
 
@@ -116,7 +116,7 @@ plans.
 - **Europe** tops out at ICON-EU 7 km. Alpine tools run 1–2.5 km.
 - **No ECMWF**, no ridge lift, no wave forecast, no glider polar; stars rate
   for a paraglider.
-- **Maps run 1–3½ days**; days 4–7 are GFS point outlooks.
+- **Maps run 1½–3½ days**; days 4–7 are GFS point outlooks.
 - **No verification** against flights or stations published yet.
 - **No radiosondes** or live stations.
 - **Web app only**, English only.

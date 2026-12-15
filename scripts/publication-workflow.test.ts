@@ -245,7 +245,7 @@ describe('planForecast checks deployed API reader compatibility before fan-out',
 describe('planForecast rejects unpublishable cycle before shard scheduling', () => {
   const hourMs = 3_600_000, minuteMs = 60_000, secondMs = 1_000;
   it.each([
-    { model: 'wrf-va-1km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 6 },
+    { model: 'wrf-va-1km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 12 },
     { model: 'wrf-nz-alps-1p5km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 18 },
     { model: 'av-wrf', cycle: '2026-10-30T00:00:00Z', maxAgeHours: 36 }
   ])('$model admits at +$maxAgeHours h minus 60 s and rejects at +59 s reserve crossing or +1 m past limit', async ({ model, cycle, maxAgeHours }) => {
@@ -288,7 +288,7 @@ describe('planForecast rejects unpublishable cycle before shard scheduling', () 
     expect(fake.plan).toHaveBeenCalledOnce();
     fake.plan.mockClear();
 
-    await expect(planForecast(undefined, Date.parse(cycle) + 6 * hourMs + minuteMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
+    await expect(planForecast(undefined, Date.parse(cycle) + 12 * hourMs + minuteMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
     expect(fake.plan).not.toHaveBeenCalled();
   });
 

@@ -150,7 +150,7 @@ describe('model configuration', () => {
     const product = getProduct('wrf-va-1km')!;
     expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
       .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 36 }, (_, hour) => hour + 1), 18, 1]);
-    expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 30, maxEarlyHours: 3 });
+    expect(product.freshness).toEqual({ maxCycleAgeHours: 12, minHorizonHours: 24, maxEarlyHours: 3 });
     expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 30, minHorizonHours: 6 });
     for (const [modelId, monitoring] of [
       ['gfs', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],

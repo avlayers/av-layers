@@ -150,14 +150,45 @@ interface HoldoutSplitArtifact {
   readonly contentSha256: string;
 }
 
-/** Coarse 0.25° GFS donor footprint key (matching GFS 0.25° native grid spacing). */
+/** Format a single GFS 0.25° grid node `(row, col)` key (`row ∈ [0, 720]`, `col ∈ [0, 1439]`). */
+function formatGfsNodeId(row: number, col: number): string {
+  return `gfs025_${String(row).padStart(3, '0')}_${String(col).padStart(4, '0')}`;
+}
+
+/**
+ * Coarse 0.25° GFS lower-left donor footprint key (matching GFS 0.25° native grid spacing).
+ * @internal
+ */
 export function coarseGfsFootprintId(latE5: number, lonE5: number): string {
   const lat = latE5 / 1e5;
   const lon = lonE5 / 1e5;
   const row = Math.min(719, Math.max(0, Math.floor((lat + 90) / 0.25)));
   const normLon = ((lon + 180) % 360 + 360) % 360;
   const col = Math.min(1439, Math.max(0, Math.floor(normLon / 0.25)));
-  return `gfs025_${String(row).padStart(3, '0')}_${String(col).padStart(4, '0')}`;
+  return formatGfsNodeId(row, col);
+}
+
+/**
+ * All 1–4 bilinear GFS 0.25° donor grid nodes contributing to `(latE5, lonE5)` (wrapping longitude at 360°).
+ * @internal
+ */
+export function coarseGfsDonorIds(latE5: number, lonE5: number): readonly string[] {
+  const lat = Math.min(90, Math.max(-90, latE5 / 1e5));
+  const lon = lonE5 / 1e5;
+  const rFloat = (lat + 90) / 0.25;
+  const r0 = Math.min(720, Math.max(0, Math.floor(rFloat)));
+  const r1 = Math.min(720, Math.max(0, Math.ceil(rFloat)));
+  const normLon = ((lon + 180) % 360 + 360) % 360;
+  const cFloat = normLon / 0.25;
+  const c0 = Math.floor(cFloat) % 1440;
+  const c1 = Math.ceil(cFloat) % 1440;
+  const ids = new Set<string>();
+  for (const r of [r0, r1]) {
+    for (const c of [c0, c1]) {
+      ids.add(formatGfsNodeId(r, c));
+    }
+  }
+  return [...ids].sort();
 }
 
 /**
@@ -252,8 +283,9 @@ export function generateHoldoutSplits(options: GenerateHoldoutSplitsOptions): Ho
 
   for (const s of eligible) {
     const stationNode = `st:${s.stationId}`;
-    const cellNode = `cell:${coarseGfsFootprintId(s.latE5, s.lonE5)}`;
-    union(stationNode, cellNode);
+    for (const donorId of coarseGfsDonorIds(s.latE5, s.lonE5)) {
+      union(stationNode, `cell:${donorId}`);
+    }
   }
 
   const clusterMembers = new Map<string, { stations: Set<string>; cells: Set<string>; epochs: Set<string> }>();
@@ -265,7 +297,9 @@ export function generateHoldoutSplits(options: GenerateHoldoutSplitsOptions): Ho
       clusterMembers.set(root, bucket);
     }
     bucket.stations.add(s.stationId);
-    bucket.cells.add(coarseGfsFootprintId(s.latE5, s.lonE5));
+    for (const donorId of coarseGfsDonorIds(s.latE5, s.lonE5)) {
+      bucket.cells.add(donorId);
+    }
     bucket.epochs.add(s.epochId);
   }
 

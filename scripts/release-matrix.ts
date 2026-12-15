@@ -10,6 +10,7 @@ import { EARLIER_COVERAGE_IDS, publishedVariant } from '../apps/api/src/publishe
  */
 const STORM_FALLBACKS = 'no-storm-level fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
 const PRE_WIND_CHECKS_STARS = new Set<string>(['v7', 'v6', 'v5', 'v3']);
+const PRE_LOW_CLOUD_CHECK_STARS = new Set<string>(['v12', 'v11', 'v10', 'v9', 'v8', 'v7', 'v6', 'v5', 'v3']);
 const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: (build: Classified) => boolean }[] = [
   // Convergence before v2 publishes method version 1, which the client reads as whole motion (`isWholeMotionConvergence`).
   ...LEGACY_CONVERGENCES.map(variant => ({ id: `convergence ${variant} descriptors`, device: variant !== 'v2',
@@ -19,6 +20,8 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
     code: 'published-variant.ts, contracts LegacyStar', uses: (b: Classified) => b.star === variant })),
   { id: 'star < v8 wind checks', code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && PRE_WIND_CHECKS_STARS.has(b.star) },
+  { id: 'star < v13 low-cloud check', code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION', device: true,
+    uses: b => b.star !== undefined && PRE_LOW_CLOUD_CHECK_STARS.has(b.star) },
   { id: 'earlier coverage ids', code: 'published-variant.ts EARLIER_COVERAGE_IDS', device: false, uses: b => b.earlierCoverage },
   { id: 'lift palette rasters', code: 'published-variant.ts legacyLiftDelivery, contracts legacyLiftDelivery, lift raster tiles route and readers (#478)', device: true, uses: b => b.liftRaster },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }

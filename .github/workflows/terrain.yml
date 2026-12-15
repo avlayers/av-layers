@@ -18,8 +18,10 @@ env:
   TARGET_ENV: ${{ inputs.environment || 'production' }}
 jobs:
   verify:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
   inventory:
+    if: github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 15

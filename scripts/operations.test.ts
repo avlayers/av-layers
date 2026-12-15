@@ -14,7 +14,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
-import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('@av/contracts', async importOriginal => {
   const original = await importOriginal<typeof import('@av/contracts')>();
@@ -364,13 +364,14 @@ describe('Pages deployment revision verification', () => {
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
   });
 
-  it('verifies https://www.windmark.app alongside pages.dev on production deploys only', () => {
+  it('verifies https://www.windmark.app alongside pages.dev on production deploys only, probing both / and /launches', () => {
     expect(pagesVerificationUrls('production', 'https://windy-av-preview.pages.dev')).toEqual([
       'https://windy-av-preview.pages.dev', 'https://www.windmark.app'
     ]);
     expect(pagesVerificationUrls('staging', 'https://windy-av-preview-staging.pages.dev')).toEqual([
       'https://windy-av-preview-staging.pages.dev'
     ]);
+    expect(PAGES_VERIFICATION_PATHS).toEqual(['/', '/launches']);
   });
 
   it('declares Referrer-Policy: strict-origin-when-cross-origin in apps/preview/public/_headers', () => {

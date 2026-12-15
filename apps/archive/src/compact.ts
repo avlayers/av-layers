@@ -576,7 +576,27 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
   });
   const catalogKey = catalogSeqKey(environment, model, partitionKey, nextSeq);
   const catalogBytes = encodeBoundedJson(catalog, MAX_MANIFEST_BYTES);
-  await putImmutableVerified(archiveStore, catalogKey, catalogBytes, 'application/json', signal);
+  const stripUpdatedAt = ({ updatedAt: _u, ...rest }: CatalogGenerationPointer) => rest;
+  const expectedCatalogCore = JSON.stringify(stripUpdatedAt(catalog));
+  const catalogRes = await putImmutableVerified(
+    archiveStore,
+    catalogKey,
+    catalogBytes,
+    'application/json',
+    signal,
+    { updated_at: nowIso },
+    existingBytes => {
+      try {
+        const parsed = catalogGenerationPointerSchema.parse(parseBoundedJson(existingBytes, COMPACT_MANIFEST_JSON_TOKENS));
+        return JSON.stringify(stripUpdatedAt(parsed)) === expectedCatalogCore;
+      } catch {
+        return false;
+      }
+    }
+  );
+  const committedCatalog = catalogRes.existingBytes
+    ? catalogGenerationPointerSchema.parse(parseBoundedJson(catalogRes.existingBytes, COMPACT_MANIFEST_JSON_TOKENS))
+    : catalog;
 
-  return { catalog, manifest };
+  return { catalog: committedCatalog, manifest };
 }

@@ -11,8 +11,10 @@ jobs:
   close-external-pr:
     if: >-
       github.event.pull_request.head.repo.full_name != github.repository &&
-      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
-    runs-on: ubuntu-latest
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER' &&
+      github.event.pull_request.author_association != 'COLLABORATOR'
+    runs-on: ubuntu-24.04
     steps:
       - name: Comment and close external PR
         env:

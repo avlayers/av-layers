@@ -600,8 +600,31 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     PROFILE_MANIFEST_JSON_TOKENS,
     PROFILE_MANIFEST_CONTAINER_ENTRIES
   );
-  await putImmutableVerified(archiveStore, genManifestKey, genManifestBytes, 'application/json', signal);
-  return genManifest;
+  const stripExtractedAt = ({ extractedAt: _e, ...rest }: ProfileArchiveManifest) => rest;
+  const expectedProfileCore = JSON.stringify(stripExtractedAt(genManifest));
+  const manRes = await putImmutableVerified(
+    archiveStore,
+    genManifestKey,
+    genManifestBytes,
+    'application/json',
+    signal,
+    { extracted_at: genManifest.extractedAt },
+    existingBytes => {
+      try {
+        const parsed = profileArchiveManifestSchema.parse(
+          parseBoundedJson(existingBytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
+        );
+        return JSON.stringify(stripExtractedAt(parsed)) === expectedProfileCore;
+      } catch {
+        return false;
+      }
+    }
+  );
+  return manRes.existingBytes
+    ? profileArchiveManifestSchema.parse(
+        parseBoundedJson(manRes.existingBytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
+      )
+    : genManifest;
 }
 
 /** Stream and verify each compressed profile part (`files.profiles` + `files.additionalProfiles`) one part at a time. */

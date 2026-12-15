@@ -24,6 +24,8 @@ Adopted:
 | Airspace geometry: validity, inset label lines, largest inscribed circle | `jsts` 2 | `scripts/airspace.ts` (build only) |
 | Airspace vector tiles: clip, simplify, encode | `@maplibre/geojson-vt`, `@maplibre/vt-pbf` (MapLibre's own) | `scripts/airspace.ts` (build only) |
 | Airspace vector tiles: decode for the charts | `@mapbox/vector-tile`, `pbf` (MapLibre's own) | `apps/preview/src/features/airspace/airspace-query.ts` (lazy); build tests |
+| IndexedDB transactions for held builds and offline packs | `idb` 8 | `apps/preview/src/sw/held.ts`, `apps/preview/src/features/packs/` |
+| Service-worker shell precaching | `workbox-core`, `workbox-precaching` 7 | `apps/preview/src/sw/sw.ts` (ADR 0006) |
 
 Kept, with the gap that blocks the library:
 
