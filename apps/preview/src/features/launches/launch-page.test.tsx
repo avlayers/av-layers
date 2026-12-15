@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
-import { pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
+import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   seriesDispose: vi.fn(),
   seriesLoad: vi.fn(),
   deckMount: vi.fn(),
+  deckStep: vi.fn(),
   deckDispose: vi.fn(),
   deckRefresh: vi.fn(),
   compareClose: vi.fn(),
@@ -83,7 +84,7 @@ vi.mock('@av/windgram/launch-deck', () => ({
       refresh: (nextData: { frames: PointSeries['frames']; siteTerrain: number | null }, nextOpts: unknown) =>
         mocks.deckRefresh(nextData, nextOpts),
       dispose: mocks.deckDispose,
-      stepHour: () => {},
+      stepHour: mocks.deckStep,
       selectDay: () => {},
       snapToTol: () => {}
     };
@@ -1250,12 +1251,16 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     win.close();
   });
 
+  const catalog = makeCatalog();
+  catalog.named = () => [SITE, { ...SITE, name: 'Nearby', lat: SITE.lat + 0.01 }];
+  const now = () => BASE_TIME_MS;
+
   function mountPage(route: LaunchRoute) {
     render(
       <LaunchPage
         route={route}
         apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
+        catalog={catalog}
         savedList={[]}
         saved={() => false}
         onToggleSaved={() => {}}
@@ -1266,7 +1271,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
         onWgThemeChange={() => {}}
         onUnitsChange={() => {}}
         onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
+        now={now}
       />,
       host
     );
@@ -1372,45 +1377,122 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect(loadedHorizon).toBe('forecast');
   });
 
-  it('clamps cleanly to the nearest available point frame when ?t= is past the end of manifest.frames (concrete and Auto)', async () => {
-    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
-    const lastFrame = gfsBuild.manifest.frames.at(-1)!;
-    const pastEndIso = new Date(Date.parse(lastFrame.validTime) + 48 * 3_600_000).toISOString();
+  const instant = (hour: number) => new Date(CYCLE_MS + hour * 3_600_000).toISOString();
+  const offered = () => host.querySelector<HTMLButtonElement>('.launches-error-row button')!;
+  const link = (selector: string) => new URL(host.querySelector<HTMLAnchorElement>(selector)!.href);
 
+  it.each(['gfs', null] as const)('offers the last hour on an out-of-range %s link and waits for consent', async model => {
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const validTime = instant(216);
+    win.history.replaceState(null, '', `/launches/annecy?${model ? 'model=gfs&' : ''}t=${validTime}`);
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.latest.mockResolvedValue(gfsBuild);
+    mocks.latest.mockResolvedValue(build);
+    mocks.resolveAutoBuild.mockImplementation(async (_api, opts) => opts.validTimeMs === undefined ? { build, frame: build.manifest.frames[0] } : null);
 
-    // 1. Concrete model (?model=gfs&t=<past-end>)
-    mountPage(makeRoute({ model: 'gfs', validTime: pastEndIso, span: '3d' }));
-    await flushEffects(6);
+    mountPage(makeRoute({ model, validTime }));
+    await flushEffects(8);
+    expect(offered().textContent).toContain('-48 h');
+    expect(host.querySelector('.launch-summary')).toBeNull();
+    expect(host.querySelector('.launch-meta')?.textContent).not.toContain('☀');
+    expect(mocks.seriesLoad).not.toHaveBeenCalled();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(validTime);
+    offered().click();
+    await flushEffects(7);
+    expect(mocks.seriesLoad.mock.calls[0]?.[1]).toBe('f168');
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(instant(168));
+  });
 
+  it.each([120, 10])('keeps requested f%s on GFS → regional → GFS and every share destination', async hour => {
+    const validTime = instant(hour), gfs = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const regional = makeOutlookBuild('icon-eu', [1, 8, 14, 72], 4);
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(win.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }, { model: 'icon-eu', available: true }]);
+    const pending = deferred<PinnedBuild>();
+    mocks.latest.mockImplementation(async model => model === 'gfs' ? gfs : pending.promise);
+    mountPage(makeRoute({ model: 'gfs', validTime }));
+    await flushEffects(8);
+    const picker = host.querySelector<HTMLSelectElement>('[aria-label="Forecast model"]')!;
+    const choose = (model: string) => {
+      picker.value = model;
+      picker.dispatchEvent(new win.Event('change') as unknown as Event);
+      return flushEffects(7);
+    };
+    const before = win.location.href;
+    await choose('icon-eu');
+    expect(host.querySelector('.launch-time-dock')!.hasAttribute('inert')).toBe(true);
+    win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(mocks.deckStep).not.toHaveBeenCalled();
+    mocks.deckMount.mock.calls[0]![3].onFrame('f001');
+    await flushEffects();
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(validTime);
+    mocks.compareClose.mockClear();
+    mocks.compareRefresh.mockClear();
+    pending.resolve(regional);
+    await flushEffects();
+    expect(mocks.compareClose).toHaveBeenCalled();
+    expect(mocks.compareRefresh).not.toHaveBeenCalled();
+    expect(offered().textContent).toContain(hour === 120 ? '-48 h' : '-2 h');
+    host.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.click();
+    for (const url of [link('.launch-nearby-chip'), link('.launch-map-btn'), new URL(writeText.mock.calls[0]![0])]) {
+      expect(url.searchParams.get('t')).toBe(validTime);
+      expect(url.searchParams.get('model')).toBe('icon-eu');
+    }
+    expect(win.location.href).toBe(before);
+    await choose('gfs');
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
-    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(lastFrame.id);
-    expect(mocks.seriesLoad.mock.calls[0]![3]).toBe('forecast');
+    expect(mocks.seriesLoad.mock.calls.at(-1)?.[1]).toBe(hour === 120 ? 'f120' : 'f010');
+  });
 
-    // 2. Auto (?t=<past-end>, model omitted) falls back to validTimeMs: undefined and clamps to lastFrame
-    render(null, host);
-    vi.clearAllMocks();
+  it.each([120, 216])('drops the previous forecast or offer at f%s on Back, including a failed request and Retry', async hour => {
+    const pending = deferred<PinnedBuild>();
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.latest.mockResolvedValue(gfsBuild);
-    mocks.resolveAutoBuild.mockImplementation((_api: unknown, opts: { validTimeMs?: number }) => {
-      if (opts.validTimeMs !== undefined) return Promise.resolve(null);
-      return Promise.resolve({ build: gfsBuild, frame: gfsBuild.manifest.frames[0]! });
-    });
-
-    mountPage(makeRoute({ model: null, validTime: pastEndIso, span: '3d' }));
-    await flushEffects(6);
-
+    mocks.latest.mockResolvedValueOnce(build).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(build);
+    mountPage(makeRoute({ validTime: instant(hour) }));
+    await flushEffects(7);
+    expect(host.querySelector(hour === 120 ? '.launch-time-dock' : '.launches-error-row')).not.toBeNull();
+    win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${instant(10)}`);
+    mountPage(makeRoute({ validTime: instant(10) }));
+    await flushEffects(7);
+    expect(host.querySelector('.launch-time-dock, .point-stars, [role="alert"]')).toBeNull();
+    expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(10));
+    pending.reject(new TypeError('Failed to fetch'));
+    await flushEffects();
+    expect(host.querySelector('.launch-time-dock, .point-stars')).toBeNull();
+    expect(offered().textContent).toBe('Retry');
+    offered().click();
+    await flushEffects(7);
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(2);
-    expect(mocks.resolveAutoBuild.mock.calls[1]![1]).toEqual(expect.objectContaining({ validTimeMs: undefined }));
-    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
-    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(lastFrame.id);
-    expect(mocks.seriesLoad.mock.calls[0]![3]).toBe('forecast');
+    expect(mocks.seriesLoad.mock.calls.at(-1)?.[1]).toBe('f010');
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(10));
+  });
 
-    await vi.advanceTimersByTimeAsync(400);
-    expect(new URL(win.location.href).searchParams.get('t')).toBe(lastFrame.validTime);
+  it('offers a later hour before a pinned run starts and reuses the pinned build', async () => {
+    const build = makeOutlookBuild('gfs', SHORT_HOURS, 40);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.run.mockResolvedValue(build);
+    mountPage(makeRoute({ run: 'pinned', validTime: instant(-1) }));
+    await flushEffects(7);
+    expect(offered().textContent).toContain('+2 h');
+    offered().click();
+    await flushEffects(7);
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    expect(mocks.latest).not.toHaveBeenCalled();
+    expect(mocks.seriesLoad.mock.calls[0]?.[1]).toBe('f001');
+    expect(link('.launch-map-btn').searchParams.get('run')).toBe('pinned');
+  });
+
+  it('keeps the expired-run notice alongside the closest available hour', async () => {
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.run.mockRejectedValueOnce(new ExpiredBuildError(CYCLE_ISO));
+    mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', SHORT_HOURS, 40));
+    mountPage(makeRoute({ run: 'old', validTime: instant(120) }));
+    await flushEffects(7);
+    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('run expired');
+    expect(offered().textContent).toContain('-48 h');
+    expect(link('.launch-map-btn').searchParams.has('run')).toBe(false);
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(120));
   });
 });
 

@@ -36,7 +36,7 @@ import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabe
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/airspace';
 import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
@@ -223,7 +223,8 @@ interface CommittedForecast {
   readonly model: ModelId;
   readonly run: string | null;
   readonly build: PinnedBuild;
-  readonly series: PointSeries;
+  readonly series: PointSeries | null;
+  readonly offer?: string;
   readonly totalFrames: number | undefined;
 }
 
@@ -270,6 +271,7 @@ export function LaunchPage({
   const [catalogModels, setCatalogModels] = useState<readonly CatalogModelEntry[]>([]);
   const [expired, setExpired] = useState(false);
   const [seriesLoading, setSeriesLoading] = useState(false);
+  const [requestedTime, setRequestedTime] = useState(route.validTime);
   const [frameId, setFrameId] = useState<string | null>(null);
   const [visibleDays, setVisibleDays] = useState<readonly string[] | null>(null);
   const [airspace, setAirspace] = useState<readonly ChartAirspace[]>([]);
@@ -308,20 +310,30 @@ export function LaunchPage({
   committedRef.current = committed;
   const pinnedRunRef = useRef<string | null>(committed?.run ?? request.run);
   pinnedRunRef.current = committed?.run ?? request.run;
-  const validIsoRef = useRef<string | null>(route.validTime);
+  const requestedRef = useRef(requestedTime);
+  requestedRef.current = requestedTime;
   const fallbackRunModelRef = useRef<ModelId | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   const build = committed?.build ?? null;
   const series = committed?.series ?? null;
+  const offer = committed?.offer !== requestedTime ? committed?.offer : undefined;
   const totalFrames = committed?.totalFrames;
-  const isSwitching = !expired && requestStatus === 'loading' && committed !== null
-    && (request.model !== committed.model || request.run !== committed.run);
+  const isSwitching = !expired && requestStatus === 'loading' && committed !== null;
   const isSwitchError = requestStatus === 'error' && committed !== null
     && (request.model !== committed.model || request.run !== committed.run);
   const displayedModel = isSwitchError ? committed.model : request.model;
   const committedModel = committed?.model ?? displayedModel;
   const committedRun = committed ? committed.run : request.run;
+
+  const interactiveBuild = useRef(build);
+  interactiveBuild.current = expired || isSwitching || !series ? null : build;
+  const selectFrame = useMemo(() => (id: string) => {
+    const frame = build?.manifest.frames.find(item => item.id === id);
+    if (!frame || build !== interactiveBuild.current) return;
+    setRequestedTime(frame.validTime);
+    setFrameId(id);
+  }, [build]);
 
   const selectModel = useMemo(() => (model: ModelId) => {
     fallbackRunModelRef.current = null;
@@ -345,20 +357,35 @@ export function LaunchPage({
     seriesCtrlRef.current = null;
   }, []);
 
-  // Sync query-driven view state on Back/Forward navigation on the same slug
-  useEffect(() => {
+  function resetForecast() {
+    setCommitted(null);
+    setExpired(false);
+    setRequestStatus('loading');
+    setRequestError(null);
+    setSeriesLoading(false);
+    setFrameId(null);
+    setVisibleDays(null);
+    setCanSnapTol(false);
+    setHasSounding(true);
+  }
+
+  // One UTC per view, including Back/Forward on the same launch and run.
+  useLayoutEffect(() => {
     const nextModel = route.model ?? AUTO_MODEL_ID;
+    const timeChanged = requestedRef.current !== route.validTime;
+    if (timeChanged) resetForecast();
+    setRequestedTime(route.validTime);
     fallbackRunModelRef.current = null;
     setRunFallbackNotice(null);
     setRequestError(null);
     setRequest(prev => (
-      prev.model === nextModel && prev.run === route.run
+      !timeChanged && prev.model === nextModel && prev.run === route.run
         ? prev
         : { model: nextModel, run: route.run, attempt: prev.attempt + 1 }
     ));
     setReference(route.reference);
     setSpan(route.span ?? '3d');
-  }, [route.model, route.reference, route.run, route.span]);
+  }, [route]);
 
   // Global keyboard shortcuts (`←`/`→` step hour, `1`/`3` switch span)
   useEffect(() => {
@@ -366,8 +393,8 @@ export function LaunchPage({
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (event.key === 'ArrowLeft') { event.preventDefault(); if (!expiredRef.current) deckRef.current?.stepHour(-1); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); if (!expiredRef.current) deckRef.current?.stepHour(1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(-1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(1); }
       else if (event.key === '1') setSpan('1d');
       else if (event.key === '3') setSpan('3d');
     };
@@ -386,16 +413,8 @@ export function LaunchPage({
     seriesCtrlRef.current = null;
     setSiteState('loading');
     setSite(null);
-    setCommitted(null);
-    setExpired(false);
-    setRequestStatus('loading');
-    setRequestError(null);
-    setSeriesLoading(false);
-    setFrameId(null);
-    setVisibleDays(null);
+    resetForecast();
     setAirspace([]);
-    setCanSnapTol(false);
-    setHasSounding(true);
 
     const resolve = async () => {
       let fallback: Site | null = null;
@@ -527,7 +546,7 @@ export function LaunchPage({
   const loadFullHorizon = useMemo(() => (expectedGen = loadGenRef.current) => {
     const current = committedRef.current;
     const point = pointRef.current;
-    if (!current || !point || expiredRef.current || fullHorizonLoaded.current || loadGenRef.current !== expectedGen) return;
+    if (!current?.series || !point || expiredRef.current || fullHorizonLoaded.current || loadGenRef.current !== expectedGen) return;
     let ctrl = seriesCtrlRef.current;
     if (!ctrl || !ctrl.current || ctrl.current.build.manifest.buildId !== current.build.manifest.buildId) {
       ctrl?.dispose();
@@ -591,14 +610,18 @@ export function LaunchPage({
     };
 
     const nowMs = now();
-    const targetIso = validIsoRef.current ?? route.validTime ?? firstVisitTime(siteLat, siteLon, timeZone, nowMs);
+    const requested = requestedRef.current;
+    const targetIso = requested ?? firstVisitTime(siteLat, siteLon, timeZone, nowMs);
     const targetMs = targetIso ? Date.parse(targetIso) : nowMs;
 
     const loadForecast = async () => {
       try {
         let nextBuild: PinnedBuild | null = null;
         let preferredFrameId: string | null = null;
-        if (request.model === AUTO_MODEL_ID) {
+        const previous = committedRef.current;
+        if (requested && previous?.offer === requested && previous.model === request.model && previous.run === request.run && previous.build.expiresAtMs > nowMs) {
+          nextBuild = previous.build;
+        } else if (request.model === AUTO_MODEL_ID) {
           const validTimeMs = Number.isFinite(targetMs) ? targetMs : undefined;
           let picked = await resolveAutoBuild(api, {
             lat: siteLat,
@@ -665,12 +688,30 @@ export function LaunchPage({
           return;
         }
         const allFrames = nextBuild.manifest.frames;
-        if (navigator.onLine === false && route.validTime && !allFrames.some(frame => Date.parse(frame.validTime) === targetMs)) { fail(null); return; }
-        const mapFrames = renderedFrames(nextBuild.manifest);
-        const pickedFrame = preferredFrameId && allFrames.some(f => f.id === preferredFrameId)
-          ? preferredFrameId
-          : selectHostFrame(allFrames, Number.isFinite(targetMs) ? targetMs : nowMs)?.id ?? allFrames[0]?.id ?? null;
-        const initialHorizon = pickedFrame && !mapFrames.some(f => f.id === pickedFrame) ? 'forecast' : 'day';
+        if (!allFrames.length) { fail(null); return; }
+        const distance = (iso: string) => Math.abs(Date.parse(iso) - targetMs);
+        const frame = requested
+          ? allFrames.reduce((a, b) => distance(a.validTime) <= distance(b.validTime) ? a : b)
+          : allFrames.find(item => item.id === preferredFrameId) ?? selectHostFrame(allFrames, targetMs) ?? allFrames[0]!;
+        const commit = () => {
+          if (fallbackRunModelRef.current === nextBuild.manifest.model) {
+            fallbackRunModelRef.current = null;
+            setRunFallbackNotice(`Linked ${modelLabel(nextBuild.manifest.model)} run expired — showing latest`);
+          }
+          setExpired(false);
+          setRequestStatus('ready');
+          setRequestError(null);
+        };
+        if (requested && distance(frame.validTime)) {
+          commit();
+          setFrameId(null);
+          setVisibleDays(null);
+          setSeriesLoading(false);
+          setCommitted({ model: request.model, run: request.run, build: nextBuild, series: null, totalFrames: undefined, offer: frame.validTime });
+          return;
+        }
+        const pickedFrame = frame.id;
+        const initialHorizon = renderedFrames(nextBuild.manifest).some(f => f.id === pickedFrame) ? 'day' : 'forecast';
 
         const ctrl = new PointSeriesController(api);
         activeCtrl = ctrl;
@@ -690,14 +731,9 @@ export function LaunchPage({
               seriesCtrlRef.current?.dispose();
               seriesCtrlRef.current = ctrl;
               if (initialHorizon === 'forecast') fullHorizonLoaded.current = true;
-              if (fallbackRunModelRef.current === buildForLoad.manifest.model) {
-                fallbackRunModelRef.current = null;
-                setRunFallbackNotice(`Linked ${modelLabel(buildForLoad.manifest.model)} run expired — showing latest`);
-              }
+              commit();
+              setRequestedTime(requested ?? frame.validTime);
               setFrameId(pickedFrame);
-              setExpired(false);
-              setRequestStatus('ready');
-              setRequestError(null);
             }
             const nextCommitted: CommittedForecast = {
               model: request.model,
@@ -739,7 +775,7 @@ export function LaunchPage({
         activeCtrl = null;
       }
     };
-  }, [api, loadFullHorizon, now, request, route.validTime, siteLat, siteLon, timeZone]);
+  }, [api, loadFullHorizon, now, request, siteLat, siteLon, timeZone]);
 
   // 4b. Watch active build expiry via timer plus visibilitychange, pageshow, and focus resume events
   useEffect(() => {
@@ -778,9 +814,9 @@ export function LaunchPage({
       totalFrames,
       loading: seriesLoading,
       viewMode: span,
-      onFrame: (id: string) => setFrameId(id),
+      onFrame: selectFrame,
       onViewModeChange: (mode: PointViewMode) => setSpan(mode),
-      onRequestFullHorizon: () => loadFullHorizon(),
+      onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
       onVisibleDaysChange: (days: readonly string[] | null) => setVisibleDays(days),
       onCanSnapToTol: (canSnap: boolean) => setCanSnapTol(canSnap),
       onSoundingAvailable: (available: boolean) => setHasSounding(available)
@@ -800,7 +836,7 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh({ frames: series.frames, siteTerrain: series.siteTerrain }, opts);
     }
-  }, [airspace, build, expired, frameId, loadFullHorizon, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, loadFullHorizon, selectFrame, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
   // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
@@ -823,7 +859,7 @@ export function LaunchPage({
       builds: () => (buildRef.current && !expiredRef.current ? [buildRef.current] : []),
       units: () => unitsRef.current,
       currentModel: () => currentModelRef.current,
-      selectedValidTime: () => validIsoRef.current,
+      selectedValidTime: () => requestedRef.current,
       selectModel: model => {
         selectModel(model);
       }
@@ -848,10 +884,10 @@ export function LaunchPage({
     [build, frameId]
   );
   const validIso = selectedFrame?.validTime ?? selectedManifestFrame?.validTime ?? null;
-  validIsoRef.current = validIso;
   useEffect(() => {
-    compareRef.current?.refresh();
-  }, [build, units, validIso]);
+    if (!validIso || expired) compareRef.current?.close();
+    else compareRef.current?.refresh();
+  }, [build, expired, units, validIso]);
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
@@ -878,7 +914,7 @@ export function LaunchPage({
     return map;
   }, [build, siteLat, siteLon, timeZone]);
   const availableDays = [...dates.keys()];
-  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : availableDays[0] ?? null;
+  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const daySummaries = useMemo(() => {
     const map = new Map<string, { peak: PointHour['stars']; bestFrameId: string | null; received: number; expected: number }>();
     if (!build) return map;
@@ -923,12 +959,12 @@ export function LaunchPage({
       model: committedModel,
       run: committedRun,
       reference,
-      validTime: validIso ?? route.validTime,
+      validTime: requestedTime,
       span,
       theme,
       wgTheme
     });
-  }, [catalog, committedModel, committedRun, reference, route.slug, route.spot, route.validTime, site, span, theme, validIso, wgTheme, worldLoaded]);
+  }, [catalog, committedModel, committedRun, reference, requestedTime, route.slug, route.spot, site, span, theme, wgTheme, worldLoaded]);
 
   const chartsReady = !!visibleDays?.length;
   useEffect(() => {
@@ -937,12 +973,12 @@ export function LaunchPage({
 
   // Debounced URL sync so scrubbing hours does not hit Safari's replaceState rate limit
   useEffect(() => {
-    if (!canonicalPath || expired) return;
+    if (!canonicalPath || expired || offer || requestStatus === 'loading') return;
     const timer = window.setTimeout(() => {
       syncBrowserPath(canonicalPath);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [canonicalPath, expired]);
+  }, [canonicalPath, expired, offer, requestStatus]);
 
   const isSaved = site !== null && saved(site);
   useEffect(() => {
@@ -998,14 +1034,14 @@ export function LaunchPage({
     model: committedModel,
     run: committedRun,
     reference,
-    validTime: validIso ?? route.validTime ?? undefined,
+    validTime: requestedTime,
     theme
   });
   const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme });
   const copyLink = () => {
     if (expired) return;
     const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
-    if (canonicalPath) syncBrowserPath(canonicalPath);
+    if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
     navigator.clipboard?.writeText(shareUrl).then(() => {
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
@@ -1031,6 +1067,11 @@ export function LaunchPage({
   if (build && !coveringModels.includes(build.manifest.model)) coveringModels.push(build.manifest.model);
   if (displayedModel !== AUTO_MODEL_ID && !coveringModels.includes(displayedModel)) coveringModels.push(displayedModel);
   const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...coveringModels];
+  const stamp = (iso: string) => {
+    const ms = Date.parse(iso);
+    return `${formatShortDayLabel(zoneDateKey(ms, timeZone))} ${cardHour(ms, timeZone)}`;
+  };
+  const offset = offer && requestedTime ? Math.round((Date.parse(offer) - Date.parse(requestedTime)) / 60_000) : 0;
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
   const starSwatches = bandSwatches('star-rating', theme);
   const hasForecastError = requestStatus === 'error' || Boolean(requestError);
@@ -1144,7 +1185,7 @@ export function LaunchPage({
             </div>
           </div>
 
-          {!expired ? (
+          {!expired && !offer ? (
             <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
@@ -1207,7 +1248,19 @@ export function LaunchPage({
           </div>
         ) : null}
 
-        <section class="launch-card-panel launch-wg-panel" aria-labelledby="launch-wg-heading">
+        {offer && requestedTime ? !expired && (
+          <div class="launches-error-row" role="alert">
+            <span>{stamp(requestedTime)} unavailable</span>
+            <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => {
+              setRequestedTime(offer);
+              setRequest(prev => ({ model: committedModel, run: committedRun, attempt: prev.attempt + 1 }));
+            }}>
+              Use {stamp(offer)} · {offset > 0 ? '+' : ''}{offset % 60 ? `${offset} min` : `${offset / 60} h`}
+            </button>
+            {savedFallback}
+          </div>
+        ) : <>
+        <section class="launch-card-panel launch-wg-panel" inert={isSwitching} aria-labelledby="launch-wg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
             <div class="launch-panel-tools" ref={windgramTools}>
@@ -1224,7 +1277,7 @@ export function LaunchPage({
           <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
-        <section class="launch-card-panel launch-mg-panel" aria-labelledby="launch-mg-heading">
+        <section class="launch-card-panel launch-mg-panel" inert={isSwitching} aria-labelledby="launch-mg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
@@ -1238,7 +1291,7 @@ export function LaunchPage({
           <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
-        <div class="launch-lower-grid">
+        <div class="launch-lower-grid" inert={isSwitching}>
           <section class="launch-card-panel launch-snd-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
             <div class="launch-panel-head">
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
@@ -1268,6 +1321,8 @@ export function LaunchPage({
           </section>
         </div>
 
+        </>}
+
         {nearbyLaunches.length > 0 ? (
           <section class="launch-card-panel" aria-labelledby="launch-nearby-heading">
             <div class="launch-panel-head">
@@ -1279,7 +1334,7 @@ export function LaunchPage({
                   model: committedModel,
                   run: committedRun,
                   reference,
-                  validTime: validIso ?? route.validTime,
+                  validTime: requestedTime,
                   span,
                   theme,
                   wgTheme
@@ -1302,13 +1357,13 @@ export function LaunchPage({
       </main>
 
       {!expired && availableDays.length > 0 && validMs !== null && pointHours.length > 0 ? (
-        <aside class="launch-time-dock glass" aria-label="Forecast time" data-stale={staleAttr}>
+        <aside class="launch-time-dock glass" inert={isSwitching} aria-label="Forecast time" data-stale={staleAttr}>
           <div class="launch-dock-top">
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>
               <Verdict stars={hour.stars} />
               {activeDayPeakId && activeDayPeakId !== frameId ? (
-                <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
+                <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => selectFrame(activeDayPeakId)}>
                   Peak
                 </button>
               ) : null}
@@ -1339,7 +1394,7 @@ export function LaunchPage({
             </div>
           </div>
           <div class="launch-dock-track">
-            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+            <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={selectFrame} />
           </div>
         </aside>
       ) : null}
