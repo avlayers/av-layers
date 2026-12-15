@@ -1,6 +1,7 @@
 // Emits and verifies signed-by-digest airspace release manifests for airspace.yml and deploy.yml.
 // Usage:
 //   node --import tsx scripts/airspace-release.ts manifest --archive <tgz> --tiles-index <tiles.json> --format <n> --source-revision <sha> --date <YYYY-MM-DD> --out <manifest.json>
+//   node --import tsx scripts/airspace-release.ts check --repo <owner/repo> [--format <n>]
 //   node --import tsx scripts/airspace-release.ts fetch --repo <owner/repo> --dest <dir> [--format <n>]
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -67,6 +68,19 @@ export interface FetchAirspaceResult {
   readonly stagedTags: readonly string[];
   readonly warnings: readonly string[];
   readonly manifests: Readonly<Record<string, AirspaceReleaseManifest>>;
+}
+
+export interface CheckAirspaceOptions {
+  readonly repo: string;
+  readonly format?: number;
+  readonly client?: Pick<ReleaseClient, 'listReleases'>;
+}
+
+export interface CheckAirspaceResult {
+  readonly primaryTag: string;
+  readonly selectedTags: readonly string[];
+  readonly skippedLegacy: readonly string[];
+  readonly warnings: readonly string[];
 }
 
 export const archiveAssetName = (format: number): string => `tiles-v${format}.tgz`;
@@ -193,6 +207,27 @@ const ghReleaseClient: ReleaseClient = {
   }
 };
 
+/** Verifies that at least one published airspace release satisfies `format` and has its manifest, without downloading archives. */
+export async function checkAirspaceReleases(options: CheckAirspaceOptions): Promise<CheckAirspaceResult> {
+  const format = options.format ?? TILE_FORMAT;
+  const client = options.client ?? ghReleaseClient;
+  const manifestName = manifestAssetName(format);
+
+  const releases = await client.listReleases(options.repo);
+  const { selected, skippedLegacy } = selectAirspaceReleases(releases, format);
+  const selectedTags = selected.map(release => release.tag_name);
+  const warnings = skippedLegacy.map(
+    tag => `Skipping unverified legacy airspace release ${tag} without ${manifestName}`
+  );
+
+  return {
+    primaryTag: selectedTags[0]!,
+    selectedTags,
+    skippedLegacy,
+    warnings
+  };
+}
+
 /** Downloads, digest-verifies, and stages the two newest airspace releases matching `format`. */
 export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Promise<FetchAirspaceResult> {
   const format = options.format ?? TILE_FORMAT;
@@ -277,14 +312,23 @@ function requireFlag(flags: Record<string, string>, name: string): string {
   return value;
 }
 
-async function runCli(argv: readonly string[]): Promise<void> {
+function parseFormatFlag(value: string | undefined): number {
+  if (value === undefined) return TILE_FORMAT;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid --format value: "${value}"`);
+  }
+  return parsed;
+}
+
+export async function runCli(argv: readonly string[], client?: ReleaseClient): Promise<void> {
   const [command, ...rest] = argv;
   const flags = parseFlags(rest);
 
   if (command === 'manifest') {
     const archivePath = requireFlag(flags, 'archive');
     const tilesIndexPath = requireFlag(flags, 'tiles-index');
-    const format = Number(requireFlag(flags, 'format'));
+    const format = parseFormatFlag(requireFlag(flags, 'format'));
     const sourceRevision = requireFlag(flags, 'source-revision');
     const date = requireFlag(flags, 'date');
     const outPath = requireFlag(flags, 'out');
@@ -303,12 +347,22 @@ async function runCli(argv: readonly string[]): Promise<void> {
     return;
   }
 
+  if (command === 'check') {
+    const repo = flags.repo ?? process.env.GITHUB_REPOSITORY;
+    if (!repo) throw new Error('Missing required --repo or GITHUB_REPOSITORY');
+    const format = parseFormatFlag(flags.format);
+    const result = await checkAirspaceReleases({ repo, format, client });
+    for (const warning of result.warnings) console.log(`::warning::${warning}`);
+    console.log(`Airspace release check passed (v${format}): ${result.selectedTags.join(', ')}`);
+    return;
+  }
+
   if (command === 'fetch') {
     const repo = flags.repo ?? process.env.GITHUB_REPOSITORY;
     if (!repo) throw new Error('Missing required --repo or GITHUB_REPOSITORY');
     const destRoot = requireFlag(flags, 'dest');
-    const format = flags.format !== undefined ? Number(flags.format) : TILE_FORMAT;
-    const result = await fetchAirspaceReleases({ repo, destRoot, format });
+    const format = parseFormatFlag(flags.format);
+    const result = await fetchAirspaceReleases({ repo, destRoot, format, client });
     for (const warning of result.warnings) console.log(`::warning::${warning}`);
     if (process.env.GITHUB_ENV) {
       appendFileSync(process.env.GITHUB_ENV, `VITE_AIRSPACE=${result.primaryTag}\n`);
@@ -319,7 +373,7 @@ async function runCli(argv: readonly string[]): Promise<void> {
     return;
   }
 
-  throw new Error('Usage: airspace-release.ts <manifest|fetch> ...');
+  throw new Error('Usage: airspace-release.ts <manifest|check|fetch> ...');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
