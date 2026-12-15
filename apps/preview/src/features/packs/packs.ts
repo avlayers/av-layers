@@ -7,7 +7,7 @@ import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
 import { POINT_FRAME_BYTES, createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, pointKey, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
@@ -74,14 +74,14 @@ const launchArea = (launch: SavedPlaces['launches'][number]): SavedPack =>
   ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] });
 
 /**
- * The packs `saved` asks for. When `saved.route` is set, the route gets a pack with full wind detail at
+ * The newest saved launches and the route. The route gets a pack with full wind detail at
  * its turnpoints; a route longer than `ROUTE_MAX` gets none.
  */
-function savedPacks(saved: SavedPlaces): SavedPack[] {
-  const packs = saved.launches.filter(inRange).slice(0, MAX_LAUNCH_PACKS).map(launchArea);
-  const bounds = saved.route ? routePackBounds(saved.route) : null;
-  if (bounds && saved.route) {
-    const line = saved.route.map(({ lat, lon }) => ({ lat, lon }));
+function savedPacks(launches: SavedPlaces['launches'], route: SavedPlaces['route']): SavedPack[] {
+  const packs = launches.slice(0, MAX_LAUNCH_PACKS).map(launchArea);
+  const bounds = route ? routePackBounds(route) : null;
+  if (bounds && route) {
+    const line = route.map(({ lat, lon }) => ({ lat, lon }));
     packs.push({ id: ROUTE_PACK, name: 'Route', bounds, detail: line.map(point => around(point.lat, point.lon, DETAIL_HALF)), line });
   }
   return packs;
@@ -283,10 +283,37 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'laun
 
 /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
 function savedPlan(saved: SavedPlaces) {
-  const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
+  const ranked = saved.launches.filter(inRange);
+  const wanted = new Map(savedPacks(ranked, saved.route).map(pack => [pack.id, pack]));
+  const older = ranked.slice(MAX_LAUNCH_PACKS).map(launchPack);
+  const reserve = new Map<string, number>();
+  // Count the runs the device would serve after eviction. A stopped refresh can leave different cycles on each pack.
+  function backups(stored: readonly Pack[], now: number) {
+    if (!older.length) return [];
+    const active = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id));
+    const served = servedBuilds(active, now);
+    const ready = active.filter(pack => wanted.has(pack.id) && pack.id !== ROUTE_PACK && packWhole(pack, now, served));
+    const held = new Map(stored.filter(pack => packHeld(pack, now)).map(pack => [pack.id, pack]));
+    return older.flatMap(id => held.get(id) ?? []).slice(0, MAX_LAUNCH_PACKS - ready.length);
+  }
+
+  async function finish(db: PackStore, env: Environment, unpause: (id: string) => void) {
+    const tx = db.transaction('packs', 'readwrite');
+    const stored = await tx.store.getAll(), keep = backups(stored, (env.now ?? Date.now)());
+    // Another tab can unstar and recreate the same launch during this transfer.
+    for (const pack of stored) if (reserve.get(pack.id) === pack.createdAt && !keep.includes(pack)) {
+      await tx.store.delete(pack.id);
+      unpause(pack.id);
+    }
+    await tx.done;
+    await deletePack({ ...env, store: db });
+  }
+
   async function reconcile(db: PackStore, now: number, unpause: (id: string) => void) {
     const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
-    const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
+    reserve.clear();
+    for (const pack of backups(stored, now)) reserve.set(pack.id, pack.createdAt);
+    const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id) || reserve.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
       // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
       return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
@@ -310,7 +337,7 @@ function savedPlan(saved: SavedPlaces) {
     await tx.done;
     return { changed, removed, next };
   }
-  return { areas: wanted, reconcile };
+  return { areas: wanted, reconcile, reserve, finish };
 }
 
 type SavedPlan = ReturnType<typeof savedPlan>;
@@ -413,8 +440,10 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
 
   const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
 
+  const unpause = (id: string) => { if (paused.delete(id)) persist(); };
+
   async function follow(db: PackStore, saved: SavedPlan, download = false) {
-    const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), id => { if (paused.delete(id)) persist(); });
+    const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), unpause);
     if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
     else if (!next.length && !env.keepWorker?.()) await worker(false);
     return { changed, removed };
@@ -432,7 +461,7 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
     await list();
     if (signal.aborted) return;
-    const ids = state.peek().packs.map(pack => pack.id).filter(id => (!only || only === id) && (explicit || !paused.has(id)));
+    const ids = state.peek().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && (explicit || !paused.has(id)));
     targets.clear();
     for (const id of ids) targets.add(id);
     for (const [index, id] of ids.entries()) {
@@ -441,6 +470,7 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
       await syncOne(id, signal);
       targets.delete(id);
     }
+    if (saved?.reserve.size && saved === wanted) return saved.finish(db, env, unpause);
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
@@ -473,7 +503,7 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
       return transfer(explicit, id, undefined, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
     },
     async remove(id) {
-      if (paused.delete(id)) persist();
+      unpause(id);
       // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
       if (state.value.active?.id === id) current?.abort();
       const db = await open(), deps = { ...env, store: db };

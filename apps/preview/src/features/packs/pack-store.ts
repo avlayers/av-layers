@@ -141,6 +141,11 @@ export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, n
 export const packAssetsCurrent = (pack: Pick<Pack, 'airspaceTag' | 'siteVersion'>): boolean =>
   (pack.airspaceTag ?? '') === AIRSPACE_TAG && pack.siteVersion === SITE_TILES.version;
 
+/** An intact forecast stays useful when a newer shell calls for fresh map assets. */
+export const packHeld = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
+  (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
+  && pack.builds.every(build => !live(build, now) || !buildMissing(build));
+
 /**
  * Whether the pack holds everything its area needs (including current airspace and site asset generations)
  * and a run to draw. A pack stored before `whole` existed counts by its runs.
@@ -148,8 +153,7 @@ export const packAssetsCurrent = (pack: Pick<Pack, 'airspaceTag' | 'siteVersion'
  * framed while the others hold an older run waits until they catch up.
  */
 export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
-  (pack.whole ?? !pack.moved) && packAssetsCurrent(pack) && pack.builds.some(build => live(build, now))
-  && pack.builds.every(build => !live(build, now) || !buildMissing(build))
+  packAssetsCurrent(pack) && packHeld(pack, now)
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
 /** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */
