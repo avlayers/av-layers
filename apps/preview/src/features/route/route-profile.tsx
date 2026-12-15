@@ -1,7 +1,7 @@
 import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { online } from '../../platform/network';
 import type { ParentReading } from '../point/parent-forecast';
 import { hazardItems } from '../point/hazard-items';
@@ -72,6 +72,17 @@ let sectionModule: Promise<Section> | null = null;
 export const loadSection = () => sectionModule ??= import('@av/windgram/route-section');
 const KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
+type Terrain = Pick<RouteProfile, 'points' | 'cumulative' | 'groundAt' | 'ground' | 'groundLow'>;
+
+// A new departure rebuilds equal arrays. Keep the projection and tile retry alive until a height changes.
+function useTerrain({ points, cumulative, groundAt, ground, groundLow }: Terrain): Terrain {
+  const last = useRef<Terrain | null>(null), prev = last.current;
+  const same = (a: Float32Array | readonly number[], b: Float32Array | readonly number[]) => a === b || (a.length === b.length && a.every((m, i) => Object.is(m, b[i])));
+  if (prev?.points === points && same(groundAt, prev.groundAt) && same(ground, prev.ground) && same(groundLow, prev.groundLow)) return prev;
+  last.current = { points, cumulative, groundAt, ground, groundLow };
+  return last.current;
+}
+
 /**
  * The route's cross-section, drawn by the Windgram's route section: each column read at the time a pilot gets there.
  * The Windgram's cursor steps column to column and snaps to the ground, top of lift and cloud base; a drag on touch
@@ -96,9 +107,8 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
   }, []);
 
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
-  const { points, cumulative, groundAt, ground, groundLow } = profile;
-  const terrain = useMemo(() => ({ points, cumulative, groundAt, ground, groundLow }), [points, cumulative, groundAt, ground, groundLow]);
-  const [zones, setZones] = useState<{ terrain: typeof terrain; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
+  const terrain = useTerrain(profile);
+  const [zones, setZones] = useState<{ terrain: Terrain; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
@@ -125,7 +135,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
   // The latest callback, read by effects that must not re-run when the parent passes a new closure.
   const scrub = useRef(onScrub);
   scrub.current = onScrub;
-  const { samples } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
+  const { samples, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
   useEffect(() => {
     if (!chart.current || !section) return;
     const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, onScrub = scrub.current;
