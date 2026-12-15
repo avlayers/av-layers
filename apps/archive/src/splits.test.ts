@@ -7,7 +7,7 @@ import {
 } from './splits.js';
 
 describe('manifest-driven verification eligibility matrix & holdout splits', () => {
-  it('derives eligibility matrix from models.json capturing wrf-va-1km non-overlapping runs and GFS 72h fine / 3h tail cutoffs', () => {
+  it('derives eligibility matrix from models.json capturing wrf-va-1km 36h overlapping runs and GFS 72h fine / 3h tail cutoffs', () => {
     const matrix = buildVerificationEligibilityMatrix();
     expect(matrix.models.length).toBeGreaterThan(0);
 
@@ -20,8 +20,9 @@ describe('manifest-driven verification eligibility matrix & holdout splits', () 
 
     const wrf = matrix.models.find(m => m.modelId === 'wrf-va-1km')!;
     expect(wrf.observationCalibrationEligible).toBe(true);
-    expect(wrf.overlappingCycles).toBe(false);
-    expect(wrf.revisionPredictionEligible).toBe(false);
+    expect(wrf.nativeMaxLeadHour).toBe(36);
+    expect(wrf.overlappingCycles).toBe(true);
+    expect(wrf.revisionPredictionEligible).toBe(true);
   });
 
   it('groups connected station epochs and coarse 0.25° GFS footprints atomically with embargoed temporal episodes', () => {

@@ -224,9 +224,9 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-79.405534,38.183827,-77.594466,39.212755]`.
 - Coverage: `wrf-va-1km-land`. Land and 50 km coastal buffer within the northern Virginia 1 km Lambert domain.
 - Native tile zoom: 0–10; coarse raster lift fallback on numeric builds: 0–8.
-- Execution: 12 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
-- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24]`; interval: 1 hours; frame policy: `all-hours`.
-- Map prefix ends at forecast hour 24; native samples and profiles retain the full selected axis.
+- Execution: 18 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
+- Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36]`; interval: 1 hours; frame policy: `all-hours`.
+- Map prefix ends at forecast hour 36; native samples and profiles retain the full selected axis.
 - Vertical coordinate: `model-levels`; maximum levels: 40.
 - Calculation methods: `supported-terrain-column-1p2-model-levels-v3`, `trailing-precipitation-rate-v2`, `native-soaring-model-levels-v3`, `native-cloud-model-levels-v3`, `native-surface-model-levels-v1`, `native-wind-model-levels-v3`, `native-convergence-model-levels-v4`, `native-star-rating-model-levels-v13`, `native-storm-level-v1`.
 - Required calculation inputs: `terrainM`, `surfacePressurePa`, `temp2mK`, `specificHumidity2mKgKg`, `sensibleHeatFluxWm2`, `latentHeatFluxWm2`, `pressurePa`, `hgtM`, `tempK`, `convectiveDepthTopMslM`, `buoyancyM2S3`, `branch`, `terrainElevationM`, `nativeCloudSupport`, `precipitationMmPerHour`, `pblHeightM`, `spfhKgKg`, `rhPercent`, `mslpPa`, `capeJkg`, `cloudTotalPct`, `cloudLowPct`, `uWindMps`, `vWindMps`, `u10mMps`, `v10mMps`, `gust10mMps`, `omegaPaS`.
@@ -235,8 +235,8 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - `cape-jkg` definition: `av-wrf-afwa-mucape-max-theta-e-pressure-gt-500hpa-v1`.
 - `cloud-cover-total` definition: `av-wrf-cloud-total-pct-v1`.
 - `cloud-cover-low` definition: `av-wrf-ecmwf-sigma-ge-0p8-max-random-overlap-v1`.
-- Publication timing: cycle age at most 6 hours; remaining horizon at least 18 hours.
-- Monitoring: environments `production`; cycle age at most 30 hours; remaining horizon at least 0 hours.
+- Publication timing: cycle age at most 6 hours; remaining horizon at least 30 hours.
+- Monitoring: environments `production`; cycle age at most 30 hours; remaining horizon at least 6 hours.
 
 ## Scalar quantities and units
 
