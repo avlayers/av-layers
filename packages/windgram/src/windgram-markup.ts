@@ -14,7 +14,7 @@ export const missingDataPattern = (id: string) =>
 /** The height axis's header at right-aligned `x`: heights in MSL, then the Lift w* row's name and unit. */
 export const heightAxisHeader = (x: number, system: UnitSystem, peakNet = false) =>
   svgText(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +
-  `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">${peakNet ? 'Peak net' : 'Lift w*'}<title>${peakNet ? 'Peak net climb' : 'Thermal strength before glider sink'}</title></text>` +
+  `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift"${peakNet ? ' textLength="38" lengthAdjust="spacingAndGlyphs"' : ''}>${peakNet ? 'Peak net' : 'Lift w*'}<title>${peakNet ? 'Peak net climb' : 'Thermal strength before glider sink'}</title></text>` +
   svgText(x, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"');
 const CHIP_DARK = new Set(['wg-climb-light', 'wg-climb-moderate', 'wg-climb-good']);
 

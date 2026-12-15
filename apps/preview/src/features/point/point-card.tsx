@@ -8,7 +8,7 @@ import { Glyph } from '../../ui/glyphs';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
@@ -120,10 +120,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
   const agl = reference === 'agl';
-  /** A height over the launch in words, for titles and labels. */
-  const over = (m: number) => `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
-    : launchM !== undefined && dryMsl !== undefined ? over(dryMsl - launchM) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
+    : launchM !== undefined && dryMsl !== undefined ? aboveLaunch(dryMsl - launchM, units) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   const elevation = launchM ?? point.elevationM ?? null;

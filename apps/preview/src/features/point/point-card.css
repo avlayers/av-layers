@@ -381,6 +381,7 @@
       justify-content: center;
       gap: 0;
     }
+    .point-chart-ceiling { font-size: .66rem; padding: 0 3px; gap: 0; }
     .point-info-trigger .point-info-coords {
       display: none;
     }
@@ -407,7 +408,7 @@
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
   .ceiling-button { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-  .ceiling-levels { padding: 12px; border-radius: 8px; line-height: 1.6; }
+  .ceiling-levels { white-space: pre-line; padding: 12px; border-radius: 8px; line-height: 1.6; }
   .point-chart-ceiling {
     position: absolute;
     z-index: 5;
