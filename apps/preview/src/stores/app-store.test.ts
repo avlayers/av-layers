@@ -95,4 +95,19 @@ describe('createPreviewStore', () => {
     store.writer.wind({ status: 'loading' });
     expect(store.view.forecast.value.build).toBe(build);
   });
+
+  it('clears errorLink when error is updated without an explicit errorLink, and stays a no-op otherwise', () => {
+    const store = createPreviewStore(initial());
+    const initialNotices = store.view.notices.value;
+    store.writer.notices({ error: '' });
+    expect(store.view.notices.value).toBe(initialNotices);
+
+    const link = { href: '/launches', label: 'Launches' };
+    store.writer.notices({ error: 'Map needs WebGL2', errorLink: link });
+    expect(store.view.notices.value.errorLink).toBe(link);
+
+    store.writer.notices({ error: 'other' });
+    expect(store.view.notices.value.error).toBe('other');
+    expect(store.view.notices.value.errorLink).toBeNull();
+  });
 });

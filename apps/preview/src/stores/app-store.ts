@@ -246,7 +246,14 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     wind(update) { applyPatch(wind, update); },
     point(update) { applyPatch(point, update); },
     location(update) { applyPatch(location, update); },
-    notices(update) { applyPatch(notices, update); }
+    notices(update) {
+      applyPatch(
+        notices,
+        'error' in update && !('errorLink' in update) && notices.value.errorLink != null
+          ? { ...update, errorLink: null }
+          : update
+      );
+    }
   };
 
   return {
