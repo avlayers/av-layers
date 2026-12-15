@@ -135,6 +135,23 @@ describe('service worker shell() precache-first', () => {
     await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
   });
 
+  it('preserves online launch HTML and real 404s, using only the launch shell on disconnect', async () => {
+    let online = true;
+    const worker = await bootWorker(async input => {
+      if (!online) throw new TypeError('offline');
+      return new Response('site', { status: (input as Request).url.endsWith('/unknown') ? 404 : 200 });
+    });
+    precacheStore.set('/launches.html', 'directory');
+    const read = (path: string) => worker.dispatchFetch(navigateRequest(path)).response;
+    expect(await (await read('/launches/site')!).text()).toBe('site');
+    expect((await read('/launches/unknown')!).status).toBe(404);
+    online = false;
+    for (const path of ['/launches/site?t=1', '/launches/%4040%2C-100']) expect(await (await read(path)!).text()).toBe('directory');
+    for (const path of ['/launches', '/launches/foo/bar', '/launches/@..,2', '/launches/file.js', '/404.html', '/assets/missing.js']) expect(read(path)).toBeUndefined();
+    precacheStore.delete('/launches.html');
+    await expect(read('/launches/site')).rejects.toThrow('offline');
+  });
+
   it('serves matched precache on navigation even when network returns a new deploy or fails mid-disconnect, and still runs killSwitch', async () => {
     // Simulate a new deploy on the network returning index.html with different chunk hashes.
     let offline = false;

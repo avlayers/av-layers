@@ -88,11 +88,12 @@ reloads to the first forecast was 665 ms with a pack held and 865 ms without a
 worker. `pnpm smoke:packs` prints both. With the network cut the same reload
 draws the held forecast.
 
-New runs download 4 s after the first forecast is drawn, and again when the
-app returns to the front 30 minutes or more after the last check: 6 to 16
-requests at a time, as many as raise throughput, at low fetch priority, past the worker, and not at all on
-Save-Data, 2G or cellular connections (Chromium on Android reports cellular): there a new star only lists its pack, and the
-pilot's Download or Retry fetches. The device serves, of each model, the newest run every
+The app checks for new runs 4 s after first paint and on return after
+30 minutes. Wi-Fi when detected requires a reported Wi-Fi connection.
+Any network allows unknown and cellular links. Manual waits for a tap.
+Offline, Save-Data and 2G pause automatic transfers. Download, Retry and
+the route's Offline switch start explicit transfers. Cancel keeps held
+runs and pauses the areas until a manual transfer. The device serves, of each model, the newest run every
 pack holds, and a pack keeps that run beside its newest, so a refresh that
 stops half way leaves every pack drawing. A pack framed while the others hold
 an older run has no run in common with them: the run most packs hold is
@@ -311,15 +312,16 @@ logs). Any other change states its measured delta in its pull request.
 | Group | Cap set by | Why |
 | --- | --- | --- |
 | Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
-| First-forecast JS (`index.html`) | #651, 15 Dec 2026 | MapLibre GL, deck.gl/luma.gl wind and lift, pinned-run fallback notices, and airspace query |
-| Lazy JS (`index.html`) | #651, 15 Dec 2026 | `@av/windgram` charts, route planner, `.xctsk` task exports, and offline download panel |
+| First-forecast JS (`index.html`) | #578, #609, #611, #720 | 779,036 B with checked launch markers, clearance, cloud fields and flight windows |
+| Lazy JS (`index.html`) | #391, #579, #614, #619 | 242,043 B for charts, equipment zones, parent warnings and held point inventory |
 | Entry CSS (`index.html`) | #651, 15 Dec 2026 | Shared app tokens and startup chrome |
 | First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch elevation header, 320 px narrow card layout, and rem font sizes |
 | Lazy CSS (`index.html`) | #651, 15 Dec 2026 | Windgram, route, airspace, and offline pack styles |
 | Worker | #651, 15 Dec 2026 | The MapLibre GL worker |
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #494, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
-| Launches Lazy JS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage` and synchronized `@av/windgram/launch-deck` (Windgram, Meteogram, Sounding, Models) |
+| Launches Lazy JS (`launches.html`) | #391, #606, #609, #619, #719 | 142,945 B for the chart deck, daylight comparison, parent warnings and bottom time bar |
+| Launch downloads | #622 | On-demand launch pack operations, shared imports stay in the launch budget |
 | Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
 | Launches Lazy CSS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |
 

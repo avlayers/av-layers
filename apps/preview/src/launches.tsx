@@ -9,6 +9,7 @@ import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
+import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { SiteCatalog } from './features/sites/site-catalog';
 import { readStored, safeStorage, writeStored } from './platform/storage';
@@ -66,11 +67,8 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     return () => ac.abort();
   }, []);
 
-  // Start world catalog fetch in parallel with the lazy LaunchPage chunk on named slugs
   useEffect(() => {
-    if (route.kind === 'launch' && !route.spot && !catalog.worldLoaded) {
-      void catalog.loadWorld();
-    }
+    if (route.kind === 'launch' && !route.spot && !catalog.worldLoaded && !hasPacks()) void catalog.loadWorld();
   }, [catalog, route.kind, route.spot]);
 
   useEffect(() => {
