@@ -395,6 +395,23 @@ describe('route reading', () => {
     expect(columns[2]).toBe(values[2]);
   });
 
+  it('merges native and sampled intervals once for hazard bands and missing coverage', () => {
+    const samples = [sample(0), sample(1000), sample(2000)];
+    const spans = (hazard: RouteHazardSpan['hazard']) => Object.freeze([
+      Object.freeze({ startM: 1650.0000005, endM: 1800, hazard }),
+      Object.freeze({ startM: 1250, endM: 1650, hazard }),
+      Object.freeze({ startM: 100, endM: 750, hazard })
+    ]);
+    const values = [value(), value({ hazard: 'storm' }), value()];
+    const gap = { startM: 1800, endM: 2000, hazard: 'hazard-data-missing' } as const;
+    expect(hazardRuns(samples, values, 2000, [...spans('gusts'), gap])).toEqual([[100, 1800]]);
+    const coverage = (middle: RouteSampleValues | null, missing: readonly RouteHazardSpan[]) =>
+      routeVerdict(samples, [value(), middle, value()], [0, 0, 0], [], 2000, 6, null, missing);
+    expect(coverage(null, spans('hazard-data-missing'))).toEqual({ kind: 'partial', coveredM: 300 });
+    const point = { ...gap, endM: gap.startM };
+    expect(coverage(value(), [point, point])).toEqual({ kind: 'partial', coveredM: 2000 });
+  });
+
   it('keeps proven headwind stall primary over unreached downstream storms while reached hazards still win', () => {
     const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000, i < 20 ? 0 : 1));
     // Leg 0 stalls against headwind, so Leg 1 values are nulled.
