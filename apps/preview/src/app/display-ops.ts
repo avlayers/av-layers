@@ -14,6 +14,7 @@ import { AIRSPACE_MIN_ZOOM } from '../features/airspace/airspace-release';
 
 /** The operations the wiring modules call on each other, resolved at call time. */
 export interface PreviewOps {
+  fieldLeads(): boolean;
   syncChannels(): void;
   syncSky(): void;
   clearForecast(): void;
@@ -55,9 +56,14 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
   };
   return {
+    fieldLeads: () => ctx.intent().liftVisible && !live.glide?.active.peek(),
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
-      for (const channel of live.channels) channel.update(ctx.intent());
+      // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
+      const intent = ctx.intent();
+      const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
+        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
+      for (const channel of live.channels) channel.update(display);
       live.wind?.syncHostVisibility();
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
@@ -110,11 +116,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const frames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
       // A hidden Field holds no hour back.
-      const all = ctx.intent().liftVisible ? null : frames.map(frame => frame.id);
+      const all = ops.fieldLeads() ? null : frames.map(frame => frame.id);
       const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
       const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
-      live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, raster.viewLoading);
+      live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
     },
 
     updateScale() {
@@ -181,7 +187,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const current = ctx.build();
       if (!current) return;
       const selected = ctx.layer();
-      if (!channel && selected && drawable(current, selected) && ctx.intent().liftVisible) live.overlay?.prepare(selected, frameId);
+      if (!channel && selected && drawable(current, selected) && ops.fieldLeads()) live.overlay?.prepare(selected, frameId);
       live.sky?.prepare(current, frameId, channel);
     },
 

@@ -355,7 +355,7 @@
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
       /* In from the right edge where its top would reach the right column. */
-      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-clearance, var(--summary-height)) + 12px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
+      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-clearance, var(--summary-height)) + 8px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
       top: auto;
       bottom: calc(var(--row-clearance) + 4px);
       width: auto;

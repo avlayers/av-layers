@@ -1135,7 +1135,7 @@ it.each(['map', 'route'])('records the launch picked from the %s while a restore
   const options: Parameters<typeof createPreviewApp>[0] = source === 'route' ? { routePlanner: async () => ({
     createRouteSession(_ctx, _ops, deps) {
       openRoutePoint = deps.openPoint;
-      return { toggle: () => deps.opened(true), fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), restore: encoded => deps.opened(encoded !== null) };
+      return { toggle: () => deps.opened(true), fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend() { deps.opened(false); return undefined; }, restore: encoded => deps.opened(encoded !== null) };
     }
   }) } : undefined;
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, options);
@@ -1275,7 +1275,7 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
     const restored = vi.fn();
     await harness(true, '?model=auto&field=0&wind=1&route=????', false, {
       routePlanner: async () => ({
-        createRouteSession: () => ({ toggle() {}, fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), restore: restored })
+        createRouteSession: () => ({ toggle() {}, fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend: () => undefined, restore: restored })
       })
     }, { installHost: true, packsSupported: true, stored: { 'av.route.offline': '????', 'av.packs.network': 'any' } });
     await vi.advanceTimersByTimeAsync(0);

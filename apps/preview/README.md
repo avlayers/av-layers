@@ -41,6 +41,10 @@ forecast page for one launch with synchronized Windgram, Meteogram, Sounding
 (Skew-T), Models comparison, nearby launches and a bottom day/hour bar.
 [Vite](vite.config.ts) builds [launches.html](launches.html) separately from the map.
 
+The wing beside the point card's save star opens [Glide](src/features/glide/README.md).
+Drag the launch or pin a landing, then scrub the hours to compare arrival heights.
+The route planner opens a selected leg in the same view.
+
 Keyboard: **F** (or the first Tab stop, *Forecast at map centre*) opens the
 Windgram at the map center. Escape closes the top popover, then goes back one
 level (full screen to Windgram, Windgram to card, card to closed) and returns focus.

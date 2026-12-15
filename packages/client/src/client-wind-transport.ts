@@ -1,6 +1,6 @@
 import pRetry from 'p-retry';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
-import { WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
+import { WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_BYTES, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import type { PackedWindChunk } from '@av/forecast/wind';
 import type { PreparationBudget, PreparationLease } from './client-preparation-budget.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec, RequestPriority } from './client-request-scheduler.ts';
@@ -84,6 +84,15 @@ export class WindTransport implements WindOwner {
     for (const entry of [...this.held]) this.release(entry);
   }
 
+  /** Move a completed read's references to the view, dropping any duplicate claims. */
+  transferTo(view: WindTransport): void {
+    for (const entry of this.held) {
+      entry.owners.delete(this);
+      view.hold(entry);
+    }
+    this.held.clear();
+  }
+
   /** Await a shared fill; an aborted caller drains the fill when no other owner references it. */
   async wait(pending: PendingBytes, signal: AbortSignal): Promise<WindReadResult> {
     // A foreground owner joining a background fill promotes its requests and wakes one parked on the background budget.
@@ -137,7 +146,7 @@ export class WindTransport implements WindOwner {
    * With `allowMissing`, chunks the server does not have (404) are left out of the result
    * while at least one chunk loads: a view at the edge of what a device holds draws the rest.
    */
-  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
+  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false, pack = false): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
     const admission = this.cache.horizonCost(root, rawTasks, 1);
     if (admission.resource) throw new WindCapacityError(undefined, admission.resource);
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
@@ -161,9 +170,12 @@ export class WindTransport implements WindOwner {
       if (typeof used !== 'number') throw new Error('Numeric chunk missing');
       if (used !== expected) throw new Error('Numeric chunk length mismatch');
     };
-    const lanes: Promise<unknown>[] = Array.from({ length: this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
+    // A vertical stack shares one read across its uncached spans. Each chunk keeps its own cache key.
+    const packed = pack && coalesce && batches.length > 1 && batches.length <= WIND_PACK_MAX_SPANS
+      && batches.reduce((sum, batch) => sum + batch[0]!.bytes * batch.length, 0) <= WIND_PACK_MAX_BYTES;
+    const lanes: Promise<unknown>[] = Array.from({ length: pack ? 3 : this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
     let failure: unknown;
-    for (const [index, batch] of batches.entries()) {
+    for (const [index, batch] of (packed ? [batches.flat()] : batches).entries()) {
       const first = batch[0]!, entries = batch.map(item => item.entry), lane = index % lanes.length;
       const previous = lanes[lane]!;
       const pending = this.cache.start(entries, async owner => {
@@ -179,7 +191,10 @@ export class WindTransport implements WindOwner {
         if (failure !== undefined && entries.every(entry => entry.references <= (this.held.has(entry) ? 1 : 0))) throw failure;
         try {
           let used: WindReadResult = 'retry-single';
-          if (batch.length > 1 && !this.cache.spansUnsupported) {
+          if (packed) {
+            const spans = batches.map(span => `${span[0]!.kind}:${span[0]!.tile}${span.length > 1 ? '-' + span.at(-1)!.tile : ''}`).join(',');
+            used = await this.read(`${root}/pack?spans=${spans}`, 'application/octet-stream', entries, owner);
+          } else if (batch.length > 1 && !this.cache.spansUnsupported) {
             used = await this.read(`${root}/${first.kind}/${first.tile}-${batch.at(-1)!.tile}`, 'application/octet-stream', entries, owner);
             if (used === 'unsupported-span') this.cache.recordSpanResult(false);
             else if (used !== 'retry-single') this.cache.recordSpanResult(true);

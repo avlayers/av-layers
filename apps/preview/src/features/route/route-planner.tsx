@@ -55,8 +55,13 @@ const CALM_MPS = 2;
  */
 const GROUND_WAIT_MS = 1500, TASK_GROUND_WAIT_MS = 8000;
 
+interface Edits {
+  undo: (readonly Turnpoint[])[];
+  sheet: Sheet;
+}
+
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
-function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}): RoutePlanner {
+function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits): RoutePlanner & { edits(): Edits } {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), selected = signal<number | null>(null);
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
@@ -68,9 +73,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
   });
   // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
-  const sheet = signal<Sheet>(fresh ? 'peek' : readSheet());
+  const sheet = signal<Sheet>(edits?.sheet ?? (fresh ? 'peek' : readSheet()));
   void loadSection();
-  const undo: (readonly Turnpoint[])[] = [], canUndo = signal(false);
+  const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);
   const forecast = new RouteForecast(host.api);
   const { view } = host.store;
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
@@ -145,6 +150,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     onEdit: next => commit(next),
     onSelect: index => { selected.value = index; },
     onForecast: at => host.openPoint(at),
+    onGlide: host.openGlide,
     onFull: full,
     onMapTap: host.closePoint
   });
@@ -442,6 +448,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   return {
     points: () => points.value,
+    edits: () => ({ undo, sheet: stepped ?? sheet.peek() }),
     briefing: () => {
       const at = startMs.peek();
       return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
@@ -536,7 +543,8 @@ function shortened(from: Turnpoint, to: Turnpoint): Turnpoint {
  * and the saved route in step, and removes its layers, caches and strip when it closes.
  */
 export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
-  let planner: RoutePlanner | null = null, encodedNow: string | null = null, syncQueued = false;
+  let planner: ReturnType<typeof createRoutePlanner> | null = null, encodedNow: string | null = null, syncQueued = false;
+  let suspended: { encoded: string; points: readonly Turnpoint[]; edits: Edits; briefing: RouteBriefing } | null = null;
   // Stops refitting a route opened from a link: an edit, another route or closing ends it.
   let settling = () => {};
   const scheduleRouteSync = () => {
@@ -553,9 +561,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
    * Opens on `given`, or on the default line when it is null and `orDefault`; otherwise stays closed.
    * The default line is placed once the strip exists, so it sits clear of it.
    */
-  function open(given: readonly Turnpoint[] | null, fit: boolean, orDefault = false, briefing: RouteBriefing = {}): void {
+  function open(given: readonly Turnpoint[] | null, { fit, orDefault, briefing = {}, edits, push }: {
+    fit?: boolean; orDefault?: boolean; briefing?: RouteBriefing; edits?: Edits; push?: boolean
+  }): void {
     const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
     if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
+    suspended = null;
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, launch: deps.launch, hint: deps.hint,
@@ -564,7 +575,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
-      selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
+      selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint,
       recent: () => readRecent().flatMap(item => {
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
         if (!route || encoded === encodedNow) return [];
@@ -578,7 +589,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       },
       retryOffline: () => deps.retryPacks?.(),
       closed: () => { close(true); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
-    }, points, !given, briefing);
+    }, points, !given, briefing, edits);
     remember(points);
     ctx.live.channels.push(planner);
     planner.update(ctx.intent());
@@ -595,7 +606,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const launched = atLaunch(map, line, deps.launch, scale);
       if (launched) planner.edit(launched);
     }
-    else if (fit) settling = fitSettled(map, points, host);
+    // fitBounds fires moveend synchronously and replaces the current history entry.
+    if (push) ops.writeUrl('push');
+    if (given && fit) settling = fitSettled(map, points, host);
   }
 
   /** The route on screen is the one the URL carries and the Route button reopens; the route kept offline follows `offlineAfter`. */
@@ -632,8 +645,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (planner) { close(true); ops.writeUrl('push'); return; }
       // The last route comes back only where the map already shows it: the button never moves the map.
       const map = ctx.live.map, kept = readStored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
-      open(map && last && inView(map, last) ? last : null, false, true);
-      ops.writeUrl('push');
+      open(map && last && inView(map, last) ? last : null, { orDefault: true, push: true });
     },
     fromPoint(at) {
       const map = ctx.live.map;
@@ -647,18 +659,36 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       // A route off screen (the map moved to another place) gives way to a new one here.
       if (planner) close();
       const start = map.project([point.lon, point.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
-      open([point, shortened(point, { lat: end.lat, lon: end.lng })], false);
-      ops.writeUrl('push');
+      open([point, shortened(point, { lat: end.lat, lon: end.lng })], { push: true });
     },
     escape: () => planner?.escape() ?? false,
     key: event => planner?.key(event) ?? false,
     encoded: () => encodedNow,
     briefing: () => planner?.briefing() ?? {},
-    restore(encoded, fit, briefing = {}) {
+    suspend(push = true) {
+      if (!planner || !encodedNow) return;
+      const draft = { encoded: encodedNow, points: planner.points(), edits: planner.edits(), briefing: planner.briefing() };
+      suspended = draft;
+      close();
+      if (!push) return;
+      ops.writeUrl('push');
+      return () => {
+        // Back or another route may already have taken over.
+        if (suspended !== draft || ctx.aborted()) return;
+        open(draft.points, { fit: true, briefing: draft.briefing, edits: draft.edits, push: true });
+      };
+    },
+    restore(encoded, fit, briefing = {}, pushIfCurrent) {
+      if (pushIfCurrent && !pushIfCurrent()) return;
+      const push = !!pushIfCurrent;
       if (encoded === encodedNow) { planner?.restoreBriefing(briefing); return; }
       if (encoded === null) { close(); return; }
+      if (encoded === suspended?.encoded) {
+        open(suspended.points, { fit, briefing: { ...suspended.briefing, ...briefing }, edits: suspended.edits, push });
+        return;
+      }
       const points = decodeRoute(encoded);
-      if (!planner) { open(points, fit, false, briefing); return; }
+      if (!planner) { open(points, { fit, briefing, push }); return; }
       if (points) { settling(); planner.replace(points); planner.restoreBriefing(briefing); remember(points); }
     }
   };

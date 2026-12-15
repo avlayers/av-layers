@@ -769,6 +769,78 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
   } finally { source.dispose(); cache.clear(); }
 });
 
+/** One surface tile with modes 1, 2 and 4 ready for a two-span request. */
+async function heightStack(pack: (bytes: Uint8Array) => Response = reply, fromDevice = false) {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
+  const grid = pinned.manifest.surfaces[0].grid, tile = scratchTile(mode => [mode, -mode]);
+  metadata.overview = overviewLevels(grid, [2]);
+  const fetcher = fakeFetch(url => {
+    if (url.endsWith(`/data/${frame}`)) return jsonResponse(metadata);
+    if (!url.includes('/pack?')) return overviewReply(url, grid, () => tile);
+    const response = new Uint8Array(3 * WIND_OVERVIEW_CHUNK_BYTES);
+    [1, 2, 4].forEach((mode, i) => response.set(modeChunk(tile, mode), i * WIND_OVERVIEW_CHUNK_BYTES));
+    return pack(response);
+  });
+  const cache = new WindDataCache(), source = src({ fetchImpl: fetcher, coalesceSpans: true, cache });
+  await source.load({ build: { ...pinned, fromDevice }, frame, bounds, overview: true });
+  fetcher.mockClear();
+  return { fetcher, cache, source };
+}
+
+it.each([200, 400, 404])('packs only uncached height spans and reuses each chunk after a %i response', async status => {
+  const { fetcher, cache, source } = await heightStack(bytes => status === 200 ? reply(bytes) : new Response(null, { status }));
+  await source.loadHeight(250);
+  expect(source.field(500).sample(0.5, 0).status).toBe(STATUS_UNAVAILABLE);
+  fetcher.mockClear();
+  await source.loadHeights([500, 20, 250, 100, 100], new AbortController().signal);
+  expect(fetcher.mock.calls[0]![0]).toContain('/pack?spans=overview-2:1-2,overview-2:4');
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(source.field(500).sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 4 });
+  expect(source.sample(0.5, 0, 20)).toEqual({ status: 'valid', u: 1, v: -1 });
+  source.trimHeights('surface');
+  await source.loadHeight(100);
+  expect(source.sample(0.5, 0, 100)).toEqual({ status: 'valid', u: 2, v: -2 });
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(cache.spansUnsupported).toBe(false);
+});
+
+it('cancelling a height stack keeps a concurrent single height loaded and accounted for', async () => {
+  const { source, cache } = await heightStack();
+  const controller = new AbortController();
+  const stack = source.loadHeights([20, 100, 500], controller.signal);
+  const single = source.loadHeight(20);
+  const both = Promise.allSettled([stack, single]);
+  controller.abort();
+  expect(await both).toMatchObject([{ status: 'rejected' }, { status: 'fulfilled' }]);
+  source.trimHeights(20);
+  cache.evictUnreferenced();
+  expect(source.sample(0.5, 0, 20)).toEqual({ status: 'valid', u: 1, v: -1 });
+  expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + WIND_OVERVIEW_CHUNK_BYTES);
+});
+
+it('retires the whole stack after a truncated reply and retries cleanly', async () => {
+  let short = true;
+  const { source, cache } = await heightStack(bytes => reply(short ? bytes.subarray(0, -1) : bytes));
+  const { signal } = new AbortController(), heights = [20, 100, 500];
+  const original = cache.allocatedBytes;
+  await expect(source.loadHeights(heights, signal)).rejects.toThrow('Numeric chunk length mismatch');
+  expect(cache.allocatedBytes).toBe(original);
+  expect(source.hasHeight(20)).toBe(false);
+  short = false;
+  await source.loadHeights(heights, signal);
+  expect(source.sample(0.5, 0, 500)).toEqual({ status: 'valid', u: 4, v: -4 });
+  source.dispose();
+  cache.evictUnreferenced();
+  expect(cache.allocatedBytes).toBe(0);
+});
+
+it('reads device-held builds by tile span without probing the network for a pack', async () => {
+  const { source, fetcher } = await heightStack(reply, true);
+  await source.loadHeights([20, 100, 500], new AbortController().signal);
+  expect(fetcher.mock.calls.map(([url]) => String(url).split('/').at(-1)).sort()).toEqual(['1-2', '4']);
+  expect(source.sample(0.5, 0, 100)).toEqual({ status: 'valid', u: 2, v: -2 });
+});
+
 it('warms another overview height into the cache without holding it or moving the height in use', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
   const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);

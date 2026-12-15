@@ -448,7 +448,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const at = live.point?.at();
       if (at) { live.route?.fromPoint(at); live.point?.close(); }
     },
-    toggleRoute() { live.route?.toggle(); },
+    toggleRoute() { if (!live.glide?.plan()) live.route?.toggle(); },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
     closePoint() { live.point?.close(); },
