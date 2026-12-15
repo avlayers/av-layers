@@ -631,3 +631,99 @@ it('withholds the green offline check when route blocks are missing and shows it
   expect(completeHtml).toContain('aria-label="Downloaded"');
   expect(completeHtml).not.toContain('Retry offline download');
 });
+
+it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges while keeping direct hazards red (#697)', () => {
+  const instantModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const hourlyModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 1, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.6);
+  const baseColumn = {
+    daylight: true, terrainM: 350, reliefM: 0, ridgeM: 350, thermalTopM: 2200, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2200, surfaceLclM: 2100, mixedLayerLclM: 2600, saturatedLayerM: 0, thermalTopRhPercent: 55,
+    surfacePressureHpa: 970, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+  };
+  const cell = (value: number | null, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const toSample = (rating: ReturnType<typeof finishStarRating>, liftMslM = 1254, precipMmHr = 0) => routeSampleValues({ layers: {
+    'usable-lift-msl': cell(liftMslM), 'usable-lift-agl': cell(liftMslM - 350), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(precipMmHr),
+    'star-rating': cell(rating.status === 'hazard' ? null : rating.stars, rating.status === 'hazard' ? 'hazard' : 'valid'),
+    'star-rating-reason': cell(starReasonCode(rating)!)
+  } });
+
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const samples = [
+    { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: Date.parse('2026-12-08T13:00:00Z'), frame: 'f13' },
+    { atM: 10_000, lat: 0, lon: 0.1, leg: 0, etaMs: Date.parse('2026-12-08T13:16:00Z'), frame: 'f13' }
+  ];
+  const renderCase = (sampleVal: ReturnType<typeof routeSampleValues>) => {
+    const values = [sampleVal, sampleVal];
+    const profile: RouteProfile = {
+      points, cumulative: [0, 10_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+      legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values,
+      groundAt: [0, 10_000], ground: new Float32Array([350, 350]), groundLow: new Float32Array([350, 350]), groundMid: new Float32Array([350, 350]), turnpointGround: [350, 350]
+    };
+    const v = routeVerdict(samples, values, [350, 350], profile.legs, 10_000, 10, crux(profile, samples, values));
+    const computed = hourConditions([[0, 1]], values, [350, 350]);
+    const own = ownHour(computed[0]!, v, false);
+    const html = renderToString(<RouteStrip
+      points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+      hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
+    />);
+    return { v, computed, own, html };
+  };
+
+  // 1. 0.8 mm/h rain alone and beneath a 95% low-cloud deck: monotonic from 'weak' to warn-tier Precip (never green Top 1,254 m).
+  const lowCloud = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0, 0), 1254, 0));
+  expect(lowCloud.v).toEqual({ kind: 'weak' });
+  expect(lowCloud.own).toEqual({ condition: 'weak', hazard: false });
+
+  for (const rainRating of [
+    finishStarRating(rateStarColumn(baseColumn, instantModel), 0.8, 0),
+    finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0.8, 0)
+  ]) {
+    const out = renderCase(toSample(rainRating, 1254, 0.8));
+    expect(out.v).toEqual({ kind: 'advisory', factor: 'rain' });
+    expect(out.own).toEqual({ condition: 'advisory', hazard: false });
+    expect(out.html).toContain('class="route-verdict" data-tone="warn" title="Precip"');
+    expect(out.html).not.toContain('data-tone="good"');
+    expect(out.html).not.toContain('Top of lift');
+    expect(out.html).toContain('data-condition="advisory"');
+    expect(out.html).toContain('Start 13:00, weather advisory');
+  }
+
+  // 2. 43 km/h instant gust (½★) and 37 km/h 1-hour gust (2★) produce warn-tier Gusts; 45 km/h gust and 1.1 mm/h rain stay red hazards.
+  for (const gustRating of [
+    finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 43 / 3.6 }, instantModel), 0, 0),
+    finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 37 / 3.6 }, hourlyModel), 0, 0)
+  ]) {
+    const out = renderCase(toSample(gustRating, 2000, 0));
+    expect(out.v).toEqual({ kind: 'advisory', factor: 'gusts' });
+    expect(out.own).toEqual({ condition: 'advisory', hazard: false });
+    expect(out.html).toContain('class="route-verdict" data-tone="warn" title="Gusts"');
+    expect(out.html).not.toContain('data-tone="good"');
+  }
+
+  const gust45 = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 45 / 3.6 }, instantModel), 0, 0), 2000, 0));
+  expect(gust45.v).toEqual({ kind: 'hazard', factor: 'gusts' });
+  expect(gust45.html).toContain('class="route-verdict" data-tone="hazard" title="Gusts"');
+
+  const rain11 = renderCase(toSample(finishStarRating(rateStarColumn(baseColumn, instantModel), 1.1, 0), 2000, 1.1));
+  expect(rain11.v).toEqual({ kind: 'hazard', factor: 'rain' });
+  expect(rain11.html).toContain('class="route-verdict" data-tone="hazard" title="Precip"');
+
+  // 3. Sub-hazard wind-low / wind-aloft (<= 2★) render Low-level wind / Wind aloft with tone: 'warn'; spreading-out surfaces 'weak'.
+  const windLow = renderCase(toSample({ status: 'valid', stars: 2, factor: 'wind-low', flags: 0, checks: 0 }, 2000, 0));
+  expect(windLow.v).toEqual({ kind: 'advisory', factor: 'wind-low' });
+  expect(windLow.html).toContain('class="route-verdict" data-tone="warn" title="Low-level wind"');
+
+  const windAloft = renderCase(toSample({ status: 'valid', stars: 2, factor: 'wind-aloft', flags: 0, checks: 0 }, 2000, 0));
+  expect(windAloft.v).toEqual({ kind: 'advisory', factor: 'wind-aloft' });
+  expect(windAloft.html).toContain('class="route-verdict" data-tone="warn" title="Wind aloft"');
+
+  const spreadingOut = renderCase(toSample({ status: 'valid', stars: 2, factor: 'spreading-out', flags: 0, checks: 0 }, 2000, 0));
+  expect(spreadingOut.v).toEqual({ kind: 'weak' });
+  expect(spreadingOut.own).toEqual({ condition: 'weak', hazard: false });
+  expect(spreadingOut.html).toContain('class="route-verdict" data-tone="weak" title="Weak lift"');
+});

@@ -10,6 +10,9 @@ import { assessHour, type Advisory } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
+/** Sub-hazard weather or wind star cap surfaced on a route sample (`<= 2★` for wind/gusts, or `rain`). */
+export type RouteWeatherCap = 'rain' | 'gusts' | 'wind-low' | 'wind-aloft';
+
 /** One route sample at its hour; null where the hour lacks a value. */
 export interface RouteSampleValues {
   /** False when the lift top is unavailable or outside the domain: no data, drawn grey. */
@@ -42,6 +45,8 @@ export interface RouteSampleValues {
   readonly hazard: StarFactor | 'unknown' | null;
   /** Non-hazard advisories from `assessHour` (`unstable`, `storm-risk`, `wet`). */
   readonly advisories: readonly Advisory[];
+  /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
+  readonly weatherCap?: RouteWeatherCap | null;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -62,16 +67,21 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
+  const weatherCap: RouteWeatherCap | null =
+    hour.status !== 'valid' ? null
+      : hour.factor === 'rain' ? 'rain'
+      : (hour.factor === 'gusts' || hour.factor === 'wind-low' || hour.factor === 'wind-aloft') && hour.stars !== null && hour.stars <= 2 ? hour.factor
+      : null;
   return {
     covered: msl?.status === 'valid' || noLift, noLift, night: hour.factor === 'night',
     liftMslM, liftAglM,
     wStarMps: noLift ? null : wStar,
     climbMps: noLift ? null : cappedPeakNetClimbMps(wStar, liftMslM, liftAglM, baseM),
     cloudBaseM: baseM,
-    overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
+    overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0 || hour.factor === 'spreading-out',
     lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories,
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
     lowCloudPercent: read('cloud-cover-low'), precipMmHr: read('precip-rate')
   };
@@ -179,7 +189,7 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
   if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) {
-    return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [] };
+    return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
   }
   return value;
 }

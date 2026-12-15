@@ -676,4 +676,27 @@ describe('route start hours', () => {
     expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'nolift' }, false)).toEqual({ condition: 'nolift', hazard: false });
     expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'ceiling', m: 2500, cloudBase: false }, false)).toEqual({ condition: 'weak', hazard: false });
   });
+
+  it('surfaces rain and sub-hazard wind/gust star-cap advisories on departure chips without conflating hazards (#697)', () => {
+    const base = {
+      covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2.2, cloudBaseM: null, overdeveloped: false, lowCloud: false,
+      thermalTopM: null, lclM: null, wStarMps: 2.8, windFromDeg: null, windMps: null, hazard: null as 'rain' | 'gusts' | null,
+      advisories: [] as ('unstable' | 'storm-risk' | 'wet')[], weatherCap: null as 'rain' | 'gusts' | 'wind-low' | 'wind-aloft' | null,
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: 0
+    };
+    const rainAdvisory = { ...base, advisories: ['wet'] as ('wet')[], weatherCap: 'rain' as const, precipMmHr: 0.8 };
+    const gustAdvisory = { ...base, weatherCap: 'gusts' as const };
+    const gustHazard = { ...base, hazard: 'gusts' as const };
+
+    expect(hourConditions([[0, 1]], [rainAdvisory, rainAdvisory], [500, 500])).toEqual([{ condition: 'advisory', hazard: false }]);
+    expect(hourConditions([[0, 1]], [gustAdvisory, gustAdvisory], [500, 500])).toEqual([{ condition: 'advisory', hazard: false }]);
+    // Partial coverage still surfaces an advisory departure rather than hiding it as 'none'.
+    expect(hourConditions([[0, -1]], [gustAdvisory], [500, 500])).toEqual([{ condition: 'advisory', hazard: false }]);
+    // Direct hazard keeps 'hazard' with hazard: true.
+    expect(hourConditions([[0, 1]], [gustAdvisory, gustHazard], [500, 500])).toEqual([{ condition: 'hazard', hazard: true }]);
+    // ownHour carries an advisory verdict onto the selected departure chip without marking hazard: true.
+    expect(ownHour({ condition: 'good', hazard: false }, { kind: 'advisory', factor: 'rain' }, false)).toEqual({ condition: 'advisory', hazard: false });
+    expect(ownHour({ condition: 'good', hazard: false }, { kind: 'advisory', factor: 'gusts' }, false)).toEqual({ condition: 'advisory', hazard: false });
+    expect(ownHour({ condition: 'advisory', hazard: false }, { kind: 'hazard', factor: 'gusts' }, false)).toEqual({ condition: 'hazard', hazard: true });
+  });
 });
