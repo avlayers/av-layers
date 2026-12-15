@@ -151,12 +151,12 @@ describe('model configuration', () => {
     expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
       .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 24 }, (_, hour) => hour + 1), 12, 1]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18, maxEarlyHours: 3 });
-    expect(product.monitoring).toEqual({ environments: ['staging', 'production'], maxCycleAgeHours: 30, minHorizonHours: 0 });
+    expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 30, minHorizonHours: 0 });
     for (const [modelId, monitoring] of [
       ['gfs', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
       ['icon-eu', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
       ['rrfs', { environments: ['staging', 'production'], maxCycleAgeHours: 12, minHorizonHours: 48 }],
-      ['av-wrf', { environments: ['staging', 'production'], maxCycleAgeHours: 36, minHorizonHours: 36 }],
+      ['av-wrf', { environments: ['production'], maxCycleAgeHours: 36, minHorizonHours: 36 }],
       ['hrdps', { environments: ['staging', 'production'], maxCycleAgeHours: 12, minHorizonHours: 36 }]
     ] as const) {
       const existing = getProduct(modelId)!;
@@ -180,6 +180,7 @@ describe('model configuration', () => {
     expect([product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards])
       .toEqual([[12], Array.from({ length: 48 }, (_, hour) => hour + 1), 24]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 18, minHorizonHours: 30, maxEarlyHours: 3 });
+    expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 42, minHorizonHours: 6 });
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-nz-alps-1p5km' });
     // PROJ 9.5.1 +proj=lcc +R=6370000 +lon_0=169.18 +lat_0=-44.35 +lat_1=-46 +lat_2=-42.5.
     expect(geographicToGrid(product.grid, -44.488, 169.968)).toEqual({ x: expect.closeTo(174.6463904402, 6), y: expect.closeTo(91.0765313105, 6) });
