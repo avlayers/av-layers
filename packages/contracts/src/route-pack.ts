@@ -178,7 +178,7 @@ export function encodeRoutePack(pack: RoutePack): Uint8Array {
   return out;
 }
 
-export function decodeRoutePack(bytes: Uint8Array): RoutePack {
+export function routePackLayout(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 8 || view.getUint32(0, true) !== MAGIC) throw new RangeError('Not a route pack');
   const length = view.getUint32(4, true);
@@ -188,6 +188,11 @@ export function decodeRoutePack(bytes: Uint8Array): RoutePack {
   const nativeCount = header.native ? header.native.layers.length * header.frames.length * header.native.cells.length : 0;
   if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && header.native) ||
       header.scales.length !== header.layers.length || (header.native && (header.native.scales.length !== header.native.layers.length || header.native.cells.length > ROUTE_PACK_SIDE ** 2 * 4)) || valuesAt + (count + nativeCount) * 3 !== bytes.byteLength) throw new RangeError('Route pack does not match its header');
+  return { header, view, valuesAt, count, nativeCount };
+}
+
+export function decodeRoutePack(bytes: Uint8Array): RoutePack {
+  const { header, view, valuesAt, count, nativeCount } = routePackLayout(bytes);
   const values = new Int16Array(count);
   for (let i = 0; i < count; i++) values[i] = view.getInt16(valuesAt + i * 2, true);
   let native: RoutePack['native'];

@@ -69,13 +69,16 @@ const around = (lat: number, lon: number, half: number): GeographicBounds => {
 
 type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
 
+const inRange = (site: PackPoint) => Math.abs(site.lat) < 84;
+const launchArea = (launch: SavedPlaces['launches'][number]): SavedPack =>
+  ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] });
+
 /**
  * The packs `saved` asks for. When `saved.route` is set, the route gets a pack with full wind detail at
  * its turnpoints; a route longer than `ROUTE_MAX` gets none.
  */
 function savedPacks(saved: SavedPlaces): SavedPack[] {
-  const packs: SavedPack[] = saved.launches.filter(({ lat }) => Math.abs(lat) < 84).slice(0, MAX_LAUNCH_PACKS).map(launch =>
-    ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] }));
+  const packs = saved.launches.filter(inRange).slice(0, MAX_LAUNCH_PACKS).map(launchArea);
   const bounds = saved.route ? routePackBounds(saved.route) : null;
   if (bounds && saved.route) {
     const line = saved.route.map(({ lat, lon }) => ({ lat, lon }));
@@ -148,7 +151,16 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
-  const { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, room, broadcast } = session(env);
+  const { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, broadcast } = session(env, room);
+  /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
+  async function room(): Promise<StorageUsage> {
+    const [{ usage = null, quota = null }, persisted] = await Promise.all([
+      env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? Promise.resolve({} as StorageEstimate),
+      env.storage?.persisted ? env.storage.persisted().then(Boolean, () => null) : null
+    ]);
+    return { usage, quota, persisted: persisted ?? packs.state.peek().persisted };
+  }
+
   const estimate = createEstimator({ ...env, store: open });
   /** Local asset cache state used for deduping static asset estimates without network calls. */
   async function cachedAssets(): Promise<AssetEstimateOptions> {
@@ -188,14 +200,14 @@ export function createPacks(env: Environment): Packs {
     pointSize,
     add(area, saved) {
       const id = area.id ?? crypto.randomUUID();
-      return transfer(true, id, saved, { ...area, id });
+      return transfer(true, id, saved && savedPlan(saved), { ...area, id });
     },
     sync(saved, explicit = false, only) {
       if (saved) packs.cancel(true);
-      return transfer(explicit, only, saved);
+      return transfer(explicit, only, saved && savedPlan(saved));
     },
     retitle(next) {
-      return schedule(next, async target => {
+      return schedule(savedPlan(next), async target => {
         const db = await open(), deps = { ...env, store: db };
         const apply = async (sweep: boolean) => {
           const { changed, removed } = await follow(db, target);
@@ -269,14 +281,49 @@ export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'laun
   return session(env).packs;
 }
 
-function session(env: Environment) {
+/** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
+function savedPlan(saved: SavedPlaces) {
+  const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
+  async function reconcile(db: PackStore, now: number, unpause: (id: string) => void) {
+    const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
+    const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
+      const area = wanted.get(pack.id);
+      // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
+      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
+    });
+    for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: now, builds: [], whole: false, map: false });
+    let changed = false, removed = false;
+    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { unpause(pack.id); await tx.store.delete(pack.id); changed = removed = true; }
+    const keptPoints = new Set<string>();
+    for (const pack of next) {
+      const points = pointsInBounds(pack.bounds, [...(pack.added ?? []), ...launches], pack.line);
+      for (const point of points) keptPoints.add(pointKey(point));
+      const kept = { ...pack, points };
+      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await tx.store.put(kept); changed = true; }
+    }
+    if (!removed) {
+      for (const pack of stored) {
+        for (const point of pack.points ?? []) if (!keptPoints.has(pointKey(point))) { removed = true; break; }
+        if (removed) break;
+      }
+    }
+    await tx.done;
+    return { changed, removed, next };
+  }
+  return { areas: wanted, reconcile };
+}
+
+type SavedPlan = ReturnType<typeof savedPlan>;
+type StorageUsage = Pick<PacksState, 'usage' | 'quota' | 'persisted'>;
+
+function session(env: Environment, room?: () => Promise<StorageUsage>) {
   const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
   const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
   const paused = new Set(readStored('av.packs.paused')?.split('|').filter(Boolean));
   const persist = () => writeStored('av.packs.paused', [...paused].join('|') || null);
-  let measured = 0, persistedState: boolean | null = null;
+  let measured = 0;
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
-  let store: Promise<PackStore> | undefined, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
+  let store: Promise<PackStore> | undefined, wanted: SavedPlan | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   /** Registers or removes the worker; a failure leaves the packs stored and no area checked (pack-panel.tsx). */
   const worker = (wanted: boolean): Promise<void> => env.worker?.(wanted).catch((error: unknown) => { console.error('Service worker registration failed', error); }) ?? Promise.resolve();
@@ -285,23 +332,14 @@ function session(env: Environment) {
   async function list(): Promise<void> {
     const packs = (await (await open()).getAll('packs')).sort((a, b) => b.createdAt - a.createdAt);
     flagPacks(packs.length > 0);
-    patch({ packs, ...await room() });
-  }
-  /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
-  async function room(): Promise<Pick<PacksState, 'usage' | 'quota' | 'persisted'>> {
     measured = (env.now ?? Date.now)();
-    const [{ usage = null, quota = null }, persisted] = await Promise.all([
-      env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? Promise.resolve({} as StorageEstimate),
-      env.storage?.persisted ? env.storage.persisted().then(Boolean, () => null) : Promise.resolve(persistedState)
-    ]);
-    if (persisted !== null) persistedState = persisted;
-    return { usage, quota, persisted: persistedState };
+    patch({ packs, ...await room?.() });
   }
   /** Asks the browser for persistent storage and records whether it granted it. */
   async function requestPersistence(): Promise<void> {
     if (!env.storage?.persist) return;
     const granted = await env.storage.persist().then(Boolean, () => null);
-    if (granted !== null) { persistedState = granted; patch({ persisted: granted }); }
+    if (granted !== null) patch({ persisted: granted });
   }
   if (channel) channel.onmessage = () => { void list(); };
 
@@ -309,7 +347,7 @@ function session(env: Environment) {
   const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string): Promise<void> => {
     const controller = new AbortController(), { signal } = controller;
     const targets = new Set(only ? [only] : state.peek().packs.map(pack => pack.id));
-    if (!only && wanted) for (const pack of savedPacks(wanted)) targets.add(pack.id);
+    if (!only && wanted) for (const id of wanted.areas.keys()) targets.add(id);
     jobs.set(controller, { explicit, targets });
     patch({ busy: true });
     return queue = queue.catch(() => {}).then(async () => {
@@ -352,7 +390,7 @@ function session(env: Environment) {
         shown = at;
         patch({ active: { id, done, total } });
         // The storage line follows the download.
-        if ((env.now ?? Date.now)() - measured > USAGE_MS) void room().then(patch, () => {});
+        if (room && at - measured > USAGE_MS) { measured = at; void room().then(patch, () => {}); }
       });
     }
     catch (error) {
@@ -375,38 +413,14 @@ function session(env: Environment) {
 
   const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
 
-  /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
-  async function follow(db: PackStore, saved: SavedPlaces, download = false): Promise<{ changed: boolean; removed: boolean }> {
-    const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
-    const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
-    const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
-      const area = wanted.get(pack.id);
-      // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
-      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
-    });
-    for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
-    let changed = false, removed = false;
-    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { if (paused.delete(pack.id)) persist(); await tx.store.delete(pack.id); changed = removed = true; }
-    const keptPoints = new Set<string>();
-    for (const pack of next) {
-      const points = pointsInBounds(pack.bounds, [...(pack.added ?? []), ...launches], pack.line);
-      for (const point of points) keptPoints.add(pointKey(point));
-      const kept = { ...pack, points };
-      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await tx.store.put(kept); changed = true; }
-    }
-    if (!removed) {
-      for (const pack of stored) {
-        for (const point of pack.points ?? []) if (!keptPoints.has(pointKey(point))) { removed = true; break; }
-        if (removed) break;
-      }
-    }
-    await tx.done;
+  async function follow(db: PackStore, saved: SavedPlan, download = false) {
+    const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), id => { if (paused.delete(id)) persist(); });
     if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
     else if (!next.length && !env.keepWorker?.()) await worker(false);
     return { changed, removed };
   }
 
-  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlaces, explicit = false, only?: string): Promise<void> {
+  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, explicit = false, only?: string): Promise<void> {
     if (signal.aborted) return;
     if (explicit) {
       if (only) paused.delete(only);
@@ -431,12 +445,12 @@ function session(env: Environment) {
   }
 
   // Retitle after the current download so its writes are never replaced mid-pass.
-  function schedule(saved: SavedPlaces, apply: (target: SavedPlaces) => Promise<void>) {
+  function schedule(saved: SavedPlan, apply: (target: SavedPlan) => Promise<void>) {
     wanted = saved;
     return queue = queue.catch(() => {}).then(() => apply(wanted ?? saved));
   }
 
-  function transfer(explicit: boolean, only?: string, saved?: SavedPlaces, area?: Parameters<typeof createPack>[1]) {
+  function transfer(explicit: boolean, only?: string, saved?: SavedPlan, area?: Parameters<typeof createPack>[1]) {
     // A queued download follows the latest saved places.
     if (saved) wanted = saved;
     return serial(async (signal, targets) => {
@@ -455,9 +469,8 @@ function session(env: Environment) {
     state,
     launch(detail, explicit) {
       const { site } = detail, id = launchPack(site);
-      const [area] = savedPacks({ launches: [site], route: null, recent: [] });
-      if (!area || (!explicit && paused.has(id))) return Promise.resolve();
-      return transfer(explicit, id, undefined, { ...area, launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
+      if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
+      return transfer(explicit, id, undefined, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
     },
     async remove(id) {
       if (paused.delete(id)) persist();
@@ -481,5 +494,5 @@ function session(env: Environment) {
       void queue.finally(() => store?.then(db => db.close())).catch(() => {});
     }
   };
-  return { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, room, broadcast };
+  return { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, broadcast };
 }
