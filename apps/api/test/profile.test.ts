@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pointSeriesSelection } from '@av/client';
+import { getProduct } from '@av/contracts/models';
 import * as contracts from '@av/contracts';
 import {
   CELL_BYTES, MAX_PROFILE_LEVELS, LAYER_IDS, layerSurface, profileResponseSchema, sampleResponseV5Schema,
@@ -897,3 +899,71 @@ describe('native profile API', () => {
     assertReleased(f);
   });
 });
+
+async function replayProfile(f: Fixture, env: ReturnType<typeof workerEnv>, query: string) {
+  f.get.mockClear();
+  const ctx = waitContext(), request = apiRequest(path(f, query));
+  const start = performance.now(), response = await f.app.fetch(request, env, ctx.ctx);
+  const headers = performance.now(), bytes = await response.arrayBuffer();
+  const drained = performance.now(), data = profileResponseSchema.parse(JSON.parse(new TextDecoder().decode(bytes)));
+  const decoded = performance.now();
+  await ctx.settle();
+  expect(data.cell).not.toBeNull();
+  expect(bytes.byteLength).toBeLessThanOrEqual(contracts.MAX_POINT_RESPONSE_BYTES);
+  expect(inFlightAllocationBytes()).toBe(0);
+  const reads = f.get.mock.calls.length, rangesRead = ranges(f);
+  const rangeBytes = rangesRead.reduce((sum, [, options]) => sum + options!.range!.length, 0);
+  expect(response.headers.get('x-av-r2-reads')).toBe(String(reads));
+  expect(new Set(rangesRead.map(([key]) => key)).size).toBe(rangesRead.length);
+  expect(response.headers.get('etag')).toBeTruthy();
+  return { reads, rangeBytes, frames: data.frames.length, bytes: bytes.byteLength, etag: response.headers.get('etag'), hit: response.headers.get('x-av-response-cache') === 'hit',
+    ttfb: headers - start, transfer: drained - headers, decode: decoded - drained };
+}
+
+it('replays cold and warm GFS profiles across shard layouts', async () => {
+  const trials = process.env.AV_PROFILE_BENCH === '1' ? 20 : 0;
+  const product = getProduct('gfs')!, mapFrameCount = contracts.mapFrameCount(product), levels = product.capabilities.maxVerticalLevels;
+  const nativeLayers = product.layers.filter(id => layerSurface(id) === 'native');
+  const cap = contracts.maxProfileFrames(levels, nativeLayers.length);
+  const baseline = new Map<string, Awaited<ReturnType<typeof replayProfile>>>();
+  const report = [];
+  for (const size of [1, 2, 4]) {
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers, nativeValue, frameHours: product.frameHours, mapFrameCount, sampleGroupFrames: 24 }),
+      { levels, groupSize: first => first < mapFrameCount ? size : product.tailFramesPerShard! });
+    const build = { manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) };
+    const { frames, layers } = pointSeriesSelection(build, 'forecast');
+    const windgram = layers.filter(id => nativeLayers.includes(id));
+    const pages = {
+      point: [frames.slice(0, 1), windgram], page: [frames.slice(6, 12), windgram],
+      map: [frames.slice(0, mapFrameCount), nativeLayers], probe: [frames.slice(0, cap), nativeLayers], tail: [frames.slice(cap), nativeLayers]
+    } as const;
+    if (trials) wrapGet(f.get, async object => { await new Promise(resolve => setTimeout(resolve, 10)); return object; });
+    for (const [page, [ids, fields]] of Object.entries(pages)) {
+      const query = `&frame=${ids.join(',')}&layers=${fields.join(',')}`;
+      const results = [];
+      for (let i = 0; i <= trials; i++) {
+        vi.stubGlobal('caches', { default: new MemoryCache() });
+        const env = workerEnv({ get: f.get }), exact = 'lat=9&lon=-112.5' + query;
+        const cold = await replayProfile(f, env, exact), warm = await replayProfile(f, env, exact);
+        const donor = await replayProfile(f, workerEnv({ get: f.get }), 'lat=9&lon=-112.499' + query);
+        expect(cold.hit).toBe(false);
+        expect(cold.reads).toBeGreaterThan(0);
+        expect(warm).toMatchObject({ hit: true, reads: 0, etag: cold.etag });
+        expect(donor).toMatchObject({ hit: false, reads: 0 });
+        if (!baseline.has(page)) baseline.set(page, cold);
+        const { reads, etag, rangeBytes } = baseline.get(page)!;
+        expect(cold.reads).toBeLessThanOrEqual(reads);
+        expect(cold).toMatchObject({ etag, rangeBytes, frames: ids.length });
+        if (i > 0) results.push({ cold, warm, donor });
+      }
+      if (trials) for (const state of ['cold', 'warm', 'donor'] as const) {
+        const samples = results.map(t => t[state]), mid = Math.floor((samples.length - 1) / 2);
+        const median = (key: 'ttfb' | 'transfer' | 'decode') => samples.map(s => s[key]).sort((a, b) => a - b)[mid].toFixed(3);
+        report.push({ size, page, frames: ids.length, state, reads: samples[0].reads, rangeBytes: samples[0].rangeBytes,
+          hits: samples.filter(s => s.hit).length, bytes: samples[0].bytes,
+          ttfb: median('ttfb'), transfer: median('transfer'), decode: median('decode') });
+      }
+    }
+  }
+  if (trials) console.table(report);
+}, 90_000);

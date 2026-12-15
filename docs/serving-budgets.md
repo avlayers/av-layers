@@ -232,8 +232,48 @@ concurrently. See [point-products.ts](../packages/contracts/src/point-products.t
 GFS publishes 72 point frames: 40 map frames to 72 h, one profile group each,
 then 32 3-hourly outlook frames to 168 h in 8 groups of 4. Its full horizon is
 9 of the loader's 16 pages. A cold 40-frame `/profile` at one cell measured
-42-46 R2 reads and 2.1-4.7 s against production on 2026-12-10; the deploy and
-health probe reads the 72 frames in two `/profile` pages (67 + 5 frames).
+42-46 R2 reads and 2.1-4.7 s against production on 2026-12-10.
+The deploy and health probes use all 27 native layers over 21 levels.
+[Smoke checks](../scripts/smoke-api.ts) page those 72 frames as 62 + 10.
+[Health timing](../scripts/monitor-health.ts) records the first successful
+page's time to headers.
+
+### GFS profile replay
+
+```sh
+AV_PROFILE_BENCH=1 pnpm test apps/api/test/profile.test.ts -t 'replays cold' --disableConsoleIntercept
+```
+
+The [local Worker replay](../apps/api/test/profile.test.ts) adds 10 ms per
+physical bucket read. Each trial starts with empty caches. Values are cold /
+exact repeat p50 ms over 20 trials after warmup (Node 22.23.4, 2026-12-15).
+Transfer drains the in-process body. Decode includes JSON and schema validation.
+
+| Request | Frames | Cold reads | Body B | TTFB | Transfer | Decode |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Selected hour | 1 | 7 | 6,444 | 76.1 / 0.33 | 0.03 / 0.03 | 0.12 / 0.08 |
+| Windgram page | 6 | 12 | 33,916 | 79.4 / 0.29 | 0.02 / 0.03 | 0.34 / 0.28 |
+| Map horizon | 40 | 47 | 236,769 | 133.8 / 0.36 | 0.08 / 0.06 | 2.02 / 1.99 |
+| Health first | 62 | 54 | 366,365 | 148.6 / 0.37 | 0.10 / 0.07 | 2.93 / 2.95 |
+| Health tail | 10 | 9 | 59,870 | 79.2 / 0.38 | 0.04 / 0.03 | 0.75 / 0.68 |
+
+All layouts hit the response cache on 20/20 repeats and 0/20 cold requests.
+Moving within the donor cell with a fresh bucket binding missed the response
+cache but reused immutable data. Both warm paths made zero physical reads.
+
+[Each donor range](../apps/api/src/profile.ts) used a distinct object, leaving
+nothing adjacent to combine in the reader. Grouping 1 / 2 / 4 map frames per
+profile object cut the 40-frame read count to 47 / 27 / 17 and cold TTFB to
+134 / 102 / 89 ms. The selected hour held at 7 reads and 76 / 79 / 76 ms.
+ETags and range bytes matched per request. The largest span total was 28,444 B.
+
+A separate [point loader](../packages/client/src/client-point.ts) replay
+isolated all 72 frames of profile traffic with the same delay. The layouts
+used 9 / 6 / 4 pages and 57 / 38 / 28 cold reads. Median completion through
+decode was 106 / 99 / 94 ms cold and 5.3 / 4.5 / 3.3 ms warm. Parallel pages
+hide much of the read cost. Keep the layout until a publisher trial measures
+[shard scheduling](../apps/batch/src/whole-domain/capacity.ts), peak memory
+under the [110 MiB model](#memory-envelope) and live first-hour latency.
 
 ## Flying sites
 
