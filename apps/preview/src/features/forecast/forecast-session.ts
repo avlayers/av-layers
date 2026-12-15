@@ -311,7 +311,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       failed = fetched && !build && unreachable(error);
       writer.notices({ error: failureText(error, fetched) });
       return true;
-    } finally { if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); } }
+    } finally {
+      if (chosenRequest === request) chosenRequest = null;
+      if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); }
+    }
   }
 
   async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<boolean> {
@@ -394,6 +397,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       clearBuild(); hooks.onCleared(failureText(error, !answered));
       return false;
     } finally {
+      if (chosenRequest === request) chosenRequest = null;
       if (loadAbort === request) { loadAbort = null; setPending(null); }
     }
   }
@@ -465,7 +469,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     suspend() {
       const chosen = !!chosenRequest && !chosenRequest.signal.aborted && (chosenRequest === loadAbort || chosenRequest === autoAbort);
       const model = chosen ? pendingModel ?? AUTO_MODEL_ID : resumeModelFor(pendingModel, intent().model);
-      resumeLoad = model && (() => load(model, undefined, chosen));
+      resumeLoad = model === null ? null : () => load(model, undefined, chosen);
       loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); hooks.stopTimer();
     },
     resume() {

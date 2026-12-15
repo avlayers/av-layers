@@ -76,7 +76,8 @@ export interface LaunchPageProps {
   readonly now?: () => number;
 }
 
-const loadHeld = () => import('../packs/launch-offline').then(m => m.fromPack);
+const loadOffline = () => import('../packs/launch-offline');
+const loadHeld = () => loadOffline().then(m => m.fromPack);
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 
@@ -244,10 +245,26 @@ function onResume(check: () => void) {
   return () => events.abort();
 }
 
+/** The worker can have no catalog during a rollback. Read persisted withdrawals even then. */
+async function deviceWithdrawals() {
+  if (!hasPacks() || !packsSupported()) return;
+  const { openPackStore, withdrawn } = await loadOffline();
+  const db = await openPackStore();
+  try {
+    const blocked = withdrawn(await db.get('meta', 'withdrawn'));
+    if (!blocked.size) return;
+    const raw = await db.get('meta', 'catalog');
+    const models: CatalogModelEntry[] = raw ? JSON.parse(raw).models : [];
+    return Array.from(blocked.keys(), id =>
+      [id, models.find(entry => entry.rolledBackFrom?.includes(id))?.latestBuildId] as const);
+  } finally { db.close(); }
+}
+
 /** Keep the choices current, and remember withdrawals even after the next publication. */
 function useRunCatalog(api: ForecastClient, enabled: boolean) {
   const [models, setModels] = useState<readonly CatalogModelEntry[]>([]);
   const withdrawn = useMemo(() => new Map<string, string | undefined>(), []);
+  const latest = useMemo(() => new Map<string, CatalogModelEntry>(), []);
   useEffect(() => {
     if (!enabled) return;
     let pending: AbortController | null = null;
@@ -257,22 +274,36 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
       if (pending) return;
       pending = new AbortController();
       const { signal } = pending;
-      void api.catalog({ signal }).then(entries => {
+      const stored = deviceWithdrawals().then(ids => {
+        if (!ids || signal.aborted) return;
+        for (const [id, target] of ids) if (!withdrawn.get(id)) withdrawn.set(id, target);
+        setModels(old => [...old]);
+      });
+      const live = api.catalog({ signal }).then(entries => {
         if (signal.aborted) return;
-        for (const entry of entries) entry.rolledBackFrom?.forEach(id => withdrawn.set(id, entry.latestBuildId));
+        for (const entry of entries) {
+          entry.rolledBackFrom?.forEach(id => withdrawn.set(id, entry.latestBuildId));
+          const prior = latest.get(entry.model);
+          // A lagging device catalog cannot clear a known supersession.
+          if (!prior?.cycle || !prior.latestBuildId || withdrawn.has(prior.latestBuildId)
+            || catalogUpdate(entry, { cycle: prior.cycle, buildId: prior.latestBuildId })) latest.set(entry.model, entry);
+        }
         setModels(entries);
-      }, () => {}).finally(() => { if (!signal.aborted) pending = null; });
+      });
+      void Promise.allSettled([stored, live]).then(() => { if (!signal.aborted) pending = null; });
     };
     const timer = setInterval(check, NEW_RUN_CHECK_MS);
     const stop = onResume(check);
+    window.addEventListener('pagehide', cancel);
     check();
     return () => {
       clearInterval(timer);
+      window.removeEventListener('pagehide', cancel);
       cancel();
       stop();
     };
-  }, [api, enabled, withdrawn]);
-  return { models, withdrawn };
+  }, [api, enabled, latest, withdrawn]);
+  return { models, withdrawn, latest };
 }
 
 export function LaunchPage({
@@ -308,14 +339,17 @@ export function LaunchPage({
   const [runFallbackNotice, setRunFallbackNotice] = useState<string | null>(null);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
-  const { models: catalogModels, withdrawn } = useRunCatalog(api, !!site);
+  const { models: catalogModels, withdrawn, latest } = useRunCatalog(api, !!site);
   const [elapsed, setExpired] = useState(false);
   const build = committed?.build ?? null;
-  const revoked = build && withdrawn.has(build.manifest.buildId);
-  const expired = elapsed || !!revoked;
+  const activeId = build?.manifest.buildId ?? request.replacing ?? request.run;
+  const revoked = !!activeId && withdrawn.has(activeId);
+  const expired = elapsed || revoked;
+  const refreshing = requestStatus === 'loading' && (!revoked || request.run !== activeId);
   const unavailable = revoked ? 'Forecast withdrawn' : 'Forecast expired';
-  const update = build && !expired && catalogUpdate(catalogModels.find(entry =>
-    entry.model === build.manifest.model && (!entry.latestBuildId || !withdrawn.has(entry.latestBuildId))), build.manifest);
+  const entry = build && latest.get(build.manifest.model);
+  const update = build && !expired && entry && (!entry.latestBuildId || !withdrawn.has(entry.latestBuildId))
+    && catalogUpdate(entry, build.manifest);
   const copyBlock = expired ? unavailable : update ? 'Run superseded' : '';
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [requestedTime, setRequestedTime] = useState(route.validTime);
@@ -366,9 +400,9 @@ export function LaunchPage({
   const offer = committed?.offer !== requestedTime ? committed?.offer : undefined;
   const totalFrames = committed?.totalFrames;
   const isSwitching = !expired && requestStatus === 'loading' && committed !== null;
-  const isSwitchError = requestStatus === 'error' && committed !== null
-    && (request.replacing === committed.build.manifest.buildId || request.model !== committed.model || request.run !== committed.run);
-  const displayedModel = isSwitchError ? committed.model : request.model;
+  const isSwitchError = requestStatus === 'error' && (request.replacing === activeId
+    || committed && (request.model !== committed.model || request.run !== committed.run));
+  const displayedModel = isSwitchError && committed ? committed.model : request.model;
   const committedModel = committed?.model ?? displayedModel;
   const committedRun = committed ? committed.run : request.run;
 
@@ -465,7 +499,7 @@ export function LaunchPage({
     const resolve = async () => {
       let fallback: Site | null = null;
       if (route.slug && hasPacks() && packsSupported()) {
-        fallback = await import('../packs/launch-offline').then(module => module.savedLaunch(route.slug!)).catch(() => null);
+        fallback = await loadOffline().then(module => module.savedLaunch(route.slug!)).catch(() => null);
         if (!active) return;
         if (fallback) {
           setSite(fallback);
@@ -710,9 +744,9 @@ export function LaunchPage({
           return;
         }
         // Offline latest has no rollback history. Accept the exact restoration already seen in the catalog.
-        if (request.replacing && previous?.build.manifest.buildId === request.replacing
-          && (withdrawn.has(nextBuild.manifest.buildId) || (previous.build.manifest.model === nextBuild.manifest.model
-            && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)))) {
+        if (request.replacing && (withdrawn.has(nextBuild.manifest.buildId) || (
+          previous?.build.manifest.buildId === request.replacing && previous.build.manifest.model === nextBuild.manifest.model
+          && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)))) {
           fail('Run not ready');
           return;
         }
@@ -1011,7 +1045,7 @@ export function LaunchPage({
 
   const isSaved = site !== null && saved(site);
   useEffect(() => {
-    if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
+    if (isSaved && !Download && packsSupported()) void loadOffline().then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);
   const savedFallback = !online.value ? savedList.map(item =>
     <a key={launchPageUrl(item)} class="launch-btn" href={launchPageUrl(item)}>{item.name}</a>) : null;
@@ -1130,7 +1164,7 @@ export function LaunchPage({
               aria-label={isSaved ? 'Remove saved place' : 'Save place'}
               title={isSaved ? 'Remove saved place' : 'Save place'}
               onClick={() => {
-                if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
+                if (isSaved && packsSupported()) void loadOffline().then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
                 setStarred(!isSaved);
                 onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) });
               }}
@@ -1256,11 +1290,11 @@ export function LaunchPage({
 
         {expired ? (
           <div class="launches-error-row" role="alert">
-            <span>{unavailable}{requestStatus === 'loading' ? ' · Refreshing…' : isSwitchError ? ` · ${errorMessage}` : ''}</span>
+            <span>{unavailable}{refreshing ? ' · Refreshing…' : isSwitchError ? ` · ${errorMessage}` : ''}</span>
             {isSwitchError ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
             ) : committedRun || revoked ? (
-              <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => selectModel(committedModel, revoked ? build.manifest.buildId : undefined)}>Latest</button>
+              <button type="button" class="launch-chip" disabled={refreshing} onClick={() => selectModel(committedModel, revoked ? activeId : undefined)}>Latest</button>
             ) : requestStatus !== 'loading' ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Reload</button>
             ) : null}

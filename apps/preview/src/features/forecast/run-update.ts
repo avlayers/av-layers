@@ -2,6 +2,7 @@ import type { PinnedBuild } from '@av/client';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 
 export const NEW_RUN_CHECK_MS = 5 * 60_000;
+type Run = Pick<PinnedBuild['manifest'], 'cycle' | 'buildId'>;
 
 /**
  * `New` for a later cycle than `shown`, `Updated` for a later build of its cycle (build ids lead with their
@@ -10,7 +11,7 @@ export const NEW_RUN_CHECK_MS = 5 * 60_000;
  */
 function laterRun(
   next: { cycle?: string | undefined; buildId?: string | undefined; rolledBackFrom?: readonly string[] | undefined },
-  shown: PinnedBuild['manifest']
+  shown: Run
 ): 'New' | 'Updated' | null {
   const cycle = Date.parse(next.cycle ?? ''), shownCycle = Date.parse(shown.cycle);
   if (cycle > shownCycle) return 'New';
@@ -25,6 +26,6 @@ export function laterBuild(next: PinnedBuild, shown: PinnedBuild) {
 }
 
 /** A newer publication or explicit rollback for the run on screen. */
-export function catalogUpdate(entry: CatalogModelEntry | undefined, shown: PinnedBuild['manifest']) {
+export function catalogUpdate(entry: CatalogModelEntry | undefined, shown: Run) {
   return entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId, rolledBackFrom: entry.rolledBackFrom }, shown) : null;
 }
