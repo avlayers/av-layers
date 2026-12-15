@@ -5,8 +5,8 @@ import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { spotKey, type SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
-import { prepareSearch, searchSites } from '../sites/site-search';
-import { catalogSlugIndex, type SiteSlugIndex } from '../sites/site-slug';
+import { directorySites, prepareSearch } from '../sites/site-search';
+import { catalogSlugIndex, formatSpotSlug, type SiteSlugIndex } from '../sites/site-slug';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch } from './launch-route';
 
@@ -24,7 +24,7 @@ interface LaunchDirectoryProps {
   readonly onNavigate: (url: string) => void;
 }
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 60, SEARCH_PAGE_SIZE = 24;
 
 const REGION_NAMES = (() => {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; }
@@ -127,7 +127,7 @@ export function LaunchDirectory({
   useEffect(() => {
     if (!loaded || !allSites.length) return;
     const warm = () => {
-      prepareSearch(allSites);
+      prepareSearch(allSites, countryLabel);
       if (allPlaces.length) prepareSearch(allPlaces);
     };
     if (typeof window.requestIdleCallback === 'function') {
@@ -162,8 +162,15 @@ export function LaunchDirectory({
   const searchResults = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed || !loaded) return null;
-    return searchSites(allSites, allPlaces, trimmed, { lat: 0, lon: 0 }).flatMap(group => group.hits).filter(hit => !hit.place && hit.name).slice(0, PAGE_SIZE);
-  }, [allPlaces, allSites, loaded, query]);
+    const local: Site[] = [], worldwide: Site[] = [];
+    for (const site of directorySites(allSites, allPlaces, trimmed, activeCountry, countryLabel)) {
+      (site.country === activeCountry ? local : worldwide).push(site);
+    }
+    return [
+      { region: countryLabel(activeCountry), sites: local },
+      { region: worldwide[0]?.name === '' ? 'Coordinates' : 'Worldwide', sites: worldwide }
+    ].filter(group => group.sites.length);
+  }, [activeCountry, allPlaces, allSites, loaded, query]);
 
   const regionGroups = useMemo(() => {
     if (searchResults || !loaded) return [];
@@ -184,20 +191,18 @@ export function LaunchDirectory({
   }, [activeCountry, allSites, loaded, searchResults]);
 
   const visibleGroups = useMemo(
-    () => (selectedRegion ? regionGroups.filter(group => group.region === selectedRegion) : regionGroups),
-    [regionGroups, selectedRegion]
+    () => searchResults ?? (selectedRegion ? regionGroups.filter(group => group.region === selectedRegion) : regionGroups),
+    [regionGroups, searchResults, selectedRegion]
   );
 
-  const pageScope = `${activeCountry}\0${selectedRegion ?? ''}`;
-  const [pageState, setPageState] = useState<{ readonly scope: string; readonly limit: number }>(() => ({
-    scope: pageScope,
-    limit: PAGE_SIZE
-  }));
-  const visibleLimit = pageState.scope === pageScope ? pageState.limit : PAGE_SIZE;
+  const pageSize = query.trim() ? SEARCH_PAGE_SIZE : PAGE_SIZE;
+  const pageScope = `${activeCountry}\0${selectedRegion ?? ''}\0${query.trim()}`;
+  const [pageState, setPageState] = useState({ scope: pageScope, limit: pageSize });
+  const visibleLimit = pageState.scope === pageScope ? pageState.limit : pageSize;
 
   useEffect(() => {
-    setPageState(prev => (prev.scope === pageScope ? prev : { scope: pageScope, limit: PAGE_SIZE }));
-  }, [pageScope]);
+    setPageState(prev => prev.scope === pageScope ? prev : { scope: pageScope, limit: pageSize });
+  }, [pageScope, pageSize]);
 
   const { pagedGroups, renderedCount, totalVisibleCount } = useMemo(() => {
     let total = 0;
@@ -219,7 +224,7 @@ export function LaunchDirectory({
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current;
     if (!pending) return;
-    if (pending.scope !== pageScope || searchResults) {
+    if (pending.scope !== pageScope) {
       pendingFocusRef.current = null;
       return;
     }
@@ -228,14 +233,11 @@ export function LaunchDirectory({
       const links = mainRef.current?.querySelectorAll<HTMLAnchorElement>('[data-directory-group] .launch-card-link');
       links?.[pending.index]?.focus({ preventScroll: true });
     }
-  }, [pageScope, renderedCount, searchResults]);
+  }, [pageScope, renderedCount]);
 
   const onShowMore = () => {
     pendingFocusRef.current = { scope: pageScope, index: renderedCount };
-    setPageState(prev => ({
-      scope: pageScope,
-      limit: (prev.scope === pageScope ? prev.limit : PAGE_SIZE) + PAGE_SIZE
-    }));
+    setPageState({ scope: pageScope, limit: visibleLimit + pageSize });
   };
 
   const linkOpts = { theme, wgTheme } as const;
@@ -248,17 +250,13 @@ export function LaunchDirectory({
   const onCountryChange = (next: string) => {
     setCountry(next);
     setSelectedRegion(null);
-    setQuery('');
   };
 
-  const renderCard = (
-    site: { readonly name: string; readonly english?: string; readonly lat: number; readonly lon: number; readonly altitude?: number; readonly region?: string; readonly regionEnglish?: string; readonly country?: string },
-    showLocation: boolean
-  ) => {
-    const slug = slugIndex?.slugFor(site) ?? site;
+  const renderCard = (site: Site, showLocation: boolean) => {
+    const slug = site.name ? slugIndex?.slugFor(site) ?? site : site;
     const href = launchPageUrl(slug, linkOpts);
     const mapHref = mapUrlForLaunch(site, { model: 'auto', reference: 'agl', theme });
-    const title = site.english || site.name;
+    const title = site.english || site.name || formatSpotSlug(site);
     const isSaved = savedKeySet.has(spotKey(site));
     const location = showLocation ? [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ') : '';
     const alt = site.altitude ? formatElevation(site.altitude, units) : null;
@@ -415,20 +413,8 @@ export function LaunchDirectory({
           </div>
         ) : !loaded ? (
           <p class="launches-status" role="status">Loading launches…</p>
-        ) : searchResults ? (
-          <section class="launches-group" aria-label="Search results">
-            <h2 class="launches-group-title">
-              <span>Results</span>
-              <span class="launches-count">{searchResults.length}</span>
-            </h2>
-            {searchResults.length === 0 ? (
-              <p class="launches-status">No matching launches</p>
-            ) : (
-              <div class="launches-grid">
-                {searchResults.map(site => renderCard(site, true))}
-              </div>
-            )}
-          </section>
+        ) : searchResults && !searchResults.length ? (
+          <p class="launches-status">No matching launches</p>
         ) : (
           <>
             {pagedGroups.map(group => (
@@ -438,7 +424,7 @@ export function LaunchDirectory({
                   <span class="launches-count">{group.total}</span>
                 </h2>
                 <div class="launches-grid">
-                  {group.sites.map(site => renderCard(site, false))}
+                  {group.sites.map(site => renderCard(site, !!searchResults))}
                 </div>
               </section>
             ))}
