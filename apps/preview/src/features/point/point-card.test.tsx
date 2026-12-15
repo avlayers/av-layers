@@ -523,11 +523,16 @@ it('builds hazard cue details for wind level/speed, gust window, rain, and missi
     text: 'Hazard: strong wind aloft · 2,461 ft AGL 28 mph NW'
   });
   // Low-level wind at 10 m.
-  const windLowCard = { ...values, windMps: 30 / 3.6, windFromDeg: 270 } as PointCardValues;
+  const windLowCard = { ...values, windMps: 45 / 3.6, windFromDeg: 270 } as PointCardValues;
   expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' }), windLowCard, 'metric')).toEqual({
     lead: 'Hazard: strong wind near the ground',
-    details: ['10 m 30 km/h W'],
-    text: 'Hazard: strong wind near the ground · 10 m 30 km/h W'
+    details: ['10 m 45 km/h W'],
+    text: 'Hazard: strong wind near the ground · 10 m 45 km/h W'
+  });
+  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' }), windLowCard, 'imperial')).toEqual({
+    lead: 'Hazard: strong wind near the ground',
+    details: ['10 m 28 mph W'],
+    text: 'Hazard: strong wind near the ground · 10 m 28 mph W'
   });
   // Gust hazard with interval-maximum window, instantaneous gust, and unknown window.
   const gustStars = stars({ status: 'hazard', stars: null, factor: 'gusts', text: 'Hazard: gusts' });
@@ -557,6 +562,73 @@ it('builds hazard cue details for wind level/speed, gust window, rain, and missi
     details: ['Missing: CAPE, storm, wind profile'],
     text: '3★ (missing data) · Missing: CAPE, storm, wind profile'
   });
+});
+
+it('reports triggering band wind peaks in hazardCue and omits sub-threshold fixed-level samples (#702)', () => {
+  const windLowHazard = stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' });
+  const windAloftHazard = stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' });
+  const windLowCap = stars({ status: 'valid', stars: 2.5, factor: 'wind-low', text: '2.5★ (strong wind near the ground)' });
+  const windAloftCap = stars({ status: 'valid', stars: 2.5, factor: 'wind-aloft', text: '2.5★ (strong wind aloft)' });
+
+  // 1. Low-band 54 km/h shear peak at 300 m AGL over 7 km/h 10 m surface wind.
+  const lowShearCard: PointCardValues = {
+    ...values, windMps: 7 / 3.6, windFromDeg: 270,
+    lowBandWind: { mps: 54 / 3.6, fromDeg: 270, aglM: 300 }
+  };
+  expect(hazardCue(windLowHazard, lowShearCard, 'metric')).toEqual({
+    lead: 'Hazard: strong wind near the ground',
+    details: ['300 m AGL 54 km/h W'],
+    text: 'Hazard: strong wind near the ground · 300 m AGL 54 km/h W'
+  });
+  expect(hazardCue(windLowHazard, lowShearCard, 'imperial')).toEqual({
+    lead: 'Hazard: strong wind near the ground',
+    details: ['984 ft AGL 34 mph W'],
+    text: 'Hazard: strong wind near the ground · 984 ft AGL 34 mph W'
+  });
+
+  // 2. Aloft-band 72 km/h peak at 1,800 m AGL over 11 km/h 750 m AGL wind.
+  const aloftPeakCard: PointCardValues = {
+    ...values, aloft: { mps: 11 / 3.6, fromDeg: 270 },
+    aloftBandWind: { mps: 72 / 3.6, fromDeg: 270, aglM: 1800 }
+  };
+  expect(hazardCue(windAloftHazard, aloftPeakCard, 'metric')).toEqual({
+    lead: 'Hazard: strong wind aloft',
+    details: ['1,800 m AGL 72 km/h W'],
+    text: 'Hazard: strong wind aloft · 1,800 m AGL 72 km/h W'
+  });
+  expect(hazardCue(windAloftHazard, aloftPeakCard, 'imperial')).toEqual({
+    lead: 'Hazard: strong wind aloft',
+    details: ['5,906 ft AGL 45 mph W'],
+    text: 'Hazard: strong wind aloft · 5,906 ft AGL 45 mph W'
+  });
+
+  // 3. Absent/incomplete profile with sub-threshold 10 m / 750 m AGL samples omits unrelated wind while keeping lead & other details.
+  const calmFixedCard: PointCardValues = {
+    ...values, windMps: 7 / 3.6, windFromDeg: 270, aloft: { mps: 11 / 3.6, fromDeg: 270 }, gustMps: 45 / 3.6, gustWindowH: 1
+  };
+  expect(hazardCue(windLowHazard, calmFixedCard, 'metric')).toEqual({
+    lead: 'Hazard: strong wind near the ground',
+    details: [],
+    text: 'Hazard: strong wind near the ground'
+  });
+  expect(hazardCue({ ...windAloftHazard, hazards: [{ id: 'wind-aloft' }, { id: 'gusts' }], missing: ['wind-profile'] }, calmFixedCard, 'metric')).toEqual({
+    lead: 'Hazard: strong wind aloft',
+    details: ['Gusts 45 km/h (1 h max)', 'Missing: wind profile'],
+    text: 'Hazard: strong wind aloft · Gusts 45 km/h (1 h max) · Missing: wind profile'
+  });
+  // Cap hours omit speeds at or below the 15 km/h wind cap anchor and report speeds above it.
+  expect(hazardCue(windLowCap, calmFixedCard, 'metric').details).toEqual([]);
+  expect(hazardCue(windAloftCap, calmFixedCard, 'metric').details).toEqual([]);
+  expect(hazardCue(windLowCap, { ...calmFixedCard, lowBandWind: { mps: 24 / 3.6, fromDeg: 270, aglM: 300 } }, 'metric').details).toEqual(['300 m AGL 24 km/h W']);
+  expect(hazardCue(windAloftCap, { ...calmFixedCard, aloftBandWind: { mps: 26 / 3.6, fromDeg: 180, aglM: 1000 } }, 'metric').details).toEqual(['1,000 m AGL 26 km/h S']);
+
+  // 4. 10 m surface gale band peak formats as 10 m in both metric and imperial.
+  const surfaceGaleCard: PointCardValues = {
+    ...values, windMps: 45 / 3.6, windFromDeg: 270,
+    lowBandWind: { mps: 45 / 3.6, fromDeg: 270, aglM: 10 }
+  };
+  expect(hazardCue(windLowHazard, surfaceGaleCard, 'metric').details).toEqual(['10 m 45 km/h W']);
+  expect(hazardCue(windLowHazard, surfaceGaleCard, 'imperial').details).toEqual(['10 m 28 mph W']);
 });
 
 it('renders a focusable hazard button that opens a detailed tap cue with chart action and preserves AirspaceBox click isolation', async () => {
