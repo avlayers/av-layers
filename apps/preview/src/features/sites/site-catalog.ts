@@ -117,7 +117,7 @@ function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
   return tile;
 }
 
-function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
+export function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
   const sites: Site[] = [], places: Site[] = [], regions = Array.isArray(body.regions) ? body.regions : [];
   const area = (section: SiteSection, i: number) => {
     const [region, country, regionEnglish] = regions[section.rg?.[i] ?? -1] ?? [];
@@ -152,7 +152,7 @@ export class SiteCatalog {
   private worldLoad: Promise<void> | null = null;
   private saved: readonly Site[] = [];
 
-  constructor(private readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
+  constructor(protected readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
 
   /** Updates the pilot's saved places; lookups fall back to them when no catalog launch exists at that spot. */
   setSaved(places: readonly SavedPlace[]): void {

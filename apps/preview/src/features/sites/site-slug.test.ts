@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SiteCatalog } from './site-catalog';
-import { createSiteSlugIndex, formatSpotSlug, parseSpotSlug, slugPart } from './site-slug';
+import { createSiteSlugIndex, formatSpotSlug, LaunchCatalog, parseSpotSlug, slugPart, slugShards } from './site-slug';
 import { SITE_TILES } from './site-tiles';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
@@ -36,6 +36,14 @@ describe('site-slug', () => {
       expect(index.find(slug)).toBe(site);
       expect(index.slugFor(site)).toBe(slug);
     }
+
+    const shards = slugShards(index);
+    expect(shards.size).toBe(16);
+    const lookup = new Map([...shards].map(([file, body]) => [file, JSON.parse(body)]));
+    const cold = new LaunchCatalog(async url => lookup.get(url.split('/').pop()!));
+    const resolved = [];
+    for (const slug of index.bySlug.keys()) resolved.push(await cold.resolveSlug(slug));
+    expect(resolved).toEqual(sites);
 
     const coronet = sites.find(site => site.name === 'Coronet Peak' && site.country === 'NZ');
     expect(coronet).toBeDefined();
