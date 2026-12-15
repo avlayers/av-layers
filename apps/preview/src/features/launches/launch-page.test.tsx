@@ -8,6 +8,7 @@ import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
+import { bandSwatches, starSwatch } from '../controls/legend-model';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import { SiteCatalog, type Site } from '../sites/site-catalog';
@@ -1949,5 +1950,161 @@ describe('LaunchPage and LaunchDirectory URL unit omission', () => {
     expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
     expect(host.querySelector<HTMLAnchorElement>('a.launch-card-link')?.getAttribute('href')).not.toContain('units=');
     expect(host.querySelector<HTMLAnchorElement>('a.launch-card-map')?.getAttribute('href')).not.toContain('units=');
+  });
+});
+
+describe('LaunchPage Peak shortcut', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+    mocks.airspaceTag = '';
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function makeSeriesFromStars(
+    build: PinnedBuild,
+    starForFrame: (frameId: string) => number | 'hazard' | 'unavailable'
+  ): PointSeries {
+    return {
+      model: build.manifest.model,
+      buildId: build.manifest.buildId,
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: 1200,
+      frames: build.manifest.frames.map(frame => {
+        const stars = starForFrame(frame.id);
+        return {
+          ...starHour(
+            stars,
+            stars === 'hazard' ? 'gusts' : stars === 'unavailable' ? null : 'climb',
+            0,
+            {
+              'usable-lift-agl': stars === 'unavailable' ? null : 1200,
+              'usable-lift-msl': stars === 'unavailable' ? null : 2400,
+              'thermal-velocity': typeof stars === 'number' && stars >= 0.5 ? 1.5 : 0,
+              'wind-speed-10m': 3.5,
+              'wind-gust-10m': stars === 'hazard' ? 15 : 5.0
+            }
+          ),
+          id: frame.id,
+          validTime: frame.validTime,
+          intervalStart: frame.intervalStart,
+          intervalEnd: frame.intervalEnd
+        };
+      })
+    } as unknown as PointSeries;
+  }
+
+  function mountWithSeries(build: PinnedBuild, series: PointSeries, validTime: string) {
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation((_b: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (s: PointSeries, total: number, loading: boolean) => void }) => {
+      callbacks.onProgress(series, build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d', validTime })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('keeps the hazard dot swatch on the day chip while omitting Peak when all 06..21 frames are hazard', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const series = makeSeriesFromStars(build, () => 'hazard');
+
+    mountWithSeries(build, series, middayFrame.validTime);
+    await flushEffects();
+
+    const activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]');
+    expect(activeDayBtn).not.toBeNull();
+    const dot = activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot');
+    expect(dot).not.toBeNull();
+    expect(dot?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('star-rating', 'stone')));
+    expect(activeDayBtn?.querySelector('.launch-day-stars')).toBeNull();
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
+
+  it.each([
+    ['all zero-star', () => 0 as const],
+    ['all null-star', () => 'unavailable' as const],
+    ['mixed zero and null', (id: string) => (id === 'f006' || id === 'f012' ? 0 : 'unavailable')]
+  ] as const)('omits Peak when all 06..21 frames have %s ratings', async (_label, starForFrame) => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const series = makeSeriesFromStars(build, starForFrame);
+
+    mountWithSeries(build, series, middayFrame.validTime);
+    await flushEffects();
+
+    expect(host.querySelector('button.launch-day-btn[aria-pressed="true"]')).not.toBeNull();
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
+
+  it('jumps to the 1★ hour when clicking Peak on a day with one 1★ hour alongside hazard hours', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
+    const ratedFrame = build.manifest.frames.find(f => f.id === 'f015')!;
+    const series = makeSeriesFromStars(build, id => (id === ratedFrame.id ? 1 : 'hazard'));
+
+    mountWithSeries(build, series, morningFrame.validTime);
+    await flushEffects();
+
+    const peakBtn = host.querySelector<HTMLButtonElement>('button.launch-peak-btn');
+    expect(peakBtn).not.toBeNull();
+    expect(peakBtn?.textContent).toBe('Peak');
+
+    peakBtn!.click();
+    await flushEffects();
+
+    const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href');
+    expect(new URL(mapHref!, win.location.origin).searchParams.get('t')).toBe(ratedFrame.validTime);
+    expect(host.querySelector('section.launch-summary')?.textContent).toContain('1★');
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
   });
 });
