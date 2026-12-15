@@ -61,6 +61,7 @@ export async function maintenanceWorkflow(options: {
         try {
           if (!receipt.activation) throw new Error('Rollback activation missing');
           receipt.servingOutcome = await options.confirmServing(receipt.activation, controller.signal);
+          controller.signal.throwIfAborted();
         } catch (error) {
           if (!controller.signal.aborted) receipt.servingOutcome = 'failed';
           throw error;

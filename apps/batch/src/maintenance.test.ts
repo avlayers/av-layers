@@ -25,7 +25,14 @@ it('writes an initial observation before remote work and keeps verification fail
   expect(check).not.toHaveBeenCalled();
   expect(receipt()).toMatchObject({ status: 'failed', rollbackOutcome: 'not-attempted', servingOutcome: 'skipped', cancellationRequested: false });
 });
-it.each(['verified', 'slow', 'superseded', 'failed', 'cancelled'] as const)('keeps the confirmed pointer through a %s serving check', async outcome => {
+it.each([
+  ['verified', 'complete', 'verified'],
+  ['slow', 'complete', 'slow'],
+  ['superseded', 'complete', 'superseded'],
+  ['failed', 'failed', 'failed'],
+  ['cancelled', 'cancelled', 'skipped'],
+  ['cancelled-on-write', 'cancelled', 'verified']
+] as const)('keeps the confirmed pointer through a %s serving check', async (outcome, status, servingOutcome) => {
   const recorded = { epoch: 1, activation: { seq: 2, kind: 'rollback', buildId: 'retained-build' } };
   fake.rollback.mockImplementationOnce(async (_store, _model, _target, _authority, _now, options) => {
     options.onPointerOutcome('confirmed');
@@ -36,14 +43,12 @@ it.each(['verified', 'slow', 'superseded', 'failed', 'cancelled'] as const)('kee
     expect(activation).toEqual(recorded);
     if (outcome === 'failed') throw new Error('decode failure' + '\0'.repeat(100_000));
     if (outcome === 'cancelled') { process.emit('SIGTERM'); throw signal.reason; }
+    if (outcome === 'cancelled-on-write') { process.emit('SIGTERM'); return 'verified'; }
     return outcome;
   });
-  if (outcome === 'failed' || outcome === 'cancelled') await expect(pending).rejects.toThrow(outcome === 'failed' ? 'decode failure' : 'interrupted');
-  else await pending;
-  expect(receipt()).toMatchObject({
-    status: outcome === 'failed' || outcome === 'cancelled' ? outcome : 'complete',
-    rollbackOutcome: 'confirmed', servingOutcome: outcome === 'cancelled' ? 'skipped' : outcome
-  });
+  if (status === 'complete') await pending;
+  else await expect(pending).rejects.toThrow(status === 'failed' ? 'decode failure' : 'interrupted');
+  expect(receipt()).toMatchObject({ status, rollbackOutcome: 'confirmed', servingOutcome });
   expect(readFileSync(receiptPath).length).toBeLessThan(16 * 1024);
 });
 it('durably records cancellation immediately and keeps an ambiguous CAS outcome unconfirmed', async () => {
