@@ -97,7 +97,7 @@ describe('route packs', () => {
 
   it('keeps the native hazard donor across a fine-cell boundary and reads legacy packs conservatively', async () => {
     const f = createV5Fixture({ nativeLayers: native,
-      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? x >= 3 ? 14 : 3 : layer === 'star-rating' ? x >= 3 ? 0 : 4 : nativeValue(layer, frame, x, y),
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? x >= 3 ? 14 : 3 : layer === 'star-rating' ? x >= 3 ? 0 : 4 : layer === 'precip-rate' ? 0 : nativeValue(layer, frame, x, y),
       nativeFlags: (layer, _frame, x) => layer === 'star-rating' && x >= 3 ? 1 : 0
     });
     const frame = f.manifest.frames[0]!.id, points = at(f, [[4.98, 18], [5, 18], [5.02, 18]]);
@@ -202,7 +202,7 @@ describe('route packs', () => {
   it('surfaces post-sunset storm-level = 3 in v2 route packs while keeping v1 layout unchanged', async () => {
     const f = createV5Fixture({
       nativeLayers: native,
-      nativeValue: (layer, frame, x, y) => layer === 'star-rating' ? 0 : layer === 'star-rating-reason' ? 0 : layer === 'storm-level' ? (x >= 3 ? 3 : 0) : nativeValue(layer, frame, x, y)
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating' || layer === 'star-rating-reason' || layer === 'precip-rate' ? 0 : layer === 'storm-level' ? (x >= 3 ? 3 : 0) : nativeValue(layer, frame, x, y)
     });
     const frame = f.manifest.frames[0]!.id, points = at(f, [[4.98, 18], [5.02, 18]]);
     const served = await samples(f, points, frame), packed = await fromPacks(f, points, frame);

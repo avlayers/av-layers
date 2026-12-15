@@ -12,6 +12,22 @@ const withStarMethod = (methodId: string): PinnedBuild => ({ ...build, manifest:
 const v13 = withStarMethod('native-star-rating-v13'), v12 = withStarMethod('native-star-rating-v12'), v8 = withStarMethod('native-star-rating-v8'), v7 = withStarMethod('native-star-rating-v7');
 const ids = (hour: ReturnType<typeof assessHour>) => hour.hazards.map(hazard => hazard.id);
 
+it('unions sampled gusts and rain across retained methods and keeps the original reason', () => {
+  for (const source of [v7, v8, v13]) {
+    for (const [gust, rain] of [[6 * 0.55 + 20 * 0.45, 3 * 0.45], [44 / 3.6, 1]] as const) {
+      const frame = starHour(5, 'climb', 0, { 'wind-gust-10m': gust, 'precip-rate': rain });
+      expect(hourStars(frame)).toEqual({ status: 'hazard', stars: null });
+      expect(assessHour(frame, source)).toMatchObject({
+        status: 'hazard', stars: null, factor: 'climb', limit: 'gusts', hazards: [{ id: 'gusts' }, { id: 'rain' }]
+      });
+    }
+    const below = starHour(5, 'climb', 0, { 'wind-gust-10m': 43.9 / 3.6, 'precip-rate': 0.99 });
+    expect(assessHour(below, source)).toMatchObject({ status: 'valid', stars: 5, limit: null, hazards: [] });
+    const storm = starHour('hazard', 'gusts', 0, { 'wind-gust-10m': 15, 'precip-rate': 1, 'storm-level': 2 });
+    expect(ids(assessHour(storm, source))).toEqual(['storm', 'gusts', 'rain']);
+  }
+});
+
 it('reads the star cell, its limit and the hazards, storm first', () => {
   const rated = assessHour(starHour(3.55, 'climb', STAR_FLAG_UNSTABLE | STAR_FLAG_WET), v7);
   expect(rated).toMatchObject({ status: 'valid', stars: 3.5, factor: 'climb', limit: 'climb', hazards: [], advisories: ['unstable', 'wet'], missing: [], windChecks: 'unknown',

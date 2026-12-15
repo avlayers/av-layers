@@ -28,7 +28,7 @@ export function hazardItems(hour: Pick<HourAssessment, 'status' | 'limit' | 'haz
   const has = (glyph: GlyphId) => items.some(item => item.glyph === glyph);
   if (bolt && !named) items.push({ glyph: 'storm', word: bolt });
   for (const { id } of hour.hazards) {
-    if (id === 'storm' || (hazard && id === factor)) continue;
+    if (id === 'storm' || (hazard && id === factor) || (id === 'rain' && (bolt || factor === 'storm'))) continue;
     const item = id === 'storm-ring' ? { glyph: 'storm' as const, word: STORM_NEARBY } : { glyph: HAZARD_GLYPH[id], word: HAZARD_WORD[id] };
     if (!has(item.glyph)) items.push(item);
   }
