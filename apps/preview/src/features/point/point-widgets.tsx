@@ -1,5 +1,5 @@
-import { formatAltitude, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { formatAltitude, formatNumber, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
 import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
@@ -59,6 +59,42 @@ const signedAltitude = (metres: number | null, units: UnitSystem): string => for
 export const aboveLaunch = (m: number, units: UnitSystem) =>
   `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
 
+// The launch page scrolls above the time dock. The profile or site index can add the third row.
+function revealTerrain(panel: Element | null) {
+  if (panel?.closest('.launch-page details[open]')) panel.scrollIntoView({ block: 'nearest' });
+}
+
+function Terrain({ id, units, launch, ground, model }: {
+  id: string; units: UnitSystem; launch?: number; ground: number; model?: number | null;
+}) {
+  const base = launch ?? ground;
+  const imperial = units === 'imperial';
+  const height = (m: number) => formatNumber(imperial ? m / METRES_PER_FOOT : m).replace('-', '−');
+  const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step') => {
+    const delta = height(metres - base);
+    return <tr>
+      <th scope="row"><Glyph id={icon} width={16} height={16} />{label}</th>
+      <td>{height(metres)}</td>
+      <td>{metres > base && delta !== '0' ? '+' : ''}{delta}</td>
+    </tr>;
+  };
+  return (
+    <details class="pop ceiling-terrain" onToggle={event => revealTerrain(event.currentTarget.lastElementChild)}>
+      <summary class="point-close" aria-label="Terrain" aria-controls={id}><Glyph id="terrain" width={15} height={10} /></summary>
+      <div id={id} class="pop-body ceiling-levels" ref={model != null && launch != null ? revealTerrain : undefined}>
+        <table>
+          <thead><tr><th>Elevation ({imperial ? 'ft' : 'm'})</th><th>MSL</th><th>{launch != null ? 'Δ Launch' : 'Δ Ground'}</th></tr></thead>
+          <tbody>
+            {launch != null && row('Launch', launch, 'launch')}
+            {row('Ground', ground, 'terrain')}
+            {model != null && row('Model ground', model, 'step')}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 export function Ceiling({ id, values, units, reference, launch, pending, ground, select }: {
   id: string;
   values?: PointCardValues | null;
@@ -77,20 +113,12 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
   const model = values?.modelGroundM;
   const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
-  const level = (m: number) => formatAltitude(m, units) + ' MSL';
   return <>
     {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
       <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
         <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
       </button>}
-    {mismatch && <>
-      <button type="button" aria-label="Terrain" popovertarget={id} class="ceiling-button"><Glyph id="step" width={12} height={12} /></button>
-      <span popover="auto" id={id} class="ceiling-levels">
-        {launch != null && `Launch ${level(launch)}\n`}
-        {`Ground ${level(ground)}`}
-        {model != null && `\nModel ground ${level(model)}`}
-      </span>
-    </>}
+    {mismatch && <Terrain id={id} units={units} launch={launch} ground={ground} model={model} />}
   </>;
 }
 

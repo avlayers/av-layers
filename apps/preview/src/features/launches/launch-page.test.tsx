@@ -2277,7 +2277,7 @@ describe('LaunchPage Peak shortcut', () => {
   });
 });
 
-describe('LaunchPage unknown airspace badge and retry (#698)', () => {
+describe('LaunchPage selected hour', () => {
   let win: Window;
   let host: HTMLDivElement;
   let prevWindow: typeof globalThis.window;
@@ -2366,6 +2366,34 @@ describe('LaunchPage unknown airspace badge and retry (#698)', () => {
       host
     );
   }
+
+  it('reveals terrain above the time dock on open and when model ground arrives', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000);
+    mocks.latest.mockResolvedValue(build);
+    renderLaunch();
+    await flushEffects();
+
+    const panel = host.querySelector<HTMLElement>('#launch-terrain')!;
+    panel.scrollIntoView = vi.fn();
+    const details = panel.closest('details')!;
+    details.open = true;
+    await flushEffects();
+    expect(panel.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(panel.textContent).not.toContain('Model ground');
+
+    const series = makeSeries(build);
+    const profile = { modelTerrainM: 1100, surfacePressureHpa: null, status: 'unavailable', levels: [] };
+    mocks.seriesLoad.mock.calls[0]![2].onProgress({
+      ...series, siteTerrain: { status: 'valid', elevationM: 1200, source: 'dem' },
+      frames: series.frames.map(frame => ({ ...frame, profile }))
+    }, series.frames.length, false);
+    await flushEffects();
+    expect(panel.textContent).toContain('Model ground');
+    expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+    details.open = false;
+    await flushEffects();
+    expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+  });
 
   it('renders ? badge on LaunchPage summary when airspaceAt rejects, then retries on online and updates summary', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
