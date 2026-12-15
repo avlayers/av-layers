@@ -9,6 +9,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL, MODEL_IDS } from '@av/contracts/models';
 import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
 import { MAX_FORECAST_SHARDS, renderedLayers } from '@av/contracts';
+import * as maintenance from '../apps/batch/src/maintenance.js';
+import * as publication from '../apps/batch/src/publication.js';
+import * as storage from '../apps/batch/src/storage.js';
+import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
@@ -34,6 +39,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: vi.fn() }));
 vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
@@ -151,6 +157,47 @@ it.each(['forecast', 'maintenance'])(
     } finally { vi.unstubAllEnvs(); vi.mocked(assertCurrentMain).mockReset(); }
   }
 );
+
+it.each(['verified', 'failed', 'missing', 'slow', 'superseded', 'skipped'])('journals rollback serving checks through the command: %s', async outcome => {
+  const manifest = fixtureManifestV5(), { model, buildId, cycle, expiresAt } = manifest;
+  const activation = { kind: 'rollback' as const, seq: 2, buildId, cycle, intentAt: manifest.createdAt };
+  const manifestKey = `builds/${model}/${buildId}/manifest.json`;
+  const pointer = { version: 1, model, latestBuildId: buildId, epoch: 1, activations: [activation], retained: [{ buildId, cycle, expiresAt, manifestKey }] };
+  const dir = mkdtempSync(join(tmpdir(), 'av-rollback-')), receiptPath = join(dir, 'maintenance.json');
+  const put = vi.fn(), get = vi.fn(async (key: string) => {
+    if (key === manifestKey && outcome === 'missing') return null;
+    return { bytes: Buffer.from(JSON.stringify(key === manifestKey ? manifest : pointer)), etag: 'v1' };
+  });
+  stubEnv({ ...inputs, ...workflow, ACTION: 'rollback', MODEL: model, BUILD_ID: buildId, API_BASE_URL: outcome === 'skipped' ? undefined : base.API_BASE_URL });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(storage, 'r2Storage').mockReturnValue({ get, put, head: vi.fn(), list: vi.fn(), delete: vi.fn() });
+  const run = maintenance.maintenanceWorkflow;
+  vi.spyOn(maintenance, 'maintenanceWorkflow').mockImplementation(options => run({ ...options, receiptPath }));
+  vi.spyOn(publication, 'rollback').mockImplementation(async (_store, _model, _target, _authority, _now, options) => {
+    options!.onPointerOutcome!('confirmed');
+    options!.onActivation!({ epoch: 1, activation });
+  });
+  const probe = vi.mocked(verifyPublishedForecast).mockReset().mockImplementation(async () => {
+    if (outcome === 'slow') throw new ServingSlow('timeout');
+    if (outcome === 'superseded') pointer.epoch++;
+    if (outcome !== 'verified') throw new Error('decode failure');
+  });
+  try {
+    const command = runOperation('maintenance');
+    const failed = outcome === 'missing' || outcome === 'failed';
+    if (failed) await expect(command).rejects.toThrow(outcome === 'missing' ? 'manifest missing' : 'decode failure');
+    else await command;
+    expect(JSON.parse(readFileSync(receiptPath, 'utf8'))).toMatchObject({
+      status: failed ? 'failed' : 'complete', rollbackOutcome: 'confirmed', servingOutcome: failed ? 'failed' : outcome
+    });
+    expect(probe).toHaveBeenCalledTimes(['missing', 'skipped'].includes(outcome) ? 0 : 1);
+    expect(put).toHaveBeenCalledTimes(outcome === 'verified' ? 1 : 0);
+    if (outcome === 'slow' || outcome === 'superseded') expect(log).toHaveBeenCalledWith(expect.stringMatching(`^::warning::.*${outcome}`));
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 it('admits the series workflow and keeps the forecast publisher gate on forecast and maintenance', () => {
   const series = { ...workflow, MODEL: 'gfs', TARGET_ENV: 'staging', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast-series.yml@refs/heads/main' };

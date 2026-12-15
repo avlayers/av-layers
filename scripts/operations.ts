@@ -3,16 +3,18 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { renderedLayers } from '@av/contracts';
+import { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, renderedLayers } from '@av/contracts';
 import { getProduct, type Environment } from '@av/contracts/models';
 import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
-import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
+import { seriesWorkflowAuthority, workflowAuthority, type PublicationAuthority } from '../apps/batch/src/authority.js';
+import type { RecordedActivation } from '../apps/batch/src/publication.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
-import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
+import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials, type ObjectStorage } from '../apps/batch/src/storage.js';
+import { confirmActivation } from './activation-confirm.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
+import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -49,12 +51,15 @@ export function loadWranglerConfig(path = fileURLToPath(new URL('../apps/api/wra
   return { staging: read('staging'), production: read('production') };
 }
 
+function workerOrigin(url: URL, workerName: string) {
+  if (url.hostname.endsWith('.workers.dev') && !url.hostname.startsWith(`${workerName}.`)) throw new Error(`API_BASE_URL must name Worker ${workerName}`);
+  return url.origin;
+}
+
 export function validateCiEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): CiEnvironment {
   const { TARGET_ENV: targetEnv, CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: apiToken, PAGES_PROJECT_NAME: pagesProjectName, API_BASE_URL: url }
     = parseWorkflowEnv(['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'PAGES_PROJECT_NAME', 'API_BASE_URL'], env);
-  const workerName = config[targetEnv].name;
-  if (url.hostname.endsWith('.workers.dev') && !url.hostname.startsWith(`${workerName}.`)) throw new Error(`API_BASE_URL must name Worker ${workerName}`);
-  return { targetEnv, accountId, apiToken, pagesProjectName, apiBaseUrl: url.origin };
+  return { targetEnv, accountId, apiToken, pagesProjectName, apiBaseUrl: workerOrigin(url, config[targetEnv].name) };
 }
 
 export function validatePublicationEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): PublicationEnvironment {
@@ -369,6 +374,31 @@ async function superseded(): Promise<boolean> {
   return true;
 }
 
+function rollbackCheck(store: ObjectStorage, { model, environment }: PublicationAuthority) {
+  if (!process.env.API_BASE_URL) {
+    console.warn(JSON.stringify({ event: 'rollback-confirmation-skipped', model, reason: 'API_BASE_URL unset' }));
+    return;
+  }
+  const apiBaseUrl = workerOrigin(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, loadWranglerConfig()[environment].name);
+  return async (recorded: RecordedActivation, signal: AbortSignal) => {
+    const { buildId, cycle, seq } = recorded.activation;
+    const { status, probeError, receiptWritten, receiptError } = await confirmActivation({
+      store, environment, model, recorded, apiBaseUrl, signal,
+      async probe() {
+        const object = await store.get(`builds/${model}/${buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES, signal);
+        if (!object) throw new Error('Rollback manifest missing');
+        const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
+        if (manifest.model !== model || manifest.buildId !== buildId || manifest.cycle !== cycle) throw new Error('Rollback manifest does not match activation');
+        await verifyPublishedForecast({ baseUrl: apiBaseUrl, manifest, signal });
+      }
+    });
+    console.log(JSON.stringify({ event: 'rollback-confirmation', model, buildId, epoch: recorded.epoch, seq, status, receiptWritten, receiptError }));
+    if (status === 'failed') throw probeError ?? new Error('Rollback serving check failed');
+    if (status !== 'verified') console.log(`::warning::Rollback serving check ${status} for ${model} ${buildId}`);
+    return status;
+  };
+}
+
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
@@ -434,35 +464,9 @@ export async function runOperation(command: string): Promise<void> {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);
       const authority = workflowAuthority();
-      let rollbackApiOrigin: string | undefined;
-      if (action === 'rollback') {
-        if (process.env.API_BASE_URL) {
-          const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
-          const workerName = loadWranglerConfig()[config.targetEnv].name;
-          if (apiUrl.hostname.endsWith('.workers.dev') && !apiUrl.hostname.startsWith(`${workerName}.`)) {
-            throw new Error(`API_BASE_URL must name Worker ${workerName}`);
-          }
-          rollbackApiOrigin = apiUrl.origin;
-        } else {
-          console.warn(JSON.stringify({ event: 'rollback-confirmation-skipped', model, reason: 'API_BASE_URL unset' }));
-        }
-      }
-      const receipt = await maintenanceWorkflow({ action, model, buildId, authority, store });
+      const confirmServing = action === 'rollback' ? rollbackCheck(store, authority) : undefined;
+      const receipt = await maintenanceWorkflow({ action, model, buildId, authority, store, confirmServing });
       console.log(JSON.stringify(receipt));
-      if (action === 'rollback' && receipt.activation && rollbackApiOrigin) {
-        const { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson } = await import('@av/contracts');
-        const { confirmActivation } = await import('./activation-confirm.js');
-        const { verifyPublishedForecast } = await import('./smoke-api.js');
-        const manifestObject = await store.get(`builds/${model}/${receipt.activation.activation.buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES);
-        if (manifestObject) {
-          const manifest = manifestV5Schema.parse(parseBoundedJson(manifestObject.bytes, MAX_MANIFEST_JSON_TOKENS));
-          const confirmed = await confirmActivation({
-            store, environment: authority.environment, model, recorded: receipt.activation, apiBaseUrl: rollbackApiOrigin,
-            probe: () => verifyPublishedForecast({ baseUrl: rollbackApiOrigin, manifest })
-          });
-          console.log(JSON.stringify({ event: 'rollback-confirmation', model, buildId: manifest.buildId, epoch: receipt.activation.epoch, seq: receipt.activation.activation.seq, status: confirmed.status, receiptWritten: confirmed.receiptWritten, ...(confirmed.receiptError ? { receiptError: confirmed.receiptError } : {}) }));
-        }
-      }
       if (receipt.report && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, (await import('../apps/batch/src/storage-report.js')).storageSummary(receipt.report));
     }
     return;
