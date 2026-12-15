@@ -328,8 +328,16 @@ fails deployment. Numeric map data a
 new Worker cannot parse (a format change) only warns until the model's next
 build; a digest, identity or missing-grid fault in it fails the deploy, so corrupt latest
 map data blocks deploys until a new build publishes or the model is rolled back.
-After Cloudflare Pages deploys, the job checks the revision marker and that a
-hashed `/assets/*.js` file is served with an `immutable` cache header.
+The job records the production Pages ID, served revision and Worker version.
+Chromium runs the candidate shell against the previous API, then the live
+shell against the new API. It opens the map and a pinned launch forecast.
+After promotion the job verifies the production deployment ID, revision,
+security headers and immutable assets at each origin.
+
+On failure it restores and verifies Pages before reverting the Worker.
+An ambiguous promotion or failed Pages recovery leaves the compatible Worker
+in place. Compare the IDs in the run summary with the active deployments
+before retrying. A superseding push hands off to the next deploy.
 
 CI and deploy run on the [RunsOn](https://runs-on.com) AWS stack that av-wrf
 uses: 4 vCPU x64, spot for pull requests and on-demand on `main`. They stay on

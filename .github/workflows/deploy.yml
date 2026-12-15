@@ -39,6 +39,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Ensure browser for release checks
+        run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
       # The two newest published `airspace-*` releases of the app's tile format go out at /airspace/<tag>/: the newer for
       # this build, the older for pages opened before it (docs/operations.md).
       - name: Fetch airspace

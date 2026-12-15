@@ -14,7 +14,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
-import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('@av/contracts', async importOriginal => {
   const original = await importOriginal<typeof import('@av/contracts')>();
@@ -132,7 +132,7 @@ it('skips a push deploy that main moves past while the app builds, before wrangl
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   vi.mocked(spawn).mockClear();
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev' } })));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev', canonical_deployment: null } })));
   try {
     await expect(runOperation('deploy')).resolves.toBeUndefined();
     const commands = vi.mocked(spawn).mock.calls.map(([, args]) => (args as string[]).join(' '));
@@ -331,9 +331,9 @@ it('reads the named BUCKET binding rather than the first binding', () => {
 });
 
 it('uses the authenticated canonical Pages hostname and rejects wrong destinations or branches', async () => {
-  const project = { name: pages, production_branch: 'main', subdomain: `${pages}-abc.pages.dev` };
+  const project = { name: pages, production_branch: 'main', subdomain: `${pages}-abc.pages.dev`, canonical_deployment: null };
   const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ success: true, result: project }));
-  expect(await verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).toEqual({ url: `https://${project.subdomain}` });
+  expect(await verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).toEqual({ url: `https://${project.subdomain}`, id: null });
   expect(fetchImpl).toHaveBeenCalledWith(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${pages}`, expect.objectContaining({ headers: { authorization: 'Bearer token' }, signal: expect.any(AbortSignal) }));
   const refusals: [Response, string][] = [
     ...[{ name: 'other' }, { production_branch: 'preview' }, { subdomain: 'evil.example' }, { subdomain: '../host.pages.dev' }]
@@ -344,6 +344,98 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
     fetchImpl.mockResolvedValueOnce(response);
     await expect(verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).rejects.toThrow(message);
   }
+});
+
+describe('paired Worker and Pages release', () => {
+  const release = (first = false) => {
+    let worker: LiveWorker = first ? 'first-deploy' : { version: 'before' };
+    let id: string | null = first ? null : 'old', failed: string | undefined;
+    const writes: string[] = [];
+    const steps = {
+      live: async () => worker, available: async () => new Map(),
+      pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, failed }),
+      revision: async () => 'prior',
+      deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
+      verify: async () => {},
+      compatible: vi.fn(async (_revision: string, _local: boolean) => {}),
+      promote: vi.fn(async () => { writes.push('pages'); id = 'new'; }),
+      verifyPages: vi.fn(async (_revision: string) => {}),
+      restore: vi.fn(async (target: string) => { writes.push('restore:' + target); id = target; }),
+      rollback: async (target: string) => { writes.push('rollback:' + target); worker = { version: target }; },
+      superseded: vi.fn(async () => false), report: vi.fn(), retry: { retries: 0 }, againAfterMs: 0
+    };
+    return {
+      steps, writes, deploy: () => deployPair('production', 'revision', steps),
+      failure: () => { failed = 'revision'; }, replace: () => { id = 'newer'; },
+      replaceWorker: () => { worker = { version: 'newer' }; }
+    };
+  };
+  it('runs each shell with the other API before promotion and records both deployments', async () => {
+    const { steps, deploy, writes } = release();
+    await expect(deploy()).resolves.toBe(true);
+    expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+    expect(writes).toEqual(['worker', 'pages']);
+    expect(steps.report.mock.calls).toEqual([
+      ['before', 'old', { version: 'before' }, 'prior'], ['after', 'new', { version: 'candidate' }, 'revision']
+    ]);
+  });
+  it('stops an incompatible new shell before either write', async () => {
+    const { steps, deploy, writes } = release();
+    steps.compatible.mockRejectedValueOnce(new Error('catalog'));
+    await expect(deploy()).rejects.toThrow('catalog');
+    expect(writes).toEqual([]);
+  });
+  it('reverts just the Worker if the old shell cannot open a held run', async () => {
+    const { steps, deploy, writes } = release();
+    steps.compatible.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('held run'));
+    await expect(deploy()).rejects.toThrow('held run');
+    expect(writes).toEqual(['worker', 'rollback:before']);
+  });
+  it.each(['wrong revision', 'missing asset'])('restores Pages first on %s, checks both and still fails', async reason => {
+    const { steps, deploy, writes } = release();
+    steps.verifyPages.mockRejectedValueOnce(new Error(reason));
+    await expect(deploy()).rejects.toThrow(reason);
+    expect(writes).toEqual(['worker', 'pages', 'restore:old', 'rollback:before']);
+    expect(steps.verifyPages.mock.calls).toEqual([['revision'], ['prior']]);
+  });
+  it.each(['promoted', 'failed', 'unknown'])('reconciles a Pages timeout when %s', async status => {
+    const { steps, deploy, writes, failure } = release();
+    const promote = steps.promote.getMockImplementation()!;
+    steps.promote.mockImplementation(async () => {
+      if (status === 'promoted') await promote();
+      if (status === 'failed') failure();
+      throw new Error('timeout');
+    });
+    await expect(deploy()).rejects.toThrow('timeout');
+    expect(writes).toEqual(status === 'promoted' ? ['worker', 'pages', 'restore:old', 'rollback:before']
+      : status === 'failed' ? ['worker', 'rollback:before'] : ['worker']);
+  });
+  it.each(['restore', 'newer Pages', 'newer Worker'])('keeps a compatible Worker on failed %s', async cause => {
+    const { steps, deploy, writes, replace, replaceWorker } = release();
+    steps.verifyPages.mockImplementationOnce(async () => {
+      if (cause === 'newer Pages') replace();
+      if (cause === 'newer Worker') replaceWorker();
+      throw new Error('timeout');
+    });
+    steps.restore.mockRejectedValueOnce(new Error('failed'));
+    await expect(deploy()).rejects.toThrow('unresolved');
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('has no recovery target on first promotion', async () => {
+    const { steps, deploy, writes } = release(true);
+    steps.verifyPages.mockRejectedValueOnce(new Error('asset'));
+    await expect(deploy()).rejects.toThrow('no recovery target');
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('stops a superseded release without undoing the next deploy', async () => {
+    const { steps, deploy, writes } = release();
+    steps.verifyPages.mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+      throw new Error('timeout');
+    });
+    await expect(deploy()).resolves.toBe(false);
+    expect(writes).toEqual(['worker', 'pages']);
+  });
 });
 
 describe('Pages deployment revision verification', () => {

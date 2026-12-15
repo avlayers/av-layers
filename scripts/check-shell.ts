@@ -1,0 +1,47 @@
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+import { ApiClient } from '@av/client/api';
+import { coveredPoint } from './smoke-api.js';
+
+/** Boot the built shell against the previous Worker or the still-live shell against its replacement. */
+export async function checkShell(origin: string, api: string, revision: string, local: boolean): Promise<void> {
+  const client = new ApiClient({ baseUrl: api });
+  const catalog = await client.catalog(), published = catalog.filter(item => item.available);
+  const model = (published.find(item => item.model === 'gfs') ?? published[0])?.model;
+  if (!model) return;
+  const build = await client.latest(model);
+  const run = build.retained?.find(item => item.buildId !== build.manifest.buildId && Date.parse(item.expiresAt) > Date.now() + 120_000)?.buildId
+    ?? build.manifest.buildId;
+  const held = await client.run(model, run);
+  const { lat, lon } = await coveredPoint(client, held, held.manifest.surfaces[0].layers);
+  const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
+  let server;
+  try {
+    if (local) {
+      server = await preview({ root: 'apps/preview', preview: { host: '127.0.0.1', port: 0 } });
+      origin = new URL(server.resolvedUrls!.local[0]).origin;
+    }
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    const open = async (path: string) => {
+      await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+      if (await page.locator('meta[name="build-deployment"]').getAttribute('content') !== revision) throw new Error('Wrong shell revision');
+    };
+    const read = (matches: (path: string) => boolean) => page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.origin === api && response.ok() && matches(url.pathname);
+    }, { timeout: 45_000 });
+    await Promise.all([
+      read(path => path === '/v1/catalog'),
+      read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && path.includes('/data/')),
+      open(`/?lat=${lat}&lon=${lon}&z=7&model=${model}`)
+    ]);
+    await page.locator('.ct-track').first().waitFor();
+    const base = `/v1/models/${model}/runs/${run}`;
+    await Promise.all([
+      read(path => path === base), read(path => path === base + '/sample'),
+      held.manifest.surfaces.some(s => s.profiles) && read(path => path === base + '/profile'),
+      open(`/launches/@${lat},${lon}?model=${model}&run=${run}`)
+    ]);
+    await page.locator('.launch-chart-host.av-windgram-host svg').first().waitFor();
+  } finally { await Promise.all([browser.close(), server?.close()]); }
+}
