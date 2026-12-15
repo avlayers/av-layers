@@ -4,6 +4,7 @@ import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
+import { isPhoneLayout, PHONE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
@@ -118,7 +119,16 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const { units, reference, theme } = intent, { timeZone } = forecast;
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
-  const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
+  const [phone, setPhone] = useState(() => isPhoneLayout());
+  useLayoutEffect(() => {
+    const query = globalThis.matchMedia?.(PHONE_MEDIA);
+    if (!query) return;
+    const sync = () => setPhone(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+  const hours = useMemo(() => phone ? [] : mapHours(point.hours ?? [], forecast.build), [phone, point.hours, forecast.build]);
   const clearance = launchM !== undefined && values?.liftMslM != null ? values.liftMslM - launchM : null;
   const agl = reference === 'agl', fromLaunch = agl && (launchM !== undefined || launchPending);
   const lift = !agl ? values?.liftMslM ?? null : launchPending ? null : launchM !== undefined ? clearance : values?.liftAglM ?? null;
@@ -259,7 +269,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}
-      {validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
+      {phone ? null : validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
         <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
       )}
     </section>

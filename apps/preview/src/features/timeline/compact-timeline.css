@@ -172,6 +172,20 @@
     box-shadow: 0 0 0 1.5px var(--av-surface);
     transition: transform 0.1s ease;
   }
+  .ct-window { display: none; }
+  @media (max-width: 760px) {
+    .ct-window {
+      display: block;
+      position: absolute;
+      z-index: 3;
+      top: 2px;
+      height: 5px;
+      border: solid var(--av-ink);
+      border-width: 2px 2px 0;
+      border-radius: 3px 3px 0 0;
+      pointer-events: none;
+    }
+  }
   .ct-playhead[hidden] { display: none; }
   .compact-timeline[data-scrubbing] .ct-playhead { transform: scale(1.22); }
 

@@ -770,6 +770,23 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
   }
 });
 
+it.each([760, 761])('uses the map rail for a docked card at %i px', width => {
+  const win = new Window({ width });
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('matchMedia', win.matchMedia.bind(win));
+  const host = document.createElement('div');
+  try {
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.point({ open: true, validMs: Date.now() });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelectorAll('.point-day')).toHaveLength(width <= 760 ? 0 : 1);
+  } finally {
+    render(null, host);
+    vi.unstubAllGlobals();
+  }
+});
+
 it('DayStrip exposes valid numeric ARIA slider values for night frames, supports Home/End, and renders minute-aware ticks', () => {
   const win = new Window();
   const doc = win.document as unknown as Document;
