@@ -203,7 +203,7 @@ it('requires numeric map-data and reuses a single healthz check without enabling
   const options = fake.plan.mock.calls.at(-1)![1];
   expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: true, coarseRaster: undefined });
   expect(fake.health).toHaveBeenCalledOnce();
-  expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+  expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 0 });
 
   fake.plan.mockClear();
   fake.health.mockClear();
@@ -214,6 +214,32 @@ it('requires numeric map-data and reuses a single healthz check without enabling
 });
 
 describe('planForecast checks deployed API reader compatibility before fan-out', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => { vi.useRealTimers(); };
+  });
+
+  it('waits for the new Worker before creating one plan', async () => {
+    fake.health.mockResolvedValueOnce(healthy('f'.repeat(64)));
+    const plan = planFresh();
+    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    none(fake.plan, fake.publish);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(plan).resolves.toBeTruthy();
+    expect(fake.health).toHaveBeenCalledTimes(2);
+    expect(fake.plan).toHaveBeenCalledOnce();
+  });
+
+  it('cancels the retry when planning stops', async () => {
+    fake.health.mockResolvedValueOnce(healthy('f'.repeat(64)));
+    const failure = expect(planFresh()).rejects.toThrow('Publication interrupted');
+    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    sigterm();
+    await failure;
+    expect(fake.health).toHaveBeenCalledOnce();
+    none(fake.plan, fake.publish);
+  });
+
   it.each([
     {
       caseName: 'omits MANIFEST_FORMAT_CAPABILITY',
@@ -233,9 +259,12 @@ describe('planForecast checks deployed API reader compatibility before fan-out',
   ])('rejects before createForecastPlan when /healthz $caseName', async ({ response, message }) => {
     fake.health.mockReset().mockResolvedValue(await response());
     quiet('error');
-    await expect(planFresh()).rejects.toThrow(message);
-    expect(fake.health).toHaveBeenCalledOnce();
-    expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+    const failure = expect(planFresh()).rejects.toThrow(`${message} — deploy it, then re-dispatch this forecast`);
+    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await failure;
+    expect(fake.health).toHaveBeenCalledTimes(12);
+    expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 0 });
     none(fake.plan, fake.publish);
     const failureWrite = fake.write.mock.calls.find(([path]) => path === F);
     expect(failureWrite).toBeDefined();
@@ -329,7 +358,7 @@ it.each(MODEL_IDS)('preserves commit() pre-pointer /healthz capability and reade
     fake.health.mockReset().mockResolvedValue(response);
     fake.publish.mockClear();
     validated(manifest);
-    await expect(finalizeAndPublish()).rejects.toThrow(message);
+    await expect(finalizeAndPublish()).rejects.toThrow(`${message} — deploy it, then resume this build`);
     expect(fake.health).toHaveBeenCalledOnce();
     expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
     expect(fake.publish).not.toHaveBeenCalled();

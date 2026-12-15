@@ -114,7 +114,7 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
       const product = getProduct(manifest.model);
       if (!product) throw new Error(`No forecast product for ${manifest.model}`);
-      await assertCompatibleApiReader(apiUrl, product, signal);
+      await assertCompatibleApiReader(apiUrl, product, 'commit', signal);
       const started = clock.now(), validationReused = validated !== undefined;
       publicationPath = join(dirname(path), 'publication.json');
       publicationAttempted = true;
@@ -275,19 +275,20 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
 }
 
 /** Verify the deployed API reads this manifest format and product, returning the `/healthz` payload. */
-async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, signal: AbortSignal): Promise<Health> {
-  const health = await apiHealth(apiUrl, { signal, ...HEALTH_RETRY });
-  if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) {
-    throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
-  }
-  const reader = health.readers?.[product.modelId];
-  if (reader === undefined) {
-    throw new Error(`The deployed API reports no reader for ${product.modelId}; deploy it, then resume this build`);
-  }
-  if (reader !== await readerDigest(product)) {
-    throw new Error(`The deployed API reads ${product.modelId} builds differently from this publisher; deploy it, then resume this build`);
-  }
-  return health;
+async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, phase: 'plan' | 'commit', signal: AbortSignal): Promise<Health> {
+  const planning = phase === 'plan', expected = await readerDigest(product);
+  const options = planning ? { signal, retries: 0 } : { signal, ...HEALTH_RETRY };
+  const next = planning ? 're-dispatch this forecast' : 'resume this build';
+  const check = async () => {
+    const health = await apiHealth(apiUrl, options);
+    const reader = health.readers?.[product.modelId];
+    if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds — deploy it, then ${next}`);
+    if (reader === undefined) throw new Error(`The deployed API reports no reader for ${product.modelId} — deploy it, then ${next}`);
+    if (reader !== expected) throw new Error(`The deployed API reads ${product.modelId} builds differently from this publisher — deploy it, then ${next}`);
+    return health;
+  };
+  // During deployment the old Worker can answer successfully. Share the planning retries across transport and reader checks.
+  return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();
 }
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
@@ -326,7 +327,7 @@ export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): P
       throw new Error('Numeric map-data is required when no raster layers are rendered');
     }
     const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
-    const health = await assertCompatibleApiReader(apiUrl, product, signal);
+    const health = await assertCompatibleApiReader(apiUrl, product, 'plan', signal);
     // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
     const coarseRaster = numericWind && hasRenderedLayers && (health.capabilities?.includes(ARTIFACT_MAX_ZOOM_CAPABILITY) ?? false);
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
