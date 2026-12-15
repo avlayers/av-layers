@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import { SiteCatalog } from '../sites/site-catalog';
+import { DisplaySettingsPopover } from './display-settings';
+import { LaunchDirectory } from './launch-directory';
+
+const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
+
+vi.mock('../airspace/airspace-release', () => ({
+  get AIRSPACE_TAG() {
+    return airspaceRelease.tag;
+  },
+  AIRSPACE_MIN_ZOOM: 7
+}));
+
+function assertCoreCredits(container: HTMLElement) {
+  const credits = container.querySelector('.launch-display-credits');
+  expect(credits).not.toBeNull();
+  const text = credits!.textContent ?? '';
+  expect(text).toContain('NOAA');
+  expect(text).toContain('DWD');
+  expect(text).toContain('ECCC');
+  expect(text).toContain('WRF');
+  expect(text).toContain('Copernicus DEM GLO-90/30');
+  expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+  expect(text).toContain('© OpenStreetMap contributors');
+
+  const hrefs = Array.from(credits!.querySelectorAll<HTMLAnchorElement>('a')).map(a => a.getAttribute('href'));
+  expect(hrefs).toEqual(expect.arrayContaining([
+    'https://www.noaa.gov/',
+    'https://opendata.dwd.de/',
+    'https://eccc-msc.github.io/open-data/',
+    'https://www2.mmm.ucar.edu/wrf/users/',
+    'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
+    'https://www.paragliding.earth/',
+    'https://www.openstreetmap.org/copyright',
+    'https://github.com/avlayers/av-layers',
+    '/THIRD_PARTY_NOTICES.txt'
+  ]));
+}
+
+describe('DisplaySettingsPopover and LaunchDirectory credits', () => {
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    airspaceRelease.tag = '';
+    host = document.createElement('div');
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    render(null, host);
+    host.remove();
+  });
+
+  it('credits forecast, terrain, sites, source and notices while omitting openAIP when AIRSPACE_TAG is empty', () => {
+    render(
+      <DisplaySettingsPopover
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+      />,
+      host
+    );
+
+    assertCoreCredits(host);
+    const credits = host.querySelector('.launch-display-credits')!;
+    expect(credits.textContent).not.toContain('openAIP');
+    expect(credits.querySelector('a[href="https://www.openaip.net/"]')).toBeNull();
+  });
+
+  it('credits openAIP (CC BY-NC 4.0) with snapshot date when AIRSPACE_TAG is set', () => {
+    airspaceRelease.tag = 'airspace-2026-12-14-7';
+    render(
+      <DisplaySettingsPopover
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+      />,
+      host
+    );
+
+    assertCoreCredits(host);
+    const credits = host.querySelector('.launch-display-credits')!;
+    expect(credits.textContent).toContain('openAIP (CC BY-NC 4.0), 2026-12-14');
+    expect(credits.querySelector('a[href="https://www.openaip.net/"]')).not.toBeNull();
+  });
+
+  it('exposes full credits and links inside LaunchDirectory (/launches)', () => {
+    airspaceRelease.tag = 'airspace-2026-12-14-7';
+    const catalog = new SiteCatalog(() => new Promise(() => {}));
+    render(
+      <LaunchDirectory
+        catalog={catalog}
+        savedPlaces={[]}
+        initialCountry={null}
+        initialQuery=""
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+      />,
+      host
+    );
+
+    assertCoreCredits(host);
+    const credits = host.querySelector('.launch-display-credits')!;
+    expect(credits.textContent).toContain('openAIP (CC BY-NC 4.0), 2026-12-14');
+    expect(credits.querySelector('a[href="https://www.openaip.net/"]')).not.toBeNull();
+  });
+});
