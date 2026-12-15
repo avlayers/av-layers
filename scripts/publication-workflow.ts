@@ -3,8 +3,8 @@ import { appendFileSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { getProduct } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, renderedLayers, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { getProduct, type ModelDefinition } from '@av/contracts/models';
+import { ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, renderedLayers, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type Health, type ManifestV5 } from '@av/contracts';
 import { buildIdentity } from '../apps/batch/src/identity.js';
 import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -111,16 +111,10 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
       // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
-      const health = await apiHealth(apiUrl, { signal, ...HEALTH_RETRY });
-      if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) {
-        throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
-      }
       // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
-      const reader = health.readers?.[manifest.model];
-      if (reader === undefined) throw new Error(`The deployed API reports no reader for ${manifest.model}; deploy it, then resume this build`);
-      if (reader !== await readerDigest(getProduct(manifest.model)!)) {
-        throw new Error(`The deployed API reads ${manifest.model} builds differently from this publisher; deploy it, then resume this build`);
-      }
+      const product = getProduct(manifest.model);
+      if (!product) throw new Error(`No forecast product for ${manifest.model}`);
+      await assertCompatibleApiReader(apiUrl, product, signal);
       const started = clock.now(), validationReused = validated !== undefined;
       publicationPath = join(dirname(path), 'publication.json');
       publicationAttempted = true;
@@ -265,10 +259,20 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
   }, store);
 }
 
-/** True when the API at `baseUrl` advertises `capability`; a `/healthz` unreadable after `HEALTH_RETRY` reads as false. */
-async function apiHasCapability(baseUrl: URL, capability: string, signal: AbortSignal): Promise<boolean> {
-  try { return (await apiHealth(baseUrl, { signal, ...HEALTH_RETRY })).capabilities?.includes(capability) ?? false; }
-  catch (error) { signal.throwIfAborted(); console.warn(String(error)); return false; }
+/** Verify the deployed API reads this manifest format and product, returning the `/healthz` payload. */
+async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, signal: AbortSignal): Promise<Health> {
+  const health = await apiHealth(apiUrl, { signal, ...HEALTH_RETRY });
+  if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) {
+    throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
+  }
+  const reader = health.readers?.[product.modelId];
+  if (reader === undefined) {
+    throw new Error(`The deployed API reports no reader for ${product.modelId}; deploy it, then resume this build`);
+  }
+  if (reader !== await readerDigest(product)) {
+    throw new Error(`The deployed API reads ${product.modelId} builds differently from this publisher; deploy it, then resume this build`);
+  }
+  return health;
 }
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
@@ -306,8 +310,10 @@ export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): P
     if (!numericWind && !hasRenderedLayers) {
       throw new Error('Numeric map-data is required when no raster layers are rendered');
     }
+    const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
+    const health = await assertCompatibleApiReader(apiUrl, product, signal);
     // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
-    const coarseRaster = numericWind && hasRenderedLayers && await apiHasCapability(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, ARTIFACT_MAX_ZOOM_CAPABILITY, signal);
+    const coarseRaster = numericWind && hasRenderedLayers && (health.capabilities?.includes(ARTIFACT_MAX_ZOOM_CAPABILITY) ?? false);
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
       ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), ...(pinned?.forcingModel ? { forcingModel: pinned.forcingModel } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
