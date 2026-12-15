@@ -19,7 +19,7 @@ const windSources = {
   interpolated: 'Interpolated',
 };
 const cloudLabels = {
-  humidity: `Inferred cloud layer from profile humidity ≥${CLOUD_RH_THRESHOLD_PERCENT}%`,
+  humidity: `Moisture · RH ≥${CLOUD_RH_THRESHOLD_PERCENT}%`,
   potential: 'Potential cloud base',
 };
 

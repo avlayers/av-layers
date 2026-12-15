@@ -117,7 +117,7 @@ describe('Windgram review findings', () => {
     // Hour 0: ice-saturated (-18 °C, 80% liquid RH -> 94.66% mixed-phase RH) plus sub-ground warm-nose precip; fine terrain 1000 m.
     frames[0]!.profile.modelTerrainM = 1500;
     set(frames[0]!, { 'usable-lift-msl': 1900, 'usable-lift-agl': 900, 'sfc-temp-c': -3 });
-    add(frames[0]!, { 'precip-rate': 0.6, 'wind-10m-u': 5, 'wind-10m-v': 0 });
+    add(frames[0]!, { 'cloud-cover-low': 95, 'cloud-cover-mid': 95, 'cloud-cover-total': 95, 'precip-rate': 0.6, 'wind-10m-u': 5, 'wind-10m-v': 0 });
     const tdIce80 = dewpointFromTempAndRhC(-18, 80);
     frames[0]!.profile.levels = [level(840, 1600, 1.1, 0.5, 6, 0), level(540, 5000, -18, tdIce80, 14, 0), level(520, 5300, -18, tdIce80, 15, 0)];
 

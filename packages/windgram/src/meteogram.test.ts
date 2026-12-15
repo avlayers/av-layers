@@ -284,14 +284,13 @@ describe('Meteogram', () => {
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'r',
     });
-    // Hours whose low layer reads thinner than the model's low cloud.
-    const thin = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length).flatMap(h => {
+    const supported = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length).flatMap(h => {
       const layers = analyzeHourCloudLayers(h, hourSampling(h)).layers, low = layers.filter(l => l.baseM < (h.modelTerrainM ?? 0) + 2000);
-      return low.length && (h.surface.cloudCoverLowPercent ?? 0) - Math.max(...low.map(l => l.coverPercent)) >= 10 ? [{ h, layers }] : [];
+      return low.some(l => l.kind === 'stratiform' && l.coverPercent === h.surface.cloudCoverLowPercent) ? [{ h, layers }] : [];
     });
-    expect(thin.length).toBeGreaterThan(0);
+    expect(supported.length).toBeGreaterThan(0);
     const cells = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')];
-    for (const { h, layers } of thin) {
+    for (const { h, layers } of supported) {
       const cx = cursorX(drawn, h.validAt);
       const here = cells.filter(c => box(c).x0 < cx && box(c).x1 > cx);
       expect(here.length).toBeGreaterThan(0);
@@ -423,20 +422,19 @@ describe('Meteogram', () => {
       const mid = (l.baseM + l.topM) / 2 - (h.modelTerrainM ?? 0);
       return l.kind === 'stratiform' && mid > 2500 && mid < 6000 && l.coverPercent >= 20;
     });
-    const hours = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && midLayer(h));
-    expect(hours.length).toBeGreaterThan(0);
     const banded = (mid: number, tops: PublishedForecastHour['cloudBandTops'] = GFS_TOPS) =>
       withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverMidPercent: mid, cloudCoverHighPercent: 60, cloudCoverTotalPercent: 100 } })) }, tops);
+    const hours = banded(100).hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && midLayer(h));
+    expect(hours.length).toBeGreaterThan(0);
     const asIs = render({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 100 } })) }), clear = render(banded(0)), full = render(banded(100));
     const crossing = (d: ReturnType<typeof render>, cx: number, kind: string) => [...svg(d).querySelectorAll(`.wg-mg-cloud${kind}`)].filter(c => box(c).x0 < cx && box(c).x1 > cx).length;
     let dropped = 0;
     for (const h of hours) {
       const cx = cursorX(asIs, h.validAt), stratus = ':not(.is-cirrus):not(.is-cumulus)';
-      expect(crossing(clear, cx, stratus)).toBeLessThanOrEqual(crossing(asIs, cx, stratus));
-      if (crossing(clear, cx, stratus) < crossing(asIs, cx, stratus)) dropped++;
+      expect(crossing(clear, cx, stratus)).toBeLessThanOrEqual(crossing(full, cx, stratus));
+      if (crossing(clear, cx, stratus) < crossing(full, cx, stratus)) dropped++;
       // The model's full middle cover leaves the layer as the profile has it; cumulus and the high streak don't follow the middle band.
-      expect(crossing(full, cx, stratus)).toBe(crossing(asIs, cx, stratus));
-      expect(crossing(clear, cx, '.is-cumulus')).toBe(crossing(asIs, cx, '.is-cumulus'));
+      expect(crossing(clear, cx, '.is-cumulus')).toBe(crossing(full, cx, '.is-cumulus'));
       expect([crossing(clear, cx, '.is-cirrus'), crossing(asIs, cx, '.is-cirrus')]).toEqual([1, 0]);
     }
     expect(dropped).toBeGreaterThan(0);
@@ -466,7 +464,7 @@ describe('Meteogram', () => {
     // A band above the total (sources disagree) reads as the total — including profile-derived low cover when low is null.
     const readout = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 50, cloudCoverLowPercent: 60, cloudCoverMidPercent: 0, cloudCoverHighPercent: 90 } })) })).readout(lows[0]!.validAt);
     expect(readout).toContain('cloud 50% (low 50, mid 0, high 50)');
-    const lowBandHour = fc.hours.find(h => analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.altitudeBand === 'low' && l.coverPercent > 20))!;
+    const lowBandHour = fc.hours.find(h => analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.kind !== 'stratiform' && l.altitudeBand === 'low' && l.coverPercent > 20))!;
     expect(lowBandHour).toBeDefined();
     const lowFromProfile = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 20, cloudCoverLowPercent: null, cloudCoverMidPercent: 0, cloudCoverHighPercent: 0 } })) })).readout(lowBandHour.validAt);
     expect(lowFromProfile).toContain('cloud 20% (low 20, mid 0, high 0)');
@@ -497,7 +495,7 @@ describe('Meteogram', () => {
     const withCappedMidAbove = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 5200), 2000, 4000, 0));
     const withUncappedMidAbove = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 5200), 2000, 4000, 100));
     const upperLayers = analyzeHourCloudLayers(withCappedMidAbove[13]!, hourSampling(withCappedMidAbove[13]!)).layers;
-    expect(upperLayers.some(l => l.kind !== 'stratiform') && upperLayers.some(l => l.kind === 'stratiform' && l.topM > 5000)).toBe(true);
+    expect(upperLayers.length === 1 && upperLayers[0]!.kind !== 'stratiform').toBe(true);
     expect(shapeAt13(withCappedMidAbove).y0).toBeCloseTo(shapeAt13(dryCu).y0, 2);
     expect(shapeAt13(withUncappedMidAbove).y0).toBeLessThan(shapeAt13(dryCu).y0 - 5);
 
@@ -506,7 +504,7 @@ describe('Meteogram', () => {
     const withCappedMidBelow = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 4400), 4200, 5400, 0));
     const withUncappedMidBelow = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 4400), 4200, 5400, 100));
     const lowerLayers = analyzeHourCloudLayers(withCappedMidBelow[13]!, hourSampling(withCappedMidBelow[13]!)).layers;
-    expect(lowerLayers.some(l => l.kind === 'stratiform' && l.baseM < 4000 && l.topM > 4200)).toBe(true);
+    expect(lowerLayers.some(l => l.kind === 'stratiform')).toBe(false);
     expect(shapeAt13(withCappedMidBelow).y1).toBeCloseTo(shapeAt13(dryUpperCu).y1, 2);
     expect(shapeAt13(withUncappedMidBelow).y1).toBeGreaterThan(shapeAt13(dryUpperCu).y1 + 5);
   });
@@ -560,7 +558,7 @@ describe('Meteogram', () => {
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'c',
     });
     const clearLow = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && (h.surface.cloudCoverLowPercent ?? 100) < 5 &&
-      analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.topM < (h.modelTerrainM ?? 0) + 2000 && l.coverPercent >= 50));
+      analyzeHourCloudLayers(h, hourSampling(h)).moisture.some(l => l.topM < (h.modelTerrainM ?? 0) + 2000 && l.maxRh >= 90));
     expect(clearLow.length).toBeGreaterThan(0);
     // The same hours with the model's low cover at its total: the humid layer then draws down to its base.
     const lowFull = renderMeteogram({
@@ -576,7 +574,7 @@ describe('Meteogram', () => {
     }
   });
 
-  it('shades a deep deck reaching past 2 km by its share of depth above 2 km, as one shape', async () => {
+  it('keeps a low deck at the low fraction even when total cover is higher', async () => {
     const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
@@ -586,7 +584,7 @@ describe('Meteogram', () => {
     const here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
     expect(h.surface.cloudCoverTotalPercent! - h.surface.cloudCoverLowPercent!).toBeGreaterThan(20);
     expect(here).toHaveLength(1);
-    expect(shade(here[0]!)).toBeGreaterThan(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100 + 0.15);
+    expect(shade(here[0]!)).toBeCloseTo(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100, 2);
   });
 
   it('keeps the shapes of one hour apart inside the hour, not only at its edges', async () => {
@@ -622,7 +620,7 @@ describe('Meteogram', () => {
     }
   });
 
-  it('draws a real high layer from the profile, and no streak over it where the model has no bands of its own', async () => {
+  it('omits a humid upper layer when the model lacks high cover', async () => {
     const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
@@ -630,7 +628,8 @@ describe('Meteogram', () => {
     });
     const cx = cursorX(drawn, fc.hours[9]!.validAt), here = [...svg(drawn).querySelectorAll('.wg-mg-cloud')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
     expect(here.filter(c => c.classList.contains('is-cirrus'))).toHaveLength(0);
-    expect(Math.max(...here.map(shade))).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.4);
+    expect(here).toHaveLength(1);
+    expect(shade(here[0]!)).toBeCloseTo(0.06 + 0.84 * fc.hours[9]!.surface.cloudCoverLowPercent! / 100, 2);
   });
 
   it('draws layers overlapping in height as one shape', async () => {

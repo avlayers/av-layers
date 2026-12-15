@@ -138,7 +138,7 @@ describe('Point windgram panel', () => {
     expect(renderWindgramKey('imperial', false)).toContain('after 236 ft/min sink');
     for (const text of ['after 1.2 m/s sink', 'wg-key-backdrops', 'Neutral sky', 'Inversion', 'data-key-hover-dial']) expect(hybridMetric).toContain(text);
     // Wording: modeled ascent aloft, inferred moisture ranges, lift line samples, missing data, secondary disclosure.
-    const wording = ['Ascent aloft', 'Moisture', 'RH 83 / 89 / 94%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
+    const wording = ['Ascent aloft', 'Moisture', 'RH ≥ 83%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
     for (const text of wording) expect(hybridMetric).toContain(text);
     expect(hybridMetric).not.toContain('stable wave');
     // More: one icon row per guide line, labelled as the chart titles it, no prose; the DSM ground row only on DSM builds.
@@ -238,15 +238,15 @@ describe('Point windgram panel', () => {
       expect(mark.x).toBeLessThanOrEqual(p.left + p.width);
     }
 
-    // 4) F05A: 0.5% cloud cover with a 95% RH moist layer keeps SKY 1% and reports Moist RH.
+    // 4) F05A: 0.5% cloud cover with a 95% RH moist layer does not add a cloud base.
     const hour = site.hours[1];
     const f05aSurface = { ...hour.surface, cloudCoverTotalPercent: 0.5, cloudCoverLowPercent: 0.5 };
     const f05a = { ...hour, surface: f05aSurface, levels: [level(880, 1700, 10, 9.3, 3, 2), level(850, 2000, 8, 7.3, 4, 2)] };
     t.paint({
       ...baseR, heightM: 1600, cloudCoverTotalPercent: 0.5, cloudCoverLowPercent: 0.5, relativeHumidityPercent: 70, cloudHumidityPercent: 70, cloud: null,
-      cloudLayers: analyzeHourCloudLayers(f05a, hourSampling(f05a), 4000).layers, activeCloudLayer: null, nearestCloudBaseAboveM: 1700,
+      cloudLayers: analyzeHourCloudLayers(f05a, hourSampling(f05a), 4000).layers, activeCloudLayer: null, nearestCloudBaseAboveM: null,
     }, '100 m AGL', '1,600 m MSL');
-    expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['SKY 1%', 'Moist RH · Base +100 m']);
+    expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['CLR', 'Clear · RH 70%']);
 
     // F05B: 80% total cover with no humidity renders SKY 80% and Local RH — (never HI 80% / High cirrus).
     const f05bSurface = { ...hour.surface, cloudCoverTotalPercent: 80, cloudCoverLowPercent: null };

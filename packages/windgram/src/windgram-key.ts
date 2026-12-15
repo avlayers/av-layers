@@ -4,11 +4,10 @@ import { formatNumber } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
 import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
-import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
+import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { boltPath, CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, missingDataPattern, SVG_NS } from './windgram-markup.ts';
-import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { windgramSeriesDefinitions } from './windgram-view.ts';
 import { barbGeometry } from './wind-barb.ts';
 
@@ -140,9 +139,7 @@ export function renderWindgramKey(
   );
   const cloudDeck = icon(
     `<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>` +
-    '<rect x="4" y="8.2" width="8" height="2" rx="1" fill="#e2e8f0" fill-opacity=".52"/>' +
-    '<rect x="16" y="8.2" width="10" height="2" rx="1" fill="#e2e8f0" fill-opacity=".52"/>' +
-    '<path d="M2 15C8 13.5 15 13 30 14.2L30 20L2 20Z" fill="#f8fafc" fill-opacity=".68"/>',
+    '<path d="M5 8h22M5 14h22" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" stroke-dasharray=".1 5" opacity=".45"/>',
   );
   // A storm hour: the bolt over the plot's top strip.
   const storm = icon(`<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/><path d="${boltPath(16, 3, 14)}" fill="#ffd400" stroke="#262034" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke"/>`);
@@ -171,7 +168,7 @@ export function renderWindgramKey(
     `<div class="wg-key-item">${nativeLift}<div><strong>Model lift top</strong><span>Beyond map hours</span></div></div>` +
     `<div class="wg-key-item">${cumulus}<div><strong>Cu / OD</strong></div></div>` +
     (storms ? item(storm, 'Storm') : '') +
-    `<div class="wg-key-item">${cloudDeck}<div><strong>Moisture</strong><span>RH ${CLOUD_SCT_RH_PERCENT} / ${CLOUD_BKN_RH_PERCENT} / ${CLOUD_RH_THRESHOLD_PERCENT}%</span></div></div>` +
+    `<div class="wg-key-item">${cloudDeck}<div><strong>Moisture</strong><span>RH ≥ ${CLOUD_SCT_RH_PERCENT}%</span></div></div>` +
     `<div class="wg-key-item">${ascentIcon}<div><strong>Ascent aloft</strong></div></div>` +
     `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))}</strong></div></div>` +
     `<div class="wg-key-item">${missing}<div><strong>No data</strong></div></div>` +

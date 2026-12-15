@@ -31,7 +31,7 @@ describe('Windgram physics', () => {
     // Day 2: completely dead overcast day (w* = 0, no usable lift, saturated RH >= 95% cloud layer, and an elevated unstable lapse layer aloft that must NOT paint a false thermal blob!)
     for (const i of [4, 5, 6, 7]) {
       noLift(frames[i]!);
-      set(frames[i]!, { 'cloud-cover-total': 100 });
+      set(frames[i]!, { 'cloud-cover-total': 100, 'cloud-cover-low': 100 });
       // Saturated overcast cloud layer at 2400..3000m (T === Td)
       frames[i]!.profile.levels[1]!.dewPointC = frames[i]!.profile.levels[1]!.temperatureC;
       frames[i]!.profile.levels[2]!.dewPointC = frames[i]!.profile.levels[2]!.temperatureC;
