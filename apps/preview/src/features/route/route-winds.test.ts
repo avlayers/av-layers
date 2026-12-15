@@ -157,7 +157,7 @@ describe('route winds', () => {
     expect(requested.some(url => url.includes(`/field-${OVERVIEW_TERRAIN_FIELD}/`))).toBe(false);
   });
 
-  it('reads route winds cleanly on v6 20-mode overview frames', async () => {
+  it('reads route winds cleanly on v6 24-mode overview frames', async () => {
     const { build, descriptor } = makeBuild(true, 6);
     const { fetchImpl } = makeFetch(descriptor, 1800);
     const reader = new RouteWinds('https://api.test', new WindDataCache(), fetchImpl);

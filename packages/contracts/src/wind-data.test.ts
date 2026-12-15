@@ -61,14 +61,14 @@ it('admits frames without overview levels and validates every overview page agai
   expect(() => assertWindFrameLayout(parseWindFrame(bytes(descriptor)), grids)).not.toThrow();
   expect(windFrameParts(descriptor).map(part => part.kind)).toEqual(['wind', 'fine', 'lift-2', 'lift-4']);
   const overview = [2, 4].map(stride => ({ stride, shards: shards(windOverviewLayout(grids.native, stride, 4)) }));
-  // 513 tiles, published once per mode (12 modes in versions 4–5, 20 modes in version 6).
+  // 513 tiles, published once per mode (12 modes in versions 4–5, 24 modes in version 6).
   expect(overview[0].shards.map(part => part.count)).toEqual([...Array<number>(12).fill(512), 513 * 12 - 12 * 512]);
   expect(overview[0].shards[12].bytes).toBe(12 * WIND_OVERVIEW_CHUNK_BYTES);
   descriptor.overview = overview;
   expect(() => assertWindFrameLayout(parseWindFrame(bytes(descriptor)), grids)).not.toThrow();
   expect(() => assertWindFrameLayout({ ...descriptor, version: 6 }, grids)).toThrow('layout mismatch');
   const overviewV6 = [2, 4].map(stride => ({ stride, shards: shards(windOverviewLayout(grids.native, stride, 6)) }));
-  expect(overviewV6[0].shards.map(part => part.count)).toEqual([...Array<number>(20).fill(512), 513 * WIND_OVERVIEW_MODES - 20 * 512]);
+  expect(overviewV6[0].shards.map(part => part.count)).toEqual([...Array<number>(24).fill(512), 513 * WIND_OVERVIEW_MODES - 24 * 512]);
   expect(() => assertWindFrameLayout(parseWindFrame(bytes({ ...descriptor, version: 6, overview: overviewV6 })), grids)).not.toThrow();
   expect(() => assertWindFrameLayout({ ...descriptor, version: 5, overview: overviewV6 }, grids)).toThrow('layout mismatch');
   expect(windFrameParts(descriptor).map(part => part.kind)).toEqual(['wind', 'fine', 'overview-2', 'overview-4', 'lift-2', 'lift-4']);
@@ -167,13 +167,13 @@ it('rejects malformed overview chunks', () => {
 
 it('maps wind heights to modes and gives each mode a consecutive run of chunk ids', () => {
   expect((['surface', 20, 4000, 'lift', 123] as const).map(height => overviewMode(height))).toEqual([0, 1, 10, WIND_LIFT_MODE, -1]);
-  expect(WIND_MSL_HEIGHTS.map(height => overviewMode(height, 'msl'))).toEqual([12, 13, 14, 15, 16, 17, 18, 19]);
-  expect([overviewMode('surface', 'msl', 5), overviewMode('lift', 'msl', 5), overviewMode(1500, 'msl', 5), overviewMode(1500, 'msl', 6), overviewMode(20, 'msl', 6)]).toEqual([0, WIND_LIFT_MODE, -1, 14, -1]);
+  expect(WIND_MSL_HEIGHTS.map(height => overviewMode(height, 'msl'))).toEqual([12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+  expect([overviewMode('surface', 'msl', 5), overviewMode('lift', 'msl', 5), overviewMode(1500, 'msl', 5), overviewMode(100, 'msl', 6), overviewMode(1500, 'msl', 6), overviewMode(4000, 'msl', 6), overviewMode(20, 'msl', 6)]).toEqual([0, WIND_LIFT_MODE, -1, 12, 17, -1, -1]);
   const ids = new Set<number>();
   for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) for (let tile = 0; tile < 3; tile++) ids.add(overviewChunkId(mode, tile, 3));
   expect([...ids]).toEqual(Array.from({ length: 3 * WIND_OVERVIEW_MODES }, (_, id) => id));
   expect(windOverviewLayout({ width: 259, height: 2 }, 4, 5)).toMatchObject({ tiles: 3, modes: 12, count: 36, chunkBytes: 5120, pages: 1 });
-  expect(windOverviewLayout({ width: 259, height: 2 }, 4)).toMatchObject({ tiles: 3, modes: 20, count: 60, chunkBytes: 5120, pages: 1 });
+  expect(windOverviewLayout({ width: 259, height: 2 }, 4)).toMatchObject({ tiles: 3, modes: 24, count: 72, chunkBytes: 5120, pages: 1 });
 });
 
 it('stores cells as byte planes and reads them back unchanged', async () => {

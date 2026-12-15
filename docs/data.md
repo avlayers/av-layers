@@ -249,8 +249,8 @@ Little-endian binary chunk layouts:
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. Versions 4
   and 5 carry `12` modes: `0` = `surface`, `1..10` = fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and `11` = top of lift.
-  Version 6 appends `8` fixed MSL heights (`12..19` =
-  `500, 1000, 1500, 2000, 2500, 3000, 4000, 5500 m MSL`, `20` modes in all), storing
+  Version 6 appends `12` fixed MSL heights (`12..23` =
+  `100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500 m MSL`, `24` modes in all), storing
   cells at or below fine DEM terrain or below an intact wind column's lowest valid
   level with status `1` (`no-usable-lift`), and resolving every pyramid stride from
   exact native-cell counts and sums.

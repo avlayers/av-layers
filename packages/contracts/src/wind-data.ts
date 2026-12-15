@@ -4,12 +4,12 @@ import type { Grid } from './geometry.ts';
 import type { LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
-export const WIND_MSL_HEIGHTS = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5500] as const;
+export const WIND_MSL_HEIGHTS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4500, 5500] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
 /** Overview mode index for top of usable lift (`0` = surface, `1..10` = `WIND_HEIGHTS` AGL, `11` = top of lift). */
 export const WIND_LIFT_MODE = WIND_HEIGHTS.length + 1;
 const WIND_LEGACY_OVERVIEW_MODES = WIND_LIFT_MODE + 1;
-/** Wind heights a version 6 overview carries: `0..11` as in versions 4–5, plus `12..19` = `WIND_MSL_HEIGHTS` MSL. */
+/** Wind heights a version 6 overview carries: `0..11` as in versions 4–5, plus `12..23` = `WIND_MSL_HEIGHTS` MSL. */
 export const WIND_OVERVIEW_MODES = WIND_LEGACY_OVERVIEW_MODES + WIND_MSL_HEIGHTS.length;
 const overviewModesFor = (version = WIND_FRAME_VERSION): number => version >= 6 ? WIND_OVERVIEW_MODES : WIND_LEGACY_OVERVIEW_MODES;
 export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;

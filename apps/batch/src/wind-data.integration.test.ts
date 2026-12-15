@@ -230,6 +230,10 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
   expect(overviewStatus(chunk(1), 0)).toBe(0);
   expect(overviewStatus(chunk(overviewMode(4000)), 0)).toBe(STATUS_UNAVAILABLE);
   expect(overviewU(chunk(overviewMode(4000)), 0)).toBe(0);
+  expect(overviewStatus(chunk(overviewMode(100, 'msl')), 0)).toBe(STATUS_VALID);
+  expect(overviewU(chunk(overviewMode(100, 'msl')), 0)).toBeCloseTo(1.82, 2);
+  expect(overviewStatus(chunk(overviewMode(250, 'msl')), 0)).toBe(STATUS_VALID);
+  expect(overviewU(chunk(overviewMode(250, 'msl')), 0)).toBeCloseTo(3.18, 2);
   expect(overviewStatus(chunk(overviewMode(500, 'msl')), 0)).toBe(STATUS_VALID);
   expect(overviewU(chunk(overviewMode(500, 'msl')), 0)).toBeCloseTo(5.45, 2);
   expect(overviewStatus(chunk(overviewMode(5500, 'msl')), 0)).toBe(STATUS_UNAVAILABLE);
@@ -280,7 +284,12 @@ it('encodes v6 MSL overview modes on fixed MSL surfaces and masks underground ri
   // By contrast, 1500 m AGL in cell 0 averages (400+1500)=1900 m and (2200+1500)=3700 m -> u = 28 m/s (proving MSL and AGL modes stay distinct).
   const agl1500 = chunk2(overviewMode(1500, 'agl'));
   expect(overviewU(agl1500, 0)).toBeCloseTo(28, 2);
-  // Every configured MSL height above 2400 m is valid across both cells at its exact MSL wind speed.
+  // Below 400 m (100 m and 250 m MSL), both the 400 m valley and 2200–2400 m ridges are underground.
+  for (const msl of [100, 250] as const) {
+    const view = chunk2(overviewMode(msl, 'msl'));
+    expect([overviewStatus(view, 0), overviewStatus(view, 1)]).toEqual([STATUS_NO_LIFT, STATUS_NO_LIFT]);
+  }
+  // Every configured MSL height above 2400 m (2500, 3000, 3500, 4500, 5500 m) is valid across both cells at its exact MSL wind speed.
   for (const msl of WIND_MSL_HEIGHTS.filter(h => h >= 2500)) {
     const view = chunk2(overviewMode(msl, 'msl'));
     expect([overviewStatus(view, 0), overviewStatus(view, 1)]).toEqual([STATUS_VALID, STATUS_VALID]);

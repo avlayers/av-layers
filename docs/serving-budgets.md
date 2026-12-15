@@ -137,8 +137,8 @@ combined work across all grids selected by a request.
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
-  admission reserves 21,968 B for the configured GFS coverage with nine scalar
-  fields (including `overview-terrain-m`), and HRDPS, the largest, 27,528 B; a
+  admission reserves 22,544 B for the configured GFS coverage with nine scalar
+  fields (including `overview-terrain-m`), and HRDPS, the largest, 29,256 B; a
   dense GFS frame would need about 34 KiB.
   The build layout reads the shared layout pinned by the map-data root. Older
   roots read every map frame descriptor, 8 at a time. A 32-entry, 256 KiB cache
