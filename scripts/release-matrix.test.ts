@@ -6,16 +6,7 @@ import { createWholeDomainDescriptors, manifestV5Schema } from '@av/contracts';
 import { classify, collectBuilds, matrix, packDaysFor, parseApiBase } from './release-matrix.js';
 import index from '../tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
-const WRITERS: Record<string, { star: string; stormLevel: boolean }> = {
-  '96ef50ba': { star: 'v3', stormLevel: false },
-  '857480b8': { star: 'v3', stormLevel: false },
-  f1aac860: { star: 'v5', stormLevel: false },
-  bb33d934: { star: 'v5', stormLevel: false },
-  ff58380d: { star: 'v6', stormLevel: true },
-  '8454aff4': { star: 'v7', stormLevel: true },
-  '5772d945': { star: 'v8', stormLevel: true },
-  '0dd512a2': { star: 'v9', stormLevel: true }
-};
+const WRITERS: Record<string, string> = { ff58380d: 'v6', '8454aff4': 'v7', '5772d945': 'v8', '0dd512a2': 'v9' };
 
 it.each(index)('classifies the retained writer $file', entry => {
   const corpus = JSON.parse(gunzipSync(readFileSync(new URL(`../tests/fixtures/retained-writers/${entry.file}`, import.meta.url))).toString()) as {
@@ -23,24 +14,23 @@ it.each(index)('classifies the retained writer $file', entry => {
   };
   const manifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product }), writer = WRITERS[entry.sourceRevision.slice(0, 8)]!;
-  expect(build).toMatchObject({ star: writer.star, stormLevel: writer.stormLevel, liftRaster: true, earlierCoverage: false });
-  expect(build.convergence).toBeUndefined();
+  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyCloudSupport: true, liftRaster: true, earlierCoverage: false });
 });
 
 const build = (model: string, buildId: string, uses: { star?: string; liftRaster?: boolean; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
   model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
-  earlierCoverage: false, liftRaster: false, stormLevel: true, ...uses
+  earlierCoverage: false, legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
 });
 
 it('dates each capability by the builds that still use it', () => {
   const rows = Object.fromEntries(matrix([
     build('gfs', '1', { star: 'v6', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
-    build('icon', '1', { star: 'v5' }), build('icon', '3', { star: 'v5' }), build('icon', '4', {})
+    build('icon', '1', { star: 'v7' }), build('icon', '3', { star: 'v7' }), build('icon', '4', {})
   ], 6).map(row => [row.id, row]));
-  expect(rows['convergence v2 descriptors']).toMatchObject({ builds: 0, until: null });
+  expect(rows['earlier cloud support caveat']).toMatchObject({ builds: 0, until: null });
   // The API reads a legacy star build until it expires; each variant is dated on its own.
   expect(rows['star v6 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
-  expect(rows['star v5 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
+  expect(rows['star v7 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
   // GFS's newest build still has lift rasters.
   expect(rows['lift palette rasters']).toMatchObject({ builds: 2, until: 'newest', code: expect.stringContaining('legacyLiftDelivery') });
   expect(rows['lift palette rasters']?.code).toContain('#478');

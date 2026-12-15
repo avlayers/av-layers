@@ -217,7 +217,8 @@ it.each([INDEXED_PRODUCT, SPLIT_PRODUCT])('includes native cloud support on the 
   expect(terrainColumnMethodForProduct(product)).toBe(method);
   expect(method.requiredInputs).toContain('nativeCloudSupport');
   expect(method.inputs.nativeCloudSupport).toMatchObject({ quantity: 'native-cloud-support-flags', units: 'code', verticalReference: 'native model column' });
-  expect(method.caveats).toContain('Cloud support flags combine available positive-weight native-column diagnostics.');
+  expect(method.caveats.at(-1)).toMatch(/Cloud support.*greatest weight.*lowest row-major index/);
+  expect(TERRAIN_CLEARANCE_METHOD.caveats).toContain(method.caveats.at(-1));
   expect(methodDescriptorSchema.safeParse(method).success).toBe(true);
   expect(METHODS[method.id]).toBe(method);
 });

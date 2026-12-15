@@ -42,14 +42,13 @@ it.each(index)('reads $file through the candidate Worker and client', async entr
   const product = { ...getProduct(corpus.model)!, ...corpus.product }, app = createApp({ products: { [corpus.model]: product } });
   expect(createWholeDomainDescriptors(product).layers['star-rating']!.methodId).toMatch(/-v14$/);
   const env = workerEnv(bucket);
-  const storedCloudFlags = entry.methods.some(id => /^native-soaring(?:-[a-z0-9-]+)?-v(?:[3-9]|\d{2,})$/.test(id));
   for (const [kind, saved] of Object.entries(corpus.responses)) {
     const response = await fetchApi(app, saved.path, env);
     expect(response.status, `${kind}: ${await response.clone().text()}`).toBe(200);
     const received = new Uint8Array(await response.arrayBuffer());
     // Version-1 route packs retain their writer bytes; today's client marks their categorical support incomplete.
     if (kind === 'tile' || kind === 'route') expect(received, kind).toEqual(bytes(saved.bytes));
-    else if (kind === 'profile' && storedCloudFlags) {
+    else if (kind === 'profile') {
       // Synthetic v3 retained corpora were captured with thermal-velocity support=0 before /profile read stored cloud flags.
       const expected = profileResponseSchema.parse(json(saved.bytes));
       const adjusted = { ...expected, frames: expected.frames.map(frame => {

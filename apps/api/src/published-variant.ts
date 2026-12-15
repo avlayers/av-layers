@@ -1,4 +1,4 @@
-import { createWholeDomainDescriptors, LEGACY_CONVERGENCES, LEGACY_STARS, sameJsonValue, type LayerId, type LegacyConvergence, type LegacyStar, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { createWholeDomainDescriptors, LEGACY_STARS, sameJsonValue, type LayerId, type LegacyStar, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 /**
  * Copies the prose a build was published with (layer labels, attribution, coverage description) and its earlier method
@@ -36,39 +36,23 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
 export const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {};
 export const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
 
-const legacyVersion = (variant: string): number => variant === 'pre-upfit' ? 1 : Number(variant.slice(1));
+const LEGACY_CLOUD_SUPPORT = 'Cloud support flags combine available positive-weight native-column diagnostics.';
 
-function candidatesFor<T extends string>(methodId: string | undefined, legacy: readonly T[]): readonly (T | undefined)[] {
-  if (!methodId) return [undefined];
-  const ver = Number(methodVersion.exec(methodId)?.[2]);
-  if (!Number.isFinite(ver)) return [undefined, ...legacy];
-  let targetVer: number | undefined;
-  for (const variant of legacy) {
-    const v = legacyVersion(variant);
-    if (v >= ver) targetVer = v;
-  }
-  if (targetVer === undefined) return [undefined];
-  return [...legacy.filter(variant => legacyVersion(variant) === targetVer), undefined];
-}
-
-/**
- * The descriptors a build was published under: today's (no legacy variant) or a legacy convergence or star rating the
- * API still reads; undefined when none matches. Delete each legacy branch once
- * builds published before that change have expired (`pnpm release:matrix` lists the retained builds that use one).
- */
-export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar; legacyLiftDelivery?: true } | undefined {
+/** Reconstruct only the variants retained builds need. Retire each with its row in pnpm release:matrix. */
+export function publishedVariant(m: ManifestV5, product: ProductDefinition): { star?: LegacyStar; legacyLiftDelivery: boolean; legacyCloudSupport: boolean } | undefined {
   const admitted = { ...product, layers: m.layers };
-  const legacyLiftDelivery = m.descriptors.layers['usable-lift-msl']?.delivery !== 'samples-only';
-  for (const convergence of candidatesFor(m.descriptors.layers['bl-convergence']?.methodId, LEGACY_CONVERGENCES)) {
-    for (const star of candidatesFor(m.descriptors.layers['star-rating']?.methodId, LEGACY_STARS)) {
-      const expected = createWholeDomainDescriptors(admitted, {
-        legacyConvergence: convergence, legacyStar: star,
-        ...(legacyLiftDelivery ? { legacyLiftDelivery: true } : {})
-      });
-      if (sameJsonValue(m.descriptors, withPublishedPresentation(expected, m))) {
-        return { convergence, star, ...(legacyLiftDelivery ? { legacyLiftDelivery: true } : {}) };
-      }
+  const lift = m.descriptors.layers['usable-lift-msl'];
+  const legacyLiftDelivery = lift?.delivery !== 'samples-only';
+  const legacyCloudSupport = m.descriptors.methods[lift?.methodId]?.caveats.at(-1) === LEGACY_CLOUD_SUPPORT;
+  const version = LEGACY_STARS.find(v => m.descriptors.layers['star-rating']?.methodId.endsWith(`-${v}`));
+  // Earlier method ids may also carry today's content.
+  for (const star of version ? [version, undefined] : [undefined]) {
+    const expected = withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyStar: star, legacyLiftDelivery }), m);
+    if (legacyCloudSupport) {
+      const method = expected.methods[expected.layers['usable-lift-msl'].methodId]!;
+      method.caveats[method.caveats.length - 1] = LEGACY_CLOUD_SUPPORT;
     }
+    if (sameJsonValue(m.descriptors, expected)) return { star, legacyLiftDelivery, legacyCloudSupport };
   }
   return undefined;
 }

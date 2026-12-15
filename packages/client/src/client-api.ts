@@ -466,9 +466,7 @@ export class ApiClient extends ForecastClient {
     const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
     const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
       const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
-      const decoded = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
-      const cycle = response.headers.get(DEVICE_HEADER) === '1' ? response.headers.get('x-av-cycle') : null;
-      return cycle && Number.isFinite(Date.parse(cycle)) ? { ...decoded, cycle } : decoded;
+      return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
     }, priority);
     let pack;
     try { pack = await read(`${url}&version=2`); }
@@ -476,7 +474,7 @@ export class ApiClient extends ForecastClient {
       if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
       pack = await read(url);
     }
-    if ((pack.buildId !== build.manifest.buildId && !pack.cycle) || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
+    if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
     return pack;
   }
 

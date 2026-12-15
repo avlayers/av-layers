@@ -83,11 +83,6 @@ function dayOffsetMs(grid: Grid): number {
   return ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
 }
 
-/** Local solar day number (starting at `ROUTE_PACK_DAY_START_HOUR`) for `validTime` on `grid`. */
-export function routePackDay(validTime: string, grid: Grid): number {
-  return Math.floor((Date.parse(validTime) + dayOffsetMs(grid)) / 86_400_000);
-}
-
 /**
  * The run's frames in packs, as `[first, count]`: a pack ends where solar time at the centre of `grid` passes
  * 03:00, or at `ROUTE_PACK_FRAMES` frames, so a day's flying reads one pack per block. A grid that wraps the globe
@@ -124,8 +119,6 @@ interface RoutePackHeader {
  * code in its low two bits and its support bits above.
  */
 export interface RoutePack extends RoutePackHeader {
-  /** Set by the client when a service worker served a fallback build's pack; used to align frames by valid time. */
-  readonly cycle?: string;
   readonly values: Int16Array;
   readonly flags: Uint8Array;
   /** Version 2 keeps categorical values on their native cells, layer then frame then cell. */

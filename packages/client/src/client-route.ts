@@ -99,7 +99,7 @@ export interface RoutePackKey { readonly block: readonly [number, number]; reado
 
 interface Neighbour { readonly pack: string; readonly index: number; readonly row: number; readonly column: number; readonly weight: number }
 /** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
-type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly validMs: number; readonly nativeCell: number | null } | null;
+type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
 const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();
@@ -131,28 +131,22 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
     const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
     const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
     const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
-    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame!, validMs: Date.parse(frames[frameIndex]!.validTime), nativeCell: donor?.index ?? null };
+    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame!, nativeCell: donor?.index ?? null };
   });
   return { reads, packs: [...packs.values()] };
 }
 
-/** Frame index in `pack` matching `read`: exact index/id on the pinned build, or valid-time aligned on a fallback build. */
-function packFrameIndex(build: PinnedBuild, pack: RoutePack, read: NonNullable<RoutePackRead>): number {
-  if (pack.buildId === build.manifest.buildId) return pack.frames[read.frame] === read.frameId ? read.frame : -1;
-  if (!pack.cycle) return -1;
-  const hours = (read.validMs - Date.parse(pack.cycle)) / 3_600_000;
-  if (!Number.isInteger(hours) || hours < 0) return -1;
-  return pack.frames.indexOf(`f${hours < 1000 ? `${1000 + hours}`.slice(1) : hours}`);
-}
-
 /**
  * The route values at `read` from loaded `packs`, reduced from the cells around it as `/samples` reduces them; null
- * when it reads nothing, a pack is missing, or neighbours come from different builds.
+ * unless every neighbour has the pinned build and frame.
  */
 export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>): RouteSampleValues | null {
-  if (!read || !read.neighbours.length) return null;
-  const first = packs.get(read.neighbours[0]!.pack);
-  if (!first || read.neighbours.some(n => { const pack = packs.get(n.pack); return !pack || pack.buildId !== first.buildId; })) return null;
+  if (!read?.neighbours.length) return null;
+  const frame = read.frame;
+  for (const neighbour of read.neighbours) {
+    const pack = packs.get(neighbour.pack);
+    if (pack?.buildId !== build.manifest.buildId || pack.frames[frame] !== read.frameId) return null;
+  }
   const layers: Record<string, FrameSampleLayer> = {};
   for (const layer of ROUTE_LAYERS) {
     let neighbours = read.neighbours;
@@ -160,8 +154,8 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
     if (categorical && fine && read.neighbours.some(n => packs.get(n.pack)?.version === 2)) {
       for (const neighbour of read.neighbours) {
         const pack = packs.get(neighbour.pack)!, native = pack.native, cell = read.nativeCell === null ? -1 : native?.cells.indexOf(read.nativeCell) ?? -1;
-        const l = native?.layers.indexOf(layer) ?? -1, frame = packFrameIndex(build, pack, read);
-        if (!native || cell < 0 || l < 0 || frame < 0) continue;
+        const l = native?.layers.indexOf(layer) ?? -1;
+        if (!native || cell < 0 || l < 0) continue;
         const i = (l * pack.frames.length + frame) * native.cells.length + cell, raw = native.values[i]!;
         let sample;
         try { sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
@@ -175,8 +169,8 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
       neighbours = [{ ...nearest, weight: 1 }];
     }
     const cells = neighbours.map(n => {
-      const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer), frame = packFrameIndex(build, pack, read);
-      if (l < 0 || frame < 0) return null;
+      const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer);
+      if (l < 0) return null;
       const i = (l * pack.frames.length + frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
       return { flags: pack.flags[i]!, value: raw === ROUTE_PACK_NULL ? NaN : raw / pack.scales[l]! };
     });

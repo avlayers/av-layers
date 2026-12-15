@@ -20,8 +20,6 @@ export interface PackBuild {
   readonly held: boolean;
   /** When the run became held: of two runs of one cycle, the later one is the correction. */
   readonly heldAt?: number;
-  /** Local solar day number (`routePackDay`) of the run's first rendered frame (`day=0`), for cross-build route-pack alignment. */
-  readonly day0?: number;
   /** Unresolved chunk or route-block keys by class when required data was absent; omitted when complete. */
   readonly missing?: PackBuildMissing;
   /** Set when the catalog listed this model unavailable and the device kept its last held run. */

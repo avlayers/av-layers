@@ -1,6 +1,6 @@
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import type { PinnedBuild } from '@av/client';
-import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, LAYER_IDS, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
@@ -195,17 +195,13 @@ export const scalarLayer = (layer: LayerId): ScalarLayerRecord | null => {
   return scalar && FIELD_ENCODINGS[layer] ? scalar : null;
 };
 
-const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary layer', TERRAIN_FLOW_REMOVED_HELP = 'Rising and sinking air, terrain flow removed';
-/**
- * A scalar layer's help as `build` draws it: retained version 1 Convergence draws the whole motion (delete with
- * `legacyConvergence: 'v1'`), and a grid coarser than the method's `maximumAloftRemovalSpacingM` removes terrain flow only.
- */
+const TERRAIN_FLOW_REMOVED_HELP = 'Rising and sinking air, terrain flow removed';
+/** Grids coarser than maximumAloftRemovalSpacingM remove terrain flow only. */
 export function scalarHelp(layer: LayerId, build: PinnedBuild | null): string {
   const help = scalarLayer(layer)?.help ?? '', descriptor = build?.manifest.descriptors.layers[layer], methodId = descriptor?.methodId;
   // CAPE names the model's parcel, which decides how it reads at night.
   if (layer === 'cape-jkg') { const parcel = CAPE_PARCEL[String(descriptor?.definition?.parcel)]; return parcel ? `${help}, ${parcel}` : help; }
   if (layer !== 'bl-convergence' || !build || !methodId) return help;
-  if (isWholeMotionConvergence(methodId)) return WHOLE_MOTION_CONVERGENCE_HELP;
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
   return grid && gridSpacingM(grid) > (build.manifest.descriptors.methods[methodId]?.parameters.maximumAloftRemovalSpacingM ?? 0) ? TERRAIN_FLOW_REMOVED_HELP : help;
 }

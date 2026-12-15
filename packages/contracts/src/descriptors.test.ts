@@ -1,23 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { createWholeDomainDescriptors, LEGACY_STARS, type LegacyConvergence, type LegacyStar } from './descriptors.js';
-import { cloudBandTops, CONVERGENCE_LAYER_IDS, lowCloudBandTop, renderedLayers } from './layers.js';
+import { createWholeDomainDescriptors, LEGACY_STARS, type LegacyStar } from './descriptors.js';
+import { cloudBandTops, lowCloudBandTop, renderedLayers } from './layers.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { getProduct, PRODUCTS } from './products.js';
-
-// The convergence layers and method of every earlier generation, as the code that published them described them.
-const published: Record<string, unknown> = JSON.parse(readFileSync(new URL('./fixtures/convergence-legacy-descriptors.json', import.meta.url), 'utf8'));
-
-it.each(['gfs', 'icon-eu'].flatMap(modelId => (['v2', 'v1', 'pre-upfit'] as const).map(generation => [modelId, generation] as const)))(
-  'regenerates the %s convergence descriptors that %s builds published', (modelId, generation: LegacyConvergence) => {
-    // Those builds carried no `bl-w`.
-    const product = PRODUCTS.find(item => item.modelId === modelId)!, layers = product.layers.filter(layer => layer !== 'bl-w');
-    const descriptors = createWholeDomainDescriptors({ ...product, layers }, { legacyConvergence: generation });
-    const methodId = descriptors.layers['bl-convergence']!.methodId;
-    expect({ layers: Object.fromEntries(CONVERGENCE_LAYER_IDS.filter(id => id !== 'bl-w').map(id => [id, descriptors.layers[id]])), method: descriptors.methods[methodId] })
-      .toEqual(published[`${modelId}/${generation}`]);
-  });
 
 // The star layers and method as earlier builds published them, from the code that published them.
 const publishedStar = (generation: LegacyStar): Record<string, unknown> =>

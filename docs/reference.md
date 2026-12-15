@@ -791,7 +791,8 @@ Parameters:
 Caveats:
 
 - Interpolates native convective-depth top and buoyancy, then solves usable lift depth over the DEM for both MSL and AGL outputs.
-- All positive-weight contributors must be convective with usable lift to interpolate; all no-lift contributors (non-convective, surface-stable, or sub-threshold) yield no lift, and mixed statuses are unavailable. Support flags are combined.
+- All positive-weight contributors must be convective with usable lift to interpolate; all no-lift contributors (non-convective, surface-stable, or sub-threshold) yield no lift, and mixed statuses are unavailable. Non-cloud support flags combine across donors.
+- Cloud support flags come from the native donor with the greatest weight, breaking ties by the lowest row-major index.
 - Uses the parent frame daylight interval. Nighttime with valid terrain and native geometric support emits no lift; missing terrain remains unavailable.
 - Valley extrapolation is assumed for usable-lift donors and is not empirically validated.
 - DEM vertical datum and surface type are recorded in each patch. No vertical-datum conversion is applied.
@@ -1526,7 +1527,7 @@ Caveats:
 - Applies harmonic below-ground depth damping to the surface-environment ground diagnostic while lifting the dry parcel through the reconstructed profile.
 - When fine terrain lies below every donor support bound (beyond maximumBelowGroundExtrapolationM), falls back to valid same-frame native-lift-terrain-clearance-v2 fields without inventing a local surface state.
 - Uses the parent frame daylight interval; DEM vertical datum and surface type are recorded in each patch with no vertical-datum conversion.
-- Cloud support flags combine available positive-weight native-column diagnostics.
+- Cloud support flags come from the native donor with the greatest weight, breaking ties by the lowest row-major index.
 
 ### supported-terrain-column-1p2-v3
 
@@ -1574,7 +1575,7 @@ Caveats:
 - Applies harmonic below-ground depth damping to the surface-environment ground diagnostic while lifting the dry parcel through the reconstructed profile.
 - When fine terrain lies below every donor support bound (beyond maximumBelowGroundExtrapolationM), falls back to valid same-frame native-lift-terrain-clearance-v2 fields without inventing a local surface state.
 - Uses the parent frame daylight interval; DEM vertical datum and surface type are recorded in each patch with no vertical-datum conversion.
-- Cloud support flags combine available positive-weight native-column diagnostics.
+- Cloud support flags come from the native donor with the greatest weight, breaking ties by the lowest row-major index.
 
 ### trailing-precipitation-rate-v2
 
