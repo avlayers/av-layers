@@ -672,10 +672,6 @@ async function dropAssets(cache: Cache, packs: readonly Pack[], origin: string, 
   await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
 }
 
-async function storeBasemap(cache: Cache, doc: { maxzoom?: number }, maxzoom: number, fresh = false) {
-  if (fresh || doc.maxzoom !== maxzoom) await cache.put(VECTOR_TILEJSON_URL, Response.json({ ...doc, maxzoom }, { headers: { [REVALIDATE_HEADER]: '1' } }));
-}
-
 /** How long the basemap document may take before the stored copy stands in, and how long after a timeout the stored copy answers first. */
 const TILEJSON_MS = 10_000, TILEJSON_DOWN_MS = 60_000;
 let tileJsonDown = 0;
@@ -771,7 +767,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       // Written after the tiles, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
       const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds)));
-      await storeBasemap(cache, tileJson, maxzoom, fresh).catch(quota);
+      if (fresh || tileJson.maxzoom !== maxzoom) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
     },
     async terrain(step) {
       await download(missing.filter(([, asset]) => isTerrain(asset.url)), step, signal);
@@ -983,8 +979,11 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
     const tileJson = await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[]; maxzoom?: number } | undefined;
     if (cache && tileJson) {
       const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.moved && pack.covered ? pack.covered : pack.bounds)));
-      await storeBasemap(cache, tileJson, maxzoom).catch(() => {});
-      await dropAssets(cache, packs, deps.origin, tileJson.tiles?.[0]).catch(() => {});
+      if (tileJson.maxzoom !== maxzoom) {
+        await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(() => {});
+      }
+      const tiles = tileJson.tiles?.[0];
+      await dropAssets(cache, packs, deps.origin, tiles).catch(() => {});
     }
   } finally { announce(); }
 }
