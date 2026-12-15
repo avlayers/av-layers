@@ -1,5 +1,5 @@
-import { SiteCatalog } from './src/features/sites/site-catalog';
-import { catalogSlugIndex } from './src/features/sites/site-slug';
+import { decodeIndex } from './src/features/sites/site-catalog';
+import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
 import { SITE_TILES } from './src/features/sites/site-tiles';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
@@ -63,12 +63,18 @@ function contentSecurityPolicy(base: string | undefined): Plugin {
   };
 }
 
+function launchIndex(dir: string) {
+  const body = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
+  const index = createSiteSlugIndex(decodeIndex(body).sites);
+  if (!index.bySlug.size) throw new Error('Missing launch catalog');
+  return index;
+}
+
 /** Build the launch-only Pages Function once from the same slug index and HTML as the client. */
 async function launchPreviews(root: string, dist: string, policy: string): Promise<void> {
-  const catalog = new SiteCatalog(async path => JSON.parse(await readFile(join(dist, path), 'utf8')));
-  await catalog.loadWorld();
-  const index = catalogSlugIndex(catalog);
-  if (!index?.bySlug.size) throw new Error('Missing launch catalog');
+  const dir = join(dist, 'sites', SITE_TILES.version);
+  const index = launchIndex(dir);
+  for (const [file, body] of slugShards(index)) await writeFile(join(dir, file), body);
   const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
     [slug, [site.name, [site.region, site.country].filter(Boolean).join(', ')]]));
   const shell = await readFile(join(dist, 'launches.html'), 'utf8');
@@ -232,7 +238,17 @@ function launchesRewrite(): Plugin {
   };
   return {
     name: 'launches-rewrite',
-    configureServer(server) { server.middlewares.use(rewrite); },
+    configureServer(server) {
+      server.middlewares.use(rewrite);
+      let shards: Map<string, string> | undefined;
+      server.middlewares.use(`/sites/${SITE_TILES.version}/`, (req, res, next) => {
+        const file = req.url?.slice(1).split('?')[0] ?? '';
+        if (!/^slug-[0-9a-f]\.json$/.test(file)) return next();
+        shards ??= slugShards(launchIndex(join(server.config.publicDir, 'sites', SITE_TILES.version)));
+        res.setHeader('Content-Type', 'application/json');
+        res.end(shards.get(file));
+      });
+    },
     configurePreviewServer(server) { server.middlewares.use(rewrite); }
   };
 }

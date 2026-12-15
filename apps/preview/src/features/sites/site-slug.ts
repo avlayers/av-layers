@@ -1,6 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { spotKey } from './saved-places';
-import type { Site, SiteCatalog } from './site-catalog';
+import { SiteCatalog, type Site } from './site-catalog';
+import { SITE_TILES } from './site-tiles';
 
 const SPOT_SLUG = /^@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 const FOLD_EXTRA: Readonly<Record<string, string>> = {
@@ -22,15 +23,18 @@ export function slugPart(text: string | undefined): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/** Deterministic 32-bit FNV-1a hash as base-36 for disambiguating same-region duplicate launch names. */
-function spotHash(point: GeoPoint): string {
-  const key = spotKey(point);
+/** FNV-1a, shared by slug disambiguation and lookup buckets. */
+function hash32(key: string): number {
   let hash = 2166136261;
   for (let i = 0; i < key.length; i++) {
     hash ^= key.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  return (hash >>> 0).toString(36).padStart(7, '0');
+  return hash >>> 0;
+}
+
+function spotHash(point: GeoPoint): string {
+  return hash32(spotKey(point)).toString(36).padStart(7, '0');
 }
 
 /** Human-readable base slug for a named launch, before collision disambiguation. */
@@ -112,4 +116,42 @@ export function catalogSlugIndex(catalog: SiteCatalog): SiteSlugIndex | null {
     CATALOG_SLUGS.set(catalog, index);
   }
   return index;
+}
+
+const bucket = (slug: string) => hash32(slug) & 15;
+const filename = (i: number) => `slug-${i.toString(16)}.json`;
+type SlugRow = [lat: number, lon: number, altitude: number, name: string, region: string, country: string, english?: string, regionEnglish?: string];
+
+/** Partition the canonical slugs after resolving collisions across the full index. */
+export function slugShards(index: SiteSlugIndex): Map<string, string> {
+  const shards = Array.from({ length: 16 }, (): Record<string, SlugRow> => ({}));
+  for (const [slug, site] of index.bySlug) {
+    const row: SlugRow = [Math.round(site.lat * 1e5), Math.round(site.lon * 1e5), site.altitude ?? 0,
+      site.name, site.region ?? '', site.country ?? ''];
+    if (site.english || site.regionEnglish) row.push(site.english ?? '');
+    if (site.regionEnglish) row.push(site.regionEnglish);
+    shards[bucket(slug)]![slug] = row;
+  }
+  return new Map(shards.map((rows, i) => [filename(i), JSON.stringify(rows)]));
+}
+
+/** Named links start with one shard. A cached or pre-shard deployment can still serve the world index. */
+export class LaunchCatalog extends SiteCatalog {
+  async resolveSlug(raw: string): Promise<Site | null | undefined> {
+    const slug = raw.trim().toLowerCase();
+    if (!this.worldLoaded) {
+      const path = `/sites/${SITE_TILES.version}/${filename(bucket(slug))}`;
+      const rows = await this.fetcher(path).catch(() => null) as Record<string, SlugRow> | null;
+      if (rows && Object.hasOwn(rows, slug) && Array.isArray(rows[slug])) {
+        const [lat, lon, altitude, name, region, country, english, regionEnglish] = rows[slug]!;
+        if (Number.isInteger(lat) && Math.abs(lat) <= 85e5 && Number.isInteger(lon) && Math.abs(lon) <= 180e5 && typeof name === 'string' && name) {
+          return { lat: lat / 1e5, lon: lon / 1e5, name, ...(altitude ? { altitude } : {}),
+            ...(region ? { region } : {}), ...(country ? { country } : {}), ...(english ? { english } : {}),
+            ...(regionEnglish ? { regionEnglish } : {}) };
+        }
+      }
+      await this.loadWorld();
+    }
+    return catalogSlugIndex(this)?.find(slug);
+  }
 }

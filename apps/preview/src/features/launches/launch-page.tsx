@@ -52,9 +52,9 @@ import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip,
 import { climbSwatch } from '../point/tier-colours';
 import { hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
-import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
+import { tileKey, type Site } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
-import { catalogSlugIndex } from '../sites/site-slug';
+import { catalogSlugIndex, type LaunchCatalog } from '../sites/site-slug';
 import { firstVisitTime } from '../timeline/arrival-hour';
 import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
@@ -62,7 +62,7 @@ import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } 
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
   readonly apiBaseUrl: string;
-  readonly catalog: SiteCatalog;
+  readonly catalog: LaunchCatalog;
   readonly savedList: readonly SavedPlace[];
   readonly saved: (point: GeoPoint) => boolean;
   readonly onToggleSaved: (place: SavedPlace) => void;
@@ -506,49 +506,35 @@ export function LaunchPage({
           if (!navigator.onLine) return;
         }
       }
-      if (spotLat !== null && spotLon !== null) {
-        const spot = { lat: spotLat, lon: spotLon };
+      const spot = spotLat !== null && spotLon !== null ? { lat: spotLat, lon: spotLon } : null;
+      let found: Site;
+      if (spot) {
         await catalog.loadTile(tileKey(spot.lat, spot.lon));
         if (!active) return;
-        const found = catalog.at(spot) ?? { name: defaultName(spot), lat: spot.lat, lon: spot.lon, own: true as const };
-        setSite(found);
-        setSiteState('ready');
-        if (!catalog.worldLoaded) {
-          catalog.loadWorld().then(() => {
-            if (!active) return;
-            setWorldLoaded(catalog.worldLoaded);
-            const enriched = catalog.at(spot);
-            if (enriched) setSite(enriched);
-          });
-        } else {
-          setWorldLoaded(true);
+        found = catalog.at(spot) ?? { ...spot, name: defaultName(spot), own: true };
+      } else {
+        const launch = await catalog.resolveSlug(route.slug ?? '');
+        if (!active) return;
+        if (!launch) {
+          if (!fallback) setSiteState(launch === null ? 'missing' : 'error');
+          return;
         }
-        return;
-      }
-      try {
-        await catalog.loadWorld();
-      } catch {
-        // Handled below via !catalog.worldLoaded
-      }
-      if (!active) return;
-      setWorldLoaded(catalog.worldLoaded);
-      if (!catalog.worldLoaded) {
-        if (fallback) return;
-        setSiteState('error');
-        return;
-      }
-      const found = route.slug ? catalogSlugIndex(catalog)?.find(route.slug) ?? null : null;
-      if (!found) {
-        setSiteState('missing');
-        return;
+        found = launch;
+        catalog.loadTile(tileKey(found.lat, found.lon)).then(() => {
+          if (!active) return;
+          const tiled = catalog.launchAt(found);
+          if (tiled) setSite({ ...found, ...tiled });
+        });
       }
       setSite(found);
       setSiteState('ready');
-      catalog.loadTile(tileKey(found.lat, found.lon)).then(() => {
-        if (!active) return;
-        const enriched = catalog.launchAt(found);
+      if (!catalog.worldLoaded) await catalog.loadWorld();
+      if (!active) return;
+      setWorldLoaded(catalog.worldLoaded);
+      if (spot) {
+        const enriched = catalog.at(spot);
         if (enriched) setSite(enriched);
-      });
+      }
     };
     resolve();
     return () => { active = false; };

@@ -9,9 +9,8 @@ import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
-import { hasPacks } from './features/packs/pack-flag';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
-import { SiteCatalog } from './features/sites/site-catalog';
+import { LaunchCatalog } from './features/sites/site-slug';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, UNITS_STORAGE_KEY } from './platform/units';
 import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
@@ -47,7 +46,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
-  const catalog = useMemo(() => new SiteCatalog(fetchJson), []);
+  const catalog = useMemo(() => new LaunchCatalog(fetchJson), []);
   const savedPlaces = useMemo(() => createSavedPlaces(safeStorage()), []);
 
   // Unconditionally subscribe to savedPlaces signal so both LaunchPage and LaunchDirectory stay reactive
@@ -66,10 +65,6 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     }, { signal: ac.signal });
     return () => ac.abort();
   }, []);
-
-  useEffect(() => {
-    if (route.kind === 'launch' && !route.spot && !catalog.worldLoaded && !hasPacks()) void catalog.loadWorld();
-  }, [catalog, route.kind, route.spot]);
 
   useEffect(() => {
     if (route.kind !== 'launch' || LaunchPageComp) return;

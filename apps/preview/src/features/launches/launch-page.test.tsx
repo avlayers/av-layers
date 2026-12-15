@@ -13,7 +13,8 @@ import { createPreviewStore } from '../../stores/app-store';
 import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
-import { SiteCatalog, type Site } from '../sites/site-catalog';
+import type { Site } from '../sites/site-catalog';
+import { LaunchCatalog } from '../sites/site-slug';
 import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import type { LaunchRoute } from './launch-route';
@@ -128,7 +129,7 @@ vi.mock('../sites/site-slug', async importOriginal => {
   const actual = await importOriginal<typeof import('../sites/site-slug')>();
   return {
     ...actual,
-    catalogSlugIndex: (catalog: SiteCatalog) => (
+    catalogSlugIndex: (catalog: LaunchCatalog) => (
       mocks.useRealSlugIndex
         ? actual.catalogSlugIndex(catalog)
         : {
@@ -192,15 +193,16 @@ function makeSeries(
   } as unknown as PointSeries;
 }
 
-function makeCatalog(): SiteCatalog {
+function makeCatalog(): LaunchCatalog {
   return {
     worldLoaded: true,
+    resolveSlug: async () => SITE,
     loadWorld: () => Promise.resolve(),
     loadTile: () => Promise.resolve(),
     at: () => SITE,
     launchAt: () => SITE,
     named: () => [SITE]
-  } as unknown as SiteCatalog;
+  } as unknown as LaunchCatalog;
 }
 
 function makeRoute(overrides: Partial<LaunchRoute> = {}): LaunchRoute {
@@ -1716,7 +1718,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     win.close();
   });
 
-  function mountPage(route: LaunchRoute, catalog: SiteCatalog) {
+  function mountPage(route: LaunchRoute, catalog: LaunchCatalog) {
     render(
       <LaunchPage
         route={route}
@@ -1738,6 +1740,31 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     );
   }
 
+  it('starts Woodstock weather, tile and airspace from one shard before the world index arrives', async () => {
+    const world = deferred<typeof WOODSTOCK_WORLD>();
+    const slug = 'us-virginia-woodstock';
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('index.json')) return world.promise;
+      if (url.includes('/slug-')) return { [slug]: [3887800, -7844500, 560, 'Woodstock', 'Virginia', 'US'] };
+      return { pge: { ...WOODSTOCK_WORLD.pge, ref: [123], wind: [5] } };
+    });
+    const catalog = new LaunchCatalog(fetcher);
+    mocks.latest.mockResolvedValue(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
+    mountPage(makeRoute({ slug, model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+    expect(fetcher.mock.calls.filter(([url]) => url.includes('/slug-'))).toHaveLength(1);
+    expect(catalog.worldLoaded).toBe(false);
+    expect(catalog.launchAt({ lat: 38.878, lon: -78.445 })?.ref).toBe(123);
+    expect(mocks.catalog).toHaveBeenCalled();
+    expect(mocks.airspaceAt).toHaveBeenCalledWith(38.878, -78.445);
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    world.resolve(WOODSTOCK_WORLD);
+    await flushEffects();
+    expect(catalog.worldLoaded).toBe(true);
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+  });
+
   it('renders "Launch failed to load" with Retry when index.json fails, then resolves Woodstock on Retry with ?model=, ?run=, and ?t= intact', async () => {
     const pinnedRunId = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
     const build = makeBuild(pinnedRunId, BASE_TIME_MS + 300_000, 'gfs');
@@ -1758,7 +1785,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
       }
       return Promise.reject(new Error('404'));
     });
-    const catalog = new SiteCatalog(fetcher);
+    const catalog = new LaunchCatalog(fetcher);
 
     mountPage(
       makeRoute({
@@ -1806,7 +1833,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     mocks.latest.mockResolvedValue(build);
 
     let failIndex = true;
-    const catalog = new SiteCatalog(url => {
+    const catalog = new LaunchCatalog(url => {
       if (url.endsWith('/index.json')) {
         return failIndex ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(WOODSTOCK_WORLD);
       }
@@ -1829,7 +1856,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
   });
 
   it('keeps genuine unknown slugs rendering "Launch not found" when world index loads', async () => {
-    const catalog = new SiteCatalog(url => (
+    const catalog = new LaunchCatalog(url => (
       url.endsWith('/index.json') ? Promise.resolve(WOODSTOCK_WORLD) : Promise.reject(new Error('404'))
     ));
 
@@ -1846,7 +1873,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
     mocks.latest.mockResolvedValue(build);
 
-    const catalog = new SiteCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
+    const catalog = new LaunchCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
 
     mountPage(
       makeRoute({
@@ -1881,7 +1908,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
         alt: [560]
       }
     };
-    const catalog = new SiteCatalog(url => (
+    const catalog = new LaunchCatalog(url => (
       url.endsWith('/index.json') ? Promise.resolve(osmWorld) : Promise.reject(new Error('404'))
     ));
 
@@ -1921,7 +1948,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
     mocks.latest.mockResolvedValue(build);
 
-    const catalog = new SiteCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
+    const catalog = new LaunchCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
     mountPage(
       makeRoute({
         slug: '@38.87800,-78.44500',
@@ -2250,13 +2277,14 @@ describe('Launch titles and links', () => {
     win.history.replaceState(null, '', '/launches?country=FR&units=imperial');
     const catalog = {
       worldLoaded: true,
+      resolveSlug: async () => SITE,
       loadWorld: () => Promise.resolve(),
       loadTile: () => Promise.resolve(),
       at: () => SITE,
       launchAt: () => SITE,
       named: () => [{ ...SITE, country: 'FR' }],
       places: () => []
-    } as unknown as SiteCatalog;
+    } as unknown as LaunchCatalog;
 
     render(
       <LaunchDirectory

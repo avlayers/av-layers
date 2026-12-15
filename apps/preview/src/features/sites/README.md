@@ -80,7 +80,7 @@ counts as at least possible, since a launch takes wind up to 45° across its slo
 [scripts/sites.ts](../../../../../scripts/sites.ts) writes one file per z6 Web
 Mercator tile that has launches to `public/sites/<content hash>/`, with each
 launch's wind directions and source id; the search index `index.json` beside
-them; and the tile index [site-tiles.ts](site-tiles.ts). The search index
+them; and the tile index [site-tiles.ts](site-tiles.ts). A named link reads one of 16 [slug shards](site-slug.ts) and starts its forecast while the search index loads. Vite derives these files from the committed index. The search index
 holds every named launch with its region, altitude and English name, the
 region table, and the towns near a launch. [sites-layer.ts](sites-layer.ts)
 asks for the tiles around the view at start and after each move at z5 or
