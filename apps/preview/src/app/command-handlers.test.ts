@@ -6,6 +6,7 @@ import { createPreviewStore } from '../stores/app-store';
 import { createCommands, pointCoordsText } from './command-handlers';
 import type { PreviewContext } from './context';
 import { createDisplayOps, type PreviewOps } from './display-ops';
+import { packsOpen } from './pack-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 import type { WindWiring } from './wind-wiring';
@@ -65,11 +66,14 @@ function setupFieldSwitch() {
     if (commit === true) ops.writeUrl('replace');
   });
 
-  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), locationClear = vi.fn();
+  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), mapJumpTo = vi.fn(), locationClear = vi.fn();
+  const pointClose = vi.fn(), pointOpen = vi.fn(async (_at, _mode, done?: () => void) => { done?.(); });
   const ctx = {
     store, startup, history,
     live: {
-      map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10, zoomIn: mapZoomIn, zoomOut: mapZoomOut },
+      map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10, zoomIn: mapZoomIn, zoomOut: mapZoomOut, jumpTo: mapJumpTo },
+      point: { close: pointClose, open: pointOpen, hold: vi.fn(() => () => {}), settled: vi.fn(async () => {}), site: () => null, at: () => null, openSession: () => 1 },
+      camera: { zoneReady: Promise.resolve() },
       channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
       sky: { select: vi.fn(), prepare: vi.fn() },
       wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
@@ -97,7 +101,7 @@ function setupFieldSwitch() {
   });
 
   return {
-    ctx, ops, store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, focusRegion, inView, cancelRestore, mapZoomIn, mapZoomOut, locationClear,
+    ctx, ops, store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, focusRegion, inView, cancelRestore, mapZoomIn, mapZoomOut, mapJumpTo, pointClose, pointOpen, locationClear,
     commands: createCommands(ctx, ops)
   };
 }
@@ -269,4 +273,45 @@ it('stages focusRegion on regional model switches so a failed load keeps camera 
   expect(test.focusRegion).toHaveBeenCalledWith('icon-eu');
   expect(test.ctx.state.pendingSite).toBeNull();
   expect(test.ctx.state.arriving).toBe(false);
+});
+
+it('openSite frames broad places without opening PointCard, while coordinates jump and open PointCard (respecting packsOpen)', async () => {
+  const test = setupFieldSwitch();
+  const openPending = vi.spyOn(test.ops, 'openPendingSite');
+
+  // Broad place/town: instant jumpTo at town zoom, closes any open card, does not open PointCard.
+  test.ctx.state.pendingSite = { lat: 46, lon: 7 };
+  test.ctx.state.arriving = true;
+  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.117, 45.9], zoom: 11 });
+  expect(test.pointClose).toHaveBeenCalledTimes(1);
+  expect(test.ctx.state.pendingSite).toBeNull();
+  expect(test.ctx.state.arriving).toBe(false);
+  expect(openPending).not.toHaveBeenCalled();
+
+  // Pasted coordinates: jumps AND opens PointCard at that point.
+  test.commands.openSite({ name: '', lat: 45.8142, lon: 6.247 });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.247, 45.8142], zoom: 11 });
+  expect(openPending).toHaveBeenCalledTimes(1);
+
+  // When zoomed in past SITE_ZOOM (14), broad places zoom out to SITE_ZOOM (11) while coordinates preserve zoom 14.
+  const getZoomSpy = vi.spyOn(test.ctx.live.map!, 'getZoom').mockReturnValue(14);
+  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.117, 45.9], zoom: 11 });
+  test.commands.openSite({ name: '', lat: 45.8142, lon: 6.247 });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.247, 45.8142], zoom: 14 });
+  getZoomSpy.mockRestore();
+
+  // Offline download view (packsOpen): frames the point without opening PointCard.
+  openPending.mockClear();
+  test.pointClose.mockClear();
+  packsOpen.value = true;
+  try {
+    test.commands.openSite({ name: '', lat: 46.5, lon: 7.9 });
+    expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [7.9, 46.5], zoom: 11 });
+    expect(test.pointClose).not.toHaveBeenCalled();
+    expect(openPending).not.toHaveBeenCalled();
+  } finally {
+    packsOpen.value = false;
+  }
 });

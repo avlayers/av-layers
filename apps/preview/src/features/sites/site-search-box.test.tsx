@@ -32,11 +32,49 @@ it('aligns search placeholder and aria-label for launches, towns, and coordinate
       const input = host.querySelector<HTMLInputElement>('input[type="search"]');
       expect(input?.placeholder).toBe('Launch, town, or coordinates');
       expect(input?.getAttribute('aria-label')).toBe('Search launches, towns, or coordinates');
+      expect(host.querySelector('#site-search-results')?.getAttribute('aria-label')).toBe('Launches and places');
     });
     const option = host.querySelector<HTMLButtonElement>('#site-result-0')!;
     expect(option.querySelector('.site-result-mark')).toBeNull();
     option.click();
     expect(onOpen).toHaveBeenCalledWith(town);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('shows an aligned empty-state message when no launch or place matches', async () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  try {
+    render(
+      <SiteSearch
+        units="metric"
+        disabled={false}
+        onPrepare={vi.fn(async () => true)}
+        onFind={vi.fn(() => [])}
+        onMarks={vi.fn(() => null)}
+        onLocate={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+      host
+    );
+    host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+    await vi.waitFor(() => {
+      const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+      expect(input).not.toBeNull();
+      input.value = 'nowhere-xyz';
+      input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+    });
+    await vi.waitFor(() => {
+      const status = host.querySelector<HTMLParagraphElement>('.site-search-none')!;
+      expect(status.hidden).toBe(false);
+      expect(status.textContent).toBe('No launch or place found');
+    });
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

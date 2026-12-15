@@ -114,28 +114,63 @@ describe('searchSites', () => {
     ]);
   });
 
-  it('turns coordinate pairs, cardinals, DMS, and pasted URL snippets into that point alone', () => {
+  it('turns coordinate pairs, cardinals, DMS, geo URIs, and pasted map URLs into that point alone', () => {
     expect(searchSites(SITES, TOWNS, '46.5, 7.9', HERE)).toMatchObject([{ title: 'Coordinates', hits: [{ name: '', lat: 46.5, lon: 7.9 }] }]);
     expect(parsePoint('-33.9 151.2')).toEqual({ lat: -33.9, lon: 151.2 });
     expect(parsePoint('(40.457, -111.902)')).toEqual({ lat: 40.457, lon: -111.902 });
     expect(parsePoint('40.457N, 111.902W')).toEqual({ lat: 40.457, lon: -111.902 });
     expect(parsePoint('40.457° N, 111.902° W')).toEqual({ lat: 40.457, lon: -111.902 });
+    expect(parsePoint('45.81º N, 6.25º E')).toEqual({ lat: 45.81, lon: 6.25 });
     expect(parsePoint('N 40.457, W 111.902')).toEqual({ lat: 40.457, lon: -111.902 });
+    expect(parsePoint('N45.81 E6.25')).toEqual({ lat: 45.81, lon: 6.25 });
     const dms = parsePoint('46°57\'22.5"N 8°59\'06.2"E');
     expect(dms?.lat).toBeCloseTo(46 + 57 / 60 + 22.5 / 3600, 6);
     expect(dms?.lon).toBeCloseTo(8 + 59 / 60 + 6.2 / 3600, 6);
+    const dmsCompact = parsePoint('45°53\'57"N 6°07\'46"E');
+    expect(dmsCompact?.lat).toBeCloseTo(45 + 53 / 60 + 57 / 3600, 6);
+    expect(dmsCompact?.lon).toBeCloseTo(6 + 7 / 60 + 46 / 3600, 6);
+    const ddm = parsePoint('45° 53.95\' N, 6° 07.77\' E');
+    expect(ddm?.lat).toBeCloseTo(45 + 53.95 / 60, 6);
+    expect(ddm?.lon).toBeCloseTo(6 + 7.77 / 60, 6);
     const dmsSouthWest = parsePoint('33°54\'00"S, 151°12\'00"W');
     expect(dmsSouthWest).toEqual({ lat: -33.9, lon: -151.2 });
+    // Google Maps (@lat,lon, !3d/!4d pin, query=%2C, q=)
     expect(parsePoint('@40.457,-111.902,14z')).toEqual({ lat: 40.457, lon: -111.902 });
     expect(parsePoint('https://www.google.com/maps/@40.457,-111.902,14z')).toEqual({ lat: 40.457, lon: -111.902 });
+    expect(parsePoint('https://www.google.com/maps/place/Montmin/@45.8,6.2,14z/data=!3m1!4b1!4m6!3m5!1s0x0!8m2!3d45.8142!4d6.247')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('https://www.google.com/maps/search/?api=1&query=45.81420%2C6.24700')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('https://www.google.com/maps/search/?api=1&query=40.457%2C%20-111.902')).toEqual({ lat: 40.457, lon: -111.902 });
+    expect(parsePoint('https://maps.google.com/?q=40.457,+-111.902')).toEqual({ lat: 40.457, lon: -111.902 });
+    expect(parsePoint('https://maps.google.com/?q=45.8142,6.247')).toEqual({ lat: 45.8142, lon: 6.247 });
+    // Apple Maps (ll=, coordinate=)
+    expect(parsePoint('https://maps.apple.com/?ll=45.8142,6.2470')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('https://maps.apple.com/?q=Annecy&ll=45.9000,6.1170')).toEqual({ lat: 45.9, lon: 6.117 });
+    expect(parsePoint('https://maps.apple.com/place?coordinate=45.8142%2C6.2470')).toEqual({ lat: 45.8142, lon: 6.247 });
+    // OpenStreetMap (#map=zoom/lat/lon, mlat/mlon)
+    expect(parsePoint('https://www.openstreetmap.org/#map=14/45.8142/6.2470')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('https://www.openstreetmap.org/?mlat=45.8142&mlon=6.2470#map=14/45.9000/6.1000')).toEqual({ lat: 45.8142, lon: 6.247 });
+    // Windy (path and query)
+    expect(parsePoint('https://www.windy.com/?gfs,wind,surface,45.814,6.247,12,d:picker')).toEqual({ lat: 45.814, lon: 6.247 });
+    expect(parsePoint('https://www.windy.com/?45.814,6.247,12')).toEqual({ lat: 45.814, lon: 6.247 });
+    expect(parsePoint('https://www.windy.com/45.814/6.247?45.814,6.247,12')).toEqual({ lat: 45.814, lon: 6.247 });
+    expect(parsePoint('https://www.windy.com/45.814/6.247')).toEqual({ lat: 45.814, lon: 6.247 });
+    // Windmark (site= takes precedence over camera lat/lon; bare lat/lon and lat/lng)
     expect(parsePoint('?lat=40.3&lon=44.7')).toEqual({ lat: 40.3, lon: 44.7 });
     expect(parsePoint('https://windmark.app/?lat=40.3&lng=44.7&z=11')).toEqual({ lat: 40.3, lon: 44.7 });
+    expect(parsePoint('https://windmark.app/?lat=45.8&lon=6.2&z=11&site=45.85700,6.22200')).toEqual({ lat: 45.857, lon: 6.222 });
+    // Geo URI (RFC 5870, with optional altitude and parameters)
+    expect(parsePoint('geo:45.8142,6.2470?z=14')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('geo:45.8142,6.2470,1240;u=35')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('geo:45.8142,6.2470,1240?z=14')).toEqual({ lat: 45.8142, lon: 6.247 });
+    // Invalid / out-of-range
     expect(parsePoint('91, 7')).toBeNull();
     expect(parsePoint('-91, 7')).toBeNull();
     expect(parsePoint('45, 181')).toBeNull();
     expect(parsePoint('45, -181')).toBeNull();
     expect(parsePoint('@91,-111.902,14z')).toBeNull();
     expect(parsePoint('?lat=40.3&lon=181')).toBeNull();
+    expect(parsePoint('https://www.openstreetmap.org/#map=14/91/6.2470')).toBeNull();
+    expect(parsePoint('https://maps.apple.com/?ll=91,6.2470')).toBeNull();
     expect(parsePoint('46°60\'00"N 8°00\'00"E')).toBeNull();
     expect(parsePoint('40.457N, 111.902')).toBeNull();
     expect(parsePoint('col 7')).toBeNull();

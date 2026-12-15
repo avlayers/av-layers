@@ -378,9 +378,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
       const at = { lat: site.lat, lon: site.lon };
-      // The download view only frames the site: no forecast opens over it.
-      const downloading = packsOpen.peek();
-      if (!downloading) {
+      // Broad places/towns and the download view only frame the map: no forecast opens over them.
+      const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
+      if (openCard) {
         if (!ctx.intent().requestedTime) {
           const validTime = ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
           if (validTime) writer.intent({ requestedTime: validTime });
@@ -388,10 +388,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         live.point.close();
         state.pendingSite = at;
         state.arriving = true;
+      } else if (site.place && !downloading) {
+        live.point.close();
+        state.pendingSite = null;
+        state.arriving = false;
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
-      map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
-      if (!downloading && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      map.jumpTo({ center: [at.lon, at.lat], zoom: site.place ? SITE_ZOOM : Math.max(map.getZoom(), SITE_ZOOM) });
+      if (openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }

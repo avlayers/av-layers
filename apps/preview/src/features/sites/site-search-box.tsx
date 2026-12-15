@@ -84,7 +84,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   // A failed index says so and offers to try again, also beside the matches loaded map tiles still give.
   const lost = mine === 'none' && nearMe, retry = !loading && failed && !lost;
   const status = lost ? 'Location unavailable' : retry ? "Couldn't load launches"
-    : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
+    : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch or place found')
     : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : '';
   useEffect(() => { if (open) box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, chosen]);
   let row = 0;
@@ -115,7 +115,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
               }
             }}
           />
-          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
+          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches and places" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
             {groups.map(group => (
               <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, ${marks!.hour}` : group.title}>
                 <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · {marks!.hour}</span> : null}</p>
