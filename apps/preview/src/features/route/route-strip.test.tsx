@@ -225,6 +225,10 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   // Under 5 % of the route: no mark.
   const known = { ...profile, samples: samples.map(sample => ({ ...sample, frame: 'f13' })), values: samples.map(() => ({ ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 })) };
   expect(draw(null, known)).not.toContain('≈');
+  expect(draw(null, { ...profile, unforecastM: 0 })).not.toContain('≈');
+  const short = { ...known, points: [points[0]!, { lat: 0, lon: 30_100 / 111_195 }], cumulative: [0, 30_100] };
+  expect(draw(null, { ...short, unforecastM: 2910 })).toMatch(/no forecast for 2.9 km.*≈/s);
+  expect(draw(null, { ...short, unforecastM: 16_000 })).toMatch(/→ <\/span>—/);
   // A route of `km` sampled each kilometre, its last `gapKm` past the run: 2 km, or 5 % up to 10 km, marks it
   // rough, and past half of it there is no arrival.
   const gap = (km: number, gapKm: number) => {

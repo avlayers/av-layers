@@ -18,6 +18,8 @@ export interface RouteProfile {
   readonly cumulative: readonly number[];
   readonly startMs: number;
   readonly speedMps: number;
+  /** Reached distance timed without wind data, in metres. */
+  readonly unforecastM?: number;
   /** The build read. */
   readonly buildId: string;
   readonly parent?: readonly ParentReading[];
