@@ -84,11 +84,11 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
 
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, served = new Date(Date.now() - 1).toISOString();
-  const stored = (expiresAt: string) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }] }, manifest: { expiresAt } });
-  // The API's copy expired; the device draws the run to its last stored hour.
-  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served)) } });
+  const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom } : {}) }, manifest: { expiresAt } });
+  // The API's copy expired; the device draws the run to its last stored hour and strips rollback provenance.
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served, ['displaced'])) } });
   const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
-  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', rolledBackFrom: ['displaced'], cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
   const live = await get(responder(async () => new Response('{"live":true}'), caches), latestUrl);
   expect(await live.json()).toEqual({ live: true });
   expect(live.headers.has(DEVICE_HEADER)).toBe(false);

@@ -284,6 +284,7 @@ export class ApiClient {
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
       publication: projected.publication,
       retained: pointer.retained,
+      ...(pointer.rolledBackFrom?.length ? { rolledBackFrom: pointer.rolledBackFrom } : {}),
       ...(fromDevice ? { fromDevice: true } : {})
     };
   }

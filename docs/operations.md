@@ -367,11 +367,12 @@ the pointer moves. Pointer rollback leaves retained builds readable by ID.
 `rollback` runs on its own concurrency lock (`rollback-<env>-<model>`), so it
 starts immediately during a forecast build and serializes pointer writes via R2
 ETag compare-and-swap retries with readback verification. New loads and model
-switches pick up the rolled-back pointer after the 15-second pointer cache;
-already-open unpinned browser tabs keep their loaded run across a rollback until
-reload or a newer run because `laterRun` in
-[forecast-session.ts](../apps/preview/src/features/forecast/forecast-session.ts)
-only advances monotonically.
+switches pick up the rolled-back pointer after the 15-second pointer cache.
+`/v1/catalog` and `/v1/models/:model/latest` list the displaced build IDs in
+`rolledBackFrom` until a newer publish supersedes the rollback, so open tabs
+displaying a displaced build receive the `Update` notice on their next catalog
+poll and switch to the restored build when the pilot triggers `Update`
+([forecast-session.ts](../apps/preview/src/features/forecast/forecast-session.ts)).
 
 Delete unreferenced build prefixes whose newest object is at least two days old:
 

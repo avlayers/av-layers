@@ -66,6 +66,8 @@ export const provenanceSchema = z.strictObject({
   version: z.literal(2), ...provenanceDescription,
   frames: z.array(provenanceFrameReferenceSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES))
 });
+export const buildIdSchema = z.string().check(z.regex(/^[A-Za-z0-9._-]{1,128}$/), z.refine(v => !v.includes('..'), { message: 'buildId must not contain ..' }));
+const rolledBackFromSchema = z.optional(z.array(buildIdSchema).check(z.maxLength(MAX_RETAINED_BUILDS)));
 const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
 const pointerFields = <T extends typeof retainedBuildSchema>(retained: T) => ({
   version: z.literal(1), model: modelIdSchema, latestBuildId: key,
@@ -73,11 +75,10 @@ const pointerFields = <T extends typeof retainedBuildSchema>(retained: T) => ({
 });
 const hasLatestBuild = (p: { latestBuildId: string; retained: readonly { buildId: string }[] }) =>
   p.retained.some(b => b.buildId === p.latestBuildId);
-export const modelPointerSchema = z.object(pointerFields(retainedBuildSchema)).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
+export const modelPointerSchema = z.object({ ...pointerFields(retainedBuildSchema), rolledBackFrom: rolledBackFromSchema }).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
 const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
 export const MAX_POINTER_ACTIVATIONS = 32;
 const safeSeq = z.number().check(z.int(), z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
-export const buildIdSchema = z.string().check(z.regex(/^[A-Za-z0-9._-]{1,128}$/), z.refine(v => !v.includes('..'), { message: 'buildId must not contain ..' }));
 export const pointerActivationSchema = z.object({
   seq: safeSeq,
   kind: z.enum(['publish', 'rollback']),
@@ -256,6 +257,8 @@ const catalogModelSchema = z.object({
   latest: z.optional(z.string()),
   /** The build `latest` serves, so a client can tell a same-cycle correction from the build it holds. */
   latestBuildId: z.optional(z.string()),
+  /** Build IDs displaced by contiguous trailing rollbacks to `latestBuildId`, omitted after a newer publish. */
+  rolledBackFrom: rolledBackFromSchema,
   cycle: z.optional(z.string()),
   expiresAt: z.optional(z.string()),
   surfaces: z.optional(sampleResponseV5Schema.shape.surfaces),

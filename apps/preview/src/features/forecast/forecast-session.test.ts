@@ -30,7 +30,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   let globe = false;
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
   const run = vi.fn(async (_model: string, _buildId: string) => builds[0]!);
-  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; outlookFrames?: number }[]);
+  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; rolledBackFrom?: string[]; outlookFrames?: number }[]);
   const session = createForecastSession({
     api: { latest, run, catalog } as unknown as ApiClient, handoff,
     writer: {
@@ -350,6 +350,82 @@ describe('forecast session', () => {
       expect(test.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
     } finally { vi.useRealTimers(); }
   });
+
+  it('offers and adopts a rolled-back build for fixed-model and Auto sessions while ignoring older builds without matching rolledBackFrom', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hour = 3_600_000, iso = (ms: number) => new Date(ms).toISOString();
+      const baseMs = Date.parse('2026-10-30T06:00:00.000Z');
+      vi.setSystemTime(baseMs + 7 * hour);
+      const makeFrames = (cycleMs: number, count: number) => Array.from({ length: count }, (_, index) => {
+        const at = cycleMs + (index + 1) * 3 * hour;
+        return { id: `f${String((index + 1) * 3).padStart(3, '0')}`, validTime: iso(at), intervalStart: iso(at - 3 * hour), intervalEnd: iso(at) };
+      });
+      const buildC = fixtureBuild({
+        buildId: '20261030T120000Z-00000000-0000-4000-8000-00000000000c',
+        cycle: iso(baseMs + 6 * hour),
+        createdAt: iso(baseMs + 6 * hour),
+        expiresAt: iso(baseMs + 48 * hour),
+        frames: makeFrames(baseMs + 6 * hour, 6)
+      });
+      const buildB = fixtureBuild({
+        buildId: '20261030T060000Z-00000000-0000-4000-8000-00000000000b',
+        cycle: iso(baseMs),
+        createdAt: iso(baseMs),
+        expiresAt: iso(baseMs + 48 * hour),
+        frames: makeFrames(baseMs, 8)
+      });
+      const buildBRolledBack = { ...buildB, rolledBackFrom: [buildC.manifest.buildId] };
+      const otherId = '20261030T180000Z-00000000-0000-4000-8000-00000000000e';
+      const sharedTime = iso(baseMs + 12 * hour);
+      const later = () => vi.setSystemTime(Date.now() + 5 * 60_000);
+
+      // Fixed-model session on C: ignores B when rolledBackFrom is absent or excludes C.
+      const fixed = harness();
+      fixed.latest.mockResolvedValueOnce(buildC);
+      await fixed.session.load('gfs');
+      fixed.session.commitFrame('f006', sharedTime);
+      fixed.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [otherId] }]);
+      later(); await fixed.session.checkNewRun();
+      expect(fixed.calls).not.toContainEqual(expect.stringMatching(/"newRun":"[^"]/));
+      fixed.latest.mockResolvedValueOnce({ ...buildB, rolledBackFrom: [otherId] });
+      await fixed.session.updateRun();
+      expect(fixed.session.build).toBe(buildC);
+
+      // When catalog and /latest list C in rolledBackFrom, checkNewRun offers Update and updateRun loads B while preserving requestedTime.
+      fixed.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [buildC.manifest.buildId] }]);
+      later(); await fixed.session.checkNewRun();
+      expect(fixed.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+      fixed.latest.mockResolvedValueOnce(buildBRolledBack);
+      await fixed.session.updateRun();
+      expect(fixed.session.build).toBe(buildBRolledBack);
+      expect(fixed.session.selectedFrame).toBe('f012');
+      expect(fixed.current().requestedTime).toBe(sharedTime);
+
+      // Auto session on C: ignores B when rolledBackFrom excludes C, then adopts B when rolledBackFrom includes C.
+      const auto = harness();
+      const frameC = buildC.manifest.frames.find(frame => frame.validTime === sharedTime)!;
+      const frameB = buildB.manifest.frames.find(frame => frame.validTime === sharedTime)!;
+      mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: buildC, frame: frameC });
+      await auto.session.load('auto');
+      auto.session.commitFrame(frameC.id, sharedTime);
+      auto.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [otherId] }]);
+      later(); await auto.session.checkNewRun();
+      expect(auto.calls).not.toContainEqual(expect.stringMatching(/"newRun":"[^"]/));
+      mocks.resolveAutoBuild.mockResolvedValueOnce({ build: { ...buildB, rolledBackFrom: [otherId] }, frame: frameB });
+      await auto.session.updateRun();
+      expect(auto.session.build).toBe(buildC);
+
+      auto.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [buildC.manifest.buildId] }]);
+      later(); await auto.session.checkNewRun();
+      expect(auto.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+      mocks.resolveAutoBuild.mockResolvedValueOnce({ build: buildBRolledBack, frame: frameB });
+      await auto.session.updateRun();
+      expect(auto.session.build).toBe(buildBRolledBack);
+      expect(auto.session.selectedFrame).toBe(frameB.id);
+      expect(auto.current().requestedTime).toBe(sharedTime);
+    } finally { vi.useRealTimers(); }
+  });
 });
 
 describe('discovery handoff', () => {
@@ -557,6 +633,27 @@ it('shows a superseded notice when a shared pinned run is older than the catalog
   await test.session.load('gfs');
   await test.session.checkNewRun();
   expect(test.calls).toContain('notices:{"newRun":"Linked GFS run superseded","newRunState":"offered"}');
+});
+
+it('surfaces Linked superseded for a pinned ?run=C URL across rollback without rewriting until Update', async () => {
+  const test = harness();
+  const pinnedC = build('20261030T120000Z-00000000-0000-4000-8000-00000000000c');
+  const restoredB = { ...build('20261030T060000Z-00000000-0000-4000-8000-00000000000b'), rolledBackFrom: [pinnedC.manifest.buildId] };
+  (pinnedC.manifest as { cycle: string }).cycle = '2026-10-30T12:00:00.000Z';
+  (restoredB.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
+  test.run.mockResolvedValueOnce(pinnedC);
+  test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: restoredB.manifest.cycle, latestBuildId: restoredB.manifest.buildId, rolledBackFrom: [pinnedC.manifest.buildId] }]);
+  test.setRun(pinnedC.manifest.buildId);
+  await test.session.load('gfs');
+  await test.session.checkNewRun();
+  expect(test.calls).toContain('notices:{"newRun":"Linked GFS run superseded","newRunState":"offered"}');
+  expect(test.session.build).toBe(pinnedC);
+  expect(test.current().requestedRun).toBe(pinnedC.manifest.buildId);
+
+  test.latest.mockResolvedValueOnce(restoredB);
+  await test.session.updateRun();
+  expect(test.session.build).toBe(restoredB);
+  expect(test.current().requestedRun).toBeNull();
 });
 
 it('consumes discovery only when its exact run matches the briefing', async () => {

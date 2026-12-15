@@ -1073,3 +1073,37 @@ it('records monotonic pointer activations across publish, alreadyRetained resume
   expect(afterRollback.nextSeq).toBe(5);
   expect(afterRollback.activations?.[0]).toMatchObject({ seq: 4, kind: 'rollback', buildId: manifest.buildId });
 });
+
+it('records displaced previousBuildId on rollback and supersedes it on the next publish', async () => {
+  const { store, root, manifest } = await published();
+  const displacedId = '20261030T070000Z-12345678-1234-4234-8234-12345678900c';
+  const current = await readPointer(store) as ModelPointer & { epoch?: number; nextSeq?: number; activations?: Array<{ seq: number; kind: string; buildId: string; cycle: string; intentAt: string; previousBuildId?: string }> };
+  const withDisplaced = {
+    ...current,
+    latestBuildId: displacedId,
+    retained: [...current.retained, { buildId: displacedId, manifestKey: `builds/gfs/${displacedId}/manifest.json`, cycle: manifest.cycle, expiresAt: manifest.expiresAt }],
+    nextSeq: 3,
+    activations: [{ seq: 2, kind: 'publish', buildId: displacedId, cycle: manifest.cycle, intentAt: new Date(now + 1000).toISOString(), previousBuildId: manifest.buildId }, ...(current.activations ?? [])]
+  };
+  store.objects.set(POINTER, { bytes: Buffer.from(JSON.stringify(withDisplaced)), etag: '"displaced-etag"', lastModified: new Date(now + 1000) });
+
+  await rollback(store, 'gfs', manifest.buildId, authority, now + 2000);
+  const afterRollback = await readPointer(store) as typeof current;
+  expect(afterRollback.latestBuildId).toBe(manifest.buildId);
+  expect(afterRollback.activations?.[0]).toMatchObject({ seq: 3, kind: 'rollback', buildId: manifest.buildId, previousBuildId: displacedId });
+
+  // A subsequent publish over a rolled-back pointer records kind: 'publish' at the head of activations.
+  const olderId = '20261030T050000Z-12345678-1234-4234-8234-12345678900a';
+  const freshStore = new MemoryStore();
+  const rolledBackPointer = {
+    version: 1, model: 'gfs', latestBuildId: olderId,
+    retained: [{ buildId: olderId, manifestKey: `builds/gfs/${olderId}/manifest.json`, cycle: manifest.cycle, expiresAt: manifest.expiresAt }],
+    epoch: 1, nextSeq: 3,
+    activations: [{ seq: 2, kind: 'rollback', buildId: olderId, cycle: manifest.cycle, intentAt: new Date(now - 1000).toISOString(), previousBuildId: displacedId }]
+  };
+  await freshStore.put(POINTER, Buffer.from(JSON.stringify(rolledBackPointer)), { ifNoneMatch: '*' });
+  await publish(freshStore, root, manifest, { ...at, allowSameCycle: true });
+  const afterPublish = await readPointer(freshStore) as typeof current;
+  expect(afterPublish.latestBuildId).toBe(manifest.buildId);
+  expect(afterPublish.activations?.[0]).toMatchObject({ seq: 3, kind: 'publish', buildId: manifest.buildId, previousBuildId: olderId });
+});
