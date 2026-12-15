@@ -127,7 +127,7 @@ export function LaunchDirectory({
   useEffect(() => {
     if (!loaded || !allSites.length) return;
     const warm = () => {
-      prepareSearch(allSites);
+      prepareSearch(allSites, countryLabel);
       if (allPlaces.length) prepareSearch(allPlaces);
     };
     if (typeof window.requestIdleCallback === 'function') {
@@ -163,7 +163,7 @@ export function LaunchDirectory({
     const trimmed = query.trim();
     if (!trimmed || !loaded) return null;
     const local: Site[] = [], worldwide: Site[] = [];
-    for (const site of directorySites(allSites, allPlaces, trimmed, activeCountry)) {
+    for (const site of directorySites(allSites, allPlaces, trimmed, activeCountry, countryLabel)) {
       (site.country === activeCountry ? local : worldwide).push(site);
     }
     return [
@@ -195,7 +195,7 @@ export function LaunchDirectory({
     [regionGroups, searchResults, selectedRegion]
   );
 
-  const pageSize = searchResults ? SEARCH_PAGE_SIZE : PAGE_SIZE;
+  const pageSize = query.trim() ? SEARCH_PAGE_SIZE : PAGE_SIZE;
   const pageScope = `${activeCountry}\0${selectedRegion ?? ''}\0${query.trim()}`;
   const [pageState, setPageState] = useState({ scope: pageScope, limit: pageSize });
   const visibleLimit = pageState.scope === pageScope ? pageState.limit : pageSize;

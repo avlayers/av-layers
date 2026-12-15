@@ -90,18 +90,24 @@ const ALIKE = [['st', 'saint', 'sainte', 'sankt'], ['mt', 'mont', 'monte', 'moun
 /** A typed word this long may be one letter off when nothing matches as typed. */
 const TYPO_LETTERS = 6;
 
-interface Keys { readonly name: string[]; readonly area: string[] }
+type CountryLabel = (code: string) => string;
+interface Keys { readonly name: string[]; readonly area: string[]; readonly label: CountryLabel | undefined }
 
 /** Folded names (with the English name) and areas (region, its English name, country) per `sites` array, built once. */
-function keysOf(sites: readonly Site[]): Keys {
+function keysOf(sites: readonly Site[], label?: CountryLabel): Keys {
   let keys = folded.get(sites);
-  if (!keys) {
-    keys = { name: [], area: [] };
+  if (!keys || keys.label !== label) {
+    keys = { name: [], area: [], label };
     const areas = new Map<string, string>();
     for (const site of sites) {
       const id = `${site.region}|${site.country}`;
       let area = areas.get(id);
-      if (area === undefined) areas.set(id, area = fold(`${site.region ?? ''} ${site.regionEnglish ?? ''} ${site.country ? countryName(site.country) : ''}`));
+      if (area === undefined) {
+        const country = site.country ? countryName(site.country) : '';
+        const alias = site.country && label ? label(site.country) : '';
+        area = fold(`${site.region ?? ''} ${site.regionEnglish ?? ''} ${country} ${alias === country ? '' : alias}`);
+        areas.set(id, area);
+      }
       keys.name.push(fold(site.english ? `${site.name} ${site.english}` : site.name));
       keys.area.push(area);
     }
@@ -111,7 +117,7 @@ function keysOf(sites: readonly Site[]): Keys {
 }
 
 /** Folds the names of `sites` ahead of the first search. */
-export function prepareSearch(sites: readonly Site[]): void { keysOf(sites); }
+export function prepareSearch(sites: readonly Site[], label?: CountryLabel): void { keysOf(sites, label); }
 
 const starts = (key: string, word: string) => key.startsWith(word) || key.includes(` ${word}`);
 const whole = (key: string, word: string) => ` ${key} `.includes(` ${word} `);
@@ -136,7 +142,7 @@ function startsNearly(key: string, word: string): boolean {
 
 const nearestFirst = (a: SiteHit, b: SiteHit) => a.distanceM - b.distanceM;
 
-function matchSites(sites: readonly Site[], places: readonly Site[], query: string, priority: (place: Site) => number, extra: readonly Site[] = []) {
+function matchSites(sites: readonly Site[], places: readonly Site[], query: string, priority: (place: Site) => number, extra: readonly Site[] = [], label?: CountryLabel) {
   const text = fold(query), words = text.split(' ').filter(Boolean);
   if (!words.length) return null;
   const townKeys = keysOf(places), alike = words.map(word => ALIKE.find(list => list.includes(word)));
@@ -145,7 +151,7 @@ function matchSites(sites: readonly Site[], places: readonly Site[], query: stri
   const ranked: Site[][] = [[], [], [], []];
   const lists = extra.length ? [sites, extra] : [sites];
   for (const list of lists) {
-    const keys = keysOf(list);
+    const keys = keysOf(list, label);
     for (let i = 0; i < list.length; i++) {
       const name = keys.name[i]!;
       let rank = 0, nearMiss = false, namedCount = 0;
@@ -172,7 +178,7 @@ function matchSites(sites: readonly Site[], places: readonly Site[], query: stri
   if (towns.length > TOWNS) towns.length = TOWNS;
   if (!towns.length && ranked.every(list => !list.length) && words.some(word => word.length >= TYPO_LETTERS)) {
     for (const list of lists) {
-      const keys = keysOf(list);
+      const keys = keysOf(list, label);
       for (let i = 0; i < list.length; i++) {
         const name = keys.name[i]!;
         if (words.every((word, w) => named(name, w) || word.length >= TYPO_LETTERS && startsNearly(name, word))) ranked[0]!.push(list[i]!);
@@ -184,10 +190,10 @@ function matchSites(sites: readonly Site[], places: readonly Site[], query: stri
 }
 
 /** Directory results keep every launch match, then nearby launches for matching towns. */
-export function directorySites(sites: readonly Site[], places: readonly Site[], query: string, country: string): Site[] {
+export function directorySites(sites: readonly Site[], places: readonly Site[], query: string, country: string, label: CountryLabel): Site[] {
   const point = parsePoint(query);
   if (point) return [{ name: '', ...point }];
-  const matches = matchSites(sites, places, query, place => Number(place.country !== country));
+  const matches = matchSites(sites, places, query, place => Number(place.country !== country), [], label);
   if (!matches) return [];
   const results = matches.ranked.flat();
   if (!matches.towns.length) return results;

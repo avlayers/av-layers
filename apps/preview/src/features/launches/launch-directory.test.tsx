@@ -236,10 +236,19 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
   });
 
   it('pages Armenia before Colombian town hits, keeping the query on a country change', async () => {
+    const displayName = Intl.DisplayNames.prototype.of;
+    vi.spyOn(Intl.DisplayNames.prototype, 'of').mockImplementation(function (this: Intl.DisplayNames, code: string) {
+      return code === 'AM' && this.resolvedOptions().locale !== 'en' ? 'Arménie' : displayName.call(this, code);
+    });
     const armenia = makeSites(35, 'AM', ['Kotayk']);
     const colombia = { name: 'Calarcá', country: 'CO', lat: 4.5, lon: -75.6 };
     const towns = ['Armenia', 'Armenia Norte'].map(name => ({ ...colombia, name }));
-    mountDirectory(makeCatalog([colombia, ...armenia], towns), { initialCountry: 'AM', initialQuery: 'Armenia' });
+    const catalog = makeCatalog([colombia, ...armenia], towns);
+    Object.assign(catalog, {
+      worldLoaded: false,
+      async loadWorld() { Object.assign(catalog, { worldLoaded: true }); }
+    });
+    mountDirectory(catalog, { initialCountry: 'AM', initialQuery: 'Armenia' });
     await flush();
 
     expect(host.querySelectorAll('.launch-card')).toHaveLength(24);
@@ -341,7 +350,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
 
     // Fires when idle callback runs
     idleCb!();
-    expect(prepareSpy).toHaveBeenCalledWith(sites);
+    expect(prepareSpy).toHaveBeenCalledWith(sites, expect.any(Function));
     expect(prepareSpy).toHaveBeenCalledWith(places);
 
     // Unmount cancels scheduled idle callback
@@ -413,7 +422,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     const secondWarm = [...timers.entries()].find(([, t]) => t.ms === 300);
     expect(secondWarm).toBeDefined();
     secondWarm![1].fn();
-    expect(prepareSpy).toHaveBeenCalledWith(sites);
+    expect(prepareSpy).toHaveBeenCalledWith(sites, expect.any(Function));
     expect(prepareSpy).toHaveBeenCalledWith(places);
   });
 });
