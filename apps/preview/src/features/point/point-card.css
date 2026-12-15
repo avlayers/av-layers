@@ -346,7 +346,7 @@
   @media (max-width: 760px) {
     /* The card's height; the toasts sit just above it (app-layout.css). */
     .app {
-      --summary-height: 152px;
+      --summary-height: 116px;
       --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
       --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
     }
@@ -396,7 +396,7 @@
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
-    .app { --summary-height: 186px; }
+    .app { --summary-height: 150px; }
     .point-summary { padding-inline: 8px; }
     .point-summary-head { gap: 4px; }
     .point-summary-body { flex-wrap: wrap; gap: 6px 8px; }
@@ -406,10 +406,9 @@
     .point-action-icons > .point-action { flex: none; width: 40px; }
     .point-actions .point-action::before { inset: -8px -3px; }
   }
-  /* A short phone screen keeps the card compact, under the right column: the day strip gives way. */
+  /* A short phone screen keeps the card compact, under the right column. */
   @media (max-width: 760px) and (max-height: 560px) {
     .app { --summary-height: 108px; }
-    .point-summary .point-day { display: none; }
     .point-summary .point-summary-lines { gap: 2px; }
   }
   /* The ⓘ would sit on the open point card; it returns when the card closes. */

@@ -1,5 +1,5 @@
 import {
-  frameStepMs, pointCardValues, pointHourStars, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  assessHour, checkedHour, frameStepMs, pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
@@ -21,7 +21,7 @@ export interface PointCardState {
   /** The airspace over the point this hour, while the Airspace switch is on; null otherwise. */
   readonly airspace: CardAirspace | null;
 }
-export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number }
+export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean }
 const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [], airspace: null };
 
 export interface PointSessionOptions {
@@ -172,8 +172,16 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!progress) return;
     const { payload } = progress;
     if (hours?.payload !== payload) {
-      const { manifest } = progress.context.build;
-      hours = { payload, list: payload.frames.map(item => ({ id: item.id, validMs: Date.parse(item.validTime), stars: pointHourStars(item), stepMs: frameStepMs(manifest, item) })) };
+      const { build } = progress.context;
+      const list = payload.frames.map((item): PointHour => {
+        const hour = assessHour(item, build);
+        return {
+          id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(build.manifest, item),
+          stars: hour.status === 'hazard' ? 'hazard' : hour.stars,
+          unchecked: checkedHour(hour) !== 'clear'
+        };
+      });
+      hours = { payload, list };
     }
     const aloft = readAloft(frame?.id);
     lastAloft = aloft;

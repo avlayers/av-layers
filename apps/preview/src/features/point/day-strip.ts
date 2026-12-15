@@ -7,10 +7,12 @@ import type { PointHour } from './point-session';
 const STRIP_FIRST_HOUR = 6;
 export const STRIP_HOURS = 16;
 const TICK_HOURS = [9, 12, 15, 18] as const;
-/** Stars from which an hour joins a bracketed window. */
-const WINDOW_STARS = 3;
 
-interface StripCell { readonly id: string | null; readonly stars: PointHourStars }
+export function inStarWindow(hour: Pick<PointHour, 'stars' | 'unchecked'>): boolean {
+  return !hour.unchecked && typeof hour.stars === 'number' && hour.stars >= 3;
+}
+
+interface StripCell { readonly id: string | null; readonly stars: PointHourStars; readonly unchecked?: boolean }
 interface StripTick { readonly at: number; readonly label: string }
 interface DayStrip {
   readonly cells: readonly StripCell[];
@@ -24,7 +26,7 @@ interface DayStrip {
   readonly sliderValue: number;
   /** Where a key step starts: the selected cell, or just before the first or after the last cell at night. */
   readonly from: number;
-  /** Runs of cells at `WINDOW_STARS` or more, as [first, last] cell indices. */
+  /** Runs of eligible hours, as [first, last] cell indices. */
   readonly windows: readonly (readonly [number, number])[];
   /** Minute-aware local clock ticks along the strip. */
   readonly ticks: readonly StripTick[];
@@ -45,7 +47,7 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
   for (const hour of hours) {
     const local = localTimeFromMs(hour.validMs, timeZone), index = local && local.day === day ? local.hour - STRIP_FIRST_HOUR : -1;
     if (index >= 0 && index < STRIP_HOURS && cells[index]!.id === null) {
-      cells[index] = { id: hour.id, stars: hour.stars };
+      cells[index] = { id: hour.id, stars: hour.stars, ...(hour.unchecked && { unchecked: true }) };
       cellMinutes[index] = local!.minute;
       steps[index] = Math.max(1, Math.round((hour.stepMs ?? 3_600_000) / 3_600_000));
     }
@@ -53,8 +55,8 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
   const local = localTimeFromMs(selectedMs, timeZone), at = local ? local.hour - STRIP_FIRST_HOUR : -1;
   const windows: [number, number][] = [];
   let gap = false;
-  cells.forEach(({ id, stars }, i) => {
-    if (typeof stars !== 'number' || stars < WINDOW_STARS) { if (id) gap = true; return; }
+  cells.forEach((cell, i) => {
+    if (!inStarWindow(cell)) { if (cell.id) gap = true; return; }
     const last = windows.at(-1);
     if (last && !gap && i - last[1] <= steps[i]!) last[1] = i; else windows.push([i, i]);
     gap = false;
@@ -87,7 +89,7 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
 
 /** The hours the map can select: a point's outlook hours past the map's last frame leave the strip. */
 export function mapHours(hours: readonly PointHour[], build: PinnedBuild | null): readonly PointHour[] {
-  if (!build) return hours;
+  if (!build || !hours.length) return hours;
   const ids = new Set(renderedFrames(build.manifest).map(frame => frame.id));
   return hours.every(hour => ids.has(hour.id)) ? hours : hours.filter(hour => ids.has(hour.id));
 }

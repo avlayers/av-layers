@@ -239,6 +239,8 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     await settleFrames(page);
     const pointOpen = await readSnapshot(page);
     assertNoHorizontalOverflow(pointOpen, `${tag} PointCard open`);
+    assert(await page.locator('#point-summary .point-day').count() === 0, `${tag} duplicate hour selector`);
+    assert(await page.locator('.ct-rail [role="slider"]').count() === 1, `${tag} missing hour selector`);
     assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
     assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
     await page.locator('#point-close').tap();

@@ -6,6 +6,7 @@ import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
+import { isPhoneLayout, PHONE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
@@ -143,6 +144,15 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
+  const [phone, setPhone] = useState(() => isPhoneLayout());
+  useLayoutEffect(() => {
+    const query = globalThis.matchMedia?.(PHONE_MEDIA);
+    if (!query) return;
+    const sync = () => setPhone(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
   const { units, reference, theme } = intent, { timeZone } = forecast;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
   const arrived = useRef(false);
@@ -308,7 +318,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}
-      {validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
+      {phone ? null : validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
         <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
       )}
     </section>

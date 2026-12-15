@@ -35,6 +35,8 @@ interface TimelineView {
 }
 
 export interface StarPaint {
+  /** Eligible point frames and the scheduled step to each, in ms. */
+  readonly windowSteps?: ReadonlyMap<string, number> | undefined;
   readonly stars: ReadonlyMap<string, PointHourStars>;
   readonly palette: { readonly colors: readonly string[]; readonly hatch: string | null };
   readonly state: 'ready' | 'loading' | 'unavailable';
@@ -317,6 +319,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       placeBox(band, span, width);
       nodes.push(band);
     }
+    let bracket: HTMLElement | undefined, start = 0, previous = -1;
     for (const index of win.days[scale.day]?.indices ?? []) {
       const ms = win.framesMs[index]!, span = spanAtMs(scale, ms);
       if (!span || span.folded || ms < span.startMs) continue;
@@ -327,7 +330,20 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       cell.dataset.index = String(index);
       cell.style.left = percent(x0 / width);
       cell.style.width = percent((x1 - x0) / width);
-      paintSwatch(cell, starPaint?.stars.get(win.frames[index]!.id) ?? null);
+      const id = win.frames[index]!.id;
+      paintSwatch(cell, starPaint?.stars.get(id) ?? null);
+      const cadence = starPaint?.state === 'ready' && starPaint.windowSteps?.get(id);
+      if (cadence) {
+        const prior = win.framesMs[previous];
+        if (!bracket || previous + 1 !== index || prior === undefined || prior < span.startMs || ms - prior > cadence) {
+          bracket = el('div', 'ct-window');
+          start = x0;
+          bracket.style.left = percent(start / width);
+          nodes.push(bracket);
+        }
+        bracket.style.width = percent((x1 - start) / width);
+        previous = index;
+      }
       const local = localTimeFromMs(ms, win.timeZone);
       if (local && local.hour % step === 0 && x1 - x0 >= 14 * textScale) cell.textContent = String(local.hour).padStart(2, '0');
       nodes.push(cell);
@@ -426,7 +442,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (!showing && fitKey !== utcFitKey) { utcFitKey = fitKey; fitUtc(); }
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
     const stars = starsText(starPaint?.stars.get(frame.id));
-    track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
+    const windowLabel = starPaint?.state === 'ready' && starPaint.windowSteps?.has(frame.id) && !spanAtMs(scale, ms)?.folded ? ', 3+ star window' : '';
+    track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}${windowLabel}`);
     if (loupeX !== null) {
       loupeText.textContent = `${shortDay(local.day)} · ${localClock}`;
       place(loupe, loupeX, width > 0 ? width : scale.width);
