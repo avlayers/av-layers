@@ -66,7 +66,7 @@ describe('Stacked cloud profiles', () => {
     expect(svg).not.toContain('wg-cloud-symbol');
     expect(svg.indexOf('wg-stack')).toBeLessThan(svg.indexOf('wg-tol-core'));
     expect(svg.indexOf('wg-stack')).toBeLessThan(svg.indexOf('data-wind-source'));
-    expect(renderWindgramSvg(day('spring-thermic'))).toContain('wg-cloud-symbol');
+    expect(renderWindgramSvg(day('spring-thermic'))).toMatch(/wg-cloud-symbol[^>]*><title>Cu ·/);
     expect(renderWindgramSvg(day('blue-day'))).not.toContain('data-cumulus');
   });
 
@@ -117,6 +117,14 @@ describe('Stacked cloud profiles', () => {
     expect(svg).toContain('class="wg-stack" data-cumulus="od"');
     expect(svg).toContain('class="wg-stack wg-cloud-od-glaciated"');
     expect(svg.match(/data-cloud-overflow/g)).toHaveLength(1);
+  });
+
+  it('keeps an isolated clipped sample inside a narrow day panel', () => {
+    const view = day('overdevelopment');
+    const c = view.clouds.find(c => c.cumulus.topM > view.topM)!;
+    const cloud = { ...c, x: 109, left: 107, right: 111, panelLeft: 52, panelRight: 112 };
+    const svg = renderWindgramSvg({ ...view, clouds: [cloud] });
+    expect(svg).toContain('data-cloud-overflow="" d="M101 ');
   });
 
   it('marks each off-scale stretch once and retains the full depth in the SVG', () => {

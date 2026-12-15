@@ -119,6 +119,21 @@ describe('Windgram interaction', () => {
     chart.dispose();
   });
 
+  it('allows a gap inside the lift snap radius to be inspected on touch', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 360, heightRange: 'soaring' });
+    const { host, pointer, text } = svgHost(view);
+    const chart = mountWindgram(host, { view, idPrefix: 'short-gap' });
+    const hour = view.hours.find(h => h.label === '13')!;
+    const touch = { pointerType: 'touch', pointerId: 3, isPrimary: true };
+    const y = heightToY(view, 1575);
+    expect(Math.abs(heightToY(view, hour.usableLiftTopM!) - y)).toBeLessThan(16);
+    pointer('pointerdown', hour.x, y, touch);
+    pointer('pointerup', hour.x, y, touch);
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 110 m');
+    chart.dispose();
+  });
+
   it('steps through a full-height gap and stops at lift once in either direction', () => {
     const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
     const view = dateView(scenarioForecast(s), s.date, { widthPx: 320, heightRange: 'full' });

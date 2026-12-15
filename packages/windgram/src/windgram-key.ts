@@ -6,7 +6,7 @@ import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
-import { barbShapeMarkup, boltPath, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
+import { barbShapeMarkup, boltPath, CALM_RADIUS, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, missingDataPattern, SVG_NS } from './windgram-markup.ts';
 import { windgramSeriesDefinitions } from './windgram-view.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
@@ -15,7 +15,7 @@ import { barbGeometry } from './wind-barb.ts';
 function renderKeyWindStrip(southernHemisphere: boolean): string {
   const samples = [[0, 14], [5, 38], [10, 64], [15, 92], [50, 122]] as const;
   const glyphs = samples.map(([kt, x]) =>
-    `<g transform="translate(${x} 18)" class="${windBarbTierClass(kt)}" data-key-barb="${kt}">${barbShapeMarkup(barbGeometry(kt, 0, 14, southernHemisphere))}</g>`,
+    `<g transform="translate(${x} ${kt ? 18 : 18 - CALM_RADIUS})" class="${windBarbTierClass(kt)}" data-key-barb="${kt}">${barbShapeMarkup(barbGeometry(kt, 0, 14, southernHemisphere))}</g>`,
   ).join('');
   const labels = samples.map(([kt, x]) => `<text x="${x}" y="29">${kt}${kt === 50 ? ' kt' : ''}</text>`).join('');
   // Hover-dial sample: face = wind barb colour, ring = gust barb colour, arrow downwind (wind from N points down S)

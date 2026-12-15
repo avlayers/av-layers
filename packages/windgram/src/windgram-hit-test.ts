@@ -1,5 +1,6 @@
 // Maps chart coordinates and event targets onto an inspectable hour and height.
 
+import { cloudsAtHeight } from './windgram-inspector.ts';
 import { clamp } from './windgram-format.ts';
 import { panelContainingX } from './windgram-panels.ts';
 import { heightToY, yToHeight } from './windgram-vertical.ts';
@@ -75,14 +76,15 @@ export function resolveChartPointer(
     return position.y >= 0 && position.y <= view.height ? { hourIndex, snapTol: true } : null;
   }
   const tolM = visibleTolM(view, hourIndex);
-  // At full height a 16 px hit area can absorb an entire layer and the gap above it.
   const rawM = yToHeight(view, position.y);
-  if (tolM !== null && Math.abs(rawM - tolM) <= 250 && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
-    return { hourIndex, heightM: tolM, snapTol: true };
-  }
   const minFloorM = minInspectHeightM(view, hourIndex);
-  const heightM = rawM <= minFloorM
-    ? minFloorM
-    : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
+  const heightM = rawM <= minFloorM ? minFloorM : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
+  if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
+    const { cloudGap, activeCloudLayer } = cloudsAtHeight(view, hourIndex, heightM);
+    // A boundary belongs to the cloud. Keep narrow openings reachable inside the snap radius.
+    const sameSpan = cloudGap ? tolM > cloudGap.baseM && tolM < cloudGap.topM
+      : !activeCloudLayer || (tolM >= activeCloudLayer.baseM && tolM <= activeCloudLayer.topM);
+    if (sameSpan) return { hourIndex, heightM: tolM, snapTol: true };
+  }
   return { hourIndex, heightM, snapTol: false };
 }

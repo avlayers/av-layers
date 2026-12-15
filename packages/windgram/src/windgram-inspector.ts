@@ -147,6 +147,44 @@ function getHourInspectorMeta(view: WindgramView, index: number, gustKt: number 
   };
 }
 
+// The pointer and inspector must agree on whether a lift snap would hide a gap.
+export function cloudsAtHeight(view: WindgramView, index: number, z: number) {
+  const sample = view.sampling[index];
+  const analysis = view.cloudAnalyses?.[index];
+  const cloudLayers = analysis?.layers ?? [];
+  const highCloudOnly = analysis?.highCloudOnly ?? false;
+  const activeCloudLayer =
+    cloudLayers.find(l => l.kind === 'stratiform' && l.saturated && z >= l.baseM - 5 && z <= l.topM + 5) ??
+    cloudLayers.find(l => l.kind === 'stratiform' && z >= l.baseM - 5 && z <= l.topM + 5) ??
+    cloudLayers.find(l => l.kind !== 'stratiform' && z >= l.baseM - 15 && z <= l.topM + 10) ??
+    null;
+  // Analysis orders layers by base and keeps unsupported moisture separate.
+  let cloudSpanCount = 0, highest = -Infinity;
+  let nearestCloudBaseAboveM: number | null = null;
+  let nearestCloudTopBelowM: number | null = null;
+  for (const l of cloudLayers) {
+    if (l.baseM > z) nearestCloudBaseAboveM ??= l.baseM;
+    if (l.topM < z && l.topM > highest) nearestCloudTopBelowM = l.depthM > 0 ? l.topM : null;
+    if (l.depthM <= 0) continue;
+    if (l.baseM > highest) cloudSpanCount++;
+    highest = Math.max(highest, l.topM);
+  }
+
+  const rh = sample?.cloudHumidityPercent ?? sample?.relativeHumidityPercent ?? [];
+  const cloudHumidityPercent = sampleHeight(rh, z);
+  const moisture = analysis?.moisture.find(m => m.baseM <= z && z <= m.topM);
+  const lo = nearestCloudTopBelowM, hi = nearestCloudBaseAboveM;
+  const cloudGap = !activeCloudLayer && !moisture && lo !== null && hi !== null &&
+    sampleHeight(rh, lo) !== null && sampleHeight(rh, hi) !== null &&
+    !rh.some(n => n.altitudeM > lo && n.altitudeM < hi && !Number.isFinite(n.value))
+    ? { baseM: lo, topM: hi } : null;
+
+  return {
+    cloudLayers, activeCloudLayer, cloudSpanCount, cloudGap, moisture,
+    nearestCloudBaseAboveM, nearestCloudTopBelowM, highCloudOnly, cloudHumidityPercent,
+  };
+}
+
 export function readWindgram(view: WindgramView, hourIndex: number, heightM: number): WindgramReading {
   const index = clamp(Math.round(hourIndex), 0, view.hours.length - 1);
   const sample = view.sampling[index];
@@ -187,36 +225,10 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
 
   const precipMmHr = finiteScalar(surface?.precipitationMmHr);
 
-  const analysis = view.cloudAnalyses?.[index];
-  const cloudLayers = analysis?.layers ?? [];
-  const highCloudOnly = analysis?.highCloudOnly ?? false;
-  const activeCloudLayer =
-    cloudLayers.find(l => l.kind === 'stratiform' && l.saturated && z >= l.baseM - 5 && z <= l.topM + 5) ??
-    cloudLayers.find(l => l.kind === 'stratiform' && z >= l.baseM - 5 && z <= l.topM + 5) ??
-    cloudLayers.find(l => l.kind !== 'stratiform' && z >= l.baseM - 15 && z <= l.topM + 10) ??
-    null;
-  // Analysis orders layers by base and keeps unsupported moisture separate.
-  let cloudSpanCount = 0, highest = -Infinity;
-  let nearestCloudBaseAboveM: number | null = null;
-  let nearestCloudTopBelowM: number | null = null;
-  for (const l of cloudLayers) {
-    if (l.baseM > z) nearestCloudBaseAboveM ??= l.baseM;
-    if (l.topM < z && l.topM > highest) nearestCloudTopBelowM = l.depthM > 0 ? l.topM : null;
-    if (l.depthM <= 0) continue;
-    if (l.baseM > highest) cloudSpanCount++;
-    highest = Math.max(highest, l.topM);
-  }
-
   const liquidRhPercent = sample ? sampleHeight(sample.relativeHumidityPercent, z) : null;
-  const rh = sample?.cloudHumidityPercent ?? sample?.relativeHumidityPercent ?? [];
-  const cloudHumidityPercent = sampleHeight(rh, z);
-  const base = analysis?.convectiveLayer?.baseM ?? source?.surfaceLclM;
-  const moisture = analysis?.moisture.find(m => m.baseM <= z && z <= m.topM);
-  const lo = nearestCloudTopBelowM, hi = nearestCloudBaseAboveM;
-  const cloudGap = !activeCloudLayer && !moisture && lo !== null && hi !== null &&
-    sampleHeight(rh, lo) !== null && sampleHeight(rh, hi) !== null &&
-    !rh.some(n => n.altitudeM > lo && n.altitudeM < hi && !Number.isFinite(n.value))
-    ? { baseM: lo, topM: hi } : null;
+  const base = view.cloudAnalyses?.[index]?.convectiveLayer?.baseM ?? source?.surfaceLclM;
+  const clouds = cloudsAtHeight(view, index, z);
+  const { cloudHumidityPercent } = clouds;
 
   return {
     hourIndex: index,
@@ -232,7 +244,6 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
       : base != null && Math.abs(z - base) < 25 ? 'potential' : null,
     dewPointC,
     relativeHumidityPercent: liquidRhPercent,
-    cloudHumidityPercent,
     verticalVelocityPaS: omega,
     windSource: wind.speedMps === null ? null : !nativeWind ? 'interpolated'
       : modelTerrainM !== null && Math.abs(z - modelTerrainM - 10) < .00001 ? 'surface-10m' : 'model-level',
@@ -258,14 +269,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     warmLayerAloft: hourMeta.warmLayerAloft,
     surfaceWindShift: hourMeta.surfaceWindShift,
     buoyancyShearRatio: finiteScalar(source?.buoyancyShearRatio),
-    cloudLayers,
-    activeCloudLayer,
-    cloudSpanCount,
-    cloudGap,
-    moisture,
-    nearestCloudBaseAboveM,
-    nearestCloudTopBelowM,
-    highCloudOnly,
+    ...clouds,
     cloudBaseM: ceiling?.cloudBase ? ceiling.baseM : base ?? null,
     overdeveloped: source?.overdeveloped ?? null,
     cloudCapped: ceiling?.cloudBase ? true : (source?.cloudCapped ?? null),

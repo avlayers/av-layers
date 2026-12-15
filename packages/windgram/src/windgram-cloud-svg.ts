@@ -9,7 +9,7 @@ import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
 export function cloudGlyph(x: number, y: number, scale: number, od: boolean, title: string) {
   const kind = od ? 'od' : 'cu';
-  return `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${fmt(x)} ${fmt(y)}) scale(${fmt(scale)})"><title>${escape(title)}</title>` +
+  return `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${fmt(x)} ${fmt(y)}) scale(${fmt(scale)})"><title>${od ? 'OD' : 'Cu'} · ${escape(title)}</title>` +
     `<path d="${CLOUD_PATH}" class="wg-cloud-${kind}"/><path d="M-19 0H21" class="wg-cloud-${kind}-base"/></g>`;
 }
 
@@ -83,7 +83,7 @@ function overflow(run: WindgramCloud[], view: WindgramView) {
     if (run[i]!.cumulus.topM <= view.topM) continue;
     const left = run[i]!.x;
     while (i + 1 < run.length && run[i + 1]!.cumulus.topM > view.topM) i++;
-    const center = clamp((left + run[i]!.x) / 2, run[0]!.left + 5, run.at(-1)!.right - 5);
+    const center = clamp((left + run[i]!.x) / 2, run[0]!.panelLeft + 6, run[0]!.panelRight - 6);
     marks += `<path data-cloud-overflow="" d="M${xy(center - 5, view.top + 16)}l5 -4 5 4v2l-5 -4 -5 4Zm0 5 5 -4 5 4v2l-5 -4 -5 4Z"/>`;
   }
   return marks;
