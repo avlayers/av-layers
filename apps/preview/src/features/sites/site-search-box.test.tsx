@@ -91,7 +91,7 @@ it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
   const at = (kmh: number, fromDeg: number) => ({ mps: kmh / 3.6, fromDeg });
   const calm = at(10, 225);
   const cases: readonly { name: string; fit: LaunchFit; mark: string | null; words: string | null }[] = [
-    { name: 'Missing gust', fit: launchFit({ wind: sw }, at(15, 225), calm, null), mark: 'cross', words: 'Check' },
+    { name: 'Missing gust', fit: launchFit({ wind: sw }, at(15, 225), calm, null), mark: null, words: null },
     { name: 'Gust 32', fit: launchFit({ wind: sw }, at(15, 225), calm, 32), mark: 'cross', words: 'Check' },
     { name: 'Estimated', fit: launchFit({ wind: sw, windEstimated: true }, at(15, 225), calm, 15), mark: 'cross', words: 'Check' },
     { name: 'Cross 45', fit: launchFit({ wind: sw }, at(15, 270), calm, 15), mark: 'cross', words: 'Check' },
@@ -99,7 +99,7 @@ it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
     { name: 'Off sector', fit: launchFit({ wind: sw }, at(15, 45), calm, 15), mark: 'off', words: 'Wind off' },
     { name: 'No aloft', fit: launchFit({ wind: sw }, at(15, 225), null, 15), mark: null, words: null },
   ];
-  expect(cases.map(c => c.fit)).toEqual([FIT_CROSS, FIT_CROSS, FIT_CROSS, FIT_CROSS, FIT_ON, FIT_OFF, FIT_PLAIN]);
+  expect(cases.map(c => c.fit)).toEqual([FIT_PLAIN, FIT_CROSS, FIT_CROSS, FIT_CROSS, FIT_ON, FIT_OFF, FIT_PLAIN]);
   const hits: SiteHit[] = cases.map((c, index) => ({
     name: c.name, lat: 45 + index * 0.01, lon: 6, distanceM: 1000, bearing: 0,
   }));

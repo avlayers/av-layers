@@ -21,12 +21,12 @@ describe('launchFit', () => {
     ['no wind aloft gives no green verdict', at(15, 225), null, FIT_PLAIN],
     ['no wind', null, null, FIT_PLAIN]
   ] as const)('%s', (_, ground, aloft, fit) => {
-    expect(launchFit(sw, ground, aloft)).toBe(fit);
+    expect(launchFit(sw, ground, aloft, 0)).toBe(fit);
   });
 
   it('wraps north, and gives terrain-estimated and all-round sectors no direction verdict', () => {
-    expect(launchFit({ wind: 2 }, at(15, 355), calm)).toBe(FIT_ON);
-    expect(launchFit({ wind: 2, windEstimated: true }, at(15, 5), calm)).toBe(FIT_CROSS);
+    expect(launchFit({ wind: 2 }, at(15, 355), calm, 0)).toBe(FIT_ON);
+    expect(launchFit({ wind: 2, windEstimated: true }, at(15, 5), calm, 5)).toBe(FIT_CROSS);
     expect(launchFit({ wind: 2, windEstimated: true }, at(15, 180), at(25, 180))).toBe(FIT_PLAIN);
     expect(launchFit({ wind: 0xaaaa }, at(15, 90), calm)).toBe(FIT_PLAIN);
     expect(launchFit({ wind: 0xaaaa }, at(30, 90), calm)).toBe(FIT_OFF);
@@ -35,15 +35,15 @@ describe('launchFit', () => {
 
   it('caps a launch at cross from a 30 km/h gust and turns it off from 36 km/h', () => {
     const fit = (gust?: number) => launchFit(sw, at(15, 225), calm, gust);
-    expect([fit(), fit(29.9), fit(30), fit(35.9), fit(36)]).toEqual([FIT_ON, FIT_ON, FIT_CROSS, FIT_CROSS, FIT_OFF]);
+    expect([fit(), fit(29.9), fit(30), fit(35.9), fit(36)]).toEqual([FIT_PLAIN, FIT_ON, FIT_CROSS, FIT_CROSS, FIT_OFF]);
     expect(launchFit(sw, at(15, 248), calm, 29.9)).toBe(FIT_CROSS);
     expect(launchFit(sw, at(5, 225), calm, 36)).toBe(FIT_OFF);
     expect(launchFit({}, at(15, 225), calm, 36)).toBe(FIT_PLAIN);
   });
 
-  it('keeps an unread gust at best cross, never on', () => {
-    expect(launchFit(sw, at(15, 225), calm, null)).toBe(FIT_CROSS);
-    expect(launchFit(sw, at(15, 248), calm, null)).toBe(FIT_CROSS);
+  it.each([undefined, null, NaN])('withholds both green marks for a missing gust (%s)', gust => {
+    expect(launchFit(sw, at(15, 225), calm, gust)).toBe(FIT_PLAIN);
+    expect(launchFit(sw, at(15, 248), calm, gust)).toBe(FIT_PLAIN);
     expect(launchFit(sw, at(5, 225), calm, null)).toBe(FIT_PLAIN);
     expect(launchFit(sw, at(15, 45), calm, null)).toBe(FIT_OFF);
   });
@@ -52,7 +52,7 @@ describe('launchFit', () => {
     const east = { wind: 2 << 2 | 2 << 4 | 2 << 6 };
     expect(launchFit(east, at(8, 90), at(28, 270))).toBe(FIT_OFF);
     expect(launchFit(east, at(8, 90), null)).toBe(FIT_PLAIN);
-    expect(launchFit(east, at(8, 90), at(28, 90))).toBe(FIT_ON);
+    expect(launchFit(east, at(8, 90), at(28, 90), 0)).toBe(FIT_ON);
     // Ground-wind, gust and tailwind off checks stay intact when aloft is null.
     expect(launchFit(east, at(28, 90), null)).toBe(FIT_OFF);
     expect(launchFit(east, at(8, 90), null, 36)).toBe(FIT_OFF);

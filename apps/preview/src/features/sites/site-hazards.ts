@@ -52,7 +52,7 @@ function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
     || rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) return 'hazard';
   if (hour.factor === 'hazard-data-missing' || !layersOf(build).every(layer => {
     const value = frame.layers[layer];
-    return value?.status === 'valid' && value.value !== null;
+    return value?.status === 'valid' && Number.isFinite(value.value);
   })) return 'unknown';
   return 'clear';
 }

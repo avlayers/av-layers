@@ -4,7 +4,7 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
-import { starIcon, wingIcon } from './site-icon';
+import { starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
@@ -12,7 +12,9 @@ import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards'
 import { liftViewOf } from '../lift-map/lift-map-overlay';
 
 const SOURCE = 'av-sites', DOT = SITE_DOT_LAYER_ID, DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
-const HAZARD = 'av-sites-hazard';
+const HAZARD = 'av-sites-hazard', UNKNOWN = 'av-sites-unknown', WEATHER_DOT = 'av-sites-weather-dot';
+const WEATHER = ['coalesce', ['feature-state', 'hazard'], 'clear'] as ExpressionSpecification;
+const clear = (opacity: ExpressionSpecification) => ['case', ['==', WEATHER, 'clear'], opacity, 0] as ExpressionSpecification;
 const STAR = 'av-sites-star', STAR_ON = 'av-sites-star-on', BADGE = 'av-sites-badge', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on', STAR_IMG = 'av-site-star', STAR_IMG_ON = 'av-site-star-on';
 /** Opacity of a launch the wind does not suit. */
@@ -25,7 +27,7 @@ const ICON_OVERLAP = { 'icon-allow-overlap': true, 'icon-ignore-placement': true
 const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots and low-zoom saved launch stars fade out over this much zoom past z10, covering the icons' fade-in. */
 const DOT_FADE = 0.3;
-const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, BADGE, HAZARD, LABEL];
+const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, WEATHER_DOT, HAZARD, UNKNOWN, BADGE, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
@@ -192,7 +194,7 @@ export class SitesChannel implements MapChannel {
     this.map.off('mouseenter', POINTER_LAYERS, this.pointer); this.map.off('mouseleave', POINTER_LAYERS, this.plain);
     try {
       removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]);
-      for (const image of [WING, WING_ON, STAR_IMG, STAR_IMG_ON]) if (this.map.hasImage(image)) this.map.removeImage(image);
+      for (const image of [WING, WING_ON, STAR_IMG, STAR_IMG_ON, HAZARD, UNKNOWN]) if (this.map.hasImage(image)) this.map.removeImage(image);
     } catch { /* map already removed */ }
   }
 
@@ -305,7 +307,7 @@ export class SitesChannel implements MapChannel {
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
     for (const [id, img] of [[WING, wingIcon(marker, halo)], [WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN)], [STAR_IMG, starIcon(marker, halo)], [STAR_IMG_ON, starIcon(LAUNCH_INK, LAUNCH_GREEN)]] as const) this.map.addImage(id, img, { pixelRatio: 4 });
-    const shown = byFit(1, 1, OFF_OPACITY, 1);
+    const shown = clear(byFit(1, 1, OFF_OPACITY, 1));
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, filter: ['!=', ['get', 's'], true], layout: { visibility },
       paint: {
@@ -329,7 +331,7 @@ export class SitesChannel implements MapChannel {
     this.map.addLayer({
       id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, filter: ['!=', ['get', 'o'], true],
       layout: { visibility, 'icon-image': WING, 'icon-size': iconSize, ...ICON_OVERLAP },
-      paint: { 'icon-opacity': byFit(0, 1, OFF_OPACITY, 1) }
+      paint: { 'icon-opacity': clear(byFit(0, 1, OFF_OPACITY, 1)) }
     }, before);
     this.map.addLayer({
       id: ICON_ON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, filter: ['!=', ['get', 'o'], true],
@@ -337,35 +339,45 @@ export class SitesChannel implements MapChannel {
       paint: { 'icon-opacity': byFit(1, 0, 0, 0) }
     }, before);
     const starSize = byZoom(0, 0.65, DOT_MIN_ZOOM, 0.75, ICON_MIN_ZOOM, 1.1, 13, 1.5);
-    const starShown = byFit(0, 1, OFF_OPACITY, 1), starOn = byFit(1, 0, 0, 0);
+    const starShown = clear(byFit(0, 1, OFF_OPACITY, 1)), starOn = byFit(1, 0, 0, 0);
     // Own points keep the star; a saved launch's star fades out as its wing fades in, then the corner badge takes over.
-    const starKeep = ['case', ['==', ['get', 'o'], true], 1, byZoom(ICON_MIN_ZOOM, 1, ICON_MIN_ZOOM + DOT_FADE, 0)] as ExpressionSpecification;
+    const starKeep = (opacity: ExpressionSpecification) => byZoom(ICON_MIN_ZOOM, opacity, ICON_MIN_ZOOM + DOT_FADE,
+      ['case', ['==', ['get', 'o'], true], opacity, 0]);
     this.map.addLayer({
       id: STAR, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
       layout: { visibility, 'icon-image': STAR_IMG, 'icon-size': starSize, ...ICON_OVERLAP },
-      paint: { 'icon-opacity': ['*', starShown, starKeep] }
+      paint: { 'icon-opacity': starKeep(starShown) }
     }, before);
     this.map.addLayer({
       id: STAR_ON, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
       layout: { visibility, 'icon-image': STAR_IMG_ON, 'icon-size': starSize, ...ICON_OVERLAP },
-      paint: { 'icon-opacity': ['*', starOn, starKeep] }
+      paint: { 'icon-opacity': starKeep(starOn) }
     }, before);
     this.map.addLayer({
-      id: BADGE, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM + DOT_FADE, filter: ['all', ['==', ['get', 's'], true], ['!=', ['get', 'o'], true]],
+      id: WEATHER_DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },
+      paint: {
+        'circle-radius': byZoom(DOT_MIN_ZOOM, 3, ICON_MIN_ZOOM, 5),
+        'circle-color': '#b3261e', 'circle-opacity': ['case', ['==', WEATHER, 'hazard'], 1, 0],
+        'circle-stroke-width': 1.5, 'circle-stroke-color': ['case', ['==', WEATHER, 'hazard'], '#fff', '#89929c'],
+        'circle-stroke-opacity': ['case', ['==', WEATHER, 'clear'], 0, 1]
+      }
+    }, before);
+    for (const [id, state] of [[HAZARD, 'hazard'], [UNKNOWN, 'unknown']] as const) {
+      this.map.addImage(id, weatherIcon(state === 'hazard'), { pixelRatio: 4 });
+      this.map.addLayer({
+        id, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM,
+        layout: { visibility, 'icon-image': id, 'icon-size': byZoom(ICON_MIN_ZOOM, 1.5, 13, 2), ...ICON_OVERLAP },
+        paint: { 'icon-opacity': ['case', ['==', WEATHER, state], 1, 0] }
+      }, before);
+    }
+    this.map.addLayer({
+      id: BADGE, type: 'symbol', source: SOURCE, minzoom: DOT_MIN_ZOOM, filter: ['==', ['get', 's'], true],
       layout: {
         visibility, 'icon-image': STAR_IMG, 'icon-size': byZoom(ICON_MIN_ZOOM, 0.58, 13, 0.8),
         'icon-offset': [11, -11], ...ICON_OVERLAP
       },
-      paint: { 'icon-opacity': byFit(1, 1, OFF_OPACITY, 1) }
-    }, before);
-    this.map.addLayer({
-      id: HAZARD, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, layout: { visibility },
-      paint: {
-        'circle-radius': byZoom(DOT_MIN_ZOOM, 4, ICON_MIN_ZOOM, 12, 13, 17),
-        'circle-opacity': 0, 'circle-stroke-width': 2,
-        'circle-stroke-color': ['case', ['==', ['feature-state', 'hazard'], 'hazard'], '#d34f45', '#89929c'],
-        'circle-stroke-opacity': ['match', ['coalesce', ['feature-state', 'hazard'], 'clear'], 'hazard', 1, 'unknown', 0.65, 0]
-      }
+      paint: { 'icon-opacity': byZoom(ICON_MIN_ZOOM, ['case', ['==', WEATHER, 'clear'], 0, 1],
+        ICON_MIN_ZOOM + DOT_FADE, ['case', ['all', ['==', WEATHER, 'clear'], ['==', ['get', 'o'], true]], 0, byFit(1, 1, OFF_OPACITY, 1)]) }
     }, before);
     this.map.addLayer({
       id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
@@ -398,9 +410,7 @@ export class SitesChannel implements MapChannel {
       const site = this.placed[id];
       if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat]) || pending && !this.hazards!.sampled(site)) continue;
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M), gust = this.hazards?.gust(site);
-      // Unsampled sites, and those without the wind aloft or the gust, are tried again on the next refit (the gust's arrival
-      // refits); until the gust is read a launch is at best cross, so its arrival can only promote a ring to a disc.
-      const fit = ground && launchFit(site, ground, aloft, gust);
+      const fit = this.hazards && this.hazardStates.get(id) !== 'clear' ? FIT_PLAIN : ground && launchFit(site, ground, aloft, gust);
       // Within an hour only a changed fit is written; a fresh hour writes them all below.
       if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) { this.write(id, fit); changed = true; } }
       if (ground && (!aloft || gust === null)) this.partial.add(id); else this.partial.delete(id);
@@ -424,7 +434,7 @@ export class SitesChannel implements MapChannel {
     const { fits, ids } = this;
     return {
       validMs: this.hazardFrame ? Date.parse(this.hazardFrame.build.manifest.frames.find(frame => frame.id === this.hazardFrame?.frame)?.validTime ?? '') : this.fitFor?.validMs ?? NaN,
-      hazard: site => this.hazardFrame ? this.hazards?.mark(site) ?? 'unknown' : null,
+      hazard: site => this.hazardFrame ? this.hazardStates.get(ids.get(spotKey(site)) ?? -1) ?? 'unknown' : null,
       mark(site) {
         return fits.get(ids.get(spotKey(site)) ?? -1) ?? FIT_PLAIN;
       }
@@ -444,9 +454,11 @@ export class SitesChannel implements MapChannel {
     let changed = current?.build !== this.hazardFrame?.build || current?.frame !== this.hazardFrame?.frame;
     this.hazardFrame = current;
     for (let id = 0; id < this.placed.length; id++) {
-      const site = this.placed[id], hazard = current && site ? this.hazards.mark(site) : 'clear';
+      const site = this.placed[id], mark = current && site ? this.hazards.mark(site) : 'clear';
+      const hazard = mark === 'unknown' && this.hazards.pending && site && !this.hazards.sampled(site) ? 'clear' : mark;
       if (this.hazardStates.get(id) === hazard) continue;
       this.hazardStates.set(id, hazard); changed = true;
+      if (this.fits.delete(id)) this.write(id, FIT_PLAIN);
       if (this.map.getSource(SOURCE)) this.map.setFeatureState({ source: SOURCE, id }, { hazard });
     }
     if (changed) siteMarksVersion.value++;

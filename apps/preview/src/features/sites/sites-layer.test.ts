@@ -15,7 +15,7 @@ import { traceMark } from '../../platform/trace';
 import { gustReader, type GustLoad } from './launch-gust';
 
 vi.mock('../../platform/trace', async original => ({ ...await original<typeof import('../../platform/trace')>(), traceMark: vi.fn() }));
-vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
+vi.mock('./site-icon', () => ({ weatherIcon: (warning: boolean) => ({ warning }), wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
 
 type Feature = { id: number; properties: { n?: string; s?: boolean; o?: boolean } };
 type Spec = Record<string, unknown> & { data: { features: Feature[] } };
@@ -131,7 +131,7 @@ describe('SitesChannel', () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
     channel.update(view({ peeking: true }));
-    expect(map.setLayoutProperty).toHaveBeenCalledTimes(9);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(11);
     channel.update(view({ theme: 'slate', peeking: false }));
     expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', expect.arrayContaining(['#fbbf24']));
     expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
@@ -154,16 +154,16 @@ describe('SitesChannel', () => {
     let wind: LaunchWind | null = { key, frame: 'f1', validMs: 1_000, sample: () => ({ mps: 4, fromDeg: 180 }) };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
     await settle();
-    expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
+    expect(map.states).toEqual({ 0: FIT_PLAIN, 1: FIT_OFF });
     delete map.layers['av-sites-dot']; delete map.sources['av-sites']; map.states = {};
     map.fire('style.load');
-    expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
+    expect(map.states).toEqual({ 0: FIT_PLAIN, 1: FIT_OFF });
     wind = { key, frame: 'f2', validMs: 2_000, sample: () => ({ mps: 4, fromDeg: 0 }) };
     channel.refit();
-    expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
+    expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_PLAIN });
     // Zoomed out to z6 the dots still show the fit; below it every launch is plain.
     map.zoom = 6; map.fire('moveend');
-    expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_ON });
+    expect(map.states).toEqual({ 0: FIT_OFF, 1: FIT_PLAIN });
     map.zoom = 5.9; map.fire('moveend');
     expect(map.states).toEqual({ 0: 0, 1: 0 });
     map.zoom = 9; map.fire('moveend');
@@ -180,11 +180,11 @@ describe('SitesChannel', () => {
     let marks = channel.marksFor();
     expect([marks.validMs, marks.mark(first), marks.mark(second), marks.mark({ lat: 1, lon: 1 })]).toEqual([1_000, FIT_PLAIN, FIT_OFF, FIT_PLAIN]);
     expect(marks.mark(second)).toBe(map.states[1]);
-    // The wind aloft arriving within the hour upgrades the mark and tells an open list.
+    // Wind aloft alone cannot promote an unread gust.
     const version = siteMarksVersion.value;
     aloft = true; channel.refit();
-    expect(siteMarksVersion.value).toBeGreaterThan(version);
-    expect(channel.marksFor().mark(first)).toBe(FIT_ON);
+    expect(siteMarksVersion.value).toBe(version);
+    expect(channel.marksFor().mark(first)).toBe(FIT_PLAIN);
     // A new hour without verdicts clears the marks to plain, on the map and in search, under the new hour.
     wind = { key, frame: 'f2', validMs: 2_000, sample: () => null };
     channel.refit();
@@ -196,7 +196,7 @@ describe('SitesChannel', () => {
     channel.refit();
     expect(siteMarksVersion.value).toBeGreaterThan(before);
     marks = channel.marksFor();
-    expect([marks.validMs, marks.mark(first), marks.mark(second)]).toEqual([3_000, FIT_OFF, FIT_ON]);
+    expect([marks.validMs, marks.mark(first), marks.mark(second)]).toEqual([3_000, FIT_OFF, FIT_PLAIN]);
     channel.update(view({ windVisible: false }));
     marks = channel.marksFor();
     expect([marks.validMs, marks.mark(first)]).toEqual([NaN, FIT_PLAIN]);
@@ -206,7 +206,7 @@ describe('SitesChannel', () => {
     expect(siteMarksVersion.value).toBe(quiet);
   });
 
-  it('never promotes an east launch to FIT_CROSS without aloft, and marks lee FIT_OFF vs on-sector FIT_ON once 750 m arrives', async () => {
+  it('never promotes an east launch to FIT_CROSS without aloft, and marks lee FIT_OFF with the gust still missing', async () => {
     const map = fakeMap(), key = {}, east = { lat: 46, lon: 7 };
     const eastTile = tile(['East'], 46, 7, [2 << 2 | 2 << 4 | 2 << 6]);
     let frame = 'f1', aloft: { mps: number; fromDeg: number } | null = null;
@@ -217,25 +217,25 @@ describe('SitesChannel', () => {
     aloft = { mps: 28 / 3.6, fromDeg: 270 }; channel.refit();
     expect([map.states[0], channel.marksFor().mark(east)]).toEqual([FIT_OFF, FIT_OFF]);
     frame = 'f2'; aloft = { mps: 28 / 3.6, fromDeg: 90 }; channel.refit();
-    expect([map.states[0], channel.marksFor().mark(east)]).toEqual([FIT_ON, FIT_ON]);
+    expect([map.states[0], channel.marksFor().mark(east)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
     channel.destroy();
   });
 
-  it('moves marks between loaded hours without a plain step', async () => {
+  it('writes only changed fits as the direction changes', async () => {
     const map = fakeMap(), key = {};
     const hour = (frame: string, fromDeg: number): LaunchWind => ({ key, frame, validMs: 0, sample: () => ({ mps: 4, fromDeg }) });
     let wind = hour('f1', 180);
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
     await settle();
-    expect(map.states[0]).toBe(FIT_ON);
+    expect(map.states[0]).toBe(FIT_PLAIN);
     for (const [frame, fromDeg] of [['f2', 190], ['f3', 0], ['f4', 180]] as const) {
       map.setFeatureState.mockClear();
       wind = hour(frame, fromDeg);
       channel.refit();
       const written = map.setFeatureState.mock.calls.filter(([{ id }]) => id === 0).map(([, state]) => state.fit);
-      expect(written).not.toContain(FIT_PLAIN);
+      expect(written).toEqual(frame === 'f2' ? [] : [fromDeg === 0 ? FIT_OFF : FIT_PLAIN]);
     }
-    expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
+    expect(map.states).toEqual({ 0: FIT_PLAIN, 1: FIT_OFF });
   });
 
   it('stays through clear and leaves the map on destroy', async () => {
@@ -264,7 +264,7 @@ describe('SitesChannel', () => {
     // Installed from saved places alone before any tiles load (z4 < z5).
     expect(fetcher).not.toHaveBeenCalled();
     expect(map.layers['av-sites-star']).toBeDefined();
-    expect(map.layers['av-sites-badge']).toMatchObject({ minzoom: 10.3 });
+    expect(map.layers['av-sites-badge']).toMatchObject({ minzoom: 6 });
     expect(map.sources['av-sites']!.data.features).toMatchObject([{ id: 0, properties: { n: 'My ridge', s: true, o: true } }]);
     // Snaps at z4 within 2 km, and not across the pixel radius (~160 km at z4).
     expect(channel.snap({ lat: 46.11, lon: 7.1 }, 4)?.name).toBe('My ridge');
@@ -277,7 +277,7 @@ describe('SitesChannel', () => {
     expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
       update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'North ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
     });
-    expect(map.states[0]).toBe(FIT_CROSS);
+    expect(map.states[0]).toBe(FIT_PLAIN);
     // Unstarring removes a custom saved point from the source.
     catalog.setSaved([]);
     channel.setSaved([]);
@@ -322,20 +322,23 @@ describe('SitesChannel', () => {
 });
 
 
-it('keeps a wind-sector mark under the same-hour hazard and drops a lagging wind mark', async () => {
+it('replaces an on-wind mark with a rain warning and drops it on scrub', async () => {
   vi.useFakeTimers();
   const map = fakeMap(), site = { lat: 46, lon: 7 };
   const build = { manifest: { buildId: 'b1', layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }, { id: 'f2', validTime: '2026-12-08T13:00:00Z' }] } } as unknown as import('@av/client').PinnedBuild;
   let frame = 'f1';
-  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: request.frames[0], layers: { 'star-rating': { status: 'hazard', value: null }, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: request.frames[0], layers: { 'precip-rate': { status: 'valid', value: 10 }, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
   const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: Date.parse(build.manifest.frames[0]!.validTime), sample: () => ({ mps: 4, fromDeg: 180 }) };
   const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
     { api: { samples } as never, current: () => ({ build, frame }) });
   try {
     await vi.advanceTimersByTimeAsync(601);
-    expect(channel.marksFor().mark(site)).toBe(FIT_ON);
+    expect(channel.marksFor().mark(site)).toBe(FIT_PLAIN);
+    expect(map.states[0]).toBe(FIT_PLAIN);
     expect(channel.marksFor().hazard(site)).toBe('hazard');
     expect(map.hazards[0]).toBe('hazard');
+    expect(map.images['av-sites-hazard']).toEqual({ warning: true });
+    expect(map.images['av-sites-unknown']).toEqual({ warning: false });
     frame = 'f2'; channel.refit();
     expect(channel.marksFor().mark(site)).toBe(FIT_PLAIN);
     expect(channel.marksFor().hazard(site)).toBe('unknown');
@@ -346,10 +349,13 @@ it('keeps a wind-sector mark under the same-hour hazard and drops a lagging wind
 const gustBuild = (layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg']) =>
   ({ manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }] } }) as unknown as import('@av/client').PinnedBuild;
 
+const clearLayers = Object.fromEntries(['star-rating', 'star-rating-reason', 'cape-jkg', 'precip-rate'].map(layer =>
+  [layer, { status: 'valid', value: layer === 'star-rating' ? 5 : 0 }]));
+
 async function gustFits(gustMps: number, build = gustBuild()) {
   vi.useFakeTimers();
   const map = fakeMap(), site = { lat: 46, lon: 7 };
-  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': { status: 'valid', value: gustMps } } }] } })) }));
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: gustMps } } }] } })) }));
   const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
   const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
     { api: { samples } as never, current: () => ({ build, frame: 'f1' }) });
@@ -363,15 +369,15 @@ async function gustFits(gustMps: number, build = gustBuild()) {
   return seen;
 }
 
-it('keeps a launch at best cross until its gust is read, then re-fits it', async () => {
+it('keeps a launch plain until all checks arrive, then re-fits it', async () => {
   // 9 m/s is 32 km/h: still cross once read.
-  expect(await gustFits(9)).toEqual([[FIT_CROSS, FIT_CROSS], [FIT_CROSS, FIT_CROSS]]);
-  // 7 m/s is 25 km/h: the ring is promoted to a disc once read.
-  expect(await gustFits(7)).toEqual([[FIT_CROSS, FIT_CROSS], [FIT_ON, FIT_ON]]);
+  expect(await gustFits(9)).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_CROSS, FIT_CROSS]]);
+  // 7 m/s is 25 km/h: the marker is promoted to a disc once read.
+  expect(await gustFits(7)).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_ON, FIT_ON]]);
 });
 
-it('keeps the mean-wind fit where the build has no launch gust to read', async () => {
-  expect(await gustFits(9, gustBuild(['star-rating']))).toEqual([[FIT_ON, FIT_ON], [FIT_ON, FIT_ON]]);
+it('withholds green where the build has no launch gust to read', async () => {
+  expect(await gustFits(9, gustBuild(['star-rating']))).toEqual([[FIT_PLAIN, FIT_PLAIN], [FIT_PLAIN, FIT_PLAIN]]);
 });
 
 describe('the map gust', () => {
@@ -382,7 +388,7 @@ describe('the map gust', () => {
   async function mapGust(load: GustLoad, check: (map: ReturnType<typeof fakeMap>, fits: () => number[]) => Promise<void>) {
     vi.useFakeTimers();
     const map = fakeMap(), build = gustBuild();
-    const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
+    const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
     const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async () => many), 24, () => {}, () => wind,
       { api: { samples } as never, current: () => ({ build, frame: 'f1' }), gust: async () => gustReader(load) });
@@ -391,28 +397,28 @@ describe('the map gust', () => {
     return channel;
   }
 
-  it('shows no ring while pending, then marks launches past the batch final at once', async () => {
+  it('shows no ring while pending, then withholds green until the weather batch arrives', async () => {
     // The read takes 250 ms.
     await mapGust(async (_build, _frame, _view, sites) => { await new Promise(done => setTimeout(done, 250)); return new globalThis.Map(sites.map(site => [spotKey(site), 18])); }, async (map, fits) => {
       await vi.advanceTimersByTimeAsync(1);
       expect([map.states[0], fits()]).toEqual([undefined, []]);
       await vi.advanceTimersByTimeAsync(250);
-      expect(map.states[0]).toBe(FIT_ON);
+      expect(map.states[0]).toBe(FIT_PLAIN);
       expect(vi.mocked(traceMark).mock.calls.at(-1)).toEqual(['av:launches', { frame: 'f1', layer: null, buildId: 'b1', launches: { visible: 60, fitFinal: 60, msToFinal: 250, demotions: 0 } }]);
       await vi.advanceTimersByTimeAsync(600);
-      expect(new Set(fits())).toEqual(new Set([FIT_ON]));
+      expect(new Set(fits())).toEqual(new Set([FIT_PLAIN, FIT_ON]));
       expect(vi.mocked(traceMark).mock.calls.filter(([name]) => name === 'av:launches')).toHaveLength(1);
     });
   });
 
-  it('keeps a halo launch a ring until /samples reads it', async () => {
+  it('keeps a halo launch plain until /samples reads it', async () => {
     const halo = (site: { lat: number; lon: number }) => Math.abs(site.lat - near.lat) < 1e-9 || Math.abs(site.lat - far.lat) < 1e-9;
     await mapGust(async (_build, _frame, _view, sites) => new globalThis.Map(sites.filter(site => !halo(site)).map(site => [spotKey(site), 18])), async map => {
       await vi.advanceTimersByTimeAsync(251);
       const nearId = 30;
-      expect([map.states[0], map.states[nearId], map.states[1]]).toEqual([FIT_CROSS, FIT_CROSS, FIT_ON]);
+      expect([map.states[0], map.states[nearId], map.states[1]]).toEqual([FIT_PLAIN, FIT_PLAIN, FIT_PLAIN]);
       await vi.advanceTimersByTimeAsync(600);
-      expect([map.states[0], map.states[nearId]]).toEqual([FIT_CROSS, FIT_ON]);
+      expect([map.states[0], map.states[nearId]]).toEqual([FIT_PLAIN, FIT_ON]);
     });
   });
 });
@@ -424,7 +430,7 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
     manifest: {
       buildId: 'b1',
       layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'],
-      descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport: 'valid-time' } } },
+      descriptors: { maxSampleValues: 256, layers: { ...clearLayers, 'wind-gust-10m': { timeSupport: 'valid-time' } } },
       frames: [
         { id: 'f1', validTime: '2026-12-08T12:00:00Z', intervalStart: '2026-12-08T12:00:00Z', intervalEnd: '2026-12-08T13:00:00Z' },
         { id: 'f2', validTime: '2026-12-08T13:00:00Z', intervalStart: '2026-12-08T13:00:00Z', intervalEnd: '2026-12-08T14:00:00Z' }
@@ -480,7 +486,7 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
           frames: [{
             id: request.frames[0],
             intervalStart: '2026-12-08T12:00:00Z', intervalEnd: '2026-12-08T13:00:00Z',
-            layers: gustMps === null ? {} : { 'wind-gust-10m': validLayer(gustMps) }
+            layers: gustMps === null ? {} : { ...clearLayers, 'wind-gust-10m': validLayer(gustMps) }
           }]
         }
       }))
@@ -500,7 +506,7 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
       ...build.manifest.frames[0]!,
       layers: {
         'wind-10m-u': validLayer(u), 'wind-10m-v': validLayer(v),
-        ...(g === null ? {} : { 'wind-gust-10m': validLayer(g) })
+        ...(g === null ? {} : { ...clearLayers, 'wind-gust-10m': validLayer(g) })
       },
       derived: { wind10mSpeedMps: donorSpeed, wind10mDirDeg: donorDir } as never,
       profile: {
@@ -568,13 +574,13 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
       expect(ui.searchMark).toBe('off');
       expect(ui.roseOff).toBe(true);
 
-      // 6. Missing gust: on-sector with valid aloft stays FIT_CROSS (never FIT_ON) and WindRose omits G-text.
+      // 6. Missing gust: on-sector with valid aloft stays plain and WindRose omits G-text.
       ground = { mps: 15 / 3.6, fromDeg: 180 }; aloft = { mps: 15 / 3.6, fromDeg: 180 }; gustMps = null; frame = 'f1';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
-      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_CROSS, FIT_CROSS]);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
       ui = await renderVerdicts(channel, makeFrame(0, 15 / 3.6, null), aloft);
-      expect(ui.searchMark).toBe('cross');
+      expect(ui.searchMark).toBeNull();
       expect(ui.roseOff).toBe(false);
       expect(ui.roseText).not.toContain('G');
     } finally {
@@ -595,7 +601,7 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
       return Promise.resolve({
         points: request.points.map((_point: unknown, index: number) => ({
           index,
-          sample: { frames: [{ id: 'f2', layers: { 'wind-gust-10m': validLayer(20 / 3.6) } }] }
+          sample: { frames: [{ id: 'f2', layers: { ...clearLayers, 'wind-gust-10m': validLayer(20 / 3.6) } }] }
         }))
       });
     });
@@ -620,7 +626,7 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
       // Stale f1 response arrives with 45 km/h off-gust; must be ignored for f2.
-      resolveF1({ points: [{ index: 0, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': validLayer(45 / 3.6) } }] } }] });
+      resolveF1({ points: [{ index: 0, sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': validLayer(45 / 3.6) } }] } }] });
       await Promise.resolve();
       await Promise.resolve();
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);

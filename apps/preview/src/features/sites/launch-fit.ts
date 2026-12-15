@@ -55,16 +55,16 @@ export function tailWind(site: { readonly wind?: number; readonly windEstimated?
 /**
  * The launch's fit for its ground wind and the wind `ALOFT_M` above the ground, either null where unknown, and its raw
  * published gust (`gustKmh` in km/h; null while it is unread, left out where there is none to read).
- * Without the wind aloft a launch gets no green verdict (ground-wind, gust and tailwind off checks still apply); with an
- * unread gust it is at best cross. Terrain-estimated and all-round sectors give no direction verdict against them.
+ * Without the wind aloft a launch gets no green verdict (ground-wind, gust and tailwind off checks still apply); an
+ * unread gust also withholds both green marks. Terrain-estimated and all-round sectors give no direction verdict against them.
  */
-export function launchFit(site: Pick<Site, 'wind' | 'windEstimated'>, ground: { mps: number; fromDeg: number } | null, aloft: { mps: number; fromDeg: number } | null, gustKmh: number | null = 0): LaunchFit {
+export function launchFit(site: Pick<Site, 'wind' | 'windEstimated'>, ground: { mps: number; fromDeg: number } | null, aloft: { mps: number; fromDeg: number } | null, gustKmh?: number | null): LaunchFit {
   const sectors = site.wind;
   if (!sectors || !ground) return FIT_PLAIN;
-  if (ground.mps >= STRONG_MPS || gustKmh !== null && gustKmh >= GUST_OFF_KMH || aloft && aloft.mps >= ROUGH_MPS || leeSide(site, aloft)) return FIT_OFF;
+  if (ground.mps >= STRONG_MPS || gustKmh != null && gustKmh >= GUST_OFF_KMH || aloft && aloft.mps >= ROUGH_MPS || leeSide(site, aloft)) return FIT_OFF;
   if (ground.mps < CALM_MPS || sectors === ALL_GOOD) return FIT_PLAIN;
   const level = levelFrom(sectors, ground.fromDeg);
   if (level === 0) return ground.mps < TAIL_MPS || site.windEstimated ? FIT_PLAIN : FIT_OFF;
-  if (!aloft) return FIT_PLAIN;
-  return level === 2 && !site.windEstimated && gustKmh !== null && gustKmh < GUST_CROSS_KMH ? FIT_ON : FIT_CROSS;
+  if (!aloft || gustKmh == null || !Number.isFinite(gustKmh)) return FIT_PLAIN;
+  return level === 2 && !site.windEstimated && gustKmh < GUST_CROSS_KMH ? FIT_ON : FIT_CROSS;
 }
