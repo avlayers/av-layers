@@ -88,11 +88,12 @@ reloads to the first forecast was 665 ms with a pack held and 865 ms without a
 worker. `pnpm smoke:packs` prints both. With the network cut the same reload
 draws the held forecast.
 
-New runs download 4 s after the first forecast is drawn, and again when the
-app returns to the front 30 minutes or more after the last check: 6 to 16
-requests at a time, as many as raise throughput, at low fetch priority, past the worker, and not at all on
-Save-Data, 2G or cellular connections (Chromium on Android reports cellular): there a new star only lists its pack, and the
-pilot's Download or Retry fetches. The device serves, of each model, the newest run every
+The app checks for new runs 4 s after first paint and on return after
+30 minutes. Wi-Fi when detected requires a reported Wi-Fi connection.
+Any network allows unknown and cellular links. Manual waits for a tap.
+Offline, Save-Data and 2G pause automatic transfers. Download, Retry and
+the route's Offline switch start explicit transfers. Cancel keeps held
+runs and pauses the areas until a manual transfer. The device serves, of each model, the newest run every
 pack holds, and a pack keeps that run beside its newest, so a refresh that
 stops half way leaves every pack drawing. A pack framed while the others hold
 an older run has no run in common with them: the run most packs hold is

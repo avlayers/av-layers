@@ -16,6 +16,34 @@ function device(off = false, keepWorker?: () => boolean) {
 }
 const launch = { lat: 46.2, lon: 7.1, name: 'Verbier' }, other = { lat: 45.9, lon: 6.9, name: 'Planpraz' };
 
+it('cancels active and queued work, releases the lock and waits for an explicit retry', async () => {
+  const db = await openPackStore();
+  const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
+  await db.put('packs', { id: 'area', name: 'A', bounds: [6, 45, 7, 46], detail: [], createdAt: 0, builds: [build] });
+  const release = vi.fn(), fetch = vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  }));
+  const caches = { keys: async () => [], open: async () => ({ keys: async () => [] }) } as unknown as CacheStorage;
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch, awake: async () => release });
+  try {
+    const run = packs.sync(undefined, true);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const queued = packs.sync(undefined, true);
+    packs.cancel(true);
+    expect(release).not.toHaveBeenCalled();
+    packs.cancel();
+    await Promise.all([run, queued]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(packs.state.value).toMatchObject({ busy: false, active: null, failed: null });
+    await packs.sync();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await db.get('packs', 'area'))?.builds).toEqual([build]);
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    await packs.sync(undefined, true, 'area');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally { db.close(); packs.dispose(); }
+});
+
 it('keeps a pack for each saved launch and the route, and drops them when they are unsaved', async () => {
   const { packs, worker } = device();
   await packs.sync({ launches: [launch, other], recent: [{ lat: 46.21, lon: 7.12 }], route: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }] });

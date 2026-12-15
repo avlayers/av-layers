@@ -533,7 +533,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     queueMicrotask(() => {
       syncQueued = false;
       // The argument is the screen lock. An edit continues the download the switch started, and keeps the screen on for it.
-      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(true);
+      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(false);
     });
   };
 

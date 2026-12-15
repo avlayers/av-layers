@@ -145,7 +145,10 @@ try {
   await context.unroute(`${stack.baseUrl}/assets/**`);
 
   // A launch saved inside the area: the next sync, which opening the app starts, stores its point forecast.
-  await page.evaluate(launch => localStorage.setItem('preview-favorite-sites', JSON.stringify([launch])), LAUNCH);
+  await page.evaluate(launch => {
+    localStorage.setItem('av.packs.network', 'any');
+    localStorage.setItem('preview-favorite-sites', JSON.stringify([launch]));
+  }, LAUNCH);
   await page.reload();
   await presented(page);
   const launchStored = () => page.evaluate<boolean>(`(async () => {

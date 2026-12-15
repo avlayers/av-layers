@@ -3,12 +3,19 @@ import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
-import { meteredNetwork, online } from '../platform/network';
+import { autoDownload, online, onNetworkChange, type SyncPolicy } from '../platform/network';
 import { ROUTE_KEY } from '../features/route/route-key';
 import { readStored, writeStored } from '../platform/storage';
 import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 
 export { launchPack, ROUTE_PACK, routePackBounds };
+
+export const PACK_POLICY = 'av.packs.network';
+export function syncPolicy(): SyncPolicy {
+  const value = readStored(PACK_POLICY);
+  return value === 'manual' || value === 'any' ? value : 'wifi';
+}
+export function setSyncPolicy(policy: SyncPolicy): void { writeStored(PACK_POLICY, policy); }
 
 /** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
 export type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
@@ -82,6 +89,7 @@ interface PackSession {
 
 export interface PackSessionDeps {
   readonly root: HTMLElement;
+  readonly foreground?: () => boolean;
   readonly map: maplibregl.Map;
   /** The known launch nearest `at` within `radiusM` metres: a pack framed over it takes its name. */
   readonly launch: (at: { lat: number; lon: number }, radiusM: number) => { name?: string } | null;
@@ -127,9 +135,8 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       if (!sameSet(heldModels.peek(), models)) heldModels.value = models;
     }
   }), (error: unknown) => { loading = null; throw error; });
-  // New runs download on their own, except on a constrained or cellular link; explicit actions still run there.
   const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
-  const follows = () => tracked() && !meteredNetwork();
+  const follows = () => tracked() && autoDownload(syncPolicy());
   // How many syncs this wiring started and has not finished. A check from the timer or the network leaves a running one alone:
   // calling sync again would abort it, and the replacement would not keep the screen lock the first one took.
   let passes = 0;
@@ -164,7 +171,9 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
   // A start while offline never armed the delayed check, and the session that would resume it was never loaded.
   // Once that session exists it resumes on `online` itself, including a check for new runs.
-  window.addEventListener('online', () => { if (quiet() && !session && follows()) runSync(); }, { signal: deps.signal });
+  const reconnect = () => { if (!session) autoSync(); };
+  window.addEventListener('online', reconnect, { signal: deps.signal });
+  deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); }, { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
@@ -172,16 +181,16 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {
       if (!session && !hasPacks() && !deps.launches().saved.length) return;
-      if (meteredNetwork() || !online.peek()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
-      else runSync(deps.launches().saved.length > 0);
+      if (!autoDownload(syncPolicy())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      else runSync();
     },
     retitle: () => { if (session || tracked()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {}); },
     route: (awake = false) => {
       const enabled = routeOfflineEnabled();
       if (!session && !hasPacks() && !enabled) return;
-      if (!online.peek() || (!enabled && meteredNetwork())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      if (!online.peek() || (!(enabled && awake) && !autoDownload(syncPolicy()))) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync(awake);
     },
-    retry: () => { begin(packs => packs.retry()); }
+    retry: () => { if (online.peek()) begin(packs => packs.retry()); }
   };
 }

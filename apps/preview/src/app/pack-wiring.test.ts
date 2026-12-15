@@ -72,7 +72,7 @@ describe('createPackWiring startup gating', () => {
     const disconnect = vi.fn();
     vi.stubGlobal('PerformanceObserver', class { observe() {} disconnect = disconnect; });
     vi.stubGlobal('performance', { getEntriesByName: () => [] });
-    const { load, sync, controller } = await setup({ hasPacks: true });
+    const { load, sync, controller } = await setup({ hasPacks: true, connection: { type: 'wifi' } });
     try {
       await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS - 1);
       expect(load).not.toHaveBeenCalled();
@@ -161,12 +161,25 @@ describe('createPackWiring startup gating', () => {
       expect(offline.sync).not.toHaveBeenCalled();
     } finally { offline.controller.abort(); }
 
-    const onlineUnmetered = await setup({ hasPacks: true, online: true });
+    const onlineUnmetered = await setup({ hasPacks: true, connection: { type: 'wifi' } });
     try {
       onlineUnmetered.wiring.saved();
       await vi.waitFor(() => expect(onlineUnmetered.sync).toHaveBeenCalledTimes(1));
       expect(onlineUnmetered.retitle).not.toHaveBeenCalled();
     } finally { onlineUnmetered.controller.abort(); }
+  });
+
+  it('waits on unknown links and distinguishes an edit from the Offline switch', async () => {
+    const env = await setup({ hasPacks: true, offlineRoute: 'kept' });
+    try {
+      env.wiring.saved();
+      env.wiring.route(false);
+      await vi.waitFor(() => expect(env.retitle).toHaveBeenCalledTimes(2));
+      expect(env.sync).not.toHaveBeenCalled();
+      env.stored.set('av.packs.network', 'any');
+      env.wiring.saved();
+      await vi.waitFor(() => expect(env.sync).toHaveBeenCalledWith(false));
+    } finally { env.controller.abort(); }
   });
 
   it('routes route() to retitle() when offline or when disabling routeOffline on a metered link', async () => {
@@ -240,7 +253,7 @@ describe('createPackWiring startup gating', () => {
     }
 
     // Online and unmetered after REFRESH_MS starts autoSync() instead of calling session.resume().
-    const online = await setup({ hasPacks: true, online: true, whenReady: () => Promise.resolve() });
+    const online = await setup({ hasPacks: true, online: true, connection: { type: 'wifi' }, whenReady: () => Promise.resolve() });
     try {
       await vi.advanceTimersByTimeAsync(0);
       expect(online.load).toHaveBeenCalledTimes(1);

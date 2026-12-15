@@ -1220,7 +1220,7 @@ it('tracks zoom boundaries on zoomend and routes +/- shortcuts through reduced-m
 it('triggers startup pack auto-sync and install offer on wind-only (field=0) display', async () => {
   vi.useFakeTimers();
   try {
-    await harness(true, '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1' } });
+    await harness(true, '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
     expect(mocks.startInstallOffer).not.toHaveBeenCalled();
     expect(mocks.packSessionCreated).not.toHaveBeenCalled();
 
@@ -1239,7 +1239,7 @@ it('triggers startup pack auto-sync and install offer on wind-only (field=0) dis
 it('triggers startup pack auto-sync and install offer on coarse-only field display without av:presented', async () => {
   vi.useFakeTimers();
   try {
-    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1' } });
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
     const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
     mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
     await vi.advanceTimersByTimeAsync(0);
@@ -1254,7 +1254,7 @@ it('triggers startup pack auto-sync and install offer on coarse-only field displ
 it('falls back after PRESENTED_WAIT_MS when the startup forecast fails', async () => {
   vi.useFakeTimers();
   try {
-    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1' } });
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
     test.requests[0]!.reject(new Error('offline'));
     await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS - 1);
     expect(mocks.startInstallOffer).not.toHaveBeenCalled();
@@ -1277,7 +1277,7 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
       routePlanner: async () => ({
         createRouteSession: () => ({ toggle() {}, fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), restore: restored })
       })
-    }, { installHost: true, packsSupported: true, stored: { 'av.route.offline': '????' } });
+    }, { installHost: true, packsSupported: true, stored: { 'av.route.offline': '????', 'av.packs.network': 'any' } });
     await vi.advanceTimersByTimeAsync(0);
     expect(restored).toHaveBeenCalledWith('????', true, expect.objectContaining({ route: '????' }));
     expect(mocks.startInstallOffer).not.toHaveBeenCalled();
@@ -1297,7 +1297,7 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
 it('cancels startup pack auto-sync and install offer on teardown abort and keeps no-pack budget', async () => {
   vi.useFakeTimers();
   try {
-    const aborted = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1' } });
+    const aborted = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
     aborted.app.dispose();
     await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS + 10_000);
     expect(mocks.startInstallOffer).not.toHaveBeenCalled();

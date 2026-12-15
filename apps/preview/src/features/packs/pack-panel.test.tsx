@@ -6,10 +6,32 @@ import { Window } from 'happy-dom';
 import type { ModelId } from '@av/contracts/publication';
 import type { PackState } from '../../app/pack-wiring';
 import { fallbackCycle, hasRoom, heldBoxes, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState, scrim, shade, StorageStatus } from './pack-panel';
+import { packFetch } from './browser-packs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import type { Pack, PackBuild } from './pack-store';
 import type { Packs } from './packs';
+
+it('waits for foreground reads to drain and lets cancellation interrupt that wait', async () => {
+  vi.useFakeTimers();
+  const read = vi.fn(async () => new Response('asset'));
+  vi.stubGlobal('fetch', read);
+  try {
+    let busy = true;
+    const background = packFetch(() => busy);
+    const stop = new AbortController();
+    const waiting = background('/asset', { signal: stop.signal });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(read).not.toHaveBeenCalled();
+    stop.abort();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    const next = background('/asset');
+    busy = false;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await next).ok).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+});
 
 describe('Safari keep line', () => {
   it('is one short line that says what to do', () => {
@@ -360,6 +382,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
         progress: () => null,
         remove: vi.fn(async () => {}),
         sync,
+        cancel: vi.fn(),
         retitle: vi.fn(async () => {}),
         dispose
       })
@@ -437,6 +460,26 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       get lastProgress() { return lastProgress!; }
     };
   }
+
+  it('waits for a tap on an unknown connection and stores the download preference', async () => {
+    const env = await mountSession({ now: Date.now(), packs: [], online: true });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    session.toggle();
+    const select = env.host.querySelector('select')!;
+    expect(select.value).toBe('wifi');
+    await session.sync();
+    expect(env.sync).not.toHaveBeenCalled();
+    await session.retry();
+    expect(env.sync).toHaveBeenCalledWith(expect.anything(), true, undefined);
+    select.value = 'any';
+    select.dispatchEvent(new env.dom.Event('change', { bubbles: true }));
+    expect(env.wiringMod.syncPolicy()).toBe('any');
+    expect(env.sync).toHaveBeenCalledWith(expect.anything(), false, undefined);
+    env.fakeMap.emit('remove');
+  });
 
   it('refreshes progress, marks, panel rows, and HELD/SCRIM GeoJSON via expiry timers on an offline metered device and clears timers on map remove', async () => {
     const t0 = Date.parse('2026-12-03T12:00:00.000Z');
@@ -645,7 +688,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       heldAt: t0
     }], t0);
 
-    const env = await mountSession({ now: t0, packs: [alps], online: true, model: 'gfs' });
+    const env = await mountSession({ now: t0, packs: [alps], online: true, connection: { type: 'wifi' }, model: 'gfs' });
     let finishSync!: () => void;
     env.sync.mockImplementation(() => new Promise<void>(resolve => { finishSync = resolve; }));
 
