@@ -485,7 +485,7 @@ export function LaunchPage({
 
   // Update document title
   useEffect(() => {
-    document.title = site ? `${site.english || site.name} · Windmark` : 'Launches · Windmark';
+    document.title = `${site?.english || site?.name || 'Launches'} · AV Layers`;
   }, [site]);
 
   const siteLat = site?.lat ?? null;
