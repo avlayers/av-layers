@@ -343,40 +343,6 @@ export function createPacks(env: Environment): Packs {
   void list().catch(() => {});
   return {
     state,
-    pointSize,
-    addPoint(id, point, replace) {
-      return serial(async (signal, targets) => {
-        const db = await open();
-        if (await switchedOff(db) || signal.aborted) return;
-        const pack = await db.get('packs', id);
-        if (!pack || !withinGeographicBounds(point.lat, point.lon, pack.bounds) || pack.points?.some(item => pointKey(item) === pointKey(point))) return;
-        const keep = (item: PackPoint) => pointKey(item) !== replace;
-        const added = (pack.added ?? []).filter(keep);
-        if (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0))) return;
-        const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
-        if (bytes === null) { patch({ failed: 'network' }); return; }
-        if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
-        const runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
-        if (!runs.length) return;
-        const total = runs.length;
-        let done = 0;
-        patch({ failed: null, active: { id, done, total } });
-        try {
-          for (const run of runs) {
-            if (!await downloadPoints({ ...env, store: db }, run, [point], signal, () => patch({ active: { id, done: ++done, total } }))) throw new Error('Point unavailable');
-          }
-          const tx = db.transaction('packs', 'readwrite'), current = await tx.store.get(id);
-          if (!signal.aborted && current && JSON.stringify(current) === JSON.stringify(pack)) {
-            await tx.store.put({ ...current, added: [...added, point], points: [...(current.points ?? []).filter(keep), point] });
-          }
-          await tx.done;
-          broadcast();
-          targets.delete(id);
-        } catch (error) {
-          if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || (error instanceof DOMException && error.name === 'QuotaExceededError') ? 'full' : 'network' });
-        } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
-      }, true, id);
-    },
     async estimate(area, signal, saved) {
       const target = 'bounds' in area ? area : { bounds: area };
       const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
@@ -443,6 +409,40 @@ export function createPacks(env: Environment): Packs {
       });
     },
     cancel,
+    pointSize,
+    addPoint(id, point, replace) {
+      return serial(async (signal, targets) => {
+        const db = await open();
+        if (await switchedOff(db) || signal.aborted) return;
+        const pack = await db.get('packs', id);
+        if (!pack || !withinGeographicBounds(point.lat, point.lon, pack.bounds) || pack.points?.some(item => pointKey(item) === pointKey(point))) return;
+        const keep = (item: PackPoint) => pointKey(item) !== replace;
+        const added = (pack.added ?? []).filter(keep);
+        if (added.length >= MAX_EXTRA_POINTS || (replace && added.length === (pack.added?.length ?? 0))) return;
+        const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
+        if (bytes === null) { patch({ failed: 'network' }); return; }
+        if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
+        const runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
+        if (!runs.length) return;
+        const total = runs.length;
+        let done = 0;
+        patch({ failed: null, active: { id, done, total } });
+        try {
+          for (const run of runs) {
+            if (!await downloadPoints({ ...env, store: db }, run, [point], signal, () => patch({ active: { id, done: ++done, total } }))) throw new Error('Point unavailable');
+          }
+          const tx = db.transaction('packs', 'readwrite'), current = await tx.store.get(id);
+          if (!signal.aborted && current && JSON.stringify(current) === JSON.stringify(pack)) {
+            await tx.store.put({ ...current, added: [...added, point], points: [...(current.points ?? []).filter(keep), point] });
+          }
+          await tx.done;
+          broadcast();
+          targets.delete(id);
+        } catch (error) {
+          if (!signal.aborted) patch({ failed: error instanceof PackQuotaError || (error instanceof DOMException && error.name === 'QuotaExceededError') ? 'full' : 'network' });
+        } finally { await sweepPackStore(db, env.caches, (env.now ?? Date.now)()); }
+      }, true, id);
+    },
     sync(saved, explicit = false, only) {
       if (saved) { cancel(true); wanted = saved; }
       return serial(async (signal, targets) => {

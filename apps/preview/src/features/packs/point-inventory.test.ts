@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPacks } from './packs';
-import { nearestHeld } from './point-inventory';
+import { inventory, nearestHeld } from './point-inventory';
 import { markPoint, openPackStore, writePoint, type Pack } from './pack-store';
 
 const here = { lat: 0, lon: 179.99 }, near = { lat: 0, lon: -179.99 }, far = { lat: 0, lon: 179.9 };
@@ -48,6 +48,12 @@ it('checks the active run and exact frame, skips a rounded self match and crosse
   expect((await find())?.point).toEqual(far);
   await writePoint(db, 'held', 'profile', near, response);
   db.close();
+  const manifest = { frames: [{ id: 'f001', validTime: run.cycle }] };
+  vi.stubGlobal('caches', { open: async () => ({ match: async () => Response.json({ manifest }) }) });
+  try {
+    const rows = await inventory(area, [area], new Date(run.cycle).toISOString(), 0, 'https://api.test');
+    expect(rows[0]?.models[0]?.status).toBe('Ready');
+  } finally { vi.unstubAllGlobals(); }
   expect((await find())?.point).toEqual(near);
   expect((await find())?.metres).toBeCloseTo(2224, -1);
   expect(await nearestHeld(pin, 'gfs', 'held', 'f002', 0)).toBeNull();

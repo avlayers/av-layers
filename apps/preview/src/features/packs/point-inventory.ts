@@ -19,9 +19,10 @@ export async function heldFrames(storage: CacheStorage, api: string, build: Pack
 export async function inventory(pack: Pack, packs: readonly Pack[], valid: string | null, now: number, api: string) {
   const db = await openPackStore();
   try {
+    const instant = valid ? Date.parse(valid) : null;
     const runs = await Promise.all(servedRuns(pack, packs, now).map(async build => {
       const frames = await heldFrames(caches, api, build);
-      const frame = frames.find(item => item.validTime === valid)?.id;
+      const frame = frames.find(item => Date.parse(item.validTime) === instant)?.id;
       return { ...build, frame };
     }));
     return await Promise.all((pack.points ?? []).map(async point => ({

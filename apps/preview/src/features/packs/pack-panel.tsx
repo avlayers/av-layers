@@ -8,6 +8,7 @@ import { apiBaseUrl } from '../../app/services';
 import { browserPacks } from './browser-packs';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
+import { modelLabel } from '../controls/topbar-model';
 import { homeScreenBrowser } from '../install/install-offer';
 import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
 export { nearestHeld } from './point-inventory';
@@ -290,7 +291,7 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
           <strong>{name(at)}</strong>
           {models.length ? models.map(run => (
             <div key={run.buildId}>
-              <span>{run.model.toUpperCase()}</span>
+              <span>{modelLabel(run.model)}</span>
               <time>{new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: deps.zone?.(at) ?? 'UTC' }).format(run.throughMs)}</time>
               <span>{run.status}</span>
             </div>
