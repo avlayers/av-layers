@@ -94,7 +94,7 @@ export function mapUrlForLaunch(point: GeoPoint, options: {
   readonly reference: AltitudeReference;
   readonly validTime?: string | null;
   readonly theme: MapTheme;
-  readonly units: UnitSystem;
+  readonly units?: UnitSystem | null;
 }): string {
   const run = options.model !== AUTO_MODEL_ID ? normalizeRunId(options.run) : null;
   const validTime = normalizeValidTime(options.validTime) ?? undefined;
@@ -107,7 +107,7 @@ export function mapUrlForLaunch(point: GeoPoint, options: {
     zoom: 12,
     validTime,
     theme: options.theme,
-    units: options.units,
+    units: options.units ?? undefined,
     site: { lat: point.lat, lon: point.lon }
   });
 }

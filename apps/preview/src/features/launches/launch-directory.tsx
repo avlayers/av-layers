@@ -40,10 +40,9 @@ function formatElevation(metres: number, units: UnitSystem): string {
     : `${Math.round(metres).toLocaleString()} m`;
 }
 
-function mapHomeHref(theme: MapTheme, units: UnitSystem): string {
+function mapHomeHref(theme: MapTheme): string {
   const params = new URLSearchParams();
   params.set('theme', theme);
-  params.set('units', units);
   return `/?${params.toString()}`;
 }
 
@@ -111,13 +110,13 @@ export function LaunchDirectory({
   // Debounced URL sync for `?q=` and `?country=`
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const nextUrl = launchDirectoryUrl({ country, query, theme, wgTheme, units });
+      const nextUrl = launchDirectoryUrl({ country, query, theme, wgTheme });
       if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
         try { window.history.replaceState(null, '', nextUrl); } catch { /* rate-limited */ }
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [country, query, theme, units, wgTheme]);
+  }, [country, query, theme, wgTheme]);
 
   const savedKeySet = useMemo(() => new Set(savedPlaces.map(spotKey)), [savedPlaces]);
   const slugIndex: SiteSlugIndex | null = useMemo(() => (loaded ? catalogSlugIndex(catalog) : null), [catalog, loaded]);
@@ -239,7 +238,7 @@ export function LaunchDirectory({
     }));
   };
 
-  const linkOpts = { theme, wgTheme, units } as const;
+  const linkOpts = { theme, wgTheme } as const;
   const openLaunch = (event: MouseEvent, url: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
@@ -258,7 +257,7 @@ export function LaunchDirectory({
   ) => {
     const slug = slugIndex?.slugFor(site) ?? site;
     const href = launchPageUrl(slug, linkOpts);
-    const mapHref = mapUrlForLaunch(site, { model: 'auto', reference: 'agl', theme, units });
+    const mapHref = mapUrlForLaunch(site, { model: 'auto', reference: 'agl', theme });
     const title = site.english || site.name;
     const isSaved = savedKeySet.has(spotKey(site));
     const location = showLocation ? [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ') : '';
@@ -313,7 +312,7 @@ export function LaunchDirectory({
               onWgThemeChange={onWgThemeChange}
               onUnitsChange={onUnitsChange}
             />
-            <a class="launch-btn launch-map-btn" href={mapHomeHref(theme, units)} title="Open map">
+            <a class="launch-btn launch-map-btn" href={mapHomeHref(theme)} title="Open map">
               <Glyph id="map" width={15} height={15} />
               <span>Map</span>
             </a>

@@ -12,6 +12,7 @@ import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-r
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { SiteCatalog } from './features/sites/site-catalog';
 import { readStored, safeStorage, writeStored } from './platform/storage';
+import { resolveUnits, UNITS_STORAGE_KEY } from './platform/units';
 import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
 
@@ -20,17 +21,6 @@ const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
 
 const THEME_STORAGE_KEY = 'preview-theme';
 const WG_THEME_STORAGE_KEY = 'preview-windgram-theme';
-const UNITS_STORAGE_KEY = 'av.units';
-
-function defaultLocaleUnits(): UnitSystem {
-  try {
-    const region = new Intl.Locale(navigator.language).region;
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return region === 'US' && /^America\/|^Pacific\/Honolulu$/.test(tz) ? 'imperial' : 'metric';
-  } catch {
-    return 'metric';
-  }
-}
 
 function readRoute(): LaunchRoute {
   return parseLaunchRoute(window.location.pathname, window.location.search, offlineFixture);
@@ -47,9 +37,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [theme, setThemeState] = useState<MapTheme>(() => route.theme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME);
   const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => route.wgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME);
   const [units, setUnitsState] = useState<UnitSystem>(() => {
-    if (route.units) return route.units;
-    const stored = readStored(UNITS_STORAGE_KEY);
-    return stored === 'metric' || stored === 'imperial' ? stored : defaultLocaleUnits();
+    const language = typeof navigator === 'object' ? navigator.language ?? '' : '';
+    let zone = 'UTC';
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* default UTC */ }
+    return resolveUnits(route.units, safeStorage(), language, zone);
   });
 
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);

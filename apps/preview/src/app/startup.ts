@@ -21,6 +21,7 @@ import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../s
 import { initialModel, offlineFixture } from './services';
 import type { FirstVisitArea } from './first-visit';
 import { prefersReducedMotion } from '../platform/layout';
+import { localeUnits, readSavedUnits, UNITS_STORAGE_KEY } from '../platform/units';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
@@ -121,14 +122,7 @@ interface StartupSnapshot {
   readonly browserZone: string;
 }
 
-const UNITS_KEY = 'av.units';
-/** The 50 states' zones: a US language tag (phones report the device language) opens in miles and feet only in one of these. */
-const US_ZONE = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Boise|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Indiana|Kentucky|Louisville|Menominee|North_Dakota)|Pacific\/Honolulu|US\/)/;
-
-/** Miles and feet for a locale tagged US (`en-US`, `es-US`) in a US zone, else metric. */
-export function localeUnits(language: string, zone: string): UnitSystem {
-  try { return new Intl.Locale(language).region === 'US' && US_ZONE.test(zone) ? 'imperial' : 'metric'; } catch { return 'metric'; }
-}
+export { localeUnits };
 
 /** A first visit's zoom: its area's launches, whose dots draw from z6. */
 const FIRST_VISIT_ZOOM = 7;
@@ -159,11 +153,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     } catch { return []; }
   };
   const preferences: Preferences = {
-    units() {
-      // `av.units` holds picks only. Before it, every start wrote `preview-units`, so only its imperial was a pick.
-      const value = read(UNITS_KEY) ?? (read('preview-units') === 'imperial' ? 'imperial' : null);
-      return value === 'imperial' || value === 'metric' ? value : null;
-    },
+    units() { return readSavedUnits(storage); },
     defaultUnits: () => localeUnits(language, zone),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
@@ -172,7 +162,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
-    setUnits(units) { write(UNITS_KEY, units); },
+    setUnits(units) { write(UNITS_STORAGE_KEY, units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setWindgramTheme(theme) { write('preview-windgram-theme', theme); },

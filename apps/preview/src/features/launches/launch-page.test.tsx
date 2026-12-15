@@ -11,6 +11,7 @@ import { createPreviewStore } from '../../stores/app-store';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import { SiteCatalog, type Site } from '../sites/site-catalog';
+import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import type { LaunchRoute } from './launch-route';
 
@@ -1833,5 +1834,120 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(replaceSpy).toHaveBeenCalledTimes(1);
     expect(new URL(win.location.href).searchParams.get('t')).toBe(frame2!.validTime);
+  });
+});
+
+describe('LaunchPage and LaunchDirectory URL unit omission', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs&units=imperial' });
+    // Route happy-dom timers through Vitest fake timers so debounced replaceState fires deterministically.
+    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  it('omits units= from LaunchPage URL sync and links even when rendering imperial units', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d', units: 'imperial' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="imperial"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+
+    await flushEffects();
+    await vi.advanceTimersByTimeAsync(400);
+
+    expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-back')?.getAttribute('href')).not.toContain('units=');
+  });
+
+  it('omits units= from LaunchDirectory URL sync and links even when rendering imperial units', async () => {
+    win.history.replaceState(null, '', '/launches?country=FR&units=imperial');
+    const catalog = {
+      worldLoaded: true,
+      loadWorld: () => Promise.resolve(),
+      loadTile: () => Promise.resolve(),
+      at: () => SITE,
+      launchAt: () => SITE,
+      named: () => [{ ...SITE, country: 'FR' }],
+      places: () => []
+    } as unknown as SiteCatalog;
+
+    render(
+      <LaunchDirectory
+        catalog={catalog}
+        savedPlaces={[]}
+        initialCountry="FR"
+        initialQuery=""
+        theme="classic"
+        wgTheme="navy"
+        units="imperial"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+      />,
+      host
+    );
+
+    await flushEffects();
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-card-link')?.getAttribute('href')).not.toContain('units=');
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-card-map')?.getAttribute('href')).not.toContain('units=');
   });
 });

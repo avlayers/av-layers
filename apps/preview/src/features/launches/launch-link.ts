@@ -48,7 +48,7 @@ export function appendLaunchParams(params: URLSearchParams, options: LaunchLinkO
   if (options.span && options.span !== '3d') params.set('span', options.span);
   if (options.theme && options.theme !== DEFAULT_THEME) params.set('theme', options.theme);
   if (options.wgTheme && options.wgTheme !== DEFAULT_CHART_THEME) params.set('wg', options.wgTheme);
-  if (options.units && options.units !== 'metric') params.set('units', options.units);
+  if (options.units) params.set('units', options.units);
 }
 
 /** Builds `/launches/@lat,lon?...` for a point on the map without pulling the launch-page bundle into `index.html`. */

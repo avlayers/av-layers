@@ -51,6 +51,8 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     win = new Window({ url: 'https://windmark.test/launches?country=FR' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
     prevWindow = globalThis.window;
     prevDocument = globalThis.document;
     prevNavigator = globalThis.navigator;

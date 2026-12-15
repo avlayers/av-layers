@@ -6,7 +6,7 @@ import type { PreviewOps } from './display-ops';
 
 function mapFailureLink(ctx: PreviewContext): { readonly href: string; readonly label: string } {
   const { query } = ctx.startup, intent = ctx.intent();
-  const display = { theme: intent.theme, wgTheme: intent.windgramTheme, units: intent.units };
+  const display = { theme: intent.theme, wgTheme: intent.windgramTheme, units: query.units };
   const point = query.site ?? (query.camera && Math.abs(query.camera.center[1]) <= 85
     ? { lat: query.camera.center[1], lon: query.camera.center[0] }
     : null);

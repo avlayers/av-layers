@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { localeUnits, readSavedUnits, resolveUnits } from '../../platform/units';
 import { previewQuery } from '../navigation/url-state';
 import { pointLaunchHref } from '../point/point-card';
 import { launchSpotUrl } from './launch-link';
@@ -72,13 +73,22 @@ describe('launch-route', () => {
       .toBe('/launches/@48.61300,-122.42100');
   });
 
-  it('serializes launch, directory, spot and map URLs cleanly', () => {
+  it('serializes launch, directory, spot and map URLs symmetrically and omits default units', () => {
+    expect(launchPageUrl('us-washington-blanchard', { theme: 'classic', span: '1d' }))
+      .toBe('/launches/us-washington-blanchard?span=1d&theme=classic');
     expect(launchPageUrl('us-washington-blanchard', { theme: 'classic', units: 'imperial', span: '1d' }))
       .toBe('/launches/us-washington-blanchard?span=1d&theme=classic&units=imperial');
+    expect(launchPageUrl('us-washington-blanchard', { theme: 'classic', units: 'metric', span: '1d' }))
+      .toBe('/launches/us-washington-blanchard?span=1d&theme=classic&units=metric');
     expect(launchPageUrl({ lat: -44.0968, lon: 171.0061 })).toBe('/launches/@-44.09680,171.00610');
     expect(launchSpotUrl({ lat: -44.0968, lon: 190.25 }, { units: 'imperial' }))
       .toBe('/launches/@-44.09680,-169.75000?units=imperial');
+    expect(launchSpotUrl({ lat: -44.0968, lon: 190.25 }, { units: 'metric' }))
+      .toBe('/launches/@-44.09680,-169.75000?units=metric');
     expect(launchDirectoryUrl({ country: 'us', theme: 'slate' })).toBe('/launches?country=US&theme=slate');
+    expect(launchDirectoryUrl({ country: 'us', units: 'metric' })).toBe('/launches?country=US&units=metric');
+    expect(mapUrlForLaunch({ lat: -44.0968, lon: 171.0061 }, { model: 'auto', reference: 'agl', theme: 'classic' }))
+      .toBe('/?model=auto&ref=agl&lat=-44.0968&lon=171.0061&z=12&theme=classic&site=-44.09680,171.00610');
     expect(mapUrlForLaunch({ lat: -44.0968, lon: 171.0061 }, { model: 'auto', reference: 'agl', theme: 'classic', units: 'metric' }))
       .toBe('/?model=auto&ref=agl&lat=-44.0968&lon=171.0061&z=12&theme=classic&units=metric&site=-44.09680,171.00610');
   });
@@ -143,6 +153,7 @@ describe('launch-route', () => {
       units: 'metric'
     });
     expect(launchUrl).toContain(`run=${run}`);
+    expect(launchUrl).toContain('units=metric');
 
     const route = parseLaunchRoute(...splitUrl(launchUrl));
     expect(route).toMatchObject({
@@ -151,7 +162,8 @@ describe('launch-route', () => {
       model: 'gfs',
       run,
       reference: 'agl',
-      validTime
+      validTime,
+      units: 'metric'
     });
 
     const backToMap = mapUrlForLaunch(route.spot!, {
@@ -159,14 +171,15 @@ describe('launch-route', () => {
       run: route.run,
       reference: route.reference,
       validTime: route.validTime,
-      theme: 'stone',
-      units: 'metric'
+      theme: 'stone'
     });
+    expect(backToMap).not.toContain('units=');
     expect(previewQuery(splitUrl(backToMap)[1], false)).toMatchObject({
       model: 'gfs',
       run,
       reference: 'agl',
       validTime,
+      units: null,
       site: point
     });
   });
@@ -224,12 +237,13 @@ describe('launch-route', () => {
       requestedRun: null
     } as never;
 
-    // Latest mode with Auto resolved to icon-eu: carries resolved model + UTC validTime, omits run
+    // Latest mode with Auto resolved to icon-eu: carries resolved model + UTC validTime, omits run and units
     const latestHref = pointLaunchHref(
       { open: true, location: 'Planfait', busy: false, status: '', wind: '', site, validMs: Date.parse('2026-12-14T15:00:00Z') },
       { build, selectedFrame: 'f006' } as never,
       baseIntent
     )!;
+    expect(latestHref).not.toContain('units=');
     expect(parseLaunchRoute(...splitUrl(latestHref))).toMatchObject({
       spot: site,
       model: 'icon-eu',
@@ -238,7 +252,7 @@ describe('launch-route', () => {
       validTime: '2026-12-14T15:00:00.000Z',
       theme: 'classic',
       wgTheme: 'navy',
-      units: 'imperial'
+      units: null
     });
 
     // Pinned run mode while point.validMs is still loading: falls back to selectedFrame validTime and keeps run
@@ -247,11 +261,57 @@ describe('launch-route', () => {
       { build, selectedFrame: 'f006' } as never,
       { ...(baseIntent as object), model: 'icon-eu', requestedRun: '20261214T000000Z-abc' } as never
     )!;
+    expect(pinnedHref).not.toContain('units=');
     expect(parseLaunchRoute(...splitUrl(pinnedHref))).toMatchObject({
       spot: site,
       model: 'icon-eu',
       run: '20261214T000000Z-abc',
-      validTime: '2026-12-14T14:00:00.000Z'
+      validTime: '2026-12-14T14:00:00.000Z',
+      units: null
     });
+  });
+});
+
+describe('launch unit precedence and locale defaults', () => {
+  const memoryStorage = (entries: Record<string, string>) => {
+    const map = new Map(Object.entries(entries));
+    return { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); } };
+  };
+
+  it('defaults non-US Americas zones to metric and US zones to imperial', () => {
+    expect(localeUnits('en-US', 'America/Toronto')).toBe('metric');
+    expect(localeUnits('en-US', 'America/Vancouver')).toBe('metric');
+    expect(localeUnits('en-US', 'America/Sao_Paulo')).toBe('metric');
+    expect(localeUnits('en-US', 'America/New_York')).toBe('imperial');
+    expect(localeUnits('en-US', 'Pacific/Honolulu')).toBe('imperial');
+  });
+
+  it('prefers saved av.units and legacy preview-units imperial over ?units=, and honors explicit ?units= symmetrically when unsaved', () => {
+    const savedMetric = memoryStorage({ 'av.units': 'metric' });
+    const savedImperial = memoryStorage({ 'av.units': 'imperial' });
+    const legacyImperial = memoryStorage({ 'preview-units': 'imperial' });
+    const legacyMetric = memoryStorage({ 'preview-units': 'metric' });
+    const empty = memoryStorage({});
+
+    expect(readSavedUnits(savedMetric)).toBe('metric');
+    expect(readSavedUnits(savedImperial)).toBe('imperial');
+    expect(readSavedUnits(legacyImperial)).toBe('imperial');
+    expect(readSavedUnits(legacyMetric)).toBeNull();
+
+    // Saved preference always wins over shared URL ?units=
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, savedMetric, 'en-US', 'America/New_York')).toBe('metric');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, savedImperial, 'de-CH', 'Europe/Zurich')).toBe('imperial');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, legacyImperial, 'de-CH', 'Europe/Zurich')).toBe('imperial');
+
+    // Unsaved profile honors explicit ?units=metric and ?units=imperial symmetrically
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=metric').units, empty, 'en-US', 'America/New_York')).toBe('metric');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, empty, 'en-US', 'America/Toronto')).toBe('imperial');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '?units=imperial').units, legacyMetric, 'de-CH', 'Europe/Zurich')).toBe('imperial');
+
+    // Without saved preference or explicit ?units=, falls back to localeUnits
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/Toronto')).toBe('metric');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/Sao_Paulo')).toBe('metric');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/New_York')).toBe('imperial');
+    expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'Pacific/Honolulu')).toBe('imperial');
   });
 });
