@@ -46,9 +46,9 @@ describe('nested parent check', () => {
     const stars = { ...assessHour(clear, child), text: '0★' };
     const { Badge, reading } = result!;
     const html = renderToString(<Badge reading={reading} stars={stars} units="metric" />);
-    expect(html).toContain('RRFS ' + cycle);
+    expect(html).toContain('RRFS 2026-07-01 09Z');
     expect(html).toContain('Max gust 37 km/h');
-    expect(html).toContain('WRF-NOVA forcing ' + forcing);
+    expect(html).toContain('WRF-NOVA forcing 2026-07-01 06Z');
     expect(html).toContain('WRF-NOVA 0★');
     expect(sample).toHaveBeenCalledWith(current, expect.objectContaining({ lat: point.lat, lon: point.lon, frames: [wind.id], priority: 'background' }));
   });

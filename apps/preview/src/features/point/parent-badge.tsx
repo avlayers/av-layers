@@ -28,7 +28,9 @@ function Badge({ reading, stars, units }: { reading: ParentReading; stars?: Poin
   const childItems = stars ? hazardItems(stars) : [];
   const gust = assessment?.gust.state === 'value' ? displayedGustSpeed(assessment.gust.kmh / 3.6, units) : null;
   const wind = gust === null ? '' : ` ${gust} ${windSpeedUnitLabel(units)}`;
-  const detail = `${model} ${cycle ?? '—'} · ${hazards.map(h => h.word).join(' · ')} · ${gustType}${wind} · ${child} forcing ${forcing ?? '—'}`;
+  const stamp = (time: string | null) => time ? new Date(time).toISOString().slice(0, 13).replace('T', ' ') + 'Z' : '?';
+  const detail = [`${model} ${stamp(cycle)}`, hazards.map(h => h.word).join(' · '), wind && gustType + wind,
+    `${child} forcing ${stamp(forcing)}`].filter(Boolean).join('\n');
   return <>
     <button type="button" class="parent-check" data-warning={known || undefined} popovertarget="parent-run"
       aria-label={detail} onClick={event => event.stopPropagation()}>
