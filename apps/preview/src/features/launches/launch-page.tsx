@@ -181,6 +181,12 @@ function shouldHandleNav(event: MouseEvent): boolean {
   return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
 }
 
+function syncBrowserPath(nextUrl: string): void {
+  if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+    try { window.history.replaceState(null, '', nextUrl); } catch { /* Safari rate limit */ }
+  }
+}
+
 interface CommittedForecast {
   readonly model: ModelId;
   readonly run: string | null;
@@ -839,27 +845,30 @@ export function LaunchPage({
     return box && !box.unknown ? box : null;
   }, [airspace, selectedFrame, series?.siteTerrain, site?.altitude]);
 
-  // Debounced URL sync (upgrading @lat,lon to its canonical slug once the world index loads, preserving ?t= while loading)
+  // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)
+  const canonicalPath = useMemo(() => {
+    if (!site || !route.slug) return null;
+    const canonicalSlug = worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug;
+    return launchPageUrl(canonicalSlug, {
+      model: committedModel,
+      run: committedRun,
+      reference,
+      validTime: validIso ?? route.validTime,
+      span,
+      theme,
+      wgTheme,
+      units
+    });
+  }, [catalog, committedModel, committedRun, reference, route.slug, route.spot, route.validTime, site, span, theme, units, validIso, wgTheme, worldLoaded]);
+
+  // Debounced URL sync so scrubbing hours does not hit Safari's replaceState rate limit
   useEffect(() => {
-    if (!site || !route.slug || expired) return;
+    if (!canonicalPath || expired) return;
     const timer = window.setTimeout(() => {
-      const canonicalSlug = worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug!;
-      const nextUrl = launchPageUrl(canonicalSlug, {
-        model: committedModel,
-        run: committedRun,
-        reference,
-        validTime: validIso ?? route.validTime,
-        span,
-        theme,
-        wgTheme,
-        units
-      });
-      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-        try { window.history.replaceState(null, '', nextUrl); } catch { /* Safari rate limit */ }
-      }
+      syncBrowserPath(canonicalPath);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [catalog, committedModel, committedRun, expired, reference, route.slug, route.spot, route.validTime, site, span, theme, units, validIso, wgTheme, worldLoaded]);
+  }, [canonicalPath, expired]);
 
   if (siteState === 'loading') {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
@@ -915,7 +924,9 @@ export function LaunchPage({
   const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme, units });
   const copyLink = () => {
     if (expired) return;
-    navigator.clipboard?.writeText(window.location.href).then(() => {
+    const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
+    if (canonicalPath) syncBrowserPath(canonicalPath);
+    navigator.clipboard?.writeText(shareUrl).then(() => {
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => { setCopied(false); copyTimerRef.current = null; }, 1800);

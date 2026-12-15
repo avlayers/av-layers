@@ -1519,3 +1519,227 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     expect(host.querySelector('section.launch-summary')).not.toBeNull();
   });
 });
+
+describe('LaunchPage Copy link canonical URL (#694)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+  let clipboardWrite: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    clipboardWrite = vi.fn(() => Promise.resolve());
+    Object.defineProperty(win.navigator, 'clipboard', {
+      value: { writeText: clipboardWrite },
+      configurable: true
+    });
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(props: Partial<LaunchPageProps> = {}) {
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+        {...props}
+      />,
+      host
+    );
+  }
+
+  async function flushMicrotasks(turns = 6): Promise<void> {
+    for (let i = 0; i < turns; i++) await Promise.resolve();
+  }
+
+  function copyButton(): HTMLButtonElement {
+    return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;
+  }
+
+  function mapLink(): HTMLAnchorElement {
+    return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+  }
+
+  function latestOnFrame(): (id: string) => void {
+    const refreshCall = mocks.deckRefresh.mock.calls.at(-1);
+    const mountCall = mocks.deckMount.mock.calls.at(-1);
+    const opts = (refreshCall
+      ? refreshCall[1]
+      : mountCall?.[3]) as { onFrame: (id: string) => void } | undefined;
+    expect(opts?.onFrame).toBeTypeOf('function');
+    return opts!.onFrame;
+  }
+
+  it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const [frame0, frame1, frame2] = build.manifest.frames;
+    expect(frame0).toBeDefined();
+    expect(frame1).toBeDefined();
+    expect(frame2).toBeDefined();
+
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
+    await flushEffects(6);
+
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+
+    const replaceSpy = vi.spyOn(win.history, 'replaceState');
+
+    // Select frame1 via onFrame and click Copy link immediately at 0 ms (before the 300 ms debounce timer fires).
+    latestOnFrame()(frame1!.id);
+    await flushMicrotasks();
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+
+    const mapT1 = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(mapT1).toBe(frame1!.validTime);
+
+    copyButton().click();
+    await flushMicrotasks();
+
+    expect(clipboardWrite).toHaveBeenCalledTimes(1);
+    const copied1 = new URL(clipboardWrite.mock.calls[0]![0] as string);
+    expect(copied1.origin).toBe(win.location.origin);
+    expect(copied1.pathname).toBe('/launches/annecy');
+    expect(copied1.searchParams.get('t')).toBe(frame1!.validTime);
+    expect(copied1.searchParams.get('t')).toBe(mapT1);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame1!.validTime);
+
+    // Select frame2 via onFrame, advance 100 ms (< 300 ms debounce), and click Copy link.
+    replaceSpy.mockClear();
+    latestOnFrame()(frame2!.id);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame1!.validTime);
+
+    const mapT2 = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(mapT2).toBe(frame2!.validTime);
+
+    copyButton().click();
+    await flushMicrotasks();
+
+    expect(clipboardWrite).toHaveBeenCalledTimes(2);
+    const copied2 = new URL(clipboardWrite.mock.calls[1]![0] as string);
+    expect(copied2.origin).toBe(win.location.origin);
+    expect(copied2.pathname).toBe('/launches/annecy');
+    expect(copied2.searchParams.get('t')).toBe(frame2!.validTime);
+    expect(copied2.searchParams.get('t')).toBe(mapT2);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame2!.validTime);
+
+    // Letting the 300 ms timer fire afterwards is a no-op since location is already in sync.
+    await vi.advanceTimersByTimeAsync(300);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still copies the newly displayed hour canonical URL matching mapHref when history.replaceState throws', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const [frame0, frame1] = build.manifest.frames;
+    expect(frame0).toBeDefined();
+    expect(frame1).toBeDefined();
+
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
+    await flushEffects(6);
+
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+
+    const replaceSpy = vi.spyOn(win.history, 'replaceState').mockImplementation(() => {
+      throw new Error('Safari replaceState rate limit');
+    });
+
+    latestOnFrame()(frame1!.id);
+    await flushMicrotasks();
+
+    const mapT1 = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(mapT1).toBe(frame1!.validTime);
+
+    copyButton().click();
+    await flushMicrotasks();
+
+    // replaceState threw so window.location.href stays stale, but clipboard receives the canonical URL.
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+    expect(clipboardWrite).toHaveBeenCalledTimes(1);
+    const copied = new URL(clipboardWrite.mock.calls[0]![0] as string);
+    expect(copied.origin).toBe(win.location.origin);
+    expect(copied.pathname).toBe('/launches/annecy');
+    expect(copied.searchParams.get('t')).toBe(frame1!.validTime);
+    expect(copied.searchParams.get('t')).toBe(mapT1);
+
+    // Flush pending Preact effects and debounce timer (still throwing) cleanly before unmount.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+  });
+
+  it('preserves the 300 ms debounce on window.history.replaceState when scrubbing hours', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const [frame0, frame1, frame2] = build.manifest.frames;
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
+    await flushEffects(6);
+
+    const replaceSpy = vi.spyOn(win.history, 'replaceState');
+
+    latestOnFrame()(frame1!.id);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    latestOnFrame()(frame2!.id);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame2!.validTime);
+  });
+});
