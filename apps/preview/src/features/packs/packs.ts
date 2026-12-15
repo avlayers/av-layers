@@ -143,7 +143,7 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
   const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
-  const jobs = new Map<AbortController, boolean>();
+  const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
   const paused = new Set(readStored('av.packs.paused')?.split('|').filter(Boolean));
   const persist = () => writeStored('av.packs.paused', [...paused].join('|') || null);
   let measured = 0, persistedState: boolean | null = null;
@@ -156,7 +156,6 @@ export function createPacks(env: Environment): Packs {
 
   async function list(): Promise<void> {
     const packs = (await (await open()).getAll('packs')).sort((a, b) => b.createdAt - a.createdAt);
-    for (const id of paused) if (!packs.some(pack => pack.id === id)) { paused.delete(id); persist(); }
     flagPacks(packs.length > 0);
     patch({ packs, ...await room() });
   }
@@ -199,15 +198,17 @@ export function createPacks(env: Environment): Packs {
   if (channel) channel.onmessage = () => { void list(); };
 
   /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
-  const serial = (work: (signal: AbortSignal) => Promise<void>, explicit = false): Promise<void> => {
+  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string): Promise<void> => {
     const controller = new AbortController(), { signal } = controller;
-    jobs.set(controller, explicit);
+    const targets = new Set(only ? [only] : state.peek().packs.map(pack => pack.id));
+    if (!only && wanted) for (const pack of savedPacks(wanted)) targets.add(pack.id);
+    jobs.set(controller, { explicit, targets });
     patch({ busy: true });
     return queue = queue.catch(() => {}).then(async () => {
       const run = async () => {
         if (signal.aborted) return;
         const release = explicit ? await env.awake?.().catch(() => undefined) : undefined;
-        try { if (!signal.aborted) await work(signal); }
+        try { if (!signal.aborted) await work(signal, targets); }
         finally { release?.(); }
       };
       try {
@@ -222,11 +223,12 @@ export function createPacks(env: Environment): Packs {
     });
   };
   function cancel(automaticOnly = false): void {
-    for (const [controller, explicit] of jobs) if (!automaticOnly || !explicit) controller.abort();
-    if (!automaticOnly) {
-      for (const pack of state.peek().packs) paused.add(pack.id);
-      persist();
+    for (const [controller, { explicit, targets }] of jobs) {
+      if (controller.signal.aborted || (automaticOnly && explicit)) continue;
+      if (!automaticOnly) for (const id of targets) paused.add(id);
+      controller.abort();
     }
+    if (!automaticOnly) persist();
   }
 
   /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
@@ -277,7 +279,7 @@ export function createPacks(env: Environment): Packs {
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     let changed = false, removed = false;
-    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { await tx.store.delete(pack.id); changed = removed = true; }
+    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { if (paused.delete(pack.id)) persist(); await tx.store.delete(pack.id); changed = removed = true; }
     const keptPoints = new Set<string>();
     for (const pack of next) {
       const points = pointsInBounds(pack.bounds, launches, pack.line);
@@ -297,7 +299,8 @@ export function createPacks(env: Environment): Packs {
     return { changed, removed };
   }
 
-  async function refresh(db: PackStore, signal: AbortSignal, saved?: SavedPlaces, explicit = false, only?: string): Promise<void> {
+  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlaces, explicit = false, only?: string): Promise<void> {
+    if (signal.aborted) return;
     if (explicit) {
       if (only) paused.delete(only);
       else paused.clear();
@@ -309,7 +312,14 @@ export function createPacks(env: Environment): Packs {
     await list();
     if (signal.aborted) return;
     const ids = state.peek().packs.map(pack => pack.id).filter(id => (!only || only === id) && (explicit || !paused.has(id)));
-    for (const [index, id] of ids.entries()) if (!signal.aborted && state.value.failed !== 'full') { patch({ pass: { index, count: ids.length } }); await syncOne(id, signal); }
+    targets.clear();
+    for (const id of ids) targets.add(id);
+    for (const [index, id] of ids.entries()) {
+      if (signal.aborted || state.value.failed === 'full') break;
+      patch({ pass: { index, count: ids.length } });
+      await syncOne(id, signal);
+      targets.delete(id);
+    }
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
@@ -333,14 +343,16 @@ export function createPacks(env: Environment): Packs {
     async add(area, saved) {
       // A pass that waits behind this download follows what is saved now.
       if (saved) wanted = saved;
-      return serial(async signal => {
+      const id = area.id ?? crypto.randomUUID();
+      return serial(async (signal, targets) => {
         const db = await open();
         if (await switchedOff(db) || signal.aborted) return;
-        const pack = await createPack(db, area, (env.now ?? Date.now)());
+        await createPack(db, { ...area, id }, (env.now ?? Date.now)());
+        if (signal.aborted) return;
         patch({ failed: null });
         if (!saved) { void requestPersistence(); await worker(true); }
-        await refresh(db, signal, saved && (wanted ?? saved), true, pack.id);
-      }, true);
+        await refresh(db, signal, targets, saved && (wanted ?? saved), true, id);
+      }, true, id);
     },
     async remove(id) {
       if (paused.delete(id)) persist();
@@ -382,12 +394,12 @@ export function createPacks(env: Environment): Packs {
     cancel,
     sync(saved, explicit = false, only) {
       if (saved) { cancel(true); wanted = saved; }
-      return serial(async signal => {
+      return serial(async (signal, targets) => {
         const db = await open();
         if (await switchedOff(db) || signal.aborted) return;
         patch({ failed: null });
-        await refresh(db, signal, saved && (wanted ?? saved), explicit, only);
-      }, explicit);
+        await refresh(db, signal, targets, saved && (wanted ?? saved), explicit, only);
+      }, explicit, only);
     },
     dispose() {
       for (const controller of jobs.keys()) controller.abort();

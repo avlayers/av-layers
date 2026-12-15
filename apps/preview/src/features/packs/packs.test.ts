@@ -44,6 +44,41 @@ it('cancels active and queued work, releases the lock and waits for an explicit 
   } finally { db.close(); packs.dispose(); }
 });
 
+it('pauses only requested areas across reload when cancelled during registration', async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key)
+  });
+  const db = await openPackStore();
+  const area = { name: 'Other', bounds: [6, 45, 7, 46] as const };
+  await db.put('packs', { ...area, id: 'other', detail: [], createdAt: 0, builds: [] });
+  const caches = { keys: async () => [], open: async () => ({ keys: async () => [] }) } as unknown as CacheStorage;
+  const fetch = vi.fn(async () => { throw new Error('offline'); });
+  const env = { api: 'https://api.test', origin: 'https://app.test', caches, fetch };
+  let release!: () => void;
+  const worker = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+  const packs = createPacks({ ...env, worker });
+  const saved = { launches: [launch], recent: [], route: null };
+  const run = packs.sync(saved, true, launchPack(launch));
+  await vi.waitFor(() => expect(worker).toHaveBeenCalledWith(true));
+  const queued = packs.add({ ...area, id: 'queued' });
+  packs.cancel();
+  release();
+  await Promise.all([run, queued]);
+  packs.dispose();
+  expect(await db.get('packs', 'queued')).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+  const reloaded = createPacks(env);
+  await reloaded.sync(saved);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await reloaded.sync(saved, true, launchPack(launch));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  reloaded.dispose();
+  db.close();
+});
+
 it('keeps a pack for each saved launch and the route, and drops them when they are unsaved', async () => {
   const { packs, worker } = device();
   await packs.sync({ launches: [launch, other], recent: [{ lat: 46.21, lon: 7.12 }], route: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }] });
