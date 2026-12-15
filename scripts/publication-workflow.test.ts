@@ -40,11 +40,17 @@ import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
 const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
+let defaultReaders: Record<string, string> | undefined;
+const healthyAll = async () => ({
+  ok: true,
+  capabilities: [MANIFEST_FORMAT_CAPABILITY],
+  readers: defaultReaders ??= Object.fromEntries(await Promise.all(MODEL_IDS.map(async model => [model, await readerDigest(getProduct(model)!)] as const)))
+});
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 const F = 'output/failure.json', B = 'output/builds/gfs/build/';
 let manifest: ManifestV5, cached: ManifestV5 | undefined;
 beforeEach(() => {
-  fake.health.mockReset().mockImplementation(async () => healthy(await readerDigest(getProduct('gfs')!)));
+  fake.health.mockReset().mockImplementation(healthyAll);
   vi.clearAllMocks();
   for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', AV_NUMERIC_WIND: 'true', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
   manifest = structuredClone(cached ??= v5ResumeFixture().manifest);
@@ -144,7 +150,7 @@ for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['
     await expect(planForecast()).resolves.toBeNull();
     expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('No new build was produced'));
-    none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, ...(explicit ? [fake.discover] : []));
+    none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, fake.health, ...(explicit ? [fake.discover] : []));
   });
 }
 const planFresh = () => planForecast(undefined, Date.parse(manifest.cycle) + 3_600_000);
@@ -189,19 +195,51 @@ it('uses all retained cycles after rollback, including expired entries', async (
   await expect(planFresh()).rejects.toThrow('Older cycle cannot be published');
   none(fake.plan, fake.publish);
 });
-it('requires numeric map-data and skips coarse-raster probing when no raster layers are rendered', async () => {
+it('requires numeric map-data and reuses a single healthz check without enabling coarse raster when no raster layers are rendered', async () => {
   vi.stubEnv('AV_NUMERIC_WIND', 'true');
-  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: ['artifact-max-zoom'] });
+  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY, 'artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } });
   await planFresh();
   const options = fake.plan.mock.calls.at(-1)![1];
   expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: true, coarseRaster: undefined });
-  expect(fake.health).not.toHaveBeenCalled();
+  expect(fake.health).toHaveBeenCalledOnce();
+  expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
 
   fake.plan.mockClear();
+  fake.health.mockClear();
   vi.stubEnv('AV_NUMERIC_WIND', 'false');
   await expect(planFresh()).rejects.toThrow('Numeric map-data is required when no raster layers are rendered');
   expect(fake.plan).not.toHaveBeenCalled();
   expect(fake.health).not.toHaveBeenCalled();
+});
+
+describe('planForecast checks deployed API reader compatibility before fan-out', () => {
+  it.each([
+    {
+      caseName: 'omits MANIFEST_FORMAT_CAPABILITY',
+      response: async () => ({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } }),
+      message: `does not read ${MANIFEST_FORMAT_CAPABILITY} builds`
+    },
+    {
+      caseName: 'omits readers[model]',
+      response: async () => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: {} }),
+      message: 'reports no reader for gfs'
+    },
+    {
+      caseName: 'reports a mismatched readerDigest(product)',
+      response: async () => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: { gfs: 'f'.repeat(64) } }),
+      message: 'reads gfs builds differently from this publisher'
+    }
+  ])('rejects before createForecastPlan when /healthz $caseName', async ({ response, message }) => {
+    fake.health.mockReset().mockResolvedValue(await response());
+    quiet('error');
+    await expect(planFresh()).rejects.toThrow(message);
+    expect(fake.health).toHaveBeenCalledOnce();
+    expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+    none(fake.plan, fake.publish);
+    const failureWrite = fake.write.mock.calls.find(([path]) => path === F);
+    expect(failureWrite).toBeDefined();
+    expect(JSON.parse(failureWrite![1])).toMatchObject({ phase: 'plan', publication: 'not-attempted' });
+  });
 });
 
 describe('planForecast rejects unpublishable cycle before shard scheduling', () => {
@@ -217,7 +255,9 @@ describe('planForecast rejects unpublishable cycle before shard scheduling', () 
     const boundary = origin + maxAgeHours * hourMs;
     await expect(planForecast(undefined, boundary - minuteMs)).resolves.toBeTruthy();
     expect(fake.plan).toHaveBeenCalledOnce();
+    expect(fake.health).toHaveBeenCalledOnce();
     fake.plan.mockClear();
+    fake.health.mockClear();
 
     for (const nowMs of [boundary - minuteMs + secondMs, boundary + minuteMs]) {
       await expect(planForecast(undefined, nowMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
@@ -269,6 +309,33 @@ it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs b
   expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
   expect(fake.publish).not.toHaveBeenCalled();
   validated(manifest); fake.health.mockResolvedValue(healthy(await readerDigest(getProduct('gfs')!)));
+  await finalizeAndPublish();
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
+});
+
+it.each(MODEL_IDS)('preserves commit() pre-pointer /healthz capability and readerDigest check for %s', async model => {
+  vi.stubEnv('MODEL', model);
+  manifest.model = model;
+  fake.readPlan.mockResolvedValue({ model, buildId: manifest.buildId, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString() });
+  const expectedDigest = await readerDigest(getProduct(model)!);
+  quiet('error');
+
+  for (const [response, message] of [
+    [{ ok: true, capabilities: ['artifact-max-zoom'], readers: { [model]: expectedDigest } }, `does not read ${MANIFEST_FORMAT_CAPABILITY} builds`],
+    [{ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: {} }, `reports no reader for ${model}`],
+    [{ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: { [model]: 'f'.repeat(64) } }, `reads ${model} builds differently from this publisher`]
+  ] as const) {
+    fake.health.mockReset().mockResolvedValue(response);
+    fake.publish.mockClear();
+    validated(manifest);
+    await expect(finalizeAndPublish()).rejects.toThrow(message);
+    expect(fake.health).toHaveBeenCalledOnce();
+    expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+    expect(fake.publish).not.toHaveBeenCalled();
+  }
+
+  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: { [model]: expectedDigest } });
+  validated(manifest);
   await finalizeAndPublish();
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
