@@ -178,7 +178,7 @@ export function encodeRoutePack(pack: RoutePack): Uint8Array {
   return out;
 }
 
-export function routePackLayout(bytes: Uint8Array) {
+function routePackLayout(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 8 || view.getUint32(0, true) !== MAGIC) throw new RangeError('Not a route pack');
   const length = view.getUint32(4, true);
@@ -187,8 +187,14 @@ export function routePackLayout(bytes: Uint8Array) {
   const count = header.layers.length * header.frames.length * header.columns * header.rows, valuesAt = 8 + length + (length % 2);
   const nativeCount = header.native ? header.native.layers.length * header.frames.length * header.native.cells.length : 0;
   if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && header.native) ||
+      ![count, nativeCount].every(n => Number.isSafeInteger(n) && n >= 0) ||
       header.scales.length !== header.layers.length || (header.native && (header.native.scales.length !== header.native.layers.length || header.native.cells.length > ROUTE_PACK_SIDE ** 2 * 4)) || valuesAt + (count + nativeCount) * 3 !== bytes.byteLength) throw new RangeError('Route pack does not match its header');
   return { header, view, valuesAt, count, nativeCount };
+}
+
+/** Validate the full pack before caching it without allocating cell arrays. */
+export function routePackHeader(bytes: Uint8Array): RoutePackHeader {
+  return routePackLayout(bytes).header;
 }
 
 export function decodeRoutePack(bytes: Uint8Array): RoutePack {

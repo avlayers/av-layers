@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { gridSchema } from './grid-schema.js';
-import { routePackDays, routePackScale } from './route-pack.js';
+import { decodeRoutePack, encodeRoutePack, routePackDays, routePackHeader, routePackScale } from './route-pack.js';
 
 const hourly = (count: number, first: string, stepMs = 3_600_000) => Array.from({ length: count }, (_, i) => ({ validTime: new Date(Date.parse(first) + i * stepMs).toISOString() }));
 const grid = (lon0: number, wrapLongitude = false) => gridSchema.parse({ kind: 'regular-latlon', width: wrapLongitude ? 360 : 21, height: 11, lon0, lat0: -40, dx: 1, dy: -1, wrapLongitude, earthRadiusM: 6371229 });
+
+it('rejects a negative cell count even when native cells balance the payload length', () => {
+  const empty = { values: new Int16Array(), flags: new Uint8Array() };
+  const bytes = encodeRoutePack({
+    version: 2, buildId: 'b', block: [0, 0], columns: -1, rows: 1, frames: ['f0'],
+    layers: ['star-rating'], scales: [1], ...empty,
+    native: { cells: [0], layers: ['star-rating-reason'], scales: [1], ...empty }
+  });
+  expect(() => routePackHeader(bytes)).toThrow(RangeError);
+  expect(() => decodeRoutePack(bytes)).toThrow(RangeError);
+});
 
 describe('routePackDays', () => {
   it('keeps every star reason code (4080: all checks and flags, the last factor) exact in 16 bits', () => {
