@@ -1,3 +1,4 @@
+import './about.css';
 import { useState } from 'preact/hooks';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
