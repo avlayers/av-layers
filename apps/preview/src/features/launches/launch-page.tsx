@@ -36,7 +36,7 @@ import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabe
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/airspace';
 import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
@@ -319,17 +319,18 @@ export function LaunchPage({
   const series = committed?.series ?? null;
   const offer = committed?.offer !== requestedTime ? committed?.offer : undefined;
   const totalFrames = committed?.totalFrames;
-  const isSwitching = !expired && requestStatus === 'loading' && committed !== null
-    && (request.model !== committed.model || request.run !== committed.run);
+  const isSwitching = !expired && requestStatus === 'loading' && committed !== null;
   const isSwitchError = requestStatus === 'error' && committed !== null
     && (request.model !== committed.model || request.run !== committed.run);
   const displayedModel = isSwitchError ? committed.model : request.model;
   const committedModel = committed?.model ?? displayedModel;
   const committedRun = committed ? committed.run : request.run;
 
+  const interactiveBuild = useRef(build);
+  interactiveBuild.current = expired || isSwitching || !series ? null : build;
   const selectFrame = useMemo(() => (id: string) => {
     const frame = build?.manifest.frames.find(item => item.id === id);
-    if (!frame) return;
+    if (!frame || build !== interactiveBuild.current) return;
     setRequestedTime(frame.validTime);
     setFrameId(id);
   }, [build]);
@@ -356,10 +357,23 @@ export function LaunchPage({
     seriesCtrlRef.current = null;
   }, []);
 
-  // Sync query-driven view state on Back/Forward navigation on the same slug
-  useEffect(() => {
+  function resetForecast() {
+    setCommitted(null);
+    setExpired(false);
+    setRequestStatus('loading');
+    setRequestError(null);
+    setSeriesLoading(false);
+    setFrameId(null);
+    setVisibleDays(null);
+    setCanSnapTol(false);
+    setHasSounding(true);
+  }
+
+  // One UTC per view, including Back/Forward on the same launch and run.
+  useLayoutEffect(() => {
     const nextModel = route.model ?? AUTO_MODEL_ID;
     const timeChanged = requestedRef.current !== route.validTime;
+    if (timeChanged) resetForecast();
     setRequestedTime(route.validTime);
     fallbackRunModelRef.current = null;
     setRunFallbackNotice(null);
@@ -379,8 +393,8 @@ export function LaunchPage({
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (event.key === 'ArrowLeft') { event.preventDefault(); if (!expiredRef.current) deckRef.current?.stepHour(-1); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); if (!expiredRef.current) deckRef.current?.stepHour(1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(-1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); if (interactiveBuild.current) deckRef.current?.stepHour(1); }
       else if (event.key === '1') setSpan('1d');
       else if (event.key === '3') setSpan('3d');
     };
@@ -399,16 +413,8 @@ export function LaunchPage({
     seriesCtrlRef.current = null;
     setSiteState('loading');
     setSite(null);
-    setCommitted(null);
-    setExpired(false);
-    setRequestStatus('loading');
-    setRequestError(null);
-    setSeriesLoading(false);
-    setFrameId(null);
-    setVisibleDays(null);
+    resetForecast();
     setAirspace([]);
-    setCanSnapTol(false);
-    setHasSounding(true);
 
     const resolve = async () => {
       let fallback: Site | null = null;
@@ -810,7 +816,7 @@ export function LaunchPage({
       viewMode: span,
       onFrame: selectFrame,
       onViewModeChange: (mode: PointViewMode) => setSpan(mode),
-      onRequestFullHorizon: () => loadFullHorizon(),
+      onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
       onVisibleDaysChange: (days: readonly string[] | null) => setVisibleDays(days),
       onCanSnapToTol: (canSnap: boolean) => setCanSnapTol(canSnap),
       onSoundingAvailable: (available: boolean) => setHasSounding(available)
@@ -879,8 +885,9 @@ export function LaunchPage({
   );
   const validIso = selectedFrame?.validTime ?? selectedManifestFrame?.validTime ?? null;
   useEffect(() => {
-    compareRef.current?.refresh();
-  }, [build, units, validIso]);
+    if (!validIso || expired) compareRef.current?.close();
+    else compareRef.current?.refresh();
+  }, [build, expired, units, validIso]);
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
@@ -907,7 +914,7 @@ export function LaunchPage({
     return map;
   }, [build, siteLat, siteLon, timeZone]);
   const availableDays = [...dates.keys()];
-  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : availableDays[0] ?? null;
+  const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const daySummaries = useMemo(() => {
     const map = new Map<string, { peak: PointHour['stars']; bestFrameId: string | null; received: number; expected: number }>();
     if (!build) return map;
@@ -1034,7 +1041,7 @@ export function LaunchPage({
   const copyLink = () => {
     if (expired) return;
     const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
-    if (canonicalPath && !offer) syncBrowserPath(canonicalPath);
+    if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
     navigator.clipboard?.writeText(shareUrl).then(() => {
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
@@ -1252,7 +1259,7 @@ export function LaunchPage({
             {savedFallback}
           </div>
         ) : <>
-        <section class="launch-card-panel launch-wg-panel" aria-labelledby="launch-wg-heading">
+        <section class="launch-card-panel launch-wg-panel" inert={isSwitching} aria-labelledby="launch-wg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
             <div class="launch-panel-tools" ref={windgramTools}>
@@ -1269,7 +1276,7 @@ export function LaunchPage({
           <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
-        <section class="launch-card-panel launch-mg-panel" aria-labelledby="launch-mg-heading">
+        <section class="launch-card-panel launch-mg-panel" inert={isSwitching} aria-labelledby="launch-mg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
@@ -1283,7 +1290,7 @@ export function LaunchPage({
           <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
-        <div class="launch-lower-grid">
+        <div class="launch-lower-grid" inert={isSwitching}>
           <section class="launch-card-panel launch-snd-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
             <div class="launch-panel-head">
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
@@ -1349,7 +1356,7 @@ export function LaunchPage({
       </main>
 
       {!expired && availableDays.length > 0 && validMs !== null && pointHours.length > 0 ? (
-        <aside class="launch-time-dock glass" aria-label="Forecast time" data-stale={staleAttr}>
+        <aside class="launch-time-dock glass" inert={isSwitching} aria-label="Forecast time" data-stale={staleAttr}>
           <div class="launch-dock-top">
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>

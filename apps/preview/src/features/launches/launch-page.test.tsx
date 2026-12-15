@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   seriesDispose: vi.fn(),
   seriesLoad: vi.fn(),
   deckMount: vi.fn(),
+  deckStep: vi.fn(),
   deckDispose: vi.fn(),
   deckRefresh: vi.fn(),
   compareClose: vi.fn(),
@@ -83,7 +84,7 @@ vi.mock('@av/windgram/launch-deck', () => ({
       refresh: (nextData: { frames: PointSeries['frames']; siteTerrain: number | null }, nextOpts: unknown) =>
         mocks.deckRefresh(nextData, nextOpts),
       dispose: mocks.deckDispose,
-      stepHour: () => {},
+      stepHour: mocks.deckStep,
       selectDay: () => {},
       snapToTol: () => {}
     };
@@ -1366,6 +1367,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     await flushEffects(8);
     expect(offered().textContent).toContain('-48 h');
     expect(host.querySelector('.launch-summary')).toBeNull();
+    expect(host.querySelector('.launch-meta')?.textContent).not.toContain('☀');
     expect(mocks.seriesLoad).not.toHaveBeenCalled();
     expect(new URL(win.location.href).searchParams.get('t')).toBe(validTime);
     offered().click();
@@ -1380,7 +1382,8 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(win.navigator, 'clipboard', { value: { writeText }, configurable: true });
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }, { model: 'icon-eu', available: true }]);
-    mocks.latest.mockImplementation(async model => model === 'gfs' ? gfs : regional);
+    const pending = deferred<PinnedBuild>();
+    mocks.latest.mockImplementation(async model => model === 'gfs' ? gfs : pending.promise);
     mountPage(makeRoute({ model: 'gfs', validTime }));
     await flushEffects(8);
     const picker = host.querySelector<HTMLSelectElement>('[aria-label="Forecast model"]')!;
@@ -1391,6 +1394,18 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     };
     const before = win.location.href;
     await choose('icon-eu');
+    expect(host.querySelector('.launch-time-dock')!.hasAttribute('inert')).toBe(true);
+    win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(mocks.deckStep).not.toHaveBeenCalled();
+    mocks.deckMount.mock.calls[0]![3].onFrame('f001');
+    await flushEffects();
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(validTime);
+    mocks.compareClose.mockClear();
+    mocks.compareRefresh.mockClear();
+    pending.resolve(regional);
+    await flushEffects();
+    expect(mocks.compareClose).toHaveBeenCalled();
+    expect(mocks.compareRefresh).not.toHaveBeenCalled();
     expect(offered().textContent).toContain(hour === 120 ? '-48 h' : '-2 h');
     host.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.click();
     for (const url of [link('.launch-nearby-chip'), link('.launch-map-btn'), new URL(writeText.mock.calls[0]![0])]) {
@@ -1403,14 +1418,26 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     expect(mocks.seriesLoad.mock.calls.at(-1)?.[1]).toBe(hour === 120 ? 'f120' : 'f010');
   });
 
-  it('uses the restored time for Back to the same launch and model', async () => {
+  it.each([120, 216])('drops the previous forecast or offer at f%s on Back, including a failed request and Retry', async hour => {
+    const pending = deferred<PinnedBuild>();
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
-    mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', GFS_HOURS, 40));
-    mountPage(makeRoute({ validTime: instant(120) }));
+    mocks.latest.mockResolvedValueOnce(build).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(build);
+    mountPage(makeRoute({ validTime: instant(hour) }));
     await flushEffects(7);
+    expect(host.querySelector(hour === 120 ? '.launch-time-dock' : '.launches-error-row')).not.toBeNull();
     win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${instant(10)}`);
     mountPage(makeRoute({ validTime: instant(10) }));
     await flushEffects(7);
+    expect(host.querySelector('.launch-time-dock, .point-stars, [role="alert"]')).toBeNull();
+    expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(10));
+    pending.reject(new TypeError('Failed to fetch'));
+    await flushEffects();
+    expect(host.querySelector('.launch-time-dock, .point-stars')).toBeNull();
+    expect(offered().textContent).toBe('Retry');
+    offered().click();
+    await flushEffects(7);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(mocks.seriesLoad.mock.calls.at(-1)?.[1]).toBe('f010');
     expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(10));
   });
