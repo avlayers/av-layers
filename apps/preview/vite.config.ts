@@ -101,7 +101,7 @@ function preloadFirstForecast(): Plugin {
  * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
  * (docs/decisions/0006-service-worker.md).
  */
-function serviceWorker(): Plugin {
+function serviceWorker(base: string | undefined): Plugin {
   let config: ResolvedConfig;
   return {
     name: 'service-worker',
@@ -121,13 +121,15 @@ function serviceWorker(): Plugin {
       visit(page.fileName);
       for (const item of Object.values(bundle)) if (item.type === 'asset' && /\.js$/.test(item.fileName)) files.add(item.fileName);
       const dist = resolve(config.root, config.build.outDir);
+      await launchesBundle(base, config, dist, files);
       const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
-      const precache = [...await Promise.all(['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...[...files].sort().map(file => ({ url: `/${file}`, revision: null }))];
+      const precache = [...await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...[...files].sort().map(file => ({ url: `/${file}`, revision: null }))];
       await build({
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
         build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
+          terserOptions: { compress: { passes: 3 } },
           lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
       });
     }
@@ -153,32 +155,31 @@ function swBudget(limit: number): Plugin {
   };
 }
 
-/**
- * Builds `launches.html` in its own Rollup graph into `dist` so `index.html`'s chunk split and service-worker
- * precache stay untouched, while `launches.html` ships zero MapLibre/deck.gl code under its own gzip budget.
- */
-function launchesBundle(base: string | undefined): Plugin {
-  let config: ResolvedConfig;
-  return {
-    name: 'launches-bundle',
-    apply: 'build',
-    configResolved(resolved) { config = resolved; },
-    async writeBundle() {
-      const dist = resolve(config.root, config.build.outDir);
-      await build({
-        configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
-        plugins: [
-          preact(),
-          apiPreconnect(base),
-          browserBundleBudget({ entry: 65_000, firstForecast: 65_000, lazy: 140_000, css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } })
-        ],
-        build: {
-          outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
-          rollupOptions: { input: fileURLToPath(new URL('launches.html', import.meta.url)) }
+/** The standalone launch graph stays free of MapLibre. Collect its assets before building the worker. */
+async function launchesBundle(base: string | undefined, config: ResolvedConfig, dist: string, files: Set<string>): Promise<void> {
+  await build({
+    configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
+    plugins: [
+      preact(), apiPreconnect(base),
+      browserBundleBudget({ entry: 65_000, firstForecast: 65_000, lazy: 140_000,
+        feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 18_000 },
+        css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } }),
+      {
+        name: 'launch-precache',
+        generateBundle(_options, bundle) {
+          for (const item of Object.values(bundle)) {
+            if (item.type === 'chunk' && item.moduleIds.some(id => /node_modules\/(?:maplibre-gl|@deck\.gl)\//.test(id))) this.error('Map library in launch page');
+            if (/\.(js|css)$/.test(item.fileName)) files.add(item.fileName);
+          }
         }
-      });
+      }
+    ],
+    build: {
+      outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
+      terserOptions: { compress: { passes: 3 } },
+      rollupOptions: { input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
-  };
+  });
 }
 
 /** Mirrors Cloudflare Pages `public/_redirects` for `/launches` during Vite dev and preview. */
@@ -211,7 +212,7 @@ export default defineConfig(({ mode }) => ({
       this.emitFile({ type: 'asset', fileName: 'MapLibre-LICENSE.txt', source: await readFile(join(require.resolve('maplibre-gl/package.json'), '..', 'LICENSE.txt')) });
       this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: await readFile(new URL('../../THIRD_PARTY_NOTICES.txt', import.meta.url)) });
     }
-  }, launchesBundle(apiBase(mode)), serviceWorker()],
+  }, serviceWorker(apiBase(mode))],
   build: {
     minify: 'terser',
     // The browser floor in README.md; CSS is lowered to it too.

@@ -45,6 +45,7 @@ import { createModelComparison, type ModelComparison } from '../point/model-comp
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, signedAltitude, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
+import { hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
@@ -222,6 +223,8 @@ export function LaunchPage({
   const [site, setSite] = useState<Site | null>(null);
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [siteAttempt, setSiteAttempt] = useState(0);
+  const [Download, setDownload] = useState<typeof import('../packs/launch-offline').LaunchDownload | null>(null);
+  const [starred, setStarred] = useState(false);
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [request, setRequest] = useState<ForecastRequest>(() => ({
     model: route.model ?? AUTO_MODEL_ID,
@@ -359,6 +362,16 @@ export function LaunchPage({
     setHasSounding(true);
 
     const resolve = async () => {
+      let fallback: Site | null = null;
+      if (route.slug && hasPacks() && packsSupported()) {
+        fallback = await import('../packs/launch-offline').then(module => module.savedLaunch(route.slug!)).catch(() => null);
+        if (!active) return;
+        if (fallback) {
+          setSite(fallback);
+          setSiteState('ready');
+          if (!navigator.onLine) return;
+        }
+      }
       if (spotLat !== null && spotLon !== null) {
         const spot = { lat: spotLat, lon: spotLon };
         await catalog.loadTile(tileKey(spot.lat, spot.lon));
@@ -386,6 +399,7 @@ export function LaunchPage({
       if (!active) return;
       setWorldLoaded(catalog.worldLoaded);
       if (!catalog.worldLoaded) {
+        if (fallback) return;
         setSiteState('error');
         return;
       }
@@ -589,7 +603,7 @@ export function LaunchPage({
             nextBuild = await api.run(request.model, request.run, { signal: ac.signal });
           } catch (error) {
             if (!isActive()) return;
-            if (isGoneRun(error)) {
+            if (navigator.onLine !== false && isGoneRun(error)) {
               fallbackRunModelRef.current = request.model;
               setRequest(prev => ({ ...prev, run: null, attempt: prev.attempt + 1 }));
               return;
@@ -615,6 +629,7 @@ export function LaunchPage({
           return;
         }
         const allFrames = nextBuild.manifest.frames;
+        if (navigator.onLine === false && route.validTime && !allFrames.some(frame => frame.validTime === route.validTime)) { fail(null); return; }
         const mapFrames = renderedFrames(nextBuild.manifest);
         const pickedFrame = preferredFrameId && allFrames.some(f => f.id === preferredFrameId)
           ? preferredFrameId
@@ -902,6 +917,13 @@ export function LaunchPage({
     return () => window.clearTimeout(timer);
   }, [canonicalPath, expired]);
 
+  const isSaved = site !== null && savedList.length >= 0 && saved(site);
+  useEffect(() => {
+    if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
+  }, [isSaved, Download]);
+  const savedFallback = navigator.onLine === false ? savedList.map(item =>
+    <a key={launchPageUrl(item)} class="launch-btn" href={launchPageUrl(item)}>{item.name}</a>) : null;
+
   if (siteState === 'loading') {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme });
     return (
@@ -924,6 +946,7 @@ export function LaunchPage({
       <main class="launches-main">
         <section class="launch-missing" role="alert">
           <h1>Launch failed to load</h1>
+          {savedFallback}
           <button type="button" class="launch-btn" onClick={() => setSiteAttempt(n => n + 1)}>Retry</button>
         </section>
       </main>
@@ -935,14 +958,13 @@ export function LaunchPage({
       <main class="launches-main">
         <section class="launch-missing">
           <h1>Launch not found</h1>
+          {savedFallback}
           <a class="launch-btn" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>Browse launches</a>
         </section>
       </main>
     );
   }
 
-  // `savedList` prop ensures reactive updates when the user toggles the star
-  const isSaved = savedList.length >= 0 && saved(site);
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
   const mapHref = mapUrlForLaunch(site, {
@@ -1016,7 +1038,11 @@ export function LaunchPage({
               aria-pressed={isSaved ? 'true' : 'false'}
               aria-label={isSaved ? 'Remove saved place' : 'Save place'}
               title={isSaved ? 'Remove saved place' : 'Save place'}
-              onClick={() => onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) })}
+              onClick={() => {
+                if (isSaved && packsSupported()) void import('../packs/launch-offline').then(module => module.forgetLaunch(apiBaseUrl, site)).catch(() => {});
+                setStarred(!isSaved);
+                onToggleSaved({ name: displayName, lat: site.lat, lon: site.lon, ...(site.own ? { own: true as const } : {}) });
+              }}
             >
               <Glyph id={isSaved ? 'star' : 'star-outline'} width={15} height={15} />
             </button>
@@ -1072,6 +1098,7 @@ export function LaunchPage({
             </div>
 
             <div class="launch-primary-controls">
+              {isSaved && Download && route.slug ? <Download key={route.slug} site={site} slug={route.slug.toLowerCase()} api={apiBaseUrl} buildId={build?.manifest.buildId} starred={starred} /> : null}
               <label class="launch-control">
                 <span class="sr-only">Model</span>
                 <select
@@ -1145,6 +1172,7 @@ export function LaunchPage({
         ) : hasForecastError ? (
           <div class="launches-error-row" role="alert">
             <span>{errorMessage}</span>
+            {savedFallback}
             <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
           </div>
         ) : runFallbackNotice ? (

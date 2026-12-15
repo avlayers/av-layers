@@ -18,8 +18,9 @@ repository's patched `minimatch` override.
 - [sw.ts](../../apps/preview/src/sw/sw.ts) is the only service worker.
   `workbox-precaching` installs, versions and serves the shell.
 - The `serviceWorker` plugin in [vite.config.ts](../../apps/preview/vite.config.ts)
-  builds it after the app and passes the precache list: the page, web manifest
-  and icons by content hash, and every hashed script and stylesheet.
+  finishes both the map and launch builds before emitting the worker.
+  Workbox revisions cover both HTML shells, the web manifest and icons.
+  The precache includes each reachable hashed script and stylesheet once.
 - The page and hashed assets come from the precache (precache-first), so the
   active worker always serves its own `index.html` matched to its hashed
   assets and falls back to the network only on a precache miss. New deploys
@@ -33,7 +34,7 @@ repository's patched `minimatch` override.
   reload.
 - Only a device that holds a pack, or the installed app, runs the worker.
   [worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)
-  registers it on the first download (or the first saved launch), on later
+  registers it on the first authorized download, on later
   visits after the first forecast is drawn, and removes it with the last
   pack outside the installed app. The installed app keeps it, so it starts
   offline without a pack; it pays an update check at each return to the
@@ -66,9 +67,11 @@ repository's patched `minimatch` override.
   do that is replaced by deploying an `sw.js` that unregisters on activation.
 - `/404.html` makes Cloudflare Pages answer 404 for a missing file in place of
   the page, site-wide, so a precache install during a deploy fails cleanly and
-  retries. The map app runs at `/` (`index.html`), while `/launches` and
-  `/launches/*` serve `launches.html` (via `public/_redirects`) from a separate
-  Rollup graph outside the service-worker precache.
+  retries. The map uses the precached `index.html`. Launch detail
+  navigations try the network first, preserving named previews and 404s.
+  On failure, the worker serves the matched `launches.html` shell. A
+  downloaded launch resolves its slug from the pack before the catalog.
+  The directory, unknown paths and missing assets retain their routes.
 - Only `apps/preview/src/sw` and `apps/preview/src/features/packs` use
   `caches`, `indexedDB` or `navigator.serviceWorker`; `pnpm lint` enforces it.
 

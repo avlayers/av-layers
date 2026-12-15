@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { Site } from '../sites/site-catalog';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -43,6 +44,7 @@ export interface Pack {
   readonly id: string;
   /** What the list calls it: the launch it holds, or the place it was framed over. */
   readonly name: string;
+  readonly launch?: { readonly slug: string; readonly version: string; readonly site: Site };
   readonly bounds: GeographicBounds;
   /** Areas that also hold native wind: saved launches. */
   readonly detail: readonly GeographicBounds[];

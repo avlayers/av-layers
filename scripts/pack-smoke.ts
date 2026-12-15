@@ -80,6 +80,30 @@ try {
   check('the route planner opens', await plainPage.waitForSelector('[data-route]', { timeout: 15_000 }).then(() => true, () => false));
   await plain.close();
 
+  const launches = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await stubHosts(launches, [stack.baseUrl, stack.apiUrl]);
+  const standalone = await launches.newPage();
+  await launches.route('**/sites/*/index.json', route => route.fulfill({ json: {
+    pge: { name: ['Fixture Hill'], lat: [4_000_000], lon: [-10_000_000] }
+  } }));
+  const savedUrl = `${stack.baseUrl}/launches/fixture-hill?model=gfs`;
+  await standalone.addInitScript(() => localStorage.setItem('av.packs.network', 'manual'));
+  await standalone.goto(savedUrl);
+  await standalone.getByRole('button', { name: 'Save place', exact: true }).click();
+  await standalone.getByRole('button', { name: 'Download', exact: true }).click();
+  await controlled(standalone);
+  await standalone.getByText('Offline ✓').waitFor({ timeout: 120_000 });
+  const cdp = await launches.newCDPSession(standalone);
+  await cdp.send('Network.clearBrowserCache');
+  await standalone.close();
+  await launches.unroute('**/sites/*/index.json');
+  await launches.setOffline(true);
+  const cold = await launches.newPage();
+  await cold.goto(savedUrl);
+  await cold.locator('.launch-page .av-windgram-host:not([hidden])').waitFor({ timeout: 30_000 });
+  check('a standalone saved launch reopens its Windgram offline', await cold.locator('h1').textContent() === 'Fixture Hill');
+  await launches.close();
+
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
   const page = await context.newPage();

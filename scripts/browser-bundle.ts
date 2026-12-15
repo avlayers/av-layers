@@ -17,6 +17,8 @@ interface BundleLimits {
   firstForecast: number;
   /** Every other chunk. */
   lazy: number;
+  /** A separately measured dynamic entry. Shared imports count against the original limits. */
+  feature?: { entry: RegExp; label: string; limit: number };
   /**
    * Module ids of the dynamically imported app modules counted in `firstForecast`; when set,
    * the build must load them dynamically. Without it the first forecast is the entry closure.
@@ -71,7 +73,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const counted = closure(entries, true);
       const entry = closure(entries);
       const first = closure([...entry, ...chunks.filter(chunk => limits.firstForecastModules && chunk.moduleIds.some(id => limits.firstForecastModules!.test(id.replaceAll('\\', '/')))).map(chunk => chunk.fileName)]);
-      let entryBytes = 0, firstBytes = 0, lazyBytes = 0;
+      let entryBytes = 0, firstBytes = 0, lazyBytes = 0, featureBytes = 0;
       const css = { entry: new Set<string>(), firstForecast: new Set<string>(), lazy: new Set<string>() };
       for (const output of chunks) {
         for (const [id, module] of Object.entries(output.modules)) {
@@ -93,6 +95,7 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         const bytes = gzipSync(output.code).byteLength;
         if (entry.has(output.fileName)) entryBytes += bytes;
         if (first.has(output.fileName)) firstBytes += bytes;
+        else if (output.isDynamicEntry && limits.feature?.entry.test(output.facadeModuleId?.replaceAll('\\', '/') ?? '')) featureBytes += bytes;
         else lazyBytes += bytes;
       }
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
@@ -105,12 +108,14 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       const sizes = { entry: cssBytes(css.entry), firstForecast: cssBytes(css.firstForecast), lazy: cssBytes(css.lazy) };
       reportBundle([
         ['Entry JS', entryBytes, limits.entry], ['First-forecast JS', firstBytes, limits.firstForecast], ['Lazy JS', lazyBytes, limits.lazy],
+        ...limits.feature ? [[limits.feature.label, featureBytes, limits.feature.limit] as const] : [],
         ...limits.css ? [['Entry CSS', sizes.entry, limits.css.entry], ['First-forecast CSS', sizes.firstForecast, limits.css.firstForecast], ['Lazy CSS', sizes.lazy, limits.css.lazy]] as const : [],
         ...limits.worker ? [['Worker', workerBytes, limits.worker.limit]] as const : []
       ]);
       if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy || (limits.lazy > 0 && lazyBytes === 0)) {
         this.error(`Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`);
       }
+      if (limits.feature && (!featureBytes || featureBytes > limits.feature.limit)) this.error(`${limits.feature.label} missing or over budget: ${featureBytes}/${limits.feature.limit} B gzip`);
       if (limits.worker && (!workerBytes || workerBytes > limits.worker.limit)) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
       if (limits.css && (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy)) {
         this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);

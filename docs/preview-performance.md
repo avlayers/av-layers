@@ -321,6 +321,7 @@ logs). Any other change states its measured delta in its pull request.
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #494, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
 | Launches Lazy JS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage` and synchronized `@av/windgram/launch-deck` (Windgram, Meteogram, Sounding, Models) |
+| Launch downloads | #622 | On-demand launch pack operations, shared imports stay in the launch budget |
 | Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
 | Launches Lazy CSS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |
 

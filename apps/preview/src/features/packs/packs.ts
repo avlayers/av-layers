@@ -111,6 +111,8 @@ export interface Packs {
   estimate(area: GeographicBounds | (Pick<Pack, 'bounds'> & Partial<Pick<Pack, 'detail' | 'line' | 'points'>>), signal: AbortSignal, saved?: SavedPlaces): Promise<PackEstimate>;
   /** Records and downloads only the area the pilot picked. */
   add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id'>>, saved?: SavedPlaces): Promise<void>;
+  /** Download a standalone launch without reconciling unrelated map and route packs. */
+  launch(detail: NonNullable<Pack['launch']>, explicit: boolean): Promise<void>;
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
   progress(): number | null;
   remove(id: string): Promise<void>;
@@ -353,6 +355,22 @@ export function createPacks(env: Environment): Packs {
         if (!saved) { void requestPersistence(); await worker(true); }
         await refresh(db, signal, targets, saved && (wanted ?? saved), true, id);
       }, true, id);
+    },
+    launch(detail, explicit) {
+      const { site } = detail, id = launchPack(site);
+      const [area] = savedPacks({ launches: [site], route: null, recent: [] });
+      if (!area || (!explicit && paused.has(id))) return Promise.resolve();
+      return serial(async (signal, targets) => {
+        const db = await open();
+        if (await switchedOff(db) || signal.aborted) return;
+        const pack = await db.get('packs', id) ?? await createPack(db, { ...area, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
+        if (signal.aborted) return;
+        await db.put('packs', { ...pack, launch: detail });
+        patch({ failed: null });
+        void requestPersistence();
+        await worker(true);
+        await refresh(db, signal, targets, undefined, explicit, id);
+      }, explicit, id);
     },
     async remove(id) {
       if (paused.delete(id)) persist();
