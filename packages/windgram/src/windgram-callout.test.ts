@@ -106,7 +106,7 @@ describe('Windgram callout', () => {
     }
   });
 
-  it.each([[0, 95, 0], [95, 0, 95]])('splits a humid column at both band tops for %i/%i/%i cover', (low, mid, high) => {
+  it.each([[0, 95, 0], [95, 0, 95], [95, 65, 95]])('splits a humid column at both band tops for %i/%i/%i cover', (low, mid, high) => {
     const fix = fixture([15], 1), frames = merged(fix);
     noLift(frames[0]!);
     const hour = dayView(forecastOf(fix.build, point, frames), { heightRange: 'soaring' }).sourceHours[0]!;
@@ -116,9 +116,10 @@ describe('Windgram callout', () => {
       surface: { ...hour.surface, cloudCoverLowPercent: low, cloudCoverMidPercent: mid, cloudCoverHighPercent: high },
     }, sample);
     const edges = ({ baseM, topM }: { baseM: number; topM: number }) => [baseM, topM];
-    const outer = [[1000, 2000], [6000, 7000]], middle = [[2000, 6000]];
-    expect(result.layers.map(edges)).toEqual(mid ? middle : outer);
-    expect(result.moisture.map(edges)).toEqual(mid ? outer : middle);
+    const bands = [[1000, 2000], [2000, 6000], [6000, 7000]], cover = [low, mid, high];
+    expect(result.layers.map(edges)).toEqual(bands.filter((_, i) => cover[i]));
+    expect(result.layers.map(l => l.coverPercent)).toEqual(cover.filter(Boolean));
+    expect(result.moisture.map(edges)).toEqual(bands.filter((_, i) => !cover[i]));
   });
 
   it('models cloud depth, FEW/SCT/BKN/OVC scatteredness, multi-layer cloud decks, high cirrus vs low OVC, and Clear vs Whiteout/Cu-tower hover states', () => {

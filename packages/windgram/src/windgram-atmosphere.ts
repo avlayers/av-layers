@@ -232,10 +232,14 @@ export function buildInversionAndCloudDeckPaths(args: {
     for (const layer of layers) {
       if (layer.kind !== 'stratiform') continue;
       const value = layer.coverageCode === 'OVC' ? 3 : layer.coverageCode === 'BKN' ? 2 : 1;
-      nodes.push(
-        { altitudeM: layer.baseM - 1, value: 0 }, { altitudeM: layer.baseM, value },
-        { altitudeM: layer.topM, value }, { altitudeM: layer.topM + 1, value: 0 },
-      );
+      // Adjacent model bands meet without a clear-sky dip. Keep the interpolation nodes ascending.
+      const previous = nodes.at(-1);
+      let base = layer.baseM;
+      if (previous && previous.altitudeM >= base - 1) {
+        nodes.pop();
+        if (nodes.at(-1)!.altitudeM === base) base += Math.min(1, layer.depthM / 2);
+      } else nodes.push({ altitudeM: base - 1, value: 0 });
+      nodes.push({ altitudeM: base, value }, { altitudeM: layer.topM, value }, { altitudeM: layer.topM + 1, value: 0 });
     }
     return clipFieldNodesToScale(nodes, scale);
   });
