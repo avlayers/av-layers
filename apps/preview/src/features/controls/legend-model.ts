@@ -8,6 +8,7 @@ import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
 import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
+import { bandSwatches, rgba } from '../../layers/bands';
 import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_HILLS_LINE } from '../lift-map/lift-colour';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
@@ -111,34 +112,10 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
 }
 
-const rgba = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 255).toFixed(2)})`;
-/** Land each star swatch is blended over, so a faint band looks as it does on the map. */
-const swatchLand = (theme: MapTheme): readonly [number, number, number] => themeOption(theme).darkChrome ? [44, 50, 58] : [224, 226, 222];
-
-/** A labelled band layer's swatches (stars) in `theme`, each blended over land as on the map, and its hatch over land. */
-export function bandSwatches(layer: LayerId, theme: MapTheme): { colors: string[]; hatch: string | null } {
-  const { stops, bandLabels, veil } = scalarLayer(layer)!, land = swatchLand(theme), landCss = rgba([...land, 255]);
-  // `bandStops` writes two stops per band; the first band is clear.
-  const colors = bandLabels!.map((_, i) => {
-    const { r, g, b, a } = stops[theme][2 * (i + 1)]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
-    return rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]);
-  });
-  const line = veil && rgba(veil[theme]);
-  return { colors, hatch: line ? `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}` : null };
-}
-
-/** Shown stars as the legend writes them: `3½`, `½`, `5`. */
-export const starFigure = (stars: number): string => String(stars).replace(/^0(?=\.)/, '').replace('.5', '½');
-
-/** The swatch for an hour's stars: the band colour from ½★, the hazard hatch, or undefined when unrated. */
-export function starSwatch(stars: number | 'hazard' | null, { colors, hatch }: { colors: readonly string[]; hatch: string | null }): string | undefined {
-  return stars === 'hazard' ? hatch ?? undefined : typeof stars === 'number' && stars >= 0.5 ? colors[Math.min(colors.length - 1, Math.floor(stars + 0.5) - 1)] : undefined;
-}
-
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
   const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
-  const { colors, hatch } = bandSwatches(layer, theme);
+  const { colors, hatch } = bandSwatches(theme, scalarLayer(layer)!);
   return {
     title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}

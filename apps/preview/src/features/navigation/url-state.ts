@@ -3,7 +3,7 @@ import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
-import { isLiftLayer, layerRecord, type AltitudeReference } from '../../layers/registry';
+import { isLiftLayer, LIFT, type AltitudeReference } from '../../layers/lift';
 
 type WindStyleParam = 'trails' | 'barbs' | 'hybrid';
 
@@ -28,7 +28,7 @@ export function previewQuery(search: string, offline: boolean) {
   const opacity = finiteParam(params.get('opacity'));
   const rawLayer = params.get('layer');
   const layer = rawLayer && (LAYER_IDS as readonly string[]).includes(rawLayer) ? rawLayer as LayerId : null;
-  const reference: AltitudeReference = params.get('ref') === 'msl' || (layer !== null && layerRecord(layer).lift?.reference === 'msl') ? 'msl' : 'agl';
+  const reference: AltitudeReference = params.get('ref') === 'msl' || layer === LIFT.msl ? 'msl' : 'agl';
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');

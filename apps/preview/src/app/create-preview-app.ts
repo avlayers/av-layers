@@ -25,7 +25,7 @@ import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/sa
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
-import { bandSwatches } from '../features/controls/legend-model';
+import { bandSwatches } from '../layers/bands';
 import { createRailStars } from './rail-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork, onNetworkChange, online } from '../platform/network';
@@ -586,7 +586,7 @@ export function createPreviewApp(options: {
       centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),
-      palette: () => bandSwatches('star-rating', ctx.intent().theme),
+      palette: () => bandSwatches(ctx.intent().theme),
       apply: paint => live.timeline?.setStars?.(paint)
     });
     let starsBuild: unknown = null;

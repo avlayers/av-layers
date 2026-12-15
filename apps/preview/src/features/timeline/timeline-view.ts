@@ -2,7 +2,7 @@ import { formatZoneTime, type OutlookShiftKit, type PinnedBuild, type PointHourS
 import { localTimeFromMs } from './day-scale';
 import type { Chip, FrameWindow } from './timeline-frame-window';
 import { localMs, msToX, nextDay, spanAtMs, type HourScale, type HourSpan } from './hour-scale';
-import { starFigure, starSwatch } from '../controls/legend-model';
+import { starFigure, starSwatch } from '../../layers/bands';
 import { glyphHtml } from '../../ui/glyphs';
 import './compact-timeline.css';
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
@@ -9,7 +10,7 @@ import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
-import { bandSwatches, starSwatch } from '../controls/legend-model';
+import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import { SiteCatalog, type Site } from '../sites/site-catalog';
@@ -2006,7 +2007,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
   });
 });
 
-describe('LaunchPage and LaunchDirectory URL unit omission', () => {
+describe('Launch titles and links', () => {
   let win: Window;
   let host: HTMLDivElement;
   let prevWindow: typeof globalThis.window;
@@ -2050,7 +2051,7 @@ describe('LaunchPage and LaunchDirectory URL unit omission', () => {
     win.close();
   });
 
-  it('omits units= from LaunchPage URL sync and links even when rendering imperial units', async () => {
+  it('titles the launch and keeps imperial units out of its links', async () => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
     mocks.latest.mockResolvedValue(build);
 
@@ -2077,12 +2078,13 @@ describe('LaunchPage and LaunchDirectory URL unit omission', () => {
     await flushEffects();
     await vi.advanceTimersByTimeAsync(400);
 
+    expect(document.title).toBe(`${SITE.name} · AV Layers`);
     expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
     expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
     expect(host.querySelector<HTMLAnchorElement>('a.launch-back')?.getAttribute('href')).not.toContain('units=');
   });
 
-  it('omits units= from LaunchDirectory URL sync and links even when rendering imperial units', async () => {
+  it('matches the directory title to the shell and keeps imperial units out of its links', async () => {
     win.history.replaceState(null, '', '/launches?country=FR&units=imperial');
     const catalog = {
       worldLoaded: true,
@@ -2114,6 +2116,8 @@ describe('LaunchPage and LaunchDirectory URL unit omission', () => {
     await flushEffects();
     await vi.advanceTimersByTimeAsync(350);
 
+    expect(document.title).toBe('Launches · AV Layers');
+    expect(readFileSync(new URL('../../../launches.html', import.meta.url), 'utf8')).toContain(`<title>${document.title}</title>`);
     expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
     expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
     expect(host.querySelector<HTMLAnchorElement>('a.launch-card-link')?.getAttribute('href')).not.toContain('units=');
@@ -2233,7 +2237,7 @@ describe('LaunchPage Peak shortcut', () => {
     expect(activeDayBtn).not.toBeNull();
     const dot = activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot');
     expect(dot).not.toBeNull();
-    expect(dot?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('star-rating', 'stone')));
+    expect(dot?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('stone')));
     expect(activeDayBtn?.querySelector('.launch-day-stars')).toBeNull();
     expect(host.querySelector('button.launch-peak-btn')).toBeNull();
   });
