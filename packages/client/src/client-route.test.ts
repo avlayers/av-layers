@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
+import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { outlookPointBuild } from '../../../tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -48,7 +48,7 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
     surfacePressureHpa: 1000, wind10mMps: 3, gust10mMps: 5, blMeanWindMps: 4, crestWindMps: 16, lowWindMps: 4,
     nearWindMps: 0, clearWindMps: 16, clearHazardWindMps: 16, windProfileMissing: true, capeJkg: 100, lowCloudPercent: 100
   }, model), 0, 0);
-  expect(gale).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING });
+  expect(gale).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_LOW_CLOUD });
   expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(1900), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(starReasonCode(gale)!) } } as never, build))
     .toMatchObject({ covered: true, hazard: 'wind-aloft' });
 });
@@ -258,6 +258,68 @@ it('exposes lowCloud from star-rating factor without fabricating a cloud base (#
 
   // Missing or unrated star reason keeps lowCloud false.
   expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2600) } } as never, build)).toMatchObject({ lowCloud: false, hazard: 'hazard-data-missing' });
+});
+
+it('retains RouteSampleValues.lowCloud across lower or tying caps and round-trips bit 12 through RoutePack (#689)', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const baseInput = {
+    daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 3500, thermalVelocityMps: 2.6,
+    effectiveCloudLimitM: 2500, surfaceLclM: 3100, mixedLayerLclM: 3800, saturatedLayerM: 975, thermalTopRhPercent: 60,
+    surfacePressureHpa: 950, wind10mMps: 10 / 3.6, gust10mMps: 15 / 3.6, blMeanWindMps: 10 / 3.6, crestWindMps: 0,
+    lowWindMps: 0, nearWindMps: 0, clearWindMps: 10 / 3.6, clearHazardWindMps: 10 / 3.6, capeJkg: 150, lowCloudPercent: 95
+  };
+
+  // Lowering climb (w* = 1.1 m/s -> climb 1½★), dry depth (650 m AGL -> height 1½★), adding 0.6 mm/h rain or 38 km/h gusts
+  // beats capF = 2★ yet preserves STAR_CHECK_LOW_CLOUD and RouteSampleValues.lowCloud === true.
+  const cases = [
+    ['climb', finishStarRating(rateStarColumn({ ...baseInput, thermalVelocityMps: 1.1, effectiveCloudLimitM: 2000 }, model), 0, 0)],
+    ['height', finishStarRating(rateStarColumn({ ...baseInput, thermalVelocityMps: 1.8, effectiveCloudLimitM: 1150 }, model), 0, 0)],
+    ['rain', finishStarRating(rateStarColumn(baseInput, model), 0.6, 0)],
+    ['gusts', finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 38 / 3.6 }, model), 0, 0)]
+  ] as const;
+  for (const [expectedFactor, rating] of cases) {
+    expect(rating.factor).toBe(expectedFactor);
+    expect(rating.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    const sample = routeSampleValues({ layers: {
+      'usable-lift-msl': cell(2000), 'usable-lift-agl': cell(1500),
+      'star-rating': cell(rating.stars), 'star-rating-reason': cell(starReasonCode(rating)!)
+    } } as never, build);
+    expect(sample.lowCloud).toBe(true);
+  }
+
+  // Round-trip through encodeRoutePack / decodeRoutePack (Int16Array at scale = 1), including max reason code 8176.
+  const climbCode = starReasonCode(cases[0]![1])!;
+  expect(climbCode).toBeGreaterThanOrEqual(4096);
+  expect(climbCode).toBeLessThanOrEqual(8176);
+  const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!, frame = build.manifest.frames[0]!.id;
+  const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
+  const pack = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([2000]), flags: new Uint8Array(1),
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales: [100, 1], values: new Int16Array([150, climbCode]), flags: new Uint8Array(2) }
+  }));
+  expect(pack.native!.values[1]).toBe(climbCode);
+  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]]))).toMatchObject({ covered: true, lowCloud: true, hazard: null });
+
+  // Max reason code (8176) round-trips losslessly in Int16Array at scale = 1.
+  const maxPack = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([2000]), flags: new Uint8Array(1),
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales: [100, 1], values: new Int16Array([0, 8176]), flags: new Uint8Array(2) }
+  }));
+  expect(maxPack.native!.values[1]).toBe(8176);
+
+  // Retained v12 build ignores bit 12 and keeps factor === 'low-cloud' fallback.
+  const v12 = { ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers,
+    'star-rating': { ...build.manifest.descriptors.layers['star-rating'], methodId: 'native-star-rating-v12' } } } } };
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2000), 'star-rating': cell(1.5), 'star-rating-reason': cell(climbCode)
+  } } as never, v12).lowCloud).toBe(false);
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2000), 'star-rating': cell(2), 'star-rating-reason': cell(starReasonCode({ status: 'valid', stars: 2, factor: 'low-cloud', flags: 0, checks: 0 })!)
+  } } as never, v12).lowCloud).toBe(true);
 });
 
 it('refuses to interpolate route-pack neighbours from mismatched builds (#542)', () => {
