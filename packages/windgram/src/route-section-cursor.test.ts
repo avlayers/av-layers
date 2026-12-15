@@ -128,6 +128,20 @@ describe('route section cursor', () => {
     }
   });
 
+  it('withholds a nearby crest over a terrain gap and keeps the known touchdown', () => {
+    const host = document.createElement('div');
+    const columns = [column(0, { groundM: 900 }), column(400, { groundM: 900 }), column(40_000)];
+    const cursor = mountRouteSection(host, {
+      ...input(columns), ground: [{ atM: 0, m: 900 }, { atM: 1000, m: NaN }, { atM: 40_000, m: 600 }]
+    });
+    const gap = cursor.near({ atM: 400, heightM: 1500, snap: null })!;
+    cursor.paint(gap, true);
+    expect(host.querySelector('[data-cursor-agl]')!.textContent).toBe('');
+    expect(cursor.describe(gap)).not.toContain('ground');
+    expect(cursor.step(gap, 'down').snap).toBeNull();
+    expect(cursor.step(cursor.step(gap, 'right'), 'down')).toMatchObject({ snap: 'ground', heightM: 600 });
+  });
+
   it('keeps the scale near the lift when a cloud towers far above its base', () => {
     const tower = setup([column(0), column(20_000, { cloudBaseM: 1900, thermalTopM: 9000, overdeveloped: true }), column(40_000)]);
     expect(tower.layout.scale.topM).toBe(4000);

@@ -114,7 +114,10 @@ function routeReading(column: RouteSectionColumn, heightM: number, input: RouteS
 
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
-  const { columns, system } = input, { x, y, scale } = layout;
+  const { system, ground } = input, { x, y, scale, groundAt } = layout;
+  // The nearest crest can be known at the edge of a gap in the terrain line.
+  const columns = ground.length && ground.every(point => Number.isFinite(point.m)) ? input.columns
+    : input.columns.map(column => Number.isFinite(groundAt(column.atM)) ? column : { ...column, groundM: NaN });
   const parts = cursorParts(svg), tile = tile2x2Renderer.bind(svg), temp = svg?.querySelector('[data-tile-temp]') ?? null;
   const box = svg?.querySelector<SVGGElement>('[data-cursor-box]') ?? null;
   // The airspace over each column's span, found once per column; its rows go under the tile.
