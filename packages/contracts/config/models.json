@@ -704,10 +704,10 @@
         "cycleHoursUtc": [12],
         "statisticsResetHours": null,
         "expectedRunsPerDay": 1,
-        "window": {"hourlyThrough": 24, "endHour": 24, "tailStepHours": 1, "minHorizonHours": 18, "framesPerShard": 2}
+        "window": {"hourlyThrough": 36, "endHour": 36, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
       },
       "freshness": {"maxCycleAgeHours": 6, "maxEarlyHours": 3},
-      "monitoring": {"environments": ["production"], "maxCycleAgeHours": 30, "minHorizonHours": 0},
+      "monitoring": {"environments": ["production"], "maxCycleAgeHours": 30, "minHorizonHours": 6},
       "coverage": {
         "id": "wrf-va-1km-land",
         "description": "Land and 50 km coastal buffer within the northern Virginia 1 km Lambert domain.",

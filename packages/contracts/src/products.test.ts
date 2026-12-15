@@ -146,12 +146,12 @@ describe('model configuration', () => {
     expect(wrf.map(product => [product.modelId, product.freshness.maxEarlyHours])).toEqual(wrf.map(product => [product.modelId, 3]));
   });
 
-  it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 24', () => {
+  it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 36', () => {
     const product = getProduct('wrf-va-1km')!;
     expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
-      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 24 }, (_, hour) => hour + 1), 12, 1]);
-    expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18, maxEarlyHours: 3 });
-    expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 30, minHorizonHours: 0 });
+      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 36 }, (_, hour) => hour + 1), 18, 1]);
+    expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 30, maxEarlyHours: 3 });
+    expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 30, minHorizonHours: 6 });
     for (const [modelId, monitoring] of [
       ['gfs', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
       ['icon-eu', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
