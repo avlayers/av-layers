@@ -28,7 +28,8 @@ const mocks = vi.hoisted(() => ({
   compareClose: vi.fn(),
   compareShow: vi.fn(),
   compareRefresh: vi.fn(),
-  useRealSlugIndex: false
+  useRealSlugIndex: false,
+  airspaceTag: ''
 }));
 
 vi.mock('@av/client', async importOriginal => {
@@ -87,6 +88,13 @@ vi.mock('@av/windgram/launch-deck', () => ({
 vi.mock('../airspace/airspace-query', () => ({
   airspaceAt: () => Promise.resolve([]),
   UNKNOWN_AIRSPACE: { unknown: true }
+}));
+
+vi.mock('../airspace/airspace-release', () => ({
+  get AIRSPACE_TAG() {
+    return mocks.airspaceTag;
+  },
+  AIRSPACE_MIN_ZOOM: 7
 }));
 
 vi.mock('../point/model-compare', () => ({
@@ -221,6 +229,7 @@ describe('LaunchPage build expiry', () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME_MS);
     vi.clearAllMocks();
+    mocks.airspaceTag = '';
 
     win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
     prevWindow = globalThis.window;
@@ -456,6 +465,7 @@ describe('LaunchPage model switching', () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME_MS);
     vi.clearAllMocks();
+    mocks.airspaceTag = '';
 
     win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
     prevWindow = globalThis.window;
@@ -852,6 +862,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME_MS);
     vi.clearAllMocks();
+    mocks.airspaceTag = '';
 
     win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
     prevWindow = globalThis.window;
@@ -1117,6 +1128,7 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME_MS);
     vi.clearAllMocks();
+    mocks.airspaceTag = '';
 
     win = new Window({ url: 'https://windmark.test/launches/annecy' });
     win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
@@ -1337,6 +1349,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME_MS);
     vi.clearAllMocks();
+    mocks.airspaceTag = '';
     mocks.useRealSlugIndex = true;
 
     win = new Window({ url: 'https://windmark.test/launches/us-virginia-woodstock' });
@@ -1517,6 +1530,85 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     expect(host.textContent).not.toContain('Launch failed to load');
     expect(host.textContent).not.toContain('Launch not found');
     expect(host.querySelector('section.launch-summary')).not.toBeNull();
+  });
+
+  it('exposes full data credits, Source, and Notices on /launches/<slug> including OSM sites without site.ref', async () => {
+    mocks.airspaceTag = 'airspace-2026-12-14-7';
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    const osmWorld = {
+      regions: [['Virginia', 'US']],
+      places: { name: [], lat: [], lon: [] },
+      osm: {
+        name: ['Ridge Launch'],
+        lat: [Math.round(38.878 * 1e5)],
+        lon: [Math.round(-78.445 * 1e5)],
+        rg: [0],
+        alt: [560]
+      }
+    };
+    const catalog = new SiteCatalog(url => (
+      url.endsWith('/index.json') ? Promise.resolve(osmWorld) : Promise.reject(new Error('404'))
+    ));
+
+    mountPage(makeRoute({ slug: 'us-virginia-ridge-launch', model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+
+    expect(host.querySelector('h1')?.textContent).toContain('Ridge Launch');
+    const credits = host.querySelector('.launch-display-credits');
+    expect(credits).not.toBeNull();
+    const text = credits!.textContent ?? '';
+    expect(text).toContain('NOAA');
+    expect(text).toContain('DWD');
+    expect(text).toContain('ECCC');
+    expect(text).toContain('WRF');
+    expect(text).toContain('Copernicus DEM GLO-90/30');
+    expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+    expect(text).toContain('© OpenStreetMap contributors');
+    expect(text).toContain('openAIP (CC BY-NC 4.0), 2026-12-14');
+
+    const hrefs = Array.from(credits!.querySelectorAll<HTMLAnchorElement>('a')).map(a => a.getAttribute('href'));
+    expect(hrefs).toEqual(expect.arrayContaining([
+      'https://www.noaa.gov/',
+      'https://opendata.dwd.de/',
+      'https://eccc-msc.github.io/open-data/',
+      'https://www2.mmm.ucar.edu/wrf/users/',
+      'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
+      'https://www.paragliding.earth/',
+      'https://www.openstreetmap.org/copyright',
+      'https://www.openaip.net/',
+      'https://github.com/avlayers/av-layers',
+      '/THIRD_PARTY_NOTICES.txt'
+    ]));
+  });
+
+  it('exposes full data credits, Source, and Notices on /launches/@lat,lon', async () => {
+    mocks.airspaceTag = 'airspace-2026-12-14-7';
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    const catalog = new SiteCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
+    mountPage(
+      makeRoute({
+        slug: '@38.87800,-78.44500',
+        spot: { lat: 38.878, lon: -78.445 },
+        model: 'gfs',
+        span: '1d'
+      }),
+      catalog
+    );
+    await flushEffects();
+
+    const credits = host.querySelector('.launch-display-credits');
+    expect(credits).not.toBeNull();
+    const text = credits!.textContent ?? '';
+    expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+    expect(text).toContain('© OpenStreetMap contributors');
+    expect(text).toContain('openAIP (CC BY-NC 4.0), 2026-12-14');
+    expect(text).toContain('Copernicus DEM GLO-90/30');
+    expect(credits!.querySelector('a[href="https://github.com/avlayers/av-layers"]')).not.toBeNull();
+    expect(credits!.querySelector('a[href="/THIRD_PARTY_NOTICES.txt"]')).not.toBeNull();
   });
 });
 
