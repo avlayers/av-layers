@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { signal, type ReadonlySignal } from '@preact/signals';
 import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
@@ -87,6 +87,8 @@ export interface PackSessionDeps {
   readonly launch: (at: { lat: number; lon: number }, radiusM: number) => { name?: string } | null;
   /** The launches the pilot saved and the ones opened lately. */
   readonly launches: () => { readonly saved: ReadonlyArray<{ lat: number; lon: number; name: string }>; readonly recent: ReadonlyArray<{ lat: number; lon: number }> };
+  /** The resolved forecast model currently displayed on the map, if any. */
+  readonly model?: ReadonlySignal<ModelId | null>;
   readonly opened: (open: boolean) => void;
   readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>, models: ReadonlySet<ModelId>) => void;
   readonly hint: (text: string) => void;

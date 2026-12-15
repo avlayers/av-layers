@@ -515,8 +515,9 @@ export function createPreviewApp(options: {
       // A shared route opens with the sender's view, or fits the map when the link has none.
       if (startup.query.route) route.restore(startup.query.route, !startup.query.camera, startup.query);
     }
+    const activeModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
-    if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
+    if (packsSupported()) live.packs = createPackWiring({ root, map, model: activeModel, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast });
     let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
@@ -552,8 +553,7 @@ export function createPreviewApp(options: {
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
     signal.addEventListener('abort', stopCredits, { once: true });
-    const creditModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
-    const stopModelCredit = effect(() => setModelCredit(map, creditModel.value));
+    const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
     /** The map between the top bar and the dock; on a phone also above the Field row (when it sits low) and an open card. */
     const visibleBounds = () => {

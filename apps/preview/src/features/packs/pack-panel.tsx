@@ -53,14 +53,17 @@ const boxes = (rects: readonly (readonly [number, number, number, number])[]): G
 });
 
 /** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. A refresh leaves the shade: it holds a stored run throughout. */
-const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(coverage(packs.filter(pack => packWhole(pack, now)).map(pack => pack.bounds)));
-/** Boxes whose stored run the device draws: the served run, and a moved pack's previous box until the new area is filled. */
-const heldBoxes = (packs: readonly Pack[], now: number): readonly (readonly [number, number, number, number])[] => {
+export const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => {
   const served = servedBuilds(packs, now);
-  return packs.flatMap(pack => { const box = packCoverage(pack, served, now); return box ? [box] : []; });
+  return boxes(coverage(packs.filter(pack => packWhole(pack, now, served)).map(pack => pack.bounds)));
+};
+/** Boxes whose stored run the device draws: the served run, and a moved pack's previous box until the new area is filled. */
+export const heldBoxes = (packs: readonly Pack[], now: number, model?: string | null): readonly (readonly [number, number, number, number])[] => {
+  const served = servedBuilds(packs, now);
+  return packs.flatMap(pack => { const box = packCoverage(pack, served, now, model); return box ? [box] : []; });
 };
 /** The map outside held coverage: dimmed offline so the pilot sees where stored forecasts end. */
-const scrim = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(uncovered(heldBoxes(packs, now)));
+export const scrim = (packs: readonly Pack[], now: number, model?: string | null): GeoJSON.FeatureCollection => boxes(uncovered(heldBoxes(packs, now, model)));
 
 const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']): string => {
   const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = lonNear(west + ((east < west ? east + 360 : east) - west) / 2, 0);
@@ -164,7 +167,7 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
   );
   if (status === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
   const label = (cycle: string | null) => cycle ? `${cycle} · ${last!.text}` : last!.text;
-  // Stopped short: the forecasts it holds still say how old they are (and their own cycle when using per-pack fallback), beside the retry.
+  // Stopped short: the forecasts it holds still say how old they are (and their own cycle when different from the served run), beside the retry.
   if (status === 'stopped') {
     const cycle = fallbackCycle(pack, state.packs, now) ?? last?.cycle ?? null;
     return (
@@ -394,22 +397,24 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
   const stopMarks = effect(() => { const state = packs.state.value; render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} onRetry={retry} />)}</>, marks); place(); });
 
-  let drawn: readonly Pack[] | null = null;
+  let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null;
   const draw = () => {
-    const list = areas(), now = Date.now();
+    const list = areas(), now = Date.now(), model = deps.model?.peek() ?? null;
     try {
       const source = map.getSource<maplibregl.GeoJSONSource>(SOURCE);
       if (source) {
         if (drawn !== list) {
           source.setData(outline(list));
           map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now));
-          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now));
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
+        } else if (drawnModel !== model) {
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
         }
       } else {
         const style = getComputedStyle(deps.root);
         const colour = style.getPropertyValue('--av-accent').trim() || 'currentColor';
         const ink = style.getPropertyValue('--av-ink').trim() || '#16324f';
-        map.addSource(SCRIM, { type: 'geojson', data: scrim(list, now) });
+        map.addSource(SCRIM, { type: 'geojson', data: scrim(list, now, model) });
         map.addLayer({ id: SCRIM, type: 'fill', source: SCRIM, paint: { 'fill-color': ink, 'fill-antialias': false } });
         map.addSource(HELD, { type: 'geojson', data: shade(list, now) });
         // Edge to edge without seams: the boxes share their sides.
@@ -423,10 +428,11 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       map.setPaintProperty(LAYER, 'line-width', ['case', mine, 4, open ? 2 : 1]);
       map.setPaintProperty(LAYER, 'line-opacity', ['case', mine, 1, open ? 1 : 0.55]);
       map.setPaintProperty(HELD, 'fill-opacity', open ? 0.22 : 0);
-      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && heldBoxes(list, now).length > 0 ? 0.42 : 0);
+      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && heldBoxes(list, now, model).length > 0 ? 0.42 : 0);
       // Later overlays join above these: the dim stays over the map, and the outlines stay over the dim.
       map.moveLayer(SCRIM); map.moveLayer(HELD); map.moveLayer(LAYER);
       drawn = list;
+      drawnModel = model;
     } catch { map.once('idle', draw); } // The style is still loading.
   };
   const measure = () => {
@@ -439,8 +445,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const controller = estimating = new AbortController();
     timer = setTimeout(() => { packs.estimate(next, controller.signal, saved()).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
-  // Only a change of the list, network, or worker redraws the map.
-  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; draw(); });
+  // Only a change of the list, model, network, or worker redraws the map.
+  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; void deps.model?.value; draw(); });
 
   function show(next: boolean): void {
     if (open === next) return;

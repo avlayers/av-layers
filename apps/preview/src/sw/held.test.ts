@@ -122,19 +122,23 @@ it('serves the run most packs hold, so a refresh that reached one pack leaves th
   expect((await db.getAll('packs')).map(item => item.builds.map(held => held.buildId))).toEqual([['build-b'], ['build-b'], ['build-b']]);
 });
 
-it('checks an area only once it holds the run the device serves, and shades it throughout', () => {
+it('checks and covers an area only once it holds the run the device serves', () => {
   const now = Date.now(), newer = build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' });
   // Two areas hold the older run; a third, framed since, only the newer one: the device serves the older one meanwhile.
   const older = [pack([build()], 'one'), pack([build()], 'two')], framed = { ...pack([newer], 'three'), whole: true };
   const served = servedBuilds([...older, framed], now);
   expect(served.get('gfs')).toBe('build-a');
   expect([packWhole(framed, now), packWhole(framed, now, served)]).toEqual([true, false]);
-  expect(packCoverage(framed, served, now)).toEqual(framed.bounds);
+  expect(packCoverage(framed, served, now)).toBeNull();
+  expect(packCoverage(framed, served, now, 'gfs')).toBeNull();
   expect(older.map(item => packWhole(item, now, served))).toEqual([true, true]);
   expect(packCoverage(older[0]!, served, now)).toEqual(older[0]!.bounds);
+  expect(packCoverage(older[0]!, served, now, 'gfs')).toEqual(older[0]!.bounds);
   // A move keeps the box the stored run fills, until the new area holds the served run.
   const moved = { ...pack([build()], 'route'), bounds: [2, 2, 3, 3] as Pack['bounds'], moved: true, whole: false, covered: [0, 0, 1, 1] as Pack['bounds'] };
   expect(packCoverage(moved, servedBuilds([moved], now), now)).toEqual([0, 0, 1, 1]);
+  // A moved pack that does not hold the served run covers nothing.
+  expect(packCoverage({ ...moved, builds: [newer] }, served, now)).toBeNull();
   // Runs held, basemap still short: the current box draws. A move with no remembered box does not claim its new one.
   const short = { ...pack([build()], 'short'), whole: false as const };
   expect(packCoverage(short, servedBuilds([short], now), now)).toEqual(short.bounds);
@@ -144,6 +148,23 @@ it('checks an area only once it holds the run the device serves, and shades it t
   const lagging = pack([build()], 'site');
   expect(packCoverage(caughtUp, servedBuilds([caughtUp, lagging], now), now)).toEqual([0, 0, 1, 1]);
   expect(packCoverage(caughtUp, servedBuilds([caughtUp], now), now)).toEqual(caughtUp.bounds);
+  // Same-cycle correction: a pack holding only 12Z-b is excluded while 12Z-a is served; a moved pack holding both keeps covered.
+  const runA = build({ buildId: 'build-12z-a', cycle: '2026-12-03T12:00:00.000Z', heldAt: 1 });
+  const runB = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', heldAt: 2 });
+  const corrServed = servedBuilds([pack([runA], 'c1'), pack([runA], 'c2'), pack([runB], 'c3')], now);
+  expect(corrServed.get('gfs')).toBe('build-12z-a');
+  expect(packCoverage(pack([runB], 'c3'), corrServed, now)).toBeNull();
+  expect(packCoverage(pack([runA], 'c1'), corrServed, now)).toEqual([0, 0, 1, 1]);
+  const movedCorr = { ...pack([runA, runB], 'c-moved'), bounds: [2, 2, 3, 3] as Pack['bounds'], covered: [0, 0, 1, 1] as Pack['bounds'], moved: false };
+  expect(packCoverage(movedCorr, corrServed, now)).toEqual([0, 0, 1, 1]);
+  expect(packCoverage(movedCorr, servedBuilds([movedCorr], now), now)).toEqual([2, 2, 3, 3]);
+  // Multi-model pack: active map model holds its served run while another stored model lags.
+  const icon00 = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z' });
+  const multiServed = servedBuilds([pack([build(), icon00], 'm1'), pack([build(), icon00], 'm2'), pack([newer, icon00], 'm3')], now);
+  const mixed = { ...pack([newer, icon00], 'm3'), bounds: [4, 4, 5, 5] as Pack['bounds'] };
+  expect(packCoverage(mixed, multiServed, now, 'icon-eu')).toEqual(mixed.bounds);
+  expect(packCoverage(mixed, multiServed, now, 'gfs')).toBeNull();
+  expect(packCoverage(mixed, multiServed, now)).toBeNull();
   // A refresh that reached one area first leaves it checked: it keeps the served run beside the new one.
   const refreshed = pack([build(), newer], 'one');
   expect(packWhole(refreshed, now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);
@@ -397,7 +418,9 @@ it('never substitutes tiles or route packs across builds on offline, 503, or tim
   for (const item of [launchA, launchB, route, rerun]) await db.put('packs', item);
   const served = servedBuilds([launchA, launchB, route], now);
   expect(served.get('gfs')).toBe('build-00z');
-  expect(packCoverage(route, served, now)).toEqual(route.bounds);
+  expect(packCoverage(launchA, served, now)).toEqual(launchA.bounds);
+  expect(packCoverage(route, served, now)).toBeNull();
+  expect(packCoverage(route, served, now, 'gfs')).toBeNull();
   expect(packCoverage({ ...route, builds: [] }, served, now)).toBeNull();
   // Store 00Z f015 (15:00Z valid), 12Z f003 (15:00Z valid) on a different tile, and same-cycle 12Z-b f003.
   await writeTiles(db, 'build-00z', 'f015', 'lift-2', 20, new Uint8Array([...chunk(20), ...chunk(21)]), 64);

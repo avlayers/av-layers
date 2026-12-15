@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
-import { fallbackCycle, hasRoom, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState, StorageStatus } from './pack-panel';
+import { fallbackCycle, hasRoom, heldBoxes, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState, scrim, shade, StorageStatus } from './pack-panel';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { SITE_TILES } from '../sites/site-tiles';
 import type { Pack, PackBuild } from './pack-store';
 import type { Packs } from './packs';
 
@@ -72,6 +74,71 @@ describe('fallbackCycle', () => {
     // Both models differ from served: picks the newest fallback cycle.
     const bothFallback = pack('route-both', [icon06, gfs12]);
     expect(fallbackCycle(bothFallback, [launchA, launchB, bothFallback], now)).toBe('12Z');
+  });
+});
+
+describe('shade and scrim alignment with served run (#699)', () => {
+  const now = Date.parse('2026-12-03T14:00:00.000Z');
+  const build = (patch: Partial<PackBuild>): PackBuild => ({
+    model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true, ...patch
+  });
+  const pack = (id: string, bounds: Pack['bounds'], builds: PackBuild[], extra: Partial<Pack> = {}): Pack => ({
+    id, name: id, bounds, detail: [], whole: true, airspaceTag: AIRSPACE_TAG, siteVersion: SITE_TILES.version, createdAt: 0, builds, ...extra
+  });
+  const contains = (collection: GeoJSON.FeatureCollection, lon: number, lat: number): boolean =>
+    collection.features.some(feature => {
+      const ring = (feature.geometry as GeoJSON.Polygon).coordinates[0]!;
+      const [west, south] = ring[0]!, [east, north] = ring[2]!;
+      return lon > west && lon < east && lat > south && lat < north;
+    });
+
+  it('excludes a 12Z-only route pack from shade and dims it in scrim when two launch packs hold 00Z', () => {
+    const gfs00 = build({ buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z' });
+    const gfs12 = build({ buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z' });
+    const launchA = pack('site:a', [6, 45, 7, 46], [gfs00]);
+    const launchB = pack('site:b', [8, 45, 9, 46], [gfs00]);
+    const route = pack('route', [10, 46, 11, 47], [gfs12]);
+    const all = [launchA, launchB, route];
+
+    const shaded = shade(all, now);
+    expect(contains(shaded, 6.5, 45.5)).toBe(true);
+    expect(contains(shaded, 8.5, 45.5)).toBe(true);
+    expect(contains(shaded, 10.5, 46.5)).toBe(false);
+
+    const dimmed = scrim(all, now, 'gfs');
+    expect(contains(dimmed, 6.5, 45.5)).toBe(false);
+    expect(contains(dimmed, 8.5, 45.5)).toBe(false);
+    expect(contains(dimmed, 10.5, 46.5)).toBe(true);
+    expect(heldBoxes(all, now, 'gfs')).toEqual([launchA.bounds, launchB.bounds]);
+  });
+
+  it('handles same-cycle corrections, moved packs with covered, and multi-model packs by active model', () => {
+    const gfs12a = build({ buildId: 'gfs-12z-a', cycle: '2026-12-03T12:00:00.000Z', heldAt: 1 });
+    const gfs12b = build({ buildId: 'gfs-12z-b', cycle: '2026-12-03T12:00:00.000Z', heldAt: 2 });
+    const c1 = pack('c1', [0, 0, 1, 1], [gfs12a]);
+    const c2 = pack('c2', [2, 0, 3, 1], [gfs12a]);
+    const c3 = pack('c3', [4, 0, 5, 1], [gfs12b]);
+    expect(contains(shade([c1, c2, c3], now), 4.5, 0.5)).toBe(false);
+    expect(contains(scrim([c1, c2, c3], now, 'gfs'), 4.5, 0.5)).toBe(true);
+
+    // Moved pack holding the served run alongside a newer run keeps its pre-move covered box undimmed.
+    const gfs18 = build({ buildId: 'gfs-18z', cycle: '2026-12-03T18:00:00.000Z', heldAt: 3 });
+    const moved = pack('moved', [6, 0, 7, 1], [gfs12a, gfs18], { covered: [5, 0, 6, 1], moved: false });
+    const movedScrim = scrim([c1, moved], now, 'gfs');
+    expect(contains(movedScrim, 5.5, 0.5)).toBe(false);
+    expect(contains(movedScrim, 6.5, 0.5)).toBe(true);
+
+    // Multi-model pack: active map model icon-eu holds its served run while gfs lags/differs.
+    const icon00 = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z' });
+    const launchA = pack('site:a', [6, 45, 7, 46], [gfs12a, icon00]);
+    const launchB = pack('site:b', [8, 45, 9, 46], [gfs12a, icon00]);
+    const mixed = pack('route', [10, 46, 11, 47], [gfs18, icon00]);
+    const multi = [launchA, launchB, mixed];
+
+    expect(contains(scrim(multi, now, 'icon-eu'), 10.5, 46.5)).toBe(false);
+    expect(contains(scrim(multi, now, 'gfs'), 10.5, 46.5)).toBe(true);
+    expect(contains(scrim(multi, now, null), 10.5, 46.5)).toBe(true);
+    expect(contains(shade(multi, now), 10.5, 46.5)).toBe(false);
   });
 });
 
