@@ -1,5 +1,5 @@
 import { waitForRetry } from '@av/client/retry';
-import { createPacks } from './packs';
+import { createLaunchPacks, createPacks } from './packs';
 import { installedApp } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 
@@ -12,11 +12,19 @@ export function packFetch(foreground?: () => boolean): typeof fetch {
 }
 
 export function browserPacks(api: string, changed: () => void, foreground?: () => boolean) {
-  return createPacks({
+  return createPacks(environment(api, changed, foreground));
+}
+
+export function launchPacks(api: string) {
+  return createLaunchPacks(environment(api));
+}
+
+function environment(api: string, changed?: () => void, foreground?: () => boolean): Parameters<typeof createPacks>[0] {
+  return {
     api: api.replace(/\/+$/, ''), origin: window.location.origin, caches, locks: navigator.locks, storage: navigator.storage,
     fetch: packFetch(foreground),
-    worker: async wanted => { try { await (wanted ? ensureWorker() : removeWorker()); } finally { changed(); } },
+    worker: async wanted => { try { await (wanted ? ensureWorker() : removeWorker()); } finally { changed?.(); } },
     keepWorker: installedApp, off: switchedOff,
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
-  });
+  };
 }
