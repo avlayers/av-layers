@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STATUS_NO_LIFT } from '@av/contracts';
+import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
 import { frameStepMs, routePackReads, routeSampleValues } from '@av/client';
@@ -7,9 +8,11 @@ import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { previewQuery, previewUrl } from '../navigation/url-state';
 import { RouteForecast, PER_FRAME } from './route-forecast';
+import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './route-hazards';
 import { departure, frameHalfStepMs, hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { arrivalLegs, clearedGround, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
+import { arrivalLegs, clearedGround, crux, hazardRuns, legSpeed, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
+import { peekShape } from './route-strip';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -596,40 +599,306 @@ describe('route start hours', () => {
     const sparseOnly = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along);
     expect(sparseOnly[1]!.hazard).toBe(false);
 
-    // Dense intermediate scan reads from already-loaded packs (zero extra network requests) and flags hazard: true before selection.
-    const dense = hourHazardSamples(route, starts, routeFrames, speedMps, hSpeeds, minSpacingM);
-    const denseValues = forecast.readLoaded(build, dense.samples);
-    const withDense = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along, { byStart: dense.byStart, values: denseValues });
+    // Native-cell hazard traversal reads through forecast.read (reusing in-memory packs) and flags hazard: true before selection.
+    const dense = hourHazardSamples(build, route, starts, routeFrames, speedMps, hSpeeds);
+    const denseValues = await forecast.read(build, dense.samples, signal, 'background');
+    const withDense = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along, { byStart: dense.byStart, values: denseValues, truncated: dense.truncated });
     expect(routePack).toHaveBeenCalledTimes(packsLoadedForProfile);
     expect(withDense[0]).toEqual({ condition: 'good', hazard: false });
     expect(withDense[1]!.hazard).toBe(true);
     expect(withDense[2]).toEqual({ condition: 'good', hazard: false });
 
-    // 3. Selecting f008 agrees via ownHour.
-    const f008Plan = { startMs: Date.parse(wrfFrames.find(f => f.id === 'f008')!.validTime), speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
+    // 3. Selecting f008 agrees via verdict, hazardRuns, and ownHour even when coarse profile columns step over the storm.
+    const f008StartMs = Date.parse(wrfFrames.find(f => f.id === 'f008')!.validTime);
+    const f008Plan = { startMs: f008StartMs, speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
     const f008Samples = planSamples(route, f008Plan);
     const f008Values = await forecast.read(build, f008Samples, signal, 'foreground');
-    const f008Shown = routeVerdict(f008Samples, f008Values, clearedGround(flatLine, f008Samples.map(s => s.atM)), legWinds(route, f008Samples, f008Values), length, speedMps, crux(flatLine, f008Samples, f008Values));
+    const f008Trav = traverseRouteHazardCells(build, route, { startMs: f008StartMs, speedMps, frames: routeFrames });
+    const f008HazardValues = await forecast.read(build, f008Trav.samples, signal, 'foreground');
+    const f008HazardSpans = collectHazardSpans(f008Trav, f008HazardValues);
+    const f008Shown = routeVerdict(f008Samples, f008Values, clearedGround(flatLine, f008Samples.map(s => s.atM)), legWinds(route, f008Samples, f008Values), length, speedMps, crux(flatLine, f008Samples, f008Values), f008HazardSpans);
     expect(f008Shown).toEqual({ kind: 'hazard', factor: 'storm' });
+    expect(hazardRuns(f008Samples, f008Values, length, f008HazardSpans).length).toBeGreaterThan(0);
     expect(ownHour(withDense[1]!, f008Shown, false)).toEqual({ condition: 'hazard', hazard: true });
   });
 
-  it('bounds dense hazard scan points on long routes and ignores post-stall unreached hazards (#558)', () => {
+  it('bounds native-cell hazard traversal on long routes and ignores post-stall unreached hazards (#558, #696)', () => {
     const DEG = 111_194.92664455873;
-    // 500 km route stays bounded at <= 64 points per start.
-    const longRoute = [{ lat: 0, lon: 0 }, { lat: 0, lon: 500_000 / DEG }];
-    const bounded = hourHazardSamples(longRoute, ['f10', 'f11'], frames, 10, undefined, 2000);
-    expect(bounded.along.length).toBeLessThanOrEqual(64);
-
-    // 2-leg route where leg 1 stalls: dense scan skips post-stall samples (-1) so unreached hazards never leak.
-    const twoLeg = [{ lat: 0, lon: 0 }, { lat: 0, lon: 30_000 / DEG }, { lat: 0, lon: 60_000 / DEG }];
-    const stalledDense = hourHazardSamples(twoLeg, ['f10'], frames, 10, [[10, null]], 2000);
-    const cumulative = cumulativeM(twoLeg);
-    stalledDense.along.forEach((atM, k) => {
-      const idx = stalledDense.byStart[0]![k]!;
-      if (atM > cumulative[1]!) expect(idx).toBe(-1);
-      else expect(idx).toBeGreaterThanOrEqual(0);
+    const gfsBuild = fixtureBuild({
+      model: 'gfs',
+      frames: frames.slice(0, 24).map(f => ({
+        id: f.id, validTime: new Date(f.validMs).toISOString(),
+        intervalStart: new Date(f.validMs - HOUR).toISOString(), intervalEnd: new Date(f.validMs).toISOString()
+      })),
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason']
     });
+    // 500 km route stays within MAX_HAZARD_CELLS per departure without truncating.
+    const longRoute = [{ lat: 40, lon: 0 }, { lat: 40, lon: 500_000 / (DEG * Math.cos(40 * Math.PI / 180)) }];
+    const bounded = hourHazardSamples(gfsBuild, longRoute, ['f10', 'f11'], frames, 10);
+    expect(bounded.byStart[0]!.length).toBeLessThanOrEqual(MAX_HAZARD_CELLS);
+    expect(bounded.truncated).toEqual([false, false]);
+
+    // 2-leg route where leg 1 stalls: traversal cuts at cumulative[1] so post-stall cells never enter samples.
+    const twoLeg = [{ lat: 40, lon: 0 }, { lat: 40, lon: 30_000 / (DEG * Math.cos(40 * Math.PI / 180)) }, { lat: 40, lon: 60_000 / (DEG * Math.cos(40 * Math.PI / 180)) }];
+    const cumulative = cumulativeM(twoLeg);
+    const stalled = traverseRouteHazardCells(gfsBuild, twoLeg, { startMs: frames[10]!.validMs, speedMps: 10, frames, legSpeedMps: [10, null] });
+    expect(stalled.reachedEndM).toBeCloseTo(cumulative[1]!, 6);
+    expect(stalled.spans.every(span => span.endM <= cumulative[1]! + 1e-6)).toBe(true);
+    // Mid-leg stallAtM also cuts traversal cleanly before post-stall hazards.
+    const midStall = traverseRouteHazardCells(gfsBuild, twoLeg, { startMs: frames[10]!.validMs, speedMps: 10, frames, stallAtM: 15_000 });
+    expect(midStall.reachedEndM).toBe(15_000);
+    expect(midStall.spans.every(span => span.endM <= 15_000 + 1e-6)).toBe(true);
+  });
+
+  it('builds k=1 WRF fixtures matching models.json and detects every crossed native cell, diagonal, reversed, block-seam, and cross-hour hazard (#696)', async () => {
+    for (const model of ['av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km'] as const) {
+      const b = fixtureBuild({ model, layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+      const native = b.manifest.surfaces.find(s => s.kind === 'native')!.grid;
+      const fine = b.manifest.surfaces.find(s => s.kind === 'fine')!.grid;
+      expect(fine.width).toBe(native.width);
+      expect(fine.height).toBe(native.height);
+    }
+
+    const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+    const wrfFrames = Array.from({ length: 12 }, (_, i) => {
+      const h = i + 5;
+      const validTime = new Date(cycleMs + h * HOUR).toISOString();
+      return { id: `f${String(h).padStart(3, '0')}`, validTime, intervalStart: new Date(cycleMs + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    });
+    const build = fixtureBuild({
+      model: 'av-wrf',
+      frames: wrfFrames,
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason']
+    });
+    const routeFrames: RouteFrame[] = wrfFrames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const fine = routePackSurface(build.manifest.surfaces)!.grid;
+    const native = build.manifest.surfaces.find(s => s.kind === 'native')!.grid;
+    const nativeGeo = prepareGridGeometry(native);
+    const days = routePackDays(build.manifest.frames, fine);
+    const gustReason = starReasonCode({ status: 'hazard', stars: 0, factor: 'gusts', checks: 0, flags: 0 })!;
+    const climbReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', checks: 0, flags: 0 })!;
+    const minSpacingM = RouteForecast.minSpacingM(build);
+    expect(minSpacingM).toBe(6000);
+
+    const makePackFactory = (hazardAt: (frameId: string, cell: number) => boolean, failBlock?: (block: readonly [number, number]) => boolean) =>
+      async (_b: typeof build, block: readonly [number, number], day: number) => {
+        if (failBlock?.(block)) throw new Error('block unavailable');
+        const [first, count] = days[day]!;
+        const frameIds = build.manifest.frames.slice(first, first + count).map(f => f.id);
+        const [columns, rows] = routePackCells(fine, block), size = columns * rows;
+        const layers = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const;
+        const scales = [1, 100, 100, 100];
+        const values = new Int16Array(layers.length * frameIds.length * size);
+        const flags = new Uint8Array(values.length);
+        for (let f = 0; f < frameIds.length; f++) {
+          for (let idx = 0; idx < size; idx++) {
+            values[(0 * frameIds.length + f) * size + idx] = 2400;
+            values[(1 * frameIds.length + f) * size + idx] = 250;
+          }
+        }
+        const cells = routePackNativeCells(fine, native, block);
+        const nLayers = ['star-rating', 'star-rating-reason'] as const;
+        const nValues = new Int16Array(nLayers.length * frameIds.length * cells.length);
+        const nFlags = new Uint8Array(nValues.length);
+        for (let f = 0; f < frameIds.length; f++) {
+          const frameId = frameIds[f]!;
+          for (let c = 0; c < cells.length; c++) {
+            const starIdx = (0 * frameIds.length + f) * cells.length + c;
+            const reasonIdx = (1 * frameIds.length + f) * cells.length + c;
+            if (hazardAt(frameId, cells[c]!)) {
+              nValues[starIdx] = 0;
+              nFlags[starIdx] = STATUS_NO_LIFT;
+              nValues[reasonIdx] = gustReason * 100;
+            } else {
+              nValues[starIdx] = 400;
+              nFlags[starIdx] = 0;
+              nValues[reasonIdx] = climbReason * 100;
+            }
+          }
+        }
+        return decodeRoutePack(encodeRoutePack({
+          version: 2, buildId: build.manifest.buildId, block: [block[0], block[1]], columns, rows, frames: frameIds,
+          layers: [...layers], scales, values, flags,
+          native: { cells, layers: [...nLayers], scales: [100, 100], values: nValues, flags: nFlags }
+        }));
+      };
+
+    // 1. 60 km northbound av-wrf leg: verify all 21 crossed native donor cells (including cell 18671 at km 3).
+    const route = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8396, lon: 44.7 }];
+    const cumulative = cumulativeM(route), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500] };
+    const startMs = Date.parse(wrfFrames.find(f => f.id === 'f006')!.validTime);
+    const signal = new AbortController().signal;
+
+    // Ground-truth crossed native donor cells along the 60 km leg via fine 25 m sweep.
+    const expectedCells = new Set<number>();
+    for (let m = 0; m <= length; m += 25) {
+      const lat = route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (m / length);
+      const cell = routePackReads(build, [{ lat, lon: 44.7, frame: 'f006' }]).reads[0]?.nativeCell;
+      if (cell != null) expectedCells.add(cell);
+    }
+    expect(expectedCells.size).toBe(21);
+    expect(expectedCells.has(18671)).toBe(true);
+
+    // Coarse profile columns stay bounded (11 columns) and step over cell 18671 on their own.
+    const profileSamples = planSamples(route, { startMs, speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames });
+    expect(profileSamples.length).toBe(11);
+    const profileCells = new Set(routePackReads(build, profileSamples).reads.map(r => r?.nativeCell));
+    expect(profileCells.has(18671)).toBe(false);
+
+    // Every single one of the 21 crossed native donor cells (injected at all frames) is caught on BOTH
+    // unselected departure chips AND selected profile (verdict, ownHour, hazardRuns, peekShape, chart columns).
+    for (const targetCell of expectedCells) {
+      const forecast = new RouteForecast({ routePack: makePackFactory((_f, c) => c === targetCell) });
+      // Selected profile at f006
+      const pValues = await forecast.read(build, profileSamples, signal, 'foreground');
+      const trav = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames });
+      const hValues = await forecast.read(build, trav.samples, signal, 'foreground');
+      const hSpans = collectHazardSpans(trav, hValues);
+      const shown = routeVerdict(profileSamples, pValues, clearedGround(flatLine, profileSamples.map(s => s.atM)), legWinds(route, profileSamples, pValues), length, speedMps, crux(flatLine, profileSamples, pValues), hSpans);
+      expect(shown, `selected verdict for cell ${targetCell}`).toEqual({ kind: 'hazard', factor: 'gusts' });
+      const runs = hazardRuns(profileSamples, pValues, length, hSpans);
+      expect(runs.length, `hazardRuns for cell ${targetCell}`).toBeGreaterThan(0);
+      const peek = peekShape({
+        points: route, cumulative, startMs, speedMps, buildId: build.manifest.buildId, legSpeedMps: [speedMps], legs: legWinds(route, profileSamples, pValues),
+        samples: profileSamples, values: pValues, hazardSpans: hSpans,
+        groundAt: [0, length], ground: new Float32Array([500, 500]), groundLow: new Float32Array([500, 500]), groundMid: new Float32Array([500, 500]), turnpointGround: [500, 500]
+      });
+      expect(peek?.hazards.length, `peekShape hazards for cell ${targetCell}`).toBeGreaterThan(0);
+      const chartCols = applyHazardSpans(profileSamples, pValues, length, hSpans);
+      expect(chartCols.some(c => c?.hazard === 'gusts'), `chart column hazard for cell ${targetCell}`).toBe(true);
+      expect(ownHour({ condition: 'good', hazard: false }, shown, false)).toEqual({ condition: 'hazard', hazard: true });
+
+      // Unselected departure chips (f006, f008)
+      const starts = ['f006', 'f008'];
+      const hStill = hourSamples(route, starts, routeFrames, speedMps);
+      const hStillVals = await forecast.read(build, hStill.samples, signal, 'background');
+      const hSpeeds = hourLegSpeeds(route, hStill, hStillVals, speedMps);
+      const dense = hourHazardSamples(build, route, starts, routeFrames, speedMps, hSpeeds);
+      const denseVals = await forecast.read(build, dense.samples, signal, 'background');
+      const chips = hourConditions(hStill.byStart, hStillVals, clearedGround(flatLine, hStill.along), [false, false], hStill.along, { byStart: dense.byStart, values: denseVals, truncated: dense.truncated });
+      expect(chips[0]!.hazard, `chip f006 hazard for cell ${targetCell}`).toBe(true);
+      expect(chips[1]!.hazard, `chip f008 hazard for cell ${targetCell}`).toBe(true);
+    }
+
+    // 2. Reversed direction visits the exact same 21 native donor cells.
+    const reversed = [route[1]!, route[0]!];
+    const revTrav = traverseRouteHazardCells(build, reversed, { startMs, speedMps, frames: routeFrames });
+    const revCells = new Set(routePackReads(build, revTrav.samples).reads.map(r => r?.nativeCell));
+    expect(revCells).toEqual(expectedCells);
+
+    // 3. Diagonal corner crossing: leg passing diagonally across native cells catches corner-clipped cells.
+    const diagStart = nativeGeo.gridToGeographic(100.2, 80.22)!;
+    const diagEnd = nativeGeo.gridToGeographic(103.8, 83.78)!;
+    const diagRoute = [diagStart, diagEnd];
+    const diagLen = cumulativeM(diagRoute).at(-1)!;
+    const diagExpected = new Set<number>();
+    for (let m = 0; m <= diagLen; m += 20) {
+      const t = m / diagLen;
+      const cell = routePackReads(build, [{ lat: diagStart.lat + (diagEnd.lat - diagStart.lat) * t, lon: diagStart.lon + (diagEnd.lon - diagStart.lon) * t, frame: 'f006' }]).reads[0]?.nativeCell;
+      if (cell != null) diagExpected.add(cell);
+    }
+    const diagTrav = traverseRouteHazardCells(build, diagRoute, { startMs, speedMps, frames: routeFrames });
+    const diagCells = new Set(routePackReads(build, diagTrav.samples).reads.map(r => r?.nativeCell));
+    for (const c of diagExpected) expect(diagCells.has(c), `diagonal cell ${c}`).toBe(true);
+
+    // 4. Block-seam crossing (col 15 -> 16 in ROUTE_PACK_SIDE=16 blocks): single-cell hazard on either side is caught.
+    const seamA = nativeGeo.gridToGeographic(14.2, 80.2)!;
+    const seamB = nativeGeo.gridToGeographic(17.8, 80.2)!;
+    const seamRoute = [seamA, seamB];
+    const seamLeftCell = 80 * native.width + 15, seamRightCell = 80 * native.width + 16;
+    for (const seamCell of [seamLeftCell, seamRightCell]) {
+      const forecast = new RouteForecast({ routePack: makePackFactory((_f, c) => c === seamCell) });
+      const trav = traverseRouteHazardCells(build, seamRoute, { startMs, speedMps, frames: routeFrames });
+      const vals = await forecast.read(build, trav.samples, signal, 'foreground');
+      const spans = collectHazardSpans(trav, vals);
+      expect(spans.some(s => s.hazard === 'gusts'), `seam cell ${seamCell}`).toBe(true);
+    }
+
+    // 5. Cross-hour valid-frame transition inside a single cell: at 20 km/h, km 10 is reached at +30 min (f006 -> f007).
+    const cellAtKm10 = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (10_000 / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
+    for (const targetFrame of ['f006', 'f007'] as const) {
+      const forecast = new RouteForecast({ routePack: makePackFactory((f, c) => f === targetFrame && c === cellAtKm10) });
+      const trav = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames });
+      const vals = await forecast.read(build, trav.samples, signal, 'foreground');
+      const spans = collectHazardSpans(trav, vals);
+      expect(spans.some(s => s.hazard === 'gusts'), `cross-hour transition frame ${targetFrame} in cell ${cellAtKm10}`).toBe(true);
+    }
+
+    // 6. Missing/unloaded block withholds 'good' and reports 'none' on chips and 'partial' on verdict / 'none' on ownHour.
+    const seamPacks = routePackReads(build, [
+      { ...seamA, frame: 'f006' }, { ...seamB, frame: 'f006' }
+    ]).packs;
+    expect(seamPacks.length).toBeGreaterThanOrEqual(2);
+    const missingBlock = seamPacks[1]!.block;
+    const missingForecast = new RouteForecast({ routePack: makePackFactory(() => false, block => block[0] === missingBlock[0] && block[1] === missingBlock[1]) });
+    const seamCum = cumulativeM(seamRoute), seamLen = seamCum.at(-1)!;
+    const seamLine: GroundLine = { groundAt: [0, seamLen], ground: [500, 500], cumulative: seamCum, turnpointGround: [500, 500] };
+    const seamProfileSamples = planSamples(seamRoute, { startMs, speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames });
+    const seamProfileVals = await missingForecast.read(build, seamProfileSamples, signal, 'foreground');
+    const seamTrav = traverseRouteHazardCells(build, seamRoute, { startMs, speedMps, frames: routeFrames });
+    const seamTravVals = await missingForecast.read(build, seamTrav.samples, signal, 'foreground');
+    const seamSpans = collectHazardSpans(seamTrav, seamTravVals);
+    const seamVerdict = routeVerdict(seamProfileSamples, seamProfileVals, clearedGround(seamLine, seamProfileSamples.map(s => s.atM)), legWinds(seamRoute, seamProfileSamples, seamProfileVals), seamLen, speedMps, crux(seamLine, seamProfileSamples, seamProfileVals), seamSpans);
+    expect(seamVerdict.kind).toBe('partial');
+    expect(ownHour({ condition: 'good', hazard: false }, seamVerdict, false)).toEqual({ condition: 'none', hazard: false });
+    const seamHourStill = hourSamples(seamRoute, ['f006'], routeFrames, speedMps);
+    const seamHourVals = await missingForecast.read(build, seamHourStill.samples, signal, 'background');
+    const seamDense = hourHazardSamples(build, seamRoute, ['f006'], routeFrames, speedMps);
+    const seamDenseVals = await missingForecast.read(build, seamDense.samples, signal, 'background');
+    const seamChips = hourConditions(seamHourStill.byStart, seamHourVals, clearedGround(seamLine, seamHourStill.along), [false], seamHourStill.along, { byStart: seamDense.byStart, values: seamDenseVals, truncated: seamDense.truncated });
+    expect(seamChips[0]).toEqual({ condition: 'none', hazard: false });
+
+    // 7. Intermediate cell 18671 (stepped over by coarse profile columns) with hazard-data-missing withholds 'good'
+    // on verdict ('partial'), ownHour ('none'), chart column hazard state, and unselected departure chips ('none').
+    const missingCellForecast = new RouteForecast({
+      routePack: async (_b, block, day) => {
+        const pack = await makePackFactory(() => false)(_b, block, day);
+        const idx = pack.native?.cells.indexOf(18671) ?? -1;
+        if (idx >= 0 && pack.native) {
+          const nFrames = pack.frames.length, nCells = pack.native.cells.length;
+          for (let f = 0; f < nFrames; f++) {
+            pack.native.values[(0 * nFrames + f) * nCells + idx] = ROUTE_PACK_NULL;
+            pack.native.values[(1 * nFrames + f) * nCells + idx] = ROUTE_PACK_NULL;
+          }
+        }
+        return pack;
+      }
+    });
+    const mcProfileVals = await missingCellForecast.read(build, profileSamples, signal, 'foreground');
+    // All coarse profile columns themselves are clean and covered.
+    expect(mcProfileVals.every(v => v?.covered && v.hazard === null)).toBe(true);
+    const mcTrav = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames });
+    const mcTravVals = await missingCellForecast.read(build, mcTrav.samples, signal, 'foreground');
+    const mcSpans = collectHazardSpans(mcTrav, mcTravVals);
+    expect(mcSpans.some(s => s.hazard === 'hazard-data-missing')).toBe(true);
+    const mcVerdict = routeVerdict(profileSamples, mcProfileVals, clearedGround(flatLine, profileSamples.map(s => s.atM)), legWinds(route, profileSamples, mcProfileVals), length, speedMps, crux(flatLine, profileSamples, mcProfileVals), mcSpans);
+    expect(mcVerdict.kind).toBe('partial');
+    expect(ownHour({ condition: 'good', hazard: false }, mcVerdict, false)).toEqual({ condition: 'none', hazard: false });
+    expect(applyHazardSpans(profileSamples, mcProfileVals, length, mcSpans).some(c => c?.hazard === 'hazard-data-missing')).toBe(true);
+    const mcStill = hourSamples(route, ['f006'], routeFrames, speedMps);
+    const mcStillVals = await missingCellForecast.read(build, mcStill.samples, signal, 'background');
+    const mcDense = hourHazardSamples(build, route, ['f006'], routeFrames, speedMps);
+    const mcDenseVals = await missingCellForecast.read(build, mcDense.samples, signal, 'background');
+    expect(hourConditions(mcStill.byStart, mcStillVals, clearedGround(flatLine, mcStill.along), [false], mcStill.along, { byStart: mcDense.byStart, values: mcDenseVals, truncated: mcDense.truncated })[0]).toEqual({ condition: 'none', hazard: false });
+
+    // 8. Budget-capped traverse withholds 'good': reports 'partial' on verdict, 'none' on ownHour and departure chips.
+    const cleanForecast = new RouteForecast({ routePack: makePackFactory(() => false) });
+    const cleanProfileVals = await cleanForecast.read(build, profileSamples, signal, 'foreground');
+    const cappedTrav = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames, maxCells: 5 });
+    expect(cappedTrav.truncated).toBe(true);
+    const cappedVals = await cleanForecast.read(build, cappedTrav.samples, signal, 'foreground');
+    const cappedSpans = collectHazardSpans(cappedTrav, cappedVals);
+    const cappedVerdict = routeVerdict(profileSamples, cleanProfileVals, clearedGround(flatLine, profileSamples.map(s => s.atM)), legWinds(route, profileSamples, cleanProfileVals), length, speedMps, crux(flatLine, profileSamples, cleanProfileVals), cappedSpans);
+    expect(cappedVerdict.kind).toBe('partial');
+    expect(ownHour({ condition: 'good', hazard: false }, cappedVerdict, false)).toEqual({ condition: 'none', hazard: false });
+    const cleanStill = hourSamples(route, ['f006'], routeFrames, speedMps);
+    const cleanStillVals = await cleanForecast.read(build, cleanStill.samples, signal, 'background');
+    const cappedDense = hourHazardSamples(build, route, ['f006'], routeFrames, speedMps, undefined, 5);
+    expect(cappedDense.truncated).toEqual([true]);
+    const cappedDenseVals = await cleanForecast.read(build, cappedDense.samples, signal, 'background');
+    const cappedChips = hourConditions(cleanStill.byStart, cleanStillVals, clearedGround(flatLine, cleanStill.along), [false], cleanStill.along, { byStart: cappedDense.byStart, values: cappedDenseVals, truncated: cappedDense.truncated });
+    expect(cappedChips[0]).toEqual({ condition: 'none', hazard: false });
   });
 
   it('downgrades departure chips when final daylight interval rates night with positive w* (#562)', () => {

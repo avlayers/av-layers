@@ -1,12 +1,10 @@
-import { isHazard, timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
+import { isHazard, timeZoneOffsetMinutesAt, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
+import { traverseRouteHazardCells } from './route-hazards';
 import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
 
 /** Points read per start hour: turnpoints and leg middles, thinned to this many. */
 const POINTS = 16;
-/** Default spacing (m) and cap for dense intermediate hazard scans per departure. */
-const HAZARD_SPACING_M = 2000;
-const MAX_HAZARD_POINTS = 64;
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
 const HOUR_MS = 3_600_000;
@@ -116,18 +114,36 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
 }
 
 /**
- * Dense evenly-spaced points along the route at each start's ETA for scanning intermediate hazards from already-loaded
- * route packs, bounded to `MAX_HAZARD_POINTS` per departure.
+ * Native donor cells and valid-frame intervals crossed by each start's reached route, deduplicated by
+ * `(nativeCell, frame)` across starts within the per-departure cell budget.
  */
-export function hourHazardSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly (number | null)[])[], minSpacingM = HAZARD_SPACING_M): {
-  samples: RouteSample[]; byStart: number[][]; along: number[];
-} {
-  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
-  if (length <= 0) return { samples: [], byStart: starts.map(() => []), along: [] };
-  const spacing = Math.max(1000, minSpacingM);
-  const count = Math.max(2, Math.min(Math.floor(length / spacing) + 1, MAX_HAZARD_POINTS));
-  const along = Array.from({ length: count }, (_, i) => (length * i) / (count - 1));
-  return sampleAlong(points, cumulative, along, starts, frames, speedMps, legSpeedMps);
+export function hourHazardSamples(
+  build: PinnedBuild,
+  points: readonly Turnpoint[],
+  starts: readonly string[],
+  frames: readonly Frame[],
+  speedMps: number,
+  legSpeedMps?: readonly (readonly (number | null)[])[],
+  maxCells?: number
+): { samples: RouteSample[]; byStart: number[][]; truncated: boolean[] } {
+  const shared = { samples: [] as RouteSample[], seen: new Map<string, number>() };
+  const byStart: number[][] = [], truncated: boolean[] = [];
+  starts.forEach((id, s) => {
+    const start = frames.find(frame => frame.id === id);
+    if (!start) { byStart.push([]); truncated.push(false); return; }
+    const traversed = traverseRouteHazardCells(build, points, {
+      startMs: start.validMs, speedMps, frames,
+      ...(legSpeedMps?.[s] ? { legSpeedMps: legSpeedMps[s] } : {}),
+      ...(maxCells !== undefined ? { maxCells } : {})
+    }, shared);
+    const seen = new Set<number>(), indices: number[] = [];
+    for (const span of traversed.spans) {
+      if (!seen.has(span.sampleIndex)) { seen.add(span.sampleIndex); indices.push(span.sampleIndex); }
+    }
+    byStart.push(indices);
+    truncated.push(traversed.truncated);
+  });
+  return { samples: shared.samples, byStart, truncated };
 }
 
 /**
@@ -157,7 +173,7 @@ export function hourConditions(
   ground: readonly (number | null)[],
   stalled: readonly boolean[] = [],
   along?: readonly number[],
-  hazardScan?: { readonly byStart: readonly number[][]; readonly values: readonly (RouteSampleValues | null)[] }
+  hazardScan?: { readonly byStart: readonly number[][]; readonly values: readonly (RouteSampleValues | null)[]; readonly truncated?: readonly boolean[] }
 ): { condition: Condition; hazard: boolean }[] {
   const weight = (k: number) => along ? ((along[k + 1] ?? along[k]!) - (along[k - 1] ?? along[k]!)) / 2 : 1;
   return byStart.map((indices, s) => {
@@ -171,7 +187,10 @@ export function hourConditions(
     // A post-sunset sample (`night`) never leaves a departure rated favourable, while hazards stay above it.
     const withNight = indices.some((i, k) => i >= 0 && met[k] === 'nolift' && !!values[i]?.night) ? worseOf(found, 'nolift') : found;
     const denseHazard = hazardScan?.byStart[s]?.some(i => i >= 0 && isHazard(hazardScan.values[i])) ?? false;
-    return { condition: stalled[s] ? worseOf(withNight, 'low') : withNight, hazard: met.includes('hazard') || denseHazard };
+    const denseMissing = !!hazardScan?.truncated?.[s]
+      || (hazardScan?.byStart[s]?.some(i => i < 0 || !hazardScan.values[i]?.covered || hazardScan.values[i]?.hazard === 'hazard-data-missing') ?? false);
+    const withMissing = denseMissing && (withNight === 'good' || withNight === 'weak') ? 'none' : withNight;
+    return { condition: stalled[s] ? worseOf(withMissing, 'low') : withMissing, hazard: met.includes('hazard') || denseHazard };
   });
 }
 
@@ -183,6 +202,7 @@ export function hourConditions(
  */
 export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
   const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+    : shown.kind === 'partial' ? 'none'
     : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
   return { condition: named ?? (computed.condition === 'none' ? 'none' : better(computed.condition, 'weak')), hazard: shown.kind === 'hazard' };
 }

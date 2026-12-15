@@ -52,7 +52,7 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
   const layers = overrides.layers ?? ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'];
   const count = overrides.mapFrameCount ?? frames.length;
   const descriptors = overrides.descriptors ?? createWholeDomainDescriptors(product, { legacyLiftDelivery: true });
-  const grids = planWholeDomainGrid(product.grid, 2);
+  const grids = planWholeDomainGrid(product.grid, Math.min(product.terrainSubdivisionFactor ?? 2, 2));
   const surfaces = (['native', 'fine'] as const).flatMap(kind => {
     const selected = layers.filter(layer => layerSurface(layer) === kind);
     if (!selected.length) return [];
