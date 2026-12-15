@@ -49,8 +49,9 @@ describe('createPackWiring startup gating', () => {
     const { createPackWiring } = await import('./pack-wiring');
     const sync = vi.fn(async () => {});
     const retitle = vi.fn();
+    const resume = vi.fn();
     const load = vi.fn(async () => ({
-      createPackSession: () => ({ toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume() {} })
+      createPackSession: () => ({ toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume })
     }));
     const controller = new AbortController();
     const wiring = createPackWiring({
@@ -63,7 +64,7 @@ describe('createPackWiring startup gating', () => {
       signal: controller.signal,
       ...(options.whenReady ? { whenReady: options.whenReady } : {})
     });
-    return { wiring, load, sync, retitle, controller, win, nav, stored };
+    return { wiring, load, sync, retitle, resume, controller, win, doc, nav, stored };
   }
 
   it('bounds the default startup wait to PRESENTED_WAIT_MS when av:presented never fires', async () => {
@@ -200,5 +201,57 @@ describe('createPackWiring startup gating', () => {
       await vi.waitFor(() => expect(meteredOn.sync).toHaveBeenCalledWith(true));
       expect(meteredOn.retitle).not.toHaveBeenCalled();
     } finally { meteredOn.controller.abort(); }
+  });
+
+  it('calls session.resume() on visibilitychange after REFRESH_MS when autoSync does not run (offline, metered, constrained)', async () => {
+    vi.useFakeTimers();
+    const pastRefreshMs = 31 * 60_000;
+    const withinRefreshMs = 10 * 60_000;
+
+    for (const scenario of [
+      { label: 'offline', opts: { online: false } },
+      { label: 'metered', opts: { online: true, connection: { type: 'cellular' } } },
+      { label: 'constrained', opts: { online: true, connection: { saveData: true } } }
+    ]) {
+      const env = await setup({ hasPacks: true, whenReady: () => Promise.resolve(), ...scenario.opts });
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(env.load).toHaveBeenCalledTimes(1);
+
+        // Hidden transition does nothing.
+        env.doc.visibilityState = 'hidden';
+        env.doc.dispatchEvent(new Event('visibilitychange'));
+        expect(env.resume).not.toHaveBeenCalled();
+        expect(env.sync).not.toHaveBeenCalled();
+
+        // Returning visible within REFRESH_MS calls session.resume() without sync.
+        await vi.advanceTimersByTimeAsync(withinRefreshMs);
+        env.doc.visibilityState = 'visible';
+        env.doc.dispatchEvent(new Event('visibilitychange'));
+        expect(env.resume, scenario.label).toHaveBeenCalledTimes(1);
+        expect(env.sync, scenario.label).not.toHaveBeenCalled();
+
+        // Returning visible after REFRESH_MS still calls session.resume() because autoSync() is skipped.
+        await vi.advanceTimersByTimeAsync(pastRefreshMs);
+        env.doc.dispatchEvent(new Event('visibilitychange'));
+        expect(env.resume, scenario.label).toHaveBeenCalledTimes(2);
+        expect(env.sync, scenario.label).not.toHaveBeenCalled();
+      } finally { env.controller.abort(); }
+    }
+
+    // Online and unmetered after REFRESH_MS starts autoSync() instead of calling session.resume().
+    const online = await setup({ hasPacks: true, online: true, whenReady: () => Promise.resolve() });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(online.load).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(pastRefreshMs);
+      online.sync.mockClear();
+      online.resume.mockClear();
+      online.doc.visibilityState = 'visible';
+      online.doc.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(online.sync).toHaveBeenCalledTimes(1);
+      expect(online.resume).not.toHaveBeenCalled();
+    } finally { online.controller.abort(); }
   });
 });

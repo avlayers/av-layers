@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
+import { signal } from '@preact/signals';
+import { Window } from 'happy-dom';
+import type { ModelId } from '@av/contracts/publication';
+import type { PackState } from '../../app/pack-wiring';
 import { fallbackCycle, hasRoom, heldBoxes, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState, scrim, shade, StorageStatus } from './pack-panel';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
@@ -253,5 +257,430 @@ describe('space check and persistence reporting', () => {
     const noEstimateHtml = renderToString(<StorageStatus usage={null} quota={null} persisted={false} failed={null} />);
     expect(noEstimateHtml).toContain('Temporary');
     expect(noEstimateHtml).not.toContain('<progress');
+  });
+});
+
+describe('createPackSession expiry and resume refresh (#706)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.doUnmock('./packs');
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const contains = (collection: GeoJSON.FeatureCollection, lon: number, lat: number): boolean =>
+    collection.features.some(feature => {
+      const ring = (feature.geometry as GeoJSON.Polygon).coordinates[0]!;
+      const [west, south] = ring[0]!, [east, north] = ring[2]!;
+      return lon > west && lon < east && lat > south && lat < north;
+    });
+
+  const makePack = (id: string, name: string, bounds: Pack['bounds'], builds: PackBuild[], createdAt: number): Pack => ({
+    id,
+    name,
+    bounds,
+    detail: [],
+    createdAt,
+    whole: true,
+    map: true,
+    syncedAt: createdAt,
+    checkedAt: createdAt,
+    airspaceTag: AIRSPACE_TAG,
+    siteVersion: SITE_TILES.version,
+    builds
+  });
+
+  async function mountSession(options: {
+    now: number;
+    packs: readonly Pack[];
+    online?: boolean;
+    connection?: { saveData?: boolean; effectiveType?: string; type?: string };
+    model?: ModelId | null;
+  }) {
+    vi.useFakeTimers();
+    vi.setSystemTime(options.now);
+    vi.resetModules();
+
+    const dom = new Window({ url: 'https://preview.example/' });
+    const doc = dom.document;
+    const root = doc.createElement('div');
+    const host = doc.createElement('div');
+    host.id = 'packs-host';
+    root.append(host);
+    const mapContainer = doc.createElement('div');
+    doc.body.append(root, mapContainer);
+
+    const stored = new Map<string, string>([['av.packs', '1']]);
+    const localStorage = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); }
+    };
+    const nav = {
+      userAgent: 'Mozilla/5.0',
+      maxTouchPoints: 0,
+      onLine: options.online ?? false,
+      ...(options.connection ? { connection: options.connection } : {}),
+      serviceWorker: {
+        controller: {},
+        ready: Promise.resolve({}),
+        getRegistration: async () => ({ active: {} })
+      },
+      locks: {},
+      storage: {},
+      wakeLock: { request: async () => ({ release: async () => {} }) }
+    };
+
+    vi.stubGlobal('window', dom);
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('navigator', nav);
+    vi.stubGlobal('localStorage', localStorage);
+    vi.stubGlobal('caches', {});
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }));
+
+    const packsState = signal<Packs['state']['value']>({
+      packs: options.packs,
+      active: null,
+      pass: null,
+      busy: false,
+      failed: null,
+      usage: null,
+      quota: null,
+      persisted: null
+    });
+    const sync = vi.fn(async () => {});
+    const dispose = vi.fn();
+
+    vi.doMock('./packs', () => ({
+      followsSaved: (pack: Pick<Pack, 'id'>) => pack.id === 'route' || pack.id.startsWith('site:'),
+      createPacks: (): Packs => ({
+        state: packsState,
+        estimate: vi.fn(async () => ({ map: 0, weather: 0, headroom: 0 })),
+        add: vi.fn(async () => {}),
+        progress: () => null,
+        remove: vi.fn(async () => {}),
+        sync,
+        retitle: vi.fn(async () => {}),
+        dispose
+      })
+    }));
+
+    const sources = new Map<string, { data: GeoJSON.FeatureCollection; setData: ReturnType<typeof vi.fn> }>();
+    const paint = new Map<string, Record<string, unknown>>();
+    const listeners = new Map<string, Set<() => void>>();
+    const addListener = (event: string, fn: () => void) => {
+      let set = listeners.get(event);
+      if (!set) listeners.set(event, set = new Set());
+      set.add(fn);
+    };
+    const fakeMap = {
+      getContainer: () => mapContainer,
+      project: ([lon, lat]: [number, number]) => ({ x: lon * 100, y: -lat * 100 }),
+      unproject: ([x, y]: [number, number]) => ({ lng: x / 100, lat: -y / 100 }),
+      getSource: (id: string) => sources.get(id),
+      addSource: (id: string, spec: { data: GeoJSON.FeatureCollection }) => {
+        const entry = {
+          data: spec.data,
+          setData: vi.fn((next: GeoJSON.FeatureCollection) => { entry.data = next; })
+        };
+        sources.set(id, entry);
+      },
+      addLayer: () => {},
+      moveLayer: () => {},
+      setPaintProperty: (layer: string, prop: string, value: unknown) => {
+        const entry = paint.get(layer) ?? {};
+        entry[prop] = value;
+        paint.set(layer, entry);
+      },
+      fitBounds: () => {},
+      on: addListener,
+      off: (event: string, fn: () => void) => { listeners.get(event)?.delete(fn); },
+      once: (event: string, fn: () => void) => {
+        const wrapped = () => { listeners.get(event)?.delete(wrapped); fn(); };
+        addListener(event, wrapped);
+      },
+      emit: (event: string) => { for (const fn of [...(listeners.get(event) ?? [])]) fn(); }
+    };
+
+    const panelMod = await import('./pack-panel');
+    const wiringMod = await import('../../app/pack-wiring');
+
+    let lastProgress: {
+      fraction: number | null;
+      stopped: boolean;
+      held: boolean;
+      states: ReadonlyMap<string, PackState>;
+      models: ReadonlySet<ModelId>;
+    } | null = null;
+
+    const activeModel = options.model !== undefined ? signal<ModelId | null>(options.model) : undefined;
+    const progress = (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>, models: ReadonlySet<ModelId>) => {
+      lastProgress = { fraction, stopped, held, states, models };
+    };
+
+    return {
+      panelMod,
+      wiringMod,
+      dom,
+      doc,
+      root,
+      host,
+      mapContainer,
+      fakeMap,
+      sources,
+      paint,
+      packsState,
+      sync,
+      dispose,
+      activeModel,
+      progress,
+      get lastProgress() { return lastProgress!; }
+    };
+  }
+
+  it('refreshes progress, marks, panel rows, and HELD/SCRIM GeoJSON via expiry timers on an offline metered device and clears timers on map remove', async () => {
+    const t0 = Date.parse('2026-12-03T12:00:00.000Z');
+    const throughMs = t0 + 10_000;
+    const alps = makePack('alps', 'Alps', [6, 45, 7, 46], [{
+      model: 'gfs',
+      buildId: 'gfs-12z',
+      cycle: '2026-12-03T12:00:00.000Z',
+      throughMs,
+      held: true,
+      heldAt: t0
+    }], t0);
+
+    const env = await mountSession({ now: t0, packs: [alps], online: false, connection: { type: 'cellular' }, model: 'gfs' });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement,
+      map: env.fakeMap as never,
+      launch: () => null,
+      launches: () => ({ saved: [], recent: [] }),
+      model: env.activeModel,
+      opened: () => {},
+      progress: env.progress,
+      hint: () => {}
+    });
+
+    // Initially whole, live, cut out of offline scrim, and not past throughMs.
+    expect(env.lastProgress.held).toBe(true);
+    expect(env.lastProgress.stopped).toBe(false);
+    expect(env.lastProgress.states.get('alps')?.status).toBe('whole');
+    expect([...env.lastProgress.models]).toEqual(['gfs']);
+    expect(contains(env.sources.get('av-packs-held')!.data, 6.5, 45.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 6.5, 45.5)).toBe(false);
+    expect(env.paint.get('av-packs-scrim')?.['fill-opacity']).toBe(0.42);
+    expect(env.mapContainer.querySelector('.packs-mark')?.getAttribute('data-status')).toBe('whole');
+    expect(env.mapContainer.querySelector('.packs-mark')?.getAttribute('data-tone')).toBeNull();
+
+    // Advance past throughMs: still live (keptUntil = throughMs + 1 h), but mark and row warn.
+    vi.advanceTimersByTime(10_001);
+    expect(env.lastProgress.held).toBe(true);
+    expect(env.lastProgress.stopped).toBe(false);
+    expect(env.lastProgress.states.get('alps')?.status).toBe('whole');
+    expect(env.mapContainer.querySelector('.packs-mark')?.getAttribute('data-tone')).toBe('warn');
+
+    session.toggle();
+    expect(env.host.querySelector('.packs-state[data-status="whole"]')?.getAttribute('data-tone')).toBe('warn');
+    session.toggle();
+
+    // Advance past keptUntil(build): pack expires without any store mutation.
+    vi.advanceTimersByTime(3_600_000);
+    expect(env.lastProgress.held).toBe(false);
+    expect(env.lastProgress.stopped).toBe(true);
+    expect(env.lastProgress.states.get('alps')?.status).toBe('stopped');
+    expect(env.lastProgress.models.size).toBe(0);
+    expect(env.sources.get('av-packs-held')!.data.features).toEqual([]);
+    expect(env.sources.get('av-packs-scrim')!.data.features).toEqual([]);
+    expect(env.sources.get('av-packs-held')!.setData).toHaveBeenCalled();
+    expect(env.sources.get('av-packs-scrim')!.setData).toHaveBeenCalled();
+    expect(env.paint.get('av-packs-scrim')?.['fill-opacity']).toBe(0);
+    expect(env.mapContainer.querySelector('button.packs-mark[data-status="stopped"]')).not.toBeNull();
+
+    // Panel also reflects stopped state with retry affordance.
+    session.toggle();
+    expect(env.host.querySelector('.packs-menu > summary')?.getAttribute('data-tone')).toBe('warn');
+    expect(env.host.querySelector('button[aria-label="Retry Alps"]')).not.toBeNull();
+    session.toggle();
+
+    // No network sync was attempted on the offline metered device.
+    expect(env.sync).not.toHaveBeenCalled();
+
+    // Map removal disposes packs cleanly.
+    env.fakeMap.emit('remove');
+    expect(env.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes expiry state and SCRIM/HELD GeoJSON on visibilitychange resume (<= REFRESH_MS and > REFRESH_MS) without network sync on an offline metered device', async () => {
+    for (const scenario of [
+      // <= REFRESH_MS (20 min): pack starts past throughMs and expires 20 min after mount.
+      { label: '<= REFRESH_MS', throughOffsetMs: -40 * 60_000, sleepMs: 20 * 60_000 },
+      // > REFRESH_MS (75 min): pack expires 70 min after mount, app resumes 75 min after mount.
+      { label: '> REFRESH_MS', throughOffsetMs: 10 * 60_000, sleepMs: 75 * 60_000 }
+    ]) {
+      const t0 = Date.parse('2026-12-03T12:00:00.000Z');
+      const alps = makePack('alps', 'Alps', [6, 45, 7, 46], [{
+        model: 'gfs',
+        buildId: 'gfs-12z',
+        cycle: '2026-12-03T12:00:00.000Z',
+        throughMs: t0 + scenario.throughOffsetMs,
+        held: true,
+        heldAt: t0 - 60 * 60_000
+      }], t0 - 60 * 60_000);
+
+      const env = await mountSession({ now: t0, packs: [alps], online: false, connection: { type: 'cellular' }, model: 'gfs' });
+      const controller = new AbortController();
+      env.wiringMod.createPackWiring({
+        root: env.root as unknown as HTMLElement,
+        map: env.fakeMap as never,
+        launch: () => null,
+        launches: () => ({ saved: [], recent: [] }),
+        model: env.activeModel,
+        hint: () => {},
+        load: async () => env.panelMod,
+        signal: controller.signal,
+        whenReady: () => Promise.resolve()
+      });
+
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(env.wiringMod.packsHeld.value, scenario.label).toBe(true);
+        expect(env.wiringMod.packsFailed.value, scenario.label).toBe(false);
+        expect([...env.wiringMod.heldModels.value], scenario.label).toEqual(['gfs']);
+        expect(env.wiringMod.packStates.value.get('alps')?.status, scenario.label).toBe('whole');
+        expect(contains(env.sources.get('av-packs-held')!.data, 6.5, 45.5), scenario.label).toBe(true);
+        expect(contains(env.sources.get('av-packs-scrim')!.data, 6.5, 45.5), scenario.label).toBe(false);
+
+        // Simulate OS suspension: wall clock jumps past keptUntil without timers firing.
+        vi.setSystemTime(t0 + scenario.sleepMs);
+        Object.defineProperty(env.doc, 'visibilityState', { value: 'visible', configurable: true });
+        env.doc.dispatchEvent(new env.dom.Event('visibilitychange'));
+
+        expect(env.wiringMod.packsHeld.value, scenario.label).toBe(false);
+        expect(env.wiringMod.packsFailed.value, scenario.label).toBe(true);
+        expect(env.wiringMod.heldModels.value.size, scenario.label).toBe(0);
+        expect(env.wiringMod.packStates.value.get('alps')?.status, scenario.label).toBe('stopped');
+        expect(env.sources.get('av-packs-held')!.data.features, scenario.label).toEqual([]);
+        expect(env.sources.get('av-packs-scrim')!.data.features, scenario.label).toEqual([]);
+        expect(env.sources.get('av-packs-held')!.setData, scenario.label).toHaveBeenCalled();
+        expect(env.sources.get('av-packs-scrim')!.setData, scenario.label).toHaveBeenCalled();
+        expect(env.paint.get('av-packs-scrim')?.['fill-opacity'], scenario.label).toBe(0);
+        expect(env.sync, scenario.label).not.toHaveBeenCalled();
+      } finally {
+        env.fakeMap.emit('remove');
+        controller.abort();
+      }
+    }
+  });
+
+  it('handles mixed live and expired packs/models where one expires while another remains live', async () => {
+    const t0 = Date.parse('2026-12-03T12:00:00.000Z');
+    const alps = makePack('alps', 'Alps', [6, 45, 7, 46], [{
+      model: 'icon-eu',
+      buildId: 'icon-12z',
+      cycle: '2026-12-03T12:00:00.000Z',
+      throughMs: t0 + 10_000,
+      held: true,
+      heldAt: t0
+    }], t0);
+    const pyrenees = makePack('pyrenees', 'Pyrenees', [0, 42, 1, 43], [{
+      model: 'gfs',
+      buildId: 'gfs-12z',
+      cycle: '2026-12-03T12:00:00.000Z',
+      throughMs: t0 + 4 * 3_600_000,
+      held: true,
+      heldAt: t0
+    }], t0);
+
+    const env = await mountSession({ now: t0, packs: [alps, pyrenees], online: false, connection: { type: 'cellular' } });
+    env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement,
+      map: env.fakeMap as never,
+      launch: () => null,
+      launches: () => ({ saved: [], recent: [] }),
+      opened: () => {},
+      progress: env.progress,
+      hint: () => {}
+    });
+
+    expect(env.lastProgress.held).toBe(true);
+    expect(env.lastProgress.stopped).toBe(false);
+    expect(new Set(env.lastProgress.models)).toEqual(new Set(['icon-eu', 'gfs']));
+    expect(contains(env.sources.get('av-packs-held')!.data, 6.5, 45.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-held')!.data, 0.5, 42.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 6.5, 45.5)).toBe(false);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 0.5, 42.5)).toBe(false);
+
+    // Advance past Alps keptUntil while Pyrenees remains live.
+    vi.advanceTimersByTime(3_610_000);
+    expect(env.lastProgress.held).toBe(false);
+    expect(env.lastProgress.stopped).toBe(true);
+    expect(env.lastProgress.states.get('alps')?.status).toBe('stopped');
+    expect(env.lastProgress.states.get('pyrenees')?.status).toBe('whole');
+    expect([...env.lastProgress.models]).toEqual(['gfs']);
+
+    // HELD drops Alps and retains Pyrenees; SCRIM dims Alps while keeping Pyrenees cut out.
+    expect(contains(env.sources.get('av-packs-held')!.data, 6.5, 45.5)).toBe(false);
+    expect(contains(env.sources.get('av-packs-held')!.data, 0.5, 42.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 6.5, 45.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 0.5, 42.5)).toBe(false);
+    expect(env.paint.get('av-packs-scrim')?.['fill-opacity']).toBe(0.42);
+    expect(env.sync).not.toHaveBeenCalled();
+
+    // A timer remains armed for Pyrenees's future expiry until map remove clears it.
+    expect(vi.getTimerCount()).toBe(1);
+    env.fakeMap.emit('remove');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(env.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('advances clock immediately in session.sync() so HELD/SCRIM and status update before a slow sync resolves', async () => {
+    const t0 = Date.parse('2026-12-03T12:00:00.000Z');
+    const alps = makePack('alps', 'Alps', [6, 45, 7, 46], [{
+      model: 'gfs',
+      buildId: 'gfs-12z',
+      cycle: '2026-12-03T12:00:00.000Z',
+      throughMs: t0 + 10 * 60_000,
+      held: true,
+      heldAt: t0
+    }], t0);
+
+    const env = await mountSession({ now: t0, packs: [alps], online: true, model: 'gfs' });
+    let finishSync!: () => void;
+    env.sync.mockImplementation(() => new Promise<void>(resolve => { finishSync = resolve; }));
+
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement,
+      map: env.fakeMap as never,
+      launch: () => null,
+      launches: () => ({ saved: [], recent: [] }),
+      model: env.activeModel,
+      opened: () => {},
+      progress: env.progress,
+      hint: () => {}
+    });
+
+    expect(env.lastProgress.held).toBe(true);
+    expect(contains(env.sources.get('av-packs-held')!.data, 6.5, 45.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 6.5, 45.5)).toBe(false);
+
+    // Simulate OS suspension past keptUntil, then start a slow online sync (e.g. visibilitychange > REFRESH_MS).
+    vi.setSystemTime(t0 + 75 * 60_000);
+    const pendingSync = session.sync();
+
+    // Even while packs.sync() is still pending, HELD/SCRIM and progress already reflect expiry.
+    expect(env.sync).toHaveBeenCalledTimes(1);
+    expect(env.lastProgress.held).toBe(false);
+    expect(env.lastProgress.stopped).toBe(true);
+    expect(env.lastProgress.models.size).toBe(0);
+    expect(env.lastProgress.states.get('alps')?.status).toBe('stopped');
+    expect(env.sources.get('av-packs-held')!.data.features).toEqual([]);
+    expect(env.sources.get('av-packs-scrim')!.data.features).toEqual([]);
+    expect(env.sources.get('av-packs-held')!.setData).toHaveBeenCalled();
+    expect(env.sources.get('av-packs-scrim')!.setData).toHaveBeenCalled();
+
+    finishSync();
+    await pendingSync;
+    env.fakeMap.emit('remove');
   });
 });

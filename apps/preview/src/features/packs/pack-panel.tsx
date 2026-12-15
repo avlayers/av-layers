@@ -27,6 +27,28 @@ const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held', S
 const ARMED_MS = 3_000;
 /** The least an area may measure on screen, in pixels, and still carry its mark. */
 const MARK_ROOM = 44;
+/** Maximum delay for a single `setTimeout` call (32-bit signed integer limit). */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** Earliest upcoming `throughMs` (`past`) or `keptUntil` (expiry) boundary across `packs` after `now`, or null when none remain. */
+function nextExpiry(packs: readonly Pack[], now: number): number | null {
+  let next = Infinity;
+  for (const pack of packs) {
+    let maxHeldThrough = -Infinity;
+    for (const build of pack.builds) {
+      if (build.held) {
+        if (build.throughMs > maxHeldThrough) maxHeldThrough = build.throughMs;
+        const expireAt = keptUntil(build);
+        if (expireAt > now && expireAt < next) next = expireAt;
+      } else if (build.throughMs > now && build.throughMs < next) {
+        next = build.throughMs;
+      }
+    }
+    const pastAt = maxHeldThrough + 1;
+    if (pastAt > now && pastAt < next) next = pastAt;
+  }
+  return Number.isFinite(next) ? next : null;
+}
 
 const megabytes = (bytes: number): string => bytes <= 0 ? '0 MB' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
@@ -128,8 +150,8 @@ const statusOf = (pack: Pack, state: Packs['state']['value'], now = Date.now()):
   state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
 const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
-const listed = (packs: readonly Pack[], state: Packs['state']['value']): Pack[] =>
-  [...packs].sort((a, b) => ORDER.indexOf(statusOf(a, state)) - ORDER.indexOf(statusOf(b, state)) || b.createdAt - a.createdAt);
+const listed = (packs: readonly Pack[], state: Packs['state']['value'], now = Date.now()): Pack[] =>
+  [...packs].sort((a, b) => ORDER.indexOf(statusOf(a, state, now)) - ORDER.indexOf(statusOf(b, state, now)) || b.createdAt - a.createdAt);
 const percent = (active: NonNullable<Packs['state']['value']['active']>): string => `${active.total ? Math.floor(active.done / active.total * 100) : 0}%`;
 
 /** Delete takes two presses on the same spot: the first arms it for `ARMED_MS`. */
@@ -191,13 +213,13 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
-function Mark({ pack, state, pending, onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; onRetry(): void }) {
-  const status = pending ? 'waiting' : statusOf(pack, state), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
+function Mark({ pack, state, pending, now = Date.now(), onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now?: number; onRetry(): void }) {
+  const status = pending ? 'waiting' : statusOf(pack, state, now), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
   // An area that follows a star or the route says so only while it is not whole: the rail's mark covers the rest.
   if (status === 'whole' && followsSaved(pack)) return null;
   if (status === 'stopped') return <button type="button" class="packs-mark" data-status="stopped" data-at={at} aria-label={`Retry ${pack.name}`} onClick={onRetry}><Glyph id="retry" width={12} height={12} /></button>;
   return (
-    <span class="packs-mark" data-status={status} data-at={at} data-tone={status === 'whole' && age(pack, Date.now())?.past ? 'warn' : undefined}
+    <span class="packs-mark" data-status={status} data-at={at} data-tone={status === 'whole' && age(pack, now)?.past ? 'warn' : undefined}
       role="img" aria-label={`${pack.name}: ${status === 'active' ? percent(state.active!) : status === 'whole' ? 'downloaded' : 'waiting'}`}>
       {status === 'active' ? percent(state.active!) : <Glyph id={status === 'whole' ? 'check' : 'busy'} width={12} height={12} />}
     </span>
@@ -233,25 +255,26 @@ type Size = Awaited<ReturnType<Packs['estimate']>>;
 /** The frame the last press of Download took, and the pack it made. */
 interface Kept { readonly frame: string; readonly id: string }
 
-function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, onFrame, onDownload, onClose, onFly, onRetry, onDelete }: {
-  packs: Packs; tab: boolean; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>;
+function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, clock, onFrame, onDownload, onClose, onFly, onRetry, onDelete }: {
+  packs: Packs; tab: boolean; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>; clock: Signal<number>;
   onFrame(): void; onDownload(): void; onClose(): void; onFly(pack: Pack): void; onRetry(): void; onDelete(pack: Pack): void;
 }) {
-  const state = packs.state.value, { packs: held, active, failed, usage, quota, persisted, busy } = state;
+  void clock.value;
+  const now = Date.now(), state = packs.state.value, { packs: held, active, failed, usage, quota, persisted, busy } = state;
   const room = hasRoom(bytes.value, usage, quota);
   // The pack this frame was downloaded as: the button shows its state in place of its label.
   // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
-    ?? (bounds.value ? held.find(pack => !ready(pack, held) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
+    ?? (bounds.value ? held.find(pack => !ready(pack, held, now) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   // A frame the held areas already cover has nothing to download.
-  const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
-    : shell.value && bounds.value && covers(held.filter(pack => ready(pack, held)).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
-  const stopped = !busy && (failed !== null || (held.length > 0 && !shell.value) || held.some(pack => !ready(pack, held)));
+  const status = mine ? statusOf(mine, state, now) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
+    : shell.value && bounds.value && covers(held.filter(pack => ready(pack, held, now)).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
+  const stopped = !busy && (failed !== null || (held.length > 0 && !shell.value) || held.some(pack => !ready(pack, held, now)));
   // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
   const ids = held.map(pack => pack.id).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
-  const order = useMemo(() => listed(held, state).map(pack => pack.id), [listOpen.value, ids]);
+  const order = useMemo(() => listed(held, state, now).map(pack => pack.id), [listOpen.value, ids]);
   const keep = keepNoted(tab, held.length);
   // The frame is what downloads: measured once drawn, and again when the line moves its bottom edge.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `onFrame` is the session's one `measure`
@@ -272,8 +295,8 @@ function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, onFra
                 <li key={pack.id} data-picked={picked.value === pack.id ? '' : undefined}>
                   <button type="button" class="packs-name" onClick={() => onFly(pack)}><span>{pack.name}<small>{facts(pack)}</small></span></button>
                   {/* The map, held once and kept: apart from the forecasts beside it, which are what a refresh fetches. */}
-                  <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
-                  <RowState pack={pack} state={state} onRetry={onRetry} />
+                  <span class="packs-part" data-held={packMap(pack) ? '' : undefined} data-tone={packMap(pack) || statusOf(pack, state, now) !== 'stopped' ? undefined : 'warn'} role="img" aria-label={packMap(pack) ? 'Map downloaded' : 'Map not downloaded'}><Glyph id="terrain" width={16} height={16} /></span>
+                  <RowState pack={pack} state={state} now={now} onRetry={onRetry} />
                   {followsSaved(pack)
                     ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
                     : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
@@ -328,12 +351,22 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
   });
   const bounds = signal<GeographicBounds | null>(null), bytes = signal<Size | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
-  const deleted = new Set<string>(), pending = signal<Pack | null>(null);
+  const deleted = new Set<string>(), pending = signal<Pack | null>(null), clock = signal(Date.now());
+  // The list alone, not the state: progress changes the state ten times a second, and what reads the list must not run for each.
+  const stored = computed(() => packs.state.value.packs);
   // An iOS browser tab, where Add to Home Screen is the way to keep storage.
   const tab = homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints) && typeof matchMedia === 'function' && matchMedia('(display-mode: browser)').matches;
   // `started`: the pilot started a download that has not run to its end, so a cellular link may resume it.
   let open = false, asked = false, started = false, iosHinted = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  const stopExpiry = effect(() => {
+    void clock.value;
+    const now = Date.now(), next = nextExpiry(stored.value, now);
+    if (next === null) return;
+    const expiryTimer = setTimeout(() => { clock.value = Date.now(); }, Math.min(Math.max(1, next - now), MAX_TIMER_MS));
+    return () => { clearTimeout(expiryTimer); };
+  });
   const stopProgress = effect(() => {
+    void clock.value;
     const state = packs.state.value, { packs: held, busy, failed, active } = state, fraction = packs.progress(), served = shell.value;
     // Whole percents: the rail and per-pack controls redraw at most a hundred times a download.
     const now = Date.now(), states = new Map<string, PackState>();
@@ -362,13 +395,16 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   };
   /** Whether a download may start without a press: never on a constrained link, and on cellular only to finish what the pilot started. */
   const unasked = () => !constrainedNetwork() && (started || !meteredNetwork());
-  /** Picks up a download that stopped short. A full device waits for the pilot. Coming back to the app uses this; it leaves whole packs. */
+  /** Picks up a download that stopped short, and refreshes local expiry state even when offline or metered. A full device waits for the pilot. */
   const resume = () => {
+    const now = Date.now();
+    clock.value = now;
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && unasked() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
+    if (!busy && failed !== 'full' && online.peek() && unasked() && (failed !== null || held.some(pack => !ready(pack, held, now)))) void packs.sync(saved());
   };
   // A start while offline skipped the check for new runs. The network returning is when it runs, including when every pack is whole.
   const catchUp = () => {
+    clock.value = Date.now();
     const { packs: held, busy, failed } = packs.state.value;
     if (!busy && failed !== 'full' && unasked() && (failed !== null || held.length > 0)) void packs.sync(saved());
   };
@@ -389,22 +425,23 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   };
   /** The areas on the map: the stored ones, and the one just pressed until it is listed. */
-  // The list alone, not the state: progress changes the state ten times a second, and what reads the list must not run for each.
-  const stored = computed(() => packs.state.value.packs);
   const areas = (): readonly Pack[] => { const list = stored.value, next = pending.value; return next && !list.some(pack => pack.id === next.id) ? [...list, next] : list; };
   map.on('move', place);
   // Listed, the pressed area is the stored one.
   const stopPending = effect(() => { const next = pending.value; if (next && packs.state.value.packs.some(pack => pack.id === next.id)) pending.value = null; });
-  const stopMarks = effect(() => { const state = packs.state.value; render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} onRetry={retry} />)}</>, marks); place(); });
+  const stopMarks = effect(() => { void clock.value; const state = packs.state.value, now = Date.now(); render(<>{areas().map(pack => <Mark key={pack.id} pack={pack} state={state} pending={pack === pending.value} now={now} onRetry={retry} />)}</>, marks); place(); });
 
-  let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null;
+  let drawn: readonly Pack[] | null = null, drawnModel: ModelId | null = null, drawnClock = -1;
   const draw = () => {
-    const list = areas(), now = Date.now(), model = deps.model?.peek() ?? null;
+    const list = areas(), tick = clock.peek(), now = Date.now(), model = deps.model?.peek() ?? null;
     try {
       const source = map.getSource<maplibregl.GeoJSONSource>(SOURCE);
       if (source) {
         if (drawn !== list) {
           source.setData(outline(list));
+          map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now));
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
+        } else if (drawnClock !== tick) {
           map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now));
           map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now, model));
         } else if (drawnModel !== model) {
@@ -433,6 +470,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       map.moveLayer(SCRIM); map.moveLayer(HELD); map.moveLayer(LAYER);
       drawn = list;
       drawnModel = model;
+      drawnClock = tick;
     } catch { map.once('idle', draw); } // The style is still loading.
   };
   const measure = () => {
@@ -445,8 +483,8 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const controller = estimating = new AbortController();
     timer = setTimeout(() => { packs.estimate(next, controller.signal, saved()).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
-  // Only a change of the list, model, network, or worker redraws the map.
-  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; void deps.model?.value; draw(); });
+  // Only a change of the list, model, network, worker, or expiry clock redraws the map.
+  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; void deps.model?.value; void clock.value; draw(); });
 
   function show(next: boolean): void {
     if (open === next) return;
@@ -457,7 +495,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         iosHinted = true;
         deps.hint('Add to Home Screen');
       }
-      render(<Panel packs={packs} tab={tab} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked} onFrame={measure}
+      render(<Panel packs={packs} tab={tab} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked} clock={clock} onFrame={measure}
         onDownload={() => {
           const area = bounds.value, id = crypto.randomUUID();
           if (!area) return;
@@ -487,12 +525,12 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', catchUp); packs.dispose(); });
+  map.once('remove', () => { stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', catchUp); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.
     escape: () => { if (!open) return false; show(false); return true; },
-    sync: (awake = false) => packs.sync(saved(), awake),
+    sync: (awake = false) => { clock.value = Date.now(); return packs.sync(saved(), awake); },
     retitle: () => { void packs.retitle(saved()); },
     retry,
     resume
