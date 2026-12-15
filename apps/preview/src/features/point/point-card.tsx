@@ -105,8 +105,7 @@ export function pointLaunchHref(
     reference: intent.reference,
     validTime,
     theme: intent.theme,
-    wgTheme: intent.windgramTheme,
-    units: intent.units
+    wgTheme: intent.windgramTheme
   });
 }
 

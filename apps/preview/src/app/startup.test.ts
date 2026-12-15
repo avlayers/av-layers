@@ -68,8 +68,8 @@ describe('resolveDisplay', () => {
 
   it('defaults to miles and feet only in a US locale', () => {
     expect(['en-US', 'es-US', 'en', 'en-GB', 'de', 'bogus!'].map(tag => localeUnits(tag, 'America/Denver'))).toEqual(['imperial', 'imperial', 'metric', 'metric', 'metric', 'metric']);
-    // Phones report the device language: an en-US phone in the Alps opens metric.
-    expect(localeUnits('en-US', 'Europe/Zurich')).toBe('metric');
+    // Phones report the device language: an en-US phone in the Alps, Canada, or Brazil opens metric.
+    for (const zone of ['Europe/Zurich', 'America/Toronto', 'America/Vancouver', 'America/Sao_Paulo']) expect(localeUnits('en-US', zone), zone).toBe('metric');
     for (const zone of ['America/Indiana/Indianapolis', 'America/Indianapolis', 'America/Adak', 'America/Sitka', 'Pacific/Honolulu', 'US/Mountain']) expect(localeUnits('en-US', zone), zone).toBe('imperial');
   });
 

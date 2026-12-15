@@ -856,10 +856,9 @@ export function LaunchPage({
       validTime: validIso ?? route.validTime,
       span,
       theme,
-      wgTheme,
-      units
+      wgTheme
     });
-  }, [catalog, committedModel, committedRun, reference, route.slug, route.spot, route.validTime, site, span, theme, units, validIso, wgTheme, worldLoaded]);
+  }, [catalog, committedModel, committedRun, reference, route.slug, route.spot, route.validTime, site, span, theme, validIso, wgTheme, worldLoaded]);
 
   // Debounced URL sync so scrubbing hours does not hit Safari's replaceState rate limit
   useEffect(() => {
@@ -871,7 +870,7 @@ export function LaunchPage({
   }, [canonicalPath, expired]);
 
   if (siteState === 'loading') {
-    const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
+    const dirUrl = launchDirectoryUrl({ theme, wgTheme });
     return (
       <>
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
@@ -898,7 +897,7 @@ export function LaunchPage({
     );
   }
   if (siteState === 'missing' || !site) {
-    const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
+    const dirUrl = launchDirectoryUrl({ theme, wgTheme });
     return (
       <main class="launches-main">
         <section class="launch-missing">
@@ -918,10 +917,9 @@ export function LaunchPage({
     run: committedRun,
     reference,
     validTime: validIso ?? route.validTime ?? undefined,
-    theme,
-    units
+    theme
   });
-  const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme, units });
+  const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme });
   const copyLink = () => {
     if (expired) return;
     const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
@@ -1198,8 +1196,7 @@ export function LaunchPage({
                   validTime: validIso ?? route.validTime,
                   span,
                   theme,
-                  wgTheme,
-                  units
+                  wgTheme
                 });
                 return (
                   <a
