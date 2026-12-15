@@ -245,6 +245,43 @@ describe('forecast session', () => {
     expect(test.latest).toHaveBeenCalledTimes(2);
   });
 
+  it('resumes a staged model choice without applying the previous model’s URL pin', async () => {
+    const test = harness(), pin = test.builds[0]!.manifest.buildId;
+    test.setRun(pin);
+    await test.session.load('gfs');
+    const committed = test.session.build;
+    test.latest.mockImplementationOnce(() => new Promise(() => undefined)).mockRejectedValueOnce(new TypeError('offline'));
+    void test.session.load('icon-eu', undefined, true);
+    test.session.suspend();
+    test.session.resume();
+    await vi.waitFor(() => expect(test.session.pendingModel).toBeNull());
+    expect(test.run).toHaveBeenCalledTimes(1);
+    expect(test.latest).toHaveBeenCalledTimes(2);
+    expect(test.session.build).toBe(committed);
+    expect(test.current().requestedRun).toBe(pin);
+    expect(test.current().model).toBe('gfs');
+    test.session.dispose();
+  });
+
+  it('drops a pre-suspend poll that resolves after the resumed replacement check', async () => {
+    const test = harness();
+    await test.session.load('gfs');
+    let finish!: (entries: []) => void;
+    test.catalog.mockImplementationOnce(() => new Promise<[]>(resolve => { finish = resolve; }));
+    const pending = test.session.checkNewRun();
+    expect(await test.session.checkNewRun()).toBe(false);
+    expect(test.catalog).toHaveBeenCalledTimes(1);
+    test.session.suspend();
+    test.session.resume();
+    test.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: '2026-10-30T06:00:00Z', outlookFrames: 32 }]);
+    expect(await test.session.checkNewRun()).toBe(true);
+    expect(test.calls.at(-1)).toContain('New GFS run');
+    finish([]);
+    expect(await pending).toBe(false);
+    expect(test.session.outlook('gfs')).toBe(true);
+    expect(test.calls.at(-1)).toContain('New GFS run');
+  });
+
   it('notices a newer cycle of the pinned model without reloading, throttles the check and adopts it on update', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

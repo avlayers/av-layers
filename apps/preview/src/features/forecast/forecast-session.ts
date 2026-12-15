@@ -120,7 +120,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     writer.notices({ hint: text });
     hintTimer = setTimeout(() => { hintTimer = null; if (!destroyed) writer.notices({ hint: '' }); }, durationMs);
   }
-  let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
+  let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null;
+  let chosenRequest: AbortController | null = null, resumeLoad: (() => Promise<boolean>) | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
   let failed = false;
@@ -136,8 +137,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
   /** The catalog request in flight (handed off or fetched): shared by every Auto attempt, cached whoever is waiting. */
   let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null;
+  let poll: AbortController | null = null;
+  function cancelPoll() { poll?.abort(); poll = null; }
   /** Forgets the shared catalog request, so a late answer caches nothing; the next fetch cancels a fetched one. */
-  function dropCatalog(): void { cachedCatalog = null; sharedCatalog = null; }
+  function dropCatalog(): void { cancelPoll(); cachedCatalog = null; sharedCatalog = null; }
   /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
   let handedLatest = options.handoff?.latest ?? null;
   if (handedLatest) {
@@ -188,6 +191,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   function setPending(pending: ModelId | null): void { pendingModel = pending; writer.forecast({ pendingModel: pending }); }
   function commitBuild(next: PinnedBuild, frame: string | null, fromAuto: boolean): void {
+    cancelPoll();
     build = next; selectedFrame = frame; expired = false; buildFromAuto = fromAuto; failed = false;
     const now = options.now();
     if (next.expiresAtMs > now) {
@@ -239,6 +243,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if ((!staging && intent().model !== AUTO_MODEL_ID) || options.mapFailed() || options.aborted() || destroyed) return false;
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
+    if (chosen) chosenRequest = request;
     const raw = options.center();
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
@@ -311,7 +316,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<boolean> {
     if (options.mapFailed() || destroyed) return false;
-    resumeModel = null;
+    resumeLoad = null;
     if (chosen || model !== fallbackRunModel) fallbackRunModel = null;
     if (model === AUTO_MODEL_ID && intent().requestedRun && !chosen) {
       loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return false;
@@ -344,6 +349,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return true;
     }
     const request = new AbortController(); loadAbort = request;
+    if (chosen) chosenRequest = request;
     let answered = false;
     const run = chosen ? null : intent().requestedRun;
     const staging = Boolean(build && !expired && !run);
@@ -394,11 +400,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   async function checkNewRun(): Promise<boolean> {
     const current = build, now = options.now();
-    if (!current || expired || destroyed || updating || catalog && now - lastRunCheck < NEW_RUN_CHECK_MS) return false;
+    if (!current || expired || destroyed || updating || poll || catalog && now - lastRunCheck < NEW_RUN_CHECK_MS) return false;
+    const request = poll = new AbortController();
     lastRunCheck = now;
     try {
-      const entry = (catalog = await api.catalog()).find(model => model.model === current.manifest.model);
-      if (destroyed || build !== current || updating) return true;
+      const models = await api.catalog({ signal: request.signal });
+      if (request !== poll || build !== current || updating) return false;
+      catalog = models;
+      const entry = catalog.find(model => model.model === current.manifest.model);
       // Only a later run or an active rollback displacing the shown build is offered: lagging or device responses stay quiet.
       const kind = catalogUpdate(entry, current.manifest);
       offered = kind && (intent().requestedRun ? `Linked ${modelLabel(current.manifest.model)} run superseded` : `${kind} ${modelLabel(current.manifest.model)} run`);
@@ -406,9 +415,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return true;
     } catch {
       // Best effort: a failed first read retries once after 30 s, then on the usual schedule.
-      if (!catalog) { catalog = []; lastRunCheck = now - NEW_RUN_CHECK_MS + FIRST_CATALOG_RETRY_MS; }
+      if (request === poll && !catalog) { catalog = []; lastRunCheck = now - NEW_RUN_CHECK_MS + FIRST_CATALOG_RETRY_MS; }
       return false;
-    }
+    } finally { if (poll === request) poll = null; }
   }
 
   /** Loads the latest run of `model`, the fixed model shown; true once settled, false when cancelled. */
@@ -454,13 +463,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
     },
     suspend() {
-      resumeModel = resumeModelFor(pendingModel, intent().model);
+      const chosen = !!chosenRequest && !chosenRequest.signal.aborted && (chosenRequest === loadAbort || chosenRequest === autoAbort);
+      const model = chosen ? pendingModel ?? AUTO_MODEL_ID : resumeModelFor(pendingModel, intent().model);
+      resumeLoad = model && (() => load(model, undefined, chosen));
       loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); hooks.stopTimer();
     },
     resume() {
       if (destroyed) return false;
       if (build && !expired) hooks.startTimer();
-      if (resumeModel !== null) { void load(resumeModel); return false; }
+      if (resumeLoad) { void resumeLoad(); return false; }
       return ensureLive();
     },
     dispose() {
