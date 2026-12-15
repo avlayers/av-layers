@@ -3,7 +3,7 @@ import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WE
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { starHour } from '../../../tests/hour-fixture';
 import type { PinnedBuild } from './client-types';
-import { assessHour, boltLevel, hourStars } from './client-assessment';
+import { assessHour, boltLevel, checkedHour, hourStars } from './client-assessment';
 
 const build = fixtureBuild({ layers: ['usable-lift-msl', 'star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'] });
 /** The same build as a star method v8 writer publishes it. */
@@ -35,6 +35,18 @@ it('makes a ring hour a storm-ring hazard and keeps a storm or showers cell from
   for (const factor of ['storm', 'showers', 'storm-nearby'] as const) expect(ids(assessHour(starHour('hazard', factor, STAR_FLAG_STORM | STAR_FLAG_WET), v7))).toEqual([factor]);
   // An unrated hour has no reason.
   expect(assessHour(starHour('unavailable', 'climb', STAR_FLAG_STORM | STAR_FLAG_WET), v7)).toMatchObject({ limit: null, hazards: [], advisories: [], missing: [] });
+});
+
+it('withholds flight windows when a weather check was never read', () => {
+  const layers = { 'wind-gust-10m': 3, 'precip-rate': 0, 'cape-jkg': 0, 'storm-level': 0 };
+  const check = (values: Record<string, number>) => checkedHour(assessHour(starHour(4, 'climb', 0, values), v13));
+  expect(check(layers)).toBe('clear');
+  for (const key of Object.keys(layers)) {
+    const partial: Record<string, number> = { ...layers };
+    delete partial[key];
+    expect(check(partial)).toBe('unknown');
+  }
+  expect(checkedHour(assessHour(starHour('hazard', 'gusts'), v13))).toBe('warning');
 });
 
 it('names the raw reads and the checks it could not make', () => {

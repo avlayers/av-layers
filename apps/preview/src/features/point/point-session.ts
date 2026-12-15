@@ -1,5 +1,5 @@
 import {
-  assessHour, frameStepMs, pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  assessHour, checkedHour, frameStepMs, pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
@@ -178,7 +178,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
         return {
           id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(build.manifest, item),
           stars: hour.status === 'hazard' ? 'hazard' : hour.stars,
-          unchecked: !!(hour.hazards.length || hour.missing.length || hour.windChecks === 'unknown' || hour.factor === 'hazard-data-missing')
+          unchecked: checkedHour(hour) !== 'clear'
         };
       });
       hours = { payload, list };
