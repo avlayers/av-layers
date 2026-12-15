@@ -79,7 +79,7 @@ function sampleCandidates(manifest: ManifestV5): Array<readonly [number, number]
     && candidates.findIndex(([otherLat, otherLon]) => otherLat === lat && otherLon === lon) === index);
 }
 
-async function coveredPoint(client: ApiClient, build: PinnedBuild, layers: readonly LayerId[], signal?: AbortSignal) {
+export async function coveredPoint(client: ApiClient, build: PinnedBuild, layers: readonly LayerId[], signal?: AbortSignal) {
   const frame = build.manifest.frames[0]!.id;
   for (const [lat, lon] of sampleCandidates(build.manifest)) {
     const payload = await client.sample(build, { lat, lon, frames: [frame], layers, signal });
