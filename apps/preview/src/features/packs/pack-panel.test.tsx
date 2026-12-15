@@ -381,6 +381,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
         addPoint: vi.fn(async () => {}),
         estimate: vi.fn(async () => ({ map: 0, weather: 0, headroom: 0 })),
         add: vi.fn(async () => {}),
+        launch: vi.fn(async () => {}),
         progress: () => null,
         remove: vi.fn(async () => {}),
         sync,

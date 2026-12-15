@@ -83,8 +83,11 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (request.mode === 'navigate') {
-    if (url.pathname !== '/' && url.pathname !== SHELL) return;
-    const page = shell(request);
+    const launch = /^\/launches\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?)\/?$/i.test(url.pathname);
+    if (!launch && url.pathname !== '/' && url.pathname !== SHELL) return;
+    const page = launch
+      ? fetch(request).catch(async error => { const cached = await matchPrecache('/launches.html'); if (!cached) throw error; return cached; })
+      : shell(request);
     event.respondWith(page);
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
     event.waitUntil(page.then(() => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)), () => {}).then(killSwitch));

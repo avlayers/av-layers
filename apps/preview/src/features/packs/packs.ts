@@ -113,6 +113,8 @@ export interface Packs {
   estimate(area: GeographicBounds | (Pick<Pack, 'bounds'> & Partial<Pick<Pack, 'detail' | 'line' | 'points'>>), signal: AbortSignal, saved?: SavedPlaces): Promise<PackEstimate>;
   /** Records and downloads only the area the pilot picked. */
   add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id'>>, saved?: SavedPlaces): Promise<void>;
+  /** Download a standalone launch without reconciling unrelated map and route packs. */
+  launch(detail: NonNullable<Pack['launch']>, explicit: boolean): Promise<void>;
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
   progress(): number | null;
   remove(id: string): Promise<void>;
@@ -146,6 +148,53 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
+  const { packs, open } = session(env);
+  const estimate = createEstimator({ ...env, store: open });
+  /** Local asset cache state used for deduping static asset estimates without network calls. */
+  async function cachedAssets(): Promise<AssetEstimateOptions> {
+    const names = await env.caches.keys().catch(() => [] as string[]);
+    if (!names.includes(ASSET_CACHE)) return { origin: env.origin };
+    const cache = await env.caches.open(ASSET_CACHE);
+    const keys = await cache.keys();
+    const cached = new Set(keys.map(({ url }) => assetKey(url)));
+    const tileJson = await (await cache.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined;
+    const indexUrl = airspaceIndexUrl(env.origin);
+    const airspaceRaw = indexUrl ? await (await cache.match(assetKey(indexUrl)))?.json().catch(() => undefined) : undefined;
+    const airspaceTiles = Array.isArray(airspaceRaw) && airspaceRaw.every(item => typeof item === 'number' && Number.isInteger(item))
+      ? new Set<number>(airspaceRaw)
+      : undefined;
+    return {
+      cached,
+      vectorTemplate: tileJson?.tiles?.[0],
+      origin: env.origin,
+      ...(airspaceTiles ? { airspaceTiles } : {})
+    };
+  }
+  return {
+    ...packs,
+    async estimate(area, signal, saved) {
+      const target = 'bounds' in area ? area : { bounds: area };
+      const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
+      const [assetOptions, forecast] = await Promise.all([
+        cachedAssets(),
+        estimate({
+          bounds: target.bounds,
+          detail: target.detail ?? [],
+          ...(target.line ? { line: target.line } : {}),
+          ...(points.length ? { points } : {})
+        }, signal)
+      ]);
+      return { map: estimateAssetBytes(target.bounds, assetOptions), weather: forecast.weather, headroom: forecast.headroom };
+    }
+  };
+}
+
+/** Standalone pages download one named launch and need no map-area estimator. */
+export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'launch' | 'cancel' | 'remove' | 'dispose'> {
+  return session(env).packs;
+}
+
+function session(env: Environment) {
   const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
   const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
   const paused = new Set(readStored('av.packs.paused')?.split('|').filter(Boolean));
@@ -178,26 +227,6 @@ export function createPacks(env: Environment): Packs {
     if (!env.storage?.persist) return;
     const granted = await env.storage.persist().then(Boolean, () => null);
     if (granted !== null) { persistedState = granted; patch({ persisted: granted }); }
-  }
-  /** Local asset cache state used for deduping static asset estimates without network calls. */
-  async function cachedAssets(): Promise<AssetEstimateOptions> {
-    const names = await env.caches.keys().catch(() => [] as string[]);
-    if (!names.includes(ASSET_CACHE)) return { origin: env.origin };
-    const cache = await env.caches.open(ASSET_CACHE);
-    const keys = await cache.keys();
-    const cached = new Set(keys.map(({ url }) => assetKey(url)));
-    const tileJson = await (await cache.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined;
-    const indexUrl = airspaceIndexUrl(env.origin);
-    const airspaceRaw = indexUrl ? await (await cache.match(assetKey(indexUrl)))?.json().catch(() => undefined) : undefined;
-    const airspaceTiles = Array.isArray(airspaceRaw) && airspaceRaw.every(item => typeof item === 'number' && Number.isInteger(item))
-      ? new Set<number>(airspaceRaw)
-      : undefined;
-    return {
-      cached,
-      vectorTemplate: tileJson?.tiles?.[0],
-      origin: env.origin,
-      ...(airspaceTiles ? { airspaceTiles } : {})
-    };
   }
   if (channel) channel.onmessage = () => { void list(); };
 
@@ -258,7 +287,6 @@ export function createPacks(env: Environment): Packs {
     } finally { current = null; }
     return true;
   }
-  const estimate = createEstimator({ ...env, store: open });
 
   /** Whether packs are switched off; the device then forgets the ones it holds. */
   async function switchedOff(db: PackStore): Promise<boolean> {
@@ -341,22 +369,8 @@ export function createPacks(env: Environment): Packs {
   }
 
   void list().catch(() => {});
-  return {
+  const packs: Omit<Packs, 'estimate'> = {
     state,
-    async estimate(area, signal, saved) {
-      const target = 'bounds' in area ? area : { bounds: area };
-      const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
-      const [assetOptions, forecast] = await Promise.all([
-        cachedAssets(),
-        estimate({
-          bounds: target.bounds,
-          detail: target.detail ?? [],
-          ...(target.line ? { line: target.line } : {}),
-          ...(points.length ? { points } : {})
-        }, signal)
-      ]);
-      return { map: estimateAssetBytes(target.bounds, assetOptions), weather: forecast.weather, headroom: forecast.headroom };
-    },
     async add(area, saved) {
       // A pass that waits behind this download follows what is saved now.
       if (saved) wanted = saved;
@@ -370,6 +384,22 @@ export function createPacks(env: Environment): Packs {
         if (!saved) { void requestPersistence(); await worker(true); }
         await refresh(db, signal, targets, saved && (wanted ?? saved), true, id);
       }, true, id);
+    },
+    launch(detail, explicit) {
+      const { site } = detail, id = launchPack(site);
+      const [area] = savedPacks({ launches: [site], route: null, recent: [] });
+      if (!area || (!explicit && paused.has(id))) return Promise.resolve();
+      return serial(async (signal, targets) => {
+        const db = await open();
+        if (await switchedOff(db) || signal.aborted) return;
+        const pack = await db.get('packs', id) ?? await createPack(db, { ...area, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
+        if (signal.aborted) return;
+        await db.put('packs', { ...pack, launch: detail });
+        patch({ failed: null });
+        void requestPersistence();
+        await worker(true);
+        await refresh(db, signal, targets, undefined, explicit, id);
+      }, explicit, id);
     },
     async remove(id) {
       if (paused.delete(id)) persist();
@@ -458,4 +488,5 @@ export function createPacks(env: Environment): Packs {
       void queue.finally(() => store?.then(db => db.close())).catch(() => {});
     }
   };
+  return { packs, open };
 }

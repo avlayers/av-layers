@@ -80,6 +80,48 @@ try {
   check('the route planner opens', await plainPage.waitForSelector('[data-route]', { timeout: 15_000 }).then(() => true, () => false));
   await plain.close();
 
+  const launches = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await stubHosts(launches, [stack.baseUrl, stack.apiUrl]);
+  const standalone = await launches.newPage();
+  await launches.route('**/sites/*/index.json', route => route.fulfill({ json: {
+    pge: { name: ['Fixture Hill'], lat: [4_000_000], lon: [-10_000_000] }
+  } }));
+  const savedUrl = `${stack.baseUrl}/launches/fixture-hill?model=gfs`;
+  await standalone.addInitScript(() => localStorage.setItem('av.packs.network', 'manual'));
+  await standalone.goto(savedUrl);
+  await standalone.getByRole('button', { name: 'Save place', exact: true }).click();
+  await standalone.getByRole('button', { name: 'Download', exact: true }).click();
+  await controlled(standalone);
+  await standalone.getByText('Offline ✓').waitFor({ timeout: 120_000 });
+  const cdp = await launches.newCDPSession(standalone);
+  await cdp.send('Network.clearBrowserCache');
+  await standalone.close();
+  await launches.unroute('**/sites/*/index.json');
+  await launches.setOffline(true);
+  const cold = await launches.newPage();
+  await cold.goto(savedUrl);
+  await cold.locator('.launch-page .av-windgram-host:not([hidden])').waitFor({ timeout: 30_000 });
+  check('a standalone saved launch reopens its Windgram offline', await cold.locator('h1').textContent() === 'Fixture Hill');
+  await cold.getByText('Offline ✓').waitFor();
+  const unknown = await launches.newPage();
+  await unknown.goto(`${stack.baseUrl}/launches/missing-hill`);
+  await unknown.locator('.launch-missing').waitFor();
+  check('an unknown offline launch offers saved places', await unknown.getByRole('link', { name: 'Fixture Hill' }).isVisible());
+  await unknown.close();
+  const removed = await cold.evaluate(async () => {
+    const css = document.querySelector<HTMLMetaElement>('meta[name="launch-assets"]')!.content.split(' ').find(path => path.endsWith('.css'))!;
+    for (const name of await caches.keys()) {
+      if (await (await caches.open(name)).delete(css)) {
+        window.dispatchEvent(new Event('focus'));
+        return true;
+      }
+    }
+    return false;
+  });
+  await cold.getByRole('button', { name: 'Download', exact: true }).waitFor();
+  check('evicting a launch stylesheet clears Offline', removed);
+  await launches.close();
+
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
   const page = await context.newPage();
