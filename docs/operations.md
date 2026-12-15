@@ -395,6 +395,11 @@ displaying a displaced build receive the `Update` notice on their next catalog
 poll and switch to the restored build when the pilot triggers `Update`
 ([forecast-session.ts](../apps/preview/src/features/forecast/forecast-session.ts)).
 
+`maintenance.json` records the pointer in `rollbackOutcome` and the API check
+in `servingOutcome`. A missing manifest or hard serving failure fails maintenance
+and leaves the confirmed rollback in place. A slow check or a newer activation
+raises a warning. Without `API_BASE_URL` the check is skipped.
+
 Delete unreferenced build prefixes whose newest object is at least two days old:
 
 ```sh

@@ -6,11 +6,14 @@ import { cleanup, rollback, type CleanupSummary, type RecordedActivation } from 
 import type { ObjectStorage } from './storage.js';
 import { storageReport, type StorageReport } from './storage-report.js';
 
+type ServingResult = 'verified' | 'slow' | 'superseded';
+
 export interface MaintenanceReceipt {
   version: 1; action: 'rollback' | 'cleanup' | 'report'; model: ModelId; targetBuildId?: string;
   authority: PublicationAuthority; startedAt: string; updatedAt: string;
   status: 'running' | 'complete' | 'failed' | 'cancelled'; cancellationRequested: boolean;
   rollbackOutcome: 'not-applicable' | 'not-attempted' | 'unconfirmed' | 'confirmed';
+  servingOutcome: 'not-applicable' | 'skipped' | 'failed' | ServingResult;
   activation?: RecordedActivation;
   summary: CleanupSummary | null; deletedObjects?: number; report?: StorageReport; error?: string;
 }
@@ -19,13 +22,15 @@ export interface MaintenanceReceipt {
 export async function maintenanceWorkflow(options: {
   action: 'rollback' | 'cleanup' | 'report'; model: ModelId; buildId?: string;
   authority: PublicationAuthority; store: ObjectStorage; receiptPath?: string; now?: number;
+  confirmServing?(recorded: RecordedActivation, signal: AbortSignal): Promise<ServingResult>;
 }): Promise<MaintenanceReceipt> {
   const path = options.receiptPath ?? 'output/maintenance.json', controller = new AbortController();
   const receipt: MaintenanceReceipt = {
     version: 1, action: options.action, model: options.model, targetBuildId: options.buildId,
     authority: options.authority, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     status: 'running', cancellationRequested: false,
-    rollbackOutcome: options.action === 'rollback' ? 'not-attempted' : 'not-applicable', summary: null
+    rollbackOutcome: options.action === 'rollback' ? 'not-attempted' : 'not-applicable',
+    servingOutcome: options.action === 'rollback' ? 'skipped' : 'not-applicable', summary: null
   };
   const persist = (): void => {
     receipt.updatedAt = new Date().toISOString();
@@ -51,6 +56,17 @@ export async function maintenanceWorkflow(options: {
         onPointerOutcome(outcome) { receipt.rollbackOutcome = outcome; persist(); },
         onActivation(recorded) { receipt.activation = recorded; persist(); }
       });
+      if (options.confirmServing) {
+        controller.signal.throwIfAborted();
+        try {
+          if (!receipt.activation) throw new Error('Rollback activation missing');
+          receipt.servingOutcome = await options.confirmServing(receipt.activation, controller.signal);
+          controller.signal.throwIfAborted();
+        } catch (error) {
+          if (!controller.signal.aborted) receipt.servingOutcome = 'failed';
+          throw error;
+        }
+      }
     } else if (options.action === 'report') {
       receipt.report = await storageReport(options.store, options.model, options.now, controller.signal);
     } else {
