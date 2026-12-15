@@ -5,6 +5,7 @@ import { CLIMB_BANDS, climbBandForNet, shownClearanceM, thermalVelocityForNetCli
 import { starReasonCode } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { METRES_PER_DEGREE } from '../map/mercator';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import { clearedGround, CONDITION_COLOUR, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legSpeeds, legWinds, roughArrival, segmentColour, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
@@ -1000,6 +1001,26 @@ describe('route reading', () => {
     expect(gapped.samples.at(-1)!.etaMs)
       .toBeCloseTo(flightMs(cumulative, length, speedMps, gapped.legSpeedMps), 6);
     expect(unforecastM(gapped.samples, gapped.values, length)).toBeGreaterThan(0);
+  });
+
+  it('counts still-air distance within a sample span, stopping at the first stall', async () => {
+    const length = 30_100, points = [{ lat: 0, lon: 0 }, { lat: length / METRES_PER_DEGREE, lon: 0 }];
+    const frames = [0, 1, 2].map(h => ({ id: 'h' + h, validMs: h * 3_600_000 }));
+    const run = (kmh: number, wind: (s: RouteSample) => RouteSampleValues | null, hours = frames) => {
+      const plan = { startMs: 0, speedMps: kmh / 3.6, minSpacingM: 6000, perFrame: 20, frames: hours };
+      const samples = planSamples(points, plan);
+      return integrateRoute(points, plan, { samples, values: samples.map(wind) }, async moved => moved.map(wind));
+    };
+    const calm = value({ windMps: 0 });
+    // The goal sample owns 27.09–30.1 km. Its arrival has wind but the first 2.91 km of its span do not.
+    const gap = await run(20, s => s.atM > 30_000 && s.frame === 'h1' ? null : calm);
+    expect(gap.values.every(v => v?.windMps === 0)).toBe(true);
+    expect(gap.unforecastM).toBeCloseTo(2910);
+    expect(roughArrival(gap.unforecastM, length)).toBe(true);
+    expect((await run(20, () => calm, frames.slice(0, 2))).unforecastM).toBeCloseTo(100);
+    const blocked = await run(5, s => s.frame === 'h1' ? null : s.frame === 'h2' ? value({ windMps: 10, windFromDeg: 0 }) : calm);
+    expect(blocked.stallAtM).toBeCloseTo(7500);
+    expect(blocked.unforecastM).toBeCloseTo(5000);
   });
 
   it('integrates WM-TIME 60 km northbound 20 km/h cases causally across frame boundaries (#701)', async () => {

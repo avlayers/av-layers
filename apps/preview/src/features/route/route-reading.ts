@@ -189,24 +189,54 @@ export interface LegWind {
   readonly partBounds?: readonly (readonly [startM: number, endM: number])[];
 }
 
+function windOnCourse(value: RouteSampleValues | null | undefined, course: number) {
+  const speed = value?.windMps;
+  if (speed == null) return null;
+  if (!speed) return { along: 0, cross: 0, u: 0, v: 0 };
+  const from = value?.windFromDeg;
+  if (from == null) return null;
+  return {
+    along: alongTrackMps(speed, from, course), cross: -speed * Math.sin((from - course) * RAD),
+    u: -speed * Math.sin(from * RAD), v: -speed * Math.cos(from * RAD)
+  };
+}
+
+const emptyLeg = () => ({
+  parts: [] as [number, number, number][], partBounds: [] as [number, number][],
+  along: 0, cross: 0, total: 0, u: 0, v: 0, dtSec: 0, distM: 0
+});
+
+function addWind(stat: ReturnType<typeof emptyLeg>, wind: NonNullable<ReturnType<typeof windOnCourse>>, start: number, end: number, m = end - start) {
+  stat.parts.push([wind.along, wind.cross, m]);
+  stat.partBounds.push([start, end]);
+  stat.along += wind.along * m;
+  stat.cross += wind.cross * wind.cross * m;
+  stat.u += wind.u * m;
+  stat.v += wind.v * m;
+  stat.total += m;
+}
+
+function legWind({ total, u, v, along, cross, parts, partBounds }: ReturnType<typeof emptyLeg>): LegWind {
+  if (!total) return { along: null, cross: null, towardDeg: null, speedMps: null };
+  const mean = windFromComponents(u / total, v / total);
+  return {
+    along: along / total, cross: Math.sqrt(cross / total),
+    towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360,
+    speedMps: mean.speedMps, parts, partBounds
+  };
+}
+
 export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[]): LegWind[] {
   const cumulative = cumulativeM(points), spans = sampleSpans(samples.map(sample => sample.atM), cumulative.at(-1) ?? 0);
   return points.slice(1).map((to, leg) => {
-    const course = bearingDeg(points[leg]!, to), parts: [number, number, number][] = [], partBounds: [number, number][] = [];
-    let along = 0, cross = 0, total = 0, u = 0, v = 0;
-    samples.forEach((_, i) => {
-      // Each sample stands for its span on every leg the span crosses, so a leg between two samples takes their wind.
-      const value = values[i], [start, end] = spans[i]!;
-      const spanStart = Math.max(start, cumulative[leg]!), spanEnd = Math.min(end, cumulative[leg + 1]!), m = spanEnd - spanStart;
-      if (m <= 0 || value?.windMps == null) return;
-      if (value.windMps === 0) { parts.push([0, 0, m]); partBounds.push([spanStart, spanEnd]); total += m; return; }
-      if (value.windFromDeg == null) return;
-      const a = alongTrackMps(value.windMps, value.windFromDeg, course), c = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
-      parts.push([a, c, m]); partBounds.push([spanStart, spanEnd]); along += a * m; cross += c * c * m; total += m;
-      u -= m * value.windMps * Math.sin(value.windFromDeg * RAD); v -= m * value.windMps * Math.cos(value.windFromDeg * RAD);
+    const course = bearingDeg(points[leg]!, to), stat = emptyLeg();
+    spans.forEach(([start, end], i) => {
+      const from = Math.max(start, cumulative[leg]!), until = Math.min(end, cumulative[leg + 1]!);
+      if (until <= from) return;
+      const wind = windOnCourse(values[i], course);
+      if (wind) addWind(stat, wind, from, until);
     });
-    const mean = windFromComponents(u / total, v / total);
-    return total ? { along: along / total, cross: Math.sqrt(cross / total), towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360, speedMps: mean.speedMps, parts, partBounds } : { along: null, cross: null, towardDeg: null, speedMps: null };
+    return legWind(stat);
   });
 }
 
@@ -261,6 +291,7 @@ function activeInterval(intervals: readonly FrameInterval[], t: number): { reado
 
 /** Result of causally integrating a route forward from `(atM = 0, etaMs = startMs)` to `length`. */
 interface CausalRouteResult {
+  readonly unforecastM: number;
   readonly legs: LegWind[];
   readonly legSpeedMps: (number | null)[];
   readonly speedSpans: SpeedSpan[];
@@ -287,7 +318,7 @@ export async function integrateRoute(
 ): Promise<CausalRouteResult> {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   if (points.length < 2 || length <= 0 || !still.samples.length) {
-    return { legs: [], legSpeedMps: [], speedSpans: [], stallAtM: null, samples: [], values: [], unreached: [] };
+    return { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], stallAtM: null, samples: [], values: [], unreached: [] };
   }
   const spans = sampleSpans(still.samples.map(sample => sample.atM), length);
   const courses = points.slice(1).map((to, leg) => bearingDeg(points[leg]!, to));
@@ -328,12 +359,7 @@ export async function integrateRoute(
     }
   }
 
-  const legStats = courses.map(() => ({
-    parts: [] as [number, number, number][],
-    partBounds: [] as [number, number][],
-    along: 0, cross: 0, total: 0, u: 0, v: 0, dtSec: 0, distM: 0
-  }));
-
+  const legStats = courses.map(emptyLeg);
   const samples: RouteSample[] = still.samples.map(sample => ({ ...sample, etaMs: Infinity, frame: null }));
   const values: (RouteSampleValues | null)[] = still.samples.map(() => null);
   const frame0 = nearestFrame(plan.frames, plan.startMs);
@@ -351,7 +377,7 @@ export async function integrateRoute(
     }
   };
 
-  let x = 0, elapsedMs = 0, nextSample = 1;
+  let x = 0, elapsedMs = 0, nextSample = 1, unforecastM = 0;
   let stalled = false, stallX = Infinity, stallMs = Infinity, stallLeg = -1;
   const maxSteps = (segments.length + intervals.length + 2) * 4;
   let steps = 0;
@@ -362,30 +388,10 @@ export async function integrateRoute(
     while (x < seg.endM - CAUSAL_EPS && steps++ < maxSteps) {
       const t = plan.startMs + elapsedMs;
       const { frame, endMs } = activeInterval(intervals, t);
-      const val = await valueAt(seg.sampleIndex, frame, t);
-      let v: number | null = plan.speedMps;
-      let hasWind = false, along = 0, cross = 0, windMps = 0, windFromDeg: number | null = null;
-      if (val?.windMps != null && (val.windMps === 0 || val.windFromDeg != null)) {
-        hasWind = true;
-        windMps = val.windMps;
-        windFromDeg = val.windFromDeg;
-        if (windMps > 0) {
-          along = alongTrackMps(windMps, windFromDeg!, course);
-          cross = -windMps * Math.sin((windFromDeg! - course) * RAD);
-        }
-        v = groundSpeedMps(plan.speedMps, along, cross);
-      }
+      const wind = windOnCourse(await valueAt(seg.sampleIndex, frame, t), course);
+      const v = wind ? groundSpeedMps(plan.speedMps, wind.along, wind.cross) : plan.speedMps;
       if (v === null) {
-        const weight = Math.max(1, seg.endM - x);
-        stat.parts.push([along, cross, weight]);
-        stat.partBounds.push([x, seg.endM]);
-        stat.along += along * weight;
-        stat.cross += cross * cross * weight;
-        stat.total += weight;
-        if (windMps > 0 && windFromDeg != null) {
-          stat.u -= weight * windMps * Math.sin(windFromDeg * RAD);
-          stat.v -= weight * windMps * Math.cos(windFromDeg * RAD);
-        }
+        addWind(stat, wind!, x, seg.endM, Math.max(1, seg.endM - x));
         stalled = true;
         stallX = x;
         stallMs = t;
@@ -412,17 +418,8 @@ export async function integrateRoute(
       pushSpan(x, x1, v);
       stat.distM += dx;
       stat.dtSec += dtSec;
-      if (hasWind) {
-        stat.parts.push([along, cross, dx]);
-        stat.partBounds.push([x, x1]);
-        stat.along += along * dx;
-        stat.cross += cross * cross * dx;
-        stat.total += dx;
-        if (windMps > 0 && windFromDeg != null) {
-          stat.u -= dx * windMps * Math.sin(windFromDeg * RAD);
-          stat.v -= dx * windMps * Math.cos(windFromDeg * RAD);
-        }
-      }
+      if (wind) addWind(stat, wind, x, x1, dx);
+      else unforecastM += dx;
       while (nextSample < still.samples.length && still.samples[nextSample]!.atM <= x1 + CAUSAL_EPS) {
         const atM = still.samples[nextSample]!.atM;
         const etaMs = plan.startMs + elapsedMs + Math.max(0, atM - x) / v * 1000;
@@ -436,19 +433,7 @@ export async function integrateRoute(
     }
   }
 
-  const legs: LegWind[] = legStats.map(stat => {
-    if (!stat.total) return { along: null, cross: null, towardDeg: null, speedMps: null };
-    const mean = windFromComponents(stat.u / stat.total, stat.v / stat.total);
-    return {
-      along: stat.along / stat.total,
-      cross: Math.sqrt(stat.cross / stat.total),
-      towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360,
-      speedMps: mean.speedMps,
-      parts: stat.parts,
-      partBounds: stat.partBounds
-    };
-  });
-
+  const legs = legStats.map(legWind);
   const wholeLegStall = stalled && stallX <= cumulative[stallLeg]! + CAUSAL_EPS;
   const legSpeedMps: (number | null)[] = legStats.map((stat, leg) => {
     if (stalled && leg > stallLeg) return null;
@@ -489,7 +474,7 @@ export async function integrateRoute(
     }
   }
 
-  return { legs, legSpeedMps, speedSpans, stallAtM, samples, values, unreached };
+  return { legs, legSpeedMps, speedSpans, stallAtM, samples, values, unreached, unforecastM };
 }
 
 /** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */
