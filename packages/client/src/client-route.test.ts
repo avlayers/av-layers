@@ -190,6 +190,12 @@ it('aligns fallback route packs from another cycle by valid time without misalig
 it('clips route sample climb to the subcloud LCL envelope with terrain-datum safety (#486)', () => {
   const cell = (value: number, support = 0, surfaceId = 'gfs-fine') => ({ value, status: 'valid' as const, support, interpolated: false, surfaceId });
   const wStar = thermalVelocityForNetClimb(2.44), groundM = 500;
+  // Cloud base meeting terrain (ground 400 m, dry top 2,400 m, SUPPORT_CUMULUS LCL 400 m, w* = 2.25 m/s) clips climbMps to null (#695).
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2400), 'usable-lift-agl': cell(2000),
+    'thermal-velocity': cell(2.25, SUPPORT_CUMULUS, 'gfs-native'),
+    'surface-lcl-msl': cell(400, 0, 'gfs-native'),
+  } })).toMatchObject({ covered: true, noLift: false, cloudBaseM: 400, wStarMps: 2.25, climbMps: null });
   // Shallow cap: 3.83 m AGL LCL beneath 2,400 m dry depth clips subcloud net climb to null.
   expect(routeSampleValues({ layers: {
     'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
