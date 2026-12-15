@@ -80,11 +80,12 @@ export function resolveChartPointer(
   const minFloorM = minInspectHeightM(view, hourIndex);
   const heightM = rawM <= minFloorM ? minFloorM : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
   if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
+    // The deck takes priority inside overlapping cloud. Compare the actual readings at both heights.
     const { cloudGap, activeCloudLayer } = cloudsAtHeight(view, hourIndex, heightM);
-    // A boundary belongs to the cloud. Keep narrow openings reachable inside the snap radius.
-    const sameSpan = cloudGap ? tolM > cloudGap.baseM && tolM < cloudGap.topM
-      : !activeCloudLayer || (tolM >= activeCloudLayer.baseM && tolM <= activeCloudLayer.topM);
-    if (sameSpan) return { hourIndex, heightM: tolM, snapTol: true };
+    const lift = cloudsAtHeight(view, hourIndex, tolM);
+    const sameSpan = cloudGap ? cloudGap.baseM === lift.cloudGap?.baseM
+      : !activeCloudLayer || activeCloudLayer === lift.activeCloudLayer;
+    if (sameSpan || Math.abs(rawM - tolM) <= 1) return { hourIndex, heightM: tolM, snapTol: true };
   }
   return { hourIndex, heightM, snapTol: false };
 }

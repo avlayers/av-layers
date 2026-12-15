@@ -134,6 +134,19 @@ describe('Windgram interaction', () => {
     chart.dispose();
   });
 
+  it('distinguishes a gap from lift just inside the Cu base tolerance', () => {
+    const s = SCENARIOS.find(s => s.id === 'spring-thermic')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 320, heightRange: 'full' });
+    const { host, pointer, text } = svgHost(view);
+    const chart = mountWindgram(host, { view, idPrefix: 'near-base' });
+    const hour = view.hours.find(h => h.label === '14')!;
+    pointer('pointermove', hour.x, heightToY(view, 2300));
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 327 m');
+    pointer('pointermove', hour.x, heightToY(view, hour.usableLiftTopM!));
+    expect(text('cursor-badge')).toBe('▲ TOL');
+    chart.dispose();
+  });
+
   it('steps through a full-height gap and stops at lift once in either direction', () => {
     const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
     const view = dateView(scenarioForecast(s), s.date, { widthPx: 320, heightRange: 'full' });
@@ -154,8 +167,14 @@ describe('Windgram interaction', () => {
     expect(text('cursor-badge')).toBe('▲ TOL');
     press('Escape');
     expect(attr('cursor-span', 'd')).toBe('');
-    pointer('pointermove', view.hours.find(h => h.label === '16')!.x, heightToY(view, 2240));
+    const x = view.hours.find(h => h.label === '16')!.x;
+    pointer('pointermove', x, heightToY(view, 2240));
     expect(text('tile-cloud-text')).toBe('Gap ↕ 129 m');
+    pointer('pointermove', x, heightToY(view, 2070));
+    expect(text('tile-cloud-text')).toBe('Cu ↕ 318 m');
+    pointer('pointermove', x, heightToY(view, 1861));
+    expect(text('tile-cloud-text')).toBe('Deck ↕ 489 m');
+    expect(text('cursor-badge')).toBe('▲ TOL');
     chart.dispose();
   });
 
