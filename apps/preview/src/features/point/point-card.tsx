@@ -116,9 +116,6 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
-  const { units, reference, theme } = intent, { timeZone } = forecast;
-  const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
-  const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   const [phone, setPhone] = useState(() => isPhoneLayout());
   useLayoutEffect(() => {
     const query = globalThis.matchMedia?.(PHONE_MEDIA);
@@ -128,7 +125,10 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
   }, []);
-  const hours = useMemo(() => phone ? [] : mapHours(point.hours ?? [], forecast.build), [phone, point.hours, forecast.build]);
+  const { units, reference, theme } = intent, { timeZone } = forecast;
+  const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
+  const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
+  const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
   const clearance = launchM !== undefined && values?.liftMslM != null ? values.liftMslM - launchM : null;
   const agl = reference === 'agl', fromLaunch = agl && (launchM !== undefined || launchPending);
   const lift = !agl ? values?.liftMslM ?? null : launchPending ? null : launchM !== undefined ? clearance : values?.liftAglM ?? null;

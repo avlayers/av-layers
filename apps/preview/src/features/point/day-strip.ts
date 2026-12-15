@@ -89,7 +89,7 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
 
 /** The hours the map can select: a point's outlook hours past the map's last frame leave the strip. */
 export function mapHours(hours: readonly PointHour[], build: PinnedBuild | null): readonly PointHour[] {
-  if (!build) return hours;
+  if (!build || !hours.length) return hours;
   const ids = new Set(renderedFrames(build.manifest).map(frame => frame.id));
   return hours.every(hour => ids.has(hour.id)) ? hours : hours.filter(hour => ids.has(hour.id));
 }
