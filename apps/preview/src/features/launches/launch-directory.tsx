@@ -70,7 +70,7 @@ export function LaunchDirectory({
   const pendingFocusRef = useRef<{ readonly scope: string; readonly index: number } | null>(null);
 
   useEffect(() => {
-    document.title = 'Launches · Windmark';
+    document.title = 'Launches · AV Layers';
   }, []);
 
   useEffect(() => {
