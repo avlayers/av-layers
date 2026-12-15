@@ -392,6 +392,7 @@
       justify-content: center;
       gap: 0;
     }
+    .point-chart-ceiling { font-size: .66rem; padding: 0 3px; gap: 0; }
     .point-info-trigger .point-info-coords {
       display: none;
     }
@@ -416,5 +417,23 @@
   /* The ⓘ would sit on the open point card; it returns when the card closes. */
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
-  .point-summary [data-below-launch] { color: var(--av-text-error); }
+  .ceiling-button { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+  .point-line .ceiling-button > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .25em; }
+  .ceiling-levels { white-space: pre-line; padding: 12px; border-radius: 8px; line-height: 1.6; }
+  .point-chart-ceiling {
+    position: absolute;
+    z-index: 5;
+    top: -10px;
+    left: 4px;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: var(--av-radius-pill);
+    background: var(--av-surface);
+    box-shadow: var(--av-shadow-raised);
+    font-size: .75rem;
+  }
+  .ceiling-button [data-below-launch] { color: var(--av-text-error); }
 }

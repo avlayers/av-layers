@@ -54,7 +54,45 @@ function precipCueText(
   return `Precip ${rate} (${kind}, ${total})`;
 }
 /** A height that may sit below its reference, with a true minus. */
-export const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
+const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
+
+export const aboveLaunch = (m: number, units: UnitSystem) =>
+  `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
+
+export function Ceiling({ id, values, units, reference, launch, pending, ground, select }: {
+  id: string;
+  values?: PointCardValues | null;
+  units: UnitSystem;
+  reference: 'agl' | 'msl';
+  launch?: number;
+  pending?: boolean;
+  ground?: number | null;
+  select(reference: 'agl' | 'msl'): void;
+}) {
+  const msl = reference === 'msl';
+  const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
+  const below = clearance !== null && clearance < 0;
+  const fromLaunch = launch != null || pending;
+  const height = msl ? values?.liftMslM : pending ? null : fromLaunch ? clearance : values?.liftAglM;
+  const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
+  const model = values?.modelGroundM;
+  const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
+  const level = (m: number) => formatAltitude(m, units) + ' MSL';
+  return <>
+    {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
+      <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
+        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
+      </button>}
+    {mismatch && <>
+      <button type="button" aria-label="Terrain" popovertarget={id} class="ceiling-button"><Glyph id="step" width={12} height={12} /></button>
+      <span popover="auto" id={id} class="ceiling-levels">
+        {launch != null && `Launch ${level(launch)}\n`}
+        {`Ground ${level(ground)}`}
+        {model != null && `\nModel ground ${level(model)}`}
+      </span>
+    </>}
+  </>;
+}
 
 const NO_STORM_DATA = 'No storm data';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };

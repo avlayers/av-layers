@@ -2,7 +2,7 @@
 // distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
 
 import { isHazard, type RouteSampleValues } from '@av/client';
-import { shownClearanceM } from '@av/contracts/units';
+import { shownClearanceM, updraftClimbBand } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -377,7 +377,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const slot of labelSlots(input, layout)) {
     const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
-    const chip = chips ? liftChipMarkup(slot.x, 31, column?.wStarMps ?? null, lift) : null;
+    const chip = chips ? liftChipMarkup(slot.x, 31, updraftClimbBand(column?.wStarMps ?? null), lift) : null;
     parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), chip?.markup ?? '', text(slot.x, 31, lift, `text-anchor="middle" class="wg-lift"${chip ? ` data-ink="${chip.ink}"` : ''}`),
       text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));
   }

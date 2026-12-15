@@ -184,6 +184,7 @@ interface BandWindPeak {
 
 /** One hour at a point as the point card shows it; null where the hour lacks a value. */
 export interface PointCardValues {
+  readonly modelGroundM?: number | null;
   /** The 10 m wind: the bearing it blows from, its speed and the gust. */
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
@@ -414,6 +415,7 @@ export function pointCardValues(
     ...(precipOutlook ? { precipOutlook: true } : {}),
     aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
     ...(bands ?? {}),
+    modelGroundM: frame.profile?.modelTerrainM ?? null,
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
     climbMps: usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null,

@@ -1,5 +1,5 @@
 import { outlookDayName } from '@av/client';
-import { displayedWindSpeed } from '@av/contracts/units';
+import { cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -115,7 +115,7 @@ export function renderWindgramSvg(
     `</defs>`,
     // The altitude axis in one group, which a panning host pins at its left edge (point-windgram.ts).
     `<g data-wg-axis=""><rect class="wg-frame" width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="var(--wg-frame)"/>` +
-      heightAxisHeader(view.left - 8, system) + heightAxisLabels(view, system) +
+      heightAxisHeader(view.left - 8, system, true) + heightAxisLabels(view, system) +
       text(view.left - 8, view.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"') + '</g>',
     `<g clip-path="url(#${id}-plot)"><rect class="wg-plot" x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="var(--wg-plot)"/>`,
   ];
@@ -292,10 +292,14 @@ export function renderWindgramSvg(
     const x = panel ? labelX(tick.x, panel.left, panel.left + panel.width) : labelX(tick.x);
     // An outlook column's lift figure sits on whole m/s or 100 ft/min, marked `~`, and is muted.
     const outlook = tick.hourIndex !== null && view.sourceHours[tick.hourIndex]?.outlook === true;
-    const lift = convertQuantity(hour?.thermalVelocityMps, 'lift', system), step = system === 'metric' ? 1 : 100;
+    const source = tick.hourIndex === null ? null : view.sourceHours[tick.hourIndex];
+    const peak = source && source.mapLift.msl?.status !== 'no-usable-lift' ? cappedPeakNetClimbMps(
+      source.thermalVelocityMps, source.mapLift.mslM, source.mapLift.agl?.value ?? null, hour?.usableLiftTopM ?? null,
+    ) : null;
+    const lift = convertQuantity(peak, 'lift', system), step = system === 'metric' ? 1 : 100;
     const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);
     const liftY = stitched ? 41.5 : 31;
-    const chip = chips ? liftChipMarkup(x, liftY, hour?.thermalVelocityMps ?? null, liftStr) : null;
+    const chip = chips ? liftChipMarkup(x, liftY, climbBandForNet(peak), liftStr) : null;
     parts.push(text(x, stitched ? 28 : 16, tick.label, `text-anchor="middle" class="wg-hour wg-hour-top${stitched ? ' wg-hour-stitched' : ''}"`));
     if (outlook) parts.push('<g class="wg-lift-outlook">');
     if (chip) parts.push(chip.markup);

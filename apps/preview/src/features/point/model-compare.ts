@@ -180,7 +180,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     modes.append(modeBtn('hour', 'Selected Hour', !selectedClock), modeBtn('peak', 'Daily Peak'));
     const table = element('table', undefined, 'model-compare-table');
     const head = element('tr');
-    head.append(element('th', 'Model'), ...days.map(day => element('th', formatShortDayLabel(day))));
+    head.append(element('th', 'Peak net'), ...days.map(day => element('th', formatShortDayLabel(day))));
     table.createTHead().append(head);
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone, ...(repeated ? { timeZoneName: 'shortOffset' } : {}), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const dayTargets = mode === 'hour' && selectedClock ? days.map(day => comparisonInstant(day, selectedMs, timeZone)) : [];
