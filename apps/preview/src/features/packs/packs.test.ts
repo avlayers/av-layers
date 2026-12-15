@@ -1,7 +1,10 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { SITE_TILES } from '../sites/site-tiles';
+import * as download from './pack-download';
 import { createLaunchPacks, createPacks, followsSaved } from './packs';
-import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, packAge, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './pack-store';
+import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, packAge, PackQuotaError, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './pack-store';
 import { launchPack, ROUTE_PACK } from './pack-ids';
 import { PACK_CHANNEL } from '../../platform/discovery';
 
@@ -212,6 +215,49 @@ it('packs a route when it is asked for, and at most eight saved launches', async
   await packs.sync({ launches: Array.from({ length: 10 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` })), recent: [], route: null });
   expect(packs.state.value.packs).toHaveLength(8);
   packs.dispose();
+});
+
+it('sweeps a displaced launch only after its replacement finishes with a live held run', async () => {
+  const { packs } = device(), db = await openPackStore(), sync = vi.spyOn(download, 'syncPack');
+  const launches = Array.from({ length: 9 }, (_, index) => ({ lat: 40 + index, lon: 7, name: `Launch ${index}` }));
+  const oldest = launches.at(-1)!, id = launchPack(launches[0]!);
+  const saved = { launches, recent: [], route: null };
+  const build = { model: 'gfs', buildId: 'held', cycle: new Date().toISOString(), throughMs: Date.now() + 86_400_000, held: true };
+  const ready = { whole: true, siteVersion: SITE_TILES.version, airspaceTag: AIRSPACE_TAG, builds: [build] };
+  try {
+    await packs.retitle({ ...saved, launches: launches.slice(1) });
+    for (const pack of packs.state.value.packs) await db.put('packs', { ...pack, ...ready });
+    await markPoint(db, build.buildId, oldest);
+    await packs.sync(saved);
+    expect(sync).toHaveBeenCalledTimes(8);
+    expect(packs.state.value.failed).toBe('network');
+    expect(packs.state.value.packs.filter(pack => pack.whole)).toHaveLength(8);
+    expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
+
+    sync.mockRejectedValueOnce(new PackQuotaError());
+    await packs.sync(saved, true, id);
+    expect(packs.state.value.failed).toBe('full');
+    expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
+
+    sync.mockImplementationOnce(async (_deps, _id, signal) => {
+      packs.cancel();
+      throw signal.reason;
+    });
+    await packs.sync(saved, true, id);
+    expect(await hasPoint(db, build.buildId, oldest)).toBe(true);
+
+    // A completed transfer with missing chunks is still partial.
+    for (const whole of [false, true]) {
+      sync.mockImplementationOnce(async () => {
+        const replacement = { ...(await db.get('packs', id))!, ...ready, whole };
+        await db.put('packs', replacement);
+        return replacement;
+      });
+      await packs.sync(saved, true, id);
+      expect(packs.state.value.packs).toHaveLength(whole ? 8 : 9);
+      expect(await hasPoint(db, build.buildId, oldest)).toBe(!whole);
+    }
+  } finally { sync.mockRestore(); db.close(); packs.dispose(); }
 });
 
 it('lists packs where the browser has no storage estimate, and leaves a pack that stopped short not whole', async () => {
