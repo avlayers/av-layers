@@ -33,14 +33,28 @@ const tagWidth = (text: string) => text.length * TAG_CHAR + 6;
 /** y of `m` on `scale`, unclamped: the plot clip cuts what falls outside. */
 const rawY = (scale: WindgramScale, m: number) => scale.bottom - (m - scale.floorM) / (scale.topM - scale.floorM) * (scale.bottom - scale.top);
 
+function boundary(zone: ChartAirspace, limit: ChartLimit | null, hour: PublishedForecastHour | undefined) {
+  if (!limit || (zone.equipment && limit.agl && hour?.fineTerrainM == null && hour?.modelTerrainM == null)) return null;
+  return limitHeightM(limit, hour);
+}
+
 /** Floor and ceiling lines for each airspace along `runs`: each run a line through x and the profile hour drawn there. */
 export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly ChartAirspace[], runs: readonly (readonly { x: number; hour: PublishedForecastHour | undefined }[])[]): string {
   let row = 0;
   return airspace.map(zone => {
-    const line = (limit: ChartLimit | null, dash: boolean) => limit && !(zone.equipment && limit.agl &&
-      runs.some(run => run.some(({ hour }) => hour?.fineTerrainM == null && hour?.modelTerrainM == null)))
-      ? `<path d="${runs.map(run => run.map(({ x, hour }, i) => `${i ? 'L' : 'M'}${fmt(x)} ${fmt(rawY(scale, limitHeightM(limit, hour)))}`).join('')).join('')}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>`
-      : '';
+    const line = (limit: ChartLimit | null, dash: boolean) => {
+      if (!limit) return '';
+      let path = '';
+      for (const run of runs) {
+        let draw = false;
+        for (const { x, hour } of run) {
+          const height = boundary(zone, limit, hour);
+          if (height !== null) path += `${draw ? 'L' : 'M'}${fmt(x)} ${fmt(rawY(scale, height))}`;
+          draw = height !== null;
+        }
+      }
+      return path ? `<path d="${path}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>` : '';
+    };
     if (zone.equipment) {
       const x = runs[0]?.[0]?.x;
       if (x === undefined) return '';
@@ -130,13 +144,17 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
   const labels = new Map<string, number>();
   const equipment = airspace.map(zone => {
     const code = zone.equipment;
-    if (!code || zone.terrainMissing || (zone.floorM ?? -Infinity) >= scale.topM || (zone.ceilingM ?? Infinity) <= scale.floorM) return '';
+    if (!code || (zone.floorM ?? -Infinity) >= scale.topM || (zone.ceilingM ?? Infinity) <= scale.floorM) return '';
     return (zone.spans ?? [[zone.fromM, zone.toM]]).map(([fromM, toM]) => {
       const box = routeBoxRect(scale, x, { ...zone, fromM, toM });
       if (box.width <= 0 || box.height <= 0) return '';
       const key = `${Math.round(box.x)},${Math.round(box.y)}`, row = labels.get(key) ?? 0;
       labels.set(key, row + 1);
-      return `<g class="wg-as"><title>${escapeMarkup(zone.tag)}</title><rect class="wg-as-line" data-ceiling="" x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}"/>${equipmentLabel(box.x, box.y + 12 * (row + 1), code)}</g>`;
+      const known = zone.floorM ?? zone.ceilingM;
+      const outline = zone.terrainMissing
+        ? known === null ? '' : `<path class="wg-as-line" data-ceiling="" d="M${fmt(box.x)} ${fmt(rawY(scale, known))}h${fmt(box.width)}"/>`
+        : `<rect class="wg-as-line" data-ceiling="" x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}"/>`;
+      return `<g class="wg-as"><title>${escapeMarkup(zone.tag)}</title>${outline}${equipmentLabel(box.x, box.y + 12 * (row + 1), code)}</g>`;
     }).join('');
   }).join('');
   return { shade, line: equipment + line };
@@ -171,8 +189,9 @@ export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirsp
 
 /** The airspace over the point in `hour` (flight levels at its pressure), in readout order. */
 export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirspace[], hour: PublishedForecastHour | undefined) {
-  const height = (limit: ChartLimit | null) => limit && limitHeightM(limit, hour);
-  return ordered(scale, airspace.map(zone => ({ tag: zone.tag, nogo: isNoGo(zone), floor: height(zone.floor), ceiling: height(zone.ceiling) })));
+  return ordered(scale, airspace.map(zone => ({
+    tag: zone.tag, nogo: isNoGo(zone), floor: boundary(zone, zone.floor, hour), ceiling: boundary(zone, zone.ceiling, hour)
+  })));
 }
 
 /**

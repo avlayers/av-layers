@@ -221,16 +221,17 @@ export async function airspaceAlong(
   const groundIn = (fromM: number, toM: number) => {
     const inReach = (heights: ArrayLike<number>) => Array.from(heights).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
     const lows = inReach(groundLow), highs = inReach(ground);
-    return { low: lows.length ? Math.min(...lows) : 0, high: highs.length ? Math.max(...highs) : null };
+    return { low: lows.length ? Math.min(...lows) : null, high: highs.length ? Math.max(...highs) : null };
   };
   const zones = [...runs.values()].flat().map(({ props, fromM, toM, spans }) => {
     const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
     const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND', unknownTop = agl(ceiling) && high === null;
+    const unknownFloor = props.e && agl(floor) && !isSurface(floor) && low === null;
     return {
       ...identity(props, floor, ceiling), fromM, toM, ...spans.length > 1 ? { spans } : {},
-      floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
+      floorM: isSurface(floor) || unknownFloor ? null : agl(floor) ? limitMetres(floor) + (low ?? 0) : floorLowM(floor),
       ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
-      ...props.e && (unknownTop || (agl(floor) && !isSurface(floor) && high === null)) ? { terrainMissing: true } : {},
+      ...props.e && (unknownTop || unknownFloor) ? { terrainMissing: true } : {},
       ...floor.u === 'FL' ? { flFloor: true } : {},
       boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !unknownTop
     };

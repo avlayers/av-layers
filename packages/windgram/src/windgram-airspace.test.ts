@@ -18,6 +18,17 @@ describe('pointZonesAt', () => {
     expect(svg.match(/data-ceiling/g)).toHaveLength(2);
   });
 
+  it('breaks only the AGL boundary where terrain is missing', () => {
+    const zone = { tag: 'TMZ G', kind: 'radio', equipment: 'TMZ', cls: 'G', floor: { m: 500, agl: true, text: '500 AGL' }, ceiling: { m: 2000, text: '2000' } } as const;
+    const hour = { modelTerrainM: 500 } as never;
+    const run = [0, 10, 20, 30, 40].map(x => ({ x, hour: x === 20 ? undefined : hour }));
+    const svg = airspaceLinesMarkup(scale, [zone], [run]);
+    expect(svg).toContain('M0 160L10 160M30 160L40 160');
+    expect(svg).toContain('M0 110L10 110L20 110L30 110L40 110');
+    expect(svg).toContain('>TMZ</text>');
+    expect(pointZonesAt(scale, [zone], undefined)[0]).toMatchObject({ floor: null, ceiling: 2000 });
+  });
+
   it('names the zones over the point in readout order, flight levels on the hour, only the lowest floor above the chart', () => {
     const hour = { levels: [level(1000, 100), level(850, 1500), level(700, 3100)], modelTerrainM: 400, fineTerrainM: null } as never;
     const zones = pointZonesAt(scale, [
@@ -65,6 +76,10 @@ describe('charts', () => {
       expect(line).toContain('width="17"');
       expect(routeBoxAt(scale, [tmz], 3000, 800)).toBeUndefined();
       expect(routeZonesAt(scale, [tmz], 1800, 1900)).toEqual([]);
+      const missing = routeAirspaceMarkup(scale, x, [{ ...tmz, terrainMissing: true }]);
+      expect(missing.line).toContain('>TMZ</text>');
+      expect(missing.line).toContain('M0 160h17');
+      expect(missing.line).not.toContain('<rect');
     });
 
     it('hatches each volume and draws individual [floor, ceiling] perimeters without joining unrelated heights', () => {

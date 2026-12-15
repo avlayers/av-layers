@@ -83,6 +83,16 @@ describe('airspace query', () => {
     expect(r99).toMatchObject({ floorM: expect.closeTo(452.4, 3), ceilingM: expect.closeTo(1204.8, 3) });
   });
 
+  it('keeps the equipment label when only one AGL boundary has terrain', async () => {
+    const source = build([{ record: record({ type: 5, icaoClass: 6, lowerLimit: FT(500, 0), upperLimit: FT(1000, 0) }), geometry: square(-71, 45, 5) }]);
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const route = [{ lat: 45, lon: -71 }, { lat: 45, lon: -70.99 }];
+    const low = await read(route, [900, 900], [NaN, NaN]);
+    expect(low.zones[0]).toMatchObject({ equipment: 'TMZ', terrainMissing: true, floorM: null, ceilingM: expect.closeTo(1204.8, 3) });
+    const high = await read(route, [NaN, NaN], [300, 300]);
+    expect(high.zones[0]).toMatchObject({ equipment: 'TMZ', terrainMissing: true, floorM: expect.closeTo(452.4, 3), ceilingM: null });
+  });
+
   it('marks the stretch of a tile that failed unknown, keeps the zones of the tiles that loaded, and never joins across it', async () => {
     // 5.6 → 6.2 E along 45.9 crosses the z7 tile edge at 5.625 E; the western tile fails.
     try {
