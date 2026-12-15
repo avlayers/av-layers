@@ -14,9 +14,10 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
   guard (`shrinkGuard`) stops a build that loses over 5% of all airspace or 20% of a country's.
 - `airspace-channel.ts` loads `airspace-layer.ts` the first time the ⋯ Airspace switch (`Z`) is on. The layer reads
   `/airspace/<AIRSPACE_TAG>/7/<x>/<y>.pbf` through the `av-airspace` protocol, which answers tiles absent from
-  `tiles.json` as empty. It draws from z8: edges (dashed for radio, caution and notice zones), a tint band inside strong
-  areas other than MATZ (floor at most 3,500 m; at z8–z9 only no-go, caution and ground-up ones), and floor labels from
-  z10. Higher floors keep a faint edge. Layer order: `sky-layer-order.ts`.
+  `tiles.json` as empty. It draws from z7: at z7 strong non-notice edges and a lighter tint band inside no-go, caution
+  and ground-up areas (floor at most 3,500 m); from z8 full edges including MATZ (notice) and faint high-floor edges
+  (dashed for radio, caution and notice zones); and from z10 quiet tint bands and floor labels. Layer order:
+  `sky-layer-order.ts`.
 - With the switch on, the Windgram and the route profile draw the floor and ceiling of each airspace over the point or
   along the route (`airspace-query.ts`, loaded on first use, decodes the same tiles; `airspace-tiles.ts` fetches them
   for the map and the query alike). Flight levels follow each hour's pressure; route stretches are read every ~100 m.

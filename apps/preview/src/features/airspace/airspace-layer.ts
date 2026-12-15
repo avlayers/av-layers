@@ -8,8 +8,8 @@ import { AIRSPACE_MIN_ZOOM, AIRSPACE_TAG } from './airspace-release';
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
 const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
 const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
-/** Nothing draws below z8; labels from z10. */
-const MIN_ZOOM = AIRSPACE_MIN_ZOOM, LABEL_ZOOM = 10;
+/** Nothing draws below z7; z7 shows strong non-notice overview, z8 adds full edges, z10 adds quiet bands and floor labels. */
+const MIN_ZOOM = AIRSPACE_MIN_ZOOM, FULL_ZOOM = 8, LABEL_ZOOM = 10;
 /** Floors above this are subdued: a faint edge, no band, no label (plan §4.3). */
 const STRONG_FLOOR_M = 3500;
 /** Metres per CSS pixel at the equator on MapLibre's 512 px world at z0. */
@@ -28,10 +28,10 @@ const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 
  * small areas. The equator's scale under-reads, so the cap errs small.
  */
 function band(scale: number): ExpressionSpecification {
-  const stops = [8, 9, 10, 11, 12, 13, 14].flatMap(zoom => [zoom, ['*', scale, ['min', bandPx(zoom), ['*', ['get', 'r'], 2 ** zoom / EQUATOR_M_PER_PX / 2]]]]);
+  const stops = [7, 8, 9, 10, 11, 12, 13, 14].flatMap(zoom => [zoom, ['*', scale, ['min', bandPx(zoom), ['*', ['get', 'r'], 2 ** zoom / EQUATOR_M_PER_PX / 2]]]]);
   return ['interpolate', ['exponential', 2], ['zoom'], ...stops] as ExpressionSpecification;
 }
-const bandPx = (zoom: number) => Math.min(9, 3 + 1.5 * (zoom - MIN_ZOOM));
+const bandPx = (zoom: number) => zoom < FULL_ZOOM ? 2 : Math.min(9, 3 + 1.5 * (zoom - FULL_ZOOM));
 
 function colours(theme: MapTheme) {
   const { airspaceControl, airspaceNoGo, textHalo } = themeOption(theme).basemap;
@@ -73,8 +73,9 @@ export function airspaceFailedIn({ west, south, east, north }: { west: number; s
 }
 
 /**
- * Airspace from the deployed openAIP release (see README): edges from z8, a tint band inside strong areas, and floor labels
- * from z10. Installed on the first show and after each style load; hidden while off or peeking, when MapLibre loads none of its tiles.
+ * Airspace from the deployed openAIP release (see README): strong non-notice overview from z7, full edges from z8, a tint
+ * band inside strong areas, and quiet bands with floor labels from z10. Installed on the first show and after each style
+ * load; hidden while off or peeking, when MapLibre loads none of its tiles.
  */
 export class AirspaceLayer {
   private shown = false;
@@ -130,14 +131,14 @@ export class AirspaceLayer {
         attribution: `© <a href="https://www.openaip.net" target="_blank">openAIP</a> (CC BY-NC 4.0), ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
       });
     } catch { return; }
-    // MATZ (notice) and high floors: a thin edge.
-    const width = (strongPx: ExpressionSpecification | number) => ['case', ['all', strong, ['!=', kind, 'notice']], strongPx, 0.8] as ExpressionSpecification;
-    const edgeWidth = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification;
-    const edgeOpacity = ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35] as ExpressionSpecification;
-    // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
-    // No-go, caution and ground-up areas carry it from z8; the rest from z10, with the labels.
-    // MATZ (notice) carries none.
     const banded = ['any', loud, fromGround] as ExpressionSpecification, tinted = ['all', strong, ['!=', kind, 'notice']] as ExpressionSpecification;
+    // MATZ (notice) and high floors: suppressed below z8, then a thin edge.
+    const width = (strongPx: ExpressionSpecification | number) => ['case', tinted, strongPx, 0.8] as ExpressionSpecification;
+    const edgeWidth = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.0, 0.75]), FULL_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification;
+    const edgeOpacity = ['step', ['zoom'], ['case', tinted, 1, 0], FULL_ZOOM, ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35]] as ExpressionSpecification;
+    // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
+    // No-go, caution and ground-up areas carry it from z7; the rest from z10, with the labels.
+    // MATZ (notice) carries none.
     const bandPaint = { 'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5), 'line-opacity': 0.22 };
     map.addLayer({
       id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', tinted, banded]),

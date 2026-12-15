@@ -23,7 +23,7 @@ import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, 
 
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 const siteRelease = vi.hoisted(() => ({ version: '' }));
-vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 8 }));
+vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 7 }));
 vi.mock('../sites/site-tiles', async () => {
   const actual = await vi.importActual<{ SITE_TILES: { readonly version: string; readonly keys: readonly number[] } }>('../sites/site-tiles');
   siteRelease.version = actual.SITE_TILES.version;
