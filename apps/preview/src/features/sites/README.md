@@ -12,9 +12,9 @@ ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
 rules): a green disc for a good direction, a green ring for a possible or
 terrain-estimated one or a launch gust from 30 km/h, faded for a tailwind,
 strong wind, a launch gust from 36 km/h, rough air aloft or lee 750 m up. The
-launch gust is the raw published `wind-gust-10m` speed; until it arrives a launch is at best a ring, so its
-arrival can only promote a ring to a disc (builds without the hazard layers keep
-the mean-wind fit). Where the build stores the gust as a map field, every launch
+launch gust is the raw published `wind-gust-10m` speed. Both green marks require
+a finite gust, wind aloft and complete, clear weather and wind checks for this
+build and hour. Where the build stores the gust as a map field, every launch
 in view also reads it from the field's native cells ([launch-gust.ts](launch-gust.ts),
 loaded on first use): the batch's cells and weights, each cell at the top of its
 storage step, so the map never marks a launch greener than the batch would. A
@@ -24,7 +24,7 @@ nothing and leaves the launch to the batch. Until the hour's map gust lands,
 fails or times out (2.5 s from the hour's wind, 8 s at most),
 launches without a batch gust stay plain. Its chunks have their own 2 MiB cache (emptied with the map's),
 so they evict only older gust chunks; a zoom or a pan past the loaded box reads
-again only where a launch in view reads nothing. Calm wind, all-round launches and unknown directions stay plain. Red rings mark same-hour gust, rain and storm hazards; grey rings mark unevaluated hazards. [site-hazards.ts](site-hazards.ts) reads one bounded batch of visible launches nearest the map centre after it settles. Search rows carry the same green mark (faded when off) and the same hazard glyph or unevaluated ring.
+again only where a launch in view reads nothing. Calm wind, all-round launches and unknown directions stay plain. A red disc with ! replaces the wing for a known hazard. A broken ring with ? marks incomplete weather. [site-hazards.ts](site-hazards.ts) reads one bounded batch of visible launches nearest the map centre after it settles. Search uses the same priority.
 
 The search button on the right rail (or `/`) finds launches, ignoring case
 and accents. Every typed word must be in the launch's name, its English

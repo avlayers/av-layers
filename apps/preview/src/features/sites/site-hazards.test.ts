@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assessHour, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
-import { finishStarRating, rateStarColumn, starReasonCode, type StarModel } from '@av/soaring';
+import { nativeMethodId } from '@av/contracts/layers';
+import { finishStarRating, rateStarColumn, STAR_CHECK_WIND_PROFILE_MISSING, starReasonCode, type StarModel } from '@av/soaring';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
 import { FIT_CROSS, FIT_OFF, FIT_ON, launchFit } from './launch-fit';
@@ -8,7 +9,9 @@ import { SiteHazards } from './site-hazards';
 import { gustReader, type GustLoad } from './launch-gust';
 
 const layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
-const build = { manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} } } } as unknown as PinnedBuild;
+const starBuild = (methodId: string) => ({ manifest: { buildId: 'b1', layers,
+  descriptors: { maxSampleValues: 256, layers: { 'star-rating': { methodId } } } } }) as unknown as PinnedBuild;
+const build = starBuild(nativeMethodId('star-rating'));
 const site = { lat: 46, lon: 7 };
 const frame = (id = 'f1', overrides: Record<string, { status: string; value: number | null }> = {}) => ({ id, layers: {
   ...Object.fromEntries(layers.map(layer => [layer, { status: 'valid', value: layer === 'star-rating' ? 5 : 0 }])), ...overrides
@@ -34,6 +37,20 @@ it('overlays a same-hour hazard, keeps direction separate and marks missing inpu
   expect(hazards.mark(site)).toBe('hazard');
   expect(samples.mock.calls[0]![1]).toMatchObject({ points: [site], frames: ['f1'], layers, priority: 'background' });
   hazards.cancel();
+});
+
+it('withholds clear with finite samples but incomplete wind checks', async () => {
+  vi.useFakeTimers();
+  const missing = starReasonCode({ status: 'valid', stars: 5, factor: 'climb', flags: 0, checks: STAR_CHECK_WIND_PROFILE_MISSING });
+  for (const [source, reason] of [[starBuild('native-star-rating-v7'), 0], [build, missing]] as const) {
+    const hour = frame('f1', { 'star-rating-reason': { status: 'valid', value: reason } });
+    const hazards = new SiteHazards({ samples: vi.fn().mockResolvedValue(result(hour)) }, vi.fn());
+    hazards.update(source, 'f1', [site]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hazards.gust(site)).toBe(0);
+    expect(hazards.mark(site)).toBe('unknown');
+    hazards.cancel();
+  }
 });
 
 it('reads the storm bolt where the build publishes its level, in place of CAPE', async () => {
@@ -122,7 +139,7 @@ it('enforces raw launch gust limits across instantaneous, 1h-max, and 3h-max pro
   const hour = (id: string, gust: { status: string; value: number | null }, hours = 1) => ({ ...frame(id, { 'wind-gust-10m': gust }),
     intervalStart: '2026-12-10T12:00:00Z', intervalEnd: new Date(Date.parse('2026-12-10T12:00:00Z') + hours * 3_600_000).toISOString() });
   const buildFor = (id: string, timeSupport: string) => ({
-    manifest: { ...build.manifest, buildId: id, descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport } } } }
+    manifest: { ...build.manifest, buildId: id, descriptors: { maxSampleValues: 256, layers: { ...build.manifest.descriptors.layers, 'wind-gust-10m': { timeSupport } } } }
   }) as unknown as PinnedBuild;
 
   // Undefined with nothing to read (no build, or one without the five layers), null while unread.
@@ -382,8 +399,7 @@ describe('the map gust', () => {
 
 it('agrees with assessHour on night hazards from star-rating v12', async () => {
   vi.useFakeTimers();
-  const v12 = { ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors,
-    layers: { 'star-rating': { methodId: 'native-star-rating-v12' } } } } } as unknown as PinnedBuild;
+  const v12 = starBuild('native-star-rating-v12');
   const model: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
   const nightFrame = (id: string, gustMps: number, lowWindMps: number, rainMmHr: number): FrameSample => {
     const rating = finishStarRating(rateStarColumn({
