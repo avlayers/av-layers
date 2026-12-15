@@ -161,7 +161,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 65_000, firstForecast: 65_000, lazy: 140_000,
+      browserBundleBudget({ entry: 65_000, firstForecast: 65_000, lazy: 145_000,
         feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 18_000 },
         css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } }),
       {
@@ -185,7 +185,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     build: {
       outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
       terserOptions: { compress: { passes: 3 } },
-      rollupOptions: { input: fileURLToPath(new URL('launches.html', import.meta.url)) }
+      rollupOptions: { output: { chunkFileNames: 'assets/l-[hash].js' }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
   });
 }
@@ -213,7 +213,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 778_000, lazy: 240_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 780_000, lazy: 245_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
@@ -228,6 +228,6 @@ export default defineConfig(({ mode }) => ({
     cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
-    rollupOptions: { input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
+    rollupOptions: { output: { chunkFileNames: 'assets/m-[hash].js' }, input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
   }
 }));

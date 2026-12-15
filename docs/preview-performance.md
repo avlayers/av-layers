@@ -312,15 +312,15 @@ logs). Any other change states its measured delta in its pull request.
 | Group | Cap set by | Why |
 | --- | --- | --- |
 | Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
-| First-forecast JS (`index.html`) | #651, 15 Dec 2026 | MapLibre GL, deck.gl/luma.gl wind and lift, pinned-run fallback notices, and airspace query |
-| Lazy JS (`index.html`) | #651, 15 Dec 2026 | `@av/windgram` charts, route planner, `.xctsk` task exports, and offline download panel |
+| First-forecast JS (`index.html`) | #802, 15 Dec 2026 | Launch checks, altitude reference, cell-aligned clouds and flight windows |
+| Lazy JS (`index.html`) | #802, 15 Dec 2026 | Charts, equipment zones, parent warnings and held point inventory |
 | Entry CSS (`index.html`) | #651, 15 Dec 2026 | Shared app tokens and startup chrome |
 | First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch elevation header, 320 px narrow card layout, and rem font sizes |
 | Lazy CSS (`index.html`) | #651, 15 Dec 2026 | Windgram, route, airspace, and offline pack styles |
 | Worker | #651, 15 Dec 2026 | The MapLibre GL worker |
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #494, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
-| Launches Lazy JS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage` and synchronized `@av/windgram/launch-deck` (Windgram, Meteogram, Sounding, Models) |
+| Launches Lazy JS (`launches.html`) | #802, 15 Dec 2026 | Chart deck, daylight comparison, parent warnings and bottom time bar |
 | Launch downloads | #622 | On-demand launch pack operations, shared imports stay in the launch budget |
 | Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
 | Launches Lazy CSS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |
