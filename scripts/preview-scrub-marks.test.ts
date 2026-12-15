@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   checkFinalScrubPaint,
+  checkScrubSteps,
   createRequestTracker,
   parseScrubOptions,
   scrubPaints,
@@ -77,6 +78,48 @@ it('keeps quiet() false while HTTP requests remain in flight', () => {
   expect(tracker.isQuiet(1_500)).toBe(true);
 });
 
+it('fails scrub step assertions when presses clamp on a repeated frame or select no hour', () => {
+  const advancing = [
+    mark('requested', 10, { frame: 'f001', generation: 1 }),
+    mark('requested', 105, { frame: 'f002', generation: 2 }),
+    mark('requested', 205, { frame: 'f003', generation: 3 }),
+    mark('requested', 305, { frame: 'f004', generation: 4 }),
+    mark('requested', 405, { frame: 'f005', generation: 5 }),
+    mark('requested', 505, { frame: 'f004', generation: 6 })
+  ];
+  expect(checkScrubSteps(advancing, [100, 200, 300, 400, 500], Infinity)).toEqual({
+    ok: true,
+    initialFrame: 'f001',
+    frames: ['f002', 'f003', 'f004', 'f005', 'f004'],
+    distinctFrames: ['f002', 'f003', 'f004', 'f005'],
+    errors: []
+  });
+
+  // Clamped on initial frame and every subsequent press (reproduces 2-frame fixture clamping at f002):
+  const clamped = [
+    mark('requested', 10, { frame: 'f002', generation: 1 }),
+    mark('requested', 105, { frame: 'f002', generation: 2 }),
+    mark('requested', 205, { frame: 'f002', generation: 3 }),
+    mark('requested', 305, { frame: 'f002', generation: 4 })
+  ];
+  const clampedResult = checkScrubSteps(clamped, [100, 200, 300], Infinity);
+  expect(clampedResult.ok).toBe(false);
+  expect(clampedResult.errors).toEqual([
+    'Scrub press 1 clamped on repeated frame f002',
+    'Scrub press 2 clamped on repeated frame f002',
+    'Scrub press 3 clamped on repeated frame f002'
+  ]);
+
+  // Missing av:requested in a press window:
+  const missing = [mark('requested', 10, { frame: 'f001', generation: 1 }), mark('requested', 105, { frame: 'f002', generation: 2 })];
+  const missingResult = checkScrubSteps(missing, [100, 200], Infinity);
+  expect(missingResult.ok).toBe(false);
+  expect(missingResult.errors).toEqual(['Scrub press 2 selected no forecast hour']);
+
+  // Gesture-only run:
+  expect(checkScrubSteps([], [], Infinity).ok).toBe(true);
+});
+
 it('verifies that the final selected hour paints with the expected build', () => {
   const okMarks = [
     mark('requested', 100, { frame: 'f001', buildId: 'b1', generation: 1 }),
@@ -89,8 +132,11 @@ it('verifies that the final selected hour paints with the expected build', () =>
     frame: 'f002',
     buildId: 'b1',
     generation: 2,
+    requiredLayers: ['lift', 'wind'],
     paintedLayers: ['wind', 'lift'],
+    missingLayers: [],
     wrongBuilds: [],
+    wrongFrames: [],
     errors: []
   });
 
@@ -102,6 +148,7 @@ it('verifies that the final selected hour paints with the expected build', () =>
   ];
   const neverResult = checkFinalScrubPaint(neverPainted, [100, 200], Infinity, 'b1');
   expect(neverResult.ok).toBe(false);
+  expect(neverResult.missingLayers).toEqual(['lift', 'wind']);
   expect(neverResult.errors[0]).toContain('never painted');
 
   // Painted wrong build (SelectionTrace emits generation: 0 when buildId mismatches requested):
@@ -123,8 +170,12 @@ it('verifies that the final selected hour paints with the expected build', () =>
   const mixedBuildResult = checkFinalScrubPaint(mixedBuildMarks, [200], Infinity, 'b1');
   expect(mixedBuildResult.ok).toBe(false);
   expect(mixedBuildResult.paintedLayers).toEqual(['lift']);
+  expect(mixedBuildResult.missingLayers).toEqual(['wind']);
   expect(mixedBuildResult.wrongBuilds).toEqual(['b-stale']);
-  expect(mixedBuildResult.errors).toEqual(['Final selected hour f002 painted wrong build (b-stale; expected b1)']);
+  expect(mixedBuildResult.errors).toEqual([
+    'Final selected hour f002 painted wrong build (b-stale; expected b1)',
+    'Final selected hour f002 missing required layers (wind; painted lift)'
+  ]);
 
   // Requested build mismatches expected fixture build:
   const mismatchReq = [
@@ -140,4 +191,128 @@ it('verifies that the final selected hour paints with the expected build', () =>
 
   // Gesture-only run (no presses):
   expect(checkFinalScrubPaint([], [], Infinity, 'b1').ok).toBe(true);
+});
+
+it('requires active Field and wind agreement on the terminal hour while allowing retained paints and superseded fast-scrub hours', () => {
+  // Only rain paints on the terminal hour while Field and wind stay on earlier hours:
+  const rainOnly = [
+    mark('requested', 100, { frame: 'f001', buildId: 'b1', generation: 1, layer: 'usable-lift-msl' }),
+    mark('painted', 120, { frame: 'f001', buildId: 'b1', generation: 1, layer: 'usable-lift-msl' }),
+    mark('painted', 130, { frame: 'f001', buildId: 'b1', generation: 1, layer: 'wind' }),
+    mark('requested', 200, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'usable-lift-msl' }),
+    mark('painted', 240, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'rain' })
+  ];
+  const rainOnlyResult = checkFinalScrubPaint(rainOnly, [100, 200], Infinity, 'b1');
+  expect(rainOnlyResult.ok).toBe(false);
+  expect(rainOnlyResult.paintedLayers).toEqual(['rain']);
+  expect(rainOnlyResult.missingLayers).toEqual(['usable-lift-msl', 'wind']);
+
+  // Field paints terminal hour, wind never reaches terminal hour:
+  const fieldOnly = [
+    mark('requested', 100, { frame: 'f001', buildId: 'b1', generation: 1, layer: 'usable-lift-msl' }),
+    mark('painted', 120, { frame: 'f001', buildId: 'b1', generation: 1, layer: 'wind' }),
+    mark('requested', 200, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'usable-lift-msl' }),
+    mark('painted', 240, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'usable-lift-msl' })
+  ];
+  expect(checkFinalScrubPaint(fieldOnly, [100, 200], Infinity, 'b1')).toMatchObject({
+    ok: false,
+    missingLayers: ['wind']
+  });
+  // When wind is disabled, Field alone is sufficient:
+  expect(checkFinalScrubPaint(fieldOnly, [100, 200], Infinity, 'b1', { requireWind: false }).ok).toBe(true);
+
+  // Retained matching (buildId, frame, view) for wind with fresh Field paint passes:
+  const retainedWind = [
+    mark('requested', 100, { frame: 'f002', buildId: 'b1', generation: 1, layer: 'usable-lift-msl', view: 'v1' }),
+    mark('painted', 120, { frame: 'f002', buildId: 'b1', generation: 1, layer: 'wind', view: 'v1' }),
+    mark('requested', 200, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'usable-lift-msl', view: 'v1' }),
+    mark('painted', 240, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'usable-lift-msl', view: 'v1' })
+  ];
+  expect(checkFinalScrubPaint(retainedWind, [100, 200], Infinity, 'b1')).toMatchObject({
+    ok: true,
+    paintedLayers: ['wind', 'usable-lift-msl'],
+    missingLayers: []
+  });
+
+  // Retained paint invalidated by a subsequent av:cleared fails:
+  const clearedRetained = [
+    ...retainedWind.slice(0, 2),
+    mark('cleared', 180, { frame: 'f002', buildId: 'b1', layer: 'wind' }),
+    ...retainedWind.slice(2)
+  ];
+  expect(checkFinalScrubPaint(clearedRetained, [100, 200], Infinity, 'b1')).toMatchObject({
+    ok: false,
+    missingLayers: ['wind']
+  });
+
+  // Superseded intermediate fast-scrub hours (including an earlier generation's 2-rAF tail before final paints) pass:
+  const fastScrub = [
+    mark('requested', 100, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'usable-lift-msl' }),
+    mark('requested', 250, { frame: 'f003', buildId: 'b1', generation: 3, layer: 'usable-lift-msl' }),
+    mark('requested', 400, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 410, { frame: 'f003', buildId: 'b1', generation: 3, layer: 'usable-lift-msl' }),
+    mark('painted', 450, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 470, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'wind' })
+  ];
+  expect(checkFinalScrubPaint(fastScrub, [100, 250, 400], Infinity, 'b1')).toMatchObject({
+    ok: true,
+    frame: 'f004',
+    paintedLayers: ['usable-lift-msl', 'wind'],
+    missingLayers: [],
+    wrongFrames: []
+  });
+
+  // Pre-reveal sky sync on the previous frame that is immediately superseded by the terminal frame passes:
+  const preRevealSkySync = [
+    mark('requested', 400, { frame: 'f004', buildId: 'b1', generation: 6, layer: 'usable-lift-agl' }),
+    mark('painted', 405, { frame: 'f005', buildId: 'b1', generation: 0, layer: 'rain' }),
+    mark('painted', 450, { frame: 'f004', buildId: 'b1', generation: 6, layer: 'rain' }),
+    mark('painted', 455, { frame: 'f004', buildId: 'b1', generation: 6, layer: 'usable-lift-agl' }),
+    mark('painted', 480, { frame: 'f004', buildId: 'b1', generation: 6, layer: 'wind' })
+  ];
+  expect(checkFinalScrubPaint(preRevealSkySync, [400], Infinity, 'b1')).toMatchObject({
+    ok: true,
+    frame: 'f004',
+    paintedLayers: ['rain', 'usable-lift-agl', 'wind'],
+    missingLayers: [],
+    wrongFrames: []
+  });
+});
+
+it('fails checkFinalScrubPaint on a late wrong-frame or wrong-build paint after the terminal request', () => {
+  // Late wrong-frame upload after terminal request (SelectionTrace emits generation: 0):
+  const lateWrongFrame = [
+    mark('requested', 200, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 230, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 250, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'wind' }),
+    mark('painted', 280, { frame: 'f003', buildId: 'b1', generation: 0, layer: 'wind' })
+  ];
+  const wrongFrameResult = checkFinalScrubPaint(lateWrongFrame, [200], Infinity, 'b1');
+  expect(wrongFrameResult.ok).toBe(false);
+  expect(wrongFrameResult.wrongFrames).toEqual(['wind:f003']);
+  expect(wrongFrameResult.missingLayers).toEqual(['wind']);
+  expect(wrongFrameResult.errors.some(e => e.includes('wrong frame'))).toBe(true);
+
+  // Late wrong-frame paint even on a non-required layer fails:
+  const lateRainWrongFrame = [
+    mark('requested', 200, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 230, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 250, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'wind' }),
+    mark('painted', 280, { frame: 'f003', buildId: 'b1', generation: 0, layer: 'rain' })
+  ];
+  const lateRainResult = checkFinalScrubPaint(lateRainWrongFrame, [200], Infinity, 'b1');
+  expect(lateRainResult.ok).toBe(false);
+  expect(lateRainResult.wrongFrames).toEqual(['rain:f003']);
+
+  // Late wrong-build paint on a different frame after terminal request fails:
+  const lateWrongBuildDifferentFrame = [
+    mark('requested', 200, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 230, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'usable-lift-msl' }),
+    mark('painted', 250, { frame: 'f004', buildId: 'b1', generation: 4, layer: 'wind' }),
+    mark('painted', 280, { frame: 'f003', buildId: 'b-stale', generation: 0, layer: 'wind' })
+  ];
+  const lateWrongBuildResult = checkFinalScrubPaint(lateWrongBuildDifferentFrame, [200], Infinity, 'b1');
+  expect(lateWrongBuildResult.ok).toBe(false);
+  expect(lateWrongBuildResult.wrongBuilds).toEqual(['b-stale']);
+  expect(lateWrongBuildResult.wrongFrames).toEqual(['wind:f003']);
 });

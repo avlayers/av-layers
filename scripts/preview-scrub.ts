@@ -8,6 +8,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 import {
   checkFinalScrubPaint,
+  checkScrubSteps,
   createRequestTracker,
   parseScrubOptions,
   scrubPaints,
@@ -61,20 +62,36 @@ async function launchBrowser(): Promise<Browser> {
   return chromium.launch(base).catch(() => chromium.launch({ ...base, channel: 'chrome' }));
 }
 
-async function waitForFinalRequestedPaint(page: Page, firstPressAt: number, timeoutMs: number): Promise<void> {
-  await page.waitForFunction(since => {
+async function waitForFinalRequestedPaint(page: Page, firstPressAt: number, timeoutMs: number, requireWind: boolean): Promise<void> {
+  await page.waitForFunction(({ since, requireWind: needWind }) => {
     const marks = performance.getEntriesByType('mark') as PerformanceMark[];
     const requests = marks.filter(mark => mark.name === 'av:requested' && mark.startTime >= since);
     const last = requests.at(-1);
     if (!last) return false;
-    const req = last.detail as { frame?: string | null; buildId?: string | null; generation?: number } | null;
+    const req = last.detail as { layer?: string | null; frame?: string | null; buildId?: string | null; generation?: number; view?: string } | null;
     if (!req?.frame) return false;
-    return marks.some(mark => {
-      if (mark.name !== 'av:painted' || mark.startTime < last.startTime) return false;
-      const detail = mark.detail as { layer?: string | null; frame?: string | null; buildId?: string | null; generation?: number } | null;
-      return detail?.layer != null && detail.frame === req.frame && detail.buildId === req.buildId && detail.generation === req.generation;
+    const required = [...new Set([
+      ...(req.layer ? [req.layer] : []),
+      ...(needWind ? ['wind'] : [])
+    ])];
+    if (required.length === 0) return false;
+    const latest = new Map<string, { name: string; at: number; frame?: string | null; buildId?: string | null; generation?: number; view?: string }>();
+    for (const mark of marks) {
+      if (mark.name !== 'av:painted' && mark.name !== 'av:cleared') continue;
+      const detail = mark.detail as { layer?: string | null; frame?: string | null; buildId?: string | null; generation?: number; view?: string } | null;
+      if (!detail?.layer) continue;
+      latest.set(detail.layer, { name: mark.name, at: mark.startTime, ...detail });
+    }
+    return required.every(layer => {
+      const entry = latest.get(layer);
+      if (!entry || entry.name !== 'av:painted') return false;
+      if (entry.frame !== req.frame || entry.buildId !== req.buildId) return false;
+      if (req.view !== undefined && entry.view !== req.view) return false;
+      if (entry.generation === 0) return false;
+      return entry.at < last.startTime || entry.generation === req.generation
+        || (typeof entry.generation === 'number' && entry.generation > 0 && typeof req.generation === 'number' && entry.generation < req.generation);
     });
-  }, firstPressAt, { timeout: timeoutMs }).catch(() => undefined);
+  }, { since: firstPressAt, requireWind }, { timeout: timeoutMs }).catch(() => undefined);
 }
 
 const options = parseScrubOptions(process.argv.slice(2));
@@ -83,11 +100,16 @@ let fixtureStack: Awaited<ReturnType<typeof startFixtureStack>> | null = null;
 let browser: Browser | null = null;
 try {
   if (options.fixture) {
-    fixtureData = await prepareFixtureData();
+    const fixtureFrames = Math.max(8, options.steps + options.fast + 1);
+    const frameHours = Array.from({ length: fixtureFrames }, (_, index) => index + 1);
+    fixtureData = await prepareFixtureData({ frameHours });
     fixtureStack = await startFixtureStack(fixtureData);
   }
   const expectedBuildId = fixtureData?.buildId ?? null;
-  const baseUrl = fixtureStack ? `${fixtureStack.baseUrl}/?lat=40&lon=-100&z=3` : options.url!;
+  const initialValidTime = fixtureData?.frames[0]?.validTime ?? null;
+  const baseUrl = fixtureStack
+    ? `${fixtureStack.baseUrl}/?lat=40&lon=-100&z=3${initialValidTime ? `&t=${encodeURIComponent(initialValidTime)}` : ''}`
+    : options.url!;
   const targetUrl = scrubUrl(baseUrl, options.profile);
 
   browser = await launchBrowser();
@@ -120,14 +142,20 @@ try {
   await quiet(QUIET_MS, 30_000);
   // The page's own hour shortcut, not the timeline rail's, which stops at the end of the day.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  const presses: number[] = [];
+  const presses: { at: number; kind: 'step' | 'fast' | 'reverse' }[] = [];
   for (let i = 0; i < options.steps + options.fast; i++) {
-    presses.push(await page.evaluate(() => performance.now()));
+    presses.push({ at: await page.evaluate(() => performance.now()), kind: i < options.steps ? 'step' : 'fast' });
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(i < options.steps ? 3500 : 150);
   }
+  if (presses.length > 0) {
+    presses.push({ at: await page.evaluate(() => performance.now()), kind: 'reverse' });
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(150);
+  }
   const scrubQuiet = await quiet();
-  if (presses.length > 0) await waitForFinalRequestedPaint(page, presses[0]!, FINAL_PAINT_WAIT_MS);
+  const requireWind = options.fixture || await page.evaluate(() => Boolean((window as unknown as { __avWindProfile?: unknown }).__avWindProfile));
+  if (presses.length > 0) await waitForFinalRequestedPaint(page, presses[0]!.at, FINAL_PAINT_WAIT_MS, requireWind);
 
   const now = () => page.evaluate(() => performance.now());
   const phases: { name: string; from: number; input: number; to: number; quiet: QuietResult }[] = [];
@@ -212,15 +240,17 @@ try {
   });
 
   const scrubUntil = phases[0]?.from ?? Infinity;
-  const report = presses.map((at, index) => {
-    const until = presses[index + 1] ?? scrubUntil;
+  const pressTimes = presses.map(press => press.at);
+  const report = presses.map(({ at, kind }, index) => {
+    const until = pressTimes[index + 1] ?? scrubUntil;
     const { frame, painted } = scrubPaints(marks, at, until);
     const started = api.filter(request => request.at >= at && request.at < until);
     // `start-end path?query`, in ms after the press, for finding what a late layer waited on.
     const urls = started.map(request => { const { pathname, search } = new URL(request.url); return `${Math.round(request.at - at)}-${Math.round(request.end - at)} ${pathname}${search}`; });
-    return { kind: index < options.steps ? 'step' : 'fast', frame, painted, requests: started.length, urls };
+    return { kind, frame, painted, requests: started.length, urls };
   });
-  const finalPaint = checkFinalScrubPaint(marks, presses, scrubUntil, expectedBuildId);
+  const scrubSteps = checkScrubSteps(marks, pressTimes, scrubUntil);
+  const finalPaint = checkFinalScrubPaint(marks, pressTimes, scrubUntil, expectedBuildId, { requireWind: options.fixture || windProfile !== null });
 
   if (report.some(row => row.frame === null)) console.warn('Some presses selected no new hour (the end of the forecast?); their rows are empty.');
   await mkdir(dirname(options.output), { recursive: true });
@@ -233,6 +263,7 @@ try {
     deviceProfile,
     glRenderer,
     quiet: { scrub: scrubQuiet, gestures: phases.map(phase => ({ gesture: phase.name, ...phase.quiet })) },
+    scrubSteps,
     finalPaint,
     presses: report,
     gestures: gestureReport
@@ -243,7 +274,10 @@ try {
   for (const row of report) console.log(`${row.kind} ${row.frame ?? '-'} requests=${row.requests} ${Object.entries(row.painted).map(([layer, ms]) => `${layer}=${ms}ms`).join(' ')}`);
   for (const row of gestureReport) console.log(`${row.gesture} requests=${JSON.stringify(row.requests)} kB=${row.kilobytes} hours=${row.hours} lastResponse=${row.lastResponseMs}ms painted=${JSON.stringify(row.painted)} cleared=${JSON.stringify(row.cleared)} longTasks=${row.longTaskMs}ms p95Frame=${row.p95FrameMs}ms`);
 
-  const problems: string[] = [...finalPaint.errors];
+  const problems: string[] = [...scrubSteps.errors, ...finalPaint.errors];
+  if (options.fixture && presses.length > 0 && report.every(row => row.requests === 0)) {
+    problems.push('no forecast HTTP requests started during fixture scrub presses');
+  }
   if (!scrubQuiet.settled) problems.push(`scrub quiet timed out with ${scrubQuiet.inFlight} in-flight requests`);
   for (const phase of phases) {
     if (!phase.quiet.settled) problems.push(`${phase.name} quiet timed out with ${phase.quiet.inFlight} in-flight requests`);
