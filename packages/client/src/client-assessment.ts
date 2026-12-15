@@ -1,6 +1,6 @@
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
-import { decodeStarReason, shownStars, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
+import { decodeStarReason, shownStars, STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
   type StarFactor } from '@av/soaring';
 import type { FrameSample, PinnedBuild } from './client-types.ts';
 
@@ -42,6 +42,8 @@ export interface HourAssessment {
   readonly missing: readonly MissingCheck[];
   /** `read`: the reason holds every wind hazard and the wind-profile check (star method v8); `unknown` before, where it names the first wind hazard only. */
   readonly windChecks: 'read' | 'unknown';
+  /** Corroborated low-cloud cap below `missingHazardDataStars` (bit 12 on star method v13+, else `factor === 'low-cloud'`). */
+  readonly lowCloud: boolean;
   readonly gust: Reading<{ readonly kmh: number }>;
   readonly rain: Reading<{ readonly mmPerHour: number }>;
   readonly stormLevel: StormLevel;
@@ -49,9 +51,10 @@ export interface HourAssessment {
 
 /**
  * The first star method whose reason code holds bits 8-11 (W2's writer): every wind hazard the column met (8 low-level
- * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). Read through `decodeStarReason(code).checks`.
+ * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). Bit 12 (`STAR_CHECK_LOW_CLOUD`) starts at v13.
+ * Read through `decodeStarReason(code).checks`.
  */
-const WIND_CHECKS_STAR_METHOD_VERSION = 8;
+const WIND_CHECKS_STAR_METHOD_VERSION = 8, LOW_CLOUD_CHECK_STAR_METHOD_VERSION = 13;
 const WIND_CHECKS: readonly (readonly [number, HazardId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
 /** The star method's version from its id (`nativeMethodId('star-rating')`); 0 for an id of any other shape, so the bits stay unread. */
 const starMethodVersion = (methodId: string | undefined): number => Number(/^native-star-rating(?:-model-levels)?-v(\d+)$/.exec(methodId ?? '')?.[1] ?? 0);
@@ -74,16 +77,16 @@ const read = (frame: Frame, layer: LayerId): number | null | undefined => {
   return !cell ? undefined : cell.status === 'valid' && cell.value !== null ? cell.value : null;
 };
 
-/** What the build says once: whether its reasons hold the wind checks. */
-type BuildFacts = { readonly windChecks: boolean };
-const NO_BUILD: BuildFacts = { windChecks: false };
+/** What the build says once: which check bits its reasons carry. */
+type BuildFacts = { readonly windChecks: boolean; readonly lowCloudCheck: boolean };
+const NO_BUILD: BuildFacts = { windChecks: false, lowCloudCheck: false };
 const facts = new WeakMap<PinnedBuild, BuildFacts>();
 function buildFacts(build: PinnedBuild | null): BuildFacts {
   if (!build) return NO_BUILD;
   let known = facts.get(build);
   if (!known) {
-    const layers = build.manifest.descriptors?.layers;
-    known = { windChecks: starMethodVersion(layers?.['star-rating']?.methodId) >= WIND_CHECKS_STAR_METHOD_VERSION };
+    const version = starMethodVersion(build.manifest.descriptors?.layers?.['star-rating']?.methodId);
+    known = { windChecks: version >= WIND_CHECKS_STAR_METHOD_VERSION, lowCloudCheck: version >= LOW_CLOUD_CHECK_STAR_METHOD_VERSION };
     facts.set(build, known);
   }
   return known;
@@ -101,10 +104,11 @@ export function hourStars(frame: Pick<FrameSample, 'layers'>): Pick<HourAssessme
  * reason; the storm flag on a rated cell, or on a hazard cell that is not itself a storm or showers, is a `storm-ring`.
  */
 export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessment {
-  const { status, stars } = hourStars(frame), { windChecks } = buildFacts(build);
+  const { status, stars } = hourStars(frame), { windChecks, lowCloudCheck } = buildFacts(build);
   const reason = status === 'unavailable' ? null : read(frame, 'star-rating-reason');
   const decoded = reason == null ? null : decodeStarReason(reason);
-    const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, checks = windChecks ? decoded?.checks ?? 0 : 0, limit = stars === 5 ? null : factor;
+  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, checks = windChecks ? decoded?.checks ?? 0 : 0, limit = stars === 5 ? null : factor;
+  const lowCloud = lowCloudCheck ? (checks & STAR_CHECK_LOW_CLOUD) !== 0 : factor === 'low-cloud';
   const storm = read(frame, 'storm-level');
   const bolt = storm == null ? 0 : storm >= PRECIP_LIGHTNING ? 3 : storm >= PRECIP_STORM ? 2 : 0, level = bolt || null;
   const stormLevel = storm === undefined ? ABSENT : storm === null ? UNKNOWN : LEVELS[bolt];
@@ -132,7 +136,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   if (factor === 'storms') advisories.push('storm-risk');
   if (flags & STAR_FLAG_WET) advisories.push('wet');
   return {
-    status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown',
+    status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown', lowCloud,
     gust: gust === undefined ? UNREAD : gust === null ? MISSING : { state: 'value', kmh: gust * 3.6 },
     rain: rain === undefined ? UNREAD : rain === null ? MISSING : { state: 'value', mmPerHour: rain },
     stormLevel

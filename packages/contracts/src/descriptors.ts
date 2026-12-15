@@ -31,7 +31,7 @@ function snapshotFluxInputs(raw: unknown): unknown {
 }
 /** Earlier convergence and star descriptors retained builds may carry, newest first. */
 export const LEGACY_CONVERGENCES = ['v2', 'v1', 'pre-upfit'] as const;
-export const LEGACY_STARS = ['v11', 'v10', 'v9', 'v8', 'v7', 'v6', 'v5', 'v3'] as const;
+export const LEGACY_STARS = ['v12', 'v11', 'v10', 'v9', 'v8', 'v7', 'v6', 'v5', 'v3'] as const;
 export type LegacyConvergence = typeof LEGACY_CONVERGENCES[number];
 export type LegacyStar = typeof LEGACY_STARS[number];
 interface DescriptorOptions {
@@ -43,7 +43,8 @@ interface DescriptorOptions {
    */
   readonly legacyConvergence?: LegacyConvergence;
   /**
-   * An earlier star rating as retained builds describe it: `v11` skipped wind, rain and storm hazards on dark
+   * An earlier star rating as retained builds describe it: `v12` carried no low-cloud check bit in the reason code,
+   * `v11` skipped wind, rain and storm hazards on dark
    * intervals, `v10` dropped pressure-bounded low-cloud cover abruptly
    * below 820 hPa, `v9` discarded observed lower-band winds whenever a band
    * was incomplete, `v8` rated by the trailing flux interval's daylight
@@ -90,7 +91,8 @@ function legacyConvergenceMethod(raw: unknown, generation: LegacyConvergence): u
     // Version 2's last caveat describes its removal; the one before it is version 1's method text.
     caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
-// Each star generation undone, newest first: version 12's night hazards, version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, version 9's valid-time sun, version 8's wind holes, version 7's bolt and gust, version 6's height reference, then version 4's wind bands.
+// Each star generation undone, newest first: version 13's low-cloud check bit, version 12's night hazards, version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, version 9's valid-time sun, version 8's wind holes, version 7's bolt and gust, version 6's height reference, then version 4's wind bands.
+const V12_STAR_INCOMPLETE_BAND_CAVEAT = 'An incomplete wind band (a profile gap or truncated top) keeps the strongest observed in-column wind across its valid levels and bracket endpoints for wind caps and hazards while still setting the wind-profile-missing check and missing-data cap. Fixed-pressure low-cloud bands ramp out linearly over lowCloudPressureRampHpa to the provider band top; unconfirmed low-band cover with a low saturated layer caps strong thermals at missingHazardDataStars.';
 const V11_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain raised, with relief, heightReferenceRidgeShare of the way to the terrain reference ridge, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
 const V11_STAR_SUN_CAVEAT = 'Stars also need the sun above minimumSolarElevationDeg at valid time: after sunset inside a daylight flux interval a cell keeps its hazards and weather flags and is otherwise night.';
 const V10_STAR_PARAMETERS = /^lowCloudPressureRampHpa$/;
@@ -105,8 +107,11 @@ const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.re
 /** Today's star rating method descriptor rewritten as an earlier generation published it. */
 function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const current = methodDescriptorSchema.parse(raw);
-  const v11 = { ...current, id: legacyStarMethodId(current.id, 'v11'),
-    caveats: current.caveats.map((caveat, i) => i === 2 ? V11_STAR_CAVEAT : i === 6 ? V11_STAR_SUN_CAVEAT : caveat) };
+  const v12 = { ...current, id: legacyStarMethodId(current.id, 'v12'),
+    caveats: [...current.caveats.slice(0, -1), V12_STAR_INCOMPLETE_BAND_CAVEAT] };
+  if (generation === 'v12') return v12;
+  const v11 = { ...v12, id: legacyStarMethodId(current.id, 'v11'),
+    caveats: v12.caveats.map((caveat, i) => i === 2 ? V11_STAR_CAVEAT : i === 6 ? V11_STAR_SUN_CAVEAT : caveat) };
   if (generation === 'v11') return v11;
   const v10 = { ...v11, id: legacyStarMethodId(current.id, 'v10'),
     parameters: { ...Object.fromEntries(Object.entries(v11.parameters).filter(([key]) => !V10_STAR_PARAMETERS.test(key))), lowCloudMinimumSurfacePressureHpa: 820 } as Record<string, number>,
@@ -156,7 +161,7 @@ export function createProductDescriptors(product: ProductDefinition, options: De
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
   // Stars read most-unstable CAPE since version 7.
-  if (!options.legacyStar || options.legacyStar === 'v11' || options.legacyStar === 'v10' || options.legacyStar === 'v9' || options.legacyStar === 'v8' || options.legacyStar === 'v7') {
+  if (!options.legacyStar || options.legacyStar === 'v12' || options.legacyStar === 'v11' || options.legacyStar === 'v10' || options.legacyStar === 'v9' || options.legacyStar === 'v8' || options.legacyStar === 'v7') {
     const star = layers.find(layer => isStarRatingLayer(layer.id));
     if (star) methods[star.methodId] = stormLevelInputs(methods[star.methodId], product, ['capeMostUnstableJkg']);
   }

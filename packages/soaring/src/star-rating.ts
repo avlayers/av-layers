@@ -18,8 +18,8 @@ const STAR_FACTORS = [
 export type StarFactor = (typeof STAR_FACTORS)[number];
 /** Weather flags carried above the reason code: a storm nearby, unstable air, rain. */
 export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
-/** Check bits carried above the flags (star method v8+): every wind hazard the column meets, and a wind band without data. */
-export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8;
+/** Check bits carried above the flags: wind hazards and wind-profile missing (star method v8+), corroborated low-cloud cap (v13+). */
+export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8, STAR_CHECK_LOW_CLOUD = 16;
 const STAR_REASON_FLAG_SHIFT = 5, STAR_REASON_CHECK_SHIFT = 8;
 
 export interface StarModel {
@@ -234,6 +234,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   // Cover and a low saturated layer corroborate a deck even under strong thermals.
   const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1Corroborate, f2));
+  if (capF < P.missingHazardDataStars) out.checks |= STAR_CHECK_LOW_CLOUD;
   // Missing CAPE, gust or wind never reads as calm, stable air.
   const capG = capeEff === null || gs === null || windMissing ? P.missingHazardDataStars : 5;
 

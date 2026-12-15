@@ -390,9 +390,11 @@ shown as the half star at or below.
 
 `star-rating-reason` holds the factor index from `STAR_FACTORS` in the low 5
 bits, the flags storm nearby (1), unstable (2) and wet (4) in bits 5–7, and
-from star method v8 the checks in bits 8–11: wind-low (1), gusts (2),
-wind-aloft (4), every wind hazard the hour meets, and wind profile missing (8).
-Builds before v8 carry no checks, so there 0 means unknown.
+checks from bit 8: from star method v8, wind-low (1), gusts (2), wind-aloft (4)
+for every wind hazard the hour meets and wind profile missing (8) in bits 8–11;
+from star method v13, corroborated low-cloud cap below 3★ (16) in bit 12 so
+lower or tying caps and hazards preserve it. Builds before v8 carry no checks,
+so there 0 means unknown.
 Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
 as hazard, and any other share draws the hazard hatch over the cell.
