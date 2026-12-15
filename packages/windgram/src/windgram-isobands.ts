@@ -14,17 +14,27 @@ export function contourGridIsobands(args: {
   cols: number;
   plotTop: number;
   plotBottom: number;
+  /** Optional per-column top/bottom y bounds (length `cols + 1`) for envelope-aligned vertical mapping. */
+  yTops?: ArrayLike<number>;
+  yBottoms?: ArrayLike<number>;
   thresholds: readonly number[];
   classNames: readonly string[];
 }): Record<string, string> {
-  const { values, xs, rows, cols, plotTop, plotBottom, thresholds, classNames } = args;
+  const { values, xs, rows, cols, plotTop, plotBottom, yTops, yBottoms, thresholds, classNames } = args;
   const plotHeight = plotBottom - plotTop;
   // d3-contour puts sample (c, r) at (c + 0.5, r + 0.5) and closes rings half a cell outside the grid.
-  const xOf = (gx: number) => {
+  const interpCol = (arr: ArrayLike<number>, gx: number) => {
     const c = clamp(gx - 0.5, 0, cols), lo = c | 0, hi = Math.min(cols, lo + 1);
-    return xs[lo]! + (xs[hi]! - xs[lo]!) * (c - lo);
+    return arr[lo]! + (arr[hi]! - arr[lo]!) * (c - lo);
   };
-  const yOf = (gy: number) => plotTop + (clamp(gy - 0.5, 0, rows) / rows) * plotHeight;
+  const xOf = (gx: number) => interpCol(xs, gx);
+  const yOf = yTops && yBottoms
+    ? (gx: number, gy: number) => {
+        const top = interpCol(yTops, gx);
+        const bot = interpCol(yBottoms, gx);
+        return top + (clamp(gy - 0.5, 0, rows) / rows) * (bot - top);
+      }
+    : (_gx: number, gy: number) => plotTop + (clamp(gy - 0.5, 0, rows) / rows) * plotHeight;
   const generator = contours().size([cols + 1, rows + 1]);
   const pathCache = new Map<number, string>();
   const pathAt = (t: number): string => {
@@ -45,13 +55,17 @@ export function contourGridIsobands(args: {
 }
 
 /** SVG path for closed rings in grid space, rounded to 0.1 px with collinear points dropped. */
-function ringsPath(rings: readonly (readonly (readonly number[])[])[], xOf: (gx: number) => number, yOf: (gy: number) => number): string {
+function ringsPath(
+  rings: readonly (readonly (readonly number[])[])[],
+  xOf: (gx: number) => number,
+  yOf: (gx: number, gy: number) => number,
+): string {
   const round = (v: number) => Math.round(v * 10) / 10;
   let out = '';
   for (const ring of rings) {
     const xsOut: number[] = [], ysOut: number[] = [];
     for (const point of ring) {
-      const x = round(xOf(point[0]!)), y = round(yOf(point[1]!));
+      const x = round(xOf(point[0]!)), y = round(yOf(point[0]!, point[1]!));
       const len = xsOut.length;
       if (len > 0 && xsOut[len - 1] === x && ysOut[len - 1] === y) continue;
       if (len >= 2 && Math.abs((xsOut[len - 1]! - xsOut[len - 2]!) * (y - ysOut[len - 2]!) - (ysOut[len - 1]! - ysOut[len - 2]!) * (x - xsOut[len - 2]!)) < 0.3) {

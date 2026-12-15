@@ -11,7 +11,7 @@ import { CLIMB_BANDS } from '@av/contracts/units';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { clamp, convertQuantity, finiteScalar, type UnitSystem } from './windgram-format.ts';
 import { contourGridIsobands } from './windgram-isobands.ts';
-import { yToHeight, type WindgramScale } from './windgram-vertical.ts';
+import { heightToY, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
 /** Resolves effective surface terrain elevation from persistent fine DEM or model ground. */
@@ -184,6 +184,9 @@ export function buildClimbDomeFieldPaths(args: {
   return climbDomePaths(envelopes, t => hourX(viewHours, t, columnWidth), scale, leftBound, rightBound);
 }
 
+const CLIMB_CELL_PX = 3.5;
+const MAX_CLIMB_SUB_COLS = 360;
+
 /**
  * Isoband paths of the net-climb dome across columns of convective envelopes (null: no lift), each column at
  * `xAt(index)`; fractional and out-of-range indices interpolate and extend. Shared by the Windgram and the route section.
@@ -215,10 +218,6 @@ export function climbDomePaths(
   const plotHeight = plotBottom - plotTop;
   if (plotHeight <= 0) return [];
 
-  const rows = Math.max(4, Math.ceil(plotHeight / 3.5));
-  const zAtRow = new Float64Array(rows + 1);
-  for (let r = 0; r <= rows; r++) zAtRow[r] = yToHeight(scale, plotTop + (r / rows) * plotHeight);
-  const dzPerRow = Math.max(1, Math.abs(zAtRow[0]! - (zAtRow[1] ?? 0)));
   const thresholds = CLIMB_BANDS.map(b => b.minMps);
   const classNames = CLIMB_BANDS.map(b => b.className);
   const pathsByClass = new Map<string, string[]>();
@@ -228,13 +227,49 @@ export function climbDomePaths(
     const rampRight = endIdx < n - 1;
     const tMin = startIdx - (rampLeft ? 0.46 : 0.5);
     const tMax = endIdx + (rampRight ? 0.46 : 0.5);
-    const subCols = Math.max(6, Math.ceil((tMax - tMin) * 7));
+
+    // Sample on a knot-aligned grid so every frame index lands on an exact column (matching TOL vertices)
+    // and horizontal cell width scales with rendered pixel width rather than forecast cadence.
+    const knots: number[] = [tMin];
+    for (let i = startIdx; i <= endIdx; i++) knots.push(i);
+    knots.push(tMax);
+
+    let runWidthPx = 0;
+    const segWidths: number[] = [];
+    for (let k = 0; k < knots.length - 1; k++) {
+      const x0 = clamp(xAt(knots[k]!), leftBound, rightBound);
+      const x1 = clamp(xAt(knots[k + 1]!), leftBound, rightBound);
+      const w = Math.abs(x1 - x0);
+      segWidths.push(w);
+      runWidthPx += w;
+    }
+
+    const cellPx = Math.max(CLIMB_CELL_PX, runWidthPx / MAX_CLIMB_SUB_COLS);
+    const ts: number[] = [knots[0]!];
+    for (let k = 0; k < knots.length - 1; k++) {
+      const t0 = knots[k]!;
+      const t1 = knots[k + 1]!;
+      const w = segWidths[k]!;
+      const isRamp = (k === 0 && rampLeft) || (k === knots.length - 2 && rampRight);
+      const steps = w <= 0 ? 1 : Math.max(isRamp ? 6 : 1, Math.ceil(w / cellPx));
+      for (let s = 1; s <= steps; s++) ts.push(t0 + ((t1 - t0) * s) / steps);
+    }
+
+    const subCols = ts.length - 1;
     const stride = subCols + 1;
     const xs = new Float64Array(stride);
-    const gridValues = new Float32Array((rows + 1) * stride);
+    const yTops = new Float64Array(stride);
+    const yBottoms = new Float64Array(stride);
+    const zTops = new Float64Array(stride);
+    const zBottoms = new Float64Array(stride);
+    const solverGrounds = new Float64Array(stride);
+    const invDepths = new Float64Array(stride);
+    const wStars = new Float64Array(stride);
+    const colState = new Int8Array(stride);
 
+    let maxDomePx = 0;
     for (let c = 0; c <= subCols; c++) {
-      const t = tMin + ((tMax - tMin) * c) / subCols;
+      const t = ts[c]!;
       xs[c] = clamp(xAt(t), leftBound, rightBound);
 
       let solverGroundM: number;
@@ -270,21 +305,56 @@ export function climbDomePaths(
         wStar = a.thermalVelocityMps + (b.thermalVelocityMps - a.thermalVelocityMps) * f;
       }
 
-      const invDepth = 1 / Math.max(1, convectiveDepthM);
-      for (let r = 0; r <= rows; r++) {
-        const z = zAtRow[r]!;
-        let v: number;
-        if (z > usableTopM) {
-          v = -0.04 * ((z - usableTopM) / dzPerRow);
-        } else if (z < floorM) {
-          v = -0.04 * ((floorM - z) / dzPerRow);
+      solverGrounds[c] = solverGroundM;
+      invDepths[c] = 1 / Math.max(1, convectiveDepthM);
+      wStars[c] = wStar;
+
+      if (usableTopM <= floorM) {
+        const yTip = heightToY(scale, floorM);
+        yTops[c] = yTip;
+        yBottoms[c] = yTip;
+        colState[c] = floorM >= scale.floorM && floorM <= scale.topM ? 0 : -1;
+      } else {
+        const zTop = Math.min(scale.topM, usableTopM);
+        const zBot = Math.max(scale.floorM, floorM);
+        if (zTop <= zBot) {
+          const yClamped = heightToY(scale, clamp(usableTopM, scale.floorM, scale.topM));
+          yTops[c] = yClamped;
+          yBottoms[c] = yClamped;
+          colState[c] = -1;
         } else {
-          const zeta = clamp((z - solverGroundM) * invDepth, 0, 1);
-          const netClimb = Math.max(0, wStar * lenschowNormalizedUpdraft(zeta) - SINK_RATE_MPS);
-          const edgeRamp = 0.04 * Math.min(1, (usableTopM - z) / dzPerRow, (z - floorM) / dzPerRow);
-          v = Math.max(edgeRamp, netClimb);
+          const yTop = heightToY(scale, zTop);
+          const yBot = heightToY(scale, zBot);
+          yTops[c] = yTop;
+          yBottoms[c] = yBot;
+          zTops[c] = zTop;
+          zBottoms[c] = zBot;
+          colState[c] = 1;
+          const domePx = yBot - yTop;
+          if (domePx > maxDomePx) maxDomePx = domePx;
         }
-        gridValues[r * stride + c] = v;
+      }
+    }
+
+    if (maxDomePx <= 0) continue;
+    const rows = Math.max(8, Math.ceil(maxDomePx / CLIMB_CELL_PX));
+    const gridValues = new Float32Array((rows + 1) * stride);
+
+    for (let c = 0; c <= subCols; c++) {
+      const state = colState[c]!;
+      if (state <= 0) {
+        for (let r = 0; r <= rows; r++) gridValues[r * stride + c] = state;
+        continue;
+      }
+      const zTop = zTops[c]!;
+      const zSpan = zTop - zBottoms[c]!;
+      const solverGroundM = solverGrounds[c]!;
+      const invDepth = invDepths[c]!;
+      const wStar = wStars[c]!;
+      for (let r = 0; r <= rows; r++) {
+        const z = zTop - (r / rows) * zSpan;
+        const zeta = clamp((z - solverGroundM) * invDepth, 0, 1);
+        gridValues[r * stride + c] = Math.max(0, wStar * lenschowNormalizedUpdraft(zeta) - SINK_RATE_MPS);
       }
     }
 
@@ -295,6 +365,8 @@ export function climbDomePaths(
       cols: subCols,
       plotTop,
       plotBottom,
+      yTops,
+      yBottoms,
       thresholds,
       classNames,
     });
