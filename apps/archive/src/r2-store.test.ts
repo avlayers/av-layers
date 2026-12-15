@@ -92,6 +92,9 @@ it('retries a short range and requires the requested interval and HTTP 206', asy
     ranges.push(req.headers.range);
     if (req.url?.includes('/whole')) res.end('123');
     else if (req.url?.includes('/wrong')) res.writeHead(206, { 'content-range': 'bytes 0-2/9' }).end('123');
+    else if (req.url?.includes('/omitted')) res.writeHead(206).end('345');
+    else if (req.url?.includes('/impossible')) res.writeHead(206, { 'content-range': 'bytes 2-4/4' }).end('345');
+    else if (req.url?.includes('/unknown')) res.writeHead(206, { 'content-range': 'bytes 2-4/*' }).end('345');
     else if (ranges.length === 1) res.writeHead(206, { 'content-range': 'bytes 2-3/9' }).end('34');
     else res.writeHead(206, { etag: '"id"', 'content-range': 'bytes 2-4/9' }).end('345');
   }));
@@ -99,8 +102,11 @@ it('retries a short range and requires the requested interval and HTTP 206', asy
   await expect(store.get('bad', { offset: -1, length: 3 })).rejects.toThrow('Invalid byte range');
   expect(await store.get('part', range, 3)).toEqual({ bytes: Uint8Array.of(51, 52, 53), etag: 'id' });
   await expect(store.get('whole', range)).rejects.toThrow('HTTP 206');
-  await expect(store.get('wrong', range)).rejects.toThrow('Content-Range mismatch');
-  expect(ranges).toEqual(Array(4).fill('bytes=2-4'));
+  for (const key of ['wrong', 'omitted', 'impossible']) {
+    await expect(store.get(key, range)).rejects.toThrow('Content-Range mismatch');
+  }
+  expect((await store.get('unknown', range))?.bytes).toEqual(Uint8Array.of(51, 52, 53));
+  expect(ranges).toEqual(Array(7).fill('bytes=2-4'));
 });
 
 it('stops oversized declared and chunked replies before the body finishes', async () => {

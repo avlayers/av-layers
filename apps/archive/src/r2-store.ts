@@ -132,8 +132,13 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
         const limit = range ? Math.min(range.length, maxBytes) : maxBytes;
         const bytes = await readBytes(addAbortSignal(abortSignal, Body), limit, key, ContentLength);
         if (range && bytes.byteLength !== range.length) throw new ShortRead(`R2 range length mismatch: ${key}`);
-        if (range && ContentRange && !ContentRange.startsWith(`bytes ${range.offset}-${range.offset + range.length - 1}/`)) {
-          throw new Error(`R2 Content-Range mismatch for ${key}: ${ContentRange}`);
+        if (range) {
+          const end = range.offset + range.length - 1;
+          const match = /^bytes (\d+)-(\d+)\/(\*|\d+)$/.exec(ContentRange ?? '');
+          if (!match || Number(match[1]) !== range.offset || Number(match[2]) !== end
+            || (match[3] !== '*' && (!Number.isSafeInteger(Number(match[3])) || Number(match[3]) <= end))) {
+            throw new Error(`R2 Content-Range mismatch for ${key}: ${ContentRange}`);
+          }
         }
         return { bytes, etag: etag(ETag) };
       }).catch(missing);
