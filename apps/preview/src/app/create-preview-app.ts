@@ -28,7 +28,7 @@ import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../features/controls/legend-model';
 import { createRailStars } from './rail-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
-import { constrainedNetwork, online } from '../platform/network';
+import { constrainedNetwork, onNetworkChange, online } from '../platform/network';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
@@ -325,6 +325,18 @@ export function createPreviewApp(options: {
     };
     const geography = createPreviewGeography(map, () => ctx.intent().theme, () => live.timeline?.refreshPreviews?.(), () => ctx.intent().liftVisible);
     ctx.lifecycle.signal.addEventListener('abort', () => geography.destroy(), { once: true });
+    let preferredIndices: readonly number[] = [];
+    const applyPreferred = (indices: readonly number[]) => {
+      preferredIndices = indices;
+      const current = ctx.build(), selected = ctx.selectedFrame();
+      if (!current || !selected) return;
+      const frames = renderedFrames(current.manifest).map(frame => frame.id);
+      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
+      overlay.preferPreviewFrames(intent.frames, intent.near);
+      live.wind?.session.preferFrames(intent.frames, intent.near);
+      live.sky?.preferFrames(intent.frames);
+      convergence.preferFrames(intent.frames);
+    };
     live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
@@ -354,22 +366,14 @@ export function createPreviewApp(options: {
           const card = previewCard(index), surface = card ? overlay.previewKey(card.build, card.layer, card.frame) : null;
           return surface === null ? null : `${card!.build.manifest.buildId}|${surface}|${ctx.intent().theme}|${geography.version}`;
         },
-        prefer(indices) {
-          const current = ctx.build(), selected = ctx.selectedFrame();
-          if (!current || !selected) return;
-          const frames = renderedFrames(current.manifest).map(frame => frame.id);
-          const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
-          overlay.preferPreviewFrames(intent.frames, intent.near);
-          live.wind?.session.preferFrames(intent.frames);
-          live.sky?.preferFrames(intent.frames);
-          convergence.preferFrames(intent.frames);
-        }
+        prefer(indices) { applyPreferred(indices); }
       }
     });
     // Previews follow the view once it settles; repainting every card on each move frame costs more than it shows.
     map.on('moveend', () => live.timeline?.refreshPreviews?.());
     // The regional rail's link to the GFS outlook shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
+    ctx.lifecycle.signal.addEventListener('abort', onNetworkChange(() => applyPreferred(preferredIndices)), { once: true });
 
     const selectFrameById = (id: string) => ops.selectFrameById(id);
     const triedFacing = new Set<string>(), facingAgain = new Set<string>();

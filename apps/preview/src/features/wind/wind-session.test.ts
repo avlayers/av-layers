@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { frameIntent } from '../../app/frame-intent';
 import type { WindHeight, WindStatus } from './wind-model';
 
-const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; prepared: Set<WindHeight>; heights: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
+const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<WindHeight>; heights: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
 
 vi.mock('@av/client/wind', () => ({
   WindCapacityError: class extends Error { readonly code = 'capacity'; },
@@ -11,19 +12,24 @@ vi.mock('@av/client/wind', () => ({
     get isOverview() { return wind.overview; }
     readonly overviewStride = wind.stride;
     readonly admitted = undefined;
+    readonly horizon: number | undefined;
+    signal: AbortSignal | undefined;
     frame = '';
     readonly prepared = new Set<WindHeight>();
     readonly heights = new Set<WindHeight>();
-    constructor() { wind.sources.push(this); }
-    readonly load = vi.fn(async (request?: { frame?: string; height?: WindHeight; overview?: boolean }) => {
+    constructor(_baseUrl?: string, options?: { horizon?: number }) { this.horizon = options?.horizon; wind.sources.push(this); }
+    readonly load = vi.fn(async (request?: { frame?: string; height?: WindHeight; overview?: boolean; signal?: AbortSignal }) => {
       this.frame = request?.frame ?? '';
+      this.signal = request?.signal;
       this.heights.add(request?.height ?? 'surface');
       wind.overviews.set(this.frame, request?.overview === true);
       wind.loads.push(this.frame);
+      const pending = wind.loadGate?.(this.frame);
+      if (pending) await pending;
       if (wind.capacity.has(this.frame)) throw new RangeError('Wind cache exceeds byte budget');
       return wind.unavailable.has(this.frame) ? 'unavailable' : wind.status;
     });
-    readonly dispose = vi.fn();
+    readonly dispose = vi.fn(() => { wind.bytes = Math.max(0, wind.bytes - 1024); });
     readonly sample = vi.fn((_lat: number, _lon: number, height: WindHeight) => ({ u: 1, v: 2, status: 'valid', height }));
     readonly prepare = vi.fn((height: WindHeight) => { this.prepared.add(height); return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `prepared:${height}` }; });
     readonly prepareAsync = async (height: WindHeight) => this.prepare(height);
@@ -43,14 +49,21 @@ vi.mock('../../platform/discovery', async importOriginal => ({ ...await importOr
 import { createWindSession, warmOrder } from './wind-session';
 
 const opened: Array<{ destroy(): void }> = [];
-afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.stride = null; wind.overview = false; });
+afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.unstubAllGlobals(); });
 
-function harness(initialZoom = 5) {
+function harness(initialZoom = 5, frameCount?: number) {
   wind.status = 'ready'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
   const withWind = (suffix: string) => {
     const build = fixtureBuild({ buildId: `20260101T000000Z-${suffix.repeat(36)}` });
     (build as { expiresAtMs: number }).expiresAtMs = Date.now() + 86_400_000;
     (build.manifest as unknown as { mapData: { sha256: string; bytes: number } }).mapData = { sha256: 'a', bytes: 1 };
+    if (frameCount) {
+      const first = build.manifest.frames[0]!;
+      while (build.manifest.frames.length < frameCount) {
+        const index = build.manifest.frames.length;
+        build.manifest.frames.push({ ...first, id: `horizon-${index}`, validTime: new Date(Date.parse(first.validTime) + index * 3_600_000).toISOString() });
+      }
+    }
     return build;
   };
   const buildA = withWind('a'), buildB = withWind('b');
@@ -64,7 +77,7 @@ function harness(initialZoom = 5) {
     apiBaseUrl: 'https://api.test', lowMemory: false,
     map: { getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
     scheduler: { fetch: vi.fn() as unknown as typeof fetch },
-    cache: { isBuildUnavailable: () => false, allocatedBytes: 0, clear: vi.fn() },
+    cache: { isBuildUnavailable: () => false, get allocatedBytes() { return wind.bytes; }, clear: vi.fn() },
     overlay: { setWindActive: vi.fn() },
     field: { install: (_field, value, mode) => { fields.push(height); modes.push(mode); install(_field, value, mode); }, setField: (_field, mode) => { fields.push(height); modes.push(mode); }, setPrepared: prepared, clear },
     publish: {
@@ -350,4 +363,116 @@ it('does not retry a rejected 750 m overview prefetch across subsequent reconcil
   test.session.update();
   await Promise.resolve();
   expect(first.loadHeight).toHaveBeenCalledTimes(1);
+});
+
+describe('wind horizon capping on Save-Data and 2G', () => {
+  const stubConnection = (init: { saveData?: boolean; effectiveType?: string }) => {
+    const connection = Object.assign(new EventTarget(), { saveData: false, effectiveType: '4g', ...init });
+    vi.stubGlobal('navigator', { connection });
+    return connection;
+  };
+
+  it.each([
+    { label: 'Save-Data', init: { saveData: true, effectiveType: '4g' } },
+    { label: '2G', init: { saveData: false, effectiveType: '2g' } }
+  ])('caps background acquisition and preparation to intent.near on $label while preserving foreground jump, aloft prefetch, and distant eviction', async ({ init }) => {
+    stubConnection(init);
+    wind.overview = true;
+    const test = harness(6, 40);
+    const ids = test.framesA.map(frame => frame.id);
+    const intent = frameIntent(ids, ids[0]!, 1, [ids[12]!, ids[24]!], true);
+    expect(intent.near).toBe(2);
+    test.session.preferFrames(intent.frames, intent.near);
+    await ready(test);
+    show(test);
+
+    await until(() => expect(test.session.preparation).toMatchObject({ promised: 2, admitted: 2, ready: 2, limited: false }));
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(new Set(wind.loads)).toEqual(new Set(ids.slice(0, 2)));
+    expect(wind.sources.every(source => source.horizon === 2)).toBe(true);
+    expect(test.session.horizonFrames).toEqual(ids.slice(0, 2));
+
+    // Guardrail: ensureAloft() still prefetches 750 m on the installed selected hour at z >= 6.
+    const first = wind.sources.find(source => source.frame === ids[0])!;
+    await until(() => expect(first.loadHeight).toHaveBeenCalledWith(750, undefined, false));
+
+    // Step to frame 1 so frame 0 is no longer the installed job, then jump to frame 25 and hit capacity:
+    // full-horizon ordered() eviction removes the furthest resident frame (frame 0) first.
+    const stepIntent = frameIntent(ids, ids[1]!, 1, [], true);
+    test.setFrame(ids[1]!);
+    test.setDisplayed({ build: test.buildA, frame: ids[1]! });
+    test.session.preferFrames(stepIntent.frames, stepIntent.near);
+    test.session.update();
+    await until(() => expect(test.session.installed).toMatchObject({ frame: ids[1]!, height: 'surface' }));
+    await until(() => expect(test.session.ready.has(ids[2]!)).toBe(true));
+
+    const jumpIntent = frameIntent(ids, ids[25]!, 1, [], true);
+    wind.bytes = 4096;
+    wind.capacity.add(ids[25]!);
+    test.setFrame(ids[25]!);
+    test.setDisplayed({ build: test.buildA, frame: ids[25]! });
+    test.session.preferFrames(jumpIntent.frames, jumpIntent.near);
+    test.session.update();
+    await until(() => expect(first.dispose).toHaveBeenCalled());
+    expect(test.session.ready.has(ids[0]!)).toBe(false);
+    expect(test.session.ready.has(ids[1]!)).toBe(true);
+    expect(test.session.ready.has(ids[2]!)).toBe(true);
+
+    wind.capacity.delete(ids[25]!);
+    await until(() => expect(test.session.installed).toMatchObject({ frame: ids[25]!, height: 'surface' }));
+    await until(() => expect(test.session.ready.has(ids[26]!)).toBe(true));
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(test.session.horizonFrames).toEqual([ids[25]!, ids[26]!]);
+    expect(test.session.preparation.promised).toBe(2);
+    expect(wind.loads).not.toContain(ids[27]!);
+  });
+
+  it('warms all 40 frames on 4G and aborts or resumes background speculation when navigator.connection changes', async () => {
+    const connection = stubConnection({ saveData: false, effectiveType: '4g' });
+    const test = harness(5, 40);
+    const ids = test.framesA.map(frame => frame.id);
+    const intent = frameIntent(ids, ids[0]!, 1, [ids[12]!, ids[24]!], false);
+    test.session.preferFrames(intent.frames, intent.near);
+    await ready(test);
+
+    await until(() => expect(test.session.preparation).toMatchObject({ promised: 40, ready: 40, limited: false }));
+    expect(new Set(wind.loads).size).toBe(40);
+    expect(wind.sources[0]!.horizon).toBe(40);
+
+    // Start fresh constrained, settle at 2 frames, then switch to 4G and watch all 40 frames warm.
+    test.session.destroy();
+    wind.sources.length = 0; wind.loads.length = 0;
+    connection.saveData = true;
+    const toggled = harness(5, 40);
+    const ids2 = toggled.framesA.map(frame => frame.id);
+    const constrainedIntent = frameIntent(ids2, ids2[0]!, 1, [], true);
+    toggled.session.preferFrames(constrainedIntent.frames, constrainedIntent.near);
+    await ready(toggled);
+    await until(() => expect(toggled.session.preparation).toMatchObject({ promised: 2, ready: 2, limited: false }));
+
+    // Hold distant frames in-flight so we can verify toggling back to 2G aborts them.
+    const releases = new Map<string, () => void>();
+    wind.loadGate = frame => frame === ids2[0] || frame === ids2[1] ? null : new Promise<void>(resolve => { releases.set(frame, resolve); });
+
+    connection.saveData = false;
+    connection.effectiveType = '4g';
+    connection.dispatchEvent(new Event('change'));
+    await until(() => expect(releases.size).toBeGreaterThan(0));
+    expect(toggled.session.preparation.promised).toBe(40);
+
+    // Enter 2G while distant loads are in flight: they must abort immediately.
+    const distantSources = wind.sources.filter(source => source.frame !== ids2[0] && source.frame !== ids2[1]);
+    connection.effectiveType = '2g';
+    connection.dispatchEvent(new Event('change'));
+    expect(toggled.session.preparation.promised).toBe(2);
+    expect(distantSources.length).toBeGreaterThan(0);
+    expect(distantSources.every(source => source.signal?.aborted)).toBe(true);
+    for (const release of releases.values()) release();
+
+    // Return to 4G without gating: all 40 frames finish warming.
+    wind.loadGate = null;
+    connection.effectiveType = '4g';
+    connection.dispatchEvent(new Event('change'));
+    await until(() => expect(toggled.session.preparation).toMatchObject({ promised: 40, ready: 40, limited: false }));
+  });
 });
