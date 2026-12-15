@@ -802,17 +802,20 @@ export function LaunchPage({
 
   const activeDayKey = validMs !== null ? localDayKey(validMs, timeZone) : availableDays[0] ?? null;
 
-  // Peak XC star summary per day (for day-chip swatches/badges) and peak hour for the active day
+  // Peak XC star summary per day (for day-chip swatches/badges) and peak rated lift hour for the active day
   const daySummaries = useMemo(() => {
-    const map = new Map<string, { peak: PointHour['stars'] | null; bestFrameId: string | null; bestStars: number }>();
+    const map = new Map<string, { peak: PointHour['stars'] | null; peakScore: number; bestFrameId: string | null; bestStars: number }>();
     for (const hour of pointHours) {
       const local = localTimeFromMs(hour.validMs, timeZone);
       if (!local || local.hour < 6 || local.hour > 21) continue;
-      const cur = map.get(local.day) ?? { peak: null, bestFrameId: null, bestStars: -1 };
+      const cur = map.get(local.day) ?? { peak: null, peakScore: -1, bestFrameId: null, bestStars: 0 };
       const score = typeof hour.stars === 'number' ? hour.stars : hour.stars === 'hazard' ? -0.5 : -1;
-      if (score > cur.bestStars) {
-        cur.bestStars = score;
+      if (score > cur.peakScore) {
+        cur.peakScore = score;
         cur.peak = hour.stars;
+      }
+      if (typeof hour.stars === 'number' && hour.stars >= 0.5 && hour.stars > cur.bestStars) {
+        cur.bestStars = hour.stars;
         cur.bestFrameId = hour.id;
       }
       map.set(local.day, cur);
