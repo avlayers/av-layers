@@ -70,7 +70,8 @@ vi.mock('@av/client/wind', async importOriginal => {
 
 vi.mock('../../platform/discovery', async importOriginal => ({ ...await importOriginal<typeof import('../../platform/discovery')>(), windDetailMissed: (buildId: string) => { wind.detailChecked.push(buildId); return wind.detailMissing; } }));
 vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(readonly props: unknown) {} setProps() {} finalize() {} } }));
-vi.mock('./wind-barbs-atlas', () => ({ WindBarbAtlas: class {} }));
+vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, LABEL_ICON_SIZE: 1, CALM_BARB_KEY: 'calm',
+  WindBarbAtlas: class { key() { return 'calm'; } flushLabels() {} } }));
 
 import { createWindSession, warmOrder } from './wind-session';
 import { WindOverlay } from './wind-overlay';
@@ -137,15 +138,55 @@ async function ready(test: ReturnType<typeof harness>, interval?: number) {
   await until(() => expect(test.statuses.at(-1)).toBe('ready'), interval);
 }
 
+function drawMap() {
+  return {
+    on: vi.fn(), off: vi.fn(), addControl: vi.fn(), hasControl: () => true, removeControl: vi.fn(),
+    getLayer: vi.fn(), getZoom: () => 5, getCenter: () => ({ lng: 45 }),
+    getBounds: () => ({ getWest: () => 44, getEast: () => 46, getSouth: () => 39, getNorth: () => 41 })
+  };
+}
+
 describe('wind session acquisition and presentation status', () => {
+  it('distinguishes hidden barbs from an empty field and recovers on pan', async () => {
+    const map = drawMap(), overlay = new WindOverlay(map as never), test = harness(5, undefined, overlay);
+    opened.push(overlay);
+    const { props } = map.addControl.mock.calls[0]![0];
+    const barbs = (peeking: boolean) => overlay.update({ windStyle: 'barbs', windVisible: true, windPaused: false, units: 'metric', theme: 'stone', peeking } as never);
+    const pan = (west: number) => {
+      map.getBounds = () => ({ getWest: () => west, getEast: () => west + 2, getSouth: () => 39, getNorth: () => 41 });
+      map.on.mock.calls.find(([event]) => event === 'moveend')![1]();
+      props.onAfterRender();
+    };
+    wind.sampleStatus = 'unavailable';
+    barbs(false);
+    test.session.update();
+    show(test);
+    await until(() => expect(test.session.installed).not.toBeNull());
+    props.onAfterRender();
+    expect(overlay.renderState).toMatchObject({ empty: true, generation: 0 });
+    expect(test.statuses.at(-1)).toBe('unavailable');
+    expect(test.session.displayed).toBe(false);
+    barbs(true);
+    props.onAfterRender();
+    expect(overlay.renderState).toMatchObject({ empty: false, failed: false, generation: 0 });
+    expect(test.session.displayed).toBe(false);
+    barbs(false);
+    expect(test.statuses.at(-1)).toBe('unavailable');
+    wind.sampleStatus = 'valid';
+    pan(45);
+    expect(test.statuses.at(-1)).toBe('ready');
+    expect(test.session.displayed).toBe(true);
+    wind.sampleStatus = 'unavailable';
+    pan(46);
+    expect(test.statuses.at(-1)).toBe('unavailable');
+    expect(test.session.displayed).toBe(false);
+  });
+
   it('waits for a mounted wind draw and recovers after mount and draw failures', async () => {
     const mark = vi.spyOn(performance, 'mark');
     const painted = () => mark.mock.calls.filter(([name]) => name === 'av:painted');
-    const map = {
-      on: vi.fn(), off: vi.fn(), addControl: vi.fn().mockImplementation(() => { throw new Error('mount'); }), hasControl: () => true, removeControl: vi.fn(),
-      getLayer: vi.fn(), getZoom: () => 5, getCenter: () => ({ lng: 45 }),
-      getBounds: () => ({ getWest: () => 44, getEast: () => 46, getSouth: () => 39, getNorth: () => 41 })
-    };
+    const map = drawMap();
+    map.addControl.mockImplementation(() => { throw new Error('mount'); });
     const overlay = new WindOverlay(map as never), test = harness(5, undefined, overlay);
     opened.push(overlay);
     const restore = map.on.mock.calls.find(([event]) => event === 'style.load')![1];

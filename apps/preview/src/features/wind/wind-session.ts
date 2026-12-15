@@ -433,10 +433,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
     return false;
   }
-  function drawStatus(): WindStatus {
-    const draw = field.renderState;
+  function drawStatus(draw = field.renderState): WindStatus {
     if (!draw) return 'ready';
-    if (draw.failed) return 'unavailable';
+    if (draw.failed || draw.empty) return 'unavailable';
     return draw.frame === installed?.frame && draw.generation > 0 && draw.generation === draw.installedGeneration ? 'ready' : 'loading';
   }
   function publishDraw(): void {
@@ -494,11 +493,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (destroyed || build !== s.build) return;
     const available = usableAt(job, s.height, ref);
     const failure = s.selectedFrame ? failures.get(s.selectedFrame) : undefined;
-    const draw = drawStatus();
-    const displayFailed = draw === 'unavailable' || displayFailure?.job === job && displayFailure?.key === key;
+    const draw = field.renderState;
+    const displayFailed = draw?.failed || displayFailure?.job === job && displayFailure?.key === key;
     setPending(active() && !available && !blocked() && (!failure || job?.status === 'loading'));
     publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable'
-      : available ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : draw)
+      : available ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : drawStatus(draw))
       : active() ? 'loading' : 'unavailable');
     options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();

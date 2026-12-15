@@ -62,7 +62,7 @@ export class WindDeck {
   private dynamicFeatures: BarbFeature[] = [];
   private labeledFeatures: BarbFeature[] = [];
   private barbWindow: BarbWindow | null = null;
-  private renderedEmpty = false;
+  private renderedEmpty: 'empty' | 'hidden' | null = null;
   private particles = DEFAULT_PARTICLES;
   private lease: PreparationLease | null = null;
   private unsubscribeRelease: (() => void) | null = null;
@@ -91,7 +91,8 @@ export class WindDeck {
   }
 
   get renderState() {
-    return { generation: this.renderedGeneration, frame: this.frame, installedGeneration: this.generation, failed: !this.attached || this.failed || !this.deck.mounted };
+    return { generation: this.renderedGeneration, frame: this.frame, installedGeneration: this.generation,
+      empty: this.renderedEmpty === 'empty', failed: !this.attached || this.failed || !this.deck.mounted };
   }
 
   fail(): void {
@@ -150,13 +151,12 @@ export class WindDeck {
   }
 
   private readonly ensureAttached = (): void => {
-    if (this.destroyed || !this.attached || !this.deck.interleaved) return;
+    if (this.destroyed || !this.attached || !this.deck.interleaved || this.renderedEmpty) return;
     if (!this.map.isStyleLoaded()) return;
     const beforeId = windInsertBefore(this.map);
     const groupId = beforeId ? `deck-maplibre-layer-group-before:${beforeId}` : 'deck-maplibre-layer-group-last';
     const hasContent = this.options.visible && !!(this.prepared || this.field);
     if (hasContent && !this.map.getLayer(groupId) && !this.map.getLayer('deck-maplibre-layer-group-last')) {
-      this.renderedEmpty = false;
       this.render();
     }
   };
@@ -167,13 +167,11 @@ export class WindDeck {
     if (!this.lease) return;
     this.unsubscribeRelease?.(); this.unsubscribeRelease = null;
     this.attached = this.deck.attach('wind');
-    this.renderedEmpty = false;
     this.render();
   };
 
   private readonly restore = (): void => {
     if (this.destroyed) return;
-    this.renderedEmpty = false;
     if (this.budget && !this.lease) return;
     this.failed = false;
     this.renderedGeneration = 0;
@@ -265,14 +263,17 @@ export class WindDeck {
     const prepared = trails ? this.activePrepared() : null;
     const hasSomething = (trails && !!prepared) || (barbs && this.features.length > 0);
     if (!hasSomething) {
-      if (this.renderedGeneration) { this.renderedGeneration = 0; this.onDraw?.(); }
-      if (!this.renderedEmpty) {
-        this.renderedEmpty = true;
-        this.deck.setLayers('wind', []);
+      const empty = visible && this.frame ? 'empty' : 'hidden';
+      if (this.renderedEmpty !== empty) {
+        this.renderedEmpty = empty;
+        this.renderedGeneration = 0;
+        try { this.deck.setLayers('wind', []); }
+        catch { return this.fail(); }
+        this.onDraw?.();
       }
       return;
     }
-    this.renderedEmpty = false;
+    this.renderedEmpty = null;
 
     const beforeId = this.deck.interleaved ? windInsertBefore(this.map) : undefined;
     const boundsInfo = prepared ? this.computeBounds(prepared) : null;
