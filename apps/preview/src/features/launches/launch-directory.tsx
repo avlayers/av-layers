@@ -1,6 +1,6 @@
 import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { spotKey, type SavedPlace } from '../sites/saved-places';
@@ -133,7 +133,7 @@ export function LaunchDirectory({
     };
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 2000 });
-      return () => window.cancelIdleCallback(id);
+      return () => window.cancelIdleCallback?.(id);
     }
     const id = window.setTimeout(warm, 300);
     return () => window.clearTimeout(id);
@@ -196,6 +196,10 @@ export function LaunchDirectory({
   }));
   const visibleLimit = pageState.scope === pageScope ? pageState.limit : PAGE_SIZE;
 
+  useEffect(() => {
+    setPageState(prev => (prev.scope === pageScope ? prev : { scope: pageScope, limit: PAGE_SIZE }));
+  }, [pageScope]);
+
   const { pagedGroups, renderedCount, totalVisibleCount } = useMemo(() => {
     let total = 0;
     for (const group of visibleGroups) total += group.sites.length;
@@ -213,10 +217,10 @@ export function LaunchDirectory({
 
   const remainingCount = Math.max(0, totalVisibleCount - renderedCount);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pending = pendingFocusRef.current;
     if (!pending) return;
-    if (pending.scope !== pageScope) {
+    if (pending.scope !== pageScope || searchResults) {
       pendingFocusRef.current = null;
       return;
     }
@@ -225,7 +229,7 @@ export function LaunchDirectory({
       const links = mainRef.current?.querySelectorAll<HTMLAnchorElement>('[data-directory-group] .launch-card-link');
       links?.[pending.index]?.focus({ preventScroll: true });
     }
-  }, [pageScope, renderedCount]);
+  }, [pageScope, renderedCount, searchResults]);
 
   const onShowMore = () => {
     pendingFocusRef.current = { scope: pageScope, index: renderedCount };

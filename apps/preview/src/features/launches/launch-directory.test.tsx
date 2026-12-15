@@ -204,9 +204,21 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(host.querySelectorAll('.launch-card').length).toBe(40);
     expect(host.querySelector('.launches-more-btn')).toBeNull();
 
-    // Switch back to Savoie, expand to 120, then switch country to US -> resets to 60
+    // Expand Savoie to 120, round-trip to Drome without expanding, then back to Savoie -> resets to 60
     savoiePill.click();
     await flush();
+    host.querySelector<HTMLButtonElement>('.launches-more-btn')!.click();
+    await flush();
+    expect(host.querySelectorAll('.launch-card').length).toBe(120);
+
+    dromePill.click();
+    await flush();
+    savoiePill.click();
+    await flush();
+    expect(host.querySelectorAll('.launch-card').length).toBe(60);
+    expect(host.querySelector('.launches-more-btn')?.textContent).toBe('Show more+90');
+
+    // Expand Savoie to 120, then switch country to US -> resets to 60
     host.querySelector<HTMLButtonElement>('.launches-more-btn')!.click();
     await flush();
     expect(host.querySelectorAll('.launch-card').length).toBe(120);
@@ -285,5 +297,73 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     // Unmount cancels scheduled idle callback
     render(null, host);
     expect(cancelIdle).toHaveBeenCalledWith(42);
+  });
+
+  it('clears pending Show more focus when search is typed immediately and keeps focus on search after clearing', async () => {
+    const sites = makeSites(130, 'FR', ['Savoie']);
+    mountDirectory(makeCatalog(sites), { initialCountry: 'FR' });
+    await flush();
+
+    const showMore = host.querySelector<HTMLButtonElement>('.launches-more-btn')!;
+    const input = host.querySelector<HTMLInputElement>('.launches-search')!;
+
+    // Click Show more and immediately type into search before flushing
+    showMore.click();
+    input.focus();
+    input.value = '00001';
+    input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+    await flush();
+
+    expect(document.activeElement).toBe(input);
+
+    // Clear search -> focus remains on search input and is not stolen by a stale pendingFocusRef
+    const clearBtn = host.querySelector<HTMLButtonElement>('.launches-search-clear')!;
+    clearBtn.click();
+    await flush();
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('falls back to a 300ms timer for prepareSearch when requestIdleCallback is unavailable and cancels on unmount', async () => {
+    const sites = makeSites(80, 'FR', ['Savoie']);
+    const places: Site[] = [{ name: 'Annecy', country: 'FR', region: 'Haute-Savoie', lat: 45.9, lon: 6.12 }];
+    const prepareSpy = vi.spyOn(siteSearch, 'prepareSearch');
+
+    Object.defineProperty(window, 'requestIdleCallback', { value: undefined, configurable: true });
+    Object.defineProperty(window, 'cancelIdleCallback', { value: undefined, configurable: true });
+
+    let nextTimerId = 100;
+    const timers = new Map<number, { fn: () => void; ms: number }>();
+    const setTimerSpy = vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      const id = ++nextTimerId;
+      timers.set(id, { fn, ms: ms ?? 0 });
+      return id;
+    }) as unknown as typeof window.setTimeout);
+    const clearTimerSpy = vi.spyOn(window, 'clearTimeout').mockImplementation((id?: unknown) => {
+      if (typeof id === 'number') timers.delete(id);
+    });
+
+    // Mount and unmount before firing -> 300ms timer is cancelled and prepareSearch does not run
+    mountDirectory(makeCatalog(sites, places), { initialCountry: 'FR' });
+    await flush();
+    const warmEntry = [...timers.entries()].find(([, t]) => t.ms === 300);
+    expect(warmEntry).toBeDefined();
+    expect(prepareSpy).not.toHaveBeenCalled();
+
+    const [firstTimerId] = warmEntry!;
+    render(null, host);
+    expect(clearTimerSpy).toHaveBeenCalledWith(firstTimerId);
+    expect(timers.has(firstTimerId)).toBe(false);
+    expect(prepareSpy).not.toHaveBeenCalled();
+
+    // Mount again and fire the 300ms fallback timer
+    setTimerSpy.mockClear();
+    mountDirectory(makeCatalog(sites, places), { initialCountry: 'FR' });
+    await flush();
+    const secondWarm = [...timers.entries()].find(([, t]) => t.ms === 300);
+    expect(secondWarm).toBeDefined();
+    secondWarm![1].fn();
+    expect(prepareSpy).toHaveBeenCalledWith(sites);
+    expect(prepareSpy).toHaveBeenCalledWith(places);
   });
 });
