@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPacks, followsSaved } from './packs';
-import { openPackStore, packAge, type PackBuild } from './pack-store';
+import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, packAge, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './pack-store';
+import { launchPack, ROUTE_PACK } from './pack-ids';
+import { PACK_CHANNEL } from '../../platform/discovery';
 
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
@@ -291,4 +293,232 @@ it('dedupes cached map assets and returns incremental delta with headroom from p
   expect(second.map).toBeLessThan(first.map);
   expect(fetchImpl.mock.calls.length).toBe(callsBefore);
   packs.dispose();
+});
+
+function stubBroadcastChannel() {
+  const channels = new Set<FakeBroadcastChannel>();
+  const messages: Array<{ name: string; data: unknown }> = [];
+  class FakeBroadcastChannel {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    constructor(readonly name: string) { channels.add(this); }
+    postMessage(data: unknown) {
+      messages.push({ name: this.name, data });
+      for (const peer of channels) if (peer !== this && peer.name === this.name) peer.onmessage?.({ data });
+    }
+    close() { channels.delete(this); }
+  }
+  vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+  return { messages, restore: () => vi.unstubAllGlobals() };
+}
+
+function fakeCaches(initial: readonly string[]) {
+  const held = new Set(initial);
+  const caches = {
+    open: async (name: string) => {
+      held.add(name);
+      return { keys: async () => [], match: async () => undefined, put: async () => {}, delete: async () => true };
+    },
+    keys: async () => [...held],
+    delete: async (name: string) => held.delete(name)
+  } as unknown as CacheStorage;
+  return { caches, held };
+}
+
+const samplePointBody = (frameIds: readonly string[]) => ({
+  model: 'gfs',
+  frames: frameIds.map(id => ({ id, layers: { wind: { speed: 5 } } }))
+});
+
+it('sweeps points, tiles, build caches, and assets on retitle when the final saved launch is unstarred, with zero network calls and a PACK_CHANNEL broadcast', async () => {
+  const bc = stubBroadcastChannel();
+  const now = Date.UTC(2026, 11, 6, 12);
+  const buildId = 'gfs-20261206T060000Z';
+  const build: PackBuild = { model: 'gfs', buildId, cycle: '2026-12-06T06:00:00.000Z', throughMs: now + 3_600_000, held: true, heldAt: now };
+  const frames = ['f000', 'f003'];
+  const pt: PackPoint = { lat: launch.lat, lon: launch.lon };
+
+  const db = await openPackStore();
+  await db.put('packs', {
+    id: launchPack(launch), name: launch.name, bounds: [6.8, 45.95, 7.4, 46.45], detail: [],
+    points: [pt], createdAt: now, builds: [build], whole: true, map: true
+  });
+  await writePoint(db, buildId, 'profile', pt, samplePointBody(frames));
+  await writePoint(db, buildId, 'sample', pt, samplePointBody(frames));
+  await markPoint(db, buildId, pt);
+  await writeTiles(db, buildId, 'f000', 'lift-2', 0, new Uint8Array(64).fill(5), 64);
+
+  const { caches, held } = fakeCaches([ASSET_CACHE, buildCache(buildId)]);
+  const fetchSpy = vi.fn(async () => { throw new TypeError('Should not fetch'); });
+  const worker = vi.fn(async (_wanted: boolean) => {});
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, fetch: fetchSpy, now: () => now });
+
+  try {
+    await packs.retitle({ launches: [], recent: [], route: null });
+    expect(packs.state.value.packs).toEqual([]);
+    expect(packs.state.value.failed).toBeNull();
+    expect(await db.getAllKeys('points')).toEqual([]);
+    expect(await db.getAllKeys('tiles')).toEqual([]);
+    expect([...held]).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(worker).toHaveBeenLastCalledWith(false);
+    expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
+  } finally {
+    db.close();
+    packs.dispose();
+    bc.restore();
+  }
+});
+
+it('sweeps only the unstarred launch exclusive points on retitle when a surviving pack shares the same build', async () => {
+  const bc = stubBroadcastChannel();
+  const now = Date.UTC(2026, 11, 6, 12);
+  const buildId = 'gfs-20261206T060000Z';
+  const build: PackBuild = { model: 'gfs', buildId, cycle: '2026-12-06T06:00:00.000Z', throughMs: now + 3_600_000, held: true, heldAt: now };
+  const frames = ['f000', 'f003'];
+  const exclusivePt: PackPoint = { lat: launch.lat, lon: launch.lon };
+  const survivingPt: PackPoint = { lat: other.lat, lon: other.lon };
+  const sharedPt: PackPoint = { lat: 46.05, lon: 7.0 };
+
+  const db = await openPackStore();
+  await db.put('packs', {
+    id: launchPack(launch), name: launch.name, bounds: [6.7, 45.95, 7.5, 46.45], detail: [],
+    points: [exclusivePt, sharedPt], createdAt: now, builds: [build], whole: true, map: true
+  });
+  await db.put('packs', {
+    id: launchPack(other), name: other.name, bounds: [6.5, 45.65, 7.3, 46.15], detail: [],
+    points: [survivingPt, sharedPt], createdAt: now, builds: [build], whole: true, map: true
+  });
+  for (const pt of [exclusivePt, survivingPt, sharedPt]) {
+    await writePoint(db, buildId, 'profile', pt, samplePointBody(frames));
+    await writePoint(db, buildId, 'sample', pt, samplePointBody(frames));
+    await markPoint(db, buildId, pt);
+  }
+  const tileBytes = new Uint8Array(64).fill(9);
+  await writeTiles(db, buildId, 'f000', 'lift-2', 0, tileBytes, 64);
+
+  const { caches, held } = fakeCaches([ASSET_CACHE, buildCache(buildId)]);
+  const fetchSpy = vi.fn(async () => { throw new TypeError('Should not fetch'); });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch: fetchSpy, now: () => now });
+
+  try {
+    await packs.retitle({ launches: [other], recent: [sharedPt], route: null });
+    expect(packs.state.value.packs.map(pack => pack.id)).toEqual([launchPack(other)]);
+    expect(packs.state.value.failed).toBeNull();
+    expect(await hasPoint(db, buildId, exclusivePt)).toBe(false);
+    expect(await readPoint(db, buildId, 'profile', exclusivePt, frames, ['wind'])).toBeNull();
+    expect(await readPoint(db, buildId, 'sample', exclusivePt, frames, ['wind'])).toBeNull();
+    expect(await hasPoint(db, buildId, survivingPt)).toBe(true);
+    expect(await hasPoint(db, buildId, sharedPt)).toBe(true);
+    expect(await readPoint(db, buildId, 'profile', sharedPt, frames, ['wind'])).not.toBeNull();
+    expect(await readTiles(db, buildId, 'f000', 'lift-2', 0, 0)).toEqual(tileBytes);
+    expect([...held].sort()).toEqual([ASSET_CACHE, buildCache(buildId)].sort());
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
+  } finally {
+    db.close();
+    packs.dispose();
+    bc.restore();
+  }
+});
+
+it('removes and sweeps the route pack via retitle without setting failed: network on surviving whole packs', async () => {
+  const bc = stubBroadcastChannel();
+  const now = Date.UTC(2026, 11, 6, 12);
+  const keepBuildId = 'gfs-keep';
+  const routeBuildId = 'icon-route-only';
+  const keepBuild: PackBuild = { model: 'gfs', buildId: keepBuildId, cycle: '2026-12-06T06:00:00.000Z', throughMs: now + 3_600_000, held: true, heldAt: now };
+  const routeBuild: PackBuild = { model: 'icon', buildId: routeBuildId, cycle: '2026-12-06T06:00:00.000Z', throughMs: now + 3_600_000, held: true, heldAt: now };
+  const launchPt: PackPoint = { lat: launch.lat, lon: launch.lon };
+  const routePt: PackPoint = { lat: 46.5, lon: 7.6 };
+  const frames = ['f000'];
+
+  const { caches, held } = fakeCaches([ASSET_CACHE, buildCache(keepBuildId), buildCache(routeBuildId)]);
+  const fetchSpy = vi.fn(async () => { throw new TypeError('Should not fetch'); });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch: fetchSpy, now: () => now });
+  const db = await openPackStore();
+
+  try {
+    await packs.retitle({ launches: [launch], recent: [], route: [launchPt, routePt] });
+    const storedLaunch = (await db.get('packs', launchPack(launch)))!;
+    const storedRoute = (await db.get('packs', ROUTE_PACK))!;
+    await db.put('packs', { ...storedLaunch, builds: [keepBuild], whole: true, map: true });
+    await db.put('packs', { ...storedRoute, builds: [routeBuild], whole: true, map: true });
+    await writePoint(db, keepBuildId, 'profile', launchPt, samplePointBody(frames));
+    await markPoint(db, keepBuildId, launchPt);
+    await writePoint(db, routeBuildId, 'profile', routePt, samplePointBody(frames));
+    await markPoint(db, routeBuildId, routePt);
+    await writeTiles(db, keepBuildId, 'f000', 'lift-2', 0, new Uint8Array(32).fill(1), 32);
+    await writeTiles(db, routeBuildId, 'f000', 'lift-2', 0, new Uint8Array(32).fill(2), 32);
+    bc.messages.length = 0;
+
+    await packs.retitle({ launches: [launch], recent: [], route: null });
+    expect(packs.state.value.packs).toMatchObject([{ id: launchPack(launch), whole: true }]);
+    expect(packs.state.value.failed).toBeNull();
+    expect(await hasPoint(db, routeBuildId, routePt)).toBe(false);
+    expect(await hasPoint(db, keepBuildId, launchPt)).toBe(true);
+    expect(await readTiles(db, routeBuildId, 'f000', 'lift-2', 0, 0)).toBeNull();
+    expect(await readTiles(db, keepBuildId, 'f000', 'lift-2', 0, 0)).not.toBeNull();
+    expect([...held].sort()).toEqual([ASSET_CACHE, buildCache(keepBuildId)].sort());
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
+  } finally {
+    db.close();
+    packs.dispose();
+    bc.restore();
+  }
+});
+
+it('defers retitle sweep until LOCK is free when another tab holds the download lock, and broadcasts pack mutations', async () => {
+  const bc = stubBroadcastChannel();
+  let held = true;
+  const waiting: Array<() => void> = [];
+  const request = vi.fn(async (_name: string, ...rest: unknown[]) => {
+    const work = rest.at(-1) as (lock: object | null) => Promise<unknown>;
+    const options = rest.length > 1 ? rest[0] as { ifAvailable?: boolean } : {};
+    if (held && options.ifAvailable) return work(null);
+    if (held) await new Promise<void>(resolve => waiting.push(resolve));
+    return work({});
+  });
+  const now = Date.UTC(2026, 11, 6, 12);
+  const buildId = 'gfs-locked';
+  const build: PackBuild = { model: 'gfs', buildId, cycle: '2026-12-06T06:00:00.000Z', throughMs: now + 3_600_000, held: true, heldAt: now };
+  const pt: PackPoint = { lat: launch.lat, lon: launch.lon };
+  const db = await openPackStore();
+  await db.put('packs', {
+    id: launchPack(launch), name: launch.name, bounds: [6.8, 45.95, 7.4, 46.45], detail: [],
+    points: [pt], createdAt: now, builds: [build], whole: true, map: true
+  });
+  await writePoint(db, buildId, 'profile', pt, samplePointBody(['f000']));
+  await markPoint(db, buildId, pt);
+  const { caches, held: cacheNames } = fakeCaches([ASSET_CACHE, buildCache(buildId)]);
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, locks: { request } as never, fetch: async () => { throw new TypeError('Should not fetch'); }, now: () => now });
+
+  try {
+    await packs.retitle({ launches: [], recent: [], route: null });
+    // Pack is dropped from the list immediately, broadcast fires, and orphaned data stays until the other tab releases LOCK.
+    expect(packs.state.value.packs).toEqual([]);
+    expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
+    expect(cacheNames.has(buildCache(buildId))).toBe(true);
+    expect(await db.getAllKeys('points')).not.toEqual([]);
+
+    held = false;
+    for (const next of waiting.splice(0)) next();
+    await vi.waitFor(() => expect([...cacheNames]).toEqual([]));
+    expect(await db.getAllKeys('points')).toEqual([]);
+
+    // Verify pointKey import is exercised for non-removal broadcast check too: renaming posts PACK_CHANNEL.
+    await db.put('packs', {
+      id: launchPack(launch), name: launch.name, bounds: [6.8, 45.95, 7.4, 46.45], detail: [],
+      points: [pt], createdAt: now, builds: [build], whole: true, map: true
+    });
+    bc.messages.length = 0;
+    await packs.retitle({ launches: [{ ...launch, name: 'Col' }], recent: [], route: null });
+    expect(packs.state.value.packs[0]?.name).toBe('Col');
+    expect(pointKey(packs.state.value.packs[0]!.points![0]!)).toBe(pointKey(pt));
+    expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
+  } finally {
+    db.close();
+    packs.dispose();
+    bc.restore();
+  }
 });

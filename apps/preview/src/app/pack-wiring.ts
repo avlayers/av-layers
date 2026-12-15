@@ -163,14 +163,19 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,
-    // On a metered link a star only lists its pack, and an unstar drops one: the download waits for the next automatic check.
+    // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {
       if (!session && !hasPacks() && !deps.launches().saved.length) return;
-      if (meteredNetwork()) void ready().then(packs => packs.retitle(), () => {});
+      if (meteredNetwork() || !online.peek()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync(deps.launches().saved.length > 0);
     },
-    retitle: () => { if (session || tracked()) void ready().then(packs => packs.retitle(), () => {}); },
-    route: (awake = false) => { if (session || hasPacks() || routeOfflineEnabled()) runSync(awake); },
+    retitle: () => { if (session || tracked()) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {}); },
+    route: (awake = false) => {
+      const enabled = routeOfflineEnabled();
+      if (!session && !hasPacks() && !enabled) return;
+      if (!online.peek() || (!enabled && meteredNetwork())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
+      else runSync(awake);
+    },
     retry: () => { begin(packs => packs.retry()); }
   };
 }
