@@ -2,6 +2,7 @@ import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, t
 import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, cumulativeM, flightMs, nearestFrame, planSamples, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import type { RouteHazardSpan } from './route-hazards';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
 export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'advisory' | 'weak' | 'good' | 'none';
@@ -415,8 +416,17 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
  * speed when it makes no progress or its wind costs much of the airspeed (a headwind or a crosswind), a long stretch
  * without forecast or ground, mostly weak lift, else the lowest ceiling.
  */
-export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null): Verdict {
-  const hazard = values.find(isHazard)?.hazard;
+export function verdict(
+  samples: readonly RouteSample[],
+  values: readonly (RouteSampleValues | null)[],
+  groundM: readonly (number | null)[],
+  legs: readonly LegWind[],
+  lengthM: number,
+  speedMps: number,
+  least: Crux | null,
+  hazardSpans?: readonly RouteHazardSpan[]
+): Verdict {
+  const hazard = values.find(isHazard)?.hazard ?? hazardSpans?.find(span => span.hazard !== 'hazard-data-missing')?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
   const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
@@ -439,11 +449,18 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
     const [along, cross] = partsOf(legs[worst]!).reduce((a, b) => lost(b) > lost(a) ? b : a);
     return -along >= speedMps - (Math.sqrt(speedMps * speedMps - cross * cross) || 0) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: Math.hypot(along, cross) };
   }
-  const known = lengthM - span.none;
+  const missingSpans = hazardSpans?.filter(item => item.hazard === 'hazard-data-missing') ?? [];
+  const missingM = missingSpans.length
+    ? mergeIntervals([
+        ...runs.filter(([, , kind]) => kind === 'none').map(([start, end]): [number, number] => [start, end]),
+        ...missingSpans.map((item): [number, number] => [item.startM, item.endM])
+      ]).reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0)
+    : span.none;
+  const known = Math.max(0, lengthM - missingM);
   if (known <= 0) return { kind: 'none' };
   if (span.unstable > 0) return { kind: 'unstable', advisory: instabilityAdvisory(values, sampleConditions) ?? 'unstable' };
   if (span.advisory > 0) return { kind: 'advisory', factor: routeWeatherAdvisory(values, sampleConditions) ?? 'rain' };
-  if (span.none > 0) return { kind: 'partial', coveredM: known };
+  if (missingM > 0 || missingSpans.length > 0) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
   for (const [i, value] of values.entries()) {
@@ -453,10 +470,25 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 
+/** Sorts and coalesces overlapping or adjacent `[startM, endM]` intervals. */
+function mergeIntervals(intervals: readonly (readonly [number, number])[]): [number, number][] {
+  if (!intervals.length) return [];
+  const sorted = intervals.map(([start, end]): [number, number] => [start, end]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out: [number, number][] = [sorted[0]!];
+  for (let i = 1; i < sorted.length; i++) {
+    const [start, end] = sorted[i]!, last = out.at(-1)!;
+    if (start <= last[1] + 1e-6) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out;
+}
+
 /** Stretches of the route with a reached hazard. */
-export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number): [number, number][] {
-  return conditionRuns(samples, values.map(value => isHazard(value) ? 'hazard' : 'none'), lengthM)
-    .filter(([, , kind]) => kind === 'hazard').map(([start, end]) => [start, end]);
+export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[]): [number, number][] {
+  const fromSamples = conditionRuns(samples, values.map(value => isHazard(value) ? 'hazard' : 'none'), lengthM)
+    .filter(([, , kind]) => kind === 'hazard').map(([start, end]): [number, number] => [start, end]);
+  const fromNative = hazardSpans?.filter(span => span.hazard !== 'hazard-data-missing').map((span): [number, number] => [span.startM, span.endM]) ?? [];
+  return fromNative.length ? mergeIntervals([...fromSamples, ...fromNative]) : fromSamples;
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */

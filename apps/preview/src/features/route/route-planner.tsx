@@ -14,6 +14,7 @@ import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from 
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
+import { collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legSpeedSpans, legWinds, retimed, segmentColour, verdict as routeVerdict, type Condition } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
@@ -123,7 +124,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   const verdict = computed(() => {
     const p = profile.value;
-    return p && !p.pending ? routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values)) : null;
+    return p && !p.pending ? routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.hazardSpans) : null;
   });
   // The profile answers the route, start, speed and build on screen; until a new read lands the head clears.
   const current = computed(() => {
@@ -244,7 +245,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb. Climb needs no
     // ground: a covered stretch keeps its colour where the ground is unknown.
     const climb = conditionRuns(p.samples, p.values.map((value, i) => segmentColour(value, condition(value, ground[i]!))), length);
-    const hazard = hazardRuns(p.samples, p.values, length);
+    const hazard = hazardRuns(p.samples, p.values, length, p.hazardSpans);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [
       ...climb.flatMap(([start, end, colour]) => colour === 'none' ? [] : [{ type: 'Feature' as const, properties: { colour, dash: colour === CONDITION_COLOUR.nolift }, geometry: line(start, end) }]),
@@ -320,10 +321,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const own = profileStart(frames, starts, p.startMs), speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps).map((legs, s) => s === own ? p.legSpeedMps : legs);
       const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
       if (controller.signal.aborted) return;
-      const dense = hourHazardSamples(p.points, starts, frames, p.speedMps, speeds, RouteForecast.minSpacingM(pinned));
-      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along, { byStart: dense.byStart, values: forecast.readLoaded(pinned, dense.samples) });
+      const dense = hourHazardSamples(pinned, p.points, starts, frames, p.speedMps, speeds);
+      const denseValues = await read(dense.samples);
+      if (controller.signal.aborted) return;
+      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along, { byStart: dense.byStart, values: denseValues, truncated: dense.truncated });
       // The profile's own start says what the head says.
-      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values)), p.legSpeedMps.includes(null) || p.stallAtM != null);
+      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.hazardSpans), p.legSpeedMps.includes(null) || p.stallAtM != null);
       hourScores.value = { frames: key, run, conditions };
       mark('av:route-hours');
     }).catch(() => { if (hourController === controller) hourRun = ''; /* this run failed: the next one reads again */ });
@@ -345,7 +348,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const stillValues = await forecast.read(build, still, signal, 'foreground', part, lost);
       const stillLegs = legWinds(p, still, stillValues);
       const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)), speedSpans: legSpeedSpans(cumulative, stillLegs, speedMps) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
-      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
+      const arrived = arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps);
+      const done = await retimed(p, plan, arrived, samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
+      const traversal = traverseRouteHazardCells(build, p, {
+        startMs: departure, speedMps, frames,
+        legSpeedMps: done.legSpeedMps,
+        speedSpans: legSpeedSpans(cumulative, arrived.legs, speedMps, done.legSpeedMps),
+        stallAtM: done.stallAtM
+      });
+      const hazardValues = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, 'foreground', undefined, lost) : [];
+      return { ...done, hazardSpans: collectHazardSpans(traversal, hazardValues) };
     };
     let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
