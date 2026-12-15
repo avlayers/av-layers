@@ -4,7 +4,8 @@ import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { peakNetClimbMps, thermalVelocityForNetClimb } from '@av/contracts/units';
 import { starReasonCode } from '@av/soaring';
 import { compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDaysRow } from './client-compare.ts';
-import type { HourAssessment } from './client-assessment.ts';
+import { starHour } from '../../../tests/hour-fixture';
+import { assessHour, type HourAssessment } from './client-assessment.ts';
 import type { PinnedBuild } from './client-types.ts';
 
 // The Alps: inside GFS and ICON-EU, outside every North American model. Local time is UTC+1.
@@ -295,6 +296,16 @@ it('resolves parent-forcing lineage for nested WRF models (#488)', () => {
   expect(forcingLineage(row('wrf-nz-alps-1p5km', '2026-12-14T12:00:00Z', '2026-12-14T06:00:00Z'))).toEqual({ parentModel: 'icon', label: 'forced by ICON 06Z' });
   expect(forcingLineage(row('av-wrf', '2026-12-14T00:00:00Z'))).toEqual({ parentModel: 'icon-eu', label: 'forced by ICON-EU' });
   expect(forcingLineage(row('gfs', '2026-12-14T00:00:00Z'))).toBeNull();
+});
+
+it('excludes a 5-star donor when the sampled gust or rain reaches the hazard threshold', () => {
+  const source = build('gfs', fullCompareLayers);
+  const clean = (kmh: number, rain: number) => isCleanPeak({ assessment: assessHour(starHour(5, 'climb', 0, {
+    'wind-gust-10m': kmh / 3.6, 'precip-rate': rain, 'cape-jkg': 0, 'storm-level': 0
+  }), source) });
+  expect(clean(43.9, 0.99)).toBe(true);
+  for (const gust of [44, 44.28]) expect(clean(gust, 0)).toBe(false);
+  for (const rain of [1, 1.35]) expect(clean(0, rain)).toBe(false);
 });
 
 it('requires a complete, non-hazard assessment for strongestClimb and strongestHourClimb (#561)', () => {

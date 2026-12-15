@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, shownStars, starReasonCode } from '@av/soaring';
+import { starHour } from '../../../tests/hour-fixture';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { outlookPointBuild } from '../../../tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -9,6 +10,14 @@ import { ApiClient } from './client-api';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackDays, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
 import { routePackReads, routePackValues, routeSampleValues } from './client-route';
+
+it('uses sampled rain even without a packed gust and keeps sub-threshold gusts clear', () => {
+  const hazard = (layers: Record<string, number>) => routeSampleValues(starHour(5, 'climb', 0, layers)).hazard;
+  for (const rain of [1, 1.35]) expect(hazard({ 'precip-rate': rain })).toBe('rain');
+  for (const gust of [44, 44.28]) expect(hazard({ 'wind-gust-10m': gust / 3.6 })).toBe('gusts');
+  expect(hazard({ 'precip-rate': 0.99 })).toBeNull();
+  expect(hazard({ 'wind-gust-10m': 43.9 / 3.6 })).toBeNull();
+});
 
 it('reads a route sample: lift, net climb, cloud base only under cumulus, BL wind and the hazard', () => {
   const build = fixtureBuild(), cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });

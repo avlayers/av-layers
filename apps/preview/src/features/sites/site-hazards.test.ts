@@ -19,6 +19,18 @@ const frame = (id = 'f1', overrides: Record<string, { status: string; value: num
 const result = (hour = frame()) => ({ points: [{ index: 0, sample: { frames: [hour] } }] });
 afterEach(() => vi.useRealTimers());
 
+it.each([
+  [44, 0, 'hazard'], [44.28, 0, 'hazard'], [0, 1, 'hazard'], [0, 1.35, 'hazard'], [43.9, 0.99, 'clear']
+] as const)('checks a 5-star launch at %f km/h and %f mm/h', async (gust, rain, expected) => {
+  vi.useFakeTimers();
+  const hour = frame('f1', { 'wind-gust-10m': { status: 'valid', value: gust / 3.6 }, 'precip-rate': { status: 'valid', value: rain } });
+  const hazards = new SiteHazards({ samples: vi.fn().mockResolvedValue(result(hour)) }, vi.fn());
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe(expected);
+  hazards.cancel();
+});
+
 it('overlays a same-hour hazard, keeps direction separate and marks missing inputs unevaluated', async () => {
   vi.useFakeTimers();
   const samples = vi.fn().mockResolvedValueOnce(result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 13 } })))
