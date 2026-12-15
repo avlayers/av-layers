@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { PACK_POLICY, syncPolicy } from '../../app/pack-wiring';
-import { autoDownload, online, onNetworkChange } from '../../platform/network';
+import { onPolicyChange, syncPolicy } from './pack-policy';
+import { autoDownload, online } from '../../platform/network';
 import { launchPacks } from './browser-packs';
 import { SHELL_CACHE } from './pack-flag';
 import { launchPack } from './pack-ids';
@@ -86,18 +86,8 @@ export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Si
         packs.cancel(true);
       } else if (starred && !started.current && !packs.state.peek().busy) start(false);
     };
-    const change = (event: StorageEvent) => { if (event.key === PACK_POLICY) sync(); };
     sync();
-    window.addEventListener('storage', change);
-    const stop = onNetworkChange(sync);
-    window.addEventListener('online', sync);
-    window.addEventListener('offline', sync);
-    return () => {
-      stop();
-      window.removeEventListener('online', sync);
-      window.removeEventListener('offline', sync);
-      window.removeEventListener('storage', change);
-    };
+    return onPolicyChange(sync);
   }, [packs, start, starred]);
   const complete = !!held && held === buildId;
   const progress = active?.total ? Math.floor(active.done / active.total * 100) : 0;

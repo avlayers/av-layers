@@ -1,21 +1,15 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
+import { syncPolicy } from '../features/packs/pack-policy';
 import { hasPacks } from '../features/packs/pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
-import { autoDownload, online, onNetworkChange, type SyncPolicy } from '../platform/network';
+import { autoDownload, online, onNetworkChange } from '../platform/network';
 import { ROUTE_KEY } from '../features/route/route-key';
 import { readStored, writeStored } from '../platform/storage';
 import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 
 export { launchPack, ROUTE_PACK, routePackBounds };
-
-export const PACK_POLICY = 'av.packs.network';
-export function syncPolicy(): SyncPolicy {
-  const value = readStored(PACK_POLICY);
-  return value === 'manual' || value === 'any' ? value : 'wifi';
-}
-export function setSyncPolicy(policy: SyncPolicy): void { writeStored(PACK_POLICY, policy); }
 
 /** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
 export type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';

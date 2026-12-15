@@ -515,9 +515,14 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(env.sync).toHaveBeenCalledWith(expect.anything(), true, undefined);
     select.value = 'any';
     select.dispatchEvent(new env.dom.Event('change', { bubbles: true }));
-    expect(env.wiringMod.syncPolicy()).toBe('any');
+    expect((await import('./pack-policy')).syncPolicy()).toBe('any');
     expect(env.sync).toHaveBeenCalledWith(expect.anything(), false, undefined);
+    env.sync.mockClear();
+    env.dom.dispatchEvent(new env.dom.Event('online'));
+    expect(env.sync).toHaveBeenCalledOnce();
     env.fakeMap.emit('remove');
+    env.dom.dispatchEvent(new env.dom.Event('online'));
+    expect(env.sync).toHaveBeenCalledOnce();
   });
 
   it('refreshes progress, marks, panel rows, and HELD/SCRIM GeoJSON via expiry timers on an offline metered device and clears timers on map remove', async () => {
