@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
-  class MockApiClient {
+  class MockForecastClient {
     catalog = mocks.catalog;
     latest = mocks.latest;
     run = mocks.run;
@@ -67,7 +67,7 @@ vi.mock('@av/client', async importOriginal => {
   }
   return {
     ...actual,
-    ApiClient: MockApiClient,
+    ForecastClient: MockForecastClient,
     PointSeriesController: MockPointSeriesController,
     resolveAutoBuild: mocks.resolveAutoBuild
   };

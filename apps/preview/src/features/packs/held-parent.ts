@@ -1,4 +1,4 @@
-import { ApiClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
+import { ForecastClient, hasNativeProfiles, type GeoPoint, type PinnedBuild } from '@av/client';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { apiBaseUrl } from '../../app/services';
 import { parentLayers, parentReading, type ParentReading } from '../point/parent-forecast';
@@ -23,7 +23,7 @@ export async function fromPack(child: PinnedBuild, locations: readonly (GeoPoint
     const route = hasNativeProfiles(build) ? 'profile' : 'sample';
     const layers = parentLayers.filter(layer => manifest.layers.includes(layer));
     const frames = new Map(manifest.frames.map(f => [Date.parse(f.validTime), f.id]));
-    const api = new ApiClient({ baseUrl, fetchImpl: async input => {
+    const api = new ForecastClient({ baseUrl, fetchImpl: async input => {
       const q = new URL(String(input)).searchParams;
       const body = await readPoint(db, run.buildId, route, { lat: Number(q.get('lat')), lon: Number(q.get('lon')) }, [q.get('frame')!], layers);
       return new Response(body, { status: body ? 200 : 404, headers: { 'content-type': 'application/json' } });
