@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
-import { heightToY, type WindgramScale } from './windgram-vertical.ts';
+import { climbDomePaths, estimateThermalClimbAtHeight, resolveConvectiveEnvelope } from './windgram-climb.ts';
+import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 
 function parsePathVertices(path: string): { x: number; y: number }[] {
   const vertices: { x: number; y: number }[] = [];
@@ -8,6 +8,35 @@ function parsePathVertices(path: string): { x: number; y: number }[] {
     vertices.push({ x: Number(match[1]), y: Number(match[2]) });
   }
   return vertices;
+}
+
+function parsePathRings(path: string): { x: number; y: number }[][] {
+  const rings: { x: number; y: number }[][] = [];
+  for (const sub of path.split('Z')) {
+    const verts = parsePathVertices(sub);
+    if (verts.length >= 3) rings.push(verts);
+  }
+  return rings;
+}
+
+/** Returns all `y` crossings of closed path rings at vertical line `xTarget`. */
+function yCrossingsAtX(path: string, xTarget: number): number[] {
+  const ys: number[] = [];
+  for (const ring of parsePathRings(path)) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      if (a.x === b.x) {
+        if (Math.abs(a.x - xTarget) <= 0.05) ys.push(a.y, b.y);
+        continue;
+      }
+      if ((a.x <= xTarget && b.x >= xTarget) || (b.x <= xTarget && a.x >= xTarget)) {
+        const f = (xTarget - a.x) / (b.x - a.x);
+        ys.push(a.y + (b.y - a.y) * f);
+      }
+    }
+  }
+  return ys;
 }
 
 /** Exact expected dome envelope [floorM, usableTopM] at fractional column index `t` for a single contiguous run. */
@@ -164,7 +193,7 @@ describe('climbDomePaths', () => {
     }
   });
 
-  it('clips climb bands cleanly to [scale.top, scale.bottom] when usableTopM exceeds scale.topM', () => {
+  it('clips climb bands cleanly to [scale.top, scale.bottom] when usableTopM exceeds scale.topM and preserves unstretched Lenschow band altitudes', () => {
     const envelopes = [
       resolveConvectiveEnvelope(500, 2400, 2600, null, 2.2),
       resolveConvectiveEnvelope(500, 3800, 4000, null, 3.0),
@@ -184,5 +213,100 @@ describe('climbDomePaths', () => {
         expect(y).toBeLessThanOrEqual(scale.bottom + 0.15);
       }
     }
+
+    // Verify unstretched Lenschow fidelity at xAt(1) where usableTopM (3800) > scale.topM (3000) and floorM (500) < scale.floorM (800).
+    // At w* = 3.0 m/s, climb exceeds 3.5 m/s near scale.floorM (800 m) and drops below 3.5 m/s (~3.1 m/s) before scale.topM (3000 m).
+    // The top crossing of wg-climb-strong (>= 3.5 m/s) at xAt(1) must sit at the exact 3.5 m/s Lenschow altitude.
+    const xMid = xAt(1);
+    const strongYs = yCrossingsAtX(bands.find(b => b.className === 'wg-climb-strong')!.path, xMid);
+    expect(strongYs.length).toBeGreaterThanOrEqual(2);
+    const zStrongTop = yToHeight(scale, Math.min(...strongYs));
+    const climbAtStrongTop = estimateThermalClimbAtHeight(zStrongTop, 500, 3800, 4000, null, 3.0).estimatedClimbMps!;
+    expect(climbAtStrongTop).toBeGreaterThanOrEqual(3.4);
+    expect(climbAtStrongTop).toBeLessThanOrEqual(3.6);
+  });
+
+  it('clips daylight-cropped horizontal edges at exact boundary crossing t without TOL overhang', () => {
+    // Brackets sunrise/sunset with samples outside [leftBound, rightBound]:
+    // frame 0 at x = -40 (TOL = 2800m), frame 1 at x = 140 (TOL = 1800m), frame 2 at x = 320 (TOL = 2900m), frame 3 at x = 500 (TOL = 1700m)
+    // Chart plot spans [leftBound = 40, rightBound = 420].
+    const groundM = 900;
+    const envelopes = [
+      resolveConvectiveEnvelope(groundM, 2800, 3000, null, 3.0),
+      resolveConvectiveEnvelope(groundM, 1800, 2000, null, 2.0),
+      resolveConvectiveEnvelope(groundM, 2900, 3100, null, 3.1),
+      resolveConvectiveEnvelope(groundM, 1700, 1900, null, 1.9),
+    ];
+    const scale: WindgramScale = { top: 20, bottom: 300, floorM: 800, topM: 3200 };
+    const leftBound = 40;
+    const rightBound = 420;
+    const colW = 180;
+    const xAt = (t: number) => -40 + t * colW; // t=0 -> -40 (<40), t=1 -> 140, t=2 -> 320, t=3 -> 500 (>420)
+    const tOfX = (x: number) => (x + 40) / colW;
+
+    const bands = climbDomePaths(envelopes, xAt, scale, leftBound, rightBound);
+    expect(bands.length).toBeGreaterThanOrEqual(3);
+
+    const SUB_PIXEL_TOL = 0.15;
+    for (const band of bands) {
+      for (const { x, y } of parsePathVertices(band.path)) {
+        expect(x).toBeGreaterThanOrEqual(leftBound - SUB_PIXEL_TOL);
+        expect(x).toBeLessThanOrEqual(rightBound + SUB_PIXEL_TOL);
+        const t = tOfX(x);
+        const { floorM, usableTopM } = expectedEnvelopeAt(envelopes, 0, 3, t);
+        expect(y, `${band.className} at (${x}, ${y})`).toBeGreaterThanOrEqual(heightToY(scale, usableTopM) - SUB_PIXEL_TOL);
+        expect(y, `${band.className} at (${x}, ${y})`).toBeLessThanOrEqual(heightToY(scale, floorM) + SUB_PIXEL_TOL);
+      }
+    }
+
+    // Specifically verify the outer band reaches leftBound and rightBound at the exact interpolated TOL crossings
+    const marginalVerts = parsePathVertices(bands.find(b => b.className === 'wg-climb-marginal')!.path);
+    const leftTopY = Math.min(...marginalVerts.filter(v => Math.abs(v.x - leftBound) <= 0.1).map(v => v.y));
+    const rightTopY = Math.min(...marginalVerts.filter(v => Math.abs(v.x - rightBound) <= 0.1).map(v => v.y));
+    const expectedLeftTopY = heightToY(scale, expectedEnvelopeAt(envelopes, 0, 3, tOfX(leftBound)).usableTopM);
+    const expectedRightTopY = heightToY(scale, expectedEnvelopeAt(envelopes, 0, 3, tOfX(rightBound)).usableTopM);
+    expect(Math.abs(leftTopY - expectedLeftTopY)).toBeLessThanOrEqual(SUB_PIXEL_TOL);
+    expect(Math.abs(rightTopY - expectedRightTopY)).toBeLessThanOrEqual(SUB_PIXEL_TOL);
+  });
+
+  it('handles multi-run domes separated by null columns and single-hour spikes cleanly', () => {
+    const groundM = 800;
+    const scale: WindgramScale = { top: 20, bottom: 260, floorM: 700, topM: 3000 };
+
+    // Single-hour spike: [null, env, null]
+    const spikeEnvelopes = [null, resolveConvectiveEnvelope(groundM, 2400, 2600, null, 2.5), null];
+    const spikeXAt = (t: number) => (t + 0.5) * 160;
+    const spikeTOfX = (x: number) => x / 160 - 0.5;
+    const spikeBands = climbDomePaths(spikeEnvelopes, spikeXAt, scale, 0, 480);
+    expect(spikeBands.length).toBeGreaterThanOrEqual(2);
+    for (const band of spikeBands) {
+      for (const { x, y } of parsePathVertices(band.path)) {
+        // Account for 0.1 px SVG x-rounding on the steep sqrt(frac) ramp-in/ramp-out tip.
+        const envLo = expectedEnvelopeAt(spikeEnvelopes, 1, 1, spikeTOfX(x - 0.05));
+        const envHi = expectedEnvelopeAt(spikeEnvelopes, 1, 1, spikeTOfX(x + 0.05));
+        const yTopMin = Math.min(heightToY(scale, envLo.usableTopM), heightToY(scale, envHi.usableTopM));
+        const yFloorMax = Math.max(heightToY(scale, envLo.floorM), heightToY(scale, envHi.floorM));
+        expect(y).toBeGreaterThanOrEqual(yTopMin - 0.15);
+        expect(y).toBeLessThanOrEqual(yFloorMax + 0.15);
+      }
+    }
+
+    // Two separate convective runs with a dead null column in between: [env, env, null, env, env]
+    const multiEnvelopes = [
+      resolveConvectiveEnvelope(groundM, 2000, 2200, null, 2.0),
+      resolveConvectiveEnvelope(groundM, 2300, 2500, null, 2.4),
+      null,
+      resolveConvectiveEnvelope(groundM, 2100, 2300, null, 2.2),
+      resolveConvectiveEnvelope(groundM, 2500, 2700, null, 2.7),
+    ];
+    const colW = 120;
+    const multiXAt = (t: number) => (t + 0.5) * colW;
+    const multiBands = climbDomePaths(multiEnvelopes, multiXAt, scale, 0, 600);
+    const marginalVerts = parsePathVertices(multiBands.find(b => b.className === 'wg-climb-marginal')!.path);
+    const deadCenterX = multiXAt(2);
+    // Both runs exist on either side of the null column, and no vertex crosses the dead column's center.
+    expect(marginalVerts.some(v => v.x < deadCenterX - 5)).toBe(true);
+    expect(marginalVerts.some(v => v.x > deadCenterX + 5)).toBe(true);
+    expect(marginalVerts.every(v => Math.abs(v.x - deadCenterX) > 2)).toBe(true);
   });
 });

@@ -228,30 +228,51 @@ export function climbDomePaths(
     const tMin = startIdx - (rampLeft ? 0.46 : 0.5);
     const tMax = endIdx + (rampRight ? 0.46 : 0.5);
 
-    // Sample on a knot-aligned grid so every frame index lands on an exact column (matching TOL vertices)
+    // Sample on a knot-aligned grid clipped to [leftBound, rightBound] so every visible frame index lands on
+    // an exact column (matching TOL vertices), daylight-cropped edges evaluate at their exact boundary crossing t,
     // and horizontal cell width scales with rendered pixel width rather than forecast cadence.
     const knots: number[] = [tMin];
     for (let i = startIdx; i <= endIdx; i++) knots.push(i);
     knots.push(tMax);
 
     let runWidthPx = 0;
-    const segWidths: number[] = [];
-    for (let k = 0; k < knots.length - 1; k++) {
-      const x0 = clamp(xAt(knots[k]!), leftBound, rightBound);
-      const x1 = clamp(xAt(knots[k + 1]!), leftBound, rightBound);
-      const w = Math.abs(x1 - x0);
-      segWidths.push(w);
-      runWidthPx += w;
-    }
-
-    const cellPx = Math.max(CLIMB_CELL_PX, runWidthPx / MAX_CLIMB_SUB_COLS);
-    const ts: number[] = [knots[0]!];
+    const clippedSegments: { t0: number; t1: number; w: number }[] = [];
     for (let k = 0; k < knots.length - 1; k++) {
       const t0 = knots[k]!;
       const t1 = knots[k + 1]!;
-      const w = segWidths[k]!;
-      const isRamp = (k === 0 && rampLeft) || (k === knots.length - 2 && rampRight);
-      const steps = w <= 0 ? 1 : Math.max(isRamp ? 6 : 1, Math.ceil(w / cellPx));
+      const x0 = xAt(t0);
+      const x1 = xAt(t1);
+      if (x0 === x1 || Math.max(x0, x1) <= leftBound || Math.min(x0, x1) >= rightBound) continue;
+      let ct0 = t0;
+      let cx0 = x0;
+      let ct1 = t1;
+      let cx1 = x1;
+      if (cx0 < leftBound) {
+        ct0 = t0 + ((leftBound - x0) / (x1 - x0)) * (t1 - t0);
+        cx0 = leftBound;
+      } else if (cx0 > rightBound) {
+        ct0 = t0 + ((rightBound - x0) / (x1 - x0)) * (t1 - t0);
+        cx0 = rightBound;
+      }
+      if (cx1 < leftBound) {
+        ct1 = t0 + ((leftBound - x0) / (x1 - x0)) * (t1 - t0);
+        cx1 = leftBound;
+      } else if (cx1 > rightBound) {
+        ct1 = t0 + ((rightBound - x0) / (x1 - x0)) * (t1 - t0);
+        cx1 = rightBound;
+      }
+      const w = Math.abs(cx1 - cx0);
+      if (w <= 0) continue;
+      clippedSegments.push({ t0: ct0, t1: ct1, w });
+      runWidthPx += w;
+    }
+    if (!clippedSegments.length || runWidthPx <= 0) continue;
+
+    const cellPx = Math.max(CLIMB_CELL_PX, runWidthPx / MAX_CLIMB_SUB_COLS);
+    const ts: number[] = [clippedSegments[0]!.t0];
+    for (const { t0, t1, w } of clippedSegments) {
+      const isRamp = (rampLeft && t1 <= startIdx) || (rampRight && t0 >= endIdx);
+      const steps = Math.max(isRamp ? 6 : 1, Math.ceil(w / cellPx));
       for (let s = 1; s <= steps; s++) ts.push(t0 + ((t1 - t0) * s) / steps);
     }
 
