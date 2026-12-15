@@ -26,7 +26,7 @@ export function skyCoverageCode(percent: number | null | undefined): SkyCoverage
   return 'OVC';
 }
 
-export type ConvectiveCloudRegime = 'none' | 'cu' | 'od';
+type ConvectiveCloudRegime = 'none' | 'cu' | 'od';
 
 export const HIGH_INSTABILITY_CAPE_JKG = 1000;
 

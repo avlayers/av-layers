@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { dewpointFromGfsV16RhC, dewpointFromTempAndRhC } from '@av/thermodynamics';
 import { classifyParagliderWind } from '@av/contracts/units';
+import { SCENARIOS } from './fixtures/scenarios.ts';
+import { scenarioForecast } from './fixtures/sounding.ts';
+import { formatWindgramReading } from './windgram-readout.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
@@ -10,7 +13,7 @@ import { cloudOktasSegments } from './windgram-callout-tile-cells.ts';
 import { mpsToKnots } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dayView, forecastOf, level, merged, noLift, set, tile } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, forecastOf, level, merged, noLift, set, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram callout', () => {
   it('renders the hover tile with WMO 2.5+5n kt wind tiers, surface-only gusts, sky code + Clear vs Whiteout disambiguation, dewpoint and dual-halo crosshairs', () => {
@@ -89,6 +92,8 @@ describe('Windgram callout', () => {
       expect(svg).not.toContain('wg-cloud-moist');
     } else {
       expect(reading.cloudLayers).toEqual([]);
+      expect(reading.cloudSpanCount).toBe(0);
+      expect(reading.cloudGap).toBeNull();
       expect(readWindgram(scene, 0, 1600).nearestCloudBaseAboveM).toBeNull();
       expect(svg).toContain('wg-cloud-moist');
       expect(svg).not.toContain('wg-cloud-deck-ovc');
@@ -161,30 +166,66 @@ describe('Windgram callout', () => {
     // a) Inside the lower saturated OVC stratus.
     t.paint(readWindgram(scene, 0, 1820), '320 m AGL', '1,820 m MSL');
     expect(t.text('tile-sky-code')).toBe('OVC 90%');
-    expect(t.text('tile-cloud-text')).toMatch(/^☁ In cloud · \d+ m$/);
+    expect(t.text('tile-cloud-text')).toMatch(/^Deck ↕ \d+ m$/);
     expect(t.cls('tile-cloud-bg')).toContain('is-cloud');
     // b) Clear slot between decks.
     t.paint({ ...readWindgram(scene, 0, 2250), precipitationMmHr: 0 }, '750 m AGL', '2,250 m MSL');
     expect(t.texts('tile-sky-code', 'tile-hazard')).toEqual(['2 LYR', 'Dry · 2 layers']);
-    expect(t.text('tile-cloud-text')).toMatch(/^Clear · Base \+\d+ m$/);
+    expect(t.text('tile-cloud-text')).toMatch(/^Gap ↕ \d+ m$/);
     expect(t.cls('tile-cloud-bg')).not.toContain('is-cloud');
     // c) Inside the upper non-saturated altocumulus band.
     t.paint(readWindgram(scene, 0, 2850), '1,350 m AGL', '2,850 m MSL');
-    expect(t.text('tile-cloud-text')).toMatch(/^☁ OVC deck · \d+ m$/);
+    expect(t.text('tile-cloud-text')).toMatch(/^Deck ↕ \d+ m$/);
     expect(t.cls('tile-cloud-bg')).toContain('is-cloud');
     // d) Below Cu base, at the TOL Cu base, and inside the Cu tower.
     t.paint(readWindgram(scene, 1, 1850), '350 m AGL', '1,850 m MSL');
     expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['SCT 38%', 'Clear · Base +350 m']);
     t.paint(readWindgram(scene, 1, 2200), '700 m AGL', '2,200 m MSL', { tol: true });
-    expect(t.texts('tile-climb-sub', 'tile-cloud-text', 'tile-hazard')).toEqual(['▲ Cu base', 'Cu base · 1,250 m deep', '⚠ Cloud suck']);
+    expect(t.texts('tile-climb-sub', 'tile-cloud-text', 'tile-hazard')).toEqual(['▲ Cu base', 'Cu ↕ 1,250 m', '⚠ Cloud suck']);
     t.paint(readWindgram(scene, 1, 2650), '1,150 m AGL', '2,650 m MSL');
     expect(t.texts('tile-climb-sub', 'tile-sky-code', 'tile-cloud-text', 'tile-hazard'))
-      .toEqual(['☁ In Cu tower', 'SCT Cu', '☁ In Cu · 1,250 m deep', '⚠ Cloud suck']);
+      .toEqual(['☁ In Cu tower', 'SCT Cu', 'Cu ↕ 1,250 m', '⚠ Cloud suck']);
     // e) Sheared thermal under high cirrus only.
     t.paint(readWindgram(scene, 2, 1900), '400 m AGL', '1,900 m MSL');
     expect(t.texts('tile-sky-code', 'tile-cloud-text', 'tile-climb-sub', 'tile-hazard'))
       .toEqual(['HI 95%', 'Clear · High cirrus', '▲ Sheared lift', 'B/S 3 · Sheared']);
     expect(t.cls('tile-okta="0"')).toContain('is-high');
+  });
+
+  it('counts touching and overlapping layers once and measures only a sampled gap', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date);
+    const i = view.hours.findIndex(h => h.label === '16');
+    const reading = readWindgram(view, i, 2240);
+    expect(reading.cloudLayers).toHaveLength(3);
+    expect(reading.cloudSpanCount).toBe(2);
+    expect(reading.activeCloudLayer).toBeNull();
+    const tileView = tile();
+    tileView.paint(reading, '', '');
+    expect(tileView.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['2 LYR', 'Gap ↕ 129 m']);
+    expect(formatWindgramReading(view, reading, 'height')).toEqual(expect.arrayContaining([
+      '2 cloud layers', 'Cloud gap 129 m · 2,179 m–2,308 m MSL',
+    ]));
+    tileView.paint({ ...reading, precipitationMmHr: 1 }, '', '', { unit: 'imperial' });
+    expect(tileView.text('tile-cloud-text')).toBe('Gap ↕ 424 ft');
+    expect(tileView.text('tile-hazard')).toContain('in/h');
+
+    const analysis = view.cloudAnalyses![i]!;
+    const [low, cu, high] = analysis.layers;
+    expect(readWindgram(view, i, 1900).activeCloudLayer).toBe(low);
+    expect(readWindgram(view, i, 2070).activeCloudLayer).toBe(cu);
+    const withCu = (topM: number) => readWindgram({
+      ...view, cloudAnalyses: view.cloudAnalyses!.map(a => a === analysis ? {
+        ...analysis, layers: [low!, { ...cu!, topM, depthM: topM - cu!.baseM }, high!],
+      } : a),
+    }, i, 2240);
+    expect(withCu(high!.baseM)).toMatchObject({ cloudSpanCount: 1, cloudGap: null });
+    expect(withCu(cu!.baseM)).toMatchObject({ cloudSpanCount: 2, nearestCloudTopBelowM: low!.topM });
+    const sample = view.sampling[i]!;
+    const rh = [...sample.cloudHumidityPercent!, { altitudeM: 2200, value: NaN }].sort((a, b) => a.altitudeM - b.altitudeM);
+    const missing = readWindgram({ ...view, sampling: view.sampling.map(m => m === sample ? { ...m, cloudHumidityPercent: rh } : m) }, i, 2240);
+    expect(missing.cloudGap).toBeNull();
+    expect(missing.nearestCloudBaseAboveM).toBe(high!.baseM);
   });
 
   it('recovers physical liquid RH and dewpoint on GFS cold clouds without false Icing risk', () => {

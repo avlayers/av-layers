@@ -52,6 +52,15 @@ describe('windgram fixture scenarios', () => {
     expect(seaBreeze[16]!.surface.windDirectionDeg).toBeLessThan(180);
   });
 
+  it('leaves a gap above the 16:00 cumulus under a separate deck', () => {
+    const view = soaringView('cu-under-deck');
+    const hour = view.hours.findIndex(h => h.label === '16');
+    const { convectiveLayer, layers } = view.cloudAnalyses![hour]!;
+    const top = convectiveLayer!.topM;
+    const base = layers.find(l => l.baseM > top)!.baseM;
+    expect([top, base, base - top].map(Math.round)).toEqual([2179, 2308, 129]);
+  });
+
   it('keeps the soaring band to reachable lift and wave, never the whole profile', () => {
     const wave = forecasts.get('mountain-wave')!.hours; // ascent 1.5-7 km over 600 m ground
     expect(buildWindgramVerticalScale(wave, 'full').topM).toBeGreaterThan(8000);

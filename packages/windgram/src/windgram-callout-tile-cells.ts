@@ -12,13 +12,11 @@ import {
   knotsToMps,
   mpsToKnots,
   outlookClimbMps,
-  outlookHeightM,
-  outlookStepM,
   svgNumber as fmt,
   unitLabel,
   type UnitSystem,
 } from './windgram-format.ts';
-import { isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
+import { cloudDepthText, outlookSpan, isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 import { CLIMB_BANDS, classifyParagliderWind, compassPoint, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
@@ -59,22 +57,11 @@ export function cloudOktasSegments(cloudPercent: number | null): number {
 
 /** A clearance (`Base +`, `Top -`, by `sign`); on an outlook hour, one under a step reads `<250 m`, never `+0 m`. */
 function formatClearance(metres: number, system: UnitSystem, outlook: boolean | undefined, sign: string): string {
-  return outlook && !outlookHeightM(metres, system, true) ? `<${formatCompactSpan(outlookStepM(system), system, true)}` : sign + formatCompactSpan(metres, system, outlook, true);
-}
-
-/** On an outlook hour, spans sit on 250 m or 1,000 ft; a `clearance` rounds down, so it never grows. */
-function formatCompactSpan(metres: number, system: UnitSystem, outlook = false, clearance = false): string {
-  if (outlook) return `${formatNumber(convertQuantity(outlookHeightM(metres, system, clearance), 'elevation', system)!)} ${unitLabel('elevation', system)}`;
-  const converted = convertQuantity(Math.max(10, metres), 'elevation', system) ?? metres;
-  if (system === 'metric') {
-    const rounded = converted >= 100 ? Math.round(converted / 10) * 10 : Math.max(10, Math.round(converted / 5) * 5);
-    return `${formatNumber(rounded)} m`;
-  }
-  if (converted >= 10_000) {
-    return `${(converted / 1000).toFixed(1)}k ft`;
-  }
-  const roundedFt = Math.max(50, Math.round(converted / 50) * 50);
-  return `${formatNumber(roundedFt)} ft`;
+  if (outlook) return outlookSpan(metres, system, true, sign);
+  const value = convertQuantity(Math.max(10, metres), 'elevation', system)!;
+  if (system === 'imperial' && value >= 10_000) return `${sign}${(value / 1000).toFixed(1)}k ft`;
+  const step = system === 'imperial' ? 50 : value >= 100 ? 10 : 5;
+  return `${sign}${formatNumber(Math.round(value / step) * step)} ${unitLabel('elevation', system)}`;
 }
 
 /** Cloud, inversion, rain, and shear state at the inspected height. */
@@ -135,12 +122,8 @@ export function paintWindCell(
   // Quadrant 1: wind dial (face = wind barb colour, ring = gust barb colour) + speed + compass direction + 10 m surface gust
   const speedMps = reading.speedKt === null ? null : knotsToMps(reading.speedKt);
   const pgWind = classifyParagliderWind(speedMps);
-  const modelAglM = reading.modelTerrainM !== null && reading.heightM >= reading.modelTerrainM
-    ? reading.heightM - reading.modelTerrainM
-    : null;
-  const nearSurface = reading.heightAglM !== null
-    ? reading.heightAglM <= 150
-    : (modelAglM !== null && modelAglM <= 150);
+  const modelAglM = reading.modelTerrainM === null ? NaN : reading.heightM - reading.modelTerrainM;
+  const nearSurface = reading.heightAglM === null ? modelAglM >= 0 && modelAglM <= 150 : reading.heightAglM <= 150;
   const surfaceWindKt = reading.surfaceWindSpeedMps !== null && Number.isFinite(reading.surfaceWindSpeedMps)
     ? mpsToKnots(reading.surfaceWindSpeedMps)
     : null;
@@ -159,19 +142,14 @@ export function paintWindCell(
     : (!nearSurface && hasSurfaceGustExcess && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt)
       ? ` · Gnd G${gustRounded}`
       : '';
-  const effectiveAlert: ParagliderWindLevel =
-    hasNearSurfaceGust && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt && (pgWind === 'calm' || pgWind === 'ok' || pgWind === 'moderate' || pgWind === 'caution')
-      ? 'danger'
-      : hasNearSurfaceGust && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt && (pgWind === 'calm' || pgWind === 'ok' || pgWind === 'moderate')
-        ? 'caution'
-        : pgWind;
-  const borderMod = effectiveAlert === 'pennant'
-    ? ' is-pennant'
-    : effectiveAlert === 'danger'
-      ? ' is-danger'
-      : effectiveAlert === 'caution'
-        ? ' is-caution'
-        : '';
+  const missing = pgWind === 'missing', calm = pgWind === 'calm';
+  let effectiveAlert = pgWind;
+  if (hasNearSurfaceGust && gustKt !== null && !missing && pgWind !== 'pennant' && pgWind !== 'danger') {
+    if (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt) effectiveAlert = 'danger';
+    else if (gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt) effectiveAlert = 'caution';
+  }
+  const borderMod = effectiveAlert === 'pennant' || effectiveAlert === 'danger' || effectiveAlert === 'caution'
+    ? ` is-${effectiveAlert}` : '';
   setAttr(back, 'class', `wg-tile-back${borderMod}`);
   setAttr(windBg, 'class', `wg-tile-cell-tint${borderMod}`);
   // The point card's dial in small: the wind's barb colour on the face, the 10 m gust's on the ring near the ground.
@@ -181,36 +159,15 @@ export function paintWindCell(
   setAttr(dial, 'style', faceColor ? `fill:${faceColor}` : '');
   setAttr(gustRing, 'style', ringColor ? `fill:${ringColor}` : '');
 
-  if (pgWind === 'missing') {
-    setAttr(windArrow, 'visibility', 'hidden');
-    setAttr(windCalm, 'visibility', 'hidden');
-    setText(windSpeed, '—');
-    setAttr(windSpeed, 'class', 'wg-tile-val is-muted');
-    setText(windDir, gustTag ? gustTag.slice(3) : '—');
-    setAttr(windDir, 'class', 'wg-tile-sub');
-  } else if (pgWind === 'calm') {
-    setAttr(windArrow, 'visibility', 'hidden');
-    setAttr(windCalm, 'visibility', 'visible');
-    // Under the 5-unit step, as the clearances read `<250 m`; never `calm` beside a gust.
-    setText(windSpeed, `${reading.outlook ? `<${step}` : roundWind(speedMps)} ${unitLabel('wind', unitSystem)}`);
-    setAttr(windSpeed, 'class', 'wg-tile-val is-ok');
-    setText(windDir, `${cardinal}${gustTag}`);
-    setAttr(windDir, 'class', borderMod ? `wg-tile-sub${borderMod}` : 'wg-tile-sub');
-  } else {
-    if (dir !== null) {
-      const downwindDeg = fmt((dir + 180) % 360);
-      setAttr(windArrow, 'transform', `translate(16.5 33) rotate(${downwindDeg})`);
-      setAttr(windArrow, 'visibility', 'visible');
-      setAttr(windCalm, 'visibility', 'hidden');
-    } else {
-      setAttr(windArrow, 'visibility', 'hidden');
-      setAttr(windCalm, 'visibility', 'visible');
-    }
-    setText(windSpeed, `${roundWind(speedMps)} ${unitLabel('wind', unitSystem)}`);
-    setAttr(windSpeed, 'class', `wg-tile-val is-${pgWind}`);
-    setText(windDir, `${cardinal}${gustTag}`);
-    setAttr(windDir, 'class', borderMod ? `wg-tile-sub${borderMod}` : 'wg-tile-sub');
-  }
+  const arrow = !missing && !calm && dir !== null;
+  if (arrow) setAttr(windArrow, 'transform', `translate(16.5 33) rotate(${fmt((dir + 180) % 360)})`);
+  setAttr(windArrow, 'visibility', arrow ? 'visible' : 'hidden');
+  setAttr(windCalm, 'visibility', arrow || missing ? 'hidden' : 'visible');
+  const speed = calm && reading.outlook ? `<${step}` : roundWind(speedMps);
+  setText(windSpeed, missing ? '—' : `${speed} ${unitLabel('wind', unitSystem)}`);
+  setAttr(windSpeed, 'class', `wg-tile-val is-${missing ? 'muted' : calm ? 'ok' : pgWind}`);
+  setText(windDir, missing ? gustTag.slice(3) || '—' : cardinal + gustTag);
+  setAttr(windDir, 'class', `wg-tile-sub${borderMod}`);
   return { effectiveAlert, nearSurface };
 }
 
@@ -319,6 +276,7 @@ export function paintSkyCell(
     ? null
     : Math.round(clamp(reading.cloudCoverTotalPercent, 0, 100));
   const layers = reading.cloudLayers ?? [];
+  const count = reading.cloudSpanCount ?? 0;
   const maxLayerCover = layers.length ? Math.max(...layers.map(l => l.coverPercent)) : null;
   const suppliedDisagreesWithLayer = cloudPct !== null && maxLayerCover !== null && maxLayerCover - cloudPct >= 25;
   const effectiveCoverPct = cloudPct !== null && maxLayerCover !== null
@@ -364,8 +322,8 @@ export function paintSkyCell(
   } else if (highOnly && cloudPct !== null) {
     skyCode = `HI ${cloudPct}%`;
     skyCodeClass = 'wg-tile-sky-code is-muted';
-  } else if (layers.length >= 2) {
-    skyCode = `${layers.length} LYR`;
+  } else if (count >= 2) {
+    skyCode = `${count} LYR`;
   } else if (!localCloudKnown && cloudPct !== null) {
     skyCode = cloudPct <= CLEAR_SKY_MAX_PERCENT ? 'CLR' : `SKY ${cloudPct}%`;
     if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
@@ -379,39 +337,23 @@ export function paintSkyCell(
 
   const cuLayer = layers.find(l => l.kind !== 'stratiform') ?? (activeLayer?.kind !== 'stratiform' ? activeLayer : null);
   const outsidePrefix = suppliedDisagreesWithLayer ? 'Moist RH' : 'Clear';
+  const depth = cloudDepthText(reading, unitSystem);
+  const cold = inSaturatedCloud && !inLiquidSaturatedCloud && tempC !== null && tempC < 0;
   if (moist) {
     const height = (m: number) => Math.round(convertQuantity(m, 'elevation', unitSystem)!);
     setText(cloudText, `${height(moist.baseM)}–${height(moist.topM)} ${unitLabel('elevation', unitSystem)} MSL`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
+  } else if (depth) {
+    const tag = !activeLayer ? 'Gap' : activeLayer.kind === 'cumulus' ? 'Cu'
+      : activeLayer.kind === 'overdeveloped' ? 'OD' : cold ? '☁ Cold cloud' : 'Deck';
+    setText(cloudText, `${tag} ↕ ${depth}`);
+    setAttr(cloudText, 'class', activeLayer ? 'wg-tile-sub is-cloud' : 'wg-tile-sub');
   } else if (inSaturatedCloud) {
-    const satDepth = activeLayer?.depthM ?? null;
-    const cloudPrefix = !inLiquidSaturatedCloud && tempC !== null && tempC < 0
-      ? '☁ Cold cloud'
-      : suppliedDisagreesWithLayer
-        ? '☁ Moist RH'
-        : '☁ In cloud';
-    const label = satDepth !== null && satDepth >= 40
-      ? `${cloudPrefix} · ${formatCompactSpan(satDepth, unitSystem, reading.outlook)}`
-      : cloudRhVal !== null
-        ? `${cloudPrefix} · RH ${cloudRhVal}%`
-        : cloudPrefix;
-    setText(cloudText, label);
-    setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
-  } else if (inStratiformDeck && activeLayer) {
-    const deckPrefix = suppliedDisagreesWithLayer ? '☁ Moist layer' : `☁ ${activeLayer.coverageCode} deck`;
-    setText(cloudText, `${deckPrefix} · ${formatCompactSpan(activeLayer.depthM, unitSystem, reading.outlook)}`);
-    setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
-  } else if (inConvectiveTower && activeLayer) {
-    const tag = activeLayer.kind === 'overdeveloped' ? 'OD' : 'Cu';
-    setText(cloudText, `☁ In ${tag} · ${formatCompactSpan(activeLayer.depthM, unitSystem, reading.outlook)} deep`);
+    const prefix = cold ? '☁ Cold cloud' : suppliedDisagreesWithLayer ? '☁ Moist RH' : '☁ In cloud';
+    setText(cloudText, cloudRhVal === null ? prefix : `${prefix} · RH ${cloudRhVal}%`);
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (useTol && isAtCuBase(reading)) {
-    const label = cuLayer && cuLayer.depthM >= 50
-      ? `Cu base · ${formatCompactSpan(cuLayer.depthM, unitSystem, reading.outlook)} deep`
-      : liquidRhVal !== null
-        ? `At Cu base · RH ${liquidRhVal}%`
-        : 'At Cu base';
-    setText(cloudText, label);
+    setText(cloudText, liquidRhVal !== null ? `At Cu base · RH ${liquidRhVal}%` : 'At Cu base');
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (reading.nearestCloudBaseAboveM != null && reading.nearestCloudBaseAboveM - reading.heightM <= 4000) {
     const clearanceM = reading.nearestCloudBaseAboveM - reading.heightM;
@@ -437,5 +379,5 @@ export function paintSkyCell(
     setText(cloudText, 'Sky —');
     setAttr(cloudText, 'class', 'wg-tile-sub');
   }
-  return { tempC, layers, cuLayer };
+  return { tempC, count, cuLayer };
 }

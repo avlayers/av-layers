@@ -70,12 +70,15 @@
   .windgram .wg-barb-danger { color: var(--wg-wind-danger); }
   .windgram .wg-barb-pennant { color: var(--wg-wind-pennant); }
 
-  .windgram .wg-cloud { fill: #ffffff; stroke: #eef0ff; stroke-width: 0.7; }
+  .windgram .wg-stack { pointer-events: none; stroke: #d9ebf9; stroke-linejoin: round; fill-opacity: .62; }
+  .windgram[data-wg-theme="paper"] .wg-stack { stroke: #486b82; fill-opacity: .7; }
+  .windgram .wg-stack[data-cumulus="od"] { fill-opacity: .42; }
+  .windgram .wg-stack.wg-cloud-od-glaciated { stroke: #2990be; }
+  .windgram [data-cloud-overflow] { pointer-events: none; fill: #16324f; stroke: white; stroke-width: 2.4; stroke-linejoin: round; paint-order: stroke; }
   .windgram .wg-cloud-cu { fill: #f8fafc; fill-opacity: 0.95; stroke: #475569; stroke-opacity: 0.85; stroke-width: 1.35; }
   .windgram .wg-cloud-cu-base { stroke: #64748b; stroke-width: 2.2; stroke-linecap: round; opacity: 0.82; }
   .windgram .wg-cloud-od { fill: #64748b; fill-opacity: 0.96; stroke: #0f172a; stroke-opacity: 0.95; stroke-width: 1.65; }
   .windgram .wg-cloud-od-base { stroke: #0f172a; stroke-width: 3.1; stroke-linecap: round; opacity: 0.96; }
-  .windgram .wg-cloud-od-glaciated .wg-cloud-od { fill: #475569; stroke: #38bdf8; stroke-opacity: 0.9; }
 
   .windgram .wg-cloud-deck-sct { stroke: #cbd5e1; stroke-opacity: 0.24; stroke-width: 0.55; stroke-dasharray: 4 3; }
   .windgram .wg-cloud-deck-bkn { stroke: #cbd5e1; stroke-opacity: 0.34; stroke-width: 0.65; stroke-dasharray: 6 2.5; }

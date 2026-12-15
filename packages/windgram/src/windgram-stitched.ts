@@ -83,28 +83,14 @@ export function buildStitchedWindgramView(
   const cloudAnalyses: HourCloudAnalysis[] = [];
   const timeAxis: WindgramTimeTick[] = [];
   const dayPanels: WindgramDayPanel[] = [];
-  const orderedFieldOrder: string[] = [];
-  const fieldsByClass = new Map<string, string[]>();
-  const pushField = (className: string, path: string) => {
-    if (!path) return;
-    const list = fieldsByClass.get(className);
-    if (list) list.push(path);
-    else {
-      orderedFieldOrder.push(className);
-      fieldsByClass.set(className, [path]);
+  const fieldsByClass = new Map<string, string>();
+  const cloudDeckByClass = new Map<string, string>();
+  const append = (target: Map<string, string>, fields: WindgramView['fields']) => {
+    for (const { className, path } of fields) {
+      if (path) target.set(className, (target.get(className) ?? '') + path);
     }
   };
-  const cloudDeckOrder: string[] = [];
-  const cloudDeckByClass = new Map<string, string[]>();
-  const pushCloudDeck = (className: string, path: string) => {
-    if (!path) return;
-    const list = cloudDeckByClass.get(className);
-    if (list) list.push(path);
-    else {
-      cloudDeckOrder.push(className);
-      cloudDeckByClass.set(className, [path]);
-    }
-  };
+  const asFields = (paths: Map<string, string>) => Array.from(paths, ([className, path]) => ({ className, path }));
   const skyCoverSpans: SkyCoverSpan[] = [];
 
   const scale = { top, bottom, floorM, topM };
@@ -119,7 +105,6 @@ export function buildStitchedWindgramView(
 
   let sumColumnWidths = 0;
   let columnWidthCount = 0;
-  const deferredMissingMasks: string[] = [];
 
   slices.forEach((slice, panelIdx) => {
     const panelLeft = left + panelIdx * (panelWidth + seamWidth);
@@ -135,13 +120,11 @@ export function buildStitchedWindgramView(
       panelLeft,
       panelWidth,
       scale,
-      plotHeight,
       labelTime,
-      seriesDefs,
     });
 
-    if (Number.isFinite(built.colW) && built.colW > 0) {
-      sumColumnWidths += built.colW;
+    if (Number.isFinite(built.columnWidth) && built.columnWidth > 0) {
+      sumColumnWidths += built.columnWidth;
       columnWidthCount += 1;
     }
 
@@ -149,16 +132,16 @@ export function buildStitchedWindgramView(
     for (const h of panelHours) sourceHours.push(h);
     for (const s of built.sampling) sampling.push(s);
     cloudAnalyses.push(...built.cloudAnalyses);
-    for (const vh of built.localViewHours) viewHours.push(vh);
+    for (const vh of built.hours) viewHours.push(vh);
     const endHourIndex = viewHours.length - 1;
 
     const firstAxisIdx = timeAxis.length;
-    for (const t of built.rawTicks) {
+    for (const t of built.timeAxis) {
       timeAxis.push({
         validAt: t.validAt,
         label: t.label,
         x: t.x,
-        hourIndex: t.localHourIndex === null ? null : startHourIndex + t.localHourIndex,
+        hourIndex: t.hourIndex === null ? null : startHourIndex + t.hourIndex,
       });
     }
 
@@ -171,7 +154,7 @@ export function buildStitchedWindgramView(
       isSelectedDay: options.selectedDateKey === slice.dateKey,
       left: panelLeft,
       width: panelWidth,
-      columnWidth: built.colW,
+      columnWidth: built.columnWidth,
       startHourIndex,
       endHourIndex: panelHours.length ? endHourIndex : -1,
       visibleAxisIndices: built.localVisibleTickOffsets.map((offset) => firstAxisIdx + offset),
@@ -182,15 +165,15 @@ export function buildStitchedWindgramView(
 
     if (!panelHours.length) return;
 
-    for (const f of built.fields) pushField(f.className, f.path);
-    for (const f of built.cloudDeckFields) pushCloudDeck(f.className, f.path);
+    append(fieldsByClass, built.fields);
+    append(cloudDeckByClass, built.cloudDeckFields);
     skyCoverSpans.push(...built.skyCoverSpans);
-    deferredMissingMasks.push(...built.missingMasks);
     contours.push(...built.contours);
-    for (const b of built.localBarbs) barbs.push(startHourIndex === 0 ? b : { ...b, hourIndex: startHourIndex + b.hourIndex });
-    for (const f of built.localFreezing) freezing.push(startHourIndex === 0 ? f : { ...f, hourIndex: startHourIndex + f.hourIndex });
-    for (const c of built.localClouds) clouds.push(startHourIndex === 0 ? c : { ...c, hourIndex: startHourIndex + c.hourIndex });
-    for (const [key, subPath] of built.seriesSubPaths) {
+    for (const b of built.barbs) barbs.push(startHourIndex === 0 ? b : { ...b, hourIndex: startHourIndex + b.hourIndex });
+    for (const f of built.freezing) freezing.push(startHourIndex === 0 ? f : { ...f, hourIndex: startHourIndex + f.hourIndex });
+    for (const c of built.clouds) clouds.push(startHourIndex === 0 ? c : { ...c, hourIndex: startHourIndex + c.hourIndex });
+    for (const { key, path: subPath } of built.series) {
+      if (!subPath) continue;
       const list = seriesPaths.get(key);
       if (list) list.push(subPath);
       else seriesPaths.set(key, [subPath]);
@@ -198,18 +181,9 @@ export function buildStitchedWindgramView(
   });
 
   // Layer inversions -> wave lift -> thermal climb domes -> missing masks cleanly.
-  const sortedClasses = [...orderedFieldOrder].sort((a, b) => {
-    const rank = (cls: string) =>
-      cls.startsWith('wg-inversion-') ? 0 : cls.startsWith('wg-wave-') ? 1 : cls.startsWith('wg-climb-') ? 2 : 3;
-    return rank(a) - rank(b);
-  });
-  const finalFields = sortedClasses.map(className => ({
-    className,
-    path: fieldsByClass.get(className)!.join(''),
-  }));
-  if (deferredMissingMasks.length) {
-    finalFields.push({ className: 'windgram-missing', path: deferredMissingMasks.join('') });
-  }
+  const rank = (cls: string) =>
+    cls.startsWith('wg-inversion-') ? 0 : cls.startsWith('wg-wave-') ? 1 : cls.startsWith('wg-climb-') ? 2 : 3;
+  const finalFields = asFields(fieldsByClass).sort((a, b) => rank(a.className) - rank(b.className));
 
   const avgColumnWidth = columnWidthCount > 0 ? sumColumnWidths / columnWidthCount : plotWidth / Math.max(1, viewHours.length);
   const visibleHours = visiblePanelHourIndices(dayPanels, viewHours);
@@ -249,7 +223,7 @@ export function buildStitchedWindgramView(
     hours: viewHours,
     dayPanels,
     fields: finalFields,
-    cloudDeckFields: cloudDeckOrder.map(className => ({ className, path: cloudDeckByClass.get(className)!.join('') })),
+    cloudDeckFields: asFields(cloudDeckByClass),
     skyCoverSpans,
     contours,
     barbs,

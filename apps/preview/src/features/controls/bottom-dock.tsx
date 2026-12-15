@@ -368,8 +368,8 @@ function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (
   return (
     <div class="day-views" role="group" aria-label="Windgram days" hidden={props.hidden}>
       {DAY_VIEWS.map(view => (
-        <button key={view.mode} type="button" class="day-view" aria-pressed={props.mode === view.mode} onClick={() => props.onMode?.(view.mode)}>
-          <Glyph id={view.glyph} width={view.glyph === 'day' ? 9 : 13} height={11} />{view.label}
+        <button key={view.mode} type="button" class="day-view" aria-label={view.label} data-short={view.mode} aria-pressed={props.mode === view.mode} onClick={() => props.onMode?.(view.mode)}>
+          <Glyph id={view.glyph} width={view.glyph === 'day' ? 9 : 13} height={11} /><span>{view.label}</span>
         </button>
       ))}
     </div>

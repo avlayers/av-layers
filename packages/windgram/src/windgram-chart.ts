@@ -1,7 +1,7 @@
 import { outlookDayName } from '@av/client';
 import { cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
-import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
+import { cloudDrawing, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import {
   compactLift,
@@ -97,8 +97,8 @@ export function renderWindgramSvg(
   const panelForX = (x: number) => dayPanels?.find(p => panelShowsX(p, x)) ?? null;
 
   const cloudScale = windgramCloudScale(view);
-  const clouds = thinDisplayedClouds(view.clouds.filter(cloud => cloud.kind === 'potential' && cloud.cumulus), cloudScale, dayPanels, view.hours);
-  const laidOut = layoutWindgramMarks(view, cloudScale, clouds,
+  const clouds = cloudDrawing(view, cloudScale, id);
+  const laidOut = layoutWindgramMarks(view, cloudScale, clouds.glyphs,
     displayedBarbs(view, new Set(view.hours.map((_, i) => i))));
   const barbs = laidOut.barbs;
   const labels = stitched
@@ -154,6 +154,7 @@ export function renderWindgramSvg(
     );
   }
 
+  parts.push(clouds.bodies);
   for (const hour of view.timeAxis) parts.push(`<line x1="${fmt(hour.x)}" x2="${fmt(hour.x)}" y1="${view.top}" y2="${fmt(view.bottom)}" class="wg-hourline"/>`);
   for (const tick of elevationTicks(view, system)) {
     parts.push(`<line x1="${view.left}" x2="${fmt(right)}" y1="${fmt(tick.y)}" y2="${fmt(tick.y)}" class="wg-grid"/>`);
@@ -238,7 +239,7 @@ export function renderWindgramSvg(
       `<path d="${SNOWFLAKE_PATH}" transform="translate(${fmt(freeze.x)} ${fmt(freeze.y)})" class="wg-freezing-mark"><title>Lowest freezing level · ${formatQuantity(0, 'temperature', undefined, system)}</title></path>`,
     );
   }
-  for (const cloud of clouds) parts.push(cloudGlyph(cloud, cloudScale, system));
+  parts.push(clouds.marks);
   const storms = stormHourXs(view);
   for (const span of view.skyCoverSpans ?? []) parts.push(skyCoverSpanSvg(span, view, storms));
   for (const x of storms) parts.push(`<path d="${boltPath(x, view.top, STORM_BOLT)}" class="wg-storm-bolt"><title>Storm</title></path>`);
@@ -338,6 +339,7 @@ export function renderWindgramSvg(
     '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/>' +
     '<circle data-cursor-point-halo="" r="7"/>' +
     '<circle data-cursor-point="" r="7"/>' +
+    `<g fill="none" stroke="#f8fafc" stroke-width="4"><path id="${id}-span" data-cursor-span=""/><use href="#${id}-span" stroke="#0f172a" stroke-width="2"/></g>` +
     '<g data-cursor-readout="">' +
     tile2x2Renderer.renderSvg() +
     '<g data-cursor-airspace=""></g></g></g>',
@@ -345,6 +347,6 @@ export function renderWindgramSvg(
   const first = view.timeAxis[0], last = view.timeAxis.at(-1)!;
   const dayDesc = stitched ? ` (${dayPanels!.map(p => p.label).join(', ')})` : '';
   const coverage = uncovered.length && firstData && lastData ? ` Forecast available ${firstData.label}–${lastData.label}; hatched hours unavailable.` : !view.hours.length ? ' Daylight forecast unavailable in this run.' : '';
-  const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dots mark moisture, shading marks cloud cover; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade${storms.length ? ' and storm hours with a bolt' : ''}. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.${view.airspace?.length ? ' Lines mark airspace floors (solid) and ceilings (dashed).' : ''}`;
+  const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dots mark moisture, shading marks cloud cover. Cu and OD outlines span base to top. Small icons mark the base. Upward chevrons mark tops above the plot. The top strip marks model sky-cover shade${storms.length ? ' and storm hours with a bolt' : ''}. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.${view.airspace?.length ? ' Lines mark airspace floors (solid) and ceilings (dashed).' : ''}`;
   return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram${stitched ? ' windgram-stitched' : ''}" data-wg-theme="${theme}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
 }

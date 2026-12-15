@@ -4,6 +4,8 @@ import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { cursorParts, paintCursor, type CalloutHorizontalSide } from './windgram-callout-placement.ts';
 import { panelContainingHour } from './windgram-panels.ts';
 import type { WindgramReading } from './scene-types.ts';
+import { svgNumber as fmt } from './windgram-format.ts';
+import { setAttr } from './windgram-svg-dom.ts';
 import { heightToY } from './windgram-vertical.ts';
 import type { ScreenGeometry } from './windgram-screen-geometry.ts';
 import type { WindgramView } from './windgram-view.ts';
@@ -26,6 +28,7 @@ interface CursorPaint {
 /** `showRows` puts the airspace rows' markup under the tile (windgram-dom.ts owns that HTML sink). */
 export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramView, showRows?: (markup: string) => void) {
   const parts = cursorParts(svg);
+  const bracket = svg?.querySelector('[data-cursor-span]') ?? null;
   const boundCallout = tile2x2Renderer.bind(svg);
   const zones = new Map<number, ReturnType<typeof pointZonesAt>>();
   /** The airspace the readout names in the hour at `hourIndex`. */
@@ -47,6 +50,7 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
 
   const hideFloatingCursor = () => {
     parts.group?.setAttribute('visibility', 'hidden');
+    setAttr(bracket, 'd', '');
     parts.tolRing?.setAttribute('visibility', 'hidden');
   };
 
@@ -66,7 +70,11 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
       visibleTop = Math.max(visibleTop, topLeft.y);
       visibleBottom = Math.min(visibleBottom, bottomRight.y);
     }
+    const span = reading.activeCloudLayer ?? reading.cloudGap;
+    const measure = span && span.topM > span.baseM
+      ? { top: heightToY(view, span.topM), bottom: heightToY(view, span.baseM) } : null;
     preferredSide = paintCursor(parts, {
+      measure,
       x, y: heightToY(view, heightM), top: view.top, bottom: view.bottom,
       left: panel ? panel.left : view.left, right: panel ? panel.left + panel.width : view.left + view.plotWidth,
       tolY: !useTol && tolM !== null ? heightToY(view, tolM) : null,
@@ -79,6 +87,17 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
       bounds: { left: visibleLeft, top: visibleTop, right: visibleRight, bottom: visibleBottom },
       ceilingSamples, preferredSide, touchMode: touchActive,
     });
+
+    let path = '';
+    if (span && measure) {
+      // Face the crosshair on the side opposite the tile. At an edge fit inside its 14 px gutter.
+      const edge = x - 17 < visibleLeft || x + 17 > visibleRight;
+      const dir = edge ? (x - 17 < visibleLeft ? 1 : -1) : preferredSide === 'left' ? 1 : -1;
+      const end = fmt(x + dir * (edge ? 12 : 16)), cap = fmt(x + dir * 10);
+      path = `M${span.baseM < view.floorM ? end : cap} ${fmt(measure.bottom)}H${end}V${fmt(measure.top)}`;
+      if (span.topM <= view.topM) path += `H${cap}`;
+    }
+    setAttr(bracket, 'd', path);
   };
 
   return { hide: hideFloatingCursor, paint, zonesAt };
