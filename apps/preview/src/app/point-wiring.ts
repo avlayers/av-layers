@@ -283,8 +283,13 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
-      card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, parent: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      card: ({ values, validMs, failed, hours, airspace }) => {
+        const child = options.build();
+        const parent = child?.manifest.source?.forcingModel && api && coords && validMs != null && values
+          ? { api, child, point: coords, validMs } : null;
+        writer.point({ card: values, validMs, failed, hours, airspace, parent });
+      },
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });

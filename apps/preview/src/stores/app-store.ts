@@ -1,3 +1,4 @@
+import type { ParentRequest } from '../features/point/parent-forecast';
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
@@ -83,6 +84,7 @@ interface WindView {
 }
 
 interface PointView {
+  readonly parent?: ParentRequest | null;
   readonly open: boolean;
   readonly location: string;
   readonly detailLocation?: string;

@@ -273,6 +273,13 @@ it('rejects unread/missing hazard inputs, v7 windChecks, hazard-data-missing, ni
   expect(cell('icon').textContent).toContain('1.2');
   expect(cell('icon').textContent).toContain('top 2,000 m');
   expect(cell('icon').hasAttribute('data-best')).toBe(false);
+  // ICON and its WRF child count as one family.
+  expect(cell('wrf-nz-alps-1p5km').hasAttribute('data-best')).toBe(false);
+  calls[0]!.onRows!([
+    ready('icon', 1.19, 600 * MIN, iconV7),
+    ready('wrf-nz-alps-1p5km', 0.996, 600 * MIN, cleanV9),
+    ready('gfs', 0.8, 600 * MIN, cleanV9)
+  ]);
   expect(cell('wrf-nz-alps-1p5km').hasAttribute('data-best')).toBe(true);
 
   // Missing or unread gust, precip, cape, storm-level, hazard-data-missing (3★), night (sunsetAlps 1.37 m/s), and 0★ rows all lose to a checked v9 daytime row.

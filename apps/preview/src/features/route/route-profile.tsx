@@ -3,6 +3,8 @@ import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { online } from '../../platform/network';
+import type { ParentReading } from '../point/parent-forecast';
+import { hazardItems } from '../point/hazard-items';
 import { cardHour, cardWeekday } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
@@ -18,6 +20,7 @@ export interface RouteProfile {
   readonly speedMps: number;
   /** The build read. */
   readonly buildId: string;
+  readonly parent?: readonly ParentReading[];
   /** Each leg's ground speed (m/s), null where the pilot makes no progress: the ETAs fly at these (still air where absent). */
   readonly legSpeedMps: readonly (number | null)[];
   /** Each leg's wind: from the read at the ETAs, or from the still-air read on a leg with no progress. */
@@ -129,10 +132,17 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     // The chart marks the crux only under a ceiling line it draws.
     const least = profile.pending ? null : crux(profile, samples, values);
     const columnValues = profile.pending ? values : applyHazardSpans(samples, values, length, profile.hazardSpans);
+    const parentAt = (index: number) => {
+      const reading = profile.parent?.[index];
+      if (!reading || reading.state === 'clear' || !Number.isFinite(samples[index]?.etaMs)) return {};
+      const warning = reading.state === 'warning';
+      const hazard = warning && reading.assessment ? hazardItems(reading.assessment).map(h => h.word).join(' · ') : '?';
+      return { parent: { label: `${reading.model} ${hazard}`, warning } };
+    };
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
+        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
         // Times wait for the ground-speed read: until then they are still-air guesses.
         ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),

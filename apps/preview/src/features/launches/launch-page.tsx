@@ -43,7 +43,7 @@ import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, signedAltitude, TierPill, Verdict, WindRose } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, signedAltitude, TierPill, ParentCheck, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
@@ -1105,6 +1105,9 @@ export function LaunchPage({
                 <div class="launch-summary-metrics">
                   <div class="launch-summary-hour">
                     <span>{hourStamp}</span>
+                    {build?.manifest.source?.forcingModel && validMs != null && selectedFrame ?
+                      <ParentCheck request={{ api, child: build, point: site, validMs }} stars={hour.stars} units={units}
+                        key={`${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}`} /> : null}
                     <Verdict stars={hour.stars} />
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>

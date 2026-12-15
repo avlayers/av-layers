@@ -8,7 +8,7 @@ import { Glyph } from '../../ui/glyphs';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, ParentCheck, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
@@ -242,6 +242,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
             <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>
+              {open && point.parent && <ParentCheck request={point.parent} stars={stars} units={units}
+                key={`${point.parent.child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}`} />}
               <Verdict stars={stars} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
               {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openChart} /> : null}
             </div>

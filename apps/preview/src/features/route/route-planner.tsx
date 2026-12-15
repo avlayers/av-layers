@@ -245,7 +245,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb. Climb needs no
     // ground: a covered stretch keeps its colour where the ground is unknown.
     const climb = conditionRuns(p.samples, p.values.map((value, i) => segmentColour(value, condition(value, ground[i]!))), length);
-    const hazard = hazardRuns(p.samples, p.values, length, p.hazardSpans);
+    const hazard = hazardRuns(p.samples, p.values, length, p.hazardSpans, p.parent);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [
       ...climb.flatMap(([start, end, colour]) => colour === 'none' ? [] : [{ type: 'Feature' as const, properties: { colour, dash: colour === CONDITION_COLOUR.nolift }, geometry: line(start, end) }]),
@@ -382,11 +382,24 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       profile.value = made;
       mark('av:route-profile');
       void readWinds(made, build, signal);
+      if (build.manifest.source?.forcingModel) {
+        requestAnimationFrame(() => { if (!signal.aborted) void readWarnings(made, build, signal).catch(() => {}); });
+      }
     } catch {
       // A failed read leaves the last profile; the next edit or hour tries again.
     } finally {
       if (!signal.aborted) loading.value = false;
     }
+  }
+
+  async function readWarnings(made: RouteProfile, build: PinnedBuild, signal: AbortSignal) {
+    const { readParent } = await import('./route-parents');
+    const times = new globalThis.Map(build.manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
+    const points = made.samples.map(({ lat, lon, frame, etaMs }) =>
+      ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? times.get(frame) ?? NaN : NaN }));
+    const parent = await readParent(host.api, build, points, signal);
+    const current = profile.peek();
+    if (!signal.aborted && current?.samples === made.samples && parent.length) profile.value = { ...current, parent };
   }
 
   /** Wind by height along `made`, every `WIND_STEP_M` from the lowest ground to above the highest lift; the chart thins it. */
@@ -400,7 +413,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     for (let m = Math.ceil(low / WIND_STEP_M) * WIND_STEP_M; m <= high + WIND_ABOVE_M; m += WIND_STEP_M) heights.push(m);
     try {
       const winds = await host.winds.read(build, made.samples, atM => groundNear(made.groundAt, made.groundMid, atM), heights, signal);
-      if (!signal.aborted && profile.peek() === made && winds.length) { profile.value = { ...made, winds }; mark('av:route-winds'); }
+      const current = profile.peek();
+      if (!signal.aborted && current?.samples === made.samples && winds.length) { profile.value = { ...current, winds }; mark('av:route-winds'); }
     } catch { /* the chart keeps its boundary-layer barbs */ }
   }
 

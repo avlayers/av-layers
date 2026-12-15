@@ -1,0 +1,37 @@
+import type { PointCardStars, UnitSystem } from '@av/client';
+import { displayedGustSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { Glyph } from '../../ui/glyphs';
+import { hazardItems } from './hazard-items';
+import { parentLookup, type ParentReading, type ParentRequest } from './parent-forecast';
+
+export async function compareParent({ api, child, point, validMs }: ParentRequest, signal: AbortSignal) {
+  const lookup = await parentLookup(api, child, signal);
+  if (!lookup) return null;
+  const check = lookup({ ...point, validMs });
+  let reading = check.reading;
+  if (check.build && api.sample) {
+    const { lat, lon } = point;
+    const hit = await api.sample(check.build, { ...check.request, lat, lon }).catch(() => null);
+    signal.throwIfAborted();
+    reading = check.accept(hit?.frames[0]);
+  }
+  return reading.state === 'clear' ? null : { reading, Badge };
+}
+
+function Badge({ reading, stars, units }: { reading: ParentReading; stars?: PointCardStars | null; units: UnitSystem }) {
+  const { assessment, model, child, cycle, forcing, gustType } = reading;
+  const known = reading.state === 'warning';
+  const hazards = known && assessment ? hazardItems(assessment) : [];
+  const childItems = stars ? hazardItems(stars) : [];
+  const gust = assessment?.gust.state === 'value' ? displayedGustSpeed(assessment.gust.kmh / 3.6, units) : null;
+  const wind = gust === null ? '' : ` ${gust} ${windSpeedUnitLabel(units)}`;
+  const detail = `${model} ${cycle ?? '—'} · ${hazards.map(h => h.word).join(' · ')} · ${gustType}${wind} · ${child} forcing ${forcing ?? '—'}`;
+  return <>
+    <span class="parent-check" data-warning={known || undefined} title={detail} aria-label={detail}>
+      {model} {known ? hazards.filter(h => !childItems.some(c => c.glyph === h.glyph)).map(h =>
+        <Glyph key={h.glyph} id={h.glyph} width={14} height={14} />) : '?'}
+      {known && wind}
+    </span>
+    <span class="parent-child">{child}{stars?.status === 'valid' && stars.stars === 0 ? ' 0★' : ''}</span>
+  </>;
+}

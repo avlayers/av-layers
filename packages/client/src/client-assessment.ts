@@ -150,3 +150,11 @@ export const boltLevel = (assessment: Pick<HourAssessment, 'hazards'>): 2 | 3 | 
   const storm = assessment.hazards.find(hazard => hazard.id === 'storm');
   return storm?.id === 'storm' ? storm.level : null;
 };
+
+/** A verified clear hour includes every weather check, even at night and at zero stars. */
+export function checkedHour(a: HourAssessment): 'warning' | 'clear' | 'unknown' {
+  if (a.status === 'hazard' || a.hazards.length) return 'warning';
+  return a.status === 'valid' && a.factor && a.factor !== 'hazard-data-missing' && !a.missing.length &&
+    a.windChecks === 'read' && a.gust.state === 'value' && a.rain.state === 'value' && a.cape.state === 'value' &&
+    a.stormLevel.kind === 'level' ? 'clear' : 'unknown';
+}
