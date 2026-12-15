@@ -59,7 +59,7 @@ const signedAltitude = (metres: number | null, units: UnitSystem): string => for
 export const aboveLaunch = (m: number, units: UnitSystem) =>
   `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
 
-// The launch page scrolls above the time dock. A late profile can grow an open table by one row.
+// The launch page scrolls above the time dock. The profile or site index can add the third row.
 function revealTerrain(panel: Element | null) {
   if (panel?.closest('.launch-page details[open]')) panel.scrollIntoView({ block: 'nearest' });
 }
@@ -81,7 +81,7 @@ function Terrain({ id, units, launch, ground, model }: {
   return (
     <details class="pop ceiling-terrain" onToggle={event => revealTerrain(event.currentTarget.lastElementChild)}>
       <summary class="point-close" aria-label="Terrain" aria-controls={id}><Glyph id="terrain" width={15} height={10} /></summary>
-      <div id={id} class="pop-body ceiling-levels" ref={model != null ? revealTerrain : undefined}>
+      <div id={id} class="pop-body ceiling-levels" ref={model != null && launch != null ? revealTerrain : undefined}>
         <table>
           <thead><tr><th>Elevation ({imperial ? 'ft' : 'm'})</th><th>MSL</th><th>{launch != null ? 'Δ Launch' : 'Δ Ground'}</th></tr></thead>
           <tbody>

@@ -981,7 +981,7 @@
     .launch-kpi-grid .ceiling-levels { right: 0; margin-inline: auto; }
   }
 
-  @media (max-height: 360px) {
+  @media (max-height: 560px) and (orientation: landscape) {
     .launch-page .ceiling-levels :is(th, td) { padding-block: 1px; }
   }
 
