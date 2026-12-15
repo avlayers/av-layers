@@ -1316,6 +1316,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     function expectRun(build: PinnedBuild, pinned: string | null) {
       expect(mocks.seriesLoad).toHaveBeenCalledWith(build, id, expect.anything(), 'day');
       expect(mocks.deckMount.mock.lastCall?.[2]).toBe(build);
+      expect(map().pathname).toBe('/');
       expect(createStartup(map().search, null).query).toMatchObject({ site: spot, model: build.manifest.model, run: pinned, validTime });
       expectWind(launchHost, build);
     }
