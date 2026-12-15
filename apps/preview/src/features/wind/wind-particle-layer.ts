@@ -1,3 +1,4 @@
+import { windBench } from '../../platform/trace';
 import { Layer, project32, type LayerContext, type UpdateParameters } from '@deck.gl/core';
 import type { Buffer, Texture } from '@luma.gl/core';
 import { BufferTransform, Geometry, Model, type ModelProps } from '@luma.gl/engine';
@@ -415,7 +416,9 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     const fresh = this.state.numParticles !== numParticles || this.state.trailSteps !== steps || !this.state.model;
     if (fresh) this.setupResources(numParticles, steps);
     if (this.state.uploadedSerial !== props.prepared.serial || !this.state.windTexture) {
+      const started = windBench?.now();
       this.uploadWind(props.prepared);
+      windBench?.submitted(props.prepared, 'uploadMs', started!);
       // Particles live in lon/lat and respawn outside the spawn bounds, so a new viewport or
       // resolution of the same field only swaps the texture; a new frame or height restarts them.
       if (!fresh && this.state.seededField !== (props.fieldKey ?? '')) this.reseed(props.paused);
@@ -424,8 +427,10 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     // Paused trails still show one prewarmed picture; a hidden page prewarms when it shows again.
     if (!this.state.prewarmed && (typeof document === 'undefined' || !document.hidden)) {
       this.state.prewarmed = true;
+      const started = windBench?.now();
       for (let i = 0; i < prewarmSteps; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
       this.state.lastStepMs = performance.now();
+      windBench?.submitted(props.prepared, 'prewarmMs', started!);
     }
   }
 

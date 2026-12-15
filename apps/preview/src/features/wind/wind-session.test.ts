@@ -182,6 +182,31 @@ describe('wind session acquisition and presentation status', () => {
     expect(test.session.displayed).toBe(false);
   });
 
+  it('keeps a cached hour busy until its own wind draw, including the reverse step', async () => {
+    const map = drawMap(), overlay = new WindOverlay(map as never), test = harness(5, undefined, overlay);
+    opened.push(overlay);
+    const { props } = map.addControl.mock.calls[0]![0];
+    const frames = test.framesA.slice(0, 2).map(frame => frame.id);
+    test.session.update();
+    show(test);
+    await until(() => expect(frames.every(frame => test.session.ready.get(frame)?.has('surface'))).toBe(true));
+    props.onAfterRender();
+    expect(test.statuses.at(-1)).toBe('ready');
+    for (const frame of [frames[1]!, frames[0]!]) {
+      const target = { build: test.buildA, frame };
+      test.setFrame(frame);
+      test.session.update();
+      expect(test.session.canShow(target)).toBe(true);
+      test.setDisplayed(target);
+      test.session.showHour(target);
+      expect(test.statuses.at(-1)).toBe('loading');
+      expect(test.session.displayed).toBe(false);
+      props.onAfterRender();
+      expect(test.statuses.at(-1)).toBe('ready');
+      expect(test.session.installed?.frame).toBe(frame);
+    }
+  });
+
   it('waits for a mounted wind draw and recovers after mount and draw failures', async () => {
     const mark = vi.spyOn(performance, 'mark');
     const painted = () => mark.mock.calls.filter(([name]) => name === 'av:painted');

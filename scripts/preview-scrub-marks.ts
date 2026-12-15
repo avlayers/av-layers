@@ -1,7 +1,16 @@
 import { resolve } from 'node:path';
 
+interface Interval { start: number; ready: number }
+
 /** A readiness mark bound to a selection of one layer and view. */
-export interface ScrubMark { name: string; at: number; layer: string | null; frame: string | null; buildId: string | null; view?: string; generation?: number }
+export interface ScrubMark {
+  name: string; at: number; layer: string | null; frame: string | null; buildId: string | null; view?: string; generation?: number;
+  wind?: {
+    load?: Interval & { chunks: Interval[] };
+    grid?: Interval;
+    install: number; uploadMs: number; prewarmMs: number;
+  };
+}
 
 type ScrubProfile = 'full' | 'reduced';
 
@@ -118,17 +127,36 @@ export function createRequestTracker(now: () => number = Date.now): RequestTrack
   };
 }
 
+function windStages(marks: readonly ScrubMark[], from: number, request: ScrubMark, paint: ScrubMark) {
+  const match = (mark: ScrubMark) => mark.layer === 'wind' && mark.at >= request.at && mark.at <= paint.at
+    && mark.frame === paint.frame && mark.buildId === paint.buildId && mark.generation === paint.generation;
+  const draw = marks.findLast(mark => mark.name === 'av:wind' && match(mark));
+  if (!draw?.wind) return;
+  const { load, grid, install, uploadMs, prewarmMs } = draw.wind;
+  const installed = marks.findLast(mark => mark.name === 'av:uploaded' && mark.at >= install && mark.at <= draw.at && match(mark));
+  const ms = (duration: number) => Math.round(duration * 10) / 10;
+  const wait = (stage: Interval) => Math.max(0, stage.ready - Math.max(from, stage.start));
+  return {
+    cache: grid && grid.ready <= from ? 'grid' : load && load.ready <= from ? 'decoded' : 'miss',
+    loadMs: load && ms(wait(load)), decodeMs: load && ms(load.chunks.reduce((sum, chunk) => sum + wait(chunk), 0)),
+    prepareMs: grid && ms(wait(grid)), gridMs: grid && ms(grid.ready - grid.start), requestMs: ms(request.at - from),
+    waitMs: ms(install - request.at), installMs: installed && ms(installed.at - install),
+    uploadMs: ms(uploadMs), prewarmMs: ms(prewarmMs), drawMs: installed && ms(draw.at - installed.at)
+  };
+}
+
 /** Paints for requests begun within one input interval; all layers share the requested generation. */
 export function scrubPaints(marks: readonly ScrubMark[], from: number, until: number) {
-  const requests = marks.filter(mark => mark.name === 'av:requested' && mark.at >= from && mark.at < until);
-  const frame = requests[0]?.frame ?? null, painted: Record<string, number> = {};
+  const request = marks.find(mark => mark.name === 'av:requested' && mark.at >= from && mark.at < until && mark.frame !== null);
+  const frame = request?.frame ?? null, painted: Record<string, number> = {};
+  let wind: ReturnType<typeof windStages>;
   for (const mark of marks) {
     if (mark.name !== 'av:painted' || mark.frame !== frame || mark.at < from || mark.at >= until || mark.layer === null || mark.layer in painted) continue;
-    if (!requests.some(request => request.at <= mark.at && request.frame === mark.frame
-        && request.buildId === mark.buildId && request.generation === mark.generation)) continue;
+    if (!request || mark.at < request.at || mark.buildId !== request.buildId || mark.generation !== request.generation) continue;
     painted[mark.layer] = Math.round(mark.at - from);
+    if (mark.layer === 'wind') wind = windStages(marks, from, request, mark);
   }
-  return { frame, painted };
+  return { frame, painted, wind };
 }
 
 /**

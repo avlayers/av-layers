@@ -27,6 +27,27 @@ it('fences late paints and repeated frame visits by input, build and generation'
   expect(scrubPaints(marks, 30, 50)).toEqual({ frame: 'f001', painted: { wind: 10 } });
 });
 
+it.each([{ generation: 2 }, { buildId: 'new' }])('keeps every layer on the first selection within a press, even after %j', change => {
+  const wind = { ...change, layer: 'wind' };
+  const marks = [mark('requested', 10), mark('painted', 12), mark('requested', 14, change),
+    mark('wind', 19, { ...wind, wind: { install: 15, uploadMs: 1, prewarmMs: 1 } }), mark('painted', 20, wind)];
+  expect(scrubPaints(marks, 9, 30)).toEqual({ frame: 'f001', painted: { lift: 3 } });
+});
+
+it('charges the active wind draw for work left at the press, excluding a stale visit', () => {
+  const layer = 'wind', load = { start: 3, ready: 8, chunks: [{ start: 5, ready: 7 }] }, grid = { start: 9, ready: 15 };
+  const wind = { load, grid, install: 18, uploadMs: 0.2, prewarmMs: 1.5 };
+  const revisit = { layer, generation: 2 };
+  const marks = [mark('requested', 10), mark('uploaded', 19, { layer }), mark('wind', 20, { layer, wind }), mark('painted', 21, { layer }),
+    mark('requested', 30, revisit), mark('uploaded', 32, revisit), mark('wind', 33, { ...revisit, wind: { ...wind, install: 32 } }),
+    mark('wind', 34, { layer, wind }), mark('painted', 35, revisit)];
+  expect(scrubPaints(marks, 6, 30).wind).toMatchObject({ cache: 'miss', loadMs: 2, decodeMs: 1 });
+  expect(scrubPaints(marks, 10, 30).wind).toEqual({
+    cache: 'decoded', loadMs: 0, decodeMs: 0, prepareMs: 5, gridMs: 6, requestMs: 0, waitMs: 8, installMs: 1, uploadMs: 0.2, prewarmMs: 1.5, drawMs: 1
+  });
+  expect(scrubPaints(marks, 30, 40).wind).toMatchObject({ cache: 'grid', prepareMs: 0, waitMs: 2, installMs: 0, drawMs: 1 });
+});
+
 it('parses full and reduced profiles while preserving existing CLI flags', () => {
   const defaults = parseScrubOptions(['--url', 'https://preview.example/']);
   expect(defaults).toMatchObject({ url: 'https://preview.example/', fixture: false, profile: 'full', steps: 4, fast: 6, gestures: false });

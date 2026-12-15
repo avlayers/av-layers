@@ -83,3 +83,36 @@ export class SelectionTrace {
     this.key = ''; this.done.clear(); this.uploaded = null;
   }
 }
+
+/** Dev bench only. Sources can decode ahead of a request and the same grid can be installed more than once. */
+function windTimings() {
+  type Load = { start: number; ready?: number; chunks: Interval[] };
+  type Interval = { start: number; ready: number };
+  type Draw = { request: TraceDetail; load?: Load; grid?: Interval; install: number; uploadMs: number; prewarmMs: number };
+  const loads = new WeakMap<object, Load>(), grids = new WeakMap<object, Interval>(), draws = new WeakMap<object, Draw>();
+  const now = () => performance.now();
+  return {
+    now,
+    load(source: object) { loads.set(source, { start: now(), chunks: [] }); },
+    decode(source: object, start: number) { loads.get(source)?.chunks.push({ start, ready: now() }); },
+    loaded(source: object) { const load = loads.get(source); if (load) load.ready = now(); },
+    prepared(grid: object, start: number) { grids.set(grid, { start, ready: now() }); },
+    install(job: Omit<TracedSelection, 'layer'> & { source: object }, grid: object) {
+      if (requested?.frame !== job.frame || requested.buildId !== job.build.manifest.buildId) return;
+      draws.set(grid, { request: requested, load: loads.get(job.source), grid: grids.get(grid), install: now(), uploadMs: 0, prewarmMs: 0 });
+    },
+    submitted(grid: object, key: 'uploadMs' | 'prewarmMs', start: number) {
+      const draw = draws.get(grid);
+      if (draw) draw[key] += now() - start;
+    },
+    draw(grid: object | null) {
+      if (!grid) return;
+      const draw = draws.get(grid);
+      draws.delete(grid);
+      if (!draw || draw.request !== requested) return;
+      const { request, ...wind } = draw;
+      performance.mark('av:wind', { detail: { ...request, layer: 'wind', wind } });
+    }
+  };
+}
+export const windBench = import.meta.env.DEV && BENCH ? windTimings() : undefined;

@@ -12,6 +12,17 @@ hour paint verification. Wind marks `av:painted` on the first successful
 deck.gl draw of the installed field. Other layers mark `av:painted` two
 animation frames after `av:uploaded`.
 
+Development builds with `benchObserver` also report `windStages` for each
+matching draw. At a fixed height, `cache` records the active source’s state
+at the press (`grid`, `decoded`, or `miss`). A new source can fill from the
+shared cache without a network request. `requestMs` runs from the press to selection,
+`waitMs` from selection to the start of field installation, and `installMs`
+through `av:uploaded`. `loadMs` includes chunk decode (`decodeMs`).
+`prepareMs` counts grid work still pending at the press, `gridMs` the whole
+assembly. `drawMs` runs from installation to deck.gl
+acknowledgement and includes CPU submission of texture uploads and particle
+prewarm. Compare software and physical renderers separately.
+
 With `--gestures` it then drags the map away, zooms in, zooms out and drags
 back, and reports per gesture the forecast requests by chunk kind, the hours
 they covered, the time from the gesture's start until each layer painted, and

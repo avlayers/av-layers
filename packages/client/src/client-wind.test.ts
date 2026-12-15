@@ -2111,13 +2111,14 @@ it.each(['surface', 500, 'lift'] as const)('yields during %s preparation and pre
   try {
     await Promise.all([first, second].map(source => source.load({ build: pinned, frame, bounds })));
     const expected = first.prepare(height, 32)!;
-    const samples = vi.spyOn(second, 'sample');
+    const samples = vi.spyOn(second, 'sample'), close = vi.spyOn(MessagePort.prototype, 'close');
     const pending = second.prepareAsync(height, { size: 32 });
     expect(samples.mock.calls.length).toBeGreaterThan(0);
     expect(samples.mock.calls.length).toBeLessThanOrEqual(8 * 32);
     expect(second.hasPrepared(height, 32)).toBe(false);
-    await vi.runAllTimersAsync();
+    // Every row completes while the timer clock stays frozen.
     const prepared = (await pending)!;
+    expect(close).toHaveBeenCalledTimes(2);
     expect(prepared.data).toEqual(expected.data);
     expect(prepared.bounds).toEqual(expected.bounds);
     expect(prepared.data.some(byte => byte !== 0)).toBe(true);
@@ -2140,7 +2141,10 @@ it.each(['abort', 'height', 'cached height', 'load', 'dispose'] as const)('relea
   try {
     await source.load({ build: pinned, frame, bounds });
     const cached = reason === 'cached height' ? source.prepare(500, 16) : null;
-    const controller = new AbortController();
+    const controller = new AbortController(), existing = vi.fn(), close = vi.spyOn(MessagePort.prototype, 'close');
+    controller.signal.onabort = existing;
+    await expect(source.prepareAsync('surface', { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(close).not.toHaveBeenCalled();
     const pending = source.prepareAsync('surface', { signal: controller.signal });
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(budget.snapshot()['wind-prepared']).toBe(128 * 128 * 4 + (cached?.data.byteLength ?? 0));
@@ -2150,8 +2154,10 @@ it.each(['abort', 'height', 'cached height', 'load', 'dispose'] as const)('relea
     else if (reason === 'load') replacement = source.load({ build: pinned, frame, bounds });
     else source.dispose();
     expect(budget.snapshot()['wind-prepared'] ?? 0).toBe(reason === 'height' || reason === 'cached height' ? 16 * 16 * 4 : 0);
-    await vi.runAllTimersAsync();
     await rejected; await replacement;
+    expect(close).toHaveBeenCalledTimes(reason === 'height' ? 4 : 2);
+    expect(controller.signal.onabort).toBe(existing);
+    expect(existing).toHaveBeenCalledTimes(reason === 'abort' ? 1 : 0);
     expect(source.hasPrepared('surface')).toBe(false);
     source.dispose(); cache.clear();
     expect(budget.used).toBe(0);
