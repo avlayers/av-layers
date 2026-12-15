@@ -8,7 +8,7 @@ import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField } from './wind-overlay';
 import { WIND_STOPS, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark } from '../../platform/trace';
-import { constrainedNetwork } from '../../platform/network';
+import { constrainedNetwork, onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
 import { ALOFT_M } from '../sites/launch-fit';
 
@@ -64,6 +64,8 @@ interface WindJob extends WindView {
 interface Failure { attempts: number; retryAt: number | null }
 /** How long the pilot stays on an hour and height before its neighbouring heights warm. */
 const WARM_DWELL_MS = 600;
+/** Maximum frames acquired/prepared in the background on Save-Data / 2G connections. */
+const CONSTRAINED_HORIZON_FRAMES = 2;
 interface WindPreparation { job: WindJob; height: WindHeight; controller: AbortController }
 interface WindUpgrade { job: WindJob; source: WindDataSource; controller: AbortController; view: string; height: WindHeight }
 
@@ -77,7 +79,9 @@ export interface WindSession {
   /** Whether `target` can show now: wind is off, or its field is ready at this height and view. */
   canShow(target: { build: PinnedBuild; frame: string }): boolean;
   /** The app's frame intent (selected first); horizon warming follows it while it leads with the selected frame. */
-  preferFrames(frames: readonly string[]): void;
+  preferFrames(frames: readonly string[], near?: number): void;
+  /** Frames in the active warming/readiness window (full `ordered()` when unconstrained, capped to `near` on Save-Data / 2G). */
+  readonly horizonFrames: readonly string[];
   readonly ready: ReadonlyMap<string, ReadonlySet<WindHeight>>;
   readonly staged: { build: PinnedBuild; frame: string; height: WindHeight } | null;
   readonly failed: ReadonlyMap<string, { attempts: number; retryAt: number | null }>;
@@ -116,6 +120,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let warmTimer: ReturnType<typeof setTimeout> | null = null, warm: { job: WindJob; height: WindHeight | null; controller: AbortController } | null = null;
   let destroyed = false, numericBlocked = false, acquisitionBlocked = false, preparationBlocked = false, direction = 1, lastFrame: string | null = null, viewKey = '';
   let preferred: readonly string[] = [];
+  let preferredNear: number | null = null;
   let blockedNumericBytes = 0, blockedSharedBytes = 0, pending: boolean | undefined, upgradeKey = '';
   let preparing: WindPreparation | null = null, upgrade: WindUpgrade | null = null;
   let upgradeBlocked: { resource: 'numeric' | 'preparation'; bytes: number } | null = null;
@@ -295,6 +300,35 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       return Math.abs(da) - Math.abs(db) || (db * direction - da * direction);
     });
   }
+  function horizonLimit(total: number): number {
+    if (total <= 0) return 0;
+    if (!constrainedNetwork()) return total;
+    const cap = preferredNear !== null && preferredNear > 0 ? Math.min(preferredNear, CONSTRAINED_HORIZON_FRAMES) : CONSTRAINED_HORIZON_FRAMES;
+    return Math.max(1, Math.min(total, cap));
+  }
+  function allowedFrames(): string[] {
+    const frames = ordered();
+    return frames.slice(0, horizonLimit(frames.length));
+  }
+  function horizonWindow(): string[] {
+    const s = state();
+    if (!s.build) return [];
+    const frames = s.selectedFrame ? ordered() : renderedFrames(s.build.manifest).map(frame => frame.id);
+    return frames.slice(0, horizonLimit(frames.length));
+  }
+  function pruneLoading(): void {
+    // Loading hours past the active window and the six that pump() would load next stop, so they free their requests.
+    const kept = new Set<string>();
+    const s = state();
+    if (s.selectedFrame) kept.add(s.selectedFrame);
+    let room = 7;
+    for (const frame of allowedFrames()) {
+      if (!room) break;
+      kept.add(frame);
+      if (jobs.get(frame)?.status !== 'ready' && !failures.has(frame)) room--;
+    }
+    if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
+  }
   function prepare(job: WindJob, height: WindHeight): boolean {
     if (!usableAt(job)) return false;
     if (readyAt(job, height)) return true;
@@ -398,7 +432,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       preparationTimer = null;
       if (!active()) return;
       const height = state().height;
-      const job = ordered().map(frame => jobs.get(frame)).find(value => value?.status === 'ready' && !readyAt(value, height));
+      const job = allowedFrames().map(frame => jobs.get(frame)).find(value => value?.status === 'ready' && !readyAt(value, height));
       if (!job) return;
       if (prepare(job, height)) { reconcile(); schedulePreparation(); }
     }, 0);
@@ -414,7 +448,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       fetchImpl: lowFetch ? (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit) : options.scheduler.fetch,
       ...(options.scheduler.request ? { request: options.scheduler.request } : {}),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
-      horizon: renderedFrames(target.manifest).length, overviewForHorizon: true, coalesceSpans: true
+      horizon: Math.max(1, horizonLimit(renderedFrames(target.manifest).length)), overviewForHorizon: true, coalesceSpans: true
     });
   }
   function start(frame: string, foreground: boolean): void {
@@ -500,7 +534,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   function pump(): void {
     if (build !== state().build || !active()) { setPending(false); return; }
-    const s = state(), frames = ordered(), current = selected();
+    const s = state(), frames = allowedFrames(), current = selected();
     if (!current && s.selectedFrame) {
       const failure = failures.get(s.selectedFrame);
       if (!admissionBlocked() && (!failure || failure.retryAt !== null && failure.retryAt <= Date.now())) start(s.selectedFrame, true);
@@ -519,7 +553,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       }
     }
     schedulePreparation();
-    const deadlines = [...failures.values()].flatMap(failure => failure.retryAt !== null && failure.retryAt > Date.now() ? [failure.retryAt] : []);
+    const allowed = new Set(frames);
+    const deadlines = [...failures].flatMap(([frame, failure]) => (frame === s.selectedFrame || allowed.has(frame)) && failure.retryAt !== null && failure.retryAt > Date.now() ? [failure.retryAt] : []);
     if (deadlines.length && !admissionBlocked()) schedule(Math.min(...deadlines) - Date.now());
     scheduleUpgrade();
   }
@@ -594,6 +629,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         }
       }
       if (!selected()) releaseAdmission();
+      if (constrainedNetwork()) pruneLoading();
       selected()?.source.promote?.();
     }
     if (timer !== null) { clearTimeout(timer); timer = null; }
@@ -619,6 +655,17 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   };
   if ('onRelease' in options.cache) options.cache.onRelease = released;
   const unsubscribe = options.budget?.onRelease(released);
+  const unsubscribeNetwork = onNetworkChange(() => {
+    if (destroyed) return;
+    if (constrainedNetwork()) {
+      cancelWarm();
+      pruneLoading();
+      const allowed = new Set(allowedFrames());
+      if (preparing && preparing.job.frame !== state().selectedFrame && !allowed.has(preparing.job.frame)) cancelPreparation();
+    }
+    if (!active()) return;
+    reconcile(); schedule(); schedulePreparation();
+  });
   return {
     update, reconcile, clear: reset,
     heightChanged(previous) {
@@ -650,20 +697,20 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       clearPresentation(job, s.height);
       if (fresh) install(job!, s.height);
     },
-    preferFrames(frames) {
-      if (destroyed || frames.join() === preferred.join()) return;
+    preferFrames(frames, near) {
+      const nextNear = typeof near === 'number' && Number.isFinite(near) ? Math.max(0, Math.floor(near)) : null;
+      if (destroyed || frames.join() === preferred.join() && nextNear === preferredNear) return;
       preferred = [...frames];
-      // Loading hours past the selected one and the six that pump() would load next stop, so they free their requests.
-      const kept = new Set<string>();
-      let room = 7;
-      for (const frame of ordered()) {
-        if (!room) break;
-        kept.add(frame);
-        if (jobs.get(frame)?.status !== 'ready' && !failures.has(frame)) room--;
+      preferredNear = nextNear;
+      pruneLoading();
+      if (constrainedNetwork()) {
+        const allowed = new Set(allowedFrames());
+        if (preparing && preparing.job.frame !== state().selectedFrame && !allowed.has(preparing.job.frame)) cancelPreparation();
       }
-      if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
-      if (preferred.length) schedule();
+      if (active()) publish.reservation();
+      if (preferred.length) { schedule(); schedulePreparation(); }
     },
+    get horizonFrames() { return horizonWindow(); },
     get ready() {
       return new Map([...jobs].filter(([, job]) => job.status === 'ready' && usableAt(job)).map(([frame, job]) => [frame, new Set([...job.heights].filter(height => usableAt(job, height)))]));
     },
@@ -686,7 +733,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     get displayed() { return !!installed; },
     get resident() { return jobs.size + parked.size > 0; },
     get preparation() {
-      const promised = state().build ? renderedFrames(state().build!.manifest).length : 0, height = state().height;
+      const promised = horizonWindow().length, height = state().height;
       return { promised, admitted: jobs.size, ready: [...jobs.values()].filter(job => usableAt(job, height)).length, limited: blocked() };
     },
     get current() { const job = selected(); return job?.status === 'ready' && usableAt(job) ? job : null; },
@@ -695,7 +742,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (destroyed) return;
       try { reset(); }
       finally {
-        destroyed = true; unsubscribe?.();
+        destroyed = true; unsubscribe?.(); unsubscribeNetwork();
         if ('onRelease' in options.cache) options.cache.onRelease = null;
       }
     }

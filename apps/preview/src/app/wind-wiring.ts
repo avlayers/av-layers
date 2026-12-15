@@ -83,19 +83,20 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   const overlay = new WindOverlay(options.map, { budget: options.budget, relieve: bytes => { relieve(bytes); } });
   const readyAtHeight = (): Set<string> => new Set([...session.ready].filter(([, heights]) => heights.has(intent().windHeight)).map(([frame]) => frame));
   const wanted = () => Boolean(build()?.manifest.mapData) && intent().windVisible;
+  const targetFrames = (current: PinnedBuild): readonly string[] => session.horizonFrames ?? renderedFrames(current.manifest).map(frame => frame.id);
   const allReady = (): boolean => {
     const current = build();
     if (!current?.manifest.mapData || !intent().windVisible) return true;
     const ready = readyAtHeight();
-    return renderedFrames(current.manifest).every(frame => ready.has(frame.id));
+    return targetFrames(current).every(frame => ready.has(frame));
   };
   const protectedBytes = (): number => {
     const current = build();
     if (!current?.manifest.mapData || !intent().windVisible || view.forecast.value.expired) return 0;
-    const frames = renderedFrames(current.manifest), ready = readyAtHeight();
+    const frames = targetFrames(current), ready = readyAtHeight();
     return windHorizonProtectedBytes({
       totalFrames: frames.length,
-      readyFrames: frames.filter(frame => ready.has(frame.id)).length,
+      readyFrames: frames.filter(frame => ready.has(frame)).length,
       numericAllocatedBytes: cache.allocatedBytes,
       horizonNumericRemainingBytes: session.staged ? session.horizonNumericRemaining : null
     });
