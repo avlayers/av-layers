@@ -17,7 +17,8 @@ import type { Site } from '../sites/site-catalog';
 import { LaunchCatalog } from '../sites/site-slug';
 import { LaunchDirectory } from './launch-directory';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
-import type { LaunchRoute } from './launch-route';
+import { parseLaunchRoute, type LaunchRoute } from './launch-route';
+import { searchSites } from '../sites/site-search';
 
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
@@ -1292,6 +1293,125 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     }
   ] as const;
 
+  function mountLaunch(route: LaunchRoute, now: () => number) {
+    render(
+      <LaunchPage
+        route={route}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={now}
+      />,
+      launchHost
+    );
+  }
+
+  it('returns to the map at the searched launch and hour after a failed switch, sleep and retry', async () => {
+    let clock = BASE_TIME_MS;
+    const gfs = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', clock + 60_000);
+    const icon = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', clock + 300_000, 'icon');
+    const { validTime, id } = gfs.manifest.frames[3]!;
+    const run = gfs.manifest.buildId;
+    const site = searchSites([SITE], [], 'forclaz', { lat: 46, lon: 6 })[0]!.hits[0]!;
+    const spot = { lat: site.lat, lon: site.lon };
+    function frames(build: PinnedBuild) {
+      const hour = build === gfs
+        ? starHour(2.5, 'climb', STAR_FLAG_STORM, { 'wind-10m-u': 5, 'wind-10m-v': 0, 'wind-gust-10m': 9 })
+        : starHour(4, 'climb', 0, { 'wind-10m-u': -5, 'wind-10m-v': 0, 'wind-gust-10m': 9 });
+      return build.manifest.frames.map(frame => ({ ...(frame.id === id ? hour : starHour(1, 'climb')), ...frame }));
+    }
+    function openCard(search: string) {
+      const { initial, query } = createStartup(search, null);
+      const build = initial.intent.model === 'gfs' ? gfs : icon;
+      const store = createPreviewStore(initial);
+      const frame = frames(build).find(item => item.validTime === initial.intent.requestedTime)!;
+      store.writer.forecast({ build, selectedFrame: frame.id });
+      store.writer.point({ open: true, location: site.name, site: query.site ?? site, validMs: Date.parse(frame.validTime), card: pointCardValues(frame, build) });
+      render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+      const anchor = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
+      expect(anchor.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
+      return parseLaunchRoute(anchor.pathname, anchor.search);
+    }
+    function expectWind(host: HTMLElement, build: PinnedBuild) {
+      const east = build === icon;
+      expect(host.querySelector('.rose-wedge')?.getAttribute('transform')).toBe(`rotate(${east ? 90 : 270}.0 32 32)`);
+      expect(readSurface(host).ariaLabel).toBe(east ? 'Wind from the east, 18 km/h, gusts 33 (3h max)' : 'Wind from the west, 18 km/h, gusts 33');
+    }
+
+    const route = openCard(`?model=gfs&run=${run}&t=${validTime}&units=metric`);
+    expect(route).toMatchObject({ spot, model: 'gfs', run, validTime });
+    expectWind(cardHost, gfs);
+    const storm = readSurface(cardHost);
+    expect(storm).toMatchObject({ ringHazard: true, starsText: '2½★', verdictLabel: 'Storm nearby' });
+    render(null, cardHost);
+
+    const pending = deferred<PinnedBuild>();
+    mocks.catalog.mockResolvedValue(['gfs', 'icon'].map(model => ({ model, available: true })));
+    mocks.run.mockResolvedValue(gfs);
+    mocks.latest.mockReturnValue(pending.promise);
+    mocks.seriesLoad.mockImplementation(async (build: PinnedBuild, _frame, { onProgress }) => {
+      onProgress({ frames: frames(build) }, build.manifest.frames.length, false);
+    });
+    mountLaunch(route, () => clock);
+    await flushEffects();
+    const map = () => launchHost.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+    function expectRun(build: PinnedBuild, pinned: string | null) {
+      expect(mocks.seriesLoad).toHaveBeenCalledWith(build, id, expect.anything(), 'day');
+      expect(mocks.deckMount.mock.lastCall?.[2]).toBe(build);
+      expect(map().pathname).toBe('/');
+      expect(createStartup(map().search, null).query).toMatchObject({ site: spot, model: build.manifest.model, run: pinned, validTime });
+      expectWind(launchHost, build);
+    }
+    expect(mocks.run).toHaveBeenCalledWith('gfs', run, expect.anything());
+    expectRun(gfs, run);
+    expect(readSurface(launchHost)).toEqual(storm);
+
+    const select = launchHost.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
+    select.value = 'icon';
+    select.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+    await flushEffects();
+    expectRun(gfs, run);
+    expect(launchHost.querySelector('.launch-summary[data-stale]')).not.toBeNull();
+    expect(readSurface(launchHost)).toMatchObject({ ringHazard: false, starsText: null, verdictLabel: null });
+    pending.reject(new TypeError('offline'));
+    await flushEffects();
+    const alert = () => launchHost.querySelector('[role="alert"]')!;
+    expect(alert().textContent).toContain('ICON unavailable');
+    expectRun(gfs, run);
+    expect(readSurface(launchHost)).toEqual(storm);
+
+    clock += 120_000;
+    vi.setSystemTime(clock);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(alert().textContent).toContain('Forecast expired');
+    expect(launchHost.querySelector('.point-rose, .point-hazard, .launch-time-dock')).toBeNull();
+    expect(map().hasAttribute('href')).toBe(false);
+    expect(map().getAttribute('aria-disabled')).toBe('true');
+
+    const retry = alert().querySelector('button')!;
+    expect(retry.textContent).toBe('Retry');
+    mocks.latest.mockResolvedValue(icon);
+    retry.click();
+    await flushEffects();
+    expect(mocks.latest).toHaveBeenLastCalledWith('icon', expect.anything());
+    expectRun(icon, null);
+    const recovered = readSurface(launchHost);
+    expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: null });
+    expect(openCard(map().search)).toMatchObject({ spot, model: 'icon', run: null, validTime });
+    expectWind(cardHost, icon);
+    expect(readSurface(cardHost)).toEqual(recovered);
+  });
+
   it.each(cases)('matches data-hazard, aria-label, and status across LaunchPage and PointCard for $name', async ({ spec, expected }) => {
     const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
     const frames = build.manifest.frames.map(manifestFrame => makeAssessedFrame(manifestFrame, spec));
@@ -1321,25 +1441,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       return Promise.resolve();
     });
 
-    render(
-      <LaunchPage
-        route={makeRoute({ model: 'gfs', span: '1d' })}
-        apiBaseUrl="https://api.test"
-        catalog={makeCatalog()}
-        savedList={[]}
-        saved={() => false}
-        onToggleSaved={() => {}}
-        theme="stone"
-        wgTheme="paper"
-        units="metric"
-        onThemeChange={() => {}}
-        onWgThemeChange={() => {}}
-        onUnitsChange={() => {}}
-        onNavigate={() => {}}
-        now={() => BASE_TIME_MS}
-      />,
-      launchHost
-    );
+    mountLaunch(makeRoute(), () => BASE_TIME_MS);
     await flushEffects();
 
     const store = createPreviewStore(createStartup('', null).initial);
