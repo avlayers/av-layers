@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { ApiClient, InvalidApiResponseError } from '@av/client/api';
+import { ApiClient, ApiError, InvalidApiResponseError } from '@av/client/api';
 import { encodeBoundedJson, probeKey, probeMessage, PROBE_LIMIT, PROBE_LIFETIME_MS, PROBE_PREFIX, type ManifestV5, type PublicationProbe } from '@av/contracts';
 import type { PublicationAuthority } from '../apps/batch/src/authority.js';
 import { readPointer, rollback, type RecordedActivation } from '../apps/batch/src/publication.js';
@@ -76,8 +76,13 @@ export async function recoverPublication(context: Context, failed: RecordedActiv
   const { pointer, etag } = await readPointer(store, model, signal);
   if (!etag || pointer?.epoch !== failed.epoch || pointer.latestBuildId !== activation.buildId ||
     pointer.activations?.[0]?.seq !== activation.seq) return;
-  const latest = await new ApiClient({ baseUrl: apiBaseUrl }).latest(model, { signal });
-  if (latest.manifest.buildId !== activation.buildId) return;
+  try {
+    const latest = await new ApiClient({ baseUrl: apiBaseUrl }).latest(model, { signal });
+    if (latest.manifest.buildId !== activation.buildId) return;
+  } catch (error) {
+    // /latest reads the active manifest too. Its failure never counts as a pinned fault.
+    if (!(error instanceof ApiError && error.status === 503 && error.code === 'publication-invalid')) throw error;
+  }
   let fault: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     signal.throwIfAborted();

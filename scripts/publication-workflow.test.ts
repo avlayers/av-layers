@@ -1,4 +1,4 @@
-import { ApiClient } from '@av/client/api';
+import { ApiClient, ApiError } from '@av/client/api';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -1080,12 +1080,14 @@ describe('publication probes', () => {
     none(fake.rollback);
   });
 
-  it.each(['repeat', 'mixed', 'transient', 'changed', 'recovery failure', 'no predecessor'])(
+  it.each(['repeat', 'mixed', 'transient', 'changed', 'corrupt manifest', 'latest unavailable', 'recovery failure', 'no predecessor'])(
     'requires two matching pinned faults and one recovery attempt for %s', async reason => {
       const store = prepare();
       const latest = vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue({
         manifest: { ...manifest, buildId: reason === 'changed' ? 'another' : manifest.buildId }, expiresAtMs: 0, templates: {}
       });
+      if (reason === 'corrupt manifest') latest.mockRejectedValueOnce(new ApiError(503, 'publication-invalid', 'Invalid manifest'));
+      if (reason === 'latest unavailable') latest.mockRejectedValueOnce(new ApiError(503, 'publication-unavailable', 'Unavailable'));
       const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1' };
       const fetch = vi.fn(async () => Response.json({ title: reason === 'transient' ? 'server-error' : 'publication-invalid', detail: 'corruption' }, { status: 503, headers }));
       vi.stubGlobal('fetch', fetch);
@@ -1093,13 +1095,14 @@ describe('publication probes', () => {
       if (reason === 'recovery failure') fake.verifyServing.mockRejectedValueOnce(new Error('unreachable'));
       if (reason === 'no predecessor') fake.rollback.mockRejectedValueOnce(new Error('Rollback target is not retained'));
       fake.probe.mockResolvedValueOnce(manifest);
-      for (const path of ['sample', reason === 'mixed' ? 'profile' : 'sample']) {
-        fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/${path}`));
+      const resource = reason === 'corrupt manifest' ? '' : '/sample';
+      for (const path of [resource, reason === 'mixed' ? '/profile' : resource]) {
+        fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}${path}`));
       }
       try {
         await expect(finalizeAndPublish()).rejects.toThrow('serving verification failed');
         expect(store.delete).toHaveBeenCalledTimes(fake.probe.mock.calls.length);
-        if (['repeat', 'recovery failure', 'no predecessor'].includes(reason)) {
+        if (['repeat', 'corrupt manifest', 'recovery failure', 'no predecessor'].includes(reason)) {
           expect(fake.rollback).toHaveBeenCalledOnce();
           expect(fake.rollback.mock.calls[0][5].guard).toMatchObject({ epoch: 1, activation: { seq: 2 }, etag: 'now' });
           wrote(`${B}serving.json`, '"recovery"');
@@ -1107,7 +1110,7 @@ describe('publication probes', () => {
           else {
             expect(fake.verifyServing).toHaveBeenCalledTimes(2);
             wrote(`${B}serving.json`, '"restored"');
-            wrote(`${B}serving.json`, reason === 'repeat' ? '"status": "verified"' : '"seq": 3');
+            wrote(`${B}serving.json`, reason === 'recovery failure' ? '"seq": 3' : '"status": "verified"');
           }
         } else none(fake.rollback);
       } finally { latest.mockRestore(); vi.unstubAllGlobals(); }
