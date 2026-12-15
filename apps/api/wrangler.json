@@ -57,6 +57,7 @@
         }
       ],
       "vars": {
+        "AV_PROBE_ENV": "staging",
         "AV_REQUEST_METRICS": "true",
         "AV_RESPONSE_CACHE": "on"
       },
@@ -93,6 +94,7 @@
         }
       ],
       "vars": {
+        "AV_PROBE_ENV": "production",
         "AV_REQUEST_METRICS": "true",
         "AV_RESPONSE_CACHE": "on"
       }

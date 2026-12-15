@@ -112,7 +112,7 @@ export async function manifest(
   entry: Awaited<ReturnType<typeof admit>>,
   ctx?: WaitContext,
   product: ProductDefinition | undefined = getProduct(model),
-  waiterSignal?: AbortSignal
+  waiterSignal?: AbortSignal, probeDigest?: string
 ): Promise<ManifestV5> {
   waiterSignal?.throwIfAborted();
   const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
@@ -139,6 +139,7 @@ export async function manifest(
         if (!object) fail(503, 'publication-incomplete', 'Manifest is missing');
         const read = await readMetadata(object, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, ctx, signal, 'Invalid or oversized manifest');
         raw = read.bytes;
+        if (probeDigest && await sha256Hex(raw) !== probeDigest) fail(503, 'publication-invalid', 'Candidate manifest digest mismatch');
         const value = read.value;
         const parsed = manifestV5Schema.safeParse(value);
         if (!parsed.success) fail(503, 'publication-invalid', 'Invalid manifest');

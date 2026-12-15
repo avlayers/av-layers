@@ -1,3 +1,4 @@
+import { ApiClient } from '@av/client/api';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -9,13 +10,13 @@ import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
 import { verifyObjectReceipts } from '../apps/batch/src/immutable-upload.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
+const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), rollback: vi.fn(), probe: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
   completeForecastControlShard: async (_store: unknown, _plan: unknown, _shard: unknown, _path: unknown, build: () => Promise<string>) => { await build(); }
 }));
-vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHealth: fake.health }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, probeApi: fake.probe, apiHealth: fake.health }));
 vi.mock('../apps/batch/src/parallel.js', () => ({ createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
 vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
@@ -23,7 +24,7 @@ vi.mock('../apps/batch/src/providers.js', async () => {
     return sourceCycle(cycle || (await fake.discover(options)).cycle, Array.from({ length: 24 }, (_, hour) => hour)).replace('.000Z', 'Z');
   }, ...(fake.pinnedRun ? { resolveRun: fake.pinnedRun } : {}) }) };
 });
-vi.mock('../apps/batch/src/publication.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/publication.js')>(), publish: fake.publish, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
+vi.mock('../apps/batch/src/publication.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/publication.js')>(), publish: fake.publish, rollback: fake.rollback, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
 vi.mock('../apps/batch/src/local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/local-file.js')>(), readLocalFile: fake.readLocal }));
 vi.mock('../apps/batch/src/identity.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/identity.js')>(), buildIdentity: fake.identity }));
 vi.mock('../apps/batch/src/storage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/storage.js')>(), r2Storage: fake.storage }));
@@ -1040,3 +1041,76 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
   ]);
   return { manifest, plan, files };
 }
+
+describe('publication probes', () => {
+  function prepare() {
+    const store = { put: vi.fn(), delete: vi.fn() };
+    fake.storage.mockReturnValue(store);
+    const entry = { buildId: manifest.buildId, cycle: manifest.cycle, expiresAt: manifest.expiresAt, manifestKey: 'manifest' };
+    const active = { seq: 2, kind: 'publish', buildId: manifest.buildId, previousBuildId: 'previous', cycle: manifest.cycle, intentAt: manifest.createdAt };
+    const restored = { ...active, kind: 'rollback', seq: 3, buildId: 'previous' };
+    fake.publish.mockImplementationOnce(async (_store, _root, _manifest, { preflight, onActivation }) => {
+      await preflight(manifest, entry, 'a'.repeat(64));
+      onActivation({ epoch: 1, activation: active });
+    });
+    const current = (activation: typeof active) => ({ pointer: { epoch: 1, activations: [activation], latestBuildId: activation.buildId }, etag: 'now' });
+    fake.pointer.mockResolvedValue(current(active));
+    fake.rollback.mockImplementation(async (_store, _model, _target, _auth, _now, { preflight, onActivation }) => {
+      await preflight({ ...manifest, buildId: 'previous' }, { ...entry, buildId: 'previous' }, 'b'.repeat(64));
+      fake.pointer.mockResolvedValue(current(restored));
+      onActivation({ epoch: 1, activation: restored });
+    });
+    fake.probe.mockReset().mockResolvedValue(manifest);
+    return store;
+  }
+
+  it('revokes admission and skips verification and cleanup after a failed preflight', async () => {
+    const store = prepare();
+    fake.probe.mockRejectedValueOnce(new Error('candidate invalid'));
+    await expect(finalizeAndPublish()).rejects.toThrow('candidate invalid');
+    expect(store.delete).toHaveBeenCalledWith([store.put.mock.calls[0][0]], expect.any(AbortSignal));
+    none(fake.verifyServing, fake.cleanup, fake.rollback);
+  });
+
+  it('keeps a slow serving check out of recovery even with a recorded activation', async () => {
+    prepare();
+    fake.verifyServing.mockRejectedValueOnce(new ServingSlow('timeout'));
+    await finalizeAndPublish();
+    expect(fake.probe).toHaveBeenCalledOnce();
+    none(fake.rollback);
+  });
+
+  it.each(['repeat', 'mixed', 'transient', 'changed', 'recovery failure', 'no predecessor'])(
+    'requires two matching pinned faults and one recovery attempt for %s', async reason => {
+      const store = prepare();
+      const latest = vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue({
+        manifest: { ...manifest, buildId: reason === 'changed' ? 'another' : manifest.buildId }, expiresAtMs: 0, templates: {}
+      });
+      const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1' };
+      const fetch = vi.fn(async () => Response.json({ title: reason === 'transient' ? 'server-error' : 'publication-invalid', detail: 'corruption' }, { status: 503, headers }));
+      vi.stubGlobal('fetch', fetch);
+      fake.verifyServing.mockRejectedValueOnce(new Error('invalid content'));
+      if (reason === 'recovery failure') fake.verifyServing.mockRejectedValueOnce(new Error('unreachable'));
+      if (reason === 'no predecessor') fake.rollback.mockRejectedValueOnce(new Error('Rollback target is not retained'));
+      fake.probe.mockResolvedValueOnce(manifest);
+      for (const path of ['sample', reason === 'mixed' ? 'profile' : 'sample']) {
+        fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}/${path}`));
+      }
+      try {
+        await expect(finalizeAndPublish()).rejects.toThrow('serving verification failed');
+        expect(store.delete).toHaveBeenCalledTimes(fake.probe.mock.calls.length);
+        if (['repeat', 'recovery failure', 'no predecessor'].includes(reason)) {
+          expect(fake.rollback).toHaveBeenCalledOnce();
+          expect(fake.rollback.mock.calls[0][5].guard).toMatchObject({ epoch: 1, activation: { seq: 2 }, etag: 'now' });
+          wrote(`${B}serving.json`, '"recovery"');
+          if (reason === 'no predecessor') wrote(`${B}serving.json`, 'not retained');
+          else {
+            expect(fake.verifyServing).toHaveBeenCalledTimes(2);
+            wrote(`${B}serving.json`, '"restored"');
+            wrote(`${B}serving.json`, reason === 'repeat' ? '"status": "verified"' : '"seq": 3');
+          }
+        } else none(fake.rollback);
+      } finally { latest.mockRestore(); vi.unstubAllGlobals(); }
+    }
+  );
+});

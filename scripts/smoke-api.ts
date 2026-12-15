@@ -1,7 +1,8 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
   renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
-import { WIND_FRAME_LIMIT, parseWindFrame } from '@av/contracts/wind-data';
-import { ApiClient, ApiError, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
+import { WIND_FRAME_LIMIT, parseWindFrame, validateOverviewMode } from '@av/contracts/wind-data';
+import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
+import { decodePackedWindChunk } from '@av/forecast/wind';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
@@ -91,13 +92,20 @@ async function coveredPoint(client: ApiClient, build: PinnedBuild, layers: reado
   throw new Error(`Sample probe did not reach output coverage for ${layers.join(',')}`);
 }
 
-async function probeSamples(client: ApiClient, build: PinnedBuild, signal?: AbortSignal): Promise<void> {
+async function probeSamples(client: ApiClient, build: PinnedBuild, signal?: AbortSignal, firstOnly = false): Promise<void> {
   const { manifest } = build, frames = manifest.frames.map(frame => frame.id);
   const sample = (lat: number, lon: number, layers: readonly LayerId[], selection: 'all' | readonly string[]) =>
     client.sample(build, { lat, lon, frames: selection, layers, signal });
   for (const surface of manifest.surfaces) {
     invariant(surface.layers.length > 0, `Surface ${surface.id} has no layers`);
     const point = await coveredPoint(client, build, surface.layers, signal);
+    if (firstOnly) {
+      if (surface.kind === 'native' && surface.profiles) {
+        const payload = await client.profile(build, { ...point, frames: [frames[0]], layers: surface.layers, signal });
+        if (payload.cell === null || payload.frames[0].profile.status !== 'valid' || !payload.frames[0].profile.levels.length) throw new InvalidApiResponseError('Covered native profile has no levels');
+      }
+      continue;
+    }
     const available = surface.kind === 'fine' ? renderedFrames(manifest).map(frame => frame.id) : frames;
     const pageSize = Math.floor(manifest.descriptors.maxSampleValues / surface.layers.length);
     invariant(pageSize > 0, 'Surface layers exceed the point value budget');
@@ -174,12 +182,19 @@ function requestReading(path: string, response: Response, startedAt: number): [M
     ...(!reusedTile && Object.keys(serverTimingMs).length ? { serverTimingMs } : {}) }];
 }
 
+function decodePublished<T>(decode: () => T): T {
+  try { return decode(); }
+  catch (error) { throw new InvalidApiResponseError(String(error)); }
+}
+
 /** The API's `publication-invalid` details for map-data whose digest checks out but whose format this Worker cannot parse (apps/api/src/wind-data.ts). */
 const UNREADABLE_MAP_DATA = new Set(['Invalid wind descriptor', 'Invalid wind frame descriptor']);
 
 /** One live serving check for deployment and monitoring, pinned to a single immutable build. */
 export async function probeApi(options: {
   baseUrl: string; model: string; expectedDeploymentId?: string; requireLive?: boolean;
+  /** A signed publication check reads the exact immutable run before it enters discovery. */
+  candidate?: string;
   /** `/healthz` retries before the first route; a caller with its own retry loop passes 0 to see each failure. */
   readinessRetries?: number;
   expectedBuild?: Pick<ManifestV5, 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; signal?: AbortSignal;
@@ -196,7 +211,7 @@ export async function probeApi(options: {
     if (observation) options.observeProbe!(...observation);
     return response;
   } : request;
-  await verifyWorkerReadiness({ url: `${baseUrl}/healthz`, expectedDeploymentId: options.expectedDeploymentId, fetchImpl, signal: options.signal, retries: options.readinessRetries });
+  if (!options.candidate) await verifyWorkerReadiness({ url: `${baseUrl}/healthz`, expectedDeploymentId: options.expectedDeploymentId, fetchImpl, signal: options.signal, retries: options.readinessRetries });
   const get = async (path: string, accept: string, limit?: number) => {
     const response = await fetchImpl(`${baseUrl}${path}`, { headers: { accept }, cache: 'no-store', signal: probeSignal(options.signal) });
     if (!response.ok) { await response.body?.cancel(); throw new Error(`${response.status} ${path}`); }
@@ -204,9 +219,14 @@ export async function probeApi(options: {
   };
   const json = async (path: string, limit?: number): Promise<unknown> => JSON.parse(new TextDecoder().decode((await get(path, 'application/json', limit)).bytes));
   const client = new ApiClient({ baseUrl, fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS, now: options.now, onMetric: options.observeClient });
-  const { models } = await client.catalogResponse({ signal: options.signal });
-  invariant(models.some(item => item.model === options.model && item.available), `Catalog reports no publication for ${options.model}`);
-  const build = await client.latest(options.model, { requireLive: options.requireLive ?? true, signal: options.signal });
+  let build: PinnedBuild;
+  if (options.candidate) {
+    build = await client.run(options.model, options.candidate, { signal: options.signal });
+  } else {
+    const { models } = await client.catalogResponse({ signal: options.signal });
+    invariant(models.some(item => item.model === options.model && item.available), `Catalog reports no publication for ${options.model}`);
+    build = await client.latest(options.model, { requireLive: options.requireLive ?? true, signal: options.signal });
+  }
   const { manifest } = build, frame = manifest.frames[0].id;
   if (options.expectedBuild) {
     invariant(manifest.buildId === options.expectedBuild.buildId, 'Latest API build has not reached the published build');
@@ -216,21 +236,25 @@ export async function probeApi(options: {
     }
   }
   options.observeManifest?.(manifest);
-  const runs = retainedRunsSchema.parse(await json(`/v1/models/${options.model}/runs`));
-  invariant(runs.retained.some(item => item.buildId === manifest.buildId), '/runs omitted the latest build');
-  await probeSamples(client, build, options.signal);
-  await probeWeatherScalars(client, build, options.signal);
+  if (!options.candidate) {
+    const runs = retainedRunsSchema.parse(await json(`/v1/models/${options.model}/runs`));
+    invariant(runs.retained.some(item => item.buildId === manifest.buildId), '/runs omitted the latest build');
+  }
+  await probeSamples(client, build, options.signal, Boolean(options.candidate));
+  if (!options.candidate) await probeWeatherScalars(client, build, options.signal);
   const provenancePath = `/v1/models/${options.model}/runs/${manifest.buildId}/provenance`;
-  const provenance = parseProvenance(await json(provenancePath, MAX_PROVENANCE_BYTES), manifest);
+  const index = await json(provenancePath, MAX_PROVENANCE_BYTES);
+  const provenance = decodePublished(() => parseProvenance(index, manifest));
   const reference = provenance.frames[0]!;
-  parseFrameProvenance(await json(`${provenancePath}?frame=${encodeURIComponent(reference.frame)}`, reference.bytes), manifest, manifest.frames[0]!);
+  const receipt = await json(`${provenancePath}?frame=${encodeURIComponent(reference.frame)}`, reference.bytes);
+  decodePublished(() => parseFrameProvenance(receipt, manifest, manifest.frames[0]!));
   const tileLayer = renderedLayers(manifest.layers, manifest.descriptors.layers)[0];
   if (tileLayer) {
     const { response, bytes } = await get(`/tiles/${options.model}/${manifest.buildId}/${tileLayer}/${frame}/0/0/0.webp`, 'image/webp');
     invariant(response.headers.get('content-type') === 'image/webp', 'tile did not return image/webp');
     invariant(response.headers.get('access-control-allow-origin') === '*', 'tile omitted CORS');
-    invariant(response.headers.get('cache-control')?.includes('max-age='), 'tile omitted bounded cache-control');
-    invariant(isWebp(bytes), 'tile body is not WebP');
+    if (!options.candidate) invariant(response.headers.get('cache-control')?.includes('max-age='), 'tile omitted bounded cache-control');
+    if (!isWebp(bytes)) throw new InvalidApiResponseError('tile body is not WebP');
   } else {
     invariant(manifest.mapData, 'Publication has no rendered layer or map-data');
   }
@@ -247,10 +271,16 @@ export async function probeApi(options: {
       throw new Error(`503 ${dataBase}`);
     }
     if (!reply.ok) { await reply.body?.cancel(); throw new Error(`${reply.status} ${dataBase}`); }
-    const descriptor = parseWindFrame(await readResponseBytes(reply, WIND_FRAME_LIMIT));
+    const raw = await readResponseBytes(reply, WIND_FRAME_LIMIT);
+    const descriptor = decodePublished(() => parseWindFrame(raw));
     const coarse = descriptor.overview?.at(-1);
     const chunk = await get(`${dataBase}/${coarse ? `overview-${coarse.stride}` : 'wind'}/0`, 'application/octet-stream');
-    invariant(chunk.bytes.byteLength > 0, 'wind chunk probe returned empty payload');
+    if (!chunk.bytes.byteLength) throw new InvalidApiResponseError('wind chunk probe returned empty payload');
+    if (options.candidate) decodePublished(() => {
+      if (coarse) return validateOverviewMode(chunk.bytes);
+      const wind = decodePackedWindChunk(chunk.bytes);
+      invariant(wind.count === descriptor.tileSize ** 2 && wind.levels === descriptor.levels, 'Invalid wind dimensions');
+    });
   }
   return manifest;
 }

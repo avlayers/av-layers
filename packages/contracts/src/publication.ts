@@ -79,6 +79,22 @@ export const modelPointerSchema = z.object({ ...pointerFields(retainedBuildSchem
 const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
 export const MAX_POINTER_ACTIVATIONS = 32;
 const safeSeq = z.number().check(z.int(), z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
+/** One private publication probe, revoked by deleting its R2 object. */
+export const PROBE_PREFIX = '/__av-probe';
+export const PROBE_LIMIT = 2048;
+export const PROBE_LIFETIME_MS = 60_000;
+export const probeKey = (nonce: string) => `publication-probes/${nonce}.json`;
+const storedBuild = z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) });
+export const probeSchema = z.strictObject({
+  environment: z.enum(['production', 'staging']), expires: safeSeq,
+  model: modelIdSchema, entry: storedBuild,
+  digest: sha256, secret: sha256
+});
+export type PublicationProbe = z.infer<typeof probeSchema>;
+export function probeMessage(probe: PublicationProbe, url: URL): Uint8Array {
+  return new TextEncoder().encode([probe.environment, probe.model, probe.entry.buildId, probe.digest, probe.expires, url.href].join('\n'));
+}
+
 export const pointerActivationSchema = z.object({
   seq: safeSeq,
   kind: z.enum(['publish', 'rollback']),
@@ -89,7 +105,7 @@ export const pointerActivationSchema = z.object({
 });
 export type PointerActivation = z.infer<typeof pointerActivationSchema>;
 export const storedModelPointerSchema = z.object({
-  ...pointerFields(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) })),
+  ...pointerFields(storedBuild),
   epoch: z.optional(safeSeq),
   nextSeq: z.optional(safeSeq),
   activations: z.optional(z.array(pointerActivationSchema).check(z.maxLength(MAX_POINTER_ACTIVATIONS)))

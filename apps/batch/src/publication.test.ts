@@ -132,6 +132,43 @@ async function published() {
 }
 
 describe('immutable publication', () => {
+  it.each(['error', 'cancel', 'deadline'])('keeps the first pointer absent after candidate %s', async reason => {
+    const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController();
+    let clock = now;
+    const publishCandidate = publish(store, root, manifest, {
+      authority, now: () => clock, signal: controller.signal,
+      preflight: async (value, entry, digest) => {
+        expect(value.buildId).toBe(id);
+        expect(entry.manifestKey).toBe(MANIFEST);
+        expect(sha256(store.objects.get(MANIFEST)!.bytes)).toBe(digest);
+        expect(store.objects.has(POINTER)).toBe(false);
+        if (reason === 'error') throw new Error('preflight');
+        if (reason === 'cancel') controller.abort(new Error('cancel'));
+        clock = Date.parse(value.createdAt) + BUILD_BUDGETS.elapsedMs;
+      }
+    });
+    await expect(publishCandidate).rejects.toThrow(/preflight|cancel|deadline/);
+    expect(store.objects.has(POINTER)).toBe(false);
+  });
+
+  it('never retries automatic recovery on a newer pointer ETag', async () => {
+    const { store, manifest } = await published();
+    const previous = storedPointer(store);
+    const activation = {
+      seq: 2, kind: 'publish' as const, buildId: 'failed', cycle: manifest.cycle,
+      intentAt: new Date(now).toISOString(), previousBuildId: id
+    };
+    const pointer = { ...previous, epoch: 1, nextSeq: 3, activations: [activation], latestBuildId: 'failed',
+      retained: [{ ...previous.retained[0], buildId: 'failed', manifestKey: 'builds/gfs/failed/manifest.json' }, ...previous.retained] };
+    await store.put(POINTER, Buffer.from(JSON.stringify(pointer)), {});
+    const guard = { activation, epoch: 1, etag: store.objects.get(POINTER)!.etag };
+    await expect(rollback(store, 'gfs', id, authority, now, { guard: { ...guard, epoch: 2 } })).rejects.toThrow('activation changed');
+    const preflight = vi.fn(async () => { store.objects.get(POINTER)!.etag = 'concurrent'; });
+    await expect(rollback(store, 'gfs', id, authority, now, { guard, preflight })).rejects.toThrow('precondition failed');
+    expect(preflight).toHaveBeenCalledOnce();
+    expect(storedPointer(store).latestBuildId).toBe('failed');
+  });
+
   it('rejects a legacy manifest before accessing storage', async () => {
     const store = new MemoryStore();
     await expect(publish(store, '.', { ...fixtureManifestV5(), version: 4 }, at)).rejects.toThrow(/version/);

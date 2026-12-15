@@ -213,6 +213,19 @@ complete shard set before validating and publishing the build.
 [Publication admission](../apps/batch/src/publication.ts) checks configured source
 age, useful rendered-map horizon and build lifetime. Source age and minimum
 horizon come from [models.json](../packages/contracts/config/models.json).
+
+After upload and readback, [the publisher](../scripts/candidate-probe.ts)
+signs pinned requests for the deployed Worker. A private R2 grant binds the
+environment, build and manifest digest for up to one minute. The publisher
+deletes it after the probe. A failed read leaves the pointer unchanged.
+Deploy the Worker to each environment before running its new publisher.
+
+A failed live confirmation can trigger one recovery. Two fresh reads must
+reproduce the same content fault on the same resource. The publisher verifies
+the previous build and restores it only while the failed activation and
+pointer ETag still match. Check `serving.json` for both activations and the
+recovery result. The release stays failed after recovery.
+
 Published builds are retained for 2 days; a model whose builds all expire stops being served.
 Cleanup waits until every object in an unreferenced build has aged two days,
 matching the `builds/` bucket lock. Scalar source inputs share that retention;
