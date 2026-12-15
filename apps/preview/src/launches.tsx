@@ -11,6 +11,7 @@ import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { SiteCatalog } from './features/sites/site-catalog';
+import { readStored, safeStorage, writeStored } from './platform/storage';
 import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
 
@@ -20,14 +21,6 @@ const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
 const THEME_STORAGE_KEY = 'preview-theme';
 const WG_THEME_STORAGE_KEY = 'preview-windgram-theme';
 const UNITS_STORAGE_KEY = 'av.units';
-
-function readStorage(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-
-function writeStorage(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch { /* storage blocked */ }
-}
 
 function defaultLocaleUnits(): UnitSystem {
   try {
@@ -51,11 +44,11 @@ const fetchJson = async (url: string): Promise<unknown> => {
 
 function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [route, setRoute] = useState<LaunchRoute>(() => readRoute());
-  const [theme, setThemeState] = useState<MapTheme>(() => route.theme ?? parseMapTheme(readStorage(THEME_STORAGE_KEY)) ?? DEFAULT_THEME);
-  const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => route.wgTheme ?? parseChartTheme(readStorage(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME);
+  const [theme, setThemeState] = useState<MapTheme>(() => route.theme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME);
+  const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => route.wgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME);
   const [units, setUnitsState] = useState<UnitSystem>(() => {
     if (route.units) return route.units;
-    const stored = readStorage(UNITS_STORAGE_KEY);
+    const stored = readStored(UNITS_STORAGE_KEY);
     return stored === 'metric' || stored === 'imperial' ? stored : defaultLocaleUnits();
   });
 
@@ -63,7 +56,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
   const catalog = useMemo(() => new SiteCatalog(fetchJson), []);
-  const savedPlaces = useMemo(() => createSavedPlaces(typeof localStorage === 'undefined' ? null : localStorage), []);
+  const savedPlaces = useMemo(() => createSavedPlaces(safeStorage()), []);
 
   // Unconditionally subscribe to savedPlaces signal so both LaunchPage and LaunchDirectory stay reactive
   const savedList = savedPlaces.list.value;
@@ -123,17 +116,17 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
 
   const setTheme = useCallback((next: MapTheme) => {
     setThemeState(next);
-    writeStorage(THEME_STORAGE_KEY, next);
+    writeStored(THEME_STORAGE_KEY, next);
   }, []);
 
   const setWgTheme = useCallback((next: WindgramTheme) => {
     setWgThemeState(next);
-    writeStorage(WG_THEME_STORAGE_KEY, next);
+    writeStored(WG_THEME_STORAGE_KEY, next);
   }, []);
 
   const setUnits = useCallback((next: UnitSystem) => {
     setUnitsState(next);
-    writeStorage(UNITS_STORAGE_KEY, next);
+    writeStored(UNITS_STORAGE_KEY, next);
   }, []);
 
   const navigate = useCallback((url: string) => {
@@ -214,9 +207,9 @@ const root = document.getElementById('app');
 if (root) {
   root.classList.add('launches-shell');
   const initialRoute = readRoute();
-  const initialTheme = initialRoute.theme ?? parseMapTheme(readStorage(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
+  const initialTheme = initialRoute.theme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
   if (themeOption(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
-  const initialWg = initialRoute.wgTheme ?? parseChartTheme(readStorage(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
+  const initialWg = initialRoute.wgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
   root.setAttribute('data-wg-theme', initialWg);
   render(<LaunchesApp root={root} />, root);
 }
