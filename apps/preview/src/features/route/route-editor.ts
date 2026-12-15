@@ -30,6 +30,7 @@ interface EditorOptions {
   onSelect(index: number | null): void;
   /** The selected turnpoint's forecast: the point card there. */
   onForecast(point: Turnpoint): void;
+  onGlide?(point: Turnpoint): void;
   /** Add mode met the most turnpoints a route holds. */
   onFull(): void;
   /** A finger tapped the open map: the route keeps the tap, and a point card there gives way. */
@@ -154,6 +155,7 @@ export class RouteEditor implements MapChannel {
     bubble.setAttribute('role', 'group');
     bubble.setAttribute('aria-label', 'Turnpoint');
     bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
+      + (import.meta.env.DEV && this.options.onGlide ? `<button type="button" data-act="glide" aria-label="Glide leg" title="Glide leg">${glyphHtml('launch', { width: 20, height: 20 })}</button>` : '')
       + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
     bubble.addEventListener('pointerdown', event => event.stopPropagation());
     bubble.addEventListener('click', event => {
@@ -161,6 +163,7 @@ export class RouteEditor implements MapChannel {
       const act = (event.target as Element).closest('button')?.dataset.act, index = this.selectedIndex;
       if (index === null) return;
       if (act === 'delete') this.remove(index);
+      else if (import.meta.env.DEV && act === 'glide') this.options.onGlide?.(this.points[index]!);
       else if (act === 'forecast') { const point = this.points[index]; this.select(null); if (point) this.options.onForecast(point); }
     });
     this.container.appendChild(bubble);

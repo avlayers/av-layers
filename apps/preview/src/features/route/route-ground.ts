@@ -20,7 +20,7 @@ let generation = 0;
 export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal): Promise<Float32Array> {
   const pixels = groundPixels(points);
   const keys = [...new Set(pixels.map(p => p.key))];
-  const decoded = new Map(await Promise.all(keys.map(async key => [key, await tile(key, signal)] as const)));
+  const decoded = new Map(await Promise.all(keys.map(async key => [key, await groundTile(key, signal)] as const)));
   const out = new Float32Array(points.length).fill(Number.NaN);
   pixels.forEach((p, i) => { const data = decoded.get(p.key); if (data) out[i] = data[p.y * SIZE + p.x]!; });
   return out;
@@ -67,7 +67,7 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
   const midPixels = groundAt.map(atM => read(pointAlong(points, cumulative, atM))), turnpointPixels = points.map(read);
   const visits: { key: string; x: number; y: number; atM: number }[] = [];
   walk(points, cumulative, n, (px, py, atM) => { const at = pixelIn(px, py, n); keys.add(at.key); visits.push({ ...at, atM }); });
-  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await tile(key, signal)] as const)));
+  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await groundTile(key, signal)] as const)));
   let failed = false;
   const height = ({ key, x, y }: { key: string; x: number; y: number }) => {
     const data = decoded.get(key);
@@ -159,7 +159,8 @@ function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
   return { key: `${zoom}/${Math.floor(px / SIZE)}/${Math.floor(py / SIZE)}`, x: px % SIZE, y: py % SIZE };
 }
 
-function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
+/** Shared Terrarium z/x/y tile in whole metres MSL, or null where unavailable. */
+export function groundTile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
   const cached = tiles.get(key);
   if (cached) { lruSet(tiles, key, cached, MAX_TILES); return cached; }
   const misses = missingAttempts.get(key) ?? 0;

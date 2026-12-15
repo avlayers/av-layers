@@ -146,6 +146,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     onEdit: next => commit(next),
     onSelect: index => { selected.value = index; },
     onForecast: at => host.openPoint(at),
+    onGlide: host.openGlide,
     onFull: full,
     onMapTap: host.closePoint
   });
@@ -566,7 +567,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
-      selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
+      selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint,
       recent: () => readRecent().flatMap(item => {
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
         if (!route || encoded === encodedNow) return [];

@@ -280,6 +280,25 @@ it('waits with – for a launch altitude still being read, then shows the height
   expect(figure()).toBe('983 m <span class="point-ref">MSL');
 });
 
+it('opens Glide directly from the point card when the demo is enabled', () => {
+  const win = new Window(), glideFromHere = vi.fn();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div'), store = createPreviewStore(createStartup('', null).initial);
+  store.writer.point({ open: true });
+  try {
+    render(<PointCard store={store} commands={{ glideFromHere, pointElsewhere: () => null } as never} />, host);
+    const button = host.querySelector<HTMLButtonElement>('.point-head-tools > [data-point-action="glide"]')!;
+    expect(host.querySelector('.point-actions [data-point-action="glide"]')).toBeNull();
+    expect(button.getAttribute('aria-label')).toBe('Glide');
+    button.click();
+    expect(glideFromHere).toHaveBeenCalledOnce();
+  } finally {
+    render(null, host);
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
 it('puts Sounding and Meteogram as named icons under Windgram; a long press names one without opening it', () => {
   vi.useFakeTimers();
   const win = new Window(), prevDoc = globalThis.document;

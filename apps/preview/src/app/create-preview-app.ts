@@ -347,6 +347,7 @@ export function createPreviewApp(options: {
       },
       onIntent: index => {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
+        if (import.meta.env.DEV) live.glide?.previewHour(index);
         ops.prepareFrameIndex(index);
       },
       // A marked chip opens where the rail read its mark, so its Windgram shows the same change.
@@ -480,7 +481,7 @@ export function createPreviewApp(options: {
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
+      route: { escape: () => (import.meta.env.DEV && live.glide?.escape()) || (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
       downloading: () => packsOpen.peek()
     });
 
@@ -502,11 +503,28 @@ export function createPreviewApp(options: {
       signal.addEventListener('abort', () => dockWatch.disconnect(), { once: true });
     }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
+    let openGlide: ((at: GeoPoint) => void) | undefined;
+    if (import.meta.env.DEV && window.location.pathname === '/glide') {
+      openGlide = async at => {
+        const session = point.openSession(), route = live.route?.encoded();
+        if (!live.glide) {
+          const module = await import('../features/glide/glide-demo').catch(() => null);
+          if (signal.aborted || session !== point.openSession() || route !== live.route?.encoded()) return;
+          if (!module) { commands.hint('Glide unavailable'); return; }
+          live.glide ??= module.installGlide(ctx, root, map);
+        }
+        live.glide.open(at);
+      };
+      commands.glideFromHere = () => {
+        const at = point.at();
+        if (at && point.shownAs() === 'card') openGlide?.(at);
+      };
+    }
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
-        selectFrame: selectFrameById, openPoint: at => {
+        selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
           state.pendingSite = null; state.arriving = false;
           point.open(at).catch(() => undefined);

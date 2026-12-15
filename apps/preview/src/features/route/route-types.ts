@@ -35,6 +35,7 @@ export interface RouteHost {
   selectFrame(id: string): void;
   /** Opens the point card at `at`. */
   openPoint(at: { lat: number; lon: number }): void;
+  openGlide?(at: Turnpoint): void;
   /** Closes the point card, if one is open. */
   closePoint(): void;
   /** Routes closed lately, newest first, without the one open. */
@@ -83,8 +84,8 @@ export interface RouteWiring {
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   briefing(): RouteBriefing;
-  /** Follows a link or Back: opens `encoded` (fitting the map to it when `fit`), or closes the planner on null. */
-  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing): void;
+  /** Opens a route or closes on null. In-app navigation can push an entry once the planner has loaded. */
+  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, push?: boolean): void;
 }
 
 /** What the route session needs beyond the app context. */
@@ -96,6 +97,7 @@ export interface RouteSessionDeps {
   readonly launch: (at: { lat: number; lon: number }, radiusM: number) => At | null;
   readonly selectFrame: (id: string) => void;
   readonly openPoint: (at: { lat: number; lon: number }) => void;
+  readonly openGlide?: RouteHost['openGlide'];
   readonly closePoint: () => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;

@@ -49,6 +49,7 @@ interface LiveParts {
   timeline: CompactTimeline | null;
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
+  glide?: ReturnType<typeof import('../features/glide/glide-demo').installGlide>;
   packs: PackWiring | null;
   channels: MapChannel[];
 }
