@@ -96,12 +96,18 @@ function unreachable(error: unknown): boolean { return failureKind(error) === 'u
 
 /**
  * `New` for a later cycle than `shown`, `Updated` for a later build of its cycle (build ids lead with their
- * creation time), else null: Update never steps back, such as to an older run held on the device.
+ * creation time) or a rollback whose `rolledBackFrom` names `shown`, else null: Update never steps back
+ * otherwise, such as to an older run held on the device.
  */
-function laterRun(next: { cycle?: string | undefined; buildId?: string | undefined }, shown: PinnedBuild['manifest']): 'New' | 'Updated' | null {
+function laterRun(
+  next: { cycle?: string | undefined; buildId?: string | undefined; rolledBackFrom?: readonly string[] | undefined },
+  shown: PinnedBuild['manifest']
+): 'New' | 'Updated' | null {
   const cycle = Date.parse(next.cycle ?? ''), shownCycle = Date.parse(shown.cycle);
   if (cycle > shownCycle) return 'New';
-  return cycle === shownCycle && next.buildId !== undefined && next.buildId > shown.buildId ? 'Updated' : null;
+  if (cycle === shownCycle && next.buildId !== undefined && next.buildId > shown.buildId) return 'Updated';
+  if (next.buildId !== undefined && next.buildId !== shown.buildId && next.rolledBackFrom?.includes(shown.buildId)) return 'Updated';
+  return null;
 }
 
 /** `promise`, or a rejection with the signal's reason once it aborts first. */
@@ -288,7 +294,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
           hooks.onBuild(next.build, next.frame.id, true);
           hooks.startTimer();
           hooks.onUrl(staging && chosen ? 'push' : 'replace');
-        } else if (fresh && sameModel && !laterRun(next.build.manifest, build!.manifest)) {
+        } else if (fresh && sameModel && !laterRun({ cycle: next.build.manifest.cycle, buildId: next.build.manifest.buildId, rolledBackFrom: next.build.rolledBackFrom }, build!.manifest)) {
           // An older run of the model shown, such as one held on the device: Update keeps the run on screen.
         } else return await load(AUTO_MODEL_ID, next, staging && chosen);
         return true;
@@ -409,8 +415,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     try {
       const entry = (catalog = await api.catalog()).find(model => model.model === current.manifest.model);
       if (destroyed || build !== current || updating) return true;
-      // Only a later run is offered: a catalog that lags or comes from the device names the run on screen or an older one.
-      const kind = entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId }, current.manifest) : null;
+      // Only a later run or an active rollback displacing the shown build is offered: lagging or device responses stay quiet.
+      const kind = entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId, rolledBackFrom: entry.rolledBackFrom }, current.manifest) : null;
       offered = kind && (intent().requestedRun ? `Linked ${modelLabel(current.manifest.model)} run superseded` : `${kind} ${modelLabel(current.manifest.model)} run`);
       writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
       return true;
@@ -429,7 +435,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const next = await api.latest(model, { signal: request.signal });
       if (destroyed || request.signal.aborted || loadAbort !== request) return false;
       // The latest pointer can lag the catalog, or answer from the device offline: keep the run on screen.
-      if (!laterRun(next.manifest, shown.manifest)) return true;
+      if (!laterRun({ cycle: next.manifest.cycle, buildId: next.manifest.buildId, rolledBackFrom: next.rolledBackFrom }, shown.manifest)) return true;
       const frame = committedFrame(next, intent().requestedTime, options.now());
       const resolved = next.manifest.frames.find(item => item.id === frame.id);
       if (resolved) await load(model, { build: next, frame: resolved });

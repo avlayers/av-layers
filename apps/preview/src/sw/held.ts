@@ -185,8 +185,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
   async function heldLatest(response: Response | undefined, build: PackBuild): Promise<Response> {
     if (!response?.ok) return response ?? deviceMiss();
-    const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { expiresAt: string } };
+    const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown }; manifest: { expiresAt: string } };
     const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
+    delete body.pointer.rolledBackFrom;
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
     return fromDevice(body);
   }
@@ -198,8 +199,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
       const build = state.latest.get(entry.model);
-      // The stored entry's freshness and error describe the run the API had, which may be another.
-      return build ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
+      // The stored entry's freshness, error and rollback provenance describe the run the API had, which may be another.
+      return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
     });
     return fromDevice({ ...body, models });
   }

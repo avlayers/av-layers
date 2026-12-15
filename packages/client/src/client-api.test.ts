@@ -236,6 +236,15 @@ describe('bounded request lifecycle', () => {
       ['latest', 2, 'success'], ['latest', 1, 'failure'], ['latest', 1, 'failure']
     ]);
   });
+  it('preserves rolledBackFrom on latest builds when the pointer reports a rollback', async () => {
+    const displaced = '20261101T120000Z-00000000-0000-4000-8000-000000000099';
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ ...latestPayload(), pointer: { ...latestPayload().pointer, rolledBackFrom: [displaced] } }))
+      .mockResolvedValueOnce(jsonResponse(latestPayload()));
+    const client = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(created), retryDelayMs: 0 });
+    expect((await client.latest('gfs')).rolledBackFrom).toEqual([displaced]);
+    expect((await client.latest('gfs')).rolledBackFrom).toBeUndefined();
+  });
   it('aborts on its deadline and preserves caller cancellation', async () => {
     let signal: AbortSignal | undefined;
     const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => { signal = init?.signal ?? undefined; return new Promise(() => {}); });

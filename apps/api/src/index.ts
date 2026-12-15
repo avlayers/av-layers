@@ -4,6 +4,7 @@ import { nominalGridSpacingMeters, PRODUCTS } from '@av/contracts/models';
 import {
   type ProductDefinition,
   LAYER_IDS,
+  MAX_RETAINED_BUILDS,
   PALETTES,
   computeFreshness,
   isPaletteId,
@@ -14,7 +15,8 @@ import {
   type CatalogModelEntry,
   type LayerId,
   type ModelId,
-  type ModelPointer } from '@av/contracts';
+  type ModelPointer,
+  type StoredModelPointer } from '@av/contracts';
 import { serveSample, serveSamples } from './sample';
 import { serveRoutePack, serveRoutePacks } from './route-pack';
 import { serveProfile } from './profile';
@@ -150,6 +152,22 @@ function unavailableCatalogModel(model: string, error: string): CatalogModelEntr
   return { ...catalogMetadata.get(model)!, available: false, error };
 }
 
+function rolledBackBuildIds(ptr: StoredModelPointer): string[] | undefined {
+  const activations = ptr.activations;
+  if (!activations?.length || activations[0]!.buildId !== ptr.latestBuildId) return undefined;
+  const displaced: string[] = [];
+  const seen = new Set<string>([ptr.latestBuildId]);
+  for (const entry of activations) {
+    if (entry.kind !== 'rollback') break;
+    if (entry.previousBuildId && !seen.has(entry.previousBuildId)) {
+      seen.add(entry.previousBuildId);
+      displaced.push(entry.previousBuildId);
+      if (displaced.length >= MAX_RETAINED_BUILDS) break;
+    }
+  }
+  return displaced.length ? displaced : undefined;
+}
+
 get(
   ROUTES.catalog,
   async c => {
@@ -161,11 +179,13 @@ get(
           const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
           const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, product, signal);
           const freshness = computeFreshness(m), outlookFrames = m.frames.length - (m.mapFrameCount ?? m.frames.length);
+          const rolledBackFrom = rolledBackBuildIds(ptr);
           return { observed: ptr, row: {
             ...catalogMetadata.get(model)!,
             available: true,
             latest: `/v1/models/${model}/latest`,
             latestBuildId: m.buildId,
+            ...(rolledBackFrom ? { rolledBackFrom } : {}),
             cycle: m.cycle,
             expiresAt: m.expiresAt,
             surfaces: m.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })),
@@ -211,8 +231,9 @@ get(
     const metrics = (c.executionCtx as WaitContext).metrics;
     if (metrics) metrics.buildId = m.buildId;
     const servedManifest = publicManifest(m, url.origin);
+    const rolledBackFrom = rolledBackBuildIds(ptr);
     return discovery(c, () => ({
-      pointer: modelPointerSchema.parse(ptr),
+      pointer: modelPointerSchema.parse({ ...ptr, ...(rolledBackFrom ? { rolledBackFrom } : {}) }),
       ...(url.searchParams.has('expand') ? {
         manifest: servedManifest,
         templates: Object.fromEntries(renderedLayers(m.layers, m.descriptors.layers).map(layer => [layer, `${url.origin}/tiles/${m.model}/${m.buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`]))
