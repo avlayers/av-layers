@@ -13,6 +13,13 @@ import { BUILD_BUDGETS, MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from 
 import { readLocalFile, sha256 } from './local-file.js';
 
 type WindGrids = Pick<WholeDomainGrid, 'native' | 'fine'>;
+const cover: FieldEncoding = { scale: 1, offset: 0, aggregate: 'cover' };
+function fieldEncodings() {
+  return process.env.AV_CLOUD_FIELDS === 'true'
+    ? { ...FIELD_ENCODINGS, 'cloud-cover-total': cover, 'cloud-cover-low': cover }
+    : FIELD_ENCODINGS;
+}
+
 /** `shardMapFrames` (default `mapFrames`) bounds the map frames one shard receipt lists. */
 interface WindCapacity { mapFrames: number; shardMapFrames?: number; numericBytes: number; estimatedPeakBytes: number; workingSet?: Record<string, number> }
 interface WindTerrain { elevationM: Float32Array; valid: Uint8Array }
@@ -67,7 +74,7 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   });
   const liftBytes = lifts.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
   // Every published scalar field is counted, plus the overview terrain datum, whether or not the product carries each layer.
-  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(FIELD_ENCODINGS).length + 1;
+  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(fieldEncodings()).length + 1;
   const fieldChunks = fieldLevels.reduce((sum, sel) => sum + sel.count, 0);
   const fieldBytes = fieldCount * fieldChunks * (FIELD_CHUNK_BYTES + 32), fieldPages = fieldCount * Math.ceil(fieldChunks / WIND_INDEX_ENTRIES);
   const fieldMasks = fieldCount * fieldLevels.reduce((sum, sel) => sum + (sel.mask?.length ?? 0), 0);
@@ -262,6 +269,32 @@ function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSpa
 }
 
 const writeFieldCell = (view: DataView, pos: number, stored: number, flags: number): void => { view.setUint16(pos, stored, true); view.setUint8(pos + 2, flags); };
+
+// Read native contributors once per level. Averaging rounded child percentages loses small patches.
+function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage },
+  stride: number, tx: number, ty: number): Uint8Array {
+  if (field.coverage && field.coverage !== coverage) throw new Error('Cloud cover needs native coverage');
+  const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
+  for (let i = 0; i < size * size; i++) {
+    const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride;
+    const x1 = Math.min(native.width, x0 + stride), y1 = Math.min(native.height, y0 + stride);
+    let sum = 0, max = 0, count = 0, covered = false;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const cell = sparseCoverageLookup(coverage, x, y);
+      if (!cell?.output) continue;
+      covered = true;
+      const at = field.coverage ? cell.offset : y * native.width + x, value = field.values[at]!;
+      if ((field.flags[at]! & STATUS_MASK) !== STATUS_VALID || !(value >= 0 && value <= 100)) continue;
+      sum += value; max = Math.max(max, value); count++;
+    }
+    const pos = i * FIELD_CELL_BYTES;
+    if (!count) { writeFieldCell(view, pos, 0, covered ? STATUS_UNAVAILABLE : STATUS_OUTSIDE); continue; }
+    const area = (x1 - x0) * (y1 - y0);
+    const share = count === area ? 63 : Math.max(1, Math.min(62, Math.round(63 * count / area)));
+    writeFieldCell(view, pos, Math.round(sum / count) | (Math.round(max) << 8), STATUS_VALID | (share << 2));
+  }
+  return bytes;
+}
 
 /**
  * One native field tile; cells outside the output coverage are outside, and values the encoding
@@ -723,6 +756,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
               const childSlot = slotOf(fieldSels[index - 1]!, child);
               return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
             }, signal))
+          : encoding.aggregate === 'cover' ? encodeCoverTile(plan.native, prepared.native.mask.coverage, field, stride, tx, ty)
           : encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : encoding.aggregate === 'cloud-base' ? encodeCloudTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
@@ -742,7 +776,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
       }
       for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask && stride !== 2 ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
-      for (const [layer, encoding] of Object.entries(FIELD_ENCODINGS)) {
+      for (const [layer, encoding] of Object.entries(fieldEncodings())) {
         const field = native?.[layer];
         if (field) fields.push({ layer, scale: encoding.scale, offset: encoding.offset, ...await writeField(layer, field, encoding) });
       }

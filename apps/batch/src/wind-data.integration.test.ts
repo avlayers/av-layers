@@ -432,6 +432,24 @@ describe('lift pyramid', () => {
     } finally { vi.doUnmock('@av/contracts/wind-data'); vi.resetModules(); }
   }
 
+  it.each([100, 103])('retains a 20 km cloud patch at x=%i on a 5 km native grid', async centre => {
+    const { view } = await writeMockedField('cloud-cover-total', { scale: 1, offset: 0, aggregate: 'cover' }, (field, coverage) => {
+      field.values.fill(0);
+      for (let y = 23; y < 27; y++) for (let x = centre - 2; x < centre + 2; x++) {
+        field.values[sparseCoverageLookup(coverage, x, y)!.offset] = 100;
+      }
+      field.flags[sparseCoverageLookup(coverage, 0, 0)!.offset] = STATUS_UNAVAILABLE;
+    });
+    const at = fieldAt(view);
+    expect(at(0, 0, 0).status & 3).toBe(STATUS_UNAVAILABLE);
+    expect(at(4, 0, 0).status >> 2).toBe(47);
+    expect(at(6, 0, 0).status >> 2).toBe(59);
+    const cell = at(6, Math.floor(centre / 4), 6);
+    expect(cell.stored >> 8).toBe(100);
+    expect(cell.stored & 255).toBe(centre === 100 ? 38 : 56);
+    expect(cell.status >> 2).toBe(63);
+  });
+
   it('aggregates each status branch, its ties and the support majority', () => {
     expect(aggregateLift([valid(100), valid(201), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE)])).toEqual(valid(151));
     expect(aggregateLift([valid(100), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE), cell(STATUS_OUTSIDE)])).toEqual(cell(STATUS_OUTSIDE));
