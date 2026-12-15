@@ -240,14 +240,16 @@ export function legSpeed(leg: LegWind, speedMps: number): number | null {
 }
 
 const CAUSAL_EPS = 1e-9;
+/** 1 µs time tolerance (~4× 1 ULP at Unix epoch ms) so frame boundary guards remain effective at epoch timestamps. */
+const TIME_EPS_MS = 1e-3;
 /** Cap on async pack fetches during causal integration so crossing into unloaded solar-day packs stays bounded. */
 const MAX_CAUSAL_PACK_FETCHES = 32;
 
 /** Active frame support interval `(t, endMs]` for forward causal integration at instant `t`. */
 function activeInterval(intervals: readonly FrameInterval[], t: number): { readonly frame: string | null; readonly endMs: number } {
   for (const iv of intervals) {
-    if (iv.endMs <= t + CAUSAL_EPS) continue;
-    if (t < iv.startMs - CAUSAL_EPS) return { frame: null, endMs: iv.startMs };
+    if (iv.endMs <= t + TIME_EPS_MS) continue;
+    if (t < iv.startMs - TIME_EPS_MS) return { frame: null, endMs: iv.startMs };
     return { frame: iv.id, endMs: iv.endMs };
   }
   return { frame: null, endMs: Infinity };
@@ -345,7 +347,7 @@ export async function integrateRoute(
     }
   };
 
-  let x = 0, t = plan.startMs, nextSample = 1;
+  let x = 0, elapsedMs = 0, nextSample = 1;
   let stalled = false, stallX = Infinity, stallMs = Infinity, stallLeg = -1;
   const maxSteps = (segments.length + intervals.length + 2) * 4;
   let steps = 0;
@@ -354,6 +356,7 @@ export async function integrateRoute(
     if (x < seg.startM - CAUSAL_EPS) x = seg.startM;
     const course = courses[seg.leg]!, stat = legStats[seg.leg]!;
     while (x < seg.endM - CAUSAL_EPS && steps++ < maxSteps) {
+      const t = plan.startMs + elapsedMs;
       const { frame, endMs } = activeInterval(intervals, t);
       const val = await valueAt(seg.sampleIndex, frame, t);
       let v: number | null = plan.speedMps;
@@ -390,17 +393,17 @@ export async function integrateRoute(
       const distToSegEnd = seg.endM - x;
       const dtRemainMs = endMs - t;
       const distToFrameEnd = Number.isFinite(dtRemainMs) ? (dtRemainMs / 1000) * v : Infinity;
-      let dx: number, dtSec: number, x1: number, t1: number;
+      let dx: number, dtSec: number, x1: number, nextElapsedMs: number;
       if (distToSegEnd <= distToFrameEnd + CAUSAL_EPS) {
         dx = distToSegEnd;
         dtSec = dx / v;
         x1 = seg.endM;
-        t1 = t + dtSec * 1000;
+        nextElapsedMs = elapsedMs + dtSec * 1000;
       } else {
         dx = distToFrameEnd;
         dtSec = dtRemainMs / 1000;
         x1 = x + dx;
-        t1 = endMs;
+        nextElapsedMs = endMs - plan.startMs;
       }
       pushSpan(x, x1, v);
       stat.distM += dx;
@@ -418,14 +421,14 @@ export async function integrateRoute(
       }
       while (nextSample < still.samples.length && still.samples[nextSample]!.atM <= x1 + CAUSAL_EPS) {
         const atM = still.samples[nextSample]!.atM;
-        const etaMs = t + Math.max(0, atM - x) / v * 1000;
+        const etaMs = plan.startMs + elapsedMs + Math.max(0, atM - x) / v * 1000;
         const sFrame = nearestFrame(plan.frames, etaMs);
         samples[nextSample] = { ...still.samples[nextSample]!, etaMs, frame: sFrame };
         values[nextSample] = await valueAt(nextSample, sFrame, etaMs);
         nextSample++;
       }
       x = x1;
-      t = t1;
+      elapsedMs = nextElapsedMs;
     }
   }
 

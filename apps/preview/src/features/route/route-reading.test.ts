@@ -1070,6 +1070,32 @@ describe('route reading', () => {
     );
     expect(packFetches).toBe(1);
     expect(multiDay.samples.at(-1)!.etaMs / HOUR).toBeCloseTo(4.8, 4);
+
+    // 6. Real Unix epoch startMs: multiple segments reaching an exact half-hour boundary cleanly advance into
+    //    the entering frame (calm) without tripping a false stall on the expired frame's headwind.
+    const epochStart = Date.parse('2026-06-15T12:00:00.000Z');
+    const epochPoints = [{ lat: 0, lon: 0 }, { lat: 20_000 / DEG, lon: 0 }];
+    const epochLen = cumulativeM(epochPoints)[1]!;
+    const epochSpeed = epochLen / 3600;
+    const epochFrames: RouteFrame[] = Array.from({ length: 4 }, (_, h) => ({ id: `h${h}`, validMs: epochStart + h * HOUR }));
+    // 8 evenly spaced samples -> span boundary between sample 3 and sample 4 sits at exactly epochLen / 2 (= 0.5 h).
+    const epochPlan = { startMs: epochStart, speedMps: epochSpeed, minSpacingM: epochLen / 7, perFrame: 16, frames: epochFrames };
+    const epochStill = planSamples(epochPoints, epochPlan);
+    const epochVal = (s: RouteSample): RouteSampleValues | null => {
+      if (!s.frame) return null;
+      // Expired h0 has a stalling headwind past midpoint; entering h1 is calm everywhere.
+      const stallOnExpired = s.frame === 'h0' && s.atM > epochLen / 2;
+      return value({ windMps: stallOnExpired ? epochSpeed : 0, windFromDeg: stallOnExpired ? 0 : null });
+    };
+    const epochDone = await integrateRoute(
+      epochPoints, epochPlan, { samples: epochStill, values: epochStill.map(epochVal) },
+      async moved => moved.map(epochVal),
+      sample => ({ hit: true, value: epochVal(sample) })
+    );
+    expect(epochDone.stallAtM).toBeNull();
+    expect(epochDone.legSpeedMps[0]).toBeCloseTo(epochSpeed, 6);
+    expect(epochDone.samples.at(-1)!.etaMs - epochStart).toBeCloseTo(HOUR, 3);
+    expect(epochDone.speedSpans).toHaveLength(1);
   });
 
   it('colours route map segments from accessible subcloud climb while keeping missing-DEM and hazard overlays (#695)', () => {
