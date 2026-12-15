@@ -32,14 +32,18 @@ export class RouteForecast {
    * rejects only on abort. `onPart` gets the values so far and the columns whose packs have all settled; `lost` gets
    * the key of each pack that failed to load for this read (the next read tries it again).
    */
-  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void, lost?: Set<string>): Promise<(RouteSampleValues | null)[]> {
+  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void, lost?: Set<string>, held?: Set<string>): Promise<(RouteSampleValues | null)[]> {
     const { reads, packs } = routePackReads(build, samples), id = build.manifest.buildId, keys = packs.map(({ key }) => `${id}|${key}`);
     const settled = new Set(packs.flatMap(({ key }, i) => this.loaded.has(keys[i]!) ? [key] : []));
     // The packs this read uses become the most recently used.
     for (const key of keys) { const cached = this.packs.get(key); if (cached && this.loaded.has(key)) { this.packs.delete(key); this.packs.set(key, cached); } }
-    for (const key of keys) this.needed.set(key, (this.needed.get(key) ?? 0) + 1);
+    for (const key of keys) {
+      if (held?.has(key)) continue;
+      held?.add(key);
+      this.needed.set(key, (this.needed.get(key) ?? 0) + 1);
+    }
     try {
-      const waits = packs.filter(({ key }) => !settled.has(key)).map(async ({ key, block, day }) => {
+      const waits = packs.filter(({ key }) => !settled.has(key) && !(held && lost?.has(key))).map(async ({ key, block, day }) => {
         await this.pack(build, `${id}|${key}`, block, day, priority);
         // A pack that settled without loading failed (a pack this read needs is never evicted meanwhile).
         if (!this.loaded.has(`${id}|${key}`)) lost?.add(key);
@@ -53,17 +57,17 @@ export class RouteForecast {
       const byKey = this.inMemory(build, packs);
       return reads.map(read => routePackValues(build, read, byKey));
     } finally {
-      for (const key of keys) { const count = this.needed.get(key)! - 1; if (count) this.needed.set(key, count); else this.needed.delete(key); }
-      this.evict();
+      if (!held) this.release(keys);
     }
   }
 
-  /** Values for `samples` from packs already in memory (null where a pack is not loaded or the sample lies past the run); makes no network requests. */
-  readLoaded(build: PinnedBuild, samples: readonly RouteSample[]): (RouteSampleValues | null)[] {
-    if (!samples.length) return [];
-    const { reads, packs } = routePackReads(build, samples);
-    const byKey = this.inMemory(build, packs);
-    return reads.map(read => routePackValues(build, read, byKey));
+  /** A departure row holds the packs it reads until the last candidate finishes or the row closes. */
+  release(keys: Iterable<string>): void {
+    for (const key of keys) {
+      const count = this.needed.get(key)! - 1;
+      if (count) this.needed.set(key, count); else this.needed.delete(key);
+    }
+    this.evict();
   }
 
   /**
@@ -94,7 +98,10 @@ export class RouteForecast {
     const cached = this.packs.get(key);
     if (cached) { this.packs.delete(key); this.packs.set(key, cached); return cached; }
     const load = this.api.routePack(build, block, day, this.controller.signal, priority).then(pack => {
-      if (this.packs.get(key) === load) this.loaded.set(key, pack);
+      if (this.packs.get(key) === load) {
+        this.loaded.set(key, pack);
+        if (!this.needed.has(key)) this.evict();
+      }
       return pack;
     }, () => { this.packs.delete(key); return null; });
     this.packs.set(key, load);

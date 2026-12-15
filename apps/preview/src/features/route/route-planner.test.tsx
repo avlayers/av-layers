@@ -4,6 +4,7 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
+import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
@@ -396,4 +397,83 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
       void win.happyDOM.close();
     }
   });
+});
+
+it.each([
+  ['waits for the causal scan at km 7 and keeps its storm when selected', 'scan'],
+  ['recovers background packs when shown without reloading the selected flight', 'pack'],
+  ['recomputes the row after terrain recovers on another departure', 'terrain']
+])('%s', async (_, scenario) => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div>';
+  document.body.appendChild(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+    live: { map: mockMap(root), channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+  } as unknown as PreviewContext;
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  let waiting = false, missing = scenario !== 'scan';
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples, signal, priority, _part, lost) => {
+    if (scenario === 'pack' && missing && priority === 'background') {
+      lost!.add('lost');
+      return samples.map(() => null);
+    }
+    if (scenario === 'scan' && priority === 'background' && samples.length > 1 && samples[0]!.atM > 0) {
+      waiting = true;
+      await gate;
+      signal.throwIfAborted();
+    }
+    return samples.map(delayedStorm);
+  });
+  const terrain = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+    const failed = scenario === 'terrain' && missing;
+    const high = new Float32Array(groundAt.length).fill(failed ? NaN : 500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed };
+  });
+  const first = () => root.querySelector<HTMLButtonElement>('.route-hour-chip')!;
+  try {
+    session.restore(encodeRoute(northbound), false);
+    if (missing) {
+      const other = () => root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3]!;
+      await vi.waitFor(() => expect(other().dataset.condition).toBe('none'));
+      missing = false;
+      if (scenario === 'terrain') first().click();
+      else document.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
+      await vi.waitFor(() => expect(other().dataset.condition).toBe('good'));
+      expect(terrain).toHaveBeenCalledTimes(scenario === 'terrain' ? 2 : 1);
+      return;
+    }
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    expect(first().getAttribute('aria-busy')).toBe('true');
+    expect(first().hasAttribute('data-condition')).toBe(false);
+    resume();
+    await vi.waitFor(() => expect(first().dataset.condition).toBe('hazard'));
+    expect(first().getAttribute('aria-pressed')).toBe('false');
+    first().click();
+    await vi.waitFor(() => {
+      expect(first().getAttribute('aria-pressed')).toBe('true');
+      expect(first().dataset.condition).toBe('hazard');
+    });
+  } finally {
+    resume();
+    session.restore(null, false);
+    read.mockRestore();
+    terrain.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
 });

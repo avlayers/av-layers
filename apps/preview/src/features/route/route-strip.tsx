@@ -350,7 +350,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
           const hour = String(item.hour).padStart(2, '0'), time = `${hour}:${String(item.minute).padStart(2, '0')}`;
           return (
             <button key={item.frame} type="button" class="route-hour-chip" aria-pressed={item.frame === selected}
-              data-condition={met ?? undefined} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
+              aria-busy={met === undefined ? 'true' : undefined} data-condition={met} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
               aria-label={`Start ${time}${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
               onClick={() => onStart(item.frame)}>{item.minute ? time : hour}</button>
           );

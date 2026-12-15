@@ -5,11 +5,12 @@ import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
 import { frameStepMs, routePackReads, routeSampleValues } from '@av/client';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
+import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { previewQuery, previewUrl } from '../navigation/url-state';
 import { RouteForecast, PER_FRAME } from './route-forecast';
 import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './route-hazards';
-import { departure, frameHalfStepMs, hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
+import { departure, frameHalfStepMs, flightScore, hourCondition, planFlight, readFlight, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict as routeVerdict, type GroundLine } from './route-reading';
 import { peekShape } from './route-strip';
@@ -45,36 +46,20 @@ describe('route start hours', () => {
     expect(startHours(frames, 'f9', 'Asia/Kolkata', () => true).hours.find(item => item.frame === 'f9')).toEqual({ frame: 'f9', hour: 14, minute: 30 });
   });
 
-  it('reads each start\'s points at their ETA', () => {
-    // 36 km at 10 m/s: one hour from start to goal.
-    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3238 }];
-    const { samples, byStart } = hourSamples(points, ['f10', 'f11'], frames, 10);
-    expect(byStart[0]).toHaveLength(3);
-    expect(samples.map(sample => sample.frame)).toEqual(['f10', 'f11', 'f11', 'f11', 'f12', 'f12']);
-    expect(byStart[1]).toEqual([3, 4, 5]);
-    expect(hourSamples(points, ['f10', 'f10'], frames, 10).samples).toHaveLength(3);
-    // Each start flies at its own ground speed: a 5 m/s headwind on the 11:00 start doubles its flight.
-    const still = hourSamples(points, ['f10', 'f11'], frames, 10), wind = (windFromDeg: number) => ({ covered: true, windMps: 5, windFromDeg }) as never;
-    expect(hourLegSpeeds(points, still, still.samples.map((_, i) => wind(still.byStart[0]!.includes(i) ? 270 : 90)), 10).map(legs => legs.map(speed => Math.round(speed!)))).toEqual([[15], [5]]);
-    expect(hourSamples(points, ['f10', 'f11'], frames, 10, [[10], [5]]).samples.map(sample => sample.frame)).toEqual(['f10', 'f11', 'f11', 'f11', 'f12', 'f13']);
+  it('withholds a favourable score for missing forecast or ground', () => {
     const value = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
-    const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
-    expect(hourConditions(byStart, values, [0, 0, null])).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);
-    // Any missing arrival keeps a favourable departure unknown.
-    expect(hourConditions([[0, -1]], values, [0, null])).toEqual([{ condition: 'none', hazard: false }]);
-    expect(hourConditions([[0, -1, -1]], values, [0, 0, null])).toEqual([{ condition: 'none', hazard: false }]);
-    expect(hourConditions([[0, 1]], [{ ...value, hazard: 'hazard-data-missing' }, value], [0, 0])).toEqual([{ condition: 'none', hazard: false }]);
-    // Unknown ground under a point leaves it unknown.
-    expect(hourConditions([[0, 1, 2]], values, [NaN, NaN, null])).toEqual([{ condition: 'none', hazard: false }]);
+    expect(hourCondition([value, null], [0, null])).toEqual({ condition: 'none', hazard: false });
+    expect(hourCondition([{ ...value, hazard: 'hazard-data-missing' }, value], [0, 0]).condition).toBe('none');
+    expect(hourCondition([value, value, value], [NaN, NaN, null]).condition).toBe('none');
   });
 
   it('rates a start by the share of route at a condition or worse, each point weighted by its stretch', () => {
     const good = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = [{ ...good, noLift: true, liftMslM: null }, { ...good, liftMslM: 400 }, { ...good, climbMps: 0.5 }, good, good];
     // No lift, low, weak, good, good: no class alone reaches a quarter, but low or worse is two fifths.
-    expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0])).toEqual([{ condition: 'low', hazard: false }]);
+    expect(hourCondition(values, [0, 0, 0, 0, 0])).toEqual({ condition: 'low', hazard: false });
     // The same points, the bad ones on a short stretch at the start of a long route: good.
-    expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0], [], [0, 1000, 2000, 3000, 100_000])).toEqual([{ condition: 'good', hazard: false }]);
+    expect(hourCondition(values, [0, 0, 0, 0, 0], [0, 1000, 2000, 3000, 100_000])).toEqual({ condition: 'good', hazard: false });
   });
 
   it('flies the asked start where the run has it, and marks out-of-horizon starts with a whole-day suggestion', () => {
@@ -150,21 +135,36 @@ describe('route start hours', () => {
   });
 
   it('gives a start that stalls on a leg at least the low ceiling\'s warning, keeping a worse condition and the hazard mark', () => {
-    // 36 km against a 9.5 m/s headwind at 10 m/s: no progress, so every point past the start is unknown.
-    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3238 }];
-    const { samples, byStart } = hourSamples(points, ['f10'], frames, 10, [[null]]);
-    expect(byStart).toEqual([[0, -1, -1]]);
-    expect(samples).toHaveLength(1);
     const value = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
-    expect(hourConditions(byStart, [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
-    // Stalling late, with most points known and good, is still no green start.
-    expect(hourConditions([[0, 0, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
-    expect(hourConditions([[0, 0, -1]], [{ ...value, hazard: 'storm' as const }], [0, 0, null], [true])).toEqual([{ condition: 'hazard', hazard: true }]);
-    expect(hourConditions([[0, 0, -1]], [{ ...value, noLift: true, liftMslM: null }], [0, 0, null], [true])).toEqual([{ condition: 'nolift', hazard: false }]);
-    // Stalling with unreached points keeps the yellow stall warning (no unreached hazard promotion).
-    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
-    expect(hourConditions([[0, 0, 0, 0, -1]], [value], [0, 0, 0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
-    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [false])).toEqual([{ condition: 'none', hazard: false }]);
+    const stalled = (first: typeof value | null = null) => hourCondition([first, value, null], [0, 0, null], undefined, true);
+    expect(stalled()).toEqual({ condition: 'low', hazard: false });
+    expect(stalled(value)).toEqual({ condition: 'low', hazard: false });
+    expect(hourCondition([{ ...value, hazard: 'storm' }, null], [0, null], undefined, true)).toEqual({ condition: 'hazard', hazard: true });
+    expect(hourCondition([{ ...value, noLift: true }, null], [0, null], undefined, true)).toEqual({ condition: 'nolift', hazard: false });
+    expect(hourCondition([value, null, null], [0, 0, null]).condition).toBe('none');
+  });
+
+  it.each([false, true])('matches the selected causal scan past a wind change, stalled %s', async stalled => {
+    const forecast = new RouteForecast({ routePack: vi.fn() }), signal = new AbortController().signal;
+    const frames = departureBuild.manifest.frames.map(frame => ({ id: frame.id, validMs: Date.parse(frame.validTime) }));
+    const cumulative = cumulativeM(northbound), speedMps = 20 / 3.6;
+    const line = { cumulative, groundAt: cumulative, ground: [500, 500], turnpointGround: [500, 500] };
+    const plan = planFlight(departureBuild, northbound, frames, frames[0]!.validMs, speedMps);
+    vi.spyOn(forecast, 'read').mockImplementation(async (_, samples) => samples.map(sample => {
+      const value = delayedStorm(sample);
+      return stalled && value && sample.frame === 'f1' ? { ...value, windMps: 8 } : value;
+    }));
+    const background = await readFlight(forecast, departureBuild, northbound, plan, signal, new Set());
+    const selected = await readFlight(forecast, departureBuild, northbound, plan, signal, new Set(), vi.fn());
+    const score = flightScore(line, background, speedMps);
+    expect(score).toEqual(flightScore(line, selected, speedMps));
+    if (stalled) {
+      expect(background.stallAtM).toBeCloseTo(5000);
+      expect(score.chip).toEqual({ condition: 'low', hazard: false });
+    } else {
+      expect(background.hazardSpans.some(span => span.hazard === 'storm')).toBe(true);
+      expect(score.chip).toEqual({ condition: 'hazard', hazard: true });
+    }
   });
 
   it('keeps stalled departure chip parity without flipping yellow to red or leaking pre-stall hazards on 3-leg route', async () => {
@@ -183,17 +183,6 @@ describe('route start hours', () => {
       return { ...base, hazard: h >= 12 && h <= 14 ? 'rain' as const : h >= 16 && h <= 18 ? 'storm' as const : null };
     };
 
-    // Unselected departure chip preview via hourSamples() + hourConditions().
-    const starts = ['f10'];
-    const hStill = hourSamples(points, starts, routeFrames, speedMps);
-    const hStillValues = hStill.samples.map(s => sampleValue(s.atM, s.frame));
-    const hSpeeds = hourLegSpeeds(points, hStill, hStillValues, speedMps);
-    expect(hSpeeds[0]![1]).toBeNull();
-    const hRetimed = hourSamples(points, starts, routeFrames, speedMps, hSpeeds);
-    const hValues = hRetimed.samples.map(s => sampleValue(s.atM, s.frame));
-    const hGround = clearedGround(flatLine, hStill.along);
-    const unselectedChip = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along)[0]!;
-
     // Selected departure chip via planSamples() -> integrateRoute() -> verdict() -> ownHour().
     const plan = { startMs: 10 * HOUR, speedMps, minSpacingM: 5000, perFrame: PER_FRAME, frames: routeFrames };
     const still = planSamples(points, plan), stillValues = still.map(s => sampleValue(s.atM, s.frame));
@@ -203,6 +192,7 @@ describe('route start hours', () => {
     );
     const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
     const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
+    const unselectedChip = flightScore(flatLine, final, speedMps).chip;
     const selectedChip = ownHour(unselectedChip, shown, final.legSpeedMps.includes(null) || final.stallAtM != null);
 
     expect(shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
@@ -294,15 +284,8 @@ describe('route start hours', () => {
     const runSelection = async (opts: Parameters<typeof makePack>[2]) => {
       const forecast = new RouteForecast({ routePack: async (_b, block, day) => makePack(block, day, opts) });
       const signal = new AbortController().signal;
-      const starts = ['f006', 'f007'];
-      // Unselected hour chip preview via hourSamples().
-      const hStill = hourSamples(route, starts, routeFrames, speedMps);
-      const hStillValues = await forecast.read(build, hStill.samples, signal, 'background');
-      const hSpeeds = hourLegSpeeds(route, hStill, hStillValues, speedMps);
-      const hRetimed = hourSamples(route, starts, routeFrames, speedMps, hSpeeds);
-      const hValues = await forecast.read(build, hRetimed.samples, signal, 'background');
-      const hGround = clearedGround(flatLine, hStill.along);
-      const previewChip = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along)[0]!;
+      const preview = await readFlight(forecast, build, route, planFlight(build, route, routeFrames, startMs, speedMps), signal, new Set());
+      const previewChip = flightScore(flatLine, preview, speedMps).chip;
 
       // Selected profile via planSamples() -> integrateRoute() -> verdict -> ownHour.
       const still = planSamples(route, plan);
@@ -337,12 +320,12 @@ describe('route start hours', () => {
     expect(shifted.shown.kind).not.toBe('hazard');
     expect(shifted.selectedChip.hazard).toBe(false);
 
-    // 4. Inverse case: f011 profile-only intervening non-turnpoint hazard missed by 5-point hourSamples() still promotes selected chip.
+    // 4. A gust away from the turnpoints is visible before selection too.
     const stillSamples = planSamples(route, plan);
     const f011ProfileOnly = stillSamples.find(s => s.frame === 'f011' && !cumulative.includes(s.atM) && Math.abs(s.atM - (cumulative[1]! + cumulative[2]!) / 2) > 5000)!;
     const f011Cell = routePackReads(build, [f011ProfileOnly]).reads[0]!.nativeCell!;
     const inverse = await runSelection({ gustCells: new Set([f011Cell]), gustFrame: 'f011' });
-    expect(inverse.previewChip).toEqual({ condition: 'good', hazard: false });
+    expect(inverse.previewChip).toEqual({ condition: 'hazard', hazard: true });
     expect(inverse.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
     expect(inverse.selectedChip).toEqual({ condition: 'hazard', hazard: true });
 
@@ -478,11 +461,11 @@ describe('route start hours', () => {
     const wetStorm = { ...stormRisk, hazard: 'storm' as const, precipMmHr: 0.5 };
 
     // Zero-rain storm-risk cells rate 'unstable' with hazard: false (never unqualified 'good').
-    expect(hourConditions([[0, 1]], [stormRisk, stormRisk], [500, 500])).toEqual([{ condition: 'unstable', hazard: false }]);
+    expect(hourCondition([stormRisk, stormRisk], [500, 500])).toEqual({ condition: 'unstable', hazard: false });
     // Partial coverage still surfaces an unstable start rather than hiding it as 'none'.
-    expect(hourConditions([[0, -1]], [stormRisk], [500, 500])).toEqual([{ condition: 'unstable', hazard: false }]);
+    expect(hourCondition([stormRisk, null], [500, 500])).toEqual({ condition: 'unstable', hazard: false });
     // A precipitation-supported storm hazard stays 'hazard' with hazard: true.
-    expect(hourConditions([[0, 1]], [stormRisk, wetStorm], [500, 500])).toEqual([{ condition: 'hazard', hazard: true }]);
+    expect(hourCondition([stormRisk, wetStorm], [500, 500])).toEqual({ condition: 'hazard', hazard: true });
     // ownHour carries an unstable head verdict onto the profile's start chip without setting hazard: true.
     expect(ownHour({ condition: 'good', hazard: false }, { kind: 'unstable', advisory: 'storm-risk' }, false)).toEqual({ condition: 'unstable', hazard: false });
     expect(ownHour({ condition: 'unstable', hazard: false }, { kind: 'hazard', factor: 'storm' }, false)).toEqual({ condition: 'hazard', hazard: true });
@@ -579,23 +562,12 @@ describe('route start hours', () => {
     expect(packsLoadedForProfile).toBeGreaterThan(0);
 
     // 2. Evaluate unselected departure chips (f006, f008, f010) before selecting f008.
-    const starts = ['f006', 'f008', 'f010'];
-    const hStill = hourSamples(route, starts, routeFrames, speedMps);
-    expect(hStill.along).toEqual([0, length / 2, length]);
-    const hStillValues = await forecast.read(build, hStill.samples, signal, 'background');
-    const hSpeeds = hourLegSpeeds(route, hStill, hStillValues, speedMps);
-    const hRetimed = hourSamples(route, starts, routeFrames, speedMps, hSpeeds);
-    const hValues = await forecast.read(build, hRetimed.samples, signal, 'background');
-    const hGround = clearedGround(flatLine, hStill.along);
-
-    // Sparse 3-point check alone misses the km 8.5-11.5 storm at f008.
-    const sparseOnly = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along);
-    expect(sparseOnly[1]!.hazard).toBe(false);
-
-    // Native-cell hazard traversal reads through forecast.read (reusing in-memory packs) and flags hazard: true before selection.
-    const dense = hourHazardSamples(build, route, starts, routeFrames, speedMps, hSpeeds);
-    const denseValues = await forecast.read(build, dense.samples, signal, 'background');
-    const withDense = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along, { byStart: dense.byStart, values: denseValues, truncated: dense.truncated });
+    const withDense = [];
+    for (const id of ['f006', 'f008', 'f010']) {
+      const plan = planFlight(build, route, routeFrames, routeFrames.find(frame => frame.id === id)!.validMs, speedMps);
+      const flight = await readFlight(forecast, build, route, plan, signal, new Set());
+      withDense.push(flightScore(flatLine, flight, speedMps).chip);
+    }
     expect(routePack).toHaveBeenCalledTimes(packsLoadedForProfile);
     expect(withDense[0]).toEqual({ condition: 'good', hazard: false });
     expect(withDense[1]!.hazard).toBe(true);
@@ -627,9 +599,11 @@ describe('route start hours', () => {
     });
     // 500 km route stays within MAX_HAZARD_CELLS per departure without truncating.
     const longRoute = [{ lat: 40, lon: 0 }, { lat: 40, lon: 500_000 / (DEG * Math.cos(40 * Math.PI / 180)) }];
-    const bounded = hourHazardSamples(gfsBuild, longRoute, ['f10', 'f11'], frames, 10);
-    expect(bounded.byStart[0]!.length).toBeLessThanOrEqual(MAX_HAZARD_CELLS);
-    expect(bounded.truncated).toEqual([false, false]);
+    for (const startMs of [10 * HOUR, 11 * HOUR]) {
+      const bounded = traverseRouteHazardCells(gfsBuild, longRoute, { startMs, speedMps: 10, frames });
+      expect(bounded.samples.length).toBeLessThanOrEqual(MAX_HAZARD_CELLS);
+      expect(bounded.truncated).toBe(false);
+    }
 
     // 2-leg route where leg 1 stalls: traversal cuts at cumulative[1] so post-stall cells never enter samples.
     const twoLeg = [{ lat: 40, lon: 0 }, { lat: 40, lon: 30_000 / (DEG * Math.cos(40 * Math.PI / 180)) }, { lat: 40, lon: 60_000 / (DEG * Math.cos(40 * Math.PI / 180)) }];
@@ -763,13 +737,12 @@ describe('route start hours', () => {
       expect(ownHour({ condition: 'good', hazard: false }, shown, false)).toEqual({ condition: 'hazard', hazard: true });
 
       // Unselected departure chips (f006, f008)
-      const starts = ['f006', 'f008'];
-      const hStill = hourSamples(route, starts, routeFrames, speedMps);
-      const hStillVals = await forecast.read(build, hStill.samples, signal, 'background');
-      const hSpeeds = hourLegSpeeds(route, hStill, hStillVals, speedMps);
-      const dense = hourHazardSamples(build, route, starts, routeFrames, speedMps, hSpeeds);
-      const denseVals = await forecast.read(build, dense.samples, signal, 'background');
-      const chips = hourConditions(hStill.byStart, hStillVals, clearedGround(flatLine, hStill.along), [false, false], hStill.along, { byStart: dense.byStart, values: denseVals, truncated: dense.truncated });
+      const chips = [];
+      for (const ms of [startMs, startMs + 2 * HOUR]) {
+        const plan = planFlight(build, route, routeFrames, ms, speedMps);
+        const flight = await readFlight(forecast, build, route, plan, signal, new Set());
+        chips.push(flightScore(flatLine, flight, speedMps).chip);
+      }
       expect(chips[0]!.hazard, `chip f006 hazard for cell ${targetCell}`).toBe(true);
       expect(chips[1]!.hazard, `chip f008 hazard for cell ${targetCell}`).toBe(true);
     }
@@ -835,12 +808,9 @@ describe('route start hours', () => {
     const seamVerdict = routeVerdict(seamProfileSamples, seamProfileVals, clearedGround(seamLine, seamProfileSamples.map(s => s.atM)), legWinds(seamRoute, seamProfileSamples, seamProfileVals), seamLen, speedMps, crux(seamLine, seamProfileSamples, seamProfileVals), seamSpans);
     expect(seamVerdict.kind).toBe('partial');
     expect(ownHour({ condition: 'good', hazard: false }, seamVerdict, false)).toEqual({ condition: 'none', hazard: false });
-    const seamHourStill = hourSamples(seamRoute, ['f006'], routeFrames, speedMps);
-    const seamHourVals = await missingForecast.read(build, seamHourStill.samples, signal, 'background');
-    const seamDense = hourHazardSamples(build, seamRoute, ['f006'], routeFrames, speedMps);
-    const seamDenseVals = await missingForecast.read(build, seamDense.samples, signal, 'background');
-    const seamChips = hourConditions(seamHourStill.byStart, seamHourVals, clearedGround(seamLine, seamHourStill.along), [false], seamHourStill.along, { byStart: seamDense.byStart, values: seamDenseVals, truncated: seamDense.truncated });
-    expect(seamChips[0]).toEqual({ condition: 'none', hazard: false });
+    const seamPlan = planFlight(build, seamRoute, routeFrames, startMs, speedMps);
+    const seamFlight = await readFlight(missingForecast, build, seamRoute, seamPlan, signal, new Set());
+    expect(flightScore(seamLine, seamFlight, speedMps).chip).toEqual({ condition: 'none', hazard: false });
 
     // 7. Intermediate cell 18671 (stepped over by coarse profile columns) with hazard-data-missing withholds 'good'
     // on verdict ('partial'), ownHour ('none'), chart column hazard state, and unselected departure chips ('none').
@@ -869,11 +839,9 @@ describe('route start hours', () => {
     expect(mcVerdict.kind).toBe('partial');
     expect(ownHour({ condition: 'good', hazard: false }, mcVerdict, false)).toEqual({ condition: 'none', hazard: false });
     expect(applyHazardSpans(profileSamples, mcProfileVals, length, mcSpans).some(c => c?.hazard === 'hazard-data-missing')).toBe(true);
-    const mcStill = hourSamples(route, ['f006'], routeFrames, speedMps);
-    const mcStillVals = await missingCellForecast.read(build, mcStill.samples, signal, 'background');
-    const mcDense = hourHazardSamples(build, route, ['f006'], routeFrames, speedMps);
-    const mcDenseVals = await missingCellForecast.read(build, mcDense.samples, signal, 'background');
-    expect(hourConditions(mcStill.byStart, mcStillVals, clearedGround(flatLine, mcStill.along), [false], mcStill.along, { byStart: mcDense.byStart, values: mcDenseVals, truncated: mcDense.truncated })[0]).toEqual({ condition: 'none', hazard: false });
+    const departurePlan = planFlight(build, route, routeFrames, startMs, speedMps);
+    const missingFlight = await readFlight(missingCellForecast, build, route, departurePlan, signal, new Set());
+    expect(flightScore(flatLine, missingFlight, speedMps).chip).toEqual({ condition: 'none', hazard: false });
 
     // 8. Budget-capped traverse withholds 'good': reports 'partial' on verdict, 'none' on ownHour and departure chips.
     const cleanForecast = new RouteForecast({ routePack: makePackFactory(() => false) });
@@ -885,13 +853,8 @@ describe('route start hours', () => {
     const cappedVerdict = routeVerdict(profileSamples, cleanProfileVals, clearedGround(flatLine, profileSamples.map(s => s.atM)), legWinds(route, profileSamples, cleanProfileVals), length, speedMps, crux(flatLine, profileSamples, cleanProfileVals), cappedSpans);
     expect(cappedVerdict.kind).toBe('partial');
     expect(ownHour({ condition: 'good', hazard: false }, cappedVerdict, false)).toEqual({ condition: 'none', hazard: false });
-    const cleanStill = hourSamples(route, ['f006'], routeFrames, speedMps);
-    const cleanStillVals = await cleanForecast.read(build, cleanStill.samples, signal, 'background');
-    const cappedDense = hourHazardSamples(build, route, ['f006'], routeFrames, speedMps, undefined, 5);
-    expect(cappedDense.truncated).toEqual([true]);
-    const cappedDenseVals = await cleanForecast.read(build, cappedDense.samples, signal, 'background');
-    const cappedChips = hourConditions(cleanStill.byStart, cleanStillVals, clearedGround(flatLine, cleanStill.along), [false], cleanStill.along, { byStart: cappedDense.byStart, values: cappedDenseVals, truncated: cappedDense.truncated });
-    expect(cappedChips[0]).toEqual({ condition: 'none', hazard: false });
+    const cleanFlight = await readFlight(cleanForecast, build, route, departurePlan, signal, new Set());
+    expect(flightScore(flatLine, { ...cleanFlight, hazardSpans: cappedSpans }, speedMps).chip).toEqual({ condition: 'none', hazard: false });
 
     // 9. Mid-leg causal stallAtM: traversal uses causal speedSpans so reached cells right up to
     // stallAtM are preserved while post-stall hazards stay excluded, and null speedSpans cap reachedEndM cleanly.
@@ -981,14 +944,14 @@ describe('route start hours', () => {
     } } as never, build);
 
     // Full post-sunset departure and trailing post-sunset segment (< 25% of route) both downgrade to 'nolift' (never 'good').
-    expect(hourConditions([[0, 0]], [nightVal], [500, 500])).toEqual([{ condition: 'nolift', hazard: false }]);
-    expect(hourConditions([[1, 1, 1, 1, 0]], [nightVal, dayVal], [500, 500, 500, 500, 500], [], [0, 25_000, 50_000, 75_000, 100_000]))
-      .toEqual([{ condition: 'nolift', hazard: false }]);
+    expect(hourCondition([nightVal, nightVal], [500, 500])).toEqual({ condition: 'nolift', hazard: false });
+    expect(hourCondition([dayVal, dayVal, dayVal, dayVal, nightVal], [500, 500, 500, 500, 500], [0, 25_000, 50_000, 75_000, 100_000]))
+      .toEqual({ condition: 'nolift', hazard: false });
 
     // Guardrail: underlying hazards outrank night on departure chips.
-    expect(hourConditions([[0, 2]], [nightVal, dayVal, nightHazardVal], [500, 500])).toEqual([{ condition: 'hazard', hazard: true }]);
+    expect(hourCondition([nightVal, nightHazardVal], [500, 500])).toEqual({ condition: 'hazard', hazard: true });
     // Daylight control still rates 'good'.
-    expect(hourConditions([[1, 1]], [nightVal, dayVal], [500, 500])).toEqual([{ condition: 'good', hazard: false }]);
+    expect(hourCondition([dayVal, dayVal], [500, 500])).toEqual({ condition: 'good', hazard: false });
     // ownHour never rates a post-sunset departure 'good'.
     expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'nolift' }, false)).toEqual({ condition: 'nolift', hazard: false });
     expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'ceiling', m: 2500, cloudBase: false }, false)).toEqual({ condition: 'weak', hazard: false });
@@ -1005,12 +968,12 @@ describe('route start hours', () => {
     const gustAdvisory = { ...base, weatherCap: 'gusts' as const };
     const gustHazard = { ...base, hazard: 'gusts' as const };
 
-    expect(hourConditions([[0, 1]], [rainAdvisory, rainAdvisory], [500, 500])).toEqual([{ condition: 'advisory', hazard: false }]);
-    expect(hourConditions([[0, 1]], [gustAdvisory, gustAdvisory], [500, 500])).toEqual([{ condition: 'advisory', hazard: false }]);
+    expect(hourCondition([rainAdvisory, rainAdvisory], [500, 500])).toEqual({ condition: 'advisory', hazard: false });
+    expect(hourCondition([gustAdvisory, gustAdvisory], [500, 500])).toEqual({ condition: 'advisory', hazard: false });
     // Partial coverage still surfaces an advisory departure rather than hiding it as 'none'.
-    expect(hourConditions([[0, -1]], [gustAdvisory], [500, 500])).toEqual([{ condition: 'advisory', hazard: false }]);
+    expect(hourCondition([gustAdvisory, null], [500, 500])).toEqual({ condition: 'advisory', hazard: false });
     // Direct hazard keeps 'hazard' with hazard: true.
-    expect(hourConditions([[0, 1]], [gustAdvisory, gustHazard], [500, 500])).toEqual([{ condition: 'hazard', hazard: true }]);
+    expect(hourCondition([gustAdvisory, gustHazard], [500, 500])).toEqual({ condition: 'hazard', hazard: true });
     // ownHour carries an advisory verdict onto the selected departure chip without marking hazard: true.
     expect(ownHour({ condition: 'good', hazard: false }, { kind: 'advisory', factor: 'rain' }, false)).toEqual({ condition: 'advisory', hazard: false });
     expect(ownHour({ condition: 'good', hazard: false }, { kind: 'advisory', factor: 'gusts' }, false)).toEqual({ condition: 'advisory', hazard: false });

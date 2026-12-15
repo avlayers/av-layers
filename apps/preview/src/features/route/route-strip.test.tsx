@@ -12,7 +12,7 @@ import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
 import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from './route-reading';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { ownHour, hourConditions } from './route-hours';
+import { ownHour, hourCondition } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import * as airspace from '../airspace/airspace-query';
@@ -584,9 +584,9 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
   };
   const v = routeVerdict(samples, values, [500, 500], profile.legs, 10_000, 10, crux(profile, samples, values));
   expect(v).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
-  const computed = hourConditions([[0, 1]], values, [500, 500]);
-  expect(computed).toEqual([{ condition: 'unstable', hazard: false }]);
-  const own = ownHour(computed[0]!, v, false);
+  const computed = hourCondition(values, [500, 500]);
+  expect(computed).toEqual({ condition: 'unstable', hazard: false });
+  const own = ownHour(computed, v, false);
   expect(own).toEqual({ condition: 'unstable', hazard: false });
 
   const html = renderToString(<RouteStrip
@@ -697,8 +697,8 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
       groundAt: [0, 10_000], ground: new Float32Array([350, 350]), groundLow: new Float32Array([350, 350]), groundMid: new Float32Array([350, 350]), turnpointGround: [350, 350]
     };
     const v = routeVerdict(samples, values, [350, 350], profile.legs, 10_000, 10, crux(profile, samples, values));
-    const computed = hourConditions([[0, 1]], values, [350, 350]);
-    const own = ownHour(computed[0]!, v, false);
+    const computed = hourCondition(values, [350, 350]);
+    const own = ownHour(computed, v, false);
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
