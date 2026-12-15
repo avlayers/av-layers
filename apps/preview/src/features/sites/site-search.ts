@@ -1,5 +1,6 @@
 import { formatAltitude, formatNumber, type GeoPoint, type UnitSystem } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
+import { spotKey } from './saved-places';
 import type { Site } from './site-catalog';
 import { distanceM } from '../map/mercator';
 import type { LaunchFit } from './launch-fit';
@@ -135,25 +136,13 @@ function startsNearly(key: string, word: string): boolean {
 
 const nearestFirst = (a: SiteHit, b: SiteHit) => a.distanceM - b.distanceM;
 
-/**
- * Results for a typed `query`, measured from `near`, in the order shown, each launch once:
- * - launches whose name (or English name) holds every word at the start of a name word, those `inView` first and
- *   whole-word matches before longer words;
- * - for a town's whole name or four letters of it, the launches around that town, measured from it;
- * - launches whose region or country, with the name, holds every word, nearest first;
- * - launches holding a word mid-name, nearest first;
- * - when nothing matched, names one letter off a long typed word.
- * "st" and "mt" also stand for their long forms. A coordinate pair gives that point alone.
- */
-export function searchSites(sites: readonly Site[], places: readonly Site[], query: string, near: GeoPoint, inView: (site: Site) => boolean = () => false, extra: readonly Site[] = []): SiteResultGroup[] {
-  const point = parsePoint(query);
-  if (point) return [{ title: 'Coordinates', hits: [siteHit({ name: '', ...point }, near)] }];
+function matchSites(sites: readonly Site[], places: readonly Site[], query: string, priority: (place: Site) => number, extra: readonly Site[] = []) {
   const text = fold(query), words = text.split(' ').filter(Boolean);
-  if (!words.length) return [];
+  if (!words.length) return null;
   const townKeys = keysOf(places), alike = words.map(word => ALIKE.find(list => list.includes(word)));
   const named = (name: string, w: number) => starts(name, words[w]!) || alike[w]?.some(other => whole(name, other));
   // 0: every word is a whole name word, 1: every word starts one, 2: a word is found only in the region or country, 3: a word sits mid-name.
-  const ranked: SiteHit[][] = [[], [], [], []];
+  const ranked: Site[][] = [[], [], [], []];
   const lists = extra.length ? [sites, extra] : [sites];
   for (const list of lists) {
     const keys = keysOf(list);
@@ -169,15 +158,71 @@ export function searchSites(sites: readonly Site[], places: readonly Site[], que
         else rank = -1;
       }
       if (nearMiss && namedCount < 2) rank = -1;
-      if (rank >= 0) ranked[rank]!.push(siteHit(list[i]!, near));
+      if (rank >= 0) ranked[rank]!.push(list[i]!);
     }
   }
-  const [wholly, partly, area, loose] = ranked.map(list => list.sort(nearestFirst)) as [SiteHit[], SiteHit[], SiteHit[], SiteHit[]];
+  const towns = [];
+  for (let i = 0; i < places.length; i++) {
+    const key = townKeys.name[i]!;
+    if (key !== text && (text.length < TOWN_LETTERS || !key.startsWith(text))) continue;
+    const place = places[i]!;
+    towns.push({ place, whole: key === text, away: priority(place) });
+  }
+  towns.sort((a, b) => Number(b.whole) - Number(a.whole) || a.away - b.away);
+  if (towns.length > TOWNS) towns.length = TOWNS;
+  if (!towns.length && ranked.every(list => !list.length) && words.some(word => word.length >= TYPO_LETTERS)) {
+    for (const list of lists) {
+      const keys = keysOf(list);
+      for (let i = 0; i < list.length; i++) {
+        const name = keys.name[i]!;
+        if (words.every((word, w) => named(name, w) || word.length >= TYPO_LETTERS && startsNearly(name, word))) ranked[0]!.push(list[i]!);
+      }
+    }
+    return { ranked, towns, similar: true };
+  }
+  return { ranked, towns, similar: false };
+}
+
+/** Directory results keep every launch match, then nearby launches for matching towns. */
+export function directorySites(sites: readonly Site[], places: readonly Site[], query: string, country: string): Site[] {
+  const point = parsePoint(query);
+  if (point) return [{ name: '', ...point }];
+  const matches = matchSites(sites, places, query, place => Number(place.country !== country));
+  if (!matches) return [];
+  const results = matches.ranked.flat();
+  if (!matches.towns.length) return results;
+  const seen = new Set(results.map(spotKey));
+  for (const { place } of matches.towns) {
+    const nearby = nearestSites(sites, place, sites.length, TOWN_REACH_M, site => !seen.has(spotKey(site)));
+    results.push(...nearby);
+    for (const site of nearby) seen.add(spotKey(site));
+  }
+  return results;
+}
+
+/**
+ * Results for a typed `query`, measured from `near`, in the order shown, each launch once:
+ * - launches whose name (or English name) holds every word at the start of a name word, those `inView` first and
+ *   whole-word matches before longer words;
+ * - for a town's whole name or four letters of it, the launches around that town, measured from it;
+ * - launches whose region or country, with the name, holds every word, nearest first;
+ * - launches holding a word mid-name, nearest first;
+ * - when nothing matched, names one letter off a long typed word.
+ * "st" and "mt" also stand for their long forms. A coordinate pair gives that point alone.
+ */
+export function searchSites(sites: readonly Site[], places: readonly Site[], query: string, near: GeoPoint, inView: (site: Site) => boolean = () => false, extra: readonly Site[] = []): SiteResultGroup[] {
+  const point = parsePoint(query);
+  if (point) return [{ title: 'Coordinates', hits: [siteHit({ name: '', ...point }, near)] }];
+  const matches = matchSites(sites, places, query, place => siteHit(place, near).distanceM, extra);
+  if (!matches) return [];
+  const { ranked, towns } = matches;
+  if (matches.similar) {
+    const hits = ranked[0]!.map(site => siteHit(site, near)).sort(nearestFirst).slice(0, TOWN_ROWS);
+    return hits.length ? [{ title: 'Similar names', hits }] : [];
+  }
+  const [wholly, partly, area, loose] = ranked.map(list => list.map(site => siteHit(site, near)).sort(nearestFirst)) as [SiteHit[], SiteHit[], SiteHit[], SiteHit[]];
   const exact = [...wholly, ...partly], here = exact.filter(inView), away = exact.filter(hit => !inView(hit));
   const same = (a: GeoPoint, b: GeoPoint) => a.lat === b.lat && a.lon === b.lon;
-  const towns = places.map((place, i) => ({ place, key: townKeys.name[i]! })).filter(town => town.key === text || text.length >= TOWN_LETTERS && town.key.startsWith(text))
-    .map(({ place, key }) => ({ place, whole: key === text, away: siteHit(place, near).distanceM }))
-    .sort((a, b) => Number(b.whole) - Number(a.whole) || a.away - b.away).slice(0, TOWNS);
   // With a town's launches to list, the name matches make room for them.
   const taken = [...here.slice(0, TOWN_ROWS), ...away.slice(0, Math.max(0, TOWN_ROWS - here.length))];
   const around = towns.map(({ place }) => {
@@ -192,22 +237,12 @@ export function searchSites(sites: readonly Site[], places: readonly Site[], que
   const country = (place: Site) => place.country ? `, ${countryName(place.country)}` : '';
   const title = (place: Site) => `Near ${place.name}${around.some(town => town.place !== place && town.place.country === place.country) && place.region ? `, ${place.region}` : ''}${country(place)}`;
   const placeHits: SiteHit[] = towns.map(({ place }) => ({ ...siteHit(place, near), place: true as const }));
-  const found = [
+  return [
     { title: 'In this view', hits: hereShown }, { title: 'Elsewhere', hits: awayShown },
     { title: 'Places', hits: placeHits },
     ...around.map(town => ({ title: title(town.place), hits: town.hits })),
     { title: 'By region', hits: byArea }, { title: 'Other matches', hits: loose.filter(fresh).slice(0, Math.max(0, room - byArea.length)) }
   ].filter(group => group.hits.length);
-  if (found.length || !words.some(word => word.length >= TYPO_LETTERS)) return found;
-  const similar: SiteHit[] = [];
-  for (const list of lists) {
-    const keys = keysOf(list);
-    for (let i = 0; i < list.length; i++) {
-      const name = keys.name[i]!;
-      if (words.every((word, w) => named(name, w) || word.length >= TYPO_LETTERS && startsNearly(name, word))) similar.push(siteHit(list[i]!, near));
-    }
-  }
-  return similar.length ? [{ title: 'Similar names', hits: similar.sort(nearestFirst).slice(0, TOWN_ROWS) }] : [];
 }
 
 /** The `limit` launches of `sites` nearest `near` within `withinM` that pass `keep`. */

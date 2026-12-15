@@ -235,6 +235,54 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     expect(host.querySelector('.launches-more-btn')?.textContent).toBe('Show more+60');
   });
 
+  it('pages Armenia before Colombian town hits, keeping the query on a country change', async () => {
+    const armenia = makeSites(35, 'AM', ['Kotayk']);
+    const colombia = { name: 'Calarcá', country: 'CO', lat: 4.5, lon: -75.6 };
+    const towns = ['Armenia', 'Armenia Norte'].map(name => ({ ...colombia, name }));
+    mountDirectory(makeCatalog([colombia, ...armenia], towns), { initialCountry: 'AM', initialQuery: 'Armenia' });
+    await flush();
+
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(24);
+    host.querySelector<HTMLButtonElement>('.launches-more-btn')!.click();
+    await flush();
+    const groups = host.querySelectorAll('[data-directory-group]');
+    expect(groups[0]?.querySelectorAll('.launch-card')).toHaveLength(35);
+    expect(groups[1]?.textContent).toContain('Worldwide');
+    expect(groups[1]?.querySelectorAll('.launch-card')).toHaveLength(1);
+    expect(document.activeElement).toBe(host.querySelectorAll('.launch-card-link')[24]);
+
+    const country = host.querySelector<HTMLSelectElement>('select[aria-label="Country"]')!;
+    country.value = 'CO';
+    country.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+    await flush();
+    expect(host.querySelector('.launch-card-name')?.textContent).toBe('Calarcá');
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(24);
+    expect(new URLSearchParams(window.location.search).get('q')).toBe('Armenia');
+  });
+
+  it('paginates all 34 Otago launches and finds Hatis worldwide from the US', async () => {
+    const sites = [...makeSites(34, 'NZ', ['Otago']), ...makeSites(1, 'US', ['Nevada'], 40),
+      { name: 'Hatis', country: 'AM', lat: 40.3, lon: 44.7 }];
+    mountDirectory(makeCatalog(sites), { initialCountry: 'US', initialQuery: 'Otago' });
+    await flush();
+    host.querySelector<HTMLButtonElement>('.launches-more-btn')!.click();
+    await flush();
+    expect(host.querySelectorAll('.launch-card')).toHaveLength(34);
+    const input = host.querySelector<HTMLInputElement>('.launches-search')!;
+    input.value = 'Hatis';
+    input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+    await flush();
+    expect(host.querySelector('.launch-card-name')?.textContent).toBe('Hatis');
+    expect(host.querySelector('.launches-group-title')?.textContent).toContain('Worldwide');
+  });
+
+  it.each(['40.3, 44.7', 'https://www.google.com/maps/@40.3,44.7,14z'])('links %s to the point forecast', async initialQuery => {
+    mountDirectory(makeCatalog([]), { initialQuery });
+    await flush();
+    expect(host.querySelector('.launch-card-link')?.getAttribute('href')).toContain('/launches/@40.30000,44.70000');
+    expect(host.querySelector('.launch-card-name')?.textContent).toBe('@40.30000,44.70000');
+  });
+
   it('searches all 14,627 catalog rows immediately regardless of pagination', async () => {
     const sites = makeSites(14_626, 'FR', ['Savoie', 'Isere', 'Drome']);
     const needle: Site = {
