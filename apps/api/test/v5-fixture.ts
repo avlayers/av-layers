@@ -24,6 +24,7 @@ import {
 import { prepareShardedSamplePackLayout, profileRecordBytes, writeProfileRecord, type NativeProfileInput, type ShardedSamplePackLayout } from '@av/forecast';
 import { describeSparseCoverage } from '../../batch/src/coverage';
 import { createApp } from '../src/index';
+import { fetchApi, workerEnv } from './api-env';
 
 export const NOW = Date.parse('2026-11-01T00:00:00Z');
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -177,7 +178,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
   });
   const bucket = { get } as unknown as R2Bucket;
   const app = createApp({ products: { [model]: product } });
-  const request = (path: string) => app.fetch(new Request(`https://api.test${path}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) } }, { waitUntil() {} });
+  const request = (path: string) => fetchApi(app, path, workerEnv(bucket));
   const sample = (lat: number, lon: number, query = '') => request(`/v1/models/${model}/runs/${buildId}/sample?lat=${lat}&lon=${lon}${query}`);
   return { product, manifest, objects, shardSha, get, bucket, app, request, sample, fine, native, buildId };
 }
