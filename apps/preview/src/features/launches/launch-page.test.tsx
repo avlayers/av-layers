@@ -10,7 +10,7 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
-import type { Site, SiteCatalog } from '../sites/site-catalog';
+import { SiteCatalog, type Site } from '../sites/site-catalog';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import type { LaunchRoute } from './launch-route';
 
@@ -27,7 +27,8 @@ const mocks = vi.hoisted(() => ({
   deckRefresh: vi.fn(),
   compareClose: vi.fn(),
   compareShow: vi.fn(),
-  compareRefresh: vi.fn()
+  compareRefresh: vi.fn(),
+  useRealSlugIndex: false
 }));
 
 vi.mock('@av/client', async importOriginal => {
@@ -96,12 +97,20 @@ vi.mock('../point/model-compare', () => ({
   })
 }));
 
-vi.mock('../sites/site-slug', () => ({
-  catalogSlugIndex: () => ({
-    find: () => SITE,
-    slugFor: () => 'annecy'
-  })
-}));
+vi.mock('../sites/site-slug', async importOriginal => {
+  const actual = await importOriginal<typeof import('../sites/site-slug')>();
+  return {
+    ...actual,
+    catalogSlugIndex: (catalog: SiteCatalog) => (
+      mocks.useRealSlugIndex
+        ? actual.catalogSlugIndex(catalog)
+        : {
+          find: () => SITE,
+          slugFor: () => 'annecy'
+        }
+    )
+  };
+});
 
 const SITE: Site = {
   name: 'Col de la Forclaz',
@@ -1302,5 +1311,211 @@ describe('LaunchPage shared horizon timestamps (#687)', () => {
 
     await vi.advanceTimersByTimeAsync(400);
     expect(new URL(win.location.href).searchParams.get('t')).toBe(lastFrame.validTime);
+  });
+});
+
+describe('LaunchPage index load failure and retry (#688)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const WOODSTOCK_WORLD = {
+    regions: [['Virginia', 'US']],
+    places: { name: [], lat: [], lon: [] },
+    pge: {
+      name: ['Woodstock'],
+      lat: [Math.round(38.878 * 1e5)],
+      lon: [Math.round(-78.445 * 1e5)],
+      rg: [0],
+      alt: [560]
+    }
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = true;
+
+    win = new Window({ url: 'https://windmark.test/launches/us-virginia-woodstock' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    mocks.useRealSlugIndex = false;
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(route: LaunchRoute, catalog: SiteCatalog) {
+    render(
+      <LaunchPage
+        route={route}
+        apiBaseUrl="https://api.test"
+        catalog={catalog}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('renders "Launch failed to load" with Retry when index.json fails, then resolves Woodstock on Retry with ?model=, ?run=, and ?t= intact', async () => {
+    const pinnedRunId = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+    const build = makeBuild(pinnedRunId, BASE_TIME_MS + 300_000, 'gfs');
+    const targetFrame = build.manifest.frames[2]!;
+    expect(targetFrame).toBeDefined();
+
+    win.history.replaceState(
+      null,
+      '',
+      `/launches/us-virginia-woodstock?model=gfs&run=${encodeURIComponent(pinnedRunId)}&t=${encodeURIComponent(targetFrame.validTime)}`
+    );
+    mocks.run.mockResolvedValue(build);
+
+    let failIndex = true;
+    const fetcher = vi.fn((url: string) => {
+      if (url.endsWith('/index.json')) {
+        return failIndex ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(WOODSTOCK_WORLD);
+      }
+      return Promise.reject(new Error('404'));
+    });
+    const catalog = new SiteCatalog(fetcher);
+
+    mountPage(
+      makeRoute({
+        slug: 'us-virginia-woodstock',
+        model: 'gfs',
+        run: pinnedRunId,
+        validTime: targetFrame.validTime,
+        span: '1d'
+      }),
+      catalog
+    );
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(false);
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Launch failed to load');
+    expect(host.textContent).not.toContain('Launch not found');
+    const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-btn');
+    expect(retryBtn?.textContent).toBe('Retry');
+    expect(mocks.run).not.toHaveBeenCalled();
+
+    // Allow the next index fetch to succeed and click Retry.
+    failIndex = false;
+    retryBtn!.click();
+    await flushEffects(6);
+
+    expect(catalog.worldLoaded).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    expect(host.textContent).not.toContain('Launch failed to load');
+    expect(host.textContent).not.toContain('Launch not found');
+    expect(mocks.run).toHaveBeenCalledWith('gfs', pinnedRunId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(targetFrame.id);
+
+    // Advance past the 300 ms debounced URL sync and confirm ?model=, ?run=, and ?t= are all preserved.
+    await vi.advanceTimersByTimeAsync(400);
+    const params = new URL(win.location.href).searchParams;
+    expect(params.get('model')).toBe('gfs');
+    expect(params.get('run')).toBe(pinnedRunId);
+    expect(params.get('t')).toBe(targetFrame.validTime);
+  });
+
+  it('retries index resolution automatically when the browser fires online', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    let failIndex = true;
+    const catalog = new SiteCatalog(url => {
+      if (url.endsWith('/index.json')) {
+        return failIndex ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(WOODSTOCK_WORLD);
+      }
+      return Promise.reject(new Error('404'));
+    });
+
+    mountPage(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(false);
+    expect(host.textContent).toContain('Launch failed to load');
+
+    failIndex = false;
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects(6);
+
+    expect(catalog.worldLoaded).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    expect(host.textContent).not.toContain('Launch failed to load');
+  });
+
+  it('keeps genuine unknown slugs rendering "Launch not found" when world index loads', async () => {
+    const catalog = new SiteCatalog(url => (
+      url.endsWith('/index.json') ? Promise.resolve(WOODSTOCK_WORLD) : Promise.reject(new Error('404'))
+    ));
+
+    mountPage(makeRoute({ slug: 'us-virginia-does-not-exist', model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toBe('Launch not found');
+    expect(host.textContent).not.toContain('Launch failed to load');
+    expect(host.querySelector('a.launch-btn')?.textContent).toBe('Browse launches');
+  });
+
+  it('preserves /launches/@lat,lon coordinate resolution even when index.json fails', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    const catalog = new SiteCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
+
+    mountPage(
+      makeRoute({
+        slug: '@38.87800,-78.44500',
+        spot: { lat: 38.878, lon: -78.445 },
+        model: 'gfs',
+        span: '1d'
+      }),
+      catalog
+    );
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(false);
+    expect(host.textContent).not.toContain('Launch failed to load');
+    expect(host.textContent).not.toContain('Launch not found');
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
   });
 });

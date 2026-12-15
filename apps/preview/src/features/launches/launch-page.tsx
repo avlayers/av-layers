@@ -213,7 +213,8 @@ export function LaunchPage({
 }: LaunchPageProps) {
   const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, now }), [apiBaseUrl, now]);
   const [site, setSite] = useState<Site | null>(null);
-  const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
+  const [siteAttempt, setSiteAttempt] = useState(0);
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [request, setRequest] = useState<ForecastRequest>(() => ({
     model: route.model ?? AUTO_MODEL_ID,
@@ -370,9 +371,17 @@ export function LaunchPage({
         }
         return;
       }
-      await catalog.loadWorld();
+      try {
+        await catalog.loadWorld();
+      } catch {
+        // Handled below via !catalog.worldLoaded
+      }
       if (!active) return;
       setWorldLoaded(catalog.worldLoaded);
+      if (!catalog.worldLoaded) {
+        setSiteState('error');
+        return;
+      }
       const found = route.slug ? catalogSlugIndex(catalog)?.find(route.slug) ?? null : null;
       if (!found) {
         setSiteState('missing');
@@ -388,7 +397,14 @@ export function LaunchPage({
     };
     resolve();
     return () => { active = false; };
-  }, [catalog, route.slug, spotLat, spotLon]);
+  }, [catalog, route.slug, siteAttempt, spotLat, spotLon]);
+
+  useEffect(() => {
+    if (siteState !== 'error') return;
+    const onOnline = () => setSiteAttempt(n => n + 1);
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [siteState]);
 
   // Update document title
   useEffect(() => {
@@ -860,6 +876,16 @@ export function LaunchPage({
         </nav>
         <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>
       </>
+    );
+  }
+  if (siteState === 'error') {
+    return (
+      <main class="launches-main">
+        <section class="launch-missing" role="alert">
+          <h1>Launch failed to load</h1>
+          <button type="button" class="launch-btn" onClick={() => setSiteAttempt(n => n + 1)}>Retry</button>
+        </section>
+      </main>
     );
   }
   if (siteState === 'missing' || !site) {
