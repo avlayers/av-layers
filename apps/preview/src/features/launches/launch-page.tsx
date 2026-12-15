@@ -696,7 +696,10 @@ export function LaunchPage({
           const latest = new Map<string, Promise<PinnedBuild>>();
           const lost = (error: unknown): never => { failed = true; throw error; };
           const probes: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'> = {
-            catalog: options => catalog ??= api.catalog(options).catch(lost),
+            catalog: options => catalog ??= api.catalog(options).then(rows => {
+              failed ||= !rows.some(row => row.available);
+              return rows;
+            }, lost),
             latest(model, options) {
               if (!latest.has(model)) latest.set(model, api.latest(model, options).catch(lost));
               return latest.get(model)!;

@@ -369,7 +369,7 @@ describe('LaunchPage build expiry', () => {
   const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
   const run06 = '20261030T060000Z-00000000-0000-4000-8000-000000000002';
 
-  it.each(['outside', 'fine', 'native', 'offline', 'catalog error', 'latest error'] as const)('distinguishes %s coverage during Auto discovery', async result => {
+  it.each(['outside', 'fine', 'native', 'offline', 'catalog error', 'publication error', 'latest error'] as const)('distinguishes %s coverage during Auto discovery', async result => {
     const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
     mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
     const site = { name: 'Baimachang', lat: 25.9018, lon: 99.9092 };
@@ -379,6 +379,7 @@ describe('LaunchPage build expiry', () => {
       ? { value: 2, status: 'valid' } : { value: null, status: 'outside-domain' };
     if (result === 'offline') Object.defineProperty(win.navigator, 'onLine', { value: false });
     if (result === 'catalog error') mocks.catalog.mockRejectedValue(new TypeError('offline'));
+    if (result === 'publication error') mocks.catalog.mockResolvedValue([{ model: 'gfs', available: false, error: 'publication-unavailable' }]);
     if (result === 'latest error') mocks.latest.mockRejectedValue(new Error('HTTP 503'));
     else mocks.latest.mockResolvedValue(build);
     mocks.sample.mockImplementation(async (_build, { layers: [id] }) => ({ frames: [{ layers: { [id]: layer(id) } }] }));
