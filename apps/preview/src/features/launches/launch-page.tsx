@@ -40,6 +40,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
+import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from '../forecast/run-update';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
@@ -232,7 +233,41 @@ interface CommittedForecast {
 interface ForecastRequest {
   readonly model: ModelId;
   readonly run: string | null;
-  readonly attempt: number;
+  readonly update?: boolean;
+}
+
+/** Keep the choices current, and remember withdrawals even after the next publication. */
+function useRunCatalog(api: ApiClient, enabled: boolean) {
+  const [models, setModels] = useState<readonly CatalogModelEntry[]>([]);
+  const withdrawn = useRef(new Set<string>()).current;
+  useEffect(() => {
+    if (!enabled) return;
+    let pending: AbortController | null = null;
+    const cancel = () => { pending?.abort(); pending = null; };
+    const check = () => {
+      if (document.hidden) return cancel();
+      if (pending) return;
+      const { signal } = pending = new AbortController();
+      void api.catalog({ signal }).then(entries => {
+        if (signal.aborted) return;
+        for (const entry of entries) entry.rolledBackFrom?.forEach(id => withdrawn.add(id));
+        setModels(entries);
+      }, () => {}).finally(() => { if (!signal.aborted) pending = null; });
+    };
+    const timer = setInterval(check, NEW_RUN_CHECK_MS);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('online', check);
+    check();
+    return () => {
+      clearInterval(timer);
+      cancel();
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('online', check);
+    };
+  }, [api, enabled, withdrawn]);
+  return { models, withdrawn };
 }
 
 export function LaunchPage({
@@ -260,8 +295,7 @@ export function LaunchPage({
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [request, setRequest] = useState<ForecastRequest>(() => ({
     model: route.model ?? AUTO_MODEL_ID,
-    run: route.run,
-    attempt: 0
+    run: route.run
   }));
   const [requestStatus, setRequestStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -269,8 +303,14 @@ export function LaunchPage({
   const [runFallbackNotice, setRunFallbackNotice] = useState<string | null>(null);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
-  const [catalogModels, setCatalogModels] = useState<readonly CatalogModelEntry[]>([]);
-  const [expired, setExpired] = useState(false);
+  const { models: catalogModels, withdrawn } = useRunCatalog(api, !!site);
+  const [elapsed, setExpired] = useState(false);
+  const build = committed?.build ?? null;
+  const revoked = build && withdrawn.has(build.manifest.buildId);
+  const expired = elapsed || !!revoked;
+  const unavailable = revoked ? 'Forecast withdrawn' : 'Forecast expired';
+  const update = build && !expired && catalogUpdate(catalogModels.find(entry => entry.model === build.manifest.model), build.manifest);
+  const copyBlock = expired ? unavailable : update ? 'Run superseded' : '';
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [requestedTime, setRequestedTime] = useState(route.validTime);
   const [frameId, setFrameId] = useState<string | null>(null);
@@ -316,13 +356,12 @@ export function LaunchPage({
   const fallbackRunModelRef = useRef<ModelId | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
-  const build = committed?.build ?? null;
   const series = committed?.series ?? null;
   const offer = committed?.offer !== requestedTime ? committed?.offer : undefined;
   const totalFrames = committed?.totalFrames;
   const isSwitching = !expired && requestStatus === 'loading' && committed !== null;
   const isSwitchError = requestStatus === 'error' && committed !== null
-    && (request.model !== committed.model || request.run !== committed.run);
+    && (request.update || request.model !== committed.model || request.run !== committed.run);
   const displayedModel = isSwitchError ? committed.model : request.model;
   const committedModel = committed?.model ?? displayedModel;
   const committedRun = committed ? committed.run : request.run;
@@ -336,16 +375,16 @@ export function LaunchPage({
     setFrameId(id);
   }, [build]);
 
-  const selectModel = useMemo(() => (model: ModelId) => {
+  const selectModel = useMemo(() => (model: ModelId, update = false) => {
     fallbackRunModelRef.current = null;
     setRunFallbackNotice(null);
     setRequestError(null);
-    setRequest(prev => ({ model, run: null, attempt: prev.attempt + 1 }));
+    setRequest({ model, run: null, update });
   }, []);
 
   const retryForecast = useMemo(() => () => {
     setRequestError(null);
-    setRequest(prev => ({ ...prev, attempt: prev.attempt + 1 }));
+    setRequest(prev => ({ ...prev }));
   }, []);
 
   useEffect(() => {
@@ -382,7 +421,7 @@ export function LaunchPage({
     setRequest(prev => (
       !timeChanged && prev.model === nextModel && prev.run === route.run
         ? prev
-        : { model: nextModel, run: route.run, attempt: prev.attempt + 1 }
+        : { model: nextModel, run: route.run }
     ));
     setReference(route.reference);
     setSpan(route.span ?? '3d');
@@ -498,20 +537,16 @@ export function LaunchPage({
     [siteLat, siteLon]
   );
 
-  // 2. Load catalog models and OpenAIP airspace for the site (keyed on coordinates, not enriched site object)
+  // 2. Load airspace when the site coordinates change.
   useEffect(() => {
     if (siteLat === null || siteLon === null) return;
     const ac = new AbortController();
-    api.catalog({ signal: ac.signal }).then(
-      models => { if (!ac.signal.aborted) setCatalogModels(models); },
-      () => {}
-    );
     airspaceAt(siteLat, siteLon).then(
       boxes => { if (!ac.signal.aborted) setAirspace(boxes); },
       () => { if (!ac.signal.aborted) setAirspace([UNKNOWN_AIRSPACE]); }
     );
     return () => ac.abort();
-  }, [api, siteLat, siteLon]);
+  }, [siteLat, siteLon]);
 
   const airspaceUnknown = useMemo(() => airspace.some(zone => zone.unknown), [airspace]);
 
@@ -665,7 +700,7 @@ export function LaunchPage({
             if (!isActive()) return;
             if (navigator.onLine !== false && isGoneRun(error)) {
               fallbackRunModelRef.current = request.model;
-              setRequest(prev => ({ ...prev, run: null, attempt: prev.attempt + 1 }));
+              setRequest(prev => ({ ...prev, run: null }));
               return;
             }
             throw error;
@@ -676,6 +711,10 @@ export function LaunchPage({
         if (!isActive()) return;
         if (!nextBuild) {
           fail(null);
+          return;
+        }
+        if (request.update && previous && previous.build.manifest.model === nextBuild.manifest.model && !laterBuild(nextBuild, previous.build)) {
+          fail('Run not ready');
           return;
         }
         const parsedExpiry = Date.parse(nextBuild.manifest.expiresAt);
@@ -786,7 +825,7 @@ export function LaunchPage({
     return watchBuildExpiry(expiresAtMs, () => {
       setExpired(true);
       if (!pinnedRunRef.current) {
-        setRequest(prev => ({ ...prev, attempt: prev.attempt + 1 }));
+        setRequest(prev => ({ ...prev }));
       }
     }, [document, window], now);
   }, [build, expired, now]);
@@ -1040,7 +1079,7 @@ export function LaunchPage({
   });
   const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme });
   const copyLink = () => {
-    if (expired) return;
+    if (copyBlock) return;
     const shareUrl = canonicalPath ? new URL(canonicalPath, window.location.origin).href : window.location.href;
     if (canonicalPath && !offer && !isSwitching) syncBrowserPath(canonicalPath);
     navigator.clipboard?.writeText(shareUrl).then(() => {
@@ -1049,6 +1088,7 @@ export function LaunchPage({
       copyTimerRef.current = window.setTimeout(() => { setCopied(false); copyTimerRef.current = null; }, 1800);
     }, () => {});
   };
+  const copyLabel = copyBlock || (copied ? 'Link copied' : 'Copy link');
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
   const windSpd = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
   const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
@@ -1111,14 +1151,14 @@ export function LaunchPage({
             <button
               type="button"
               class="launch-icon-btn"
-              disabled={expired}
-              aria-label={expired ? 'Forecast expired' : copied ? 'Link copied' : 'Copy link'}
-              title={expired ? 'Forecast expired' : copied ? 'Link copied' : 'Copy link'}
+              disabled={!!copyBlock}
+              aria-label={copyLabel}
+              title={copyLabel}
               onClick={copyLink}
             >
-              <Glyph id={copied && !expired ? 'check' : 'copy'} width={15} height={15} />
+              <Glyph id={copied && !copyBlock ? 'check' : 'copy'} width={15} height={15} />
             </button>
-            <span class="sr-only" role="status">{copied && !expired ? 'Link copied' : ''}</span>
+            <span class="sr-only" role="status">{copied && !copyBlock ? 'Link copied' : ''}</span>
             <DisplaySettingsPopover
               theme={theme}
               wgTheme={wgTheme}
@@ -1132,7 +1172,7 @@ export function LaunchPage({
               href={expired ? undefined : mapHref}
               aria-disabled={expired ? 'true' : undefined}
               tabIndex={expired ? -1 : undefined}
-              title={expired ? 'Forecast expired' : 'Open on map'}
+              title={expired ? unavailable : 'Open on map'}
               onClick={expired ? event => event.preventDefault() : undefined}
             >
               <Glyph id="map" width={15} height={15} />
@@ -1149,7 +1189,7 @@ export function LaunchPage({
               <h1 class="launches-h1">{displayName}</h1>
               {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
               <p class="launch-meta" data-stale={staleAttr}>
-                {build ? <span>{expired ? `${modelLabel(build.manifest.model)} · Expired` : `${modelLabel(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
+                {build ? <span>{expired ? `${modelLabel(build.manifest.model)} · ${revoked ? 'Withdrawn' : 'Expired'}` : `${modelLabel(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
                 {daylightStamp ? <span>{daylightStamp}</span> : null}
                 {site.ref ? (
                   <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
@@ -1227,11 +1267,11 @@ export function LaunchPage({
 
         {expired ? (
           <div class="launches-error-row" role="alert">
-            <span>{requestStatus === 'loading' ? 'Forecast expired · Refreshing…' : isSwitchError ? `Forecast expired · ${errorMessage}` : 'Forecast expired'}</span>
+            <span>{unavailable}{requestStatus === 'loading' ? ' · Refreshing…' : isSwitchError ? ` · ${errorMessage}` : ''}</span>
             {isSwitchError ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
-            ) : committedRun ? (
-              <button type="button" class="launch-chip" onClick={() => setRequest(prev => ({ ...prev, run: null, attempt: prev.attempt + 1 }))}>Latest</button>
+            ) : committedRun || revoked ? (
+              <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => selectModel(committedModel, !!revoked)}>Latest</button>
             ) : requestStatus !== 'loading' ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Reload</button>
             ) : null}
@@ -1241,6 +1281,11 @@ export function LaunchPage({
             <span>{errorMessage}</span>
             {savedFallback}
             <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
+          </div>
+        ) : update && !isSwitching ? (
+          <div class="launches-notice-row" role="status">
+            <span>{update} {modelLabel(build!.manifest.model)} run</span>
+            <button type="button" class="launch-chip" onClick={() => selectModel(committedModel, true)}>Update</button>
           </div>
         ) : runFallbackNotice ? (
           <div class="launches-notice-row" role="status">
@@ -1254,7 +1299,7 @@ export function LaunchPage({
             <span>{stamp(requestedTime)} unavailable</span>
             <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => {
               setRequestedTime(offer);
-              setRequest(prev => ({ model: committedModel, run: committedRun, attempt: prev.attempt + 1 }));
+              setRequest({ model: committedModel, run: committedRun });
             }}>
               Use {stamp(offer)} · {offset > 0 ? '+' : ''}{offset % 60 ? `${offset} min` : `${offset / 60} h`}
             </button>
@@ -1315,7 +1360,7 @@ export function LaunchPage({
             </div>
             {!visibleDays?.length || expired ? (
               <div class="launch-chart-skeleton" role="status">
-                {expired ? (requestStatus === 'loading' ? 'Loading models…' : 'Forecast expired') : hasForecastError ? 'Models unavailable' : 'Loading models…'}
+                {expired ? (requestStatus === 'loading' ? 'Loading models…' : unavailable) : hasForecastError ? 'Models unavailable' : 'Loading models…'}
               </div>
             ) : null}
             <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length || expired} />

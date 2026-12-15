@@ -356,6 +356,66 @@ describe('LaunchPage build expiry', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+  const run06 = '20261030T060000Z-00000000-0000-4000-8000-000000000002';
+
+  it('withdraws an unexpired linked run on resume, even after stale catalog and latest responses', async () => {
+    const displaced = makeBuild(run06, BASE_TIME_MS + 3_600_000);
+    const restored = { ...makeBuild(run00, displaced.expiresAtMs), rolledBackFrom: [run06] };
+    win.history.replaceState(null, '', `?model=gfs&run=${run06}`);
+    mocks.run.mockResolvedValueOnce(displaced);
+    mocks.latest.mockResolvedValueOnce(displaced).mockResolvedValueOnce(restored);
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    expect(copyButton().disabled).toBe(false);
+
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    const alert = () => host.querySelector('[role="alert"]');
+    expect(alert()?.textContent).toContain('Forecast withdrawn');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(mapLink().hasAttribute('href')).toBe(false);
+    const copy = host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')!;
+    expect(copy.disabled).toBe(true);
+    copy.click();
+    expect(clipboardWrite).not.toHaveBeenCalled();
+
+    alert()!.querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()?.textContent).toContain('Run not ready');
+    expect(win.location.search).toContain(`run=${run06}`);
+    alert()!.querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    expect(mapLink().getAttribute('href')).not.toContain('run=');
+  });
+
+  it('notices an Auto replacement on the five-minute poll and stops polling after unmount', async () => {
+    const shown = makeBuild(run00, BASE_TIME_MS + 3_600_000), next = makeBuild(run06, shown.expiresAtMs);
+    mocks.resolveAutoBuild.mockResolvedValueOnce({ build: shown, frame: shown.manifest.frames[0] })
+      .mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0] });
+    mountPage({ route: makeRoute({ model: 'auto' }) });
+    await flushEffects();
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: next.manifest.cycle, latestBuildId: run06 }]);
+    await vi.advanceTimersByTimeAsync(300_000);
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('Updated GFS run');
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Run superseded"]')?.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    render(null, host);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+  });
+
   it('expires a live build when its timer fires, suppresses summary/sharing while refreshing, and restores on fresh build', async () => {
     let clock = BASE_TIME_MS;
     const first = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000);

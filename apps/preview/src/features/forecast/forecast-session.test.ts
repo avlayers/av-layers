@@ -240,9 +240,8 @@ describe('forecast session', () => {
     const test = harness();
     test.latest.mockImplementationOnce(() => new Promise(() => undefined));
     void test.session.load('gfs');
-    const resumed = test.session.suspend();
-    expect(resumed).toBe('gfs');
-    test.session.resume(resumed!);
+    test.session.suspend();
+    expect(test.session.resume()).toBe(false);
     expect(test.latest).toHaveBeenCalledTimes(2);
   });
 
@@ -633,6 +632,22 @@ it('shows a superseded notice when a shared pinned run is older than the catalog
   await test.session.load('gfs');
   await test.session.checkNewRun();
   expect(test.calls).toContain('notices:{"newRun":"Linked GFS run superseded","newRunState":"offered"}');
+});
+
+it('keeps the linked run when Update fails or the latest pointer still names it', async () => {
+  const test = harness(), current = test.builds[0]!;
+  test.setRun(current.manifest.buildId);
+  await test.session.load('gfs');
+  test.latest.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(current);
+  test.calls.length = 0;
+  for (let i = 0; i < 2; i++) {
+    const update = test.session.updateRun();
+    expect(test.current().requestedRun).toBe(current.manifest.buildId);
+    await update;
+    expect(test.session.build).toBe(current);
+    expect(test.current().requestedRun).toBe(current.manifest.buildId);
+    expect(test.calls).not.toContain('url:replace');
+  }
 });
 
 it('surfaces Linked superseded for a pinned ?run=C URL across rollback without rewriting until Update', async () => {
