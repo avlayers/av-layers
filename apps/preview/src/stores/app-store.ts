@@ -8,6 +8,7 @@ import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
 import { DEFAULT_CHART_THEME } from '../themes/windgram';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
+import type { ParentRequest } from '../features/point/parent-forecast';
 import type { PointHour } from '../features/point/point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
 import type { LayerOption } from '../features/forecast/forecast-model';
@@ -99,6 +100,7 @@ interface PointView {
   readonly full?: boolean;
   /** The selected hour's values on the card; null while they load. */
   readonly card?: PointCardValues | null;
+  readonly parent?: Pick<ParentRequest, 'api' | 'point'> | null;
   /** The card's hour, which shows on the map's clock like the dock's. */
   readonly validMs?: number | null;
   /** The series failed before any value arrived. */

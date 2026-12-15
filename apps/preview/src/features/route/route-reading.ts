@@ -601,8 +601,8 @@ function mergeIntervals(intervals: readonly (readonly [number, number])[]): [num
 }
 
 /** Stretches of the route with a reached hazard. */
-export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[]): [number, number][] {
-  const fromSamples = conditionRuns(samples, values.map(value => isHazard(value) ? 'hazard' : 'none'), lengthM)
+export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[], parent?: readonly { state: string }[]): [number, number][] {
+  const fromSamples = conditionRuns(samples, values.map((value, i) => isHazard(value) || parent?.[i]?.state === 'warning' ? 'hazard' : 'none'), lengthM)
     .filter(([, , kind]) => kind === 'hazard').map(([start, end]): [number, number] => [start, end]);
   const fromNative = hazardSpans?.filter(span => span.hazard !== 'hazard-data-missing').map((span): [number, number] => [span.startM, span.endM]) ?? [];
   return fromNative.length ? mergeIntervals([...fromSamples, ...fromNative]) : fromSamples;

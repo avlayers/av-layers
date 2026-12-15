@@ -186,8 +186,10 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const dayTargets = mode === 'hour' && selectedClock ? days.map(day => dayInstantMs(day, selectedMs, selectedClock, timeZone)) : [];
     const cellSample = (row: ModelDaysRow, day: string, index: number): ModelDayPeak | ModelHourSample | null =>
       row.state !== 'ready' ? null : mode === 'hour' ? hourSampleAt(row, dayTargets[index]!) : row.days[day] ?? null;
-    // The strongest climb is marked only where at least two models give one.
-    const climbs = (day: string, index: number) => shown.filter(row => cellSample(row, day, index)?.climbMps != null).length;
+    // Mark the strongest climb only across independent families.
+    const climbs = (day: string, index: number) => new Set(shown
+      .filter(row => cellSample(row, day, index)?.climbMps != null)
+      .map(row => forcingLineage(row)?.parentModel ?? row.model)).size;
     const tbody = table.createTBody();
     const best = days.map((day, index) => climbs(day, index) > 1
       ? (mode === 'hour' ? strongestHourClimb(shown, dayTargets[index]!) : strongestClimb(shown, day))

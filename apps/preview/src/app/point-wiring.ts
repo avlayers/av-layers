@@ -235,6 +235,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const forget = (): void => {
     stopComparing(); wanted = null; held = null; keepHeight(null);
+    writer.point({ parent: null });
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
     syncSite();
     options.timeline()?.setHighlightedDays?.(null);
@@ -272,6 +273,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (!again && !samePoint(coords, point)) session++;
         ease = again ? null : { point, settled: false };
         coords = point;
+        writer.point({ parent: api ? { api, point } : null });
         syncSite();
         elevation = { metres: null, reference: null };
         marker.show(point); anchor.show(point);

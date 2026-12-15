@@ -31,6 +31,7 @@ export type RouteSectionColumn = RouteSampleValues & {
   readonly time?: string;
   /** Still loading: drawn as a shimmer that the column replaces when it lands. */
   readonly pending?: boolean;
+  readonly parent?: { label: string; warning: boolean };
 };
 
 /** Wind at one height (m MSL) over one point of the route. */
@@ -288,6 +289,10 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   });
   // A hazard veils its stretch of sky and bands it under the sky strip: the climb there is not flyable.
   columns.forEach((column, i) => {
+    if (column.parent) {
+      const top = scale.top + SKY_STRIP + HAZARD_BAND + 2;
+      parts.push(`<rect ${box(i, top, top + HAZARD_BAND)} fill="url(#route-section-${column.parent.warning ? 'hazard' : 'missing'})"/>`);
+    }
     if (column.hazard === 'hazard-data-missing') parts.push(`<rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-missing)"/>`);
     if (!isHazard(column)) return;
     parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-hazard)"/>`);

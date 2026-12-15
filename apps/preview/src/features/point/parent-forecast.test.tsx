@@ -1,0 +1,124 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderToString } from 'preact-render-to-string';
+import { assessHour, type ApiClient, type PinnedBuild } from '@av/client';
+import { starHour } from '../../../../../tests/hour-fixture';
+import { compareParent } from './parent-badge';
+import { readParent } from '../route/route-parents';
+import { Verdict } from './point-widgets';
+
+const raw = { 'wind-gust-10m': 37 / 3.6, 'precip-rate': 0, 'storm-level': 0, 'cape-jkg': 150 };
+const wind = starHour('hazard', 'gusts', 0, raw);
+const clear = starHour(0, 'climb', 0, { ...raw, 'wind-gust-10m': 2.5 });
+const point = { lat: 38.96, lon: -78.28, validMs: Date.parse(wind.validTime) };
+const forcing = '2026-07-01T06:00:00Z', cycle = '2026-07-01T09:00:00Z';
+const signal = new AbortController().signal;
+
+function build(model: string, time = cycle, forcingModel?: string) {
+  return {
+    expiresAtMs: Infinity,
+    manifest: {
+      model, buildId: model + time, cycle: time, source: { forcingModel, forcingCycle: forcing },
+      layers: Object.keys(wind.layers), frames: [{ id: wind.id, validTime: wind.validTime }],
+      descriptors: {
+        bounds: [-180, -90, 180, 90], maxSampleValues: 12,
+        layers: { 'star-rating': { methodId: 'native-star-rating-v13' }, 'wind-gust-10m': { timeSupport: 'interval-maximum' } },
+      },
+    },
+  } as unknown as PinnedBuild;
+}
+
+function setup(hour = wind, model = 'rrfs') {
+  const child = build('wrf-va-1km', cycle, model), current = build(model), exact = build(model, forcing);
+  const latest = vi.fn(async () => current), run = vi.fn(async () => exact);
+  const sample = vi.fn(async () => ({ frames: [hour] }));
+  const samples = vi.fn(async () => ({ points: [1, 0].map(index => ({ index, sample: { frames: [hour] } })) }));
+  const api = { latest, sample, samples, run } as unknown as ApiClient;
+  const request = { api, child, point, validMs: point.validMs };
+  return { latest, sample, samples, run, current, exact, api, child, request };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('nested parent check', () => {
+  it('leads WRF-NOVA 0★ with the RRFS gust, compared run and actual forcing', async () => {
+    const { request, child, current, sample } = setup();
+    const result = await compareParent(request, signal);
+    const stars = { ...assessHour(clear, child), text: '0★' };
+    const { Badge, reading } = result!;
+    const html = renderToString(<Badge reading={reading} stars={stars} units="metric" />);
+    expect(html).toContain('RRFS 2026-07-01 09Z');
+    expect(html).toContain('Max gust 37 km/h');
+    expect(html).toContain('WRF-NOVA forcing 2026-07-01 06Z');
+    expect(html).toContain('WRF-NOVA 0★');
+    expect(sample).toHaveBeenCalledWith(current, expect.objectContaining({ lat: point.lat, lon: point.lon, frames: [wind.id], priority: 'background' }));
+  });
+
+  it('shows one glyph for a storm on both sides of an edge, keeping missing checks from hiding it', async () => {
+    const storm = starHour('hazard', 'storm', 1, { ...raw, 'storm-level': 3, 'cape-jkg': null });
+    const { request, child } = setup(storm);
+    const { Badge, reading } = (await compareParent(request, signal))!;
+    const stars = { ...assessHour(storm, child), text: 'Storm' };
+    const html = renderToString(<><Badge reading={reading} stars={stars} units="metric" /><Verdict stars={stars} /></>);
+    expect(html.match(/<svg/g)).toHaveLength(1);
+    expect(html).toContain('Storm');
+    expect(html).toContain('RRFS');
+    expect(html).toContain('WRF-NOVA');
+  });
+
+  it('omits the checked-clear parent, and never substitutes a nearby frame', async () => {
+    const { request, sample } = setup(clear);
+    expect(await compareParent(request, signal)).toBeNull();
+    expect((await compareParent({ ...request, validMs: point.validMs + 1 }, signal))?.reading.state).toBe('unknown');
+    expect(sample).toHaveBeenCalledTimes(1);
+  });
+
+  it('prefers the retained forcing cycle and falls back to current ICON only for a matching valid time', async () => {
+    for (const retained of [true, false]) {
+      const { current, exact, sample, request, run } = setup(wind, 'icon');
+      Object.assign(current, { retained: [{ buildId: exact.manifest.buildId, cycle: forcing, expiresAt: '2099-01-01T00:00:00Z' }] });
+      if (!retained) run.mockRejectedValue(new Error('expired'));
+      const result = await compareParent(request, signal);
+      expect(run).toHaveBeenCalledOnce();
+      expect(sample).toHaveBeenCalledWith(retained ? exact : current, expect.anything());
+      expect(result?.reading.cycle).toBe(retained ? forcing : cycle);
+      expect(result?.reading.forcing).toBe(forcing);
+    }
+  });
+
+  it('deduplicates a route, splits batches at the value limit and keeps failed samples in place', async () => {
+    const { api, child, samples, sample } = setup();
+    samples.mockImplementationOnce(async () => ({ points: [1, 0].map(index => ({ index, sample: { frames: [wind] } })) })).mockRejectedValueOnce(new Error('missing'));
+    const locations = [point, point, { ...point, lat: 39 }, { ...point, lat: 40 }];
+    const result = await readParent(api, child, locations, signal);
+    expect(result.map(r => r.state)).toEqual(['warning', 'warning', 'warning', 'unknown']);
+    expect(samples).toHaveBeenCalledTimes(2);
+    expect(sample).not.toHaveBeenCalled();
+  });
+
+  it('drops expired evidence offline and starts fresh on a replacement parent from the same cycle', async () => {
+    const { request, current, latest, sample } = setup();
+    expect((await compareParent(request, signal))?.reading.state).toBe('warning');
+    Object.assign(current, { expiresAtMs: 0 });
+    vi.stubGlobal('navigator', { onLine: false });
+    expect((await compareParent(request, signal))?.reading.state).toBe('unknown');
+    vi.stubGlobal('navigator', { onLine: true });
+    const next = build('rrfs');
+    Object.assign(next.manifest, { buildId: 'replacement' });
+    latest.mockResolvedValue(next);
+    sample.mockResolvedValue({ frames: [clear] });
+    expect(await compareParent(request, signal)).toBeNull();
+    expect(sample).toHaveBeenLastCalledWith(next, expect.anything());
+  });
+
+  it('holds only the matching point, child and time offline and discards aborted reads', async () => {
+    const { api, child, sample, latest, request } = setup();
+    await compareParent(request, signal);
+    vi.stubGlobal('navigator', { onLine: false });
+    const result = await readParent(api, child, [point, { ...point, lon: -78 }, { ...point, validMs: point.validMs + 1 }], signal);
+    expect(result.map(r => r.state)).toEqual(['warning', 'unknown', 'unknown']);
+    expect((await readParent(api, { ...child }, [point], signal))[0]?.state).toBe('unknown');
+    expect(latest).toHaveBeenCalledOnce();
+    expect(sample).toHaveBeenCalledOnce();
+    await expect(readParent(api, child, [point], AbortSignal.abort())).rejects.toHaveProperty('name', 'AbortError');
+  });
+});

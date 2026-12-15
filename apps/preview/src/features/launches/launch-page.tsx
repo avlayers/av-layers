@@ -38,6 +38,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
+import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
@@ -73,6 +74,7 @@ export interface LaunchPageProps {
   readonly now?: () => number;
 }
 
+const loadHeld = () => import('../packs/launch-offline').then(m => m.fromPack);
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 
@@ -1132,6 +1134,9 @@ export function LaunchPage({
                 <div class="launch-summary-metrics">
                   <div class="launch-summary-hour">
                     <span>{hourStamp}</span>
+                    {build?.manifest.source?.forcingModel && validMs != null && selectedFrame ?
+                      <ParentCheck request={{ api, child: build, point: site, validMs, cold: loadHeld }} stars={hour.stars} units={units}
+                        key={`${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}`} /> : null}
                     <Verdict stars={hour.stars} />
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>

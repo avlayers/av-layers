@@ -5,7 +5,7 @@ import { isForcingCycle, type CatalogModelEntry, type ModelId } from '@av/contra
 import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
-import { assessHour, type HourAssessment } from './client-assessment.ts';
+import { assessHour, checkedHour, type HourAssessment } from './client-assessment.ts';
 import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 
@@ -211,19 +211,7 @@ export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment'> | null | und
 /** Whether a peak's hour has a complete, daytime, non-hazard assessment eligible to win strongest climb. */
 export function isCleanPeak(peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean {
   const a = peak?.assessment;
-  return Boolean(
-    a
-    && a.status === 'valid'
-    && a.stars !== null && a.stars > 0
-    && a.factor !== null && a.factor !== 'hazard-data-missing' && a.factor !== 'night'
-    && a.hazards.length === 0
-    && a.missing.length === 0
-    && a.windChecks === 'read'
-    && a.gust.state === 'value'
-    && a.rain.state === 'value'
-    && a.cape.state === 'value'
-    && a.stormLevel.kind === 'level'
-  );
+  return Boolean(a && a.stars !== null && a.stars > 0 && a.factor !== 'night' && checkedHour(a) === 'clear');
 }
 
 /** Exact UTC-instant lookup in a ready row's retained hourly samples; returns null when absent (e.g. 3-hourly off-hour). */

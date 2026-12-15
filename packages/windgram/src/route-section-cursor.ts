@@ -123,6 +123,8 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
       found = routeZonesAt(scale, input.airspace ?? [], from, to);
       // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
       if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.unshift({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
+      const parent = columns[index]?.parent;
+      if (parent) found.unshift({ tag: parent.label, nogo: parent.warning, floor: null, ceiling: null, above: false });
       zones.set(index, found);
     }
     return found;

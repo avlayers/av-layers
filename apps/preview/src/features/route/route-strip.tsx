@@ -280,7 +280,7 @@ export function peekShape(profile: RouteProfile): { ground: string; hazards: [nu
   }
   close();
   if (!path) return null;
-  const hazards = hazardRuns(samples, values, length, profile.hazardSpans).map(([start, end]): [number, number] => [x(start), x(end)]);
+  const hazards = hazardRuns(samples, values, length, profile.hazardSpans, profile.parent).map(([start, end]): [number, number] => [x(start), x(end)]);
   return { ground: path, hazards };
 }
 

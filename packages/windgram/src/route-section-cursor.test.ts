@@ -18,6 +18,15 @@ const setup = (columns = [column(0), column(20_000, { cloudBaseM: 1900, thermalT
 };
 
 describe('route section cursor', () => {
+  it('marks only the affected parent column and names its source on the cursor', () => {
+    const host = document.createElement('div');
+    const cursor = mountRouteSection(host, input([column(0), column(20_000, { parent: { label: 'RRFS Gusts', warning: true } }), column(40_000)]));
+    const describeAt = (atM: number) => cursor.describe(cursor.near({ atM, heightM: 1100, snap: null })!);
+    expect(describeAt(0)).not.toContain('RRFS');
+    expect(describeAt(20_000)).toContain('RRFS Gusts');
+    expect(describeAt(40_000)).not.toContain('RRFS');
+    expect(host.querySelectorAll('[fill="url(#route-section-hazard)"]')).toHaveLength(1);
+  });
   it('snaps to the top of lift near it and never reads below the ground', () => {
     const { layout, cursor } = setup();
     expect(cursor.pick(layout.x(0), layout.y(2200) + 6)).toMatchObject({ index: 0, heightM: 2200, snap: 'tol' });
