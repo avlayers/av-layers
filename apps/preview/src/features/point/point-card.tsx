@@ -116,10 +116,10 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   at: GeoPoint; model: string; build: string; frame: string; units: UnitSystem;
   open(point: GeoPoint & { name: string }): void; list(): void;
 }) {
-  const [offer, setOffer] = useState<Awaited<ReturnType<typeof import('../packs/point-inventory').nearestHeld>>>(null);
+  const [offer, setOffer] = useState<Awaited<ReturnType<typeof import('../packs/pack-panel').nearestHeld>>>(null);
   useEffect(() => {
     let active = true;
-    void import('../packs/point-inventory').then(module => module.nearestHeld(at, model, build, frame, Date.now())).then(result => {
+    void import('../packs/pack-panel').then(module => module.nearestHeld(at, model, build, frame, Date.now())).then(result => {
       if (active) setOffer(result);
     }, () => {});
     return () => { active = false; };

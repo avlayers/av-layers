@@ -10,6 +10,7 @@ import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
 import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
+export { nearestHeld } from './point-inventory';
 import { pointKey, type PackPoint, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';

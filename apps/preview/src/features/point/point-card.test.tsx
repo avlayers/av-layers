@@ -24,7 +24,7 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
   connection.value = false;
   const pin = { lat: 45, lon: 7 }, nearby = { lat: 45.01, lon: 7 };
   const nearestHeld = vi.fn(async () => ({ point: nearby, name: 'Ridge', metres: 1112 }));
-  vi.doMock('../packs/point-inventory', () => ({ nearestHeld }));
+  vi.doMock('../packs/pack-panel', () => ({ nearestHeld }));
   const store = createPreviewStore(createStartup('', null).initial), openSite = vi.fn();
   const commands = { pointElsewhere: () => null, openSite, togglePacks: vi.fn() };
   try {
@@ -44,7 +44,7 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
   } finally {
     render(null, host);
     connection.value = wasOnline;
-    vi.doUnmock('../packs/point-inventory');
+    vi.doUnmock('../packs/pack-panel');
     vi.unstubAllGlobals();
     await win.happyDOM.close();
   }

@@ -214,6 +214,7 @@ export default defineConfig(({ mode }) => ({
   }, launchesBundle(apiBase(mode)), serviceWorker()],
   build: {
     minify: 'terser',
+    terserOptions: { compress: { passes: 2 } },
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
