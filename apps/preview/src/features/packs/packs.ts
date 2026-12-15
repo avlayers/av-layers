@@ -118,7 +118,7 @@ export interface Packs {
    * saved launches and the saved route follow it. `state.failed` says whether any stopped short.
    */
   sync(saved?: SavedPlaces, awake?: boolean): Promise<void>;
-  /** Rewrites each saved pack's name from `saved`. A download already running keeps going and picks the name up when it finishes. */
+  /** Updates saved packs from `saved` without starting a download, sweeping removed packs and points locally. */
   retitle(saved: SavedPlaces): Promise<void>;
   dispose(): void;
 }
@@ -237,8 +237,10 @@ export function createPacks(env: Environment): Packs {
     return true;
   }
 
+  const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
+
   /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
-  async function follow(db: PackStore, saved: SavedPlaces): Promise<void> {
+  async function follow(db: PackStore, saved: SavedPlaces): Promise<{ changed: boolean; removed: boolean }> {
     const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
     const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
@@ -247,15 +249,25 @@ export function createPacks(env: Environment): Packs {
       return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
-    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);
+    let changed = false, removed = false;
+    for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) { await tx.store.delete(pack.id); changed = removed = true; }
+    const keptPoints = new Set<string>();
     for (const pack of next) {
       const points = pointsInBounds(pack.bounds, launches, pack.line);
+      for (const point of points) keptPoints.add(pointKey(point));
       const kept = { ...pack, points };
-      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
+      if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) { await tx.store.put(kept); changed = true; }
+    }
+    if (!removed) {
+      for (const pack of stored) {
+        for (const point of pack.points ?? []) if (!keptPoints.has(pointKey(point))) { removed = true; break; }
+        if (removed) break;
+      }
     }
     await tx.done;
     if (next.length) { void requestPersistence(); await worker(true); }
     else if (!env.keepWorker?.()) await worker(false);
+    return { changed, removed };
   }
 
   /** Brings every pack up to date, `first` before the others; with `saved`, first makes the packs follow it. */
@@ -324,7 +336,17 @@ export function createPacks(env: Environment): Packs {
       wanted = next;
       // After the download in progress, so its writes are not replaced mid-pass. Idle, this is the next turn of the queue.
       return queue = queue.catch(() => {}).then(async () => {
-        await follow(await open(), wanted ?? next);
+        const db = await open(), deps = { ...env, store: db }, target = wanted ?? next;
+        const apply = async (sweep: boolean) => {
+          const { changed, removed } = await follow(db, target);
+          if (removed && sweep) await deletePack(deps);
+          else if (changed) broadcast();
+          return removed;
+        };
+        if (!env.locks) await apply(true);
+        else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await apply(true); return Boolean(lock); })) {
+          if (await apply(false)) void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
+        }
         await list();
       });
     },

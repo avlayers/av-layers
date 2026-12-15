@@ -48,8 +48,9 @@ describe('createPackWiring startup gating', () => {
     vi.stubGlobal('navigator', nav);
     const { createPackWiring } = await import('./pack-wiring');
     const sync = vi.fn(async () => {});
+    const retitle = vi.fn();
     const load = vi.fn(async () => ({
-      createPackSession: () => ({ toggle() {}, escape: () => false, sync, retitle() {}, retry: async () => {}, resume() {} })
+      createPackSession: () => ({ toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume() {} })
     }));
     const controller = new AbortController();
     const wiring = createPackWiring({
@@ -62,7 +63,7 @@ describe('createPackWiring startup gating', () => {
       signal: controller.signal,
       ...(options.whenReady ? { whenReady: options.whenReady } : {})
     });
-    return { wiring, load, sync, controller, win, nav };
+    return { wiring, load, sync, retitle, controller, win, nav, stored };
   }
 
   it('bounds the default startup wait to PRESENTED_WAIT_MS when av:presented never fires', async () => {
@@ -142,5 +143,62 @@ describe('createPackWiring startup gating', () => {
     during.controller.abort();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(during.sync).not.toHaveBeenCalled();
+  });
+
+  it('routes saved() to retitle() instead of sync() when metered or offline', async () => {
+    const metered = await setup({ hasPacks: true, connection: { type: 'cellular' } });
+    try {
+      metered.wiring.saved();
+      await vi.waitFor(() => expect(metered.retitle).toHaveBeenCalledTimes(1));
+      expect(metered.sync).not.toHaveBeenCalled();
+    } finally { metered.controller.abort(); }
+
+    const offline = await setup({ hasPacks: true, online: false });
+    try {
+      offline.wiring.saved();
+      await vi.waitFor(() => expect(offline.retitle).toHaveBeenCalledTimes(1));
+      expect(offline.sync).not.toHaveBeenCalled();
+    } finally { offline.controller.abort(); }
+
+    const onlineUnmetered = await setup({ hasPacks: true, online: true });
+    try {
+      onlineUnmetered.wiring.saved();
+      await vi.waitFor(() => expect(onlineUnmetered.sync).toHaveBeenCalledTimes(1));
+      expect(onlineUnmetered.retitle).not.toHaveBeenCalled();
+    } finally { onlineUnmetered.controller.abort(); }
+  });
+
+  it('routes route() to retitle() when offline or when disabling routeOffline on a metered link', async () => {
+    // Disabling routeOffline on a metered link sweeps locally via retitle() without starting a sync.
+    const meteredOff = await setup({ hasPacks: true, offlineRoute: null, connection: { type: 'cellular' } });
+    try {
+      meteredOff.wiring.route(false);
+      await vi.waitFor(() => expect(meteredOff.retitle).toHaveBeenCalledTimes(1));
+      expect(meteredOff.sync).not.toHaveBeenCalled();
+    } finally { meteredOff.controller.abort(); }
+
+    // Disabling routeOffline while offline on an unmetered link sweeps locally via retitle() without failing surviving packs.
+    const offlineOff = await setup({ hasPacks: true, offlineRoute: null, online: false });
+    try {
+      offlineOff.wiring.route(false);
+      await vi.waitFor(() => expect(offlineOff.retitle).toHaveBeenCalledTimes(1));
+      expect(offlineOff.sync).not.toHaveBeenCalled();
+    } finally { offlineOff.controller.abort(); }
+
+    // Enabling routeOffline while offline lists the pack locally via retitle() without failing network syncs.
+    const offlineOn = await setup({ hasPacks: true, offlineRoute: 'route-encoded', online: false });
+    try {
+      offlineOn.wiring.route(true);
+      await vi.waitFor(() => expect(offlineOn.retitle).toHaveBeenCalledTimes(1));
+      expect(offlineOn.sync).not.toHaveBeenCalled();
+    } finally { offlineOn.controller.abort(); }
+
+    // Explicitly enabling routeOffline while online on a metered link still syncs.
+    const meteredOn = await setup({ hasPacks: true, offlineRoute: 'route-encoded', connection: { type: 'cellular' } });
+    try {
+      meteredOn.wiring.route(true);
+      await vi.waitFor(() => expect(meteredOn.sync).toHaveBeenCalledWith(true));
+      expect(meteredOn.retitle).not.toHaveBeenCalled();
+    } finally { meteredOn.controller.abort(); }
   });
 });
