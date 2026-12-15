@@ -248,6 +248,8 @@ describe('LaunchPage build expiry', () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME_MS);
     vi.clearAllMocks();
+    mocks.resolveAutoBuild.mockReset();
+    mocks.sample.mockReset();
     mocks.airspaceTag = '';
 
     win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
@@ -366,6 +368,54 @@ describe('LaunchPage build expiry', () => {
 
   const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
   const run06 = '20261030T060000Z-00000000-0000-4000-8000-000000000002';
+
+  it.each(['outside', 'fine', 'native', 'offline', 'catalog error', 'latest error'] as const)('distinguishes %s coverage during Auto discovery', async result => {
+    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    const site = { name: 'Baimachang', lat: 25.9018, lon: 99.9092 };
+    const build = fixtureBuild({ layers: ['usable-lift-agl', 'usable-lift-msl', 'star-rating'] });
+    const validTime = build.manifest.frames[3]!.validTime;
+    const layer = (id: string) => (id === 'star-rating' ? 'native' : 'fine') === result
+      ? { value: 2, status: 'valid' } : { value: null, status: 'outside-domain' };
+    if (result === 'offline') Object.defineProperty(win.navigator, 'onLine', { value: false });
+    if (result === 'catalog error') mocks.catalog.mockRejectedValue(new TypeError('offline'));
+    if (result === 'latest error') mocks.latest.mockRejectedValue(new Error('HTTP 503'));
+    else mocks.latest.mockResolvedValue(build);
+    mocks.sample.mockImplementation(async (_build, { layers: [id] }) => ({ frames: [{ layers: { [id]: layer(id) } }] }));
+    mocks.seriesLoad.mockImplementation(async (_build, _id, { onProgress }) => {
+      const frames = build.manifest.frames;
+      onProgress({ frames: [{ ...frames[0], layers: { 'star-rating': { status: 'outside-domain' } } }] }, frames.length, true);
+      const layers = { 'star-rating': layer('star-rating'), 'usable-lift-agl': layer('usable-lift-agl') };
+      onProgress({ frames: frames.map(frame => ({ ...frame, layers })) }, frames.length, false);
+    });
+    mountPage({
+      route: makeRoute({ slug: '@25.9018,99.9092', spot: site, model: 'auto', validTime }),
+      catalog: Object.assign(makeCatalog(), { at: () => site })
+    });
+    await flushEffects(8);
+    if (result === 'offline' || result.endsWith('error')) {
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('Forecast unavailable');
+      expect(host.querySelector('[role="alert"] button')?.textContent).toBe('Retry');
+    } else if (result === 'outside') {
+      expect(mocks.sample).toHaveBeenCalledWith(build, expect.objectContaining({ lat: site.lat, lon: site.lon }));
+      expect(mocks.latest).toHaveBeenCalledOnce();
+      expect(host.textContent).toContain('No forecast available');
+      expect(host.textContent).not.toContain('Retry');
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
+      select.value = 'gfs';
+      select.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+      await flushEffects();
+      expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+      expect(host.textContent).toContain('No forecast available');
+      expect(host.textContent).not.toContain('Retry');
+      expect(host.querySelector('.launch-summary, .launch-chart-host:not([hidden]), .launch-time-dock')).toBeNull();
+      expect(mocks.deckMount).not.toHaveBeenCalled();
+    } else {
+      expect(host.textContent).not.toContain('No forecast available');
+      expect(mocks.deckMount).toHaveBeenCalledOnce();
+      expect(host.querySelector('.launch-time-dock')).not.toBeNull();
+    }
+  });
 
   it('drops a pending catalog on pagehide before checking the restored page', async () => {
     const stale = deferred<never[]>();

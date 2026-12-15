@@ -80,6 +80,15 @@ const loadHeld = () => import('../packs/launch-offline').then(m => m.fromPack);
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
 const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 
+/** Both surfaces can return data at the other's mask edge. */
+function outsideDomain(series: PointSeries) {
+  return series.frames.length > 0 && series.frames.every(frame => {
+    const layers = Object.values(frame.layers);
+    return (layers.length > 0 || !!frame.profile) && (!frame.profile || frame.profile.status === 'outside-domain')
+      && layers.every(layer => layer.status === 'outside-domain');
+  });
+}
+
 /**
  * Fallback for Auto on LaunchPage when `resolveAutoBuild` finds no map-horizon model covering `validTimeMs`.
  * Ranks covering catalog models by freshness and native spacing, then checks full `manifest.frames` and native
@@ -332,7 +341,7 @@ export function LaunchPage({
     model: route.model ?? AUTO_MODEL_ID,
     run: route.run
   }));
-  const [requestStatus, setRequestStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [requestStatus, setRequestStatus] = useState<'loading' | 'ready' | 'error' | 'outside'>('loading');
   const [requestError, setRequestError] = useState<string | null>(null);
   const [committed, setCommitted] = useState<CommittedForecast | null>(null);
   const [runFallbackNotice, setRunFallbackNotice] = useState<string | null>(null);
@@ -647,7 +656,7 @@ export function LaunchPage({
     const ac = new AbortController();
     let activeCtrl: PointSeriesController | null = null;
     let committedThisLoad = false;
-    let failedThisLoad = false;
+    let failedThisLoad = false, uncovered = false;
 
     seriesCtrlRef.current?.dispose();
     seriesCtrlRef.current = null;
@@ -664,6 +673,11 @@ export function LaunchPage({
       setSeriesLoading(false);
     };
 
+    const noCoverage = () => {
+      if (request.replacing) return fail('Run not ready');
+      resetForecast();
+      setRequestStatus('outside');
+    };
     const nowMs = now();
     const requested = requestedRef.current;
     const targetIso = requested ?? firstVisitTime(siteLat, siteLon, timeZone, nowMs);
@@ -677,40 +691,36 @@ export function LaunchPage({
         if (requested && previous?.offer === requested && previous.model === request.model && previous.run === request.run && previous.build.expiresAtMs > nowMs) {
           nextBuild = previous.build;
         } else if (request.model === AUTO_MODEL_ID) {
-          const validTimeMs = Number.isFinite(targetMs) ? targetMs : undefined;
-          let picked = await resolveAutoBuild(api, {
-            lat: siteLat,
-            lon: siteLon,
-            validTimeMs,
-            layers: ['usable-lift-agl', 'usable-lift-msl'],
-            now,
-            signal: ac.signal
+          // Auto can return null after a failed probe. Share metadata across the map, point and clamped passes.
+          let failed = false, catalog: Promise<CatalogModelEntry[]> | undefined;
+          const latest = new Map<string, Promise<PinnedBuild>>();
+          const lost = (error: unknown): never => { failed = true; throw error; };
+          const probes: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'> = {
+            catalog: options => catalog ??= api.catalog(options).catch(lost),
+            latest(model, options) {
+              if (!latest.has(model)) latest.set(model, api.latest(model, options).catch(lost));
+              return latest.get(model)!;
+            },
+            sample: (build, options) => api.sample(build, options).catch(lost)
+          };
+          const point = { lat: siteLat, lon: siteLon, now, signal: ac.signal };
+          const resolve = (validTimeMs?: number) => resolveAutoBuild(probes, {
+            ...point, validTimeMs, layers: ['usable-lift-agl', 'usable-lift-msl']
           });
+          let picked = await resolve(targetMs);
           if (!isActive()) return;
-          if (!picked && validTimeMs !== undefined) {
-            picked = await resolvePointHorizonBuild(api, {
-              lat: siteLat,
-              lon: siteLon,
-              validTimeMs,
-              now,
-              signal: ac.signal
-            });
+          if (!picked) {
+            picked = await resolvePointHorizonBuild(probes, { ...point, validTimeMs: targetMs });
             if (!isActive()) return;
           }
           if (picked) {
             nextBuild = picked.build;
             preferredFrameId = picked.frame.id;
-          } else if (validTimeMs !== undefined) {
-            const clamped = await resolveAutoBuild(api, {
-              lat: siteLat,
-              lon: siteLon,
-              validTimeMs: undefined,
-              layers: ['usable-lift-agl', 'usable-lift-msl'],
-              now,
-              signal: ac.signal
-            });
+          } else {
+            const clamped = await resolve();
             if (!isActive()) return;
             if (clamped) nextBuild = clamped.build;
+            else if (!failed && navigator.onLine !== false) return noCoverage();
           }
         } else if (request.run) {
           try {
@@ -787,6 +797,10 @@ export function LaunchPage({
           },
           onProgress: (nextSeries, total, loading) => {
             if (!isActive() || activeCtrl !== ctrl) return;
+            if (!committedThisLoad && outsideDomain(nextSeries)) {
+              uncovered = !loading;
+              return;
+            }
             const firstCommit = !committedThisLoad;
             committedThisLoad = true;
             if (firstCommit) {
@@ -822,6 +836,7 @@ export function LaunchPage({
         if (isActive() && !committedThisLoad && !failedThisLoad) {
           ctrl.dispose();
           activeCtrl = null;
+          if (uncovered) return noCoverage();
           fail(null);
         }
       } catch {
@@ -1137,6 +1152,7 @@ export function LaunchPage({
   const offset = offer && requestedTime ? Math.round((Date.parse(offer) - Date.parse(requestedTime)) / 60_000) : 0;
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
   const starSwatches = bandSwatches(theme);
+  const outside = requestStatus === 'outside';
   const hasForecastError = requestStatus === 'error' || Boolean(requestError);
   const showSeries = !expired && Boolean(series);
   const showLoadingSkeleton = !showSeries && !hasForecastError && (!expired || requestStatus === 'loading');
@@ -1248,7 +1264,7 @@ export function LaunchPage({
             </div>
           </div>
 
-          {!expired && !offer ? (
+          {!expired && !offer && !outside ? (
             <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
@@ -1298,6 +1314,8 @@ export function LaunchPage({
               <button type="button" class="launch-chip" onClick={retryForecast}>Reload</button>
             ) : null}
           </div>
+        ) : outside ? (
+          <div class="launches-error-row" role="status">No forecast available</div>
         ) : hasForecastError ? (
           <div class="launches-error-row" role="alert">
             <span>{errorMessage}</span>
@@ -1316,7 +1334,7 @@ export function LaunchPage({
           </div>
         ) : null}
 
-        {offer && requestedTime ? !expired && (
+        {outside ? null : offer && requestedTime ? !expired && (
           <div class="launches-error-row" role="alert">
             <span>{stamp(requestedTime)} unavailable</span>
             <button type="button" class="launch-chip" disabled={requestStatus === 'loading'} onClick={() => {
