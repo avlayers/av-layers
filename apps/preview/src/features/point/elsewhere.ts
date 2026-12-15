@@ -22,6 +22,8 @@ export interface ElsewhereView {
   readonly layer: LayerId | null;
   /** Wind height while wind is shown, else null. */
   readonly wind: WindHeight | null;
+  /** Altitude reference of numeric `wind` ('agl' or 'msl'). */
+  readonly reference?: 'agl' | 'msl';
   /** Ground at the point, m MSL, or null while it loads. */
   readonly groundM: number | null;
   /** The card's lift top, m MSL ('lift' wind height). */
@@ -40,9 +42,11 @@ function nearestLevel(levels: readonly number[], mslM: number, groundM: number):
 
 /** Wind height as m MSL, 'ground' near the surface, or null when it can't be placed. */
 function windMsl(view: ElsewhereView): number | 'ground' | null {
-  const { wind, groundM } = view;
-  if (wind === null || wind === 'surface' || (typeof wind === 'number' && wind < 100)) return 'ground';
+  const { wind, groundM, reference = 'agl' } = view;
+  if (wind === null || wind === 'surface') return 'ground';
   if (wind === 'lift') return view.liftMslM;
+  if (reference === 'msl') return groundM !== null && wind - groundM < 100 ? 'ground' : wind;
+  if (wind < 100) return 'ground';
   return groundM === null ? null : groundM + wind;
 }
 
@@ -64,7 +68,7 @@ export function windyLink(view: ElsewhereView): ElsewhereLink {
     if (msl === 'ground') {
       tokens.push('surface');
       level = '10 m';
-    } else if (view.wind === 100) {
+    } else if (view.wind === 100 && (view.reference ?? 'agl') !== 'msl') {
       tokens.push('100m');
       level = '100 m';
     } else if (msl !== null) {

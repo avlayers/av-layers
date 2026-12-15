@@ -13,11 +13,13 @@ import { WIND_FRAME_PREPARED_BYTES } from './memory-budget';
 const wind = vi.hoisted(() => ({
   loads: [] as string[],
   loadGate: null as ((frame: string) => Promise<void> | null) | null,
-  sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined }>
+  sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; sample: ReturnType<typeof vi.fn>; groundAt: ReturnType<typeof vi.fn> }>
 }));
 
 vi.mock('@av/client/wind', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client/wind')>();
+  type WindRef = import('@av/client/wind').WindReference;
+  const key = (height: WindHeight, ref: WindRef = 'agl') => typeof height === 'number' ? `${ref}:${height}` : String(height);
   return {
     ...actual,
     WindDataSource: class {
@@ -27,7 +29,7 @@ vi.mock('@av/client/wind', async importOriginal => {
       readonly horizon: number | undefined;
       signal: AbortSignal | undefined;
       frame = '';
-      readonly prepared = new Set<WindHeight>();
+      readonly prepared = new Set<string>();
       constructor(_baseUrl?: string, options?: { horizon?: number }) { this.horizon = options?.horizon; wind.sources.push(this); }
       readonly load = vi.fn(async (request?: { frame?: string; signal?: AbortSignal }) => {
         this.frame = request?.frame ?? '';
@@ -38,12 +40,25 @@ vi.mock('@av/client/wind', async importOriginal => {
         return 'ready' as const;
       });
       readonly dispose = vi.fn();
-      readonly sample = vi.fn((_lat: number, _lon: number, height: WindHeight) => ({ u: 1, v: 2, status: 'valid' as const, height }));
-      readonly prepare = vi.fn((height: WindHeight) => { this.prepared.add(height); return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `p:${this.frame}:${height}` }; });
-      readonly prepareAsync = async (height: WindHeight) => this.prepare(height);
-      readonly hasPrepared = (height: WindHeight) => this.prepared.has(height);
-      readonly hasField = (height: WindHeight) => this.prepared.has(height);
-      readonly field = (height: WindHeight) => ({ sample: () => ({ u: 1, v: 2, status: 0, height }) });
+      readonly groundAt = vi.fn(() => 620);
+      readonly hasHeight = vi.fn(() => true);
+      readonly sample = vi.fn((_lat: number, _lon: number, height: WindHeight, reference: WindRef = 'agl') => ({
+        u: reference === 'msl' ? 10 : 3,
+        v: reference === 'msl' ? 0 : 4,
+        status: 'valid' as const,
+        height,
+        reference
+      }));
+      readonly sampleRender = vi.fn((lat: number, lon: number, height: WindHeight, reference: WindRef = 'agl') => this.sample(lat, lon, height, reference));
+      readonly prepare = vi.fn((height: WindHeight, _size?: number, reference: WindRef = 'agl') => {
+        const k = key(height, reference);
+        this.prepared.add(k);
+        return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `p:${this.frame}:${k}` };
+      });
+      readonly prepareAsync = async (height: WindHeight, options?: { reference?: WindRef }) => this.prepare(height, undefined, options?.reference ?? 'agl');
+      readonly hasPrepared = (height: WindHeight, _size?: number, reference: WindRef = 'agl') => this.prepared.has(key(height, reference));
+      readonly hasField = (height: WindHeight, reference: WindRef = 'agl') => this.prepared.has(key(height, reference));
+      readonly field = (height: WindHeight, reference: WindRef = 'agl') => ({ sample: () => ({ u: 1, v: 2, status: 0, height, reference }) });
       readonly memoryUsage = () => ({ preparedBytes: 0, fieldSamplerBytes: 0, numericBytes: 0, horizonNumericRemaining: 0 });
     }
   };
@@ -207,5 +222,27 @@ describe('wind wiring horizon readiness and protected bytes', () => {
     await until(() => expect(wiring.readyFrames()?.size).toBe(40));
     await until(() => expect(wiring.protectedBytes()).toBe(0));
     await until(() => expect(raster.refresh).toHaveBeenCalledTimes(3));
+  });
+
+  it('pins lee-rotor aloft sampling (750 m) strictly to AGL even when map wind reference is MSL', async () => {
+    stubConnection({ saveData: true, effectiveType: '4g' });
+    const { wiring, store, frames } = harness();
+    const intent = frameIntent(frames, frames[0]!, 1, [], true);
+    wiring.session.preferFrames(intent.frames, intent.near);
+    store.writer.intent({ reference: 'msl', windHeight: 2500, fixedMslWindHeight: 2500 });
+    wiring.setReference('msl', 'agl', 2500);
+    await until(() => expect(wiring.session.installed).toMatchObject({ frame: frames[0]!, height: 2500, reference: 'msl' }));
+
+    expect(wiring.groundAt(40.2, 44.5)).toBe(620);
+
+    const point = wiring.pointWind()!;
+    expect(point.sample(40.2, 44.5)).toMatchObject({ u: 10, v: 0, height: 2500, reference: 'msl' });
+    // Lee-rotor aloft wind MUST read 750 m AGL (u=3, v=4 -> 5 m/s), never 750 m MSL!
+    expect(point.aloft?.(40.2, 44.5)).toMatchObject({ mps: 5 });
+
+    const launch = wiring.launchWind()!;
+    expect(launch.sample(40.2, 44.5, 'surface')).toMatchObject({ mps: 5 });
+    expect(launch.sample(40.2, 44.5, 750)).toMatchObject({ mps: 5 });
+    expect(wind.sources[0]!.sample).toHaveBeenCalledWith(40.2, 44.5, 750, 'agl');
   });
 });

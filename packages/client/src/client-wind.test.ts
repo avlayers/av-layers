@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_OVERVIEW_CHUNK_BYTES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample, sampleCells } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns } from '@av/forecast/wind';
@@ -2360,4 +2360,211 @@ it('does not retain or serve evicted/cleared seam overview chunks and picks up l
   cache.clear();
   expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
   expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+});
+
+it('samples constant-MSL detail wind, masks below-DEM terrain as no-lift, exposes groundAt, and isolates agl/msl slots', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  // Terrain is 400 m MSL; column has surface (10 m AGL -> 410 m MSL) u=2, 500 m MSL u=5, 1400 m MSL u=14.
+  const mslCol = { surface: { u: 2, v: 0 }, levels: [{ height: 500, wind: { u: 5, v: 0 } }, { height: 1400, wind: { u: 14, v: 0 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, (_, idx) => idx % 16 < 2 && Math.floor(idx / 16) < 2 ? mslCol : null));
+  const rawFine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), fView = new DataView(rawFine.buffer);
+  for (let i = 0; i < 64 * 64; i++) {
+    const inside = i % 64 < 2 && Math.floor(i / 64) < 2;
+    if (inside) setFine(fView, i * WIND_FINE_CELL_BYTES, 400, 1400);
+    else setFine(fView, i * WIND_FINE_CELL_BYTES, 0, 0, STATUS_OUTSIDE, STATUS_OUTSIDE);
+  }
+  const detailFine = toBytePlanes(rawFine, WIND_FINE_CELL_BYTES);
+  const meta = JSON.stringify({
+    version: 6, frame, levels: 2, tileSize: 16, fineTileSize: 64,
+    wind: [{ sha256: 'a'.repeat(64), bytes: detailWind.length, indexSha256: 'b'.repeat(64), count: 1 }],
+    fine: [{ sha256: 'c'.repeat(64), bytes: detailFine.length, indexSha256: 'd'.repeat(64), count: 1 }],
+    lift: liftLevels({ width: 2, height: 2 })
+  });
+  const source = src({ fetchImpl: fakeFetch(url => url.endsWith(`/data/${frame}`) ? jsonResponse(meta) : reply(url.includes('/wind/') ? detailWind : detailFine)) });
+  expect(await source.load({ build: pinned, frame, bounds: [...bounds], height: 1000, reference: 'msl' })).toBe('ready');
+  expect(source.frameVersion).toBe(6);
+  expect(source.groundAt(0.5, 0.5)).toBeCloseTo(400, 3);
+
+  // Below or equal to 400 m DEM terrain -> 'no-lift' (below terrain).
+  expect(source.sample(0.5, 0.5, 250, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+  expect(source.sample(0.5, 0.5, 400, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+  // Coarse-model valley / sub-anchor gap (450 m > 400 m fine DEM, below 500 m first NWP level): MSL reports 'no-lift'
+  // (matching v6 overview "Below terrain"), while 50 m AGL (450 m target) keeps 'unavailable'.
+  expect(source.sample(0.5, 0.5, 450, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+  expect(source.sample(0.5, 0.5, 50, 'agl')).toEqual({ status: 'unavailable', u: null, v: null });
+
+  // 1000 m MSL samples constant 1000 m MSL directly (linear between 500->5 and 1400->14: 10 m/s),
+  // whereas 1000 m AGL samples 400 + 1000 = 1400 m MSL (u = 14 m/s).
+  expect(source.sample(0.5, 0.5, 1000, 'msl').u!).toBeCloseTo(10, 4);
+  expect(source.sample(0.5, 0.5, 1000, 'agl').u!).toBeCloseTo(14, 4);
+
+  // `prepare` and `field` keep `'agl:1000'` and `'msl:1000'` in distinct slots without colliding.
+  const prepMsl = source.prepare(1000, 8, 'msl')!;
+  const prepAgl = source.prepare(1000, 8, 'agl')!;
+  expect(prepMsl.height).toBe(1000);
+  expect(prepAgl.height).toBe(1000);
+  expect(prepMsl.key).not.toBe(prepAgl.key);
+  expect(source.hasPrepared(1000, 8, 'msl')).toBe(true);
+  expect(source.hasPrepared(1000, 8, 'agl')).toBe(true);
+  expect(source.field(1000, 'msl').sample(0.5, 0.5).u!).toBeCloseTo(10, 4);
+  expect(source.field(1000, 'agl').sample(0.5, 0.5).u!).toBeCloseTo(14, 4);
+
+  // `trimHeights(1000, undefined, 'msl')` trims `'agl:1000'` while retaining `'msl:1000'`.
+  source.trimHeights(1000, undefined, 'msl');
+  expect(source.hasPrepared(1000, 8, 'msl')).toBe(true);
+  expect(source.hasPrepared(1000, 8, 'agl')).toBe(false);
+});
+
+it('loads and prepares v6 24-mode MSL overview wind directly, warms overview terrain, and releases v5 terrain leases on AGL switch', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  (pinned.manifest as unknown as { mapData: { bytes: number; sha256: string } }).mapData = { bytes: 128, sha256: 'a'.repeat(64) };
+  const grid = { kind: 'regular-latlon' as const, width: 32, height: 32, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 31, 31];
+
+  const strides = fieldStrides(grid);
+  const terrainField = {
+    layer: OVERVIEW_TERRAIN_FIELD,
+    scale: OVERVIEW_TERRAIN_ENCODING.scale,
+    offset: OVERVIEW_TERRAIN_ENCODING.offset,
+    levels: strides.map(stride => ({ stride })),
+    shards: [{ ...shard, count: strides.length, bytes: strides.length * FIELD_CHUNK_BYTES }]
+  };
+  const terrainCells = new Uint8Array(FIELD_CHUNK_BYTES), tView = new DataView(terrainCells.buffer);
+  const stored1000 = Math.round(1000 * OVERVIEW_TERRAIN_ENCODING.scale) + OVERVIEW_TERRAIN_ENCODING.offset;
+  for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+    tView.setUint16(i * FIELD_CELL_BYTES, stored1000, true);
+    tView.setUint8(i * FIELD_CELL_BYTES + 2, STATUS_VALID);
+  }
+  const terrainChunk = toBytePlanes(terrainCells, FIELD_CELL_BYTES);
+
+  // 1) v6 24-mode overview: modes 12..23 carry WIND_MSL_HEIGHTS directly (`u = mode`), and `warmTerrain()` enables `groundAt`.
+  const v6Meta = JSON.parse(descriptor(frame));
+  v6Meta.version = 6;
+  v6Meta.overview = [stubLevel(2)];
+  v6Meta.fields = [terrainField];
+  const v6Chunk = (mode: number) => {
+    const u = new Float32Array(1024).fill(mode), v = new Float32Array(1024).fill(0), st = new Uint8Array(1024).fill(STATUS_VALID);
+    return encodeOverviewMode(u, v, st);
+  };
+  const v6Fetch = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, v6Meta));
+    const ov = /\/overview-(\d+)\/(\d+)(?:-(\d+))?$/.exec(path);
+    if (ov) {
+      const tiles = contractOverviewLayout(grid, Number(ov[1]), 6).tiles;
+      const lo = Number(ov[2]), hi = Number(ov[3] ?? ov[2]);
+      const out = new Uint8Array((hi - lo + 1) * WIND_OVERVIEW_CHUNK_BYTES);
+      for (let id = lo; id <= hi; id++) out.set(v6Chunk(Math.floor(id / tiles)), (id - lo) * WIND_OVERVIEW_CHUNK_BYTES);
+      return reply(out);
+    }
+    const tf = new RegExp(`/field-${OVERVIEW_TERRAIN_FIELD}/(\\d+)(?:-(\\d+))?$`).exec(path);
+    if (tf) {
+      const lo = Number(tf[1]), hi = Number(tf[2] ?? tf[1]);
+      const out = new Uint8Array((hi - lo + 1) * terrainChunk.length);
+      for (let i = 0; i <= hi - lo; i++) out.set(terrainChunk, i * terrainChunk.length);
+      return reply(out);
+    }
+    return new Response(null, { status: 404 });
+  });
+  const v6Source = src({ fetchImpl: v6Fetch });
+  expect(WIND_MSL_HEIGHTS.at(-1)).toBe(5500);
+  expect(WIND_OVERVIEW_MODES).toBe(24);
+  expect(await v6Source.load({ build: pinned, frame, bounds: [0, 0, 30, 30], overview: true, height: 5500, reference: 'msl' })).toBe('ready');
+  expect(v6Source.isOverview).toBe(true);
+  expect(v6Source.groundAt(10, 10)).toBeNull();
+  await v6Source.warmTerrain();
+  expect(v6Source.groundAt(10, 10)).toBeCloseTo(1000, 1);
+  expect(v6Source.hasHeight(5500, 'msl')).toBe(true);
+  expect(v6Source.sample(10, 10, 5500, 'msl')).toEqual({ status: 'valid', u: 23, v: 0 });
+  const v6Grid = await v6Source.prepareAsync(3500, { reference: 'msl', size: 16 });
+  expect(v6Grid?.height).toBe(3500);
+  expect(v6Source.sample(10, 10, 3500, 'msl')).toEqual({ status: 'valid', u: 21, v: 0 });
+
+  // Retain 750 m AGL alongside 3500 m MSL when trimming overview modes, and drop overview terrain when keepTerrain = false!
+  await v6Source.loadHeight(750, undefined, false, 'agl');
+  expect(v6Source.hasHeight(750, 'agl')).toBe(true);
+  v6Source.trimHeights(3500, 750, 'msl', 'agl');
+  expect(v6Source.hasHeight(3500, 'msl')).toBe(true);
+  expect(v6Source.hasHeight(750, 'agl')).toBe(true);
+  expect(v6Source.hasHeight(5500, 'msl')).toBe(false);
+  expect(v6Source.groundAt(10, 10)).toBeNull();
+
+  // 2) Retained v5 12-mode overview with `OVERVIEW_TERRAIN_FIELD` (1000 m terrain):
+  const v5Meta = JSON.parse(descriptor(frame));
+  v5Meta.version = 5;
+  v5Meta.overview = [stubLevel(2)];
+  v5Meta.fields = [terrainField];
+  const aglByMode = [0, 10, 20, 100, 250, 500, 1000, 1500, 2000, 3000, 4000, 0];
+  const v5Tile = scratchTile(mode => [(aglByMode[mode] ?? 0) / 100, 0, STATUS_VALID]);
+  const v5Fetch = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, v5Meta));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => v5Tile);
+    const tf = new RegExp(`/field-${OVERVIEW_TERRAIN_FIELD}/(\\d+)(?:-(\\d+))?$`).exec(path);
+    if (tf) {
+      const lo = Number(tf[1]), hi = Number(tf[2] ?? tf[1]);
+      const out = new Uint8Array((hi - lo + 1) * terrainChunk.length);
+      for (let i = 0; i <= hi - lo; i++) out.set(terrainChunk, i * terrainChunk.length);
+      return reply(out);
+    }
+    return new Response(null, { status: 404 });
+  });
+  const budget = createPreparationBudget(32 * 1024 * 1024);
+  const v5Cache = budgetCache(budget);
+  const v5Source = src({ fetchImpl: v5Fetch, cache: v5Cache, budget });
+  expect(await v5Source.load({ build: pinned, frame, bounds: [0, 0, 30, 30], overview: true, height: 2500, reference: 'msl' })).toBe('ready');
+  await v5Source.prepareAsync(2500, { reference: 'msl', size: 8 });
+  expect(v5Source.hasHeight(2500, 'msl')).toBe(true);
+  expect(v5Source.groundAt(10, 10)).toBeCloseTo(1000, 1);
+  expect(v5Source.sample(10, 10, 2500, 'msl')).toEqual({ status: 'valid', u: 15, v: 0 });
+  expect(v5Source.sample(10, 10, 750, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+
+  // Switching back to AGL ('surface') releases the v5 `field-mosaic` terrain lease and unused AGL modes!
+  v5Source.trimHeights('surface', undefined, 'agl');
+  expect(v5Source.groundAt(10, 10)).toBeNull();
+  v5Source.dispose();
+  v5Cache.evictUnreferenced();
+  expect(v5Cache.allocatedBytes).toBe(0);
+  expect(budget.used).toBe(0);
+});
+
+it('preserves fine-DEM below-terrain masks in the core-narrowed feather band instead of bleeding coarse overview wind through ridges', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.version = 6;
+  metadata.overview = [stubLevel(2), stubLevel(4), stubLevel(8)];
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 8, v: 0 }, levels: [{ height: 2300, wind: { u: 10, v: 0 } }, { height: 3000, wind: { u: 15, v: 0 } }] })));
+  // Fine DEM ridge at 2,200 m MSL, while coarse overview cell has open-air valid wind u = 12 m/s at 1,500 m MSL (mode 16).
+  const detailFine = toBytePlanes(fineTile(2200, 3000), WIND_FINE_CELL_BYTES);
+  const v6Chunk = () => encodeOverviewMode(new Float32Array(1024).fill(12), new Float32Array(1024).fill(0), new Uint8Array(1024).fill(STATUS_VALID));
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    const ov = /\/overview-(\d+)\/(\d+)(?:-(\d+))?$/.exec(path);
+    if (ov) {
+      const lo = Number(ov[2]), hi = Number(ov[3] ?? ov[2]);
+      const out = new Uint8Array((hi - lo + 1) * WIND_OVERVIEW_CHUNK_BYTES);
+      for (let id = lo; id <= hi; id++) out.set(v6Chunk(), (id - lo) * WIND_OVERVIEW_CHUNK_BYTES);
+      return reply(out);
+    }
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const seed = src({ fetchImpl: fetcher, cache });
+  expect(await seed.load({ build: pinned, frame, bounds: [0, 0, 140, 80], overview: true, height: 1500, reference: 'msl' })).toBe('ready');
+  seed.dispose();
+
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [0, 0, 140, 80], core: [10, 10, 20, 20], height: 1500, reference: 'msl' })).toBe('ready');
+  // Point (15, 19.5) is inside the outer 10% feather band (`0 < weight < 1`), and (15, 20) is at `weight = 0`:
+  // both are inside the 2,200 m fine-DEM ridge at 1,500 m MSL, so `field(1500, 'msl')` MUST return STATUS_NO_LIFT!
+  const mslField = source.field(1500, 'msl');
+  expect(mslField.sample(15, 19.5)).toEqual({ status: STATUS_NO_LIFT, u: null, v: null });
+  expect(mslField.sample(15, 20)).toEqual({ status: STATUS_NO_LIFT, u: null, v: null });
+  // Above the ridge at 2,500 m MSL, feathering blends smoothly as usual once overview is cached.
+  const seedHigh = src({ fetchImpl: fetcher, cache });
+  expect(await seedHigh.load({ build: pinned, frame, bounds: [0, 0, 140, 80], overview: true, height: 2500, reference: 'msl' })).toBe('ready');
+  seedHigh.dispose();
+  expect(source.field(2500, 'msl').sample(15, 19.5).status).toBe(STATUS_VALID);
 });

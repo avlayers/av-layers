@@ -1,5 +1,5 @@
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
-import { WIND_HEIGHTS } from '@av/contracts/wind-data';
+import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
@@ -11,10 +11,10 @@ function parseFlag(value: string | null): boolean | null {
   return value === '0' ? false : value === '1' ? true : null;
 }
 
-function parseWindHeight(value: string | null): 'surface' | number | 'lift' | null {
+function parseWindHeight(value: string | null, reference: AltitudeReference = 'agl'): 'surface' | number | 'lift' | null {
   if (value === 'surface' || value === 'lift') return value;
-  const n = finiteParam(value);
-  return n !== null && n > 0 ? WIND_HEIGHTS.reduce((best, stop) => Math.abs(stop - n) < Math.abs(best - n) ? stop : best) : null;
+  const n = finiteParam(value), stops: readonly number[] = reference === 'msl' ? WIND_MSL_HEIGHTS : WIND_HEIGHTS;
+  return n !== null && n > 0 ? stops.reduce((best, stop) => Math.abs(stop - n) < Math.abs(best - n) ? stop : best) : null;
 }
 
 /** "45.81400,6.24700" as a point. */
@@ -53,7 +53,7 @@ export function previewQuery(search: string, offline: boolean) {
     airspaceVisible: params.get('airspace') === '1' ? true : null,
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
-    windHeight: parseWindHeight(params.get('wheight')),
+    windHeight: parseWindHeight(params.get('wheight'), reference),
     units: units === 'metric' || units === 'imperial' ? units as UnitSystem : null,
     /** The flying site whose forecast the link opens. */
     site: parseSite(params.get('site')),

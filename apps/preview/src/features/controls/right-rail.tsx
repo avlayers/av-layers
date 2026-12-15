@@ -41,7 +41,7 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
         </button>
       </div>
       <ShortcutHelp />
-      <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
+      <WindChip height={intent.windHeight} reference={intent.reference} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
     </aside>
   );
 }

@@ -16,6 +16,7 @@ import { lonNear } from '../features/map/mercator';
 import { prefersReducedMotion } from '../platform/layout';
 // Eager: a lazy link builder saved 690 B gzip but left the ⋯ rows dead until its chunk loaded.
 import { googleMapsLink, meteoblueLink, windyLink, type ElsewhereView } from '../features/point/elsewhere';
+import { translateWindHeight } from '../features/wind/wind-model';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -86,14 +87,22 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
   /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
+  let pairedWindStop: { agl: number; msl: number; groundM: number | null } | null = null;
+  const localGroundM = (): number | null => {
+    const point = ctx.store.view.point.value;
+    const pointElev = point.open ? (point.elevationM ?? point.site?.altitude ?? null) : null;
+    if (pointElev !== null && Number.isFinite(pointElev)) return pointElev;
+    const center = live.map?.getCenter();
+    return center ? (live.wind?.groundAt?.(center.lat, center.lng) ?? null) : null;
+  };
   const showLayer = (
-    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible'>>,
+    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible'>>,
     mode: 'push' | 'replace' = 'push',
     afterIntent?: () => void
   ): void => {
     history.cancelRestore();
     live.timeline?.cancelGesture();
-    writer.intent({ ...patch, liftVisible: true, peeking: false });
+    writer.intent({ liftVisible: true, ...patch, peeking: false });
     afterIntent?.();
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
     ops.updateOverlay(); ops.syncChannels(); ops.writeUrl(mode);
@@ -122,7 +131,44 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     modelInView: model => ops.inView(model),
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
-    selectReference(reference) { showLayer({ reference }); },
+    selectReference(reference) {
+      const cur = ctx.intent();
+      if (reference === cur.reference) return;
+      const previousReference = cur.reference;
+      let nextHeight = cur.windHeight;
+      let fixedWindHeight = cur.fixedWindHeight;
+      let fixedMslWindHeight = cur.fixedMslWindHeight;
+      const ground = localGroundM();
+      if (typeof cur.windHeight === 'number') {
+        if (reference === 'msl' && pairedWindStop?.agl === cur.windHeight && pairedWindStop.groundM === ground) {
+          nextHeight = pairedWindStop.msl;
+        } else if (reference === 'agl' && pairedWindStop?.msl === cur.windHeight && pairedWindStop.groundM === ground) {
+          nextHeight = pairedWindStop.agl;
+        } else {
+          const translated = translateWindHeight(cur.windHeight, previousReference, reference, ground) as number;
+          pairedWindStop = reference === 'msl'
+            ? { agl: cur.windHeight, msl: translated, groundM: ground }
+            : { agl: translated, msl: cur.windHeight, groundM: ground };
+          nextHeight = translated;
+        }
+        if (reference === 'msl') fixedMslWindHeight = nextHeight as number;
+        else fixedWindHeight = nextHeight as number;
+      } else if (reference === 'msl' && ground !== null && (fixedMslWindHeight === undefined || fixedMslWindHeight <= ground)) {
+        fixedMslWindHeight = translateWindHeight(fixedWindHeight, 'agl', 'msl', ground) as number;
+      }
+      const keepHidden = !cur.liftVisible && cur.windVisible;
+      showLayer(
+        {
+          reference,
+          windHeight: nextHeight,
+          fixedWindHeight,
+          ...(fixedMslWindHeight !== undefined ? { fixedMslWindHeight } : {}),
+          ...(keepHidden ? { liftVisible: false } : {})
+        },
+        'push',
+        () => live.wind?.setReference?.(reference, previousReference, nextHeight)
+      );
+    },
     selectLayer(selected) {
       // Convergence draws as the Terrain and wave switch says, whichever of its layers was asked for.
       const layer = selected === 'lift' ? null : fieldOf(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
@@ -164,7 +210,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const view: ElsewhereView = {
         lat: at.lat, lon: lonNear(at.lon, 0), zoom: live.map?.getZoom() ?? 9, validMs: point.validMs ?? null, nowMs: Date.now(),
         model: ctx.build()?.manifest.model ?? intent.model, layer: intent.customLayer, wind: intent.windVisible ? intent.windHeight : null,
-        groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
+        reference: intent.reference, groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
       };
       return { Windy: windyLink(view), Meteoblue: meteoblueLink(view), 'Google Maps': googleMapsLink(view) };
     },

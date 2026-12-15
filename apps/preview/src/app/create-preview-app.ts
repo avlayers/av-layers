@@ -570,6 +570,7 @@ export function createPreviewApp(options: {
       read: readShown, hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
       height: () => ctx.intent().windHeight,
+      reference: () => ctx.intent().reference,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
       bounds: visibleBounds

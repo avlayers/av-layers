@@ -157,11 +157,44 @@ describe('route winds', () => {
     expect(requested.some(url => url.includes(`/field-${OVERVIEW_TERRAIN_FIELD}/`))).toBe(false);
   });
 
-  it('reads route winds cleanly on v6 24-mode overview frames', async () => {
+  it('reads route winds directly from v6 MSL overview modes without fetching overview-terrain-m', async () => {
     const { build, descriptor } = makeBuild(true, 6);
-    const { fetchImpl } = makeFetch(descriptor, 1800);
+    const { fetchImpl, requested } = makeFetch(descriptor, 1800);
     const reader = new RouteWinds('https://api.test', new WindDataCache(), fetchImpl);
-    const winds = await reader.read(build, [{ atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 }], () => 800, [2050], new AbortController().signal);
-    expect(winds).toEqual([{ atM: 0, heightM: 2050, fromDeg: 270, mps: 2.5 }]);
+    const samples: RouteSample[] = [
+      { atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 },
+      { atM: 10000, lat: 46.75, lon: 6.75, frame: 'f001', leg: 0, etaMs: 0 }
+    ];
+    const groundM = (atM: number) => atM === 0 ? 800 : 2800;
+    const winds = await reader.read(build, samples, groundM, [1500, 2050, 2830, 5000], new AbortController().signal);
+    const byPoint = (atM: number) => winds.filter(w => w.atM === atM).map(w => ({ heightM: w.heightM, mps: Number(w.mps.toFixed(2)) }));
+
+    // Valley (fine DEM 800 m, coarse terrain 1800 m): v6 constant-MSL overview reads open valley air at 1500 m MSL
+    // and true un-shifted 2050/2830/5000 m MSL without coarse-terrain distortion or 4000 m AGL cap.
+    expect(byPoint(0)).toEqual([
+      { heightM: 1500, mps: 15 },
+      { heightM: 2050, mps: 20.5 },
+      { heightM: 2830, mps: 28.3 },
+      { heightM: 5000, mps: 50 }
+    ]);
+    // Peak (fine DEM 2800 m): 1500/2050/2830 m MSL are within MIN_AGL_M (60 m) of ground -> skipped; 5000 m MSL reads 50 m/s.
+    expect(byPoint(10000)).toEqual([{ heightM: 5000, mps: 50 }]);
+    expect(requested.some(url => url.includes(`/field-${OVERVIEW_TERRAIN_FIELD}/`))).toBe(false);
+
+    // High plateau (fine DEM 3600 m, between 3500 m and 4500 m MSL stops): 3750, 4000, 4250 m MSL blend 'surface' (0 m/s at 3610 m)
+    // to 4500 m MSL (45 m/s) instead of dropping low-level barbs because 3500 m MSL is below ground!
+    const highWinds = await reader.read(build, [{ atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 }], () => 3600, [3750, 4000, 4250], new AbortController().signal);
+    expect(highWinds.map(w => ({ heightM: w.heightM, mps: Number(w.mps.toFixed(2)) }))).toEqual([
+      { heightM: 3750, mps: Number((45 * (3750 - 3610) / (4500 - 3610)).toFixed(2)) },
+      { heightM: 4000, mps: Number((45 * (4000 - 3610) / (4500 - 3610)).toFixed(2)) },
+      { heightM: 4250, mps: Number((45 * (4250 - 3610) / (4500 - 3610)).toFixed(2)) }
+    ]);
+
+    // Tight shared cache (holds only descriptor + 2 overview chunks = 32 KiB + 2 * 5120 B = 43,008 B):
+    // unpinning older bracket modes via trimHeights lets all 5 consecutive brackets read without WindCapacityError!
+    const tightCache = new WindDataCache(45_000, 64);
+    const tightReader = new RouteWinds('https://api.test', tightCache, fetchImpl);
+    const multiBand = await tightReader.read(build, [{ atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 }], () => 800, [1250, 1750, 2250, 2750, 3250, 4000], new AbortController().signal);
+    expect(multiBand.map(w => w.heightM).sort((a, b) => a - b)).toEqual([1250, 1750, 2250, 2750, 3250, 4000]);
   });
 });

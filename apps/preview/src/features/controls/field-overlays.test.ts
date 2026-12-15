@@ -29,10 +29,14 @@ it('names the Field of a drawn layer, and the layer Convergence draws', () => {
   expect([convergenceLayer(true), convergenceLayer(false)]).toEqual(['bl-w', 'bl-convergence']);
 });
 
-it('dims AGL/MSL off Lift, and says Cloud base is MSL only', () => {
+it('dims AGL/MSL off Lift unless wind is active, and keeps Cloud base MSL only until wind is on a numeric stop', () => {
   expect(referenceOff(null)).toBeNull();
-  expect(referenceOff('star-rating')).toBe('Lift only');
+  expect(referenceOff('star-rating')).toBe('Lift or wind only');
+  expect(referenceOff('star-rating', true)).toBeNull();
+  expect(referenceOff('star-rating', true, false)).toBeNull();
   expect(referenceOff('surface-lcl-msl')).toBe('MSL only');
+  expect(referenceOff('surface-lcl-msl', true, false)).toBe('MSL only');
+  expect(referenceOff('surface-lcl-msl', true, true)).toBeNull();
   expect(fieldOf('surface-lcl-msl')).toBe('surface-lcl-msl');
   expect(asRowField(fieldOf('surface-lcl-msl'))).toBeNull();
 });

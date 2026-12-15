@@ -18,6 +18,7 @@ interface ReticleOptions {
   /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
   wind(lat: number, lon: number): { u: number | null; v: number | null } | null;
   height(): WindHeight;
+  reference?(): 'agl' | 'msl';
   units(): UnitSystem;
   hazards?: HazardLookup;
   /** False while peeking, a model is pending or the run has expired. */
@@ -41,13 +42,15 @@ export interface MapReticle {
  * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
  * barb colour for the arrow, which calm air hides.
  */
-export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup) {
+export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);
   const wind = speed === null ? '' : swatchHtml(`${speed} ${windSpeedUnitLabel(units)}`, swatch) + (flow!.directionDeg === null ? '' : `<span>${compassPoint(flow!.directionDeg)}</span>`);
+  const baseTag = wind && height !== 'surface' ? compactWindHeight(height, units) : '';
+  const tag = baseTag && typeof height === 'number' && reference === 'msl' ? `${baseTag} MSL` : baseTag;
   return {
-    field: readout ? readoutHtml(readout, units, hazards) : '', wind, tag: wind && height !== 'surface' ? compactWindHeight(height, units) : '',
+    field: readout ? readoutHtml(readout, units, hazards) : '', wind, tag,
     fromDeg: wind ? flow!.directionDeg : null, arrow: swatch?.bg ?? null,
     // Calm reads as no arrow, as on the Windgram's tile.
     calm: speed === null || classifyParagliderWind(flow!.speedMps!) === 'calm'
@@ -107,7 +110,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     at = { lat: lngLat.lat, lon: lngLat.lng };
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
-    const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units, options.hazards);
+    const parts = reticleParts(readout, options.wind(at.lat, at.lon), options.height(), units, options.hazards, options.reference?.() ?? 'agl');
     field.innerHTML = parts.field;
     wind.innerHTML = parts.wind;
     tag.textContent = parts.tag;

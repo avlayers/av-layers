@@ -47,9 +47,10 @@ export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
 /** Why Convergence lines draw nothing over Cloud base, which draws its own. */
 export const CLOUD_BASE_LINES = 'Hidden over Cloud base';
-const REFERENCE_OFF = 'Lift only';
-/** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift), or null where it does. */
-export const referenceOff = (layer: LayerId | null): string | null => layer === null ? null : layer === 'surface-lcl-msl' ? 'MSL only' : REFERENCE_OFF;
+const REFERENCE_OFF = 'Lift or wind only';
+/** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift) and wind state, or null where it does. */
+export const referenceOff = (layer: LayerId | null, windActive = false, numericWind = true): string | null =>
+  layer === null ? null : layer === 'surface-lcl-msl' ? (windActive && numericWind ? null : 'MSL only') : windActive ? null : REFERENCE_OFF;
 
 /** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
 export interface StoredFields {

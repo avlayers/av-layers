@@ -18,9 +18,11 @@ export interface WindPreparedGrid {
 export interface WindPreparationOptions {
   readonly signal?: AbortSignal;
   readonly size?: number;
+  readonly reference?: 'agl' | 'msl';
 }
 export interface WindPreparationTask {
   readonly height: WindHeight;
+  readonly slot?: string;
   readonly controller: AbortController;
   step(): boolean;
   finish(): WindPreparedGrid;
@@ -52,7 +54,7 @@ export function preparedBounds(bounds: GeographicBounds): GeographicBounds {
 export class WindPreparedGrids {
   /** Bytes allocated to retained and in-progress grids. */
   bytes = 0;
-  private readonly grids = new Map<string, { grid: WindPreparedGrid; release(): void; shared(): boolean }>();
+  private readonly grids = new Map<string, { grid: WindPreparedGrid; slot: string; release(): void; shared(): boolean }>();
   private preparing?: WindPreparationTask;
   constructor(private readonly budget?: PreparationBudget, private readonly limit: () => number = () => 4) {}
 
@@ -77,7 +79,7 @@ export class WindPreparedGrids {
    */
   begin(key: string, height: WindHeight, size: number, bounds: GeographicBounds, priority: RequestPriority,
     sample: (lat: number, lon: number) => { status: string; u: number | null; v: number | null }, live: () => boolean,
-    rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null): WindPreparedGrid | WindPreparationTask {
+    rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null, slot = String(height)): WindPreparedGrid | WindPreparationTask {
     this.preparing?.cancel();
     const cached = this.grids.get(key);
     if (cached) { this.touch(key); return cached.grid; }
@@ -108,7 +110,7 @@ export class WindPreparedGrids {
       if (!live()) throw new DOMException('Wind preparation superseded', 'AbortError');
     };
     const task: WindPreparationTask = {
-      height, controller,
+      height, slot, controller,
       step: () => {
         check();
         if (fill === undefined) fill = rows?.([west, south, east, north], size) ?? null;
@@ -124,7 +126,7 @@ export class WindPreparedGrids {
       },
       finish: () => {
         check(); settled = true;
-        this.grids.set(key, { grid, release, shared: () => references > 1 });
+        this.grids.set(key, { grid, slot, release, shared: () => references > 1 });
         if (this.preparing === task) this.preparing = undefined;
         return grid;
       },
@@ -140,9 +142,10 @@ export class WindPreparedGrids {
   }
 
   /** Release grids for other heights and cancel an unfinished preparation of another height. */
-  trim(height: WindHeight): void {
-    if (this.preparing && this.preparing.height !== height) this.preparing.cancel();
-    for (const [key, item] of this.grids) if (item.grid.height !== height) { item.release(); this.grids.delete(key); }
+  trim(height: WindHeight | string): void {
+    const slot = String(height);
+    if (this.preparing && (this.preparing.slot ?? String(this.preparing.height)) !== slot) this.preparing.cancel();
+    for (const [key, item] of this.grids) if (item.slot !== slot) { item.release(); this.grids.delete(key); }
   }
 
   clear(): void {

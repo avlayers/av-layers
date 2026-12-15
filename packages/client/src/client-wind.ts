@@ -1,28 +1,37 @@
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, OVERVIEW_TERRAIN_FIELD, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_FRAME_VERSION, WIND_HEIGHTS, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
+import { FieldMapSource, sampleFieldMosaic, type FieldMosaic } from './client-field-map.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
 import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, validateChunk, values } from './client-wind-sampling.ts';
-import { WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
+import { WIND_FIELD_SAMPLER_BYTES, WIND_FIELD_SLOTS, WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 import { loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 export { isTransientNumericError } from './client-wind-transport.ts';
-export { WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
+export { WIND_FIELD_SAMPLER_BYTES, WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
 export { WIND_PREPARED_GRID_BYTES, preparedBounds, preparedGridSerial, type WindPreparedGrid } from './client-wind-preparation.ts';
 
 type WindStatus = 'valid' | 'unavailable' | 'outside' | 'no-lift';
 interface WindSample { status: WindStatus; u: number | null; v: number | null }
 type WindHeight = 'surface' | number | 'lift';
+export type WindReference = 'agl' | 'msl';
+const windKey = (height: WindHeight, reference: WindReference = 'agl'): string =>
+  typeof height === 'number' ? `${reference}:${height}` : height;
+/** AGL overview heights needed to bracket `mslM - datum` on retained v5 builds (`datum >= -500 m`). */
+function v5MslHeights(mslM: number): WindHeight[] {
+  const ceiling = mslM + 500, above = WIND_HEIGHTS.findIndex(h => h >= ceiling);
+  return ['surface', ...(above < 0 ? WIND_HEIGHTS : WIND_HEIGHTS.slice(0, above + 1))];
+}
 /**
  * One overview level over the loaded tiles. Each published chunk holds one wind height (mode),
  * so `modes` fills as heights are asked for: mode → tile → chunk.
  */
-interface Overview { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; tiles: number[]; root: string; modes: Map<number, Map<number, DataView>>; loading: Map<number, Promise<void>>; /** Mode asked for last. */ wanted?: number }
+interface Overview { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; tiles: number[]; root: string; modes: Map<number, Map<number, DataView>>; loading: Map<number, Promise<void>>; /** Mode asked for last (`-1` while retained-v5 MSL modes are active). */ wanted?: number; terrain?: FieldMosaic | null; terrainLoading?: Promise<void>; terrainWanted?: boolean }
 /** Lightweight overview metadata used to feather a core-narrowed detail view via live cache lookups. */
 interface SeamOverviewLevel { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; chunkBytes: number; coreTiles: number[] }
 interface SeamOverviewState { root: string; outerBounds: GeographicBounds; levels: SeamOverviewLevel[] }
@@ -53,8 +62,7 @@ const empty = (status: WindStatus): WindSample => ({ status, u: null, v: null })
 const emptyStatus = (status: number) => empty(status === STATUS_NO_LIFT ? 'no-lift' : status === STATUS_OUTSIDE ? 'outside' : 'unavailable');
 const statusCode = (status: WindStatus) => status === 'valid' ? STATUS_VALID : status === 'no-lift' ? STATUS_NO_LIFT : status === 'outside' ? STATUS_OUTSIDE : STATUS_UNAVAILABLE;
 const DETAIL_MAX_BYTES = WIND_NUMERIC_BYTES / 2 - WIND_FRAME_LIMIT, SINGLE_VIEW_MAX_BYTES = WIND_NUMERIC_BYTES - WIND_FRAME_LIMIT;
-const FIELD_SLOTS = 8192;
-export const WIND_FIELD_SAMPLER_BYTES = FIELD_SLOTS * 17;
+const FIELD_SLOTS = WIND_FIELD_SLOTS;
 const OUTSIDE_WIND = decodePackedWindChunk(encodeWindColumns([null], 1));
 
 interface WindSourceOptions extends WindTransportOptions {
@@ -71,7 +79,7 @@ interface WindSourceOptions extends WindTransportOptions {
  */
 export class WindDataSource {
   private controller?: AbortController;
-  private current?: { build: PinnedBuild; bounds: GeographicBounds; tileSize: number; fineTileSize: number; native: Grid; fineGrid: Grid; nativeGeometry: GridGeometry; fineGeometry: GridGeometry; wind: Map<number, PackedWindChunk>; fine: Map<number, DataView>; windMask?: TileMask; fineMask?: TileMask; overview?: Overview; seam?: SeamOverviewState };
+  private current?: { build: PinnedBuild; version: number; hasOverviewTerrain: boolean; bounds: GeographicBounds; tileSize: number; fineTileSize: number; native: Grid; fineGrid: Grid; nativeGeometry: GridGeometry; fineGeometry: GridGeometry; wind: Map<number, PackedWindChunk>; fine: Map<number, DataView>; windMask?: TileMask; fineMask?: TileMask; overview?: Overview; seam?: SeamOverviewState };
   private generation = 0;
   private disposed = false;
   private pending: Promise<unknown> = Promise.resolve();
@@ -120,13 +128,24 @@ export class WindDataSource {
     return this.current?.overview?.stride ?? null;
   }
 
-  hasField(height: WindHeight): boolean {
-    return !!this.current && this.current.build.expiresAtMs > Date.now() && this.fields.has(height);
+  /** Loaded map-data frame version, or null before load. */
+  get frameVersion(): number | null {
+    return this.current?.version ?? null;
+  }
+
+  private clearCurrent(): void {
+    const overview = this.current?.overview;
+    if (overview) { overview.terrainWanted = false; overview.terrain?.release(); overview.terrain = undefined; }
+    this.current = undefined;
+  }
+
+  hasField(height: WindHeight, reference: WindReference = 'agl'): boolean {
+    return !!this.current && this.current.build.expiresAtMs > Date.now() && this.fields.has(windKey(height, reference));
   }
 
   /** Fast direct-mapped quantized field sampler (~220 m cells, zero heap allocation) for 60fps map rendering. */
-  field(height: WindHeight): { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } } {
-    const cached = this.fields.get(height);
+  field(height: WindHeight, reference: WindReference = 'agl'): { sample(lat: number, lon: number): { u: number | null; v: number | null; status: number } } {
+    const key = windKey(height, reference), cached = this.fields.get(key);
     if (cached) return cached.field;
     if (this.disposed) return { sample: () => ({ u: null, v: null, status: STATUS_UNAVAILABLE }) };
     if (this.fields.size >= 4) {
@@ -143,10 +162,10 @@ export class WindDataSource {
     const field = {
       sample: (lat: number, lon: number) => {
         if (!this.current || this.current.build.expiresAtMs <= Date.now()) {
-          this.current = undefined; out.status = STATUS_UNAVAILABLE; out.u = out.v = null; return out;
+          this.clearCurrent(); out.status = STATUS_UNAVAILABLE; out.u = out.v = null; return out;
         }
         if (!storage) {
-          const sample = this.sampleRender(lat, lon, height);
+          const sample = this.sampleRender(lat, lon, height, reference);
           out.status = statusCode(sample.status);
           out.u = sample.u; out.v = sample.v; return out;
         }
@@ -162,14 +181,14 @@ export class WindDataSource {
           out.status = st; out.u = st === STATUS_VALID ? uv[slot * 2] : null; out.v = st === STATUS_VALID ? uv[slot * 2 + 1] : null;
           return out;
         }
-        const s = this.sampleRender(lat, wrapped, height), st = statusCode(s.status);
+        const s = this.sampleRender(lat, wrapped, height, reference), st = statusCode(s.status);
         keys[slot] = tag; statuses[slot] = st;
         uv[slot * 2] = s.u ?? 0; uv[slot * 2 + 1] = s.v ?? 0;
         out.status = st; out.u = s.u; out.v = s.v;
         return out;
       }
     };
-    this.fields.set(height, { field, dispose: () => { storage = undefined; lease?.release(); } });
+    this.fields.set(key, { field, dispose: () => { storage = undefined; lease?.release(); } });
     return field;
   }
 
@@ -177,26 +196,27 @@ export class WindDataSource {
    * Quantized rendered lattice for the admitted extent. Sampling runs against the scientific
    * sampler once per retained frame; selection only uploads the returned bytes.
    */
-  hasPrepared(height: WindHeight, size = DEFAULT_PREPARED_GRID_SIZE): boolean {
-    return !!this.current && this.current.build.expiresAtMs > Date.now() && this.prepared.has(`${this.generation}:${height}:${size}`);
+  hasPrepared(height: WindHeight, size = DEFAULT_PREPARED_GRID_SIZE, reference: WindReference = 'agl'): boolean {
+    return !!this.current && this.current.build.expiresAtMs > Date.now() && this.prepared.has(`${this.generation}:${windKey(height, reference)}:${size}`);
   }
 
-  prepare(height: WindHeight, size = DEFAULT_PREPARED_GRID_SIZE): WindPreparedGrid | null {
-    this.aimHorizon(height);
-    const task = this.beginPreparation(height, size);
+  prepare(height: WindHeight, size = DEFAULT_PREPARED_GRID_SIZE, reference: WindReference = 'agl'): WindPreparedGrid | null {
+    this.aimHorizon(height, reference);
+    const task = this.beginPreparation(height, size, reference);
     return task && 'step' in task ? finishPreparation(task) : task;
   }
 
   /** Yield between small row batches; a new preparation, load or disposal cancels unfinished work. */
   async prepareAsync(height: WindHeight, options: WindPreparationOptions = {}): Promise<WindPreparedGrid | null> {
+    const reference = options.reference ?? 'agl';
     options.signal?.throwIfAborted();
     // Native detail and a loaded overview height start sampling in this turn.
-    if (!this.hasHeight(height) && overviewMode(height) >= 0) {
-      await this.loadHeight(height, options.signal);
+    if (!this.hasHeight(height, reference) && this.canLoadOverviewHeight(height, reference)) {
+      await this.loadHeight(height, options.signal, true, reference);
       options.signal?.throwIfAborted();
     }
-    this.aimHorizon(height);
-    const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE);
+    this.aimHorizon(height, reference);
+    const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE, reference);
     // An overview grid is small: on a regular lat/lon grid its rows fill in a few milliseconds, and the hour on screen
     // (a pilot's switch) finishes in one turn on any grid; other hours' projected grids stay sliced.
     const whole = !!this.current?.overview && (this.current.native.kind === 'regular-latlon' || this.transport.foreground);
@@ -204,12 +224,19 @@ export class WindDataSource {
   }
 
   /** Marks the prepared grids of `heights` as just used, so warming the rest of them evicts other heights first. */
-  keepHeights(heights: readonly WindHeight[]): void {
-    for (const height of heights) this.prepared.touch(`${this.generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`);
+  keepHeights(heights: readonly WindHeight[], reference: WindReference = 'agl'): void {
+    for (const height of heights) this.prepared.touch(`${this.generation}:${windKey(height, reference)}:${DEFAULT_PREPARED_GRID_SIZE}`);
   }
 
-  private overviewTasks(grid: Grid, overview: Overview, mode: number): WindChunkTask[] {
-    const kind = `overview-${overview.stride}`, bytes = windOverviewLayout(grid, overview.stride).chunkBytes;
+  private canLoadOverviewHeight(height: WindHeight, reference: WindReference): boolean {
+    const current = this.current;
+    if (!current?.overview) return false;
+    if (overviewMode(height, reference, current.version) >= 0) return true;
+    return reference === 'msl' && typeof height === 'number' && current.version < 6 && current.hasOverviewTerrain;
+  }
+
+  private overviewTasks(grid: Grid, overview: Overview, mode: number, version = WIND_FRAME_VERSION): WindChunkTask[] {
+    const kind = `overview-${overview.stride}`, bytes = windOverviewLayout(grid, overview.stride, version).chunkBytes;
     return overview.tiles.map(tile => ({ kind, tile: overviewChunkId(mode, tile, overview.tileCount), bytes }));
   }
 
@@ -219,42 +246,66 @@ export class WindDataSource {
    * request and nothing stays pinned. Zoomed in, every height is loaded: its grid is prepared at background
    * priority when this source has no other preparation running. Capacity or abort just stops it.
    */
-  async warmHeight(height: WindHeight, signal: AbortSignal): Promise<void> {
-    const current = this.current, overview = current?.overview, mode = overviewMode(height);
+  async warmHeight(height: WindHeight, signal: AbortSignal, reference: WindReference = 'agl'): Promise<void> {
+    const current = this.current, overview = current?.overview, mode = overviewMode(height, reference, current?.version);
     if (!current || signal.aborted || mode < 0 && !!overview) return;
     try {
       if (overview) {
         if (overview.modes.has(mode) || overview.loading.has(mode)) return;
-        const tasks = this.overviewTasks(current.native, overview, mode);
+        const tasks = this.overviewTasks(current.native, overview, mode, current.version);
         // Its own background transport: background lanes and request priority, and nothing held once it returns.
         const transport = new WindTransport(this.cache, this.budget, this.options, 'background');
         try { await transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, signal, (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true); }
         finally { transport.releaseAll(); }
         return;
       }
-      if (this.hasPrepared(height) || this.prepared.busy) return;
-      const generation = this.generation;
-      const task = this.prepared.begin(`${generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`, height, DEFAULT_PREPARED_GRID_SIZE, current.bounds, 'background', (lat, lon) => this.sampleRender(lat, lon, height),
-        () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now());
+      if (this.hasPrepared(height, DEFAULT_PREPARED_GRID_SIZE, reference) || this.prepared.busy) return;
+      const generation = this.generation, wKey = windKey(height, reference);
+      const task = this.prepared.begin(`${generation}:${wKey}:${DEFAULT_PREPARED_GRID_SIZE}`, height, DEFAULT_PREPARED_GRID_SIZE, current.bounds, 'background', (lat, lon) => this.sampleRender(lat, lon, height, reference),
+        () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now(), undefined, wKey);
       if ('step' in task) await finishPreparationSliced(task, signal);
     } catch { /* Warming is best effort: a capacity limit, failure or abort leaves the switch to load as before. */ }
   }
 
   /** Reclaim historical heights while retaining the active height (and optional companion overview height) across the timeline. */
-  trimHeights(height: WindHeight, retain?: WindHeight): void {
-    this.prepared.trim(height);
-    for (const [key, item] of this.fields) if (key !== height) { item.dispose(); this.fields.delete(key); }
+  trimHeights(height: WindHeight, retain?: WindHeight, reference: WindReference = 'agl', retainReference: WindReference = 'agl', keepTerrain = false): void {
+    const current = this.current, wKey = windKey(height, reference);
+    this.prepared.trim(wKey);
+    for (const [key, item] of this.fields) if (key !== wKey) { item.dispose(); this.fields.delete(key); }
+    if (!current?.overview) return;
+    const extra = retain !== undefined ? overviewMode(retain, retainReference, current.version) : -1;
+    if (reference === 'msl' && typeof height === 'number' && current.version < 6) {
+      if (!this.hasHeight(height, 'msl')) return;
+      const keepSet = new Set(v5MslHeights(height).map(h => overviewMode(h, 'agl', current.version)).filter(m => m >= 0));
+      if (extra >= 0) keepSet.add(extra);
+      this.keepModes(keepSet, wKey, true);
+      return;
+    }
     // Other heights' overview chunks go back to the cache, unless `height` itself is not loaded yet.
-    const keep = overviewMode(height);
-    if (this.current?.overview?.modes.has(keep)) { this.dropModes(keep, height, retain !== undefined ? overviewMode(retain) : -1); this.aimHorizon(height); }
+    const keep = overviewMode(height, reference, current.version);
+    if (current.overview.modes.has(keep)) {
+      const keepSet = new Set([keep]);
+      if (extra >= 0) keepSet.add(extra);
+      this.keepModes(keepSet, wKey, keepTerrain);
+      this.aimHorizon(height, reference);
+    } else if (!keepTerrain) {
+      current.overview.terrainWanted = false;
+      current.overview.terrain?.release();
+      current.overview.terrain = undefined;
+    }
   }
 
-  /** Releases every loaded overview height but `keep` (and optional `extra`), with its prepared grids and samplers. */
-  private dropModes(keep: number, kept: WindHeight, extra = -1): void {
+  /** Releases every loaded overview height outside `keep`, with its prepared grids, samplers, and unused overview terrain. */
+  private keepModes(keep: ReadonlySet<number>, kept: string, keepTerrain = false): void {
     const overview = this.current?.overview;
     if (!overview) return;
+    if (!keepTerrain) {
+      overview.terrainWanted = false;
+      overview.terrain?.release();
+      overview.terrain = undefined;
+    }
     for (const mode of [...overview.modes.keys()]) {
-      if (mode === keep || mode === extra) continue;
+      if (keep.has(mode)) continue;
       overview.modes.delete(mode);
       const first = mode * overview.tileCount, prefix = `${overview.root}/overview-${overview.stride}/`;
       for (const entry of [...this.transport.held]) {
@@ -267,24 +318,24 @@ export class WindDataSource {
   }
 
   /** The horizon estimate follows the overview height in use. */
-  private aimHorizon(height: WindHeight): void {
-    const current = this.current, overview = current?.overview, mode = overviewMode(height);
-    if (!current || !overview || !overview.modes.has(mode)) return;
+  private aimHorizon(height: WindHeight, reference: WindReference = 'agl'): void {
+    const current = this.current, overview = current?.overview, mode = overviewMode(height, reference, current?.version);
+    if (!current || !overview || mode < 0 || !overview.modes.has(mode)) return;
     overview.wanted = mode;
-    this.horizonResources = { root: overview.root, tasks: this.overviewTasks(current.native, overview, mode) };
+    this.horizonResources = { root: overview.root, tasks: this.overviewTasks(current.native, overview, mode, current.version) };
   }
 
-  private beginPreparation(height: WindHeight, size: number): WindPreparedGrid | WindPreparationTask | null {
+  private beginPreparation(height: WindHeight, size: number, reference: WindReference = 'agl'): WindPreparedGrid | WindPreparationTask | null {
     const current = this.current;
     if (!current || current.build.expiresAtMs <= Date.now()) return null;
     if (!Number.isSafeInteger(size) || size < 1 || size > 1024) throw new RangeError('Invalid wind preparation size');
     if (height !== 'surface' && height !== 'lift' && (!Number.isFinite(height) || height < 0)) throw new RangeError('Invalid AGL height');
     // An overview height still to be fetched has nothing to sample yet; `prepareAsync` fetches it first.
-    if (overviewMode(height) >= 0 && !this.hasHeight(height)) return null;
-    const generation = this.generation;
-    return this.prepared.begin(`${generation}:${height}:${size}`, height, size, current.bounds, this.priority, (lat, lon) => this.sampleRender(lat, lon, height),
+    if (this.canLoadOverviewHeight(height, reference) && !this.hasHeight(height, reference)) return null;
+    const generation = this.generation, wKey = windKey(height, reference);
+    return this.prepared.begin(`${generation}:${wKey}:${size}`, height, size, current.bounds, this.priority, (lat, lon) => this.sampleRender(lat, lon, height, reference),
       () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now(),
-      (bounds, lattice) => this.overviewRows(current, height, bounds, lattice));
+      (bounds, lattice) => this.overviewRows(current, height, reference, bounds, lattice), wKey);
   }
 
   /**
@@ -292,8 +343,9 @@ export class WindDataSource {
    * columns and rows independently. It applies the rules of `sample` and `sampleOverview` with the
    * per-axis work done once, and writes the same bytes.
    */
-  private overviewRows(current: NonNullable<WindDataSource['current']>, height: WindHeight, bounds: GeographicBounds, lattice: number): WindRowFiller | null {
-    const overview = current.overview, grid = current.native, data = overview?.modes.get(overviewMode(height));
+  private overviewRows(current: NonNullable<WindDataSource['current']>, height: WindHeight, reference: WindReference, bounds: GeographicBounds, lattice: number): WindRowFiller | null {
+    const overview = current.overview, grid = current.native, mode = overviewMode(height, reference, current.version);
+    const data = mode >= 0 ? overview?.modes.get(mode) : undefined;
     if (!overview || !data || grid.kind !== 'regular-latlon') return null;
     const [west, south, east, north] = bounds, span = east - west, { stride, width, height: rows, tilesAcross } = overview, size = WIND_OVERVIEW_TILE_SIZE;
     const limits = [current.bounds, current.build.manifest.descriptors.bounds] as const;
@@ -355,8 +407,8 @@ export class WindDataSource {
    * wind height per chunk: `height` picks the one fetched now, and `loadHeight` or `prepareAsync` fetches others on demand.
    * `overview` loads an overview level whatever the view's width.
    */
-  async load({ build, frame, bounds, core, signal, finerThan, height = 'surface', overview = false }: { build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds; signal?: AbortSignal; finerThan?: number; height?: WindHeight; overview?: boolean }): Promise<'ready' | 'unavailable'> {
-    this.controller?.abort(); this.current = undefined; this.admitted = null; this.horizonResources = undefined; this.prepared.clear(); this.generation++;
+  async load({ build, frame, bounds, core, signal, finerThan, height = 'surface', reference = 'agl', overview = false }: { build: PinnedBuild; frame: string; bounds: GeographicBounds; core?: GeographicBounds; signal?: AbortSignal; finerThan?: number; height?: WindHeight; reference?: WindReference; overview?: boolean }): Promise<'ready' | 'unavailable'> {
+    this.controller?.abort(); this.clearCurrent(); this.admitted = null; this.horizonResources = undefined; this.prepared.clear(); this.generation++;
     if (this.disposed) throw new Error('Wind source is disposed');
     const controller = new AbortController(); this.controller = controller;
     const previous = this.pending;
@@ -377,7 +429,7 @@ export class WindDataSource {
       this.active = controller;
       const abort = () => this.transport.releaseAll();
       waiting.addEventListener('abort', abort, { once: true });
-      try { return await this.loadView(build, frame, bounds, controller, signal, core, finerThan, height, overview); }
+      try { return await this.loadView(build, frame, bounds, controller, signal, core, finerThan, height, reference, overview); }
       finally { waiting.removeEventListener('abort', abort); }
     } finally {
       if (this.active === controller) {
@@ -388,7 +440,7 @@ export class WindDataSource {
     }
   }
 
-  private async loadView(build: PinnedBuild, frame: string, bounds: GeographicBounds, controller: AbortController, signal?: AbortSignal, core?: GeographicBounds, finerThan?: number, height: WindHeight = 'surface', overviewOnly = false): Promise<'ready' | 'unavailable'> {
+  private async loadView(build: PinnedBuild, frame: string, bounds: GeographicBounds, controller: AbortController, signal?: AbortSignal, core?: GeographicBounds, finerThan?: number, height: WindHeight = 'surface', reference: WindReference = 'agl', overviewOnly = false): Promise<'ready' | 'unavailable'> {
     if (build.expiresAtMs <= Date.now() || Date.parse(build.manifest.expiresAt) !== build.expiresAtMs) return 'unavailable';
     if (this.cache.isBuildUnavailable(build.manifest.buildId)) return 'unavailable';
     if (!build.manifest.frames.slice(0, build.manifest.mapFrameCount ?? build.manifest.frames.length).some(item => item.id === frame)) return 'unavailable';
@@ -429,21 +481,21 @@ export class WindDataSource {
       add(core);
       return list;
     };
-    // A height the overview does not carry still loads the view; sampling it reports unavailable.
-    const mode = Math.max(0, overviewMode(height));
+    // A height the overview does not carry still loads the view; sampling it reports unavailable (or v5 MSL fallback loads on demand).
+    const rawMode = overviewMode(height, reference, descriptor.version), mode = Math.max(0, rawMode);
     const selectOverview = () => {
       let selected: { overview: Overview; tasks: WindChunkTask[]; bounds: GeographicBounds } | undefined;
       let partial: typeof selected;
       const levels = [...(descriptor.overview ?? [])].filter(level => finerThan === undefined || level.stride < finerThan).sort((a, b) => a.stride - b.stride);
       for (const level of levels) {
-        const layout = windOverviewLayout(native.grid, level.stride);
+        const layout = windOverviewLayout(native.grid, level.stride, descriptor.version);
         let horizonChoice: typeof selected, partialChoice: typeof selected;
         for (const extent of extents()) {
           const tiles = tilesForBounds(native.grid, extent, WIND_OVERVIEW_TILE_SIZE * level.stride, level.stride * 2);
           if (!tiles || tiles.length * layout.chunkBytes > DETAIL_MAX_BYTES) continue;
           const overview: Overview = { stride: level.stride, width: layout.width, height: layout.height, tilesAcross: Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE), tileCount: layout.tiles, tiles, root,
             modes: new Map([[mode, new Map<number, DataView>()]]), loading: new Map<number, Promise<void>>() };
-          const tasks = this.overviewTasks(native.grid, overview, mode);
+          const tasks = this.overviewTasks(native.grid, overview, mode, descriptor.version);
           const candidate = { overview, tasks, bounds: extent };
           const single = this.cache.horizonCost(root, tasks, 1);
           const incoming = tasks.reduce((sum, task) => sum + task.bytes, 0);
@@ -510,24 +562,56 @@ export class WindDataSource {
     let seam: SeamOverviewState | undefined;
     if (coreNarrowed && !overview && descriptor.overview?.length) {
       const levels = [...descriptor.overview].sort((a, b) => a.stride - b.stride).flatMap(level => {
-        const layout = windOverviewLayout(native.grid, level.stride);
+        const layout = windOverviewLayout(native.grid, level.stride, descriptor.version);
         const coreTiles = tilesForBounds(native.grid, box, WIND_OVERVIEW_TILE_SIZE * level.stride, level.stride * 2);
         if (!coreTiles?.length) return [];
         return [{ stride: level.stride, width: layout.width, height: layout.height, tilesAcross: Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE), tileCount: layout.tiles, chunkBytes: layout.chunkBytes, coreTiles }];
       });
       if (levels.length) seam = { root, outerBounds: bounds, levels };
     }
+    const hasOverviewTerrain = Boolean(descriptor.fields?.some(item => item.layer === OVERVIEW_TERRAIN_FIELD));
     this.generation++;
     this.admitted = box;
-    this.current = { build, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
+    this.current = { build, version: descriptor.version, hasOverviewTerrain, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
     return 'ready';
   }
 
-  sample(lat: number, lon: number, height: WindHeight): WindSample {
+  /** Local DEM or overview terrain elevation (m MSL) at `(lat, lon)` when already resident in memory, else null. */
+  groundAt(lat: number, lon: number): number | null {
     const current = this.current;
-    if (!current || current.build.expiresAtMs <= Date.now()) { this.current = undefined; return empty('unavailable'); }
+    if (!current || current.build.expiresAtMs <= Date.now()) return null;
+    if (!withinGeographicBounds(lat, lon, current.bounds) || !withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return null;
+    if (current.overview) {
+      return current.overview.terrain ? sampleFieldMosaic(current.overview.terrain, current.native, current.nativeGeometry, lat, lon) : null;
+    }
+    const finePlan = samplingPlan(current.fineGrid, current.fineGeometry, lat, lon, 1);
+    if (!finePlan) return null;
+    let nearest = 0, nearestOutput = 0;
+    for (let i = 0; i < finePlan.contributors.length; i++) {
+      const item = finePlan.contributors[i], best = finePlan.contributors[nearest], size = current.fineTileSize;
+      const logical = Math.floor(item.row / size) * Math.ceil(current.fineGrid.width / size) + Math.floor(item.column / size);
+      const slot = current.fineMask ? current.fineMask.slot(logical) : logical;
+      let packed = STATUS_OUTSIDE, val = 0;
+      if (slot >= 0) {
+        const view = current.fine.get(slot);
+        if (!view) return null;
+        const pos = ((item.row % size) * size + item.column % size) * WIND_FINE_CELL_BYTES;
+        packed = view.getUint8(pos + FINE_CELL.packed);
+        val = view.getInt16(pos + FINE_CELL.terrain, true);
+      }
+      values[i] = val; flags[i] = packed & STATUS_MASK;
+      if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) { nearest = i; nearestOutput = (packed >> 4) & 1; }
+    }
+    if (!nearestOutput) return null;
+    const selected = targetHeight(finePlan, 0, 'agl');
+    return selected.status === STATUS_VALID ? selected.value : null;
+  }
+
+  sample(lat: number, lon: number, height: WindHeight, reference: WindReference = 'agl'): WindSample {
+    const current = this.current;
+    if (!current || current.build.expiresAtMs <= Date.now()) { this.clearCurrent(); return empty('unavailable'); }
     if (!withinGeographicBounds(lat, lon, current.bounds) || !withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return empty('outside');
-    if (current.overview) return this.sampleOverview(current, lat, lon, height);
+    if (current.overview) return this.sampleOverview(current, lat, lon, height, reference);
     const windPlan = samplingPlan(current.native, current.nativeGeometry, lat, lon, 0), finePlan = samplingPlan(current.fineGrid, current.fineGeometry, lat, lon, 1);
     if (!windPlan || !finePlan) return empty('outside');
     let nearest = 0, nearestOutput = 0;
@@ -550,7 +634,7 @@ export class WindDataSource {
     if (!nearestOutput) return empty('outside');
     let target: number | 'surface' = 'surface';
     if (height !== 'surface') {
-      const selected = targetHeight(finePlan, height);
+      const selected = targetHeight(finePlan, height, reference);
       if (selected.status !== STATUS_VALID || selected.value === null) return emptyStatus(selected.status);
       target = selected.value;
     }
@@ -565,9 +649,9 @@ export class WindDataSource {
       if (!chunks[i]) { chunks.length = 0; return empty('unavailable'); }
     }
     offsets.length = chunks.length;
-    const result = samplePackedWindColumns(windPlan, chunks, offsets, target);
+    const result = samplePackedWindColumns(windPlan, chunks, offsets, target, reference === 'msl' && typeof height === 'number' ? STATUS_NO_LIFT : STATUS_UNAVAILABLE);
     chunks.length = 0;
-    return { u: result.u, v: result.v, status: result.status === STATUS_VALID ? 'valid' : result.status === STATUS_OUTSIDE ? 'outside' : 'unavailable' };
+    return { u: result.u, v: result.v, status: result.status === STATUS_VALID ? 'valid' : result.status === STATUS_NO_LIFT ? 'no-lift' : result.status === STATUS_OUTSIDE ? 'outside' : 'unavailable' };
   }
 
   /**
@@ -575,15 +659,15 @@ export class WindDataSource {
    * boundary smoothly into live cached overview wind without retaining overview buffers, while
    * leaving numeric `sample()` untouched.
    */
-  private sampleRender(lat: number, lon: number, height: WindHeight): WindSample {
+  private sampleRender(lat: number, lon: number, height: WindHeight, reference: WindReference = 'agl'): WindSample {
     const current = this.current;
-    if (!current || current.build.expiresAtMs <= Date.now()) { this.current = undefined; return empty('unavailable'); }
+    if (!current || current.build.expiresAtMs <= Date.now()) { this.clearCurrent(); return empty('unavailable'); }
     const seam = current.seam;
-    if (!seam) return this.sample(lat, lon, height);
-    const mode = overviewMode(height);
-    if (mode < 0) return this.sample(lat, lon, height);
+    if (!seam) return this.sample(lat, lon, height, reference);
+    const mode = overviewMode(height, reference, current.version);
+    if (mode < 0) return this.sample(lat, lon, height, reference);
     const now = Date.now(), level = this.findLiveSeamLevel(current, seam, mode, now);
-    if (!level) return this.sample(lat, lon, height);
+    if (!level) return this.sample(lat, lon, height, reference);
     if (!withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return empty('outside');
     const size = WIND_OVERVIEW_TILE_SIZE;
     const tileAt = (r: number, c: number) => this.peekOverviewTile(current, seam.root, level, mode, Math.floor(r / size) * level.tilesAcross + Math.floor(c / size), now);
@@ -593,14 +677,14 @@ export class WindDataSource {
       return over.status === 'valid' ? over : empty('outside');
     }
     const weight = coreFeatherWeight(lat, lon, current.bounds);
-    if (weight >= 1) return this.sample(lat, lon, height);
+    const detail = this.sample(lat, lon, height, reference);
+    if (weight >= 1 || detail.status === 'no-lift' || detail.status === 'outside') return detail;
     const over = this.sampleOverviewAt(current, level, tileAt, lat, lon);
-    if (weight <= 0) return over.status === 'valid' ? over : this.sample(lat, lon, height);
-    const detail = this.sample(lat, lon, height);
     if (detail.status !== 'valid' || detail.u === null || detail.v === null) {
       return over.status === 'valid' ? over : detail;
     }
     if (over.status !== 'valid' || over.u === null || over.v === null) return detail;
+    if (weight <= 0) return over;
     const inv = 1 - weight;
     return { status: 'valid', u: detail.u * weight + over.u * inv, v: detail.v * weight + over.v * inv };
   }
@@ -627,11 +711,42 @@ export class WindDataSource {
     return null;
   }
 
-  private sampleOverview(current: NonNullable<WindDataSource['current']>, lat: number, lon: number, height: WindHeight): WindSample {
-    const overview = current.overview!, data = overview.modes.get(overviewMode(height));
+  private sampleOverview(current: NonNullable<WindDataSource['current']>, lat: number, lon: number, height: WindHeight, reference: WindReference = 'agl'): WindSample {
+    const overview = current.overview!, mode = overviewMode(height, reference, current.version);
+    if (mode < 0) {
+      if (reference === 'msl' && typeof height === 'number' && current.version < 6 && overview.terrain) {
+        return this.sampleV5MslOverview(current, overview, overview.terrain, lat, lon, height);
+      }
+      return empty('unavailable');
+    }
+    const data = overview.modes.get(mode);
     if (!data) return empty('unavailable');
     const size = WIND_OVERVIEW_TILE_SIZE;
     return this.sampleOverviewAt(current, overview, (r, c) => data.get(Math.floor(r / size) * overview.tilesAcross + Math.floor(c / size)), lat, lon);
+  }
+
+  private sampleV5MslOverview(current: NonNullable<WindDataSource['current']>, overview: Overview, terrain: FieldMosaic, lat: number, lon: number, mslM: number): WindSample {
+    const datum = sampleFieldMosaic(terrain, current.native, current.nativeGeometry, lat, lon);
+    if (datum === null || !Number.isFinite(datum)) return empty('unavailable');
+    if (mslM <= datum) return empty('no-lift');
+    const agl = mslM - datum;
+    if (agl <= 10) return this.sampleOverview(current, lat, lon, 'surface', 'agl');
+    let low: WindHeight, high: WindHeight, t: number;
+    if (agl < WIND_HEIGHTS[0]) {
+      low = 'surface'; high = WIND_HEIGHTS[0]; t = (agl - 10) / (WIND_HEIGHTS[0] - 10);
+    } else {
+      const above = WIND_HEIGHTS.findIndex(h => h >= agl);
+      if (above < 0) return empty('unavailable');
+      low = above === 0 ? WIND_HEIGHTS[0] : WIND_HEIGHTS[above - 1]!;
+      high = WIND_HEIGHTS[above]!;
+      t = low === high ? 0 : (agl - (low as number)) / ((high as number) - (low as number));
+    }
+    void overview;
+    const a = this.sampleOverview(current, lat, lon, low, 'agl');
+    if (t === 0 || a.status !== 'valid' || a.u === null || a.v === null) return a;
+    const b = this.sampleOverview(current, lat, lon, high, 'agl');
+    if (b.status !== 'valid' || b.u === null || b.v === null) return b;
+    return { status: 'valid', u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t };
   }
 
   private sampleOverviewAt(current: NonNullable<WindDataSource['current']>, spec: { stride: number; width: number; height: number }, tileAt: (row: number, column: number) => DataView | undefined, lat: number, lon: number): WindSample {
@@ -659,26 +774,33 @@ export class WindDataSource {
    * Fetches the overview chunks of `height` for the loaded tiles. Resolves at once for native
    * detail, which holds every level, and for a height already loaded.
    */
-  async loadHeight(height: WindHeight, signal?: AbortSignal, evict = true): Promise<void> {
-    const current = this.current, overview = current?.overview, mode = overviewMode(height), controller = this.controller;
-    if (!current || !overview || !controller || mode < 0) return;
+  async loadHeight(height: WindHeight, signal?: AbortSignal, evict = true, reference: WindReference = 'agl'): Promise<void> {
+    const current = this.current, overview = current?.overview, controller = this.controller;
+    if (!current || !overview || !controller) return;
+    const mode = overviewMode(height, reference, current.version), wKey = windKey(height, reference);
+    if (mode < 0) {
+      if (reference === 'msl' && typeof height === 'number' && current.version < 6 && current.hasOverviewTerrain) {
+        await this.loadV5MslOverview(current, overview, controller, height, signal);
+      }
+      return;
+    }
     if (evict) overview.wanted = mode;
     if (overview.modes.has(mode)) return;
     let loading = overview.loading.get(mode);
     if (!loading) {
-      const tasks = this.overviewTasks(current.native, overview, mode);
+      const tasks = this.overviewTasks(current.native, overview, mode, current.version);
       const fetch = () => this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, controller.signal, (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true);
       loading = fetch().catch(error => {
         // A full budget still holds the heights this one replaces: give them back and ask once more.
         // Only the height asked for last may do that: an older fetch still in flight must not evict the one in use.
         if (!evict || !(error instanceof WindCapacityError) || this.current !== current || overview.modes.size === 0 || overview.wanted !== mode) throw error;
-        this.dropModes(mode, height); this.cache.evictUnreferenced();
+        this.keepModes(new Set([mode]), wKey); this.cache.evictUnreferenced();
         return fetch();
       }).then(chunks => {
         if (this.current !== current) return;
         overview.modes.set(mode, new Map(chunks.map(chunk => [chunk.tile - mode * overview.tileCount, chunk.decoded as DataView])));
         // A sampler made before the chunks arrived has cached unavailable cells.
-        this.fields.get(height)?.dispose(); this.fields.delete(height);
+        this.fields.get(wKey)?.dispose(); this.fields.delete(wKey);
       }).finally(() => { overview.loading.delete(mode); });
       overview.loading.set(mode, loading);
       loading.catch(() => {});
@@ -690,14 +812,71 @@ export class WindDataSource {
     try { await Promise.race([loading, aborted]); } finally { signal.removeEventListener('abort', abort); }
   }
 
+  /** Warms coarse overview terrain at background priority so `groundAt` resolves on zoomed-out overview views. */
+  async warmTerrain(signal?: AbortSignal): Promise<void> {
+    const current = this.current, overview = current?.overview, controller = this.controller;
+    if (!current || !overview || !controller || !current.hasOverviewTerrain) return;
+    await this.loadOverviewTerrain(current, overview, controller, 'background', signal);
+  }
+
+  private async loadOverviewTerrain(current: NonNullable<WindDataSource['current']>, overview: Overview, controller: AbortController, priority: RequestPriority, signal?: AbortSignal): Promise<void> {
+    overview.terrainWanted = true;
+    if (overview.terrain) return;
+    if (!overview.terrainLoading) {
+      overview.terrainLoading = (async () => {
+        const fields = new FieldMapSource({ baseUrl: this.baseUrl, cache: this.cache, budget: this.budget, fetchImpl: this.options.fetchImpl, request: this.options.request });
+        try {
+          const cellM = current.native.kind === 'lambert-conformal' ? Math.abs(current.native.dxM) : Math.abs(current.native.dy) * 111_320;
+          const mosaic = await fields.load({ build: current.build, frame: overview.root.split('/').at(-1)!, bounds: current.bounds, layer: OVERVIEW_TERRAIN_FIELD, metresPerPixel: Math.max(1, cellM * overview.stride / 2), priority, signal: controller.signal });
+          if (mosaic === 'unavailable') return;
+          if (this.current === current && overview.terrainWanted && !overview.terrain) overview.terrain = mosaic;
+          else mosaic.release();
+        } finally { fields.dispose(); }
+      })().finally(() => { overview.terrainLoading = undefined; });
+      overview.terrainLoading.catch(() => {});
+    }
+    const pending = overview.terrainLoading;
+    if (!signal) { await pending; return; }
+    signal.throwIfAborted();
+    let abort!: () => void;
+    const aborted = new Promise<never>((_, reject) => { abort = () => reject(signal.reason); signal.addEventListener('abort', abort, { once: true }); });
+    try { await Promise.race([pending, aborted]); } finally { signal.removeEventListener('abort', abort); }
+  }
+
+  private async loadV5MslOverview(current: NonNullable<WindDataSource['current']>, overview: Overview, controller: AbortController, height: number, signal?: AbortSignal): Promise<void> {
+    overview.wanted = -1;
+    await this.loadOverviewTerrain(current, overview, controller, this.priority, signal);
+    const needed = v5MslHeights(height), wKey = windKey(height, 'msl');
+    const fetchAll = () => Promise.all(needed.map(h => this.loadHeight(h, signal, false, 'agl')));
+    try {
+      await fetchAll();
+    } catch (error) {
+      if (!(error instanceof WindCapacityError) || this.current !== current || overview.modes.size === 0 || overview.wanted !== -1) throw error;
+      const keepSet = new Set(needed.map(h => overviewMode(h, 'agl', current.version)).filter(m => m >= 0));
+      this.keepModes(keepSet, wKey, true);
+      this.cache.evictUnreferenced();
+      await fetchAll();
+    }
+    if (this.current === current) {
+      this.fields.get(wKey)?.dispose(); this.fields.delete(wKey);
+    }
+  }
+
   /** Whether sampling `height` needs no further fetch: always for native detail, per loaded mode for an overview. */
-  hasHeight(height: WindHeight): boolean {
-    const overview = this.current?.overview;
-    return !!this.current && (!overview || overview.modes.has(overviewMode(height)));
+  hasHeight(height: WindHeight, reference: WindReference = 'agl'): boolean {
+    const current = this.current, overview = current?.overview;
+    if (!current) return false;
+    if (!overview) return true;
+    const mode = overviewMode(height, reference, current.version);
+    if (mode >= 0) return overview.modes.has(mode);
+    if (reference === 'msl' && typeof height === 'number' && current.version < 6 && current.hasOverviewTerrain) {
+      return !!overview.terrain && v5MslHeights(height).every(h => overview.modes.has(overviewMode(h, 'agl', current.version)));
+    }
+    return false;
   }
 
   dispose(): void {
-    this.disposed = true; this.controller?.abort(); this.current = undefined; this.horizonResources = undefined; this.prepared.clear(); this.generation++;
+    this.disposed = true; this.controller?.abort(); this.clearCurrent(); this.horizonResources = undefined; this.prepared.clear(); this.generation++;
     for (const entry of this.fields.values()) entry.dispose();
     this.fields.clear();
     if (!this.active) this.transport.releaseAll();

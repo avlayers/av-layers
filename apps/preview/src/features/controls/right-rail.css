@@ -38,8 +38,9 @@
   .locate[aria-busy="true"] svg { animation: location-search 1.2s linear infinite; }
   @keyframes location-search { to { transform: rotate(360deg); } }
 
-  .wind-chip { height: 46px; align-content: center; gap: 2px; }
+  .wind-chip { height: 46px; align-content: center; gap: 1.5px; }
   .wind-chip-height { font-size: 0.66rem; font-weight: 750; letter-spacing: 0.02em; line-height: 1; }
+  .wind-chip-ref { font-size: 0.46rem; font-weight: 750; letter-spacing: 0.04em; line-height: 1; color: var(--av-text-muted); }
   .wind-height { position: relative; }
   .wind-height[hidden] { display: none; }
   .wind-height[data-dimmed] > .wind-chip { color: var(--av-text-muted); }

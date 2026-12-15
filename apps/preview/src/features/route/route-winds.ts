@@ -1,7 +1,7 @@
 import { FieldMapSource, sampleFieldMosaic, windFromComponents, type PinnedBuild } from '@av/client';
-import { WindDataCache, WindDataSource } from '@av/client/wind';
+import { WindDataCache, WindDataSource, type WindReference } from '@av/client/wind';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { OVERVIEW_TERRAIN_FIELD, WIND_HEIGHTS } from '@av/contracts/wind-data';
+import { OVERVIEW_TERRAIN_FIELD, WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { lonNear } from '../map/mercator';
 import { unwrapped, type RouteSample } from './route-model';
 
@@ -47,30 +47,63 @@ export class RouteWinds {
         lonNear(Math.min(...lons) - PAD_DEG, 0), Math.max(-90, Math.min(...lats) - PAD_DEG),
         lonNear(Math.max(...lons) + PAD_DEG, 0), Math.min(90, Math.max(...lats) + PAD_DEG)
       ];
-      if (await source.load({ build, frame, bounds, signal, overview: true, height: WIND_HEIGHTS[0] }) !== 'ready') return [];
-      const terrain = await this.loadOverviewTerrain(build, frame, bounds, source.overviewStride, signal);
+      const firstMsl = heightsM.find(h => Number.isFinite(h) && h >= WIND_MSL_HEIGHTS[0]);
+      const initialHeight = firstMsl !== undefined ? (bracket(firstMsl, WIND_MSL_HEIGHTS)?.low ?? WIND_MSL_HEIGHTS[0]) : WIND_HEIGHTS[0];
+      if (await source.load({ build, frame, bounds, signal, overview: true, height: initialHeight, reference: firstMsl !== undefined ? 'msl' : 'agl' }) !== 'ready') return [];
+      const useMslModes = (source.frameVersion ?? 0) >= 6;
+      const terrain = useMslModes ? null : await this.loadOverviewTerrain(build, frame, bounds, source.overviewStride, signal);
       try {
+        type HeightStep = 'surface' | number;
         const reads = list.flatMap(sample => {
           const ground = groundM(sample.atM);
           if (!Number.isFinite(ground)) return [];
-          // Overview `WIND_HEIGHTS` are indexed above overview terrain; retained builds without it fall back to fine ground.
+          if (useMslModes) {
+            const floor = ground + 10;
+            return heightsM.flatMap(heightM => {
+              if (heightM - ground < MIN_AGL_M) return [];
+              if (heightM < WIND_MSL_HEIGHTS[0]) {
+                const t = Math.max(0, Math.min(1, (heightM - floor) / Math.max(1, WIND_MSL_HEIGHTS[0] - floor)));
+                return [{ sample, heightM, low: 'surface' as HeightStep, high: WIND_MSL_HEIGHTS[0] as HeightStep, t, reference: 'msl' as WindReference }];
+              }
+              const at = bracket(heightM, WIND_MSL_HEIGHTS);
+              if (!at) return [];
+              if (at.low <= floor) {
+                const t = Math.max(0, Math.min(1, (heightM - floor) / Math.max(1, at.high - floor)));
+                return [{ sample, heightM, low: 'surface' as HeightStep, high: at.high as HeightStep, t, reference: 'msl' as WindReference }];
+              }
+              return [{ sample, heightM, ...at, reference: 'msl' as WindReference }];
+            });
+          }
+          // Retained v4/v5 overview `WIND_HEIGHTS` are indexed above overview terrain; builds without it fall back to fine ground.
           const datum = terrain?.at(sample.lat, sample.lon) ?? ground;
           return heightsM.flatMap(heightM => {
             const at = heightM - ground >= MIN_AGL_M ? bracket(heightM - datum) : null;
-            return at ? [{ sample, heightM, ...at }] : [];
+            return at ? [{ sample, heightM, ...at, reference: 'agl' as WindReference }] : [];
           });
         });
         // One pair of heights at a time, sampled as soon as both are in: a source frees older heights for the newest.
         const pairs = new Map<string, typeof reads>();
-        for (const read of reads) { const key = `${read.low}/${read.high}`; pairs.set(key, [...(pairs.get(key) ?? []), read]); }
+        for (const read of reads) { const key = `${read.reference}:${read.low}/${read.high}`; pairs.set(key, [...(pairs.get(key) ?? []), read]); }
         const out: RouteWind[] = [];
         for (const pair of pairs.values()) {
-          const { low, high } = pair[0]!;
-          for (const height of new Set([low, high])) if (!source.hasHeight(height)) await source.loadHeight(height, signal).catch(() => undefined);
+          const { low, high, reference } = pair[0]!;
+          const lowRef: WindReference = low === 'surface' ? 'agl' : reference;
+          const highRef: WindReference = high === 'surface' ? 'agl' : reference;
+          if (!source.hasHeight(low, lowRef)) await source.loadHeight(low, signal, true, lowRef).catch(() => undefined);
+          source.trimHeights(low, high, lowRef, highRef);
+          if (high !== low && !source.hasHeight(high, highRef)) await source.loadHeight(high, signal, false, highRef).catch(() => undefined);
           for (const { sample, heightM, t } of pair) {
-            const a = source.sample(sample.lat, sample.lon, low), b = source.sample(sample.lat, sample.lon, high);
+            let a = source.sample(sample.lat, sample.lon, low, low === 'surface' ? 'agl' : reference);
+            const b = source.sample(sample.lat, sample.lon, high, high === 'surface' ? 'agl' : reference);
+            let frac = t;
+            if (useMslModes && a.status === 'no-lift' && b.status === 'valid' && typeof high === 'number') {
+              if (!source.hasHeight('surface', 'agl')) await source.loadHeight('surface', signal, false, 'agl').catch(() => undefined);
+              a = source.sample(sample.lat, sample.lon, 'surface', 'agl');
+              const floor = groundM(sample.atM) + 10;
+              frac = Math.max(0, Math.min(1, (heightM - floor) / Math.max(1, high - floor)));
+            }
             if (a.status !== 'valid' || a.u === null || a.v === null || b.status !== 'valid' || b.u === null || b.v === null) continue;
-            const wind = windFromComponents(a.u + (b.u - a.u) * t, a.v + (b.v - a.v) * t);
+            const wind = windFromComponents(a.u + (b.u - a.u) * frac, a.v + (b.v - a.v) * frac);
             out.push({ atM: sample.atM, heightM, mps: wind.speedMps!, fromDeg: wind.directionDeg ?? 0 });
           }
         }
@@ -103,12 +136,12 @@ export class RouteWinds {
   }
 }
 
-/** The published heights around `agl` (m) and how far between them it lies; null below the lowest or above the highest. @internal */
-export function bracket(agl: number): { low: number; high: number; t: number } | null {
-  if (!Number.isFinite(agl) || agl < WIND_HEIGHTS[0]) return null;
-  const above = WIND_HEIGHTS.findIndex(height => height >= agl);
+/** The published heights around `value` (m) on `ladder` and how far between them it lies; null below the lowest or above the highest. @internal */
+export function bracket(value: number, ladder: readonly number[] = WIND_HEIGHTS): { low: number; high: number; t: number } | null {
+  if (!Number.isFinite(value) || value < ladder[0]!) return null;
+  const above = ladder.findIndex(height => height >= value);
   if (above < 0) return null;
-  if (above === 0) return { low: WIND_HEIGHTS[0], high: WIND_HEIGHTS[0], t: 0 };
-  const low = WIND_HEIGHTS[above - 1]!, high = WIND_HEIGHTS[above]!;
-  return { low, high, t: (agl - low) / (high - low) };
+  if (above === 0) return { low: ladder[0]!, high: ladder[0]!, t: 0 };
+  const low = ladder[above - 1]!, high = ladder[above]!;
+  return { low, high, t: (value - low) / (high - low) };
 }
