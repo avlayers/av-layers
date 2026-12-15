@@ -66,6 +66,18 @@ export class RouteForecast {
     return reads.map(read => routePackValues(build, read, byKey));
   }
 
+  /**
+   * Reads `sample` synchronously if all its packs are already in memory (or known failed in `lost`),
+   * returning `{ hit: true, value }`; otherwise `{ hit: false }` so the caller fetches via `read`.
+   */
+  readIfLoaded(build: PinnedBuild, sample: RouteSample, lost?: ReadonlySet<string>): { hit: true; value: RouteSampleValues | null } | { hit: false } {
+    const { reads, packs } = routePackReads(build, [sample]);
+    const id = build.manifest.buildId;
+    if (packs.some(({ key }) => !this.loaded.has(`${id}|${key}`) && !lost?.has(key))) return { hit: false };
+    const byKey = this.inMemory(build, packs);
+    return { hit: true, value: routePackValues(build, reads[0]!, byKey) };
+  }
+
   /** Stops every pack in flight; the planner is closing. */
   dispose(): void {
     this.controller.abort();

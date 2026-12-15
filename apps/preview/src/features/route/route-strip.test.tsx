@@ -9,7 +9,7 @@ import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
-import { arrivalLegs, clearedGround, condition, conditionRuns, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type Verdict } from './route-reading';
+import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from './route-reading';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { ownHour, hourConditions } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
@@ -316,14 +316,9 @@ it('terminal retime detects later headwind stall across summary head, map line, 
     const speedMps = speedKmh / 3.6;
     const plan = { startMs, speedMps, minSpacingM: 3000, perFrame: 40, frames };
     const still = planSamples(points, plan), stillValues = still.map(s => sampleValue(s.frame));
-    const stillLegs = legWinds(points, still, stillValues);
-    const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
-    const pass2Values = pass2.map(s => sampleValue(s.frame));
-    const final = await retimed(
-      points, plan, arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
-      pass2, pass2Values,
-      async moved => moved.map(s => sampleValue(s.frame)),
-      { samples: still, values: stillValues }
+    const final = await integrateRoute(
+      points, plan, { samples: still, values: stillValues },
+      async moved => moved.map(s => sampleValue(s.frame))
     );
     const groundAt = [0, length], ground = new Float32Array([500, 500]);
     const profile: RouteProfile = {

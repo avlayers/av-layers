@@ -2,13 +2,12 @@ import { isHazard, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
 import type { StarFactor } from '@av/soaring';
-import { cumulativeM, flightMs, nearestFrame, pointAlong, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 
 /** Per-departure unique `(nativeCell, frame)` cap: covers `MAX_ROUTE_M` (500 km) diagonally on a 1 km grid plus frame transitions. */
 export const MAX_HAZARD_CELLS = 1024;
 /** Leg subdivision length (m) so piecewise-linear grid DDA tracks projected curvature within a few metres. */
 const SUBSEG_M = 10_000;
-const HOUR_MS = 3_600_000;
 const EPS = 1e-9;
 
 /** One reached distance span `[startM, endM]` carrying an evaluated hazard or missing/unread hazard data. */
@@ -36,12 +35,6 @@ interface HazardTraversal {
   readonly reachedEndM: number;
 }
 
-interface FrameInterval {
-  readonly startMs: number;
-  readonly endMs: number;
-  readonly id: string;
-}
-
 const geometries = new WeakMap<Grid, GridGeometry | null>();
 
 function gridGeometry(grid: Grid): GridGeometry | null {
@@ -57,23 +50,6 @@ function nativeGridOf(build: PinnedBuild): Grid | null {
   return build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid
     ?? routePackSurface(build.manifest.surfaces)?.grid
     ?? null;
-}
-
-/** Contiguous support intervals of `nearestFrame(frames, ms)`, in chronological order. */
-function frameIntervals(frames: readonly RouteFrame[]): FrameInterval[] {
-  const out: FrameInterval[] = [];
-  for (let i = 0; i < frames.length; i++) {
-    const cur = frames[i]!, prev = frames[i - 1], next = frames[i + 1];
-    const own = Math.max(HOUR_MS, cur.stepMs ?? HOUR_MS);
-    const after = Math.max(HOUR_MS, next?.stepMs ?? HOUR_MS);
-    const upperStep = next && after > own && next.validMs - cur.validMs <= after ? after : own;
-    const prevMid = prev ? (prev.validMs + cur.validMs) / 2 : -Infinity;
-    const nextMid = next ? (cur.validMs + next.validMs) / 2 : Infinity;
-    const startMs = Math.max(cur.validMs - own / 2, prevMid);
-    const endMs = Math.min(cur.validMs + upperStep / 2, nextMid);
-    if (startMs <= endMs) out.push({ startMs, endMs, id: cur.id });
-  }
-  return out;
 }
 
 /** Liang–Barsky clip of `(x0, y0) -> (x1, y1)` against `[minX, maxX] × [minY, maxY]`, returning `[t0, t1]` or null. */
