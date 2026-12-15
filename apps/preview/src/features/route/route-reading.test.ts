@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import { clearedGround, CONDITION_COLOUR, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legSpeeds, legWinds, roughArrival, segmentColour, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
@@ -362,6 +363,36 @@ describe('route reading', () => {
     expect(verdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -6.1 });
     // At 5 km/h cruise a 1 m/s headwind stalls, under the usual headwind threshold.
     expect(verdict(many, many.map(() => value()), many.map(() => 0), [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }, { along: -0.5, cross: 0, towardDeg: 270, speedMps: 0.5 }], 40_000, 5 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -0.5 });
+  });
+
+  it.each([
+    [81_200, 'wind-low', 36_000, 'storm', 'storm'],
+    [36_000, 'wind-low', 81_200, 'storm', 'storm'],
+    [81_200, 'gusts', 36_000, 'wind-aloft', 'wind-aloft'],
+    [36_000, 'gusts', 81_200, 'wind-aloft', 'gusts'],
+    [36_000, 'wind-low', 81_200, 'storm-nearby', 'storm-nearby'],
+    [36_000, 'rain', 81_200, 'wind-low', 'wind-low'],
+    [36_000, 'unknown', 81_200, 'rain', 'rain'],
+    [36_000, 'unknown', 81_200, 'hazard-data-missing', 'unknown']
+  ] as const)('ranks profile %i m %s and native %i m %s by severity then distance', (atM, hazard, startM, native, factor) => {
+    const samples = [sample(atM)], values = [value({ hazard })];
+    const spans = [{ startM, endM: startM + 500, hazard: native }];
+    expect(routeVerdict(samples, values, [0], [], 90_000, 6, null, spans)).toEqual({ kind: 'hazard', factor });
+    expect(applyHazardSpans(samples, values, 90_000, spans)[0]?.hazard).toBe(factor);
+  });
+
+  it('considers each crossed hazard, leaving missing spans and unreached columns distinct', () => {
+    const samples = [sample(0), sample(1000), { ...sample(2000), etaMs: Infinity, frame: null }];
+    const values = [value(), value({ hazard: 'rain' }), value({ hazard: 'storm' })];
+    const spans: RouteHazardSpan[] = [
+      { startM: 0, endM: 100, hazard: 'hazard-data-missing' },
+      { startM: 500, endM: 750, hazard: 'gusts' },
+      { startM: 750, endM: 1300, hazard: 'storm-nearby' }
+    ];
+    expect(routeVerdict(samples, values, [0, 0, 0], [], 2000, 6, null, spans)).toEqual({ kind: 'hazard', factor: 'storm-nearby' });
+    const columns = applyHazardSpans(samples, values, 2000, spans);
+    expect(columns.map(v => v?.hazard)).toEqual(['hazard-data-missing', 'storm-nearby', 'storm']);
+    expect(columns[2]).toBe(values[2]);
   });
 
   it('keeps proven headwind stall primary over unreached downstream storms while reached hazards still win', () => {

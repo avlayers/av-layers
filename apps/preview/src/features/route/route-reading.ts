@@ -1,6 +1,7 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, type RouteWeatherCap } from '@av/client';
 import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
+import { StrongestHazard } from './route-hazards';
 import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 import type { RouteHazardSpan } from './route-hazards';
 
@@ -543,8 +544,12 @@ export function verdict(
   least: Crux | null,
   hazardSpans?: readonly RouteHazardSpan[]
 ): Verdict {
-  const hazard = values.find(isHazard)?.hazard ?? hazardSpans?.find(span => span.hazard !== 'hazard-data-missing')?.hazard;
-  if (hazard) return { kind: 'hazard', factor: hazard };
+  const best = new StrongestHazard();
+  samples.forEach((sample, i) => {
+    if (Number.isFinite(sample.etaMs)) best.add(values[i]?.hazard, sample.atM);
+  });
+  for (const item of hazardSpans ?? []) best.add(item.hazard, item.startM);
+  if (best.hazard && best.hazard !== 'hazard-data-missing') return { kind: 'hazard', factor: best.hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
   const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
   const runs = conditionRuns(samples, sampleConditions, lengthM);
