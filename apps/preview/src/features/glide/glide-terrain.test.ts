@@ -59,3 +59,20 @@ it('skips an aborted request and drops terrain completed for an old launch', asy
   controller.abort();
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 });
+
+it('returns NaN for out-of-range terrain rows and columns', async () => {
+  const origin = { lat: 0, lon: 0 };
+  const load = vi.fn(async () => tile(120));
+  const { height, preview } = await loadTerrain(origin, new AbortController().signal, load);
+  expect(height(origin)).toBe(120);
+  // North (row < 0), south (row >= rows), west (column < 0), and east (column >= width) of loaded tiles.
+  for (const outside of [
+    { lat: 1, lon: 0 },
+    { lat: -1, lon: 0 },
+    { lat: 0, lon: -1 },
+    { lat: 0, lon: 1 }
+  ]) {
+    expect(height(outside)).toBeNaN();
+    expect(preview(outside)).toBeNull();
+  }
+});

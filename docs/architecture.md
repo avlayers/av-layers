@@ -1,8 +1,8 @@
 # Architecture
 
-The batch app downloads weather data and builds forecast files. A Cloudflare
-Worker serves those files from a private R2 bucket to the standalone map and
-API clients.
+The batch pipeline downloads weather data and writes immutable forecast files to
+a private R2 bucket. A Cloudflare Worker serves those files to the standalone
+map app and API clients.
 
 ```mermaid
 flowchart LR
@@ -13,52 +13,47 @@ flowchart LR
   api --> clients["Preview and<br/>API clients"]
 ```
 
-Models share the build and serving pipeline. [av-clock](https://github.com/avlayers/av-clock)
-starts each model's build once its upstream cycle is published; manual runs can
-target one model. Whole-domain lift
-surfaces share each model's cycle, timeline, publication and URLs. See
-[deployments](status.md) for live apps and workflow runs.
+[av-clock](https://github.com/avlayers/av-clock) dispatches each model's build
+once its upstream cycle publishes; manual runs can target one model. Live apps
+and workflow runs are listed in [deployments](status.md).
 
 ## Workspace map
 
-- [apps/archive](../apps/archive/README.md): isolated historical ledger drainer
-  and forecast point/grid extractor.
-- [apps/batch](../apps/batch/README.md): source downloads, forecast builds,
+- [apps/archive](../apps/archive/README.md): historical ledger drain,
+  point/profile extraction, and WRF grid archival.
+- [apps/batch](../apps/batch/README.md): source acquisition, forecast builds,
   validation, uploads, and cleanup.
 - [apps/api](../apps/api/README.md): HTTP routes, R2 reads, and caching.
-- [apps/preview](../apps/preview/README.md): standalone MapLibre map.
+- [apps/preview](../apps/preview/README.md): standalone MapLibre GL map and
+  `/launches` pages.
 - [packages/contracts](../packages/contracts/README.md): wire schemas, model and
   layer definitions, grids, and palettes.
-- [packages/client](../packages/client/README.md): pinned API requests, raster
-  transport, and shared map and point controls.
-- [packages/forecast](../packages/forecast/README.md): whole-frame calculations,
-  grid sampling, and the numeric file format.
+- [packages/client](../packages/client/README.md): pinned API requests, map
+  transport, and point series controllers.
+- [packages/forecast](../packages/forecast/README.md): frame derivation, terrain
+  columns, grid sampling, and sample-pack layout.
 - [packages/solar](../packages/solar/README.md): solar position, sunrise/sunset,
   and grid daylight checks.
 - [packages/thermodynamics](../packages/thermodynamics/README.md): dry-air
   thermodynamics and parcel equations.
 - [packages/soaring](../packages/soaring/README.md): convective depth, thermal
-  velocity, and usable lift calculations.
-- [packages/windgram](../packages/windgram/README.md): point popup with a
-  windgram for native profiles and a scalar chart fallback.
+  velocity, convergence, and star ratings.
+- [packages/windgram](../packages/windgram/README.md): Windgram, Sounding,
+  Meteogram, and route profile charts.
 
 ## Configuration and calculations
 
 [models.json](../packages/contracts/config/models.json) owns model identities,
-source fields and URLs, grids, coverage, capabilities, forecast windows and
-execution. [product.ts](../packages/contracts/src/product.ts) derives selected
-hours, map end, minimum horizon and shard counts. The registry validates unique
-identities and the job budget in [products.ts](../packages/contracts/src/products.ts);
-the Python mask generator reads the same file. The
-[indexed GRIB](../apps/batch/src/indexed-grib/README.md) and
-[split GRIB](../apps/batch/src/split-grib/README.md) adapters bind each model's
-source profile to its format-specific acquisition and decoding.
-The [WRF Zarr](../apps/batch/src/wrf-zarr/README.md) adapter reads av-wrf's
-committed native model-level arrays. Each product configures its upstream model
-ID and regional geometry independently of its public catalog ID. The shared
-[provider types](../apps/batch/src/provider.ts) define cycle discovery, input
-proof, and acquisition sessions; [providers.ts](../apps/batch/src/providers.ts)
-selects the configured source protocol.
+source fields and URLs, grids, coverage, capabilities, forecast windows, and
+parallelism. [product.ts](../packages/contracts/src/product.ts) and
+[products.ts](../packages/contracts/src/products.ts) validate the registry and
+derive frame hours, map end, minimum horizon, and shard counts.
+
+[providers.ts](../apps/batch/src/providers.ts) selects the configured source
+adapter ([indexed GRIB](../apps/batch/src/indexed-grib/README.md),
+[split GRIB](../apps/batch/src/split-grib/README.md), or
+[WRF Zarr](../apps/batch/src/wrf-zarr/README.md)) implementing
+[provider.ts](../apps/batch/src/provider.ts).
 
 ```mermaid
 flowchart TB
@@ -71,105 +66,50 @@ flowchart TB
   soaring --> thermo["@av/thermodynamics<br/>parcel equations"]
 ```
 
-Adapters return [normalized arrays](../packages/forecast/src/inputs.ts) with
-units, missing-data masks, and time intervals, with a shared isobaric axis or
-per-column pressures on model levels.
-[frame.ts](../packages/forecast/src/frame.ts) checks daylight and runs the column
-solver, deriving both lift layers from a single column evaluation.
-[Method descriptors](../packages/contracts/src/methods.ts) record the inputs and
-parameters in each build manifest. See [science](science.md) for the equations.
+Adapters emit [normalized arrays](../packages/forecast/src/inputs.ts) with
+units, missingness masks, and intervals (shared isobaric levels or per-column
+model levels). [frame.ts](../packages/forecast/src/frame.ts) evaluates daylight
+and runs the column solver once for both lift layers.
+[methods.ts](../packages/contracts/src/methods.ts) records inputs and parameters
+in each build manifest. See [science](science.md) for equations.
 
 ## Build and storage
 
-[build.ts](../apps/batch/src/build.ts) runs a sequential build.
-[parallel.ts](../apps/batch/src/parallel.ts) splits the frame pipeline across
-workers for the hosted workflow. The [caller](../.github/workflows/forecast.yml)
-selects models from the registry and invokes the reusable
-[model workflow](../.github/workflows/forecast-model.yml). Each model resolves
-its cycle and frame list before starting workers, then verifies their immutable
-uploads and receipt partition before publication. See the
-[batch guide](../apps/batch/README.md#parallel-builds) for the worker flow and
-[capacity checks](../apps/batch/src/capacity.ts) for build budgets.
-
-New builds publish `usable-lift-msl` and `usable-lift-agl` as `samples-only`
-with numeric `map-data` and zero `.pmtiles` raster archives (see
-[lift map delivery](operations.md#lift-map-delivery) and
-[frames.ts](../apps/batch/src/whole-domain/frames.ts)). The map draws lift from
-numeric `map-data` on the GPU with a CPU fallback when WebGL2 cannot run the
-shader. During the temporary legacy lift-raster read window
-([#478](https://github.com/avlayers/av-layers/issues/478)), `apps/api` and
-`apps/preview` keep `/tiles/`, `PMTiles` directory reads, and
-`legacyLiftDelivery` descriptor compatibility live for retained raster builds
-and offline packs until expiry (`pnpm release:matrix`). Version-5 manifests
-assign each layer to a native or fine surface with sparse coverage and bounded
-sample shards. Point queries read bounded ranges per selected surface and frame
-group, sharing packed fields and interpolation logic with map-data.
-
-The build manifest lists files, SHA-256 digests, frames, layers, methods,
-provenance, and expiry. Coverage bitsets mark public output cells and halo cells
-used for edge interpolation; see [the data guide](data.md).
-
-The [batch publisher](../apps/batch/README.md) lists the objects to upload from
-the manifest and provenance. Publication and rollback verify coverage, numeric
-packs, map-data, and any retained build's tile archives before changing the model's latest-build pointer with a
-compare-and-swap write. Workflow concurrency locks
-are scoped per environment and model. After pointer commit, the publisher checks
-that the live API serves the new build. See [operations](operations.md) for
-publication, retention, and rollback.
+- **Execution**: [build.ts](../apps/batch/src/build.ts) runs sequential local
+  builds; [parallel.ts](../apps/batch/src/parallel.ts) shards hosted builds
+  across [forecast.yml](../.github/workflows/forecast.yml) and
+  [forecast-model.yml](../.github/workflows/forecast-model.yml). See
+  [parallel builds](../apps/batch/README.md#parallel-builds) and
+  [capacity.ts](../apps/batch/src/capacity.ts).
+- **Artifacts**: v5 manifests assign each layer to a native or fine surface with
+  sparse coverage (output cells plus 1-cell interpolation halo), bounded sample
+  shards, numeric `map-data`, provenance, and expiry ([data](data.md#on-disk-format)).
+- **Lift delivery**: new builds publish lift via numeric `map-data` (see
+  [operations](operations.md#lift-map-delivery) and
+  [#478](https://github.com/avlayers/av-layers/issues/478) for legacy raster
+  retirement).
+- **Publication**: [apps/batch](../apps/batch/README.md) verifies all objects
+  and receipts, commits the model's latest-build pointer with compare-and-swap
+  under per-environment/model concurrency locks, and verifies live API serving
+  ([operations](operations.md)).
 
 ## Terrain preparation
 
-[Terrain inputs](../apps/batch/src/terrain/README.md) are managed separately
-from weather runs. The importer verifies and repacks Copernicus GLO-90 COGs into
-an immutable global catalog in R2, and the reader prepares elevation arrays on a
-target grid.
-
-```mermaid
-flowchart LR
-  dem[Native DEM] --> ingest[One-time verified import]
-  ingest --> terrain[Immutable terrain namespace]
-  terrain --> prepare[forecast-terrain: bounded grid preparation]
-  domain[Model grid and sparse coverage] --> prepare
-  prepare --> inputs[Reusable R2 arrays and coverage]
-  inputs --> plan[Validate cache and freeze build-plan inputs]
-  plan --> workers[Local load once per shard]
-  weather[Normalized native columns] --> columns[Terrain columns]
-  workers --> columns
-  weather --> clearance[Terrain-clearance fallback]
-  workers --> clearance
-  clearance --> columns
-  columns --> agl[Fine MSL/AGL pack and numeric map-data]
-```
-
-The model configuration selects native-grid subdivision factors.
-The hosted `forecast-terrain` step prepares or validates reusable packed DEMs
-before forecast planning. [Whole-domain preparation](../apps/batch/src/whole-domain/prepare.ts)
-loads the cache, freezes sparse coverage and packed DEM identities in the build
-plan, and stages their files for workers. Local builds prepare missing terrain
-on demand. Precipitation retains its native surface.
-
-[`@av/forecast/refinement`](../packages/forecast/src/refinement.ts) derives
-terrain-referenced MSL and AGL by reconstructing native columns over prepared
-DEMs. Same-frame terrain clearance supplies unsupported-valley fallback.
-[Method descriptors](../packages/contracts/src/methods.ts) bind each model's
-pressure coordinate and shared parameters; [science](science.md#terrain-columns)
-owns the equations. [Build admission](../apps/batch/src/capacity.ts) includes
-every pack, terrain array, mapping and derive worker.
+[Terrain inputs](../apps/batch/src/terrain/README.md) import Copernicus GLO-90
+COGs into an immutable global R2 catalog and prepare reusable sparse DEM arrays
+per model grid. [prepare.ts](../apps/batch/src/whole-domain/prepare.ts) freezes
+sparse coverage and DEM hashes in the build plan;
+[`@av/forecast/refinement`](../packages/forecast/src/refinement.ts) reconstructs
+native columns over those DEMs ([science](science.md#terrain-columns)).
 
 ## Serving and clients
 
-Workers Cache serves immutable map-data, series, route-pack, and legacy tile
-hits before the API executes. Cache misses validate the publication and read
-R2. The API caches metadata (plus PMTiles directories for retained raster
-builds during the [#478](https://github.com/avlayers/av-layers/issues/478)
-read window) and coalesces identical reads within the
-[serving budgets](serving-budgets.md). [wrangler.json](../apps/api/wrangler.json)
-configures the Worker and R2 bindings.
+[apps/api](../apps/api/README.md) serves immutable build assets through Workers
+Cache and reads R2 on misses within [serving budgets](serving-budgets.md)
+([wrangler.json](../apps/api/wrangler.json)).
 
-Clients pin a build ID for map-data, point, and legacy tile requests and read available layers,
-frames, units, and palettes from the build's manifest descriptors.
-[`@av/client`](../packages/client/README.md) validates v5 wire responses.
-The [model options](../packages/contracts/src/model-options.ts) projection
-supplies model names and defaults to both browsers.
-[Local development](development.md) seeds a synthetic build into a local Worker.
-See [extensions](extensions.md) to add a model, layer, or grid.
+Clients pin a `buildId`, read layer/frame descriptors from the manifest via
+[`@av/client`](../packages/client/README.md), and use
+[model-options.ts](../packages/contracts/src/model-options.ts) for browser model
+lists. See [development](development.md) for local fixtures and
+[extensions](extensions.md) to add a model, layer, or grid.

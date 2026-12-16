@@ -313,3 +313,46 @@ it('invalidates packWhole when AIRSPACE_TAG or SITE_TILES.version changes and ha
   expect(packWhole(noAirspacePack, now, served)).toBe(false);
   expect(packWhole(omittedAirspacePack, now, served)).toBe(false);
 });
+
+it('prefers a complete eligible build over a newer incomplete replacement while keeping withdrawn quarantine unconditional', async () => {
+  const now = Date.UTC(2026, 11, 3, 18, 0, 0);
+  const completeA = gfsBuild('build-a', now);
+  const stagedB: PackBuild = {
+    ...gfsBuild('build-b', now),
+    cycle: '2026-12-03T18:00:00.000Z',
+    held: false,
+    missing: { overview: ['f000/overview-2/0'], field: ['f000/field-precip-rate/0'], points: ['45.5,6.5'] }
+  };
+  const incompleteHeldB: PackBuild = { ...stagedB, held: true };
+
+  expect(buildMissing(stagedB)).toBe(true);
+  expect(buildMissing({ ...completeA, missing: { overview: ['f000/overview-2/0'] } })).toBe(true);
+  expect(buildMissing({ ...completeA, missing: { field: ['f000/field-precip-rate/0'] } })).toBe(true);
+  expect(buildMissing({ ...completeA, missing: { points: ['45.5,6.5'] } })).toBe(true);
+
+  // Staged B (held: false) never displaces complete A; sweep keeps both A and staged B.
+  const stagedPack = makePack('staged', [6, 45, 7, 46], [], [completeA, stagedB], now);
+  await db.put('packs', stagedPack);
+  expect(servedBuilds([stagedPack], now).get('gfs')).toBe('build-a');
+  expect(selectHeldBuilds([stagedPack], now).latest.get('gfs')?.buildId).toBe('build-a');
+  expect([...selectHeldBuilds([stagedPack], now).builds.keys()]).toEqual(['build-a']);
+  const caches = cacheStorage([buildCache('build-a'), buildCache('build-b')]);
+  await sweepPackStore(db, caches, now);
+  expect((await db.get('packs', 'staged'))!.builds.map(b => [b.buildId, b.held])).toEqual([['build-a', true], ['build-b', false]]);
+  expect([...caches.held].sort()).toEqual([buildCache('build-a'), buildCache('build-b')].sort());
+
+  // Even if an incomplete replacement is held: true, servedBuilds still prefers complete A and trimPacks keeps A.
+  const bothHeld = makePack('both-held', [6, 45, 7, 46], [], [completeA, incompleteHeldB], now);
+  await db.put('packs', bothHeld);
+  expect(servedBuilds([bothHeld], now).get('gfs')).toBe('build-a');
+  await trimPacks(db, now);
+  expect((await db.get('packs', 'both-held'))!.builds.map(b => b.buildId)).toEqual(['build-a', 'build-b']);
+
+  // Withdrawing A quarantines A unconditionally even when B is incomplete.
+  await trimPacks(db, now, ['build-a']);
+  const blocked = withdrawn(await db.get('meta', 'withdrawn'));
+  expect(blocked.has('build-a')).toBe(true);
+  expect((await db.get('packs', 'staged'))!.builds.map(b => b.buildId)).toEqual(['build-b']);
+  expect((await db.get('packs', 'both-held'))!.builds.map(b => b.buildId)).toEqual(['build-b']);
+  expect(servedBuilds([bothHeld], now, blocked).get('gfs')).toBe('build-b');
+});

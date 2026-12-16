@@ -1,30 +1,32 @@
 # Indexed GRIB2 input
 
-Fetches configured `.idx` inventories and GRIB2 byte ranges, verifies source
-metadata, and returns normalized isobaric frames.
+Fetches `.idx` inventories and GRIB2 byte ranges, verifies source metadata, and
+returns normalized isobaric frames for GFS and RRFS.
 
 ```sh
 pnpm input:proof
 pnpm test apps/batch/src/indexed-grib
 ```
 
-[models.json](../../../../packages/contracts/config/models.json) selects source
-URLs, parameter identities, field roles, pressure routing, cycles and windows.
-[source.ts](source.ts) validates each configured instance;
-[provider.ts](provider.ts) exposes the shared provider boundary.
-Optional `auxLevels` and `auxSurface` descriptors select instantaneous diagnostics
-in canonical [normalized units](../../../../packages/contracts/src/methods.ts); an `auxSurface` entry may also
-name a two-surface layer (`surface` 4-tuple) or take the trailing source
-interval's maximum (`statistic: 2`).
-Wind components are paired and rotated to Earth coordinates.
-`geometric-w-to-omega` uses hydrostatic density from same-level temperature and
-specific humidity. Cells without usable humidity use dry density.
+## Configuration and pipeline
 
-[acquire.ts](acquire.ts) owns session cancellation, bounded prefetch and companion
-reuse. [transport.ts](transport.ts) verifies inventory selection and cached
-bytes; [admission.ts](admission.ts) verifies decoded GRIB metadata.
-[intervals.ts](intervals.ts) preserves Float64 cumulative companions and checks
-reset-window consistency before shared trailing-window recovery.
+- [models.json](../../../../packages/contracts/config/models.json): selects
+  source URLs, parameter identities, field roles, pressure routing, cycles, and
+  windows.
+- [source.ts](source.ts) & [provider.ts](provider.ts): validate product config
+  and expose the shared provider interface.
+- [acquire.ts](acquire.ts): manages session cancellation, bounded prefetch, and
+  companion reuse.
+- [transport.ts](transport.ts) & [admission.ts](admission.ts): verify inventory
+  selections, cached bytes, and decoded GRIB metadata.
+- [intervals.ts](intervals.ts): preserves `Float64` cumulative companions and
+  verifies reset windows before trailing-window recovery.
+- **Diagnostics & conversions**: optional `auxLevels` and `auxSurface`
+  descriptors select instantaneous, two-surface (`surface` 4-tuple), or
+  interval-maximum (`statistic: 2`) fields in
+  [normalized units](../../../../packages/contracts/src/methods.ts). Wind
+  components pair and rotate to Earth coordinates; `geometric-w-to-omega` uses
+  hydrostatic density (dry density when humidity is missing).
 
-Checked-in `fixtures/` retain their actual upstream names and provenance.
-See [science](../../../../docs/science.md) for interval calculations.
+Checked-in `fixtures/` retain upstream names and provenance. See
+[science](../../../../docs/science.md#statistical-windows) for interval math.

@@ -1,4 +1,6 @@
 import { signal } from '@preact/signals';
+import type { PinnedBuild } from '@av/client';
+import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
 import { expect, it, vi } from 'vitest';
 import { installGlide } from './glide';
@@ -48,6 +50,62 @@ it('restores launch after interrupted drags and consumes map clicks without edit
     peeking.value = false;
     glide.escape();
     expect(close).toHaveBeenCalledWith(at);
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+    await win.happyDOM.close();
+  }
+});
+
+it('falls back to root.clientHeight when #map-controls is absent and disposes WindDataSource on launch change and unmount', async () => {
+  const win = new Window(), controller = new AbortController();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  try {
+    const root = document.createElement('div');
+    Object.defineProperty(root, 'clientWidth', { value: 1200 });
+    Object.defineProperty(root, 'clientHeight', { value: 800 });
+    const easeTo = vi.fn(), fitBounds = vi.fn();
+    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), easeTo, fitBounds };
+    const sources: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];
+    const source = vi.fn(() => {
+      const created = {
+        load: vi.fn(() => new Promise(() => {})), loadHeights: vi.fn(), sample: vi.fn(), dispose: vi.fn()
+      };
+      sources.push(created);
+      return created as unknown as WindDataSource;
+    });
+    const build = signal<PinnedBuild | null>({
+      manifest: { mapData: true, frames: [{ id: 'a' }] }
+    } as unknown as PinnedBuild);
+    const at = { name: 'Ridge', lat: 46, lon: 6 };
+    const glide = installGlide({
+      root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
+      units: signal('metric'), build, frame: signal('a'), resolving: signal(false),
+      groundTile: async () => null, source, forecast: vi.fn(), close: vi.fn()
+    }, at);
+
+    // Open without #map-controls in root; stub panel rect to exercise desktop (non-sheet) padding branch.
+    glide.open(at);
+    const panel = root.querySelector<HTMLElement>('.glide-panel')!;
+    panel.getBoundingClientRect = () => ({ width: 320, height: 400, top: 20, left: 20, right: 340, bottom: 420, x: 20, y: 20, toJSON: () => ({}) });
+    map.on.mock.calls.find(([event]) => event === 'resize')![1]();
+    expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ offset: [150, 18] }));
+
+    expect(sources).toHaveLength(1);
+    expect(sources[0]!.dispose).not.toHaveBeenCalled();
+
+    // Moving to a new launch replaces hours and disposes the previous launch's WindDataSource.
+    glide.open({ name: 'Peak', lat: 46.2, lon: 6.2 });
+    expect(sources[0]!.dispose).toHaveBeenCalledOnce();
+    expect(sources).toHaveLength(2);
+    expect(sources[1]!.dispose).not.toHaveBeenCalled();
+
+    // Aborting unmounts glide and disposes the active launch's WindDataSource.
+    controller.abort();
+    expect(sources[1]!.dispose).toHaveBeenCalledOnce();
   } finally {
     controller.abort();
     vi.unstubAllGlobals();
