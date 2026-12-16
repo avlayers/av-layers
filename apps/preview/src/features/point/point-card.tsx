@@ -20,7 +20,7 @@ const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
-/** A press this long on an icon action names it (field-row's long press). */
+/** A press this long on an icon action names it. */
 const PRESS_MS = 400;
 
 /** Shared star toggle for the point card and Windgram heads. A pack status draws the download on the card's star. */
