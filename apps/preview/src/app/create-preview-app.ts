@@ -638,8 +638,10 @@ export function createPreviewApp(options: {
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      services.clearMapFailures();
       ctx.forecastSession.retry();
-      // Airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
+      // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
+      overlay.retry();
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();

@@ -189,6 +189,8 @@ export class WindDataCache {
   }
 
   clearFailure(url: string): void { this.failures.delete(url); }
+  /** Lifts every cooldown, once the network is back. */
+  clearFailures(): void { this.failures.clear(); }
 
   get failedResources(): number { return this.failures.size; }
 

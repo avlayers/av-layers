@@ -103,6 +103,8 @@ pnpm verify
 - `pnpm smoke:lift-map`: browser check verifying GPU/CPU lift-map colouring.
 - `pnpm smoke:packs`: builds preview against the fixture and verifies offline
   packs, offline rendering, warm-reload parity, and `/sw-off.json` kill switch.
+- `pnpm smoke:resume`: on the fixture at phone size, an hour whose reads fail
+  offline shows as unavailable, then loads once the browser is back online.
 - `pnpm pack:size --bbox west,south,east,north`: measures production pack size
   per model.
 - `pnpm health` / `pnpm windgram:example`: runs the live API health probe /

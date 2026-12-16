@@ -45,6 +45,7 @@
     "smoke:lift-map": "node --import tsx scripts/lift-map-smoke.ts",
     "pack:size": "node --import tsx scripts/pack-size.ts",
     "smoke:packs": "node --import tsx scripts/pack-smoke.ts",
+    "smoke:resume": "node --import tsx scripts/resume-smoke.ts",
     "health": "node --import tsx scripts/monitor-health.ts",
     "sites:build": "node --import tsx scripts/sites.ts",
     "airspace:build": "node --import tsx scripts/airspace.ts",
