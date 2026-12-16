@@ -5,6 +5,7 @@ import { StrongestHazard } from './route-hazards';
 import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 import type { GroundEnvelope } from './route-ground';
 import type { RouteHazardSpan } from './route-hazards';
+import type { ParentReading } from '../point/parent-forecast';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
 export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'advisory' | 'weak' | 'good' | 'none';
@@ -454,6 +455,8 @@ export async function integrateRoute(
 /** The one thing the head says about a route, worst first. */
 export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
+  /** Active hazard warning on the forcing parent model along a reached stretch of the route. */
+  | { readonly kind: 'parent-hazard'; readonly model: string; readonly factor: StarFactor | 'unknown' }
   /**
    * A slow leg, mostly against the wind: `mps` is the along-track wind (negative) on its costliest stretch (the one
    * that loses the most time against still air, a stall first), the head's `−N`. The two wind figures differ on
@@ -478,8 +481,20 @@ export type Verdict =
   | { readonly kind: 'low'; readonly clearanceM: number | null }
   /** The forecast and ground cover only `coveredM` of the route. */
   | { readonly kind: 'partial'; readonly coveredM: number }
+  /** Covered lift where `checkedHour` is not `'clear'` (e.g. packed inputs omitting gust/CAPE). */
+  | { readonly kind: 'unchecked'; readonly m: number | null }
   /** The lowest ceiling; `cloudBase` when cloud base sets it. */
   | { readonly kind: 'ceiling'; readonly m: number; readonly cloudBase: boolean };
+
+/** Strongest hazard factor carried by an active parent-model warning, or null when not warning. */
+function parentHazard(reading: Pick<ParentReading, 'state' | 'assessment'> | undefined): StarFactor | 'unknown' | null {
+  if (!reading || reading.state !== 'warning') return null;
+  const hour = reading.assessment;
+  if (!hour) return 'unknown';
+  const first = hour.hazards[0]?.id;
+  if (first) return first === 'storm-ring' ? 'storm-nearby' : first;
+  return hour.status === 'hazard' ? hour.factor ?? 'unknown' : 'unknown';
+}
 
 /** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
 const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
@@ -499,7 +514,8 @@ export function verdict(
   lengthM: number,
   speedMps: number,
   least: Crux | null,
-  hazardSpans?: readonly RouteHazardSpan[]
+  hazardSpans?: readonly RouteHazardSpan[],
+  parent?: readonly Pick<ParentReading, 'model' | 'state' | 'assessment'>[]
 ): Verdict {
   const best = new StrongestHazard();
   samples.forEach((sample, i) => {
@@ -507,6 +523,22 @@ export function verdict(
   });
   for (const item of hazardSpans ?? []) best.add(item.hazard, item.startM);
   if (best.hazard && best.hazard !== 'hazard-data-missing') return { kind: 'hazard', factor: best.hazard };
+  if (parent?.length) {
+    const parentBest = new StrongestHazard();
+    let parentModel = '';
+    samples.forEach((sample, i) => {
+      if (!Number.isFinite(sample.etaMs)) return;
+      const reading = parent[i];
+      const factor = parentHazard(reading);
+      if (!factor) return;
+      const prev = parentBest.hazard;
+      parentBest.add(factor, sample.atM);
+      if (parentBest.hazard !== prev || !parentModel) parentModel = reading!.model;
+    });
+    if (parentBest.hazard && parentBest.hazard !== 'hazard-data-missing') {
+      return { kind: 'parent-hazard', model: parentModel, factor: parentBest.hazard };
+    }
+  }
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
   const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
   const runs = conditionRuns(samples, sampleConditions, lengthM);
@@ -552,6 +584,8 @@ export function verdict(
     const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
     if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
+  const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
+  if (incompleteChecks) return { kind: 'unchecked', m: lowest?.m ?? null };
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 
@@ -576,7 +610,7 @@ function mergeIntervals(runs: readonly [number, number, Condition][], spans: rea
 
 /** Stretches of the route with a reached hazard. */
 export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[], parent?: readonly { state: string }[]): [number, number][] {
-  const runs = conditionRuns(samples, values.map((value, i) => isHazard(value) || parent?.[i]?.state === 'warning' ? 'hazard' : 'none'), lengthM);
+  const runs = conditionRuns(samples, values.map((value, i) => Number.isFinite(samples[i]?.etaMs) && (isHazard(value) || parent?.[i]?.state === 'warning') ? 'hazard' : 'none'), lengthM);
   return mergeIntervals(runs, hazardSpans, 'hazard');
 }
 

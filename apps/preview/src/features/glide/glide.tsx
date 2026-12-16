@@ -116,6 +116,10 @@ export function installGlide(options: GlideHost, initial: Launch) {
       return hour && flow && flow.field === source.winds.get(hour) && !pending.value ? inspection.value : null;
     });
   });
+  const stopHoursDispose = effect(() => {
+    const current = hours.value;
+    return () => current?.dispose();
+  });
 
   const solve = (flow: Wind | null | undefined) => {
     const grid = terrain.value;
@@ -174,7 +178,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const panel = host.querySelector('.glide-panel')?.getBoundingClientRect();
     if (!panel) return null;
     const sheet = panel.width > root.clientWidth * 0.7;
-    const bottom = sheet ? panel.top : root.querySelector('#map-controls')!.getBoundingClientRect().top;
+    const bottom = sheet ? panel.top : (root.querySelector('#map-controls')?.getBoundingClientRect().top ?? root.clientHeight);
     const short = bottom < 400;
     return { top: short ? 73 : 94, bottom: root.clientHeight - bottom + (short ? 37 : 58),
       left: sheet ? 39 : panel.right + 40, right: 80 };
@@ -319,7 +323,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     map.off('move', overlay.separateLabels);
     map.off('resize', reveal);
     map.off('contextmenu', relocate);
-    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, background.stop, stopTerrain, stopLaunch, stopWind]) stop();
+    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, background.stop, stopTerrain, stopLaunch, stopWind, stopHoursDispose]) stop();
     root.removeAttribute('data-glide');
     overlay.clear();
     overlay.launch(null);

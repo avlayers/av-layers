@@ -11,23 +11,37 @@ import type { loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
 import type { HourTerrain } from './glide-hours.worker';
 
+type Priority = 'foreground' | 'background';
+
 /** Keep the visible day's wind fields. The shared cache owns tile bytes. */
-export function launchHours(sourceFor: (priority: 'foreground' | 'background') => WindDataSource, build: PinnedBuild, at: GeoPoint) {
+export function launchHours(sourceFor: (priority: Priority) => WindDataSource, build: PinnedBuild, at: GeoPoint) {
   const frames = renderedFrames(build.manifest);
   const winds = new Map<string, WindField>();
-  async function read(frame: string, signal: AbortSignal, priority: 'foreground' | 'background') {
+  const active = new Set<WindDataSource>();
+  let disposed = false;
+  async function read(frame: string, signal: AbortSignal, priority: Priority) {
+    if (disposed || signal.aborted) return null;
     const cached = winds.get(frame);
     if (cached) return cached;
     const source = sourceFor(priority);
+    active.add(source);
     try {
       const field = await windField(source, build, frame, at, signal);
-      if (!field || signal.aborted) return null;
+      if (!field || disposed || signal.aborted) return null;
       lruSet(winds, frame, field, 32);
       return field;
     } catch { return null; }
-    finally { source.dispose(); }
+    finally {
+      if (active.delete(source)) source.dispose();
+    }
   }
-  return { frames, read, winds, arrivals: new Map<string, number | null>() };
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    for (const source of active) source.dispose();
+    active.clear();
+  }
+  return { frames, read, winds, arrivals: new Map<string, number | null>(), dispose };
 }
 
 /** Decorate the existing hour cells. One background read and solve at a time, nearest visible hour first. */
@@ -59,7 +73,7 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     }
   };
   let stop: (() => void) | undefined;
-  let worker: Worker | undefined, busy = false;
+  let worker: Worker | undefined, busy = false, request = 0, activeToken = 0;
   async function next() {
     if (busy || controller.signal.aborted || !worker) return;
     const current = hours.frames.findIndex(frame => frame.id === selected.peek());
@@ -69,17 +83,21 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     busy = true;
     const id = hours.frames[index]!.id;
     const wind = await hours.read(id, controller.signal, 'background');
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted || !worker) { busy = false; return; }
     if (id === selected.peek() || results.has(id)) { busy = false; void next(); return; }
     const finish = (value: number | null) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) { busy = false; return; }
       if (!results.has(id)) results.set(id, value);
       busy = false;
       paint();
       void next();
     };
     if (!wind) { finish(null); return; }
+    const token = ++request;
+    activeToken = token;
     worker.onmessage = ({ data }: MessageEvent<Float32Array | null>) => {
+      if (token !== activeToken) return;
+      activeToken = 0;
       const flight = data ? tracePin(grid, data, at, height, { ...settings, field: wind }) : undefined;
       finish(flight === undefined || flight === 'Wind gap' ? null : flight?.arrival ?? NaN);
     };
@@ -100,6 +118,8 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     catch { return; }
     worker.onerror = event => {
       event.preventDefault();
+      activeToken = 0;
+      busy = false;
       controller.abort();
       worker?.terminate();
       worker = undefined;
@@ -109,9 +129,12 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
   }, 250);
   return () => {
     clearTimeout(timer);
+    activeToken = 0;
+    busy = false;
     controller.abort();
     results.clear();
     worker?.terminate();
+    worker = undefined;
     observer.disconnect();
     stop?.();
     for (const cell of cells()) clear(cell);

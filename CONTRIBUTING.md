@@ -1,6 +1,6 @@
 # Contributing
 
-av-layers is licensed under [AGPL-3.0-only](LICENSE). Contributions are accepted
+AV Layers is licensed under [AGPL-3.0-only](LICENSE). Contributions are accepted
 under the [Contributor License Agreement](CLA.md), which lets the maintainer
 offer the project under other licences as well. Opening a pull request means you
 accept it.

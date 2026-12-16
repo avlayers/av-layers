@@ -229,51 +229,75 @@ export async function deployPair(environment: Environment, revision: string, ste
   const old = prior.id ? await steps.revision() : undefined;
   steps.report('before', prior.id, worker, old);
   const skipped = new Error('Deployment superseded');
+  const replaced = new Error('Deployment ownership changed');
   let candidate: string | undefined, pagesId: string | undefined;
-  const owned = async (id: string | null, version: LiveWorker) => {
-    if (await steps.superseded()) throw skipped;
+  const sameWorker = (a: LiveWorker, b: LiveWorker) =>
+    typeof a === 'object' ? typeof b === 'object' && a.version === b.version : a === b;
+  const newerWorker = (live: LiveWorker, expected: LiveWorker) =>
+    typeof live === 'object' && !sameWorker(live, expected) && (typeof worker !== 'object' || live.version !== worker.version);
+  const newerPages = (current: Pages, expected: string | null) =>
+    current.id !== null && current.id !== expected && current.id !== prior.id;
+  const pendingPages = (current: Pages) =>
+    Boolean(current.latest && !['failure', 'success', 'canceled'].includes(current.latest.status));
+  const checkLive = async (id: string | null, version: LiveWorker) => {
     const live = await steps.live();
     const current = await steps.pages();
-    if (current.latest && !['failure', 'success', 'canceled'].includes(current.latest.status)) throw new Error('Pending Pages deployment');
-    if ((typeof version === 'object' ? typeof live !== 'object' || version.version !== live.version : live !== version)
-      || current.id !== id) throw new Error('Deployment ownership changed');
+    if (pendingPages(current)) throw new Error('Pending Pages deployment');
+    const workerMatch = sameWorker(version, live), pagesMatch = current.id === id;
+    if (!workerMatch || !pagesMatch) {
+      const onlyNewer = (workerMatch || newerWorker(live, version)) && (pagesMatch || newerPages(current, id));
+      throw onlyNewer ? replaced : new Error('Deployment ownership changed');
+    }
   };
+  const owned = async (id: string | null, version: LiveWorker) => {
+    if (await steps.superseded()) throw skipped;
+    await checkLive(id, version);
+  };
+  const isReplaced = (error: unknown) =>
+    error === replaced || (error instanceof AggregateError && error.errors.includes(replaced));
   const rollback = async (version: string) => {
     if (!candidate) throw new Error('Unknown candidate Worker');
-    await owned(prior.id, { version: candidate });
+    const live = await steps.live();
+    if (!sameWorker({ version: candidate }, live)) {
+      throw newerWorker(live, { version: candidate }) ? replaced : new Error('Deployment ownership changed');
+    }
     await steps.rollback(version);
     await retryProbe('Restore Worker', async () => {
-      const live = await steps.live();
-      if (typeof live !== 'object' || live.version !== version) throw new Error('Previous Worker is not active');
+      const restored = await steps.live();
+      if (typeof restored !== 'object' || restored.version !== version) throw new Error('Previous Worker is not active');
     }, steps.retry);
-    if (old) await steps.compatible(old, false);
+    if (old && (await steps.pages()).id === prior.id) await steps.compatible(old, false);
   };
   const readCandidate = async (reconcile = false) => {
     const current = await steps.pages();
     const latest = current.latest;
     if (reconcile && current.id === prior.id && latest?.status === 'failure' && latest.revision === revision
-      && latest.id !== prior.latest?.id && !pagesId) return;
-    if (!current.id || current.id === prior.id || current.revision !== revision || (pagesId && current.id !== pagesId)) {
+      && latest.id !== prior.latest?.id) return;
+    if (!current.id || current.id === prior.id || current.revision !== revision) {
       throw new Error('Cannot confirm candidate Pages deployment');
     }
     pagesId = current.id;
   };
   const recover = async (attempted: boolean) => {
     if (!candidate) throw new Error('Unknown candidate Worker');
-    if (attempted) {
+    if (attempted && !pagesId) {
       // Wrangler can time out while promotion is still running. Wait for a terminal result.
       await retryProbe('Reconcile Pages', () => readCandidate(true), steps.retry);
     }
     if (pagesId) {
       if (!prior.id || !old) throw new Error('First Pages deploy has no recovery target');
-      await owned(pagesId, { version: candidate });
+      const current = await steps.pages();
+      if (pendingPages(current)) throw new Error('Pending Pages deployment');
+      if (current.id !== pagesId) {
+        throw newerPages(current, pagesId) ? replaced : new Error('Deployment ownership changed');
+      }
       try { await steps.restore(prior.id); }
       catch (failure) { console.warn('Pages rollback needs reconciliation', failure); }
       await retryProbe('Restore Pages', async () => {
         if ((await steps.pages()).id !== prior.id) throw new Error('Previous Pages deployment is not active');
       }, steps.retry);
+      await steps.verifyPages(old);
     }
-    if (old) await steps.verifyPages(old);
     if (typeof worker === 'object') await rollback(worker.version);
   };
   try {
@@ -289,25 +313,28 @@ export async function deployPair(environment: Environment, revision: string, ste
     let attempted = false;
     try {
       if (old) await steps.compatible(old, false);
-      await owned(prior.id, { version: candidate });
+      await checkLive(prior.id, { version: candidate });
       attempted = true;
       await steps.promote();
       await retryProbe('Candidate Pages', readCandidate, steps.retry);
       await steps.verifyPages(revision);
-      await owned(pagesId!, { version: candidate });
+      await checkLive(pagesId!, { version: candidate });
       return true;
     } catch (error) {
-      if (error === skipped) throw error;
+      if (error === replaced) throw error;
       try {
         await recover(attempted);
       } catch (recovery) {
-        if (recovery === skipped) throw recovery;
         throw new AggregateError([error, recovery], `Release failed (${String(error)}), recovery unresolved (${String(recovery)})`);
       }
       throw error;
     }
   } catch (error) {
-    if (error === skipped || await steps.superseded()) return false;
+    if (error === skipped) return false;
+    if (isReplaced(error)) {
+      try { if (await steps.superseded()) return false; }
+      catch { /* Preserve the original deployment error if superseded() throws. */ }
+    }
     throw error;
   } finally {
     const [current, live] = await Promise.all([steps.pages().catch(() => null), steps.live().catch(() => 'unknown' as const)]);

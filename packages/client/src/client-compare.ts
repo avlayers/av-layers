@@ -160,10 +160,10 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
         let assessment: HourAssessment | null = null;
         let received = 0;
         for (const { frame, daylight } of dayHours) {
-          const hour = frames.get(frame.id), layers = hour?.layers ?? {};
+          const hour = frames.get(frame.id), hourLayers = hour?.layers ?? {};
           const card = hour && pointCardValues(hour);
           const hourAssessment = hour ? assessHour(hour, build) : null;
-          const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
+          const read = (layer: LayerId) => hourLayers[layer]?.status === 'valid' ? hourLayers[layer].value : null;
           const hourWind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
           if (hour) {
             const validMs = Date.parse(frame.validTime);
@@ -174,7 +174,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
               climbMps: card?.climbMps ?? null,
               liftTopMslM: card?.liftMslM ?? null,
               cloudBase: card?.cloudBase ?? false,
-              noLift: layers['usable-lift-msl']?.status === 'no-usable-lift',
+              noLift: card?.noLift ?? false,
               windSpeedMps: hourWind.speedMps,
               windDirectionDeg: hourWind.directionDeg,
               ...(hasHourAssessment ? { assessment: hourAssessment } : {})
@@ -189,7 +189,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
             wind = hourWind;
             assessment = hourAssessment;
           }
-          if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
+          if (hourLayers['usable-lift-msl'] || hourLayers['usable-lift-agl']) { lifts++; if (card?.noLift) noLift++; }
         }
         if (!received) continue;
         const expected = expectedDaylight(date, build);

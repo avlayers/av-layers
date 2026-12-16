@@ -5,8 +5,8 @@ import { MISS_HEADER } from '../../platform/discovery';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 
-/** Forecast chunk and route-block classes whose absence leaves a stored build incomplete. */
-type PackMissingClass = 'lift' | 'fine' | 'route';
+/** Forecast chunk, route-block, and point classes whose absence leaves a stored build incomplete. */
+type PackMissingClass = 'lift' | 'fine' | 'overview' | 'field' | 'wind' | 'route' | 'points';
 /** Unresolved keys by class on a stored build; omitted when complete. */
 export type PackBuildMissing = Readonly<Partial<Record<PackMissingClass, readonly string[]>>>;
 
@@ -282,19 +282,24 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
  * the others last refreshed) get the run most of them hold until the next refresh evens them out.
  */
 export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number, blocked?: ReadonlyMap<string, number>): Map<string, string> {
-  /** Per model and build: `[cycle, packCount, firstHeldAt]`. */
-  const models = new Map<string, Map<string, [string, number, number]>>();
+  /** Per model and build: `[cycle, packCount, firstHeldAt, complete]`. */
+  const models = new Map<string, Map<string, [string, number, number, boolean]>>();
   for (const pack of packs) for (const build of pack.builds) {
     if (!live(build, now) || blocked?.has(build.buildId)) continue;
     let builds = models.get(build.model);
     if (!builds) models.set(build.model, builds = new Map());
-    const entry = builds.get(build.buildId) ?? [build.cycle, 0, Infinity];
+    const entry = builds.get(build.buildId) ?? [build.cycle, 0, Infinity, true];
     entry[1]++; entry[2] = Math.min(entry[2], build.heldAt ?? 0);
+    if (buildMissing(build)) entry[3] = false;
     builds.set(build.buildId, entry);
   }
   return new Map([...models].map(([model, builds]) => [
     model,
-    [...builds].sort(([idA, a], [idB, b]) => b[1] - a[1] || (a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : b[2] - a[2] || (idA < idB ? 1 : -1)))[0]![0]
+    [...builds].sort(([idA, a], [idB, b]) =>
+      Number(b[3]) - Number(a[3])
+      || b[1] - a[1]
+      || (a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : b[2] - a[2] || (idA < idB ? 1 : -1))
+    )[0]![0]
   ]));
 }
 

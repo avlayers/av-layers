@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import { putImmutableVerified, sha256Hex } from './storage.js';
 
@@ -16,6 +16,7 @@ async function localR2(handle: (req: IncomingMessage, res: ServerResponse) => vo
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   server.close();
   server.closeAllConnections();
 });
@@ -141,6 +142,34 @@ it('retries 503 and 429 once each and stops on 403', async () => {
   expect((await store.get('flaky'))?.bytes).toEqual(Uint8Array.of(49, 50, 51));
   await expect(store.get('forbidden')).rejects.toMatchObject({ $metadata: { httpStatusCode: 403 } });
   expect(calls).toBe(4);
+});
+
+it('preserves non-transient errors without retrying when the attempt timeout fires concurrently', async () => {
+  let calls = 0;
+  const store = createR2ReadOnlyStore(await localR2((req, res) => {
+    calls++;
+    if (req.url?.includes('/wrong')) res.writeHead(206, { 'content-range': 'bytes 0-2/9' }).end('123');
+    else res.writeHead(403).end();
+  }));
+  const aborted: boolean[] = [];
+  const raceTimeout = () => {
+    const controller = new AbortController();
+    const remove = controller.signal.removeEventListener.bind(controller.signal);
+    controller.signal.removeEventListener = (...args: Parameters<AbortSignal['removeEventListener']>) => {
+      remove(...args);
+      if (!controller.signal.aborted) {
+        controller.abort(new DOMException('timed out', 'TimeoutError'));
+        aborted.push(controller.signal.aborted);
+      }
+    };
+    return controller.signal;
+  };
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(raceTimeout);
+  await expect(store.get('forbidden')).rejects.toMatchObject({ $metadata: { httpStatusCode: 403 } });
+  expect(calls).toBe(1);
+  await expect(store.get('wrong', { offset: 2, length: 3 })).rejects.toThrow('Content-Range mismatch');
+  expect(calls).toBe(2);
+  expect(aborted).toEqual([true, true]);
 });
 
 it('does not retry a permanent TLS handshake error', async () => {

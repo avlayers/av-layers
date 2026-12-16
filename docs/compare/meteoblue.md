@@ -38,7 +38,7 @@ launches ParaglidingEarth.
 
 | | AV Layers | meteoblue, free | meteoblue, point+ |
 |---|---|---|---|
-| Soaring maps | 1–3½ days by model | Current hour | 7 days |
+| Soaring maps | 1½–3½ days by model | Current hour | 7 days |
 | Thermal diagram | Windgram, 3 days | – | 3 days, with a conditions band |
 | Sounding | Each forecast hour, 7 days on GFS | Sample | About 6 days |
 | Models | GFS plus regional models | MultiModel, about 24 | MultiModel options |
