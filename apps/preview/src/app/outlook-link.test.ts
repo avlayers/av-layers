@@ -132,6 +132,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
   const settleUntil = async (task: Promise<unknown>) => {
     let done = false;
     const settled = task.finally(() => { done = true; });
+    settled.catch(() => {});
     for (let i = 0; i < 40 && !done; i++) {
       await flush();
       loads.splice(0).forEach(load => load());
