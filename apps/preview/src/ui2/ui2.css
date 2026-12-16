@@ -40,8 +40,11 @@
   .u2-float > * { pointer-events: auto; }
   .u2-tools { display: flex; flex-direction: column; gap: 8px; }
   .app[data-ui="2"] .distance-scale { position: static; flex: none; align-self: flex-end; margin: 0 auto 2px 0; visibility: visible; }
-  /* A wide screen's sheet is a centred card: the thumbs' controls stay on the Clock beside it. */
-  @media (min-width: 761px) { .u2-float { bottom: var(--u2-clock); } }
+  /* A wide screen's sheet is a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
+  @media (min-width: 761px) {
+    .u2-float { bottom: var(--u2-clock); }
+    .app[data-ui="2"] .u2-bottom[data-place] .distance-scale { visibility: hidden; }
+  }
   /* The charts take the screen: the map's own controls step aside and return with the glance. */
   @media (max-width: 760px) {
     .u2-bottom[data-place="detail"] :is(.u2-float, .u2-dock) { opacity: 0; visibility: hidden; transition: opacity var(--u2-fast) var(--u2-ease), visibility 0s var(--u2-fast); }
@@ -50,12 +53,18 @@
   /* Glide draws its own picture: the Fields step aside, as on the current shell, and its tools replace the map's. */
   .app[data-ui="2"][data-glide] :is(.u2-tools, .u2-dock) { display: none; }
   .app[data-ui="2"][data-packs] .u2-float { visibility: hidden; }
-  /* Route takes a phone's foot: locate, peek, the route switch and the wind stay, above its strip. */
-  @media (max-width: 760px) {
+  /* Route takes a phone's foot, upright or on its side: locate, peek, the route switch and the wind stay, above its strip. */
+  @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
     .app[data-ui="2"][data-route] .u2-bottom { display: flex; }
     .app[data-ui="2"][data-route] .u2-stack { display: none; }
     .app[data-ui="2"][data-route] .u2-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 8px); }
     .app[data-ui="2"][data-route] .distance-scale { visibility: hidden; }
+  }
+  /* On its side the planner is a 380 px panel down the left: the tools lie along the foot beside it, and the keyboard's help makes room for the wind. */
+  @media (max-height: 560px) and (orientation: landscape) {
+    .app[data-ui="2"][data-route] .u2-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
+    .app[data-ui="2"][data-route] .u2-tools { flex-direction: row; }
+    .app[data-ui="2"] .shortcut-help { display: none; }
   }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
   @media (max-width: 760px) { .app[data-ui="2"][data-glide] .u2-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--u2-edge), env(safe-area-inset-right)); --u2-track: 110px; } }
@@ -127,6 +136,10 @@
     background: var(--av-surface-inverse); color: var(--av-text-inverse); font-size: var(--u2-t2); font-variant-numeric: tabular-nums; box-shadow: var(--av-shadow-raised);
   }
   .u2-wind-pill[hidden] { display: none; }
+  /* Beside a wide screen's card the pill has no map to sit on: it rides above the column. */
+  @media (min-width: 761px) { .u2-bottom[data-place] .u2-wind-pill { right: 0; bottom: calc(100% + 6px); } }
+  /* A phone on its side has the rail right above the column: the pill sits off the column's shoulder, over the map. */
+  @media (max-height: 560px) and (orientation: landscape) { .u2-bottom[data-place] .u2-wind-pill { right: calc(100% + 6px); bottom: 100%; } }
   .u2-wind-pill > span { font-size: var(--u2-t1); font-weight: 650; opacity: .75; }
   /* Loading, unavailable or below the terrain: the pill is hatched and its title says which. */
   .u2-wind-pill[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }

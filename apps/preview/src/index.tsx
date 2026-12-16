@@ -61,8 +61,8 @@ try {
   // The redesigned shell (`?ui=2`) loads in place of the current one, with its Clock as the timeline.
   const ui2 = ui2Enabled(params);
   if (ui2) root.dataset.ui = '2';
-  const [{ createPreviewApp }, { App }, firstVisit, timeline] = await Promise.all([import('./app/create-preview-app'),
-    ui2 ? import('./ui2/app2').then(module => ({ App: module.App2 })) : import('./app'),
+  const [{ createPreviewApp }, App, firstVisit, timeline] = await Promise.all([import('./app/create-preview-app'),
+    ui2 ? import('./ui2/app2').then(module => module.App2) : import('./app').then(module => module.App),
     bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null,
     ui2 ? import('./ui2/clock').then(module => module.createTapeTimeline) : undefined]);
   const app = createPreviewApp({

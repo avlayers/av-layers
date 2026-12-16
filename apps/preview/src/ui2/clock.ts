@@ -38,11 +38,13 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   let paint: StarPaint | null = null, highlighted: readonly string[] | null = null, destroyed = false;
   /** The time under the needle; the selected frame's own time at rest. */
   let needleMs = 0, originMs = 0, endMs = 0;
-  let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0;
+  let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0, wheelRest = 0;
   /** The scene's hour when the gesture in progress began; null at rest. */
   let gestureStart: number | null = null;
+  /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
+  let owed = false;
   let chips: HTMLElement[] = [], placedDay = '', metrics: { tape: number; start: number; end: number; day: number; left: number } | null = null;
-  let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; startIndex: number } | null = null;
+  let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean } | null = null;
 
   host.replaceChildren();
   host.classList.add('ck');
@@ -246,6 +248,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       pendingIndex = -1;
       if (destroyed || next < 0 || next === win.sceneIndex) return;
       win.sceneIndex = next;
+      owed = true;
       options.onSelect(next, 'none');
     });
   }
@@ -254,9 +257,21 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     const start = gestureStart ?? win.sceneIndex;
     gestureStart = null;
     pendingIndex = -1;
-    if (index < 0 || index === start && index === win.sceneIndex) return;
+    // Nothing to write only when the scene already holds this hour, committed.
+    if (index < 0 || !owed && index === win.sceneIndex) return;
+    owed = false;
     win.sceneIndex = index;
     options.onSelect(index, index === start ? 'replace' : 'push');
+  }
+  /** Ends a drag, a coast or a wheel in progress with nothing committed: another control has the hour now. */
+  function drop(): void {
+    stop();
+    view.clearTimeout(wheelRest);
+    drag = null;
+    pendingIndex = -1;
+    gestureStart = null;
+    owed = false;
+    host.toggleAttribute('data-scrubbing', false);
   }
   /** Each day's frame nearest the selected clock time, as the compact rail warms them: asked for once the tape rests. */
   function warm(): void {
@@ -290,10 +305,9 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   function settle(index: number, select = true): void {
     stop();
     const target = win.framesMs[index];
-    if (target === undefined) return;
-    if (select) commit(index);
+    if (target === undefined) { gestureStart = null; return; }
     const from = needleMs, distance = Math.abs(x(target) - x(from));
-    if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; place(); warm(); return; }
+    if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; place(); if (select) commit(index); warm(); return; }
     const duration = Math.min(700, 200 + distance * 0.8), started = view.performance.now();
     const step = (t: number) => {
       const k = Math.min(1, (t - started) / duration);
@@ -305,6 +319,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       if (!motion) warm();
     };
     motion = view.requestAnimationFrame(step);
+    if (select) commit(index);
   }
   /** After a flick: the tape coasts on, then settles on the frame it stops nearest. */
   function coast(velocity: number): void {
@@ -330,8 +345,10 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   function down(event: PointerEvent, onWeek: boolean): void {
     if (win.off() || event.button !== 0 || drag) return;
     stop();
+    // A wheel still coming to rest is part of this gesture now.
+    view.clearTimeout(wheelRest);
     gestureStart ??= win.sceneIndex;
-    drag = { id: event.pointerId, x: event.clientX, ms: needleMs, moved: 0, lastX: event.clientX, lastT: event.timeStamp, v: 0, week: onWeek, startIndex: win.sceneIndex };
+    drag = { id: event.pointerId, x: event.clientX, ms: needleMs, moved: 0, lastX: event.clientX, lastT: event.timeStamp, v: 0, week: onWeek };
     (onWeek ? week : tape).setPointerCapture(event.pointerId);
     host.toggleAttribute('data-scrubbing', true);
   }
@@ -356,10 +373,11 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((event.clientX - at.left - at.start) / at.day)))] ?? null : null); return; }
     // A tap on the tape brings that moment under the needle.
     const box = tape.getBoundingClientRect(), at = nearest(clampMs(needleMs + (event.clientX - box.left - box.width / 2) / PX_PER_HOUR * HOUR_MS));
-    if (at >= 0) settle(at);
+    settle(at >= 0 ? at : win.selectedIndex);
   }
-  function cancel(): void {
-    if (!drag) return;
+  /** A cancelled press, or a release the page never saw (the capture was taken away), rests on the hour it reached. */
+  function cancel(event: PointerEvent): void {
+    if (!drag || event.pointerId !== drag.id) return;
     drag = null;
     host.toggleAttribute('data-scrubbing', false);
     settle(win.selectedIndex);
@@ -368,27 +386,36 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   function rove(): void {
     for (const chip of chips) chip.tabIndex = chip.dataset.day === placedDay ? 0 : -1;
   }
-  /** A day chip keeps the clock time and changes the day; an outlook chip opens that day's Windgram, as on the compact rail. */
+  /**
+   * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram, as on the
+   * compact rail. A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
+   */
   function pressChip(button: HTMLElement | null): void {
     const chip = button && win.chips.find(candidate => candidate.day === button.dataset.day);
-    if (!chip || !button) return;
-    if (chip.link) { options.onLinkDay?.(chip.day); return; }
-    if (chip.outlook) { options.onOutlookDay?.(chip.day, 'marked' in button.dataset); return; }
-    const local = localTimeFromMs(win.framesMs[win.selectedIndex] ?? needleMs, win.timeZone);
+    if (!chip || !button) { settle(win.sceneIndex); return; }
+    if (chip.link || chip.outlook) {
+      settle(win.sceneIndex);
+      if (chip.link) options.onLinkDay?.(chip.day); else options.onOutlookDay?.(chip.day, 'marked' in button.dataset);
+      return;
+    }
+    const local = localTimeFromMs(win.framesMs[win.sceneIndex] ?? needleMs, win.timeZone);
     const index = nearestFrameIndexForDay(win.frames, chip.indices, win.timeZone, local?.hour ?? 13, local?.minute ?? 0);
-    if (index >= 0) { gestureStart ??= win.sceneIndex; options.onIntent?.(index); settle(index); }
+    gestureStart ??= win.sceneIndex;
+    if (index >= 0) options.onIntent?.(index);
+    settle(index >= 0 ? index : win.sceneIndex);
   }
   const tapeDown = (event: PointerEvent) => down(event, false), weekDown = (event: PointerEvent) => down(event, true);
   const wheel = (event: WheelEvent) => {
     if (win.off()) return;
     event.preventDefault();
+    // The finger on the tape wins.
+    if (drag) return;
     stop();
     gestureStart ??= win.sceneIndex;
     scrubTo(needleMs + (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * WHEEL_GAIN / PX_PER_HOUR * HOUR_MS);
     view.clearTimeout(wheelRest);
     wheelRest = view.setTimeout(() => settle(win.selectedIndex), 140);
   };
-  let wheelRest = 0;
   const key = (event: KeyboardEvent) => {
     if (win.off() || event.altKey || event.ctrlKey || event.metaKey) return;
     const index = win.selectedIndex, group = win.selectedGroup();
@@ -409,10 +436,18 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     chips[at + by]?.focus();
   };
   const chipClick = (event: MouseEvent) => { if (event.detail === 0) pressChip((event.target as HTMLElement).closest<HTMLElement>('.ck-chip')); };
-  const toNow = () => { if (!win.off()) { const index = nowIndex(); if (index >= 0) { gestureStart ??= win.sceneIndex; options.onIntent?.(index); settle(index); } } };
+  const toNow = () => {
+    const index = win.off() ? -1 : nowIndex();
+    if (index < 0) return;
+    // Now hides once it is there: focus moves to the tape first, so it is never lost.
+    if (doc.activeElement === now) tape.focus({ preventScroll: true });
+    gestureStart ??= win.sceneIndex;
+    options.onIntent?.(index);
+    settle(index);
+  };
   tape.addEventListener('pointerdown', tapeDown);
   week.addEventListener('pointerdown', weekDown);
-  for (const node of [tape, week]) { node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', cancel); }
+  for (const node of [tape, week]) { node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', cancel); node.addEventListener('lostpointercapture', cancel); }
   tape.addEventListener('wheel', wheel, { passive: false });
   tape.addEventListener('keydown', key);
   week.addEventListener('keydown', chipKey);
@@ -427,31 +462,27 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link);
       const built = same && nextDisabled === win.disabled && track.childElementCount > 0;
       // The scene echoing the tape's own choice, at rest or mid-gesture: the tape already shows where the pilot is going.
-      if (built && nextIndex >= 0 && (nextIndex === pendingIndex || nextIndex === win.sceneIndex && (drag !== null || motion !== 0 || nextIndex === win.selectedIndex))) { win.sceneIndex = nextIndex; warm(); return; }
-      stop();
-      pendingIndex = -1;
+      if (built && nextIndex >= 0 && nextIndex === win.sceneIndex && (drag !== null || motion !== 0 || owed || pending !== 0 || nextIndex === win.selectedIndex)) { warm(); return; }
+      // Anything else is another control's choice, and it wins over a gesture in progress, as on the compact rail.
+      drop();
       if (!same) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) build(); }, link); }
       win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;
       if (!same) win.syncDays();
       // Another control chose the hour (a key, the card, a link): the tape glides there.
-      if (built && nextIndex >= 0 && !drag) { settle(nextIndex, false); return; }
+      if (built && nextIndex >= 0) { settle(nextIndex, false); return; }
       win.selectedIndex = nextIndex;
       needleMs = win.framesMs[nextIndex] ?? win.framesMs[0] ?? 0;
       build();
       warm();
     },
     cancelGesture() {
-      if (destroyed || !drag) return null;
-      const state = { changed: win.selectedIndex !== drag.startIndex, delivered: win.sceneIndex !== drag.startIndex };
-      drag = null;
-      stop();
-      pendingIndex = -1;
-      gestureStart = null;
-      host.toggleAttribute('data-scrubbing', false);
-      win.selectedIndex = win.sceneIndex;
-      needleMs = win.framesMs[win.sceneIndex] ?? needleMs;
-      place();
+      // A coast or a wheel still coming to rest is a gesture too: its hour is on the map and not yet committed.
+      if (destroyed || !drag && !owed) return null;
+      const state = { changed: owed, delivered: win.sceneIndex !== (gestureStart ?? win.sceneIndex) };
+      drop();
+      // Back to the hour the map shows.
+      settle(win.sceneIndex, false);
       return state;
     },
     setTimeZone(next) {
