@@ -188,4 +188,18 @@ describe('SiteCatalog', () => {
     expect(catalog.at({ lat: 46.1, lon: 7.1 })).toMatchObject({ name: 'My ridge', own: true });
     expect(catalog.nearestSaved({ lat: 46.1, lon: 7.1 }, 500)?.name).toBe('My ridge');
   });
+
+  it('strips wind and windEstimated when decoding or saving paragliding-excluded launches', async () => {
+    const key = tileKey(37.7308, -119.5736);
+    const name = 'Yosemite (Glacier point) (no PG)';
+    const local = new SiteCatalog(() => Promise.resolve({
+      pge: { ...section([[name, 37.7308, -119.5736]]), wind: [16410], est: [1], ref: [18706] }
+    }));
+    local.want([key], () => {});
+    await settle();
+    const decoded = local.at({ lat: 37.7308, lon: -119.5736 });
+    expect(decoded).toEqual({ name, lat: 37.7308, lon: -119.5736, ref: 18706 });
+    local.setSaved([{ name: 'Cliff (HG-only)', lat: 46.2, lon: 7.2, own: true, wind: 2 << 8 }]);
+    expect(local.at({ lat: 46.2, lon: 7.2 })).toEqual({ name: 'Cliff (HG-only)', lat: 46.2, lon: 7.2, own: true });
+  });
 });

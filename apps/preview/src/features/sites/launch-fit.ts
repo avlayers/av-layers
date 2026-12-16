@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { STAR_GUST_ANCHORS } from '@av/soaring';
-import type { Site } from './site-catalog';
+import { paraglidingExcludedName, type Site } from './site-catalog';
 
 /** How a launch suits the wind at the hour on screen; `plain` gives no verdict. */
 export const FIT_PLAIN = 0, FIT_ON = 1, FIT_CROSS = 2, FIT_OFF = 3;
@@ -59,9 +59,9 @@ export function tailWind(site: { readonly wind?: number; readonly windEstimated?
  * Without the wind aloft a launch gets no green verdict (ground-wind, gust and tailwind off checks still apply); an
  * unread gust also withholds both green marks. Terrain-estimated and all-round sectors give no direction verdict against them.
  */
-export function launchFit(site: Pick<Site, 'wind' | 'windEstimated'>, ground: { mps: number; fromDeg: number } | null, aloft: { mps: number; fromDeg: number } | null, gustKmh?: number | null): LaunchFit {
+export function launchFit(site: Pick<Site, 'wind' | 'windEstimated'> & { readonly name?: string }, ground: { mps: number; fromDeg: number } | null, aloft: { mps: number; fromDeg: number } | null, gustKmh?: number | null): LaunchFit {
   const sectors = site.wind;
-  if (!sectors || !ground) return FIT_PLAIN;
+  if (!sectors || !ground || paraglidingExcludedName(site.name)) return FIT_PLAIN;
   if (ground.mps >= STRONG_MPS || gustKmh != null && gustKmh >= GUST_OFF_KMH || aloft && aloft.mps >= ROUGH_MPS || leeSide(site, aloft)) return FIT_OFF;
   if (ground.mps < CALM_MPS || sectors === ALL_GOOD) return FIT_PLAIN;
   const level = levelFrom(sectors, ground.fromDeg);

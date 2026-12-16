@@ -105,6 +105,63 @@ describe('SitesChannel', () => {
     expect(map.sources['av-sites']!.attribution).toMatch(/ParaglidingEarth.*OpenStreetMap/);
   });
 
+  it('preserves restriction suffixes when shortening labels and withholds green fit on no-PG launches while keeping them snappable', async () => {
+    vi.useFakeTimers();
+    const map = fakeMap(), key = {};
+    const names = [
+      'Yosemite (Glacier point) (no PG)',
+      'Dog Mt Coliumbia River Gorge (Closed)',
+      'Very Long Launch Site Name [closed]',
+      'Yosemite (Glacier point) (no PG)   ',
+      'Fort Funston          (no PG)',
+      'Geiranger, Trøstenibba (om Dalsnibba er stengt)',
+      'Launch (this is a very long closed notice)',
+      'Rainbow Mountain (Alpine Meadows)',
+      'Very Long Launch Site Name (no PG',
+      '(this launch is permanently closed)'
+    ];
+    const restrictedTile = tile(names, 46, 7, names.map(() => 2 << 8));
+    const build = gustBuild();
+    const samples = vi.fn(async (_build, request) => ({
+      points: request.points.map((_point: unknown, index: number) => ({
+        index,
+        sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: 5 } } }] }
+      }))
+    }));
+    const wind: LaunchWind = { key, buildId: 'b1', frame: 'f1', validMs: 1_000, sample: () => ({ mps: 4, fromDeg: 180 }) };
+    const channel = new SitesChannel(
+      map as unknown as Map,
+      view({ windVisible: true }),
+      new SiteCatalog(async url => Number(/(\d+)\.json$/.exec(url)![1]) === tileKey(46, 7) ? restrictedTile : {}),
+      24, () => {}, () => wind,
+      { api: { samples } as never, current: () => ({ build, frame: 'f1' }) }
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(601);
+      const labels = map.sources['av-sites']!.data.features.map(feature => feature.properties.n);
+      expect(labels).toEqual([
+        'Yosemite (Glacier p… (no PG)',
+        'Dog Mt Coliumbia R… (Closed)',
+        'Very Long Launch S… [closed]',
+        'Yosemite (Glacier p… (no PG)',
+        'Fort Funston (no PG)',
+        'Geiranger, Trøstenibba (om…',
+        'Launch (this is a very long…',
+        'Rainbow Mountain (Alpine Me…',
+        'Very Long Launch Site Name…',
+        '(this launch is permanently…'
+      ]);
+      for (const label of labels) expect(label!.length).toBeLessThanOrEqual(28);
+      // Yosemite (no PG) has wind stripped on decode and never receives FIT_ON or FIT_CROSS, yet remains snappable.
+      expect(map.states[0]).toBeUndefined();
+      expect(channel.marksFor().mark({ lat: 46, lon: 7 })).toBe(FIT_PLAIN);
+      expect(channel.snap({ lat: 46, lon: 7 }, 10)).toEqual({ name: 'Yosemite (Glacier point) (no PG)', lat: 46, lon: 7 });
+    } finally {
+      channel.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   it('adds only the new tile after a pan, and asks for nothing when the view is unchanged', async () => {
     const { map, fetcher } = await rested();
     const requested = fetcher.mock.calls.length;
