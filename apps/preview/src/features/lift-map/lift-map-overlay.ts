@@ -358,7 +358,8 @@ export class LiftMapOverlay implements LiftSurface {
   /** Loads the selected hour again after a passing failure (network, timeout, memory): the app calls it once online or shown. */
   retry(): void {
     const selection = this.requested;
-    if (this.disposed || !selection || !this.replacementFailed || this.failure !== 'transient' || this.hostFailed || this.selectedLoad) return;
+    if (this.disposed || this.held || !selection || !this.replacementFailed || this.failure !== 'transient' || this.hostFailed || this.selectedLoad) return;
+    if (selection.build.expiresAtMs <= Date.now()) { this.clear(); return; }
     this.failed.delete(selection.frame);
     this.loadSelected(selection);
   }
