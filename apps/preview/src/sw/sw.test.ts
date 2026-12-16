@@ -152,6 +152,77 @@ describe('service worker shell() precache-first', () => {
     await expect(read('/launches/site')).rejects.toThrow('offline');
   });
 
+  it('falls back to the precached launch shell after 3 s on a stalled fetch, and cleans up late settlements', async () => {
+    const pending: Array<{ resolve: (response: Response) => void; reject: (error: unknown) => void }> = [];
+    const worker = await bootWorker(() => new Promise<Response>((resolve, reject) => { pending.push({ resolve, reject }); }));
+    precacheStore.set('/launches.html', 'saved-launch-shell');
+
+    const nav = worker.dispatchFetch(navigateRequest('/launches/annecy'));
+    let resolved: Response | undefined;
+    void nav.response!.then(response => { resolved = response; });
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(resolved).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resolved).toBeDefined();
+    expect(await resolved!.text()).toBe('saved-launch-shell');
+
+    // Late 200 response after timeout has its body cancelled.
+    const late = new Response('late-network');
+    const cancelSpy = vi.spyOn(late.body!, 'cancel');
+    pending[0]!.resolve(late);
+    await Promise.resolve();
+    expect(cancelSpy).toHaveBeenCalledOnce();
+
+    // Late rejection after timeout settles cleanly without an unhandled rejection.
+    const nav2 = worker.dispatchFetch(navigateRequest('/launches/chamonix'));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await (await nav2.response!).text()).toBe('saved-launch-shell');
+    pending[1]!.reject(new TypeError('stalled'));
+    await Promise.resolve();
+  });
+
+  it('serves the precached launch shell on 5xx, passes through 404 and fast 200, and clears the fallback timer', async () => {
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    let outageBodyCancel: ReturnType<typeof vi.spyOn> | undefined;
+    const responses: Record<string, () => Promise<Response>> = {
+      '/launches/outage': async () => {
+        const res = new Response('bad gateway', { status: 503 });
+        outageBodyCancel = vi.spyOn(res.body!, 'cancel');
+        return res;
+      },
+      '/launches/missing': async () => new Response('not found', { status: 404 }),
+      '/launches/fast': () => new Promise(resolve => setTimeout(() => resolve(new Response('live-site', { status: 200 })), 1_000))
+    };
+    const worker = await bootWorker(input => {
+      const path = new URL((input as Request).url).pathname;
+      return responses[path]!();
+    });
+    precacheStore.set('/launches.html', 'saved-launch-shell');
+
+    const outage = await worker.dispatchFetch(navigateRequest('/launches/outage')).response!;
+    expect(outage.status).toBe(200);
+    expect(await outage.text()).toBe('saved-launch-shell');
+    expect(outageBodyCancel).toHaveBeenCalledOnce();
+
+    const missing = await worker.dispatchFetch(navigateRequest('/launches/missing')).response!;
+    expect(missing.status).toBe(404);
+    expect(await missing.text()).toBe('not found');
+
+    const fastNav = worker.dispatchFetch(navigateRequest('/launches/fast')).response!;
+    await vi.advanceTimersByTimeAsync(1_000);
+    const fast = await fastNav;
+    expect(fast.status).toBe(200);
+    expect(await fast.text()).toBe('live-site');
+    expect(clearSpy).toHaveBeenCalledTimes(3);
+
+    // Without /launches.html in the precache, a 503 passes through as-is.
+    precacheStore.delete('/launches.html');
+    const uncachedOutage = await worker.dispatchFetch(navigateRequest('/launches/outage')).response!;
+    expect(uncachedOutage.status).toBe(503);
+  });
+
   it('serves matched precache on navigation even when network returns a new deploy or fails mid-disconnect, and still runs killSwitch', async () => {
     // Simulate a new deploy on the network returning index.html with different chunk hashes.
     let offline = false;

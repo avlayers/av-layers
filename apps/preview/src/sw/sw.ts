@@ -9,7 +9,7 @@ import { createHeldResponder } from './held';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
-const SHELL = '/index.html', KILL_DELAY_MS = 2_000;
+const SHELL = '/index.html', LAUNCH_SHELL = '/launches.html', KILL_DELAY_MS = 2_000, LAUNCH_WAIT_MS = 3_000;
 setCacheNameDetails(SHELL_CACHE_PARTS);
 precache(self.__WB_MANIFEST);
 
@@ -68,6 +68,35 @@ async function shell(request: Request): Promise<Response> {
   return (await matchPrecache(SHELL).catch(() => undefined)) ?? fetch(request);
 }
 
+/**
+ * Network-first launch detail HTML so live previews and real 404s pass through, falling back to
+ * the precached launch shell when the fetch fails, returns 5xx, or stalls past `LAUNCH_WAIT_MS`.
+ */
+async function launchPage(request: Request): Promise<Response> {
+  const network = fetch(request);
+  void network.catch(() => {});
+  const cached = await matchPrecache(LAUNCH_SHELL).catch(() => undefined);
+  if (!cached) return network;
+  return new Promise<Response>(resolve => {
+    let done = false;
+    const finish = (response: Response) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(response);
+    };
+    const timer = setTimeout(() => finish(cached), LAUNCH_WAIT_MS);
+    network.then(response => {
+      if (done || response.status >= 500) {
+        void response.body?.cancel().catch(() => {});
+        finish(cached);
+      } else {
+        finish(response);
+      }
+    }, () => finish(cached));
+  });
+}
+
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (off || request.method !== 'GET') return;
@@ -89,9 +118,7 @@ self.addEventListener('fetch', event => {
       event.waitUntil(wait());
       return;
     }
-    const page = launch
-      ? fetch(request).catch(async error => { const cached = await matchPrecache('/launches.html'); if (!cached) throw error; return cached; })
-      : shell(request);
+    const page = launch ? launchPage(request) : shell(request);
     event.respondWith(page);
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
     event.waitUntil(page.then(wait, wait));
