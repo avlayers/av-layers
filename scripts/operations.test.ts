@@ -377,7 +377,7 @@ describe('paired Worker and Pages release', () => {
     };
     return {
       steps, writes, deploy: () => deployPair('production', 'revision', steps),
-      failure: () => { latest = { id: 'failed', status: 'failure', revision: 'revision' }; }, replace: () => { id = 'newer'; },
+      failure: () => { latest = { id: 'failed', status: 'failure', revision: 'revision' }; }, replace: (next: string | null = 'newer') => { id = next; },
       replaceWorker: (next: LiveWorker = { version: 'newer' }) => { worker = next; }
     };
   };
@@ -513,6 +513,90 @@ describe('paired Worker and Pages release', () => {
       ]);
       expect(writes).toEqual(['worker']);
     } finally { vi.restoreAllMocks(); }
+  });
+  it('does not treat an external revert to the prior Worker or prior Pages as a newer owner when superseded', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const workerRevert = release();
+      workerRevert.steps.verify.mockImplementation(async () => {
+        workerRevert.steps.superseded.mockResolvedValue(true);
+        workerRevert.replaceWorker({ version: 'before' });
+        throw new Error('lost gfs');
+      });
+      await expect(workerRevert.deploy()).rejects.toThrow('Deployment ownership changed');
+      expect(workerRevert.writes).toEqual(['worker']);
+
+      const pagesRevert = release();
+      pagesRevert.steps.verifyPages.mockImplementationOnce(async () => {
+        pagesRevert.steps.superseded.mockResolvedValue(true);
+        pagesRevert.replace('old');
+        throw new Error('timeout');
+      });
+      await expect(pagesRevert.deploy()).rejects.toThrow('unresolved');
+      expect(pagesRevert.writes).toEqual(['worker', 'pages']);
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('completes Pages promotion rather than exiting half-deployed when main advances after the Worker write', async () => {
+    const { steps, deploy, writes } = release();
+    steps.verify.mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+    });
+    await expect(deploy()).resolves.toBe(true);
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('rolls back the still-broken surface under split ownership without clobbering the newer surface', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const brokenWorker = release();
+      brokenWorker.steps.verify.mockImplementation(async () => {
+        brokenWorker.steps.superseded.mockResolvedValue(true);
+        brokenWorker.replace('newer');
+        throw new Error('lost gfs');
+      });
+      await expect(brokenWorker.deploy()).rejects.toThrow('lost gfs');
+      expect(brokenWorker.writes).toEqual(['worker', 'rollback:before']);
+      expect(await brokenWorker.steps.live()).toEqual({ version: 'before' });
+
+      const brokenPages = release();
+      brokenPages.steps.verifyPages.mockImplementationOnce(async () => {
+        brokenPages.steps.superseded.mockResolvedValue(true);
+        brokenPages.replaceWorker({ version: 'newer' });
+        throw new Error('bad asset');
+      });
+      await expect(brokenPages.deploy()).resolves.toBe(false);
+      expect(brokenPages.writes).toEqual(['worker', 'pages', 'restore:old']);
+      expect(await brokenPages.steps.live()).toEqual({ version: 'newer' });
+      expect((await brokenPages.steps.pages()).id).toBe('old');
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('preserves the original deployment error if superseded() throws during a replaced-owner check', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes, replaceWorker } = release();
+      steps.verify.mockImplementation(async () => {
+        steps.superseded.mockRejectedValue(new Error('gh api timeout'));
+        replaceWorker();
+        throw new Error('lost gfs');
+      });
+      const thrown = await deploy().catch((caught: unknown) => caught);
+      expect(thrown).toBeInstanceOf(AggregateError);
+      expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'Deployment ownership changed']);
+      expect(writes).toEqual(['worker']);
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('skips verifying prior Pages when recover(false) sees a newer live Worker', async () => {
+    const { steps, deploy, writes, replaceWorker } = release();
+    steps.compatible.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+      replaceWorker();
+      throw new Error('held run');
+    });
+    await expect(deploy()).resolves.toBe(false);
+    expect(writes).toEqual(['worker']);
+    expect(steps.verifyPages).not.toHaveBeenCalled();
   });
 });
 
