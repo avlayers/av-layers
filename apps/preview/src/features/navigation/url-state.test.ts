@@ -153,7 +153,25 @@ describe('route links', () => {
 it('round-trips briefing departure and cruise independently of the scrubbed map hour', () => {
   const route = '??????', routeAt = '2026-12-08T13:00:00.000Z', routeSpeed = 27.5;
   const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeAt, routeSpeed, run: '20261208T120000Z-00000000-0000-0000-0000-000000000001', validTime: '2026-12-08T15:00:00.000Z' });
-  expect(previewQuery(url.slice(1), false)).toMatchObject({ route, routeAt, routeSpeed, model: 'gfs', run: '20261208T120000Z-00000000-0000-0000-0000-000000000001', validTime: '2026-12-08T15:00:00.000Z' });
-  expect(previewQuery('?route=??????', false)).toMatchObject({ routeAt: null, routeSpeed: null });
-  expect(previewQuery('?routeAt=garbage&routeSpeed=90', false)).toMatchObject({ routeAt: null, routeSpeed: null });
+  expect(url).not.toContain('routeMode=');
+  expect(previewQuery(url.slice(1), false)).toMatchObject({ route, routeAt, routeSpeed, routeSpeedMode: 'air', model: 'gfs', run: '20261208T120000Z-00000000-0000-0000-0000-000000000001', validTime: '2026-12-08T15:00:00.000Z' });
+  expect(previewQuery('?route=??????', false)).toMatchObject({ routeAt: null, routeSpeed: null, routeSpeedMode: null });
+  expect(previewQuery('?routeAt=garbage&routeSpeed=90&routeMode=ground', false)).toMatchObject({ routeAt: null, routeSpeed: null, routeSpeedMode: null });
+});
+
+it('round-trips routeMode=ground with routeSpeed and defaults absent or unknown routeMode to air', () => {
+  const route = '??????', routeSpeed = 25;
+  const groundUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeSpeed, routeSpeedMode: 'ground' });
+  expect(new URLSearchParams(groundUrl.slice(groundUrl.indexOf('?'))).get('routeMode')).toBe('ground');
+  expect(previewQuery(groundUrl.slice(1), false)).toMatchObject({ route, routeSpeed, routeSpeedMode: 'ground' });
+
+  const airUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeSpeed, routeSpeedMode: 'air' });
+  expect(new URLSearchParams(airUrl.slice(airUrl.indexOf('?'))).has('routeMode')).toBe(false);
+  expect(previewQuery(airUrl.slice(1), false)).toMatchObject({ route, routeSpeed, routeSpeedMode: 'air' });
+
+  expect(previewQuery('?route=??????&routeSpeed=30', false)).toMatchObject({ routeSpeed: 30, routeSpeedMode: 'air' });
+  expect(previewQuery('?route=??????&routeSpeed=30&routeMode=bogus', false)).toMatchObject({ routeSpeed: 30, routeSpeedMode: 'air' });
+  expect(previewQuery('?route=??????&routeMode=ground', false)).toMatchObject({ routeSpeed: null, routeSpeedMode: null });
+  const noSpeedUrl = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeSpeedMode: 'ground' });
+  expect(new URLSearchParams(noSpeedUrl.slice(noSpeedUrl.indexOf('?'))).has('routeMode')).toBe(false);
 });

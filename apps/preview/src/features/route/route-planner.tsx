@@ -66,7 +66,7 @@ interface Edits {
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits): RoutePlanner & { edits(): Edits; seed(points: readonly Turnpoint[], asEdit?: boolean): void } {
-  const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(readSpeedMode()), selected = signal<number | null>(null);
+  const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(briefing.routeSpeed != null ? (briefing.routeSpeedMode ?? 'air') : readSpeedMode()), selected = signal<number | null>(null);
   const firstRun = signal(edits?.firstRun ?? (fresh && readStored(EDITED_KEY) !== '1'));
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
   const mode = signal<RouteMode>('xc');
@@ -264,6 +264,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       if (mode === speedMode.peek()) return;
       speedMode.value = mode;
       writeStored(SPEED_MODE_KEY, mode);
+      host.changed();
     },
     scrub(atM: number | null) {
       // One map update per frame however fast the finger moves.
@@ -570,12 +571,15 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     },
     briefing: () => {
       const at = startMs.peek();
-      return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
+      return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek(), routeSpeedMode: speedMode.peek() };
     },
     restoreBriefing(briefing) {
       shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
       if (briefing.routeAt) startMs.value = Date.parse(briefing.routeAt);
-      if (briefing.routeSpeed != null) speedKmh.value = briefing.routeSpeed;
+      if (briefing.routeSpeed != null) {
+        speedKmh.value = briefing.routeSpeed;
+        speedMode.value = briefing.routeSpeedMode ?? 'air';
+      }
     },
     add(point) {
       if (points.value.length >= MAX_TURNPOINTS) { full(); return; }
@@ -810,7 +814,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       if (encoded === encodedNow) { planner?.restoreBriefing(briefing); return; }
       if (encoded === null) { close(); return; }
       if (encoded === suspended?.encoded) {
-        open(suspended.points, { fit, briefing: { ...suspended.briefing, ...briefing }, edits: suspended.edits, push });
+        const mergedBriefing: RouteBriefing = {
+          ...suspended.briefing,
+          ...briefing,
+          ...(briefing.routeSpeed != null ? { routeSpeedMode: briefing.routeSpeedMode ?? 'air' } : {})
+        };
+        open(suspended.points, { fit, briefing: mergedBriefing, edits: suspended.edits, push });
         return;
       }
       const points = decodeRoute(encoded);
