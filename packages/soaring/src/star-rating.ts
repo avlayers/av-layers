@@ -124,8 +124,6 @@ export interface StarRating {
 const KMH = 3.6;
 /** Low-cloud deck corroboration bounds: below min(usableLiftTop, terrain + 1500 m) with >= 75% low cover or >= 85% total cover + multi-level deck. */
 const LOW_CLOUD_DECK_MAX_AGL_M = 1500, LOW_CLOUD_DECK_PERCENT = 75, LOW_CLOUD_FALLBACK_TOTAL_PERCENT = 85;
-/** The gust anchors' first km/h and the one where launches turn off (`launchFit`). */
-const [[GUST_FIRST_KMH], , [GUST_OFF_KMH]] = A.gust;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const finite = (x: number | null | undefined): x is number => typeof x === 'number' && Number.isFinite(x);
 const factorIndex = (factor: StarFactor): number => STAR_FACTORS.indexOf(factor);
@@ -227,7 +225,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
   // gust, so at 36 km/h and above every model reads the raw launch gust.
   const excess = gustWindowExcessKmh(model.gustWindowH);
   const convective = Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh);
-  const taper = gust === null ? 0 : clamp01((GUST_OFF_KMH - gust) / (GUST_OFF_KMH - GUST_FIRST_KMH));
+  const [[gustFirst], , [gustOff]] = A.gust;
+  const taper = gust === null ? 0 : clamp01((gustOff - gust) / (gustOff - gustFirst));
   const capB = gust === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gust - taper * (excess + convective)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.

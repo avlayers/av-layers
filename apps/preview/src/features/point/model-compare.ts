@@ -52,7 +52,9 @@ const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as cons
 type CompareMode = 'hour' | 'peak';
 
 type VisibleRow = Exclude<ModelDaysRow, { readonly state: 'outside' }>;
+type ReadyRow = Extract<ModelDaysRow, { readonly state: 'ready' }>;
 type CompareSample = ModelDayPeak | ModelHourSample;
+const family = (row: ModelDaysRow) => forcingLineage(row)?.parentModel ?? row.model;
 
 interface DisagreementSummary {
   readonly severity: 'hazard' | 'split' | 'info';
@@ -73,18 +75,6 @@ function circularSpreadDeg(angles: readonly number[]): number | null {
   return Math.round(360 - maxGap);
 }
 
-/** Gust support window (hours) for `sample` on `row`, or 0 when instantaneous or unknown. */
-function sampleGustWindowH(row: VisibleRow, sample: CompareSample): number {
-  if (row.state !== 'ready') return 0;
-  const manifest = row.build.manifest;
-  if (!manifest.descriptors?.layers?.['wind-gust-10m'] || !manifest.frames?.length) return 0;
-  const at = 'validTime' in sample ? sample.validTime : sample.climbAt;
-  if (!at) return 0;
-  const ms = Date.parse(at);
-  const frame = manifest.frames.find(f => f.validTime === at || (Number.isFinite(ms) && Date.parse(f.validTime) === ms));
-  return frame ? (gustWindowHours(row.build, frame) ?? 0) : 0;
-}
-
 /**
  * Cross-model disagreement summary for the focus column: deduplicates independent forcing
  * families while computing physical spreads across every sampled ready row so nested high-res
@@ -92,12 +82,12 @@ function sampleGustWindowH(row: VisibleRow, sample: CompareSample): number {
  */
 function computeDisagreement(
   ordered: readonly VisibleRow[],
-  samples: readonly { readonly row: VisibleRow; readonly sample: CompareSample }[],
+  samples: readonly { readonly row: ReadyRow; readonly sample: CompareSample }[],
   mode: CompareMode,
   units: UnitSystem
 ): DisagreementSummary | null {
   if (!samples.length) return null;
-  const families = new Set(samples.map(({ row }) => forcingLineage(row)?.parentModel ?? row.model)).size;
+  const families = new Set(samples.map(({ row }) => family(row))).size;
   const familyText = `${families} ${families === 1 ? 'family' : 'families'}`;
 
   const hasHazard = samples.some(({ sample }) => isPeakHazard(sample));
@@ -111,20 +101,21 @@ function computeDisagreement(
 
   const spreads: string[] = [];
 
-  const gusts = samples.flatMap(({ row, sample }) => sample.assessment?.gust.state === 'value'
-    ? [{ raw: sample.assessment.gust.kmh, comparable: Math.max(0, sample.assessment.gust.kmh - gustWindowExcessKmh(sampleGustWindowH(row, sample))) }]
-    : []);
-  const minGustKmh = gusts.length >= 2 ? Math.min(...gusts.map(g => g.raw)) : null;
-  const maxGustKmh = gusts.length >= 2 ? Math.max(...gusts.map(g => g.raw)) : null;
-  const comparableSpreadKmh = gusts.length >= 2
-    ? Math.max(...gusts.map(g => g.comparable)) - Math.min(...gusts.map(g => g.comparable))
-    : null;
-  const gustSplit = minGustKmh !== null && maxGustKmh !== null && comparableSpreadKmh !== null
-    && (comparableSpreadKmh >= GUST_SPLIT_KMH
-      || (minGustKmh < STAR_RATING_PARAMETERS.gustHazardKmh && maxGustKmh >= STAR_RATING_PARAMETERS.gustHazardKmh));
+  let minGust = Infinity, maxGust = -Infinity, minComp = Infinity, maxComp = -Infinity, gustCount = 0;
+  for (const { row, sample } of samples) {
+    if (sample.assessment?.gust.state !== 'value') continue;
+    const raw = sample.assessment.gust.kmh, at = 'validTime' in sample ? sample.validTime : sample.climbAt;
+    const frame = at ? row.build.manifest.frames?.find(f => f.validTime === at || Date.parse(f.validTime) === Date.parse(at)) : null;
+    const comp = Math.max(0, raw - gustWindowExcessKmh((frame && gustWindowHours(row.build, frame)) || 0));
+    minGust = Math.min(minGust, raw); maxGust = Math.max(maxGust, raw);
+    minComp = Math.min(minComp, comp); maxComp = Math.max(maxComp, comp);
+    gustCount++;
+  }
+  const gustSplit = gustCount >= 2
+    && (maxComp - minComp >= GUST_SPLIT_KMH
+      || (minGust < STAR_RATING_PARAMETERS.gustHazardKmh && maxGust >= STAR_RATING_PARAMETERS.gustHazardKmh));
   if (gustSplit) {
-    const lo = displayedGustSpeed(minGustKmh / KPH_PER_MPS, units);
-    const hi = displayedGustSpeed(maxGustKmh / KPH_PER_MPS, units);
+    const lo = displayedGustSpeed(minGust / KPH_PER_MPS, units), hi = displayedGustSpeed(maxGust / KPH_PER_MPS, units);
     if (lo !== null && hi !== null) spreads.push(`Gusts ${lo}–${hi} ${windSpeedUnitLabel(units)}`);
   }
 
@@ -320,7 +311,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     // Mark the strongest climb only across independent families.
     const climbs = (day: string, index: number) => new Set(shown
       .filter(row => cellSample(row, day, index)?.climbMps != null)
-      .map(row => forcingLineage(row)?.parentModel ?? row.model)).size;
+      .map(family)).size;
     const tbody = table.createTBody();
     const best = days.map((day, index) => climbs(day, index) > 1
       ? (mode === 'hour' ? strongestHourClimb(shown, dayTargets[index]!) : strongestClimb(shown, day))
@@ -354,6 +345,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const focusDay = focusIndex >= 0 ? days[focusIndex] : undefined;
     const focusSamples = focusDay
       ? ordered.flatMap(row => {
+          if (row.state !== 'ready') return [];
           const sample = cellSample(row, focusDay, focusIndex);
           return sample ? [{ row, sample }] : [];
         })
