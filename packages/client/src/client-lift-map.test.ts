@@ -8,6 +8,7 @@ import { fixtureBuild } from '~tests/forecast-fixture.ts';
 import { LiftMapSource } from './client-lift-map.ts';
 import { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
+import { prefetchWindFrame } from './client-wind-descriptor.ts';
 import { WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 import { resetSeriesWarmCache, warmSeriesWindow } from './client-wind-series.ts';
 import { bytesResponse, deferred, jsonResponse } from '~tests/client-fetch.ts';
@@ -328,6 +329,28 @@ it('stops a load disposed while its descriptor is pending, fetching no chunks an
     expect(fixture.chunkRequests()).toHaveLength(0);
     expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
   }
+});
+
+it('joins an early descriptor request in flight or landed, and a failed one leaves the load its own read', async () => {
+  const fixture = mapData(regional), cache = new WindDataCache(), gate = deferred();
+  const descriptors = () => fixture.requests.filter(path => path.endsWith(`/data/${fixture.frame}`)).length;
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => { await gate.promise; return fixture.fetchImpl(input, init); });
+  const early = prefetchWindFrame({ baseUrl: 'https://api.test', cache, fetchImpl }, fixture.pinned, fixture.frame, new AbortController().signal);
+  const pending = liftSource(fetchImpl, { cache }).load(view(fixture, [20, 5, 30, 10], 20_000));
+  gate.resolve();
+  (await loaded(pending)).release(); await early;
+  expect(descriptors()).toBe(1);
+  // Landed before the load asks.
+  const landed = mapData(regional), warm = new WindDataCache();
+  await prefetchWindFrame({ baseUrl: 'https://api.test', cache: warm, fetchImpl: landed.fetchImpl }, landed.pinned, landed.frame, new AbortController().signal);
+  (await loaded(liftSource(landed.fetchImpl, { cache: warm }).load(view(landed, [20, 5, 30, 10], 20_000)))).release();
+  expect(landed.requests.filter(path => path.endsWith(`/data/${landed.frame}`))).toHaveLength(1);
+  // A failed early read starts no cooldown.
+  const failing = mapData(regional), cold = new WindDataCache();
+  const once = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }));
+  await prefetchWindFrame({ baseUrl: 'https://api.test', cache: cold, fetchImpl: once, retries: 0 }, failing.pinned, failing.frame, new AbortController().signal);
+  expect(once).toHaveBeenCalledTimes(1);
+  (await loaded(liftSource(failing.fetchImpl, { cache: cold }).load(view(failing, [20, 5, 30, 10], 20_000)))).release();
 });
 
 it('keeps a wrapped lift level contiguous across the seam with a partial last tile', async () => {

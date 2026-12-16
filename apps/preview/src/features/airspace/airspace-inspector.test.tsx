@@ -5,7 +5,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import type { AirspaceSliceData, SliceShelf } from './airspace-slice';
 import { AirspaceInspector } from './airspace-inspector';
 import {
-  altitudeTicks, azimuthAxisLabels, defaultAirspaceScale, formatShelfStrip, terrainMaxM
+  altitudeTicks, azimuthAxisLabels, chartFloorM, defaultAirspaceScale, formatShelfStrip, terrainMaxM, terrainMinM
 } from './airspace-inspector-model';
 
 const SHELVES: readonly SliceShelf[] = [
@@ -53,8 +53,26 @@ describe('airspace-inspector-model', () => {
   it('produces cardinal axis labels and altitude ticks', () => {
     expect(azimuthAxisLabels(90)).toEqual({ left: 'W', right: 'E', label: '090°' });
     expect(azimuthAxisLabels(0)).toEqual({ left: 'S', right: 'N', label: '000°' });
-    expect(altitudeTicks('fl180', 'metric').at(-1)).toEqual({ m: 5500, label: 'FL180' });
-    expect(altitudeTicks('fl250', 'imperial').at(-1)).toEqual({ m: 7620, label: 'FL250' });
+    expect(altitudeTicks('fl180', 'metric', 0).at(-1)).toEqual({ m: 5500, label: 'FL180' });
+    expect(altitudeTicks('fl250', 'imperial', 0).at(-1)).toEqual({ m: 7620, label: 'FL250' });
+  });
+
+  it('floors the chart just under the lowest terrain on clean ticks, at 0 on the coast, a step under the top', () => {
+    expect(terrainMinM(new Float32Array([1200, NaN, 3450, 1100]), 1700)).toBe(1100);
+    expect(terrainMinM(new Float32Array([NaN]), null)).toBeNull();
+    expect(chartFloorM('fl180', 'metric', null)).toBe(0);
+    expect(chartFloorM('fl180', 'metric', 2)).toBe(0);
+    expect(chartFloorM('fl180', 'metric', -30)).toBe(0);
+    expect(chartFloorM('fl180', 'metric', 1650)).toBe(1500);
+    expect(chartFloorM('fl250', 'metric', 1100)).toBe(1000);
+    expect(chartFloorM('fl180', 'imperial', 1000)).toBeCloseTo(2500 * 0.3048);
+    // 10k over a 3,400 m site keeps one tick step of chart under the top.
+    expect(chartFloorM('10k', 'metric', 3400)).toBe(2000);
+    expect(chartFloorM('10k', 'imperial', 3400)).toBeCloseTo(8000 * 0.3048);
+    expect(altitudeTicks('fl180', 'metric', 1500).map(t => t.label)).toEqual(['1.5 km', '2 km', '3 km', '4 km', '5 km', 'FL180']);
+    expect(altitudeTicks('fl250', 'imperial', 2500 * 0.3048).map(t => t.label)).toEqual(['2.5k', '5k', '10k', '15k', '20k', 'FL250']);
+    expect(altitudeTicks('10k', 'metric', 2000).map(t => t.label)).toEqual(['2 km', '3.0 km']);
+    expect(altitudeTicks('fl180', 'metric', 0).map(t => t.label)).toEqual(['0', '1 km', '2 km', '3 km', '4 km', '5 km', 'FL180']);
   });
 });
 
@@ -156,6 +174,22 @@ describe('AirspaceInspector component', () => {
     // Offline slice rejection renders 'Airspace unavailable' instead of staying on 'Loading…'.
     mount({ at: { lat: 46.0, lon: 6.2 }, elevationM: 700, loadSlice: vi.fn(async () => { throw new Error('offline'); }) as never, loadGround: loadGround as never });
     await vi.waitFor(() => expect(status()).toBe('Airspace unavailable'));
+  });
+
+  it('starts the height axis under the lowest terrain and draws nothing below the plot floor', async () => {
+    const tickLabels = () => [...host.querySelectorAll('svg[role="group"] > g > text')].map(el => el.textContent);
+    // The axis stays hidden until the ground that sets its floor arrives.
+    mount({ elevationM: 1300, loadGround: vi.fn(() => new Promise(() => {})) as never });
+    await flush();
+    expect(host.querySelector('svg[role="group"]')!.hasAttribute('data-loading')).toBe(true);
+    mount({ elevationM: 1300, liftMslM: 2600, loadGround: vi.fn(async (pts: readonly unknown[]) => new Float32Array(pts.length).fill(1150)) as never });
+    // The 762 m valley RMZ lies wholly under the 1 km chart floor.
+    await vi.waitFor(() => expect(shelves().map(s => s.dataset.shelfId)).toEqual(['ctr-1', 'r-42']));
+    expect(host.querySelector('svg[role="group"]')!.hasAttribute('data-loading')).toBe(false);
+    expect(tickLabels()[0]).toBe('1 km');
+    // A surface floor and a floor under the chart floor end on the plot floor; the ground covers them.
+    for (const rect of shelves()) expect(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height'))).toBeLessThanOrEqual(184);
+    expect(host.querySelector('.airspace-terrain')!.getAttribute('fill')).not.toContain('transparent');
   });
 
   it('labels cloud base as Base (never CB) and dry top of lift as TOL', async () => {

@@ -29,14 +29,23 @@ export function scaleCeilingM(id: AirspaceScaleId): number {
 
 /** Highest finite elevation across `groundM` and `centerM`, or null if none is known. */
 export function terrainMaxM(groundM: ArrayLike<number> | null | undefined, centerM?: number | null): number | null {
-  let max = centerM != null && Number.isFinite(centerM) ? centerM : -Infinity;
+  return terrainExtremeM(groundM, centerM, 1);
+}
+
+/** Lowest finite elevation across `groundM` and `centerM`, or null if none is known. */
+export function terrainMinM(groundM: ArrayLike<number> | null | undefined, centerM?: number | null): number | null {
+  return terrainExtremeM(groundM, centerM, -1);
+}
+
+function terrainExtremeM(groundM: ArrayLike<number> | null | undefined, centerM: number | null | undefined, sign: 1 | -1): number | null {
+  let best = centerM != null && Number.isFinite(centerM) ? centerM * sign : -Infinity;
   if (groundM) {
     for (let i = 0; i < groundM.length; i++) {
-      const m = groundM[i]!;
-      if (Number.isFinite(m) && m > max) max = m;
+      const m = groundM[i]! * sign;
+      if (Number.isFinite(m) && m > best) best = m;
     }
   }
-  return Number.isFinite(max) ? max : null;
+  return Number.isFinite(best) ? best * sign : null;
 }
 
 const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -78,24 +87,34 @@ export function formatShelfStrip(shelf: SliceShelf, units: UnitSystem): string {
   return `${head} · ${shelf.limitsText} · ${formatLateralDist(shelf.lateralDistM, units)}`;
 }
 
-/** Altitude grid ticks up to `ceilingM` in the active unit system. */
-export function altitudeTicks(scale: AirspaceScaleId, units: UnitSystem): readonly { readonly m: number; readonly label: string }[] {
-  const ceilingM = scaleCeilingM(scale);
-  if (units === 'imperial') {
-    const stepFt = scale === '10k' ? 2000 : 5000;
-    const maxFt = Math.round(ceilingM / 0.3048);
-    const out: { m: number; label: string }[] = [{ m: 0, label: '0' }];
-    for (let ft = stepFt; ft < maxFt - 500; ft += stepFt) {
-      out.push({ m: ft * 0.3048, label: `${ft / 1000}k` });
-    }
-    out.push({ m: ceilingM, label: scale === '10k' ? '10k ft' : scale === 'fl180' ? 'FL180' : 'FL250' });
-    return out;
+const FT = 0.3048;
+
+/** Tick step in the unit system's own unit (m or ft) and metres per that unit. */
+function tickStep(scale: AirspaceScaleId, units: UnitSystem): { readonly step: number; readonly unitM: number } {
+  if (units === 'imperial') return { step: scale === '10k' ? 2000 : 5000, unitM: FT };
+  return { step: scale === 'fl250' ? 2000 : 1000, unitM: 1 };
+}
+
+/**
+ * Chart bottom in metres MSL: the lowest known terrain rounded down to half a tick step, 0 at or below sea level
+ * and while no terrain is known, and at least one tick step under the scale top.
+ */
+export function chartFloorM(scale: AirspaceScaleId, units: UnitSystem, lowestM: number | null): number {
+  if (lowestM === null || !(lowestM > 0)) return 0;
+  const { step, unitM } = tickStep(scale, units), half = step / 2;
+  const highest = scaleCeilingM(scale) / unitM - step;
+  return Math.floor(Math.min(lowestM / unitM, highest) / half) * half * unitM;
+}
+
+/** Altitude grid ticks from `floorM` (from `chartFloorM`) up to the scale top in the active unit system. */
+export function altitudeTicks(scale: AirspaceScaleId, units: UnitSystem, floorM: number): readonly { readonly m: number; readonly label: string }[] {
+  const ceilingM = scaleCeilingM(scale), { step, unitM } = tickStep(scale, units);
+  const label = (v: number) => (v === 0 ? '0' : units === 'imperial' ? `${v / 1000}k` : `${v / 1000} km`);
+  const lowest = Math.round(floorM / unitM), top = ceilingM / unitM, margin = units === 'imperial' ? 500 : 400;
+  const out: { m: number; label: string }[] = [{ m: floorM, label: label(lowest) }];
+  for (let v = Math.floor(lowest / step) * step + step; v < top - margin; v += step) {
+    out.push({ m: v * unitM, label: label(v) });
   }
-  const stepM = scale === '10k' ? 1000 : scale === 'fl180' ? 1000 : 2000;
-  const out: { m: number; label: string }[] = [{ m: 0, label: '0' }];
-  for (let m = stepM; m < ceilingM - 400; m += stepM) {
-    out.push({ m, label: `${m / 1000} km` });
-  }
-  out.push({ m: ceilingM, label: scale === '10k' ? '3.0 km' : scale === 'fl180' ? 'FL180' : 'FL250' });
+  out.push({ m: ceilingM, label: scale === 'fl180' ? 'FL180' : scale === 'fl250' ? 'FL250' : units === 'imperial' ? '10k ft' : '3.0 km' });
   return out;
 }

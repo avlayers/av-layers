@@ -45,7 +45,9 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   `prepareAsync(height, { signal })` yields between row batches and cancels on
   superseding loads or disposal. `prepare(height)` returns cached grids
   synchronously. `trimHeights(activeHeight)` reclaims inactive heights under
-  pressure; `retain()` keeps a grid charged until released.
+  pressure; `retain()` keeps a grid charged until released. Top of lift
+  (`'lift'`) reads surface wind where there is no lift, flagged `surface: true`
+  on `sample()`; an overview holds the surface height with it.
 - **Auto model selection**:
   - Ranks models by match tier (center coverage with `locateSampleCell` returning
     `valid` or `no-usable-lift`, then viewport overlap via

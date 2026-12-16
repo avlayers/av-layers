@@ -153,10 +153,8 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
   readonly storage?: Partial<Pick<StorageManager, 'estimate' | 'persist' | 'persisted'>>;
   /** Keeps the screen on while a download the pilot started runs; resolves to its release. */
   readonly awake?: () => Promise<() => void>;
-  /** Called when the device holds its first pack, and when it holds none again. */
+  /** Called when the device holds its first pack, and when packs are switched off. */
   readonly worker?: (wanted: boolean) => Promise<void>;
-  /** Whether the worker stays without packs: the installed app starts offline from it. */
-  readonly keepWorker?: () => boolean;
   /** Whether packs are switched off (`/sw-off.json`): the device then stores none. */
   readonly off?: () => Promise<boolean>;
 };
@@ -180,7 +178,6 @@ export function createPacks(env: Environment): Packs {
   async function follow(db: PackStore, saved: SavedPlan, download = false) {
     const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), unpause);
     if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
-    else if (!next.length && !env.keepWorker?.()) await worker(false);
     return { changed, removed };
   }
 
@@ -560,7 +557,6 @@ function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
       await deletePack(deps, id, false);
       void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
     }
-    if (!(await db.count('packs')) && !env.keepWorker?.()) await worker(false);
     await list();
   }
 

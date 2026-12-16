@@ -669,10 +669,12 @@ it('matches the reference sampler for mixed fine statuses and contributor counts
       const sampled = sampleCells(plan, cells, height === 'lift' ? 'usable-lift-msl' : TERRAIN_SAMPLE_SPEC);
       const selected = height === 'lift' || sampled.value === null ? sampled : { ...sampled, value: sampled.value + height };
       let expected;
-      if (selected.status !== STATUS_VALID || selected.value === null) expected = { status: selected.status === STATUS_NO_LIFT ? 'no-lift' : selected.status === STATUS_OUTSIDE ? 'outside' : 'unavailable', u: null, v: null };
+      // Top of lift reads surface wind where there is no lift.
+      const surface = height === 'lift' && selected.status === STATUS_NO_LIFT;
+      if (!surface && (selected.status !== STATUS_VALID || selected.value === null)) expected = { status: selected.status === STATUS_NO_LIFT ? 'no-lift' : selected.status === STATUS_OUTSIDE ? 'outside' : 'unavailable', u: null, v: null };
       else {
-        const result = samplePackedWindColumns(plan, plan.contributors.map(() => packed), plan.contributors.map(item => item.row * 16 + item.column), selected.value);
-        expected = { status: result.status === STATUS_VALID ? 'valid' : result.status === STATUS_OUTSIDE ? 'outside' : 'unavailable', u: result.u, v: result.v };
+        const result = samplePackedWindColumns(plan, plan.contributors.map(() => packed), plan.contributors.map(item => item.row * 16 + item.column), surface ? 'surface' : selected.value!);
+        expected = result.status === STATUS_VALID ? { status: 'valid', u: result.u, v: result.v, ...surface ? { surface: true } : {} } : { status: result.status === STATUS_OUTSIDE ? 'outside' : 'unavailable', u: null, v: null };
       }
       expect(source.sample(lat, lon, height)).toEqual(expected);
     }
@@ -749,10 +751,10 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
     await source.loadHeight(123);
     expect(source.sample(0.5, 0, 123).status).toBe('unavailable');
     expect(ids()).toHaveLength(tiles * 4);
-    // A budget with room for one height gives the old one back to fetch the new one.
+    // A budget with room for one height gives the old one back to fetch the new one (top of lift holds surface too).
     const one = cache.allocatedBytes;
     source.dispose(); cache.clear();
-    const tight = new WindDataCache(one + tiles * layout.chunkBytes - 1), small = src({ fetchImpl: fetcher, cache: tight });
+    const tight = new WindDataCache(one + 2 * tiles * layout.chunkBytes - 1), small = src({ fetchImpl: fetcher, cache: tight });
     try {
       expect(await small.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
       expect(await small.prepareAsync(500, { size: 8 })).not.toBeNull();
@@ -760,6 +762,7 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
       expect(small.hasHeight('lift')).toBe(true);
       expect(small.hasHeight(500)).toBe(false);
       expect(small.hasPrepared(500, 8)).toBe(false);
+      expect(small.hasHeight('surface')).toBe(true);
       expect(small.sample(0.5, 0, 'lift')).toEqual({ status: 'valid', u: 11.25, v: -11 });
     } finally { small.dispose(); tight.clear(); }
     // An older height's fetch that runs out of room must not evict the height asked for after it.
@@ -769,7 +772,7 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
       if (String(url).includes('/overview-2/') && Math.floor(id / layout.tiles) === 6) await new Promise<void>(resolve => { stalled.push(resolve); });
       return fetcher(url, init);
     });
-    const roomy = new WindDataCache(one + 2 * tiles * layout.chunkBytes - 1), racing = src({ fetchImpl: slow, cache: roomy });
+    const roomy = new WindDataCache(one + 3 * tiles * layout.chunkBytes - 1), racing = src({ fetchImpl: slow, cache: roomy });
     try {
       expect(await racing.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
       const stale = racing.loadHeight(1000);
@@ -897,8 +900,46 @@ it('preserves per-mode missing overview cells without inventing calm or bridging
   await source.loadHeight(20); await source.loadHeight('lift');
   expect(source.sample(0.5, 0, 'surface')).toEqual({ status: 'valid', u: 3, v: 4 });
   expect(source.sample(0.5, 0, 20)).toEqual({ status: 'unavailable', u: null, v: null });
-  expect(source.sample(0.5, 0, 'lift')).toEqual({ status: 'no-lift', u: null, v: null });
+  // No lift reads surface wind.
+  expect(source.sample(0.5, 0, 'lift')).toEqual({ status: 'valid', u: 3, v: 4, surface: true });
   expect(source.sample(3, 0, 'surface')).toEqual({ status: 'outside', u: null, v: null });
+});
+
+it('reads surface wind at top of lift where the overview has no lift, and holds surface with it', async () => {
+  const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
+  const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);
+  metadata.overview = [level(2, layout)];
+  const bytes = scratchTile(mode => mode === 0 ? [3, 4] : mode === WIND_LIFT_MODE ? [0, 0, STATUS_NO_LIFT] : [mode, -mode]);
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
+    ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), grid, () => bytes));
+  const modes = () => new Set(fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/overview-2/')).map(url => Math.floor(Number(url.split('/').at(-1)) / layout.tiles)));
+  const source = src({ fetchImpl: fetcher, cache });
+  try {
+    // Loading at top of lift fetches surface in the same pass.
+    expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 'lift' })).toBe('ready');
+    expect(modes()).toEqual(new Set([WIND_LIFT_MODE, 0]));
+    expect(source.hasHeight('lift')).toBe(true);
+    expect(source.sample(0.5, 0, 'lift')).toEqual({ status: 'valid', u: 3, v: 4, surface: true });
+    expect(source.field('lift').sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 3, v: 4 });
+    // The row filler draws the same surface wind.
+    const prepared = source.prepare('lift', 8)!;
+    expect(prepared.data.some(byte => byte === 255)).toBe(true);
+    expect([...prepared.data]).toEqual([...source.prepare('surface', 8)!.data]);
+    // Trimming to top of lift keeps surface.
+    await source.loadHeight(500, undefined, false);
+    source.trimHeights('lift');
+    expect([source.hasHeight('lift'), source.hasHeight('surface'), source.hasHeight(500)]).toEqual([true, true, false]);
+    // From another height, top of lift fetches what it lacks; a sampler made before then reads surface after.
+    source.trimHeights(500);
+    await source.loadHeight(500); source.trimHeights(500);
+    expect(source.hasHeight('surface')).toBe(false);
+    expect(source.field('lift').sample(0.5, 0).status).toBe(STATUS_UNAVAILABLE);
+    await source.loadHeight('lift');
+    expect(source.hasHeight('lift')).toBe(true);
+    expect(source.field('lift').sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 3, v: 4 });
+    // Fixed heights keep their own status.
+    expect(source.sample(0.5, 0, 500)).toEqual({ status: 'valid', u: 4, v: -4 });
+  } finally { source.dispose(); cache.clear(); }
 });
 
 it('registers averaged overview centers and partial edge cells to the source grid', async () => {
@@ -2378,6 +2419,37 @@ it('feathers core-box detail smoothly into cached overview for map rendering wit
   // Uncached overview height (e.g. non-overview AGL 450 m) falls back cleanly to pure detail in both field() and sample().
   expect(source.field(450).sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 13, v: 7 });
   expect(source.sample(15, 19.5, 450)).toEqual({ status: 'valid', u: 13, v: 7 });
+});
+
+it('feathers top of lift with surface wind where neither detail nor cached overview has lift', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 10, v: 4 }, levels: [{ height: 100, wind: { u: 12, v: 6 } }, { height: 1000, wind: { u: 14, v: 8 } }] })));
+  const detailFine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), cells = new DataView(detailFine.buffer);
+  for (let i = 0; i < 64 * 64; i++) setFine(cells, i * WIND_FINE_CELL_BYTES, 100, 100, 16, STATUS_NO_LIFT);
+  const overviewTile = scratchTile(mode => mode === WIND_LIFT_MODE ? [0, 0, STATUS_NO_LIFT] : [2, -4]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache(), overviewSource = src({ fetchImpl: fetcher, cache });
+  expect(await overviewSource.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true, height: 'lift' })).toBe('ready');
+  overviewSource.dispose();
+  const source = src({ fetchImpl: fetcher, cache });
+  try {
+    expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], core: [10, 10, 20, 20], height: 'lift' })).toBe('ready');
+    expect(source.isOverview).toBe(false);
+    const field = source.field('lift');
+    // Detail inside the core, overview surface outside it, and no blend between them.
+    expect(source.sample(15, 15, 'lift')).toEqual({ status: 'valid', u: 10, v: 4, surface: true });
+    expect(field.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+    expect(field.sample(15, 25)).toEqual({ status: STATUS_VALID, u: 2, v: -4 });
+  } finally { source.dispose(); cache.clear(); }
 });
 
 it('feathers an antimeridian-crossing core box smoothly without altering numeric sample()', async () => {

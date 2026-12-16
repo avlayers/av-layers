@@ -16,7 +16,7 @@ const CHIP_GAP_PX = 30;
 interface ReticleOptions {
   read(lat: number, lon: number): NumericReadout | null;
   /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
-  wind(lat: number, lon: number): { u: number | null; v: number | null } | null;
+  wind(lat: number, lon: number): { u: number | null; v: number | null; surface?: true } | null;
   height(): WindHeight;
   reference?(): 'agl' | 'msl';
   units(): UnitSystem;
@@ -42,12 +42,13 @@ export interface MapReticle {
  * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
  * barb colour for the arrow, which calm air hides.
  */
-export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
+export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null; surface?: true } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup, reference: 'agl' | 'msl' = 'agl') {
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);
   const wind = speed === null ? '' : swatchHtml(`${speed} ${windSpeedUnitLabel(units)}`, swatch) + (flow!.directionDeg === null ? '' : `<span>${compassPoint(flow!.directionDeg)}</span>`);
-  const baseTag = wind && height !== 'surface' ? compactWindHeight(height, units) : '';
+  // Top of lift with no lift shows surface wind, tagged as the ground's.
+  const baseTag = !wind ? '' : sample?.surface ? compactWindHeight('surface', units) : height !== 'surface' ? compactWindHeight(height, units) : '';
   const tag = baseTag && typeof height === 'number' && reference === 'msl' ? `${baseTag} MSL` : baseTag;
   return {
     field: readout ? readoutHtml(readout, units, hazards) : '', wind, tag,

@@ -71,6 +71,7 @@
     "@maplibre/vt-pbf": "4.3.3",
     "@types/node": "22.19.15",
     "@types/pngjs": "6.0.5",
+    "@typescript/native": "npm:typescript@7.0.2",
     "eslint": "10.14.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "fake-indexeddb": "6.2.8",

@@ -53,7 +53,7 @@ try {
   // A bare open under Auto asks for the model Auto showed at the stored view beside the catalog.
   const bare = bareOpen(params, offlineFixture), stored = bare ? readStoredView(safeStorage()) : null;
   const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
-  const handoff = startDiscovery(services, model, autoHint, queryRun(params));
+  const handoff = startDiscovery(services, model, autoHint, queryRun(params), params.get('t'));
   // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
   const [[createPreviewApp, App], firstVisit] = await Promise.all([
     Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./shell/app').then(module => module.App)]),
