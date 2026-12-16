@@ -156,15 +156,21 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       if (!reading || reading.state === 'clear' || !Number.isFinite(samples[index]?.etaMs)) return {};
       const warning = reading.state === 'warning';
       const hazard = warning && reading.assessment ? hazardItems(reading.assessment).map(h => h.word).join(' · ') : '?';
-      return { parent: { label: `${reading.model} ${hazard}`, warning } };
+      const runHour = !reading.exactForcing && reading.cycle ? ` ${new Date(reading.cycle).toISOString().slice(11, 13)}Z` : '';
+      return { parent: { label: `${reading.model}${runHour} ${hazard}`, warning } };
     };
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
-      columns: samples.map((sample, i) => ({
-        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
-        // Times wait for the ground-speed read: until then they are still-air guesses.
-        ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
-      })),
+      columns: samples.map((sample, i) => {
+        const col = columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES;
+        const suppressEdge = profile.parent?.[i]?.state === 'clear';
+        return {
+          ...parentAt(i), ...col, ...(suppressEdge && col.boundaryIncomplete ? { boundaryIncomplete: false } : {}),
+          atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
+          // Times wait for the ground-speed read: until then they are still-air guesses.
+          ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
+        };
+      }),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: profile.pending ? null : sunsetAlong(profile),
       unreachedAtM: stallAlong(profile),

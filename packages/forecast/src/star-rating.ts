@@ -9,7 +9,7 @@
  */
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
-import { finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField, NormalizedFrame } from './inputs.js';
@@ -159,8 +159,31 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       windHole(column, highest);
       windHazard[i] = column.windHazard; checks[i] = column.checks;
     }
+    // Flag cells whose 15 km hazard neighbourhood clips a grid edge or an interior missing donor.
+    let readyCount = 0;
+    for (let i = 0; i < n; i++) if (state[i] === READY) readyCount++;
+    const fullGrid = n === width * height && readyCount === n;
+    const dilationR2 = P.stormDilationRadiusM ** 2;
     for (let i = 0; i < n; i++) {
       if (state[i] !== READY) continue;
+      const index = activeIndices[i]!, x = index % width, y = Math.floor(index / width);
+      const sx = mx[i]!, sy = my[i]!;
+      let boundaryIncomplete = false;
+      if (sx > 0 && sy > 0) {
+        const rx = Math.floor(P.stormDilationRadiusM / sx), ry = Math.floor(P.stormDilationRadiusM / sy);
+        if (y - ry < 0 || y + ry >= height || (!wrapLongitude && (x - rx < 0 || x + rx >= width))) {
+          boundaryIncomplete = true;
+        } else if (!fullGrid) {
+          search: for (let dy = -ry; dy <= ry; dy++) {
+            for (let dx = -rx; dx <= rx; dx++) {
+              if ((dx * sx) ** 2 + (dy * sy) ** 2 > dilationR2) continue;
+              const j = at(x + dx, y + dy);
+              if (j < 0 || state[j] !== READY) { boundaryIncomplete = true; break search; }
+            }
+          }
+        }
+      }
+      if (boundaryIncomplete) checks[i] = checks[i]! | STAR_CHECK_BOUNDARY_INCOMPLETE;
       write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2, bolt[i] === 1));
     }
     if (!storm) return;

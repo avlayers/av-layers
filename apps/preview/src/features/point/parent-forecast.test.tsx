@@ -46,7 +46,9 @@ describe('nested parent check', () => {
     const stars = { ...assessHour(clear, child), text: '0★' };
     const { Badge, reading } = result!;
     const html = renderToString(<Badge reading={reading} stars={stars} units="metric" />);
-    expect(html).toContain('RRFS 2026-07-01 09Z');
+    expect(reading.exactForcing).toBe(false);
+    expect(html).toContain('RRFS 09Z');
+    expect(html).toContain('RRFS 2026-07-01 09Z · later run');
     expect(html).toContain('Max gust 37 km/h');
     expect(html).toContain('WRF-NOVA forcing 2026-07-01 06Z');
     expect(html).toContain('WRF-NOVA 0★');
@@ -80,8 +82,18 @@ describe('nested parent check', () => {
       const result = await compareParent(request, signal);
       expect(run).toHaveBeenCalledOnce();
       expect(sample).toHaveBeenCalledWith(retained ? exact : current, expect.anything());
-      expect(result?.reading.cycle).toBe(retained ? forcing : cycle);
-      expect(result?.reading.forcing).toBe(forcing);
+      const { Badge, reading } = result!;
+      expect(reading.cycle).toBe(retained ? forcing : cycle);
+      expect(reading.forcing).toBe(forcing);
+      expect(reading.exactForcing).toBe(retained);
+      const badgeHtml = renderToString(<Badge reading={reading} units="metric" />);
+      if (retained) {
+        expect(badgeHtml).not.toContain('later run');
+        expect(badgeHtml).not.toContain('ICON 06Z ');
+      } else {
+        expect(badgeHtml).toContain('ICON 09Z');
+        expect(badgeHtml).toContain('later run');
+      }
     }
   });
 

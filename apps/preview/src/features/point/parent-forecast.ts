@@ -19,6 +19,8 @@ export interface ParentReading {
   child: string;
   forcing: string | null;
   cycle: string | null;
+  /** True when the comparison build matches the child's exact forcing cycle rather than a later fallback run. */
+  exactForcing: boolean;
   assessment: HourAssessment | null;
   gustType: string;
   state: ReturnType<typeof checkedHour>;
@@ -54,7 +56,7 @@ export async function parentLookup(api: Reader, child: PinnedBuild, signal: Abor
   const parent = option(source?.forcingModel);
   if (!parent || parent.modelId === child.manifest.model) return null;
   const forcing = isForcingCycle(source.forcingCycle, cycle) ? source.forcingCycle : null;
-  const unknown: ParentReading = { model: parent.label, child: option(child.manifest.model)!.label, forcing, cycle: null, assessment: null, gustType: '', state: 'unknown' };
+  const unknown: ParentReading = { model: parent.label, child: option(child.manifest.model)!.label, forcing, cycle: null, exactForcing: false, assessment: null, gustType: '', state: 'unknown' };
   signal.throwIfAborted();
   const offline = globalThis.navigator?.onLine === false;
   const builds = offline ? pinned.get(child) ?? [] : await parents(api, child, parent.modelId, forcing, signal).catch(() => []);
@@ -89,5 +91,6 @@ export function parentReading(unknown: ParentReading, build: PinnedBuild, hit: F
   const assessment = assessHour(hit, build);
   const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
   const gustType = support === 'interval-maximum' ? 'Max gust' : support === 'valid-time' ? 'Gust sample' : 'Gust';
-  return { ...unknown, cycle: build.manifest.cycle, assessment, gustType, state: checkedHour(assessment) };
+  const exactForcing = unknown.forcing !== null && Date.parse(build.manifest.cycle) === Date.parse(unknown.forcing);
+  return { ...unknown, cycle: build.manifest.cycle, exactForcing, assessment, gustType, state: checkedHour(assessment) };
 }

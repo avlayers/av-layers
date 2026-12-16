@@ -267,16 +267,25 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const xAt = (t: number) => t <= 0 ? xs[0]! + t * step : t >= xs.length - 1 ? xs.at(-1)! + (t - xs.length + 1) * step : xs[Math.floor(t)]! + (t - Math.floor(t)) * (xs[Math.ceil(t)]! - xs[Math.floor(t)]!);
   if (columns.length) for (const band of climbDomePaths(envelopes, xAt, scale, left, right)) parts.push(`<path d="${escape(band.path)}" class="${band.className}"/>`);
 
-  // The top of lift, drawn as the Windgram draws it.
-  const tol: string[] = [];
-  let run: string[] = [];
-  for (const column of columns) {
-    const top = column.liftMslM;
-    if (top === null || column.pending) { if (run.length > 1) tol.push(`M${run.join('L')}`); run = []; continue; }
-    run.push(`${fmt(x(column.atM))} ${fmt(y(top))}`);
+  // Translucent low-stratus band over corroborated low-cloud columns; terrain drawn later masks below ground.
+  columns.forEach((column, i) => {
+    if (!column.lowCloud || column.pending || !column.covered) return;
+    const floorM = Number.isFinite(column.groundM) ? column.groundM : scale.floorM;
+    const deckTopM = Math.min(column.liftMslM ?? floorM + 1500, floorM + 1500);
+    const topY = Math.max(scale.top + SKY_STRIP, y(deckTopM));
+    if (topY < scale.bottom) parts.push(`<rect ${box(i, topY, scale.bottom)} class="route-section-low-cloud"/>`);
+  });
+
+  // The top of lift: solid normally, dashed and muted across corroborated low-cloud columns.
+  let tolSolid = '', tolDashed = '';
+  for (let i = 1; i < columns.length; i++) {
+    const a = columns[i - 1]!, b = columns[i]!;
+    if (a.liftMslM === null || a.pending || b.liftMslM === null || b.pending) continue;
+    const seg = `M${fmt(x(a.atM))} ${fmt(y(a.liftMslM))}L${fmt(x(b.atM))} ${fmt(y(b.liftMslM))}`;
+    if (a.lowCloud || b.lowCloud) tolDashed += seg; else tolSolid += seg;
   }
-  if (run.length > 1) tol.push(`M${run.join('L')}`);
-  if (tol.length) parts.push(tolPathMarkup(tol.join(''), WINDGRAM_PRESENTATION.strokes.lift));
+  if (tolSolid) parts.push(tolPathMarkup(tolSolid, WINDGRAM_PRESENTATION.strokes.lift));
+  if (tolDashed) parts.push(`<path d="${tolDashed}" fill="none" class="route-section-tol-low-cloud"/>`);
 
   // Rain falls from the cloud (or the sky strip) to the ground; the terrain drawn next hides what lands in it.
   columns.forEach((column, i) => {

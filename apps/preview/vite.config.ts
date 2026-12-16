@@ -261,7 +261,7 @@ export default defineConfig(({ mode }) => ({
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
   plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 785_000, lazy: 250_000,
-    feature: { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_000, css: 2_800 },
+    feature: { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_500, css: 2_800 },
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
     name: 'emit-notices',
     apply: 'build',

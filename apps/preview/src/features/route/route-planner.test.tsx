@@ -675,16 +675,16 @@ describe('route planner parent warnings and known hazards across pack failures (
       if (scenario !== 'parent-gust') return [];
       const f2Ms = Date.parse(frames[2]!.validTime);
       return locations.map(loc => loc.validMs === f2Ms ? ({
-        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z', exactForcing: true,
         gustType: 'Max gust', state: 'warning' as const,
         assessment: {
           status: 'hazard' as const, stars: null, factor: 'gusts' as const, limit: 'gusts' as const,
-          hazards: [{ id: 'gusts' as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false,
+          hazards: [{ id: 'gusts' as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false, boundaryIncomplete: false, hazardInputs: 'read' as const,
           gust: { state: 'value' as const, kmh: 37 }, rain: { state: 'value' as const, mmPerHour: 0 },
           cape: { state: 'value' as const, jkg: 50 }, stormLevel: { kind: 'level' as const, level: 0 as const }
         }
       }) : ({
-        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z', exactForcing: true,
         gustType: 'Max gust', state: 'clear' as const, assessment: null
       }));
     });

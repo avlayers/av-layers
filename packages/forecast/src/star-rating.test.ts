@@ -3,7 +3,7 @@ import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_L
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
-import { decodeStarReason, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
+import { decodeStarReason, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
@@ -42,9 +42,9 @@ describe('star rating pass', () => {
   it('rates daytime cells, marks calm night as night, and evaluates dark-interval wind, rain and storm hazards', () => {
     const day = row().derive();
     expect(day.map(cell => cell.status)).toEqual(day.map(() => STATUS_VALID));
-    // Calm dark interval (03 UTC at the equator): 0★ night with zero flags and checks.
+    // Calm dark interval (03 UTC at the equator): 0★ night on a 1-row strip (boundary-incomplete within 15 km).
     const night = row(3);
-    for (const cell of night.derive()) expect(cell).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    for (const cell of night.derive()) expect(cell).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Dark interval with 54 km/h gusts (15 m/s), 50.4 km/h low wind (14 m/s), and 2 mm/h rain (no CAPE).
     night.frame.auxSurface!.capeJkg!.values.fill(0);
     night.frame.auxSurface!.gust10mMps!.values[0] = 15;
@@ -54,11 +54,11 @@ describe('star rating pass', () => {
     night.frame.auxSurface!.u10mMps!.values[3] = 14;
     night.frame.precipitationMmPerHour![3] = 2;
     const hazards = night.derive();
-    expect(hazards[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS } });
-    expect(hazards[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW } });
-    expect(hazards[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: 0 } });
-    expect(hazards[3]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS } });
-    expect(hazards[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    expect(hazards[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(hazards[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(hazards[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(hazards[3]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(hazards[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Dark interval with CAPE + rain produces a storm hazard and dilates storm-nearby to its neighbour.
     night.frame.auxSurface!.capeJkg!.values.fill(600);
     night.frame.precipitationMmPerHour!.fill(0);
@@ -72,16 +72,16 @@ describe('star rating pass', () => {
     // 18-19 (1h) and 16-19 (3h) UTC on the equator at 0-0.6° E: the sun sets near 18:07, so the interval has daylight and the valid time none.
     for (const intervalHours of [1, 3]) {
       const dusk = row(19, 0.1, intervalHours);
-      for (const cell of dusk.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+      for (const cell of dusk.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
       dusk.frame.auxSurface!.capeJkg!.values.fill(0);
       dusk.frame.auxSurface!.gust10mMps!.values[0] = 15;
       dusk.frame.auxSurface!.u10mMps!.values[1] = 14;
       dusk.frame.precipitationMmPerHour![2] = 2;
       const cells = dusk.derive();
-      expect(cells[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS } });
-      expect(cells[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW } });
-      expect(cells[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: 0 } });
-      expect(cells[3]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+      expect(cells[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+      expect(cells[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+      expect(cells[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
+      expect(cells[3]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
     }
     // The same interval ending in daylight still rates, and so does a 3-hour window ending just after sunrise.
     expect(row(18, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
@@ -95,13 +95,13 @@ describe('star rating pass', () => {
     // And so does a gale aloft.
     dusk.frame.precipitationMmPerHour![0] = 0;
     dusk.frame.auxLevels!.uWindMps = [3, 16, 16].map(value => ({ values: new Float32Array(6).fill(value), missing: new Uint8Array(6) }));
-    expect(dusk.derive()[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
+    expect(dusk.derive()[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
   });
 
   it('evaluates wind, rain and storm hazards during polar night while preserving night when calm', () => {
     // 75° N on winter solstice (2026-12-21T12:00:00Z): sun stays below the horizon all day.
     const polar = row(12, 0.1, 3, 75, '2026-12-21T00:00:00Z');
-    for (const cell of polar.derive()) expect(cell).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    for (const cell of polar.derive()) expect(cell).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
     polar.frame.auxSurface!.capeJkg!.values.fill(0);
     polar.frame.auxSurface!.gust10mMps!.values[0] = 15;
     polar.frame.auxSurface!.u10mMps!.values[1] = 14;
@@ -110,11 +110,11 @@ describe('star rating pass', () => {
     polar.frame.auxSurface!.u10mMps!.values[3] = 14;
     polar.frame.precipitationMmPerHour![3] = 2;
     const cells = polar.derive();
-    expect(cells[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS } });
-    expect(cells[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW } });
-    expect(cells[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: 0 } });
-    expect(cells[3]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS } });
-    expect(cells[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    expect(cells[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(cells[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(cells[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(cells[3]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(cells[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
   });
 
   it('gives a cell without lift the wind-aloft hazard of its neighbours where its own wind is a gale below their top', () => {
@@ -127,16 +127,16 @@ describe('star rating pass', () => {
     frame.sensibleHeatFluxWm2[3] = -20; frame.latentHeatFluxWm2[3] = 0; frame.temp2mK[3] = 285;
     u([3, 16, 16]);
     const cells = derive();
-    expect(cells[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
-    expect(cells[3]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
+    expect(cells[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
+    expect(cells[3]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Lighter wind over the cell than the gale: it keeps its 0 stars.
     u([3, 6, 6], 3);
-    expect(derive()[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 0 } });
+    expect(derive()[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Windy neighbours without the wind-aloft hazard leave the cell as it is.
     u([3, 10, 16]); u([3, 16, 16], 3);
     const calm = derive();
     expect(calm[2]!.reason.checks & STAR_CHECK_WIND_ALOFT).toBe(0);
-    expect(calm[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 0 } });
+    expect(calm[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
   });
 
   it('reads a wind band the profile does not reach as missing data', () => {
@@ -146,7 +146,7 @@ describe('star rating pass', () => {
     const cells = derive();
     // The 3★ cap itself is tested on the column (soaring); these cells rate below it.
     for (const cell of [cells[0]!, cells[2]!]) expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
-    expect(cells[4]!.reason.checks).toBe(0);
+    expect(cells[4]!.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(0);
   });
 
   it('incomplete wind band preserves proven in-column gale hazard', () => {
@@ -170,23 +170,23 @@ describe('star rating pass', () => {
     const heights = [200, 600, 900, 1400, 1600, 2200];
     // 16 m/s jet at 800 m AGL (900 m MSL) with missing uMps at 1,500 m AGL (1,600 m MSL) stays a wind-aloft hazard.
     const gappedGale = make(heights, [4, 4, 16, 4, null, 4]);
-    expect(gappedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING } });
+    expect(gappedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Truncated wind profile below usableTopM with 16 m/s at 800 m AGL stays a wind-aloft hazard (no extrapolation).
     const truncatedGale = make(heights, [4, 4, 16, null, null, null]);
-    expect(truncatedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING } });
+    expect(truncatedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Control: missing 1,500 m AGL wind in an extended near-ridge band with light 4 m/s winds below stays valid (<= 3★) with wind-profile missing.
     const ridge: TerrainReference = { ridgeM: new Float32Array(6).fill(1300), floorM: new Float32Array(6).fill(100) };
     const control = make(heights, [4, 4, 4, 4, null, 4], 1100, ridge);
     expect(control.status).toBe(STATUS_VALID);
     expect(control.stars).toBeLessThanOrEqual(3);
-    expect(control.reason.checks).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
+    expect(control.reason.checks).toBe(STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_BOUNDARY_INCOMPLETE);
     // True 0 m/s calm across a complete column stays complete.
     const calm = make(heights, [0, 0, 0, 0, 0, 0]);
-    expect(calm).toMatchObject({ status: STATUS_VALID, reason: { checks: 0 } });
+    expect(calm).toMatchObject({ status: STATUS_VALID, reason: { checks: STAR_CHECK_BOUNDARY_INCOMPLETE } });
     expect(calm.stars).toBeGreaterThan(3);
     // Proven low-band gale with missing 500 m AGL level stays a wind-low hazard with wind-profile missing.
     const lowGale = make(heights, [16, null, 4, 4, 4, 4]);
-    expect(lowGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: STAR_CHECK_WIND_LOW | STAR_CHECK_WIND_PROFILE_MISSING } });
+    expect(lowGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: STAR_CHECK_WIND_LOW | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_BOUNDARY_INCOMPLETE } });
     // Missing terrainM must not fold upper-air jet winds into lowWindMps as a false wind-low hazard.
     const missingTerrain = row();
     missingTerrain.frame.missing.terrain[0] = 1;
@@ -328,5 +328,40 @@ describe('star rating pass', () => {
     for (const modelId of ['icon', 'icon-eu', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km', 'hrdps']) {
       expect(starRatingModel({ ...product, modelId }, 12).lowCloudTopHpa).toBeNull();
     }
+  });
+
+  it('flags STAR_CHECK_BOUNDARY_INCOMPLETE on cells within 15 km of a cropped grid edge while keeping interior cells clear (#869)', () => {
+    const dx = 0.05; // ~5.5 km spacing -> 15 km radius = 2 cells
+    const grid = latlon({ width: 7, height: 7, lat0: 0.3, dx, dy: -dx });
+    const fullActive = Uint32Array.from({ length: 49 }, (_, i) => i);
+    const makeFrame = (active: Uint32Array) => {
+      const frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', 12, 1);
+      const aux = (value: number): AuxField => ({ values: new Float32Array(active.length).fill(value), missing: new Uint8Array(active.length) });
+      frame.precipitationMmPerHour!.fill(0);
+      frame.auxSurface = { u10mMps: aux(2), v10mMps: aux(0), gust10mMps: aux(4), pblHeightM: aux(800), capeJkg: aux(600), cloudLowPct: aux(0), cloudTotalPct: aux(0) };
+      frame.auxLevels = { rhPercent: [50, 50, 50].map(aux), uWindMps: [3, 3, 3].map(aux), vWindMps: [0, 0, 0].map(aux) };
+      const mask = cellMask(grid);
+      const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'b'.repeat(64), output: mask.output, halo: mask.halo });
+      return { frame, mask, coverage };
+    };
+    const full = makeFrame(fullActive);
+    // Place a shower 11 km west of center (3,3) at (1,3).
+    full.frame.precipitationMmPerHour![3 * 7 + 1] = 0.6;
+    const fullFields = deriveFrame(full.frame, full.mask, { layers: ['star-rating', 'star-rating-reason'], nativeCoverage: full.coverage, starModel: PARAMETERISED });
+    const centerSlot = sparseCoverageLookup(full.coverage, 3, 3)!.offset;
+    const edgeSlot = sparseCoverageLookup(full.coverage, 0, 3)!.offset;
+    // Center cell has full 15 km disc (no boundary bit) and sees the shower 11 km away as storm-nearby.
+    expect(decodeStarReason(fullFields['star-rating-reason']!.values[centerSlot]!)).toMatchObject({ factor: 'storm-nearby', checks: 0 });
+    expect(decodeStarReason(fullFields['star-rating-reason']!.values[edgeSlot]!).checks & STAR_CHECK_BOUNDARY_INCOMPLETE).toBe(STAR_CHECK_BOUNDARY_INCOMPLETE);
+
+    // Cropping western columns (x < 2) removes the shower 11 km away; center (3,3) must emit STAR_CHECK_BOUNDARY_INCOMPLETE instead of an unqualified clear check.
+    const croppedActive = Uint32Array.from(fullActive.filter(idx => idx % 7 >= 2));
+    const cropped = makeFrame(croppedActive);
+    const croppedFields = deriveFrame(cropped.frame, cropped.mask, { layers: ['star-rating', 'star-rating-reason'], nativeCoverage: cropped.coverage, starModel: PARAMETERISED });
+    const croppedCenter = decodeStarReason(croppedFields['star-rating-reason']!.values[centerSlot]!);
+    expect(croppedCenter.checks & STAR_CHECK_BOUNDARY_INCOMPLETE).toBe(STAR_CHECK_BOUNDARY_INCOMPLETE);
+    // Cell at (4,3) is 2 cells (11 km) from x=2 (missing x=1 is 16.6 km away > 15 km), so its 15 km disc is complete!
+    const safeSlot = sparseCoverageLookup(cropped.coverage, 4, 3)!.offset;
+    expect(decodeStarReason(croppedFields['star-rating-reason']!.values[safeSlot]!).checks & STAR_CHECK_BOUNDARY_INCOMPLETE).toBe(0);
   });
 });

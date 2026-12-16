@@ -474,4 +474,21 @@
     .point-chart-ceiling { left: 34px; }
   }
   .ceiling-button [data-below-launch] { color: var(--av-text-error); }
+  .point-edge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 5px;
+    border-radius: var(--av-radius-pill);
+    border: 1px dashed var(--av-border);
+    color: var(--av-text-muted);
+    font-size: 0.66rem;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    list-style: none;
+  }
+  .point-edge::-webkit-details-marker { display: none; }
+  .launch-day-btn[data-unchecked] .launch-day-stars,
+  .launch-peak-btn[data-unchecked] { opacity: 0.58; }
 }

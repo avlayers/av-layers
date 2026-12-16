@@ -34,14 +34,18 @@ export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, strin
 const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
   !!value?.advisories?.some(advisory => advisory === 'storm-risk' || advisory === 'unstable');
 
-/** Sub-hazard rain or wind/gust advisory on a sample (`rain` / `wet` before wind caps), or null. */
-const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteWeatherCap | null => {
+/** Sub-hazard weather, wind, or corroborated low-cloud advisory factor surfaced on a route. */
+type RouteAdvisoryFactor = RouteWeatherCap | 'low-cloud';
+
+/** Sub-hazard rain, wind/gust, or low-cloud advisory on a sample (`rain` / `wet` before wind caps, then `low-cloud`), or null. */
+const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteAdvisoryFactor | null => {
   if (!value) return null;
   if (value.weatherCap === 'rain' || value.advisories?.includes('wet')) return 'rain';
-  return value.weatherCap ?? null;
+  if (value.weatherCap) return value.weatherCap;
+  return value.lowCloud ? 'low-cloud' : null;
 };
 
-const WEATHER_ADVISORY_ORDER: readonly RouteWeatherCap[] = ['rain', 'gusts', 'wind-low', 'wind-aloft'];
+const WEATHER_ADVISORY_ORDER: readonly RouteAdvisoryFactor[] = ['rain', 'gusts', 'wind-low', 'wind-aloft', 'low-cloud'];
 
 /**
  * The condition at one sample whose ceiling must clear `groundM` (m MSL): NaN is ground unknown there, which leaves
@@ -56,8 +60,8 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
   if (hasInstabilityAdvisory(value)) return 'unstable';
   if (weatherAdvisory(value) !== null) return 'advisory';
-  // A spreading-out sky or corroborated low cloud deck shades the ground and weakens thermals.
-  if (value.overdeveloped || value.lowCloud) return 'weak';
+  // A spreading-out sky shades the ground and weakens thermals.
+  if (value.overdeveloped) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
 }
 
@@ -128,7 +132,8 @@ interface Crux { readonly atM: number; readonly groundM: number; readonly cleara
  * drawn, the neighbour's ceiling held to halfway.
  */
 export function crux(line: GroundLine, samples: readonly RouteSample[], values: readonly (RouteSampleValues | null | undefined)[]): Crux | null {
-  const length = line.cumulative.at(-1) ?? 0, tops = values.map(usableCeilingM);
+  // Suppress verified clear-air clearance on corroborated low-cloud columns.
+  const length = line.cumulative.at(-1) ?? 0, tops = values.map(value => value?.lowCloud ? null : usableCeilingM(value));
   let least: Crux | null = null, b = 0;
   const take = (atM: number, groundM: number | undefined) => {
     if (groundM === undefined || !Number.isFinite(groundM) || atM >= length || !samples.length) return;
@@ -471,8 +476,8 @@ export type Verdict =
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
   /** Zero-rain convective instability (`storm-risk` or `unstable` advisory), distinct from a direct storm hazard. */
   | { readonly kind: 'unstable'; readonly advisory: 'storm-risk' | 'unstable' }
-  /** Sub-hazard rain or wind/gust star cap (`<= 2★`), distinct from a direct hazard. */
-  | { readonly kind: 'advisory'; readonly factor: RouteWeatherCap }
+  /** Sub-hazard rain, wind/gust, or low-cloud advisory, distinct from a direct hazard. */
+  | { readonly kind: 'advisory'; readonly factor: RouteAdvisoryFactor }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   /**
    * The least room between ceiling and ground, m (negative where the ground stands above the ceiling), as the chart's

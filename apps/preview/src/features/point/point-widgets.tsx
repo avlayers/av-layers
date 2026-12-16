@@ -178,6 +178,16 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
   );
 }
 
+/** Terse grid-edge cue shown when the 15 km hazard neighbourhood clipped a grid boundary or missing donor. */
+export function EdgeBadge() {
+  return (
+    <details class="pop point-edge-pop" onClick={e => e.stopPropagation()}>
+      <summary class="point-edge" aria-label="Grid edge · < 15 km"><Glyph id="grid-edge" width={12} height={12} />Edge</summary>
+      <div class="point-cue pop-body" role="region" aria-label="Grid edge">Grid edge · &lt; 15 km</div>
+    </details>
+  );
+}
+
 /** The airspace over the point, as a VFR chart prints it. */
 export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
   const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
