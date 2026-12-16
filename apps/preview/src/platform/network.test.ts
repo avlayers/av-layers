@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { autoDownload, constrainedNetwork, onNetworkChange } from './network';
+import { constrainedNetwork } from './connection';
+import { autoDownload, onNetworkChange } from './network';
 
 const nav = (connection: object) => ({ connection }) as unknown as Navigator;
 

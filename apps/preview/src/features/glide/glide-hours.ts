@@ -2,7 +2,7 @@ import { effect, type ReadonlySignal } from '@preact/signals';
 import type { GeoPoint, PinnedBuild, UnitSystem } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
-import { constrainedNetwork } from '../../platform/network';
+import { constrainedNetwork } from '../../platform/connection';
 import { lruSet } from '../../platform/lru';
 import type { WindField } from './glide-wind';
 import { windField } from './glide-forecast';

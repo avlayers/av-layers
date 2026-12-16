@@ -5,7 +5,7 @@ import type { PreparationBudget, PreparationLease } from './client-preparation-b
 import type { RequestPriority } from './client-request-scheduler.ts';
 import { tileCellsForBounds } from './client-wind-sampling.ts';
 import { WindCapacityError, type WindDataCache } from './client-wind-cache.ts';
-import { WindFormatError, loadWindFrame } from './client-wind-descriptor.ts';
+import { WindFormatError, frameRoot, loadWindFrame } from './client-wind-descriptor.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
 /** One view of map-data to load as a mosaic. */
@@ -230,7 +230,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     const native = manifest.surfaces.find(surface => surface.kind === 'native'), fine = manifest.surfaces.find(surface => surface.kind === 'fine'), grid = this.gridFor(build);
     if (!native || !fine || !grid) return 'unavailable';
     request.signal.throwIfAborted();
-    const root = `${this.options.baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(manifest.model)}/runs/${encodeURIComponent(manifest.buildId)}/data/${encodeURIComponent(frame)}`;
+    const root = frameRoot(this.options.baseUrl, manifest, frame);
     const transport = new WindTransport(this.options.cache, this.budget, this.options, request.priority);
     let layout: Awaited<ReturnType<typeof loadWindFrame>>;
     try { layout = await loadWindFrame(transport, this.options.cache, { root, frame, buildId: manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal: request.signal }); }
