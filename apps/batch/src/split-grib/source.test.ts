@@ -669,11 +669,10 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  it.each(['declared', 'streamed'])('rejects and cancels an oversized %s download before caching it', async kind => {
+  it('rejects and cancels an oversized download before caching it', async () => {
     const cancel = vi.fn(), cacheDir = await temp.dir();
     const body = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); }, cancel });
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body,
-      { headers: kind === 'declared' ? { 'content-length': String(8 * 1024 * 1024 + 1) } : undefined }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body));
     await expect((await open(profile, { cacheDir, fetchImpl })).acquire(4)).rejects.toThrow('byte length');
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();

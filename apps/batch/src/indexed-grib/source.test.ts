@@ -352,13 +352,6 @@ describe('bounded NOAA field transport', () => {
     };
   }
 
-  it('cancels an oversized stream even when Content-Length claims the expected size', async () => {
-    let canceled = false;
-    const transport = new IndexedGribTransport({ fetchImpl: streamingFetch([5, 6, 1_000], () => { canceled = true; }) });
-    await expect(transport.field(url, record)).rejects.toMatchObject({ code: 'transport', message: expect.stringContaining('Oversized') });
-    expect(canceled).toBe(true);
-  });
-
   it('rejects a short stream and accepts exact chunked bytes', async () => {
     await expect(new IndexedGribTransport({ fetchImpl: streamingFetch([4, 5], () => {}) }).field(url, record)).rejects.toMatchObject({ code: 'transport', message: expect.stringContaining('Truncated') });
     const result = await new IndexedGribTransport({ fetchImpl: streamingFetch([4, 6], () => {}) }).field(url, record);

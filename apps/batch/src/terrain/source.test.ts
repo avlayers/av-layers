@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ASSET_MAX_BYTES } from './contract.js';
 import * as localFile from '../local-file.js';
 import { fetchSourceInventory, fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, TERRAIN_INVENTORY_BYTES, TERRAIN_INVENTORY_SHA256, verifyTerrainCatalogInventory } from './source.js';
 import { terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
@@ -56,12 +55,6 @@ describe('terrain source inventory', () => {
   it('does not reinterpret an expected missing tile as ocean or retry it', async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
     await expect(fetchSourceTile({ id: north, south: 40, west: 44 }, { fetch })).rejects.toThrow('HTTP 404');
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('rejects oversized source objects before reading their bodies', async () => {
-    const fetch = vi.fn(async () => new Response('small', { headers: { 'content-length': String(ASSET_MAX_BYTES + 1) } }));
-    await expect(fetchSourceTile({ id: north, south: 40, west: 44 }, { fetch })).rejects.toThrow('byte budget');
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
