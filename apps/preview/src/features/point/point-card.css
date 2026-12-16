@@ -107,7 +107,10 @@
   .point-head-tools .point-close::before { left: -2px; right: -2px; }
   .point-head-tools > :first-child::before, .point-head-tools > :first-child > .point-close::before { left: -7px; }
   .point-head-tools > :last-child::before { right: -7px; }
-  .point-card-close, .point-card-full, .point-card-save { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
+  .point-card-back, .point-card-close, .point-card-full, .point-card-save { position: absolute; z-index: 5; top: -10px; box-shadow: var(--av-shadow-raised); }
+  .point-card-back { left: -10px; }
+  .point-card-back::before { right: -2px; }
+  .point-card-close { right: -10px; }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
   .point-card-full { display: none; right: 28px; }
   .point-card-save { right: 28px; }
@@ -391,7 +394,8 @@
       margin-inline: 0;
       max-height: var(--card-height);
     }
-    /* ✕, ★ and ⓘ keep inside the screen's edge. */
+    /* ←, ✕, ★ and ⓘ keep inside the screen's edge. */
+    .point-card-back { left: -4px; }
     .point-card-close { right: -4px; }
     .point-card-save { right: 34px; }
     .point-settings.point-info-tip { --tip-right: 72px; }
@@ -404,8 +408,8 @@
       justify-content: center;
       gap: 0;
     }
-    /* Leave the four tools on the chart's right edge their hit areas. */
-    .point-chart-ceiling:has(.ceiling-terrain) { max-width: calc(100% - 150px); font-size: .66rem; padding: 0 3px; gap: 0; }
+    /* Leave the back button on the left and the four tools on the chart's right edge their hit areas. */
+    .point-chart-ceiling:has(.ceiling-terrain) { max-width: calc(100% - 184px); font-size: .66rem; padding: 0 3px; gap: 0; }
     .point-info-trigger .point-info-coords {
       display: none;
     }
@@ -455,7 +459,7 @@
     position: absolute;
     z-index: 5;
     top: -10px;
-    left: 4px;
+    left: 28px;
     display: flex;
     align-items: center;
     gap: 3px;
@@ -465,6 +469,9 @@
     background: var(--av-surface);
     box-shadow: var(--av-shadow-raised);
     font-size: .75rem;
+  }
+  @media (max-width: 760px) {
+    .point-chart-ceiling { left: 34px; }
   }
   .ceiling-button [data-below-launch] { color: var(--av-text-error); }
 }

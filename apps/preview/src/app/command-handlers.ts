@@ -86,7 +86,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
-  /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
+  /** Routine layer, reference and ⋯ changes replace the current history entry; only view transitions push. */
   let pairedWindStop: { agl: number; msl: number; groundM: number | null } | null = null;
   const localGroundM = (): number | null => {
     const point = ctx.store.view.point.value;
@@ -97,7 +97,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   };
   const showLayer = (
     patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible'>>,
-    mode: 'push' | 'replace' = 'push',
+    mode: 'push' | 'replace' = 'replace',
     afterIntent?: () => void
   ): void => {
     history.cancelRestore();
@@ -119,7 +119,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       const prevPendingSite = state.pendingSite, prevArriving = state.arriving;
-      if (away) { state.pendingSite = null; state.arriving = false; }
+      if (away) { state.pendingSite = null; state.pendingPointView = null; state.arriving = false; }
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
       const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
@@ -165,7 +165,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
           ...(fixedMslWindHeight !== undefined ? { fixedMslWindHeight } : {}),
           ...(keepHidden ? { liftVisible: false } : {})
         },
-        'push',
+        'replace',
         () => live.wind?.setReference?.(reference, previousReference, nextHeight)
       );
     },
@@ -186,7 +186,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
           ...(overlays ? overlayIntent(overlays) : {}),
           ...(windChanged ? { windVisible: overlays!.wind } : {})
         },
-        'push',
+        'replace',
         windChanged ? () => live.wind!.set({ style: cur.windStyle, visible: overlays!.wind, paused: cur.windPaused, height: cur.windHeight }, 'defer') : undefined
       );
       // A cold open returns to the row's Fields only.
@@ -338,7 +338,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
-      state.pendingSite = null; state.arriving = false;
+      state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
       const feature = live.point.feature;
       await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
@@ -433,10 +433,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         }
         live.point.close();
         state.pendingSite = at;
+        state.pendingPointView = null;
         state.arriving = true;
       } else if (site.place && !downloading) {
         live.point.close();
         state.pendingSite = null;
+        state.pendingPointView = null;
         state.arriving = false;
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
@@ -452,7 +454,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
     closePoint() { live.point?.close(); },
-    togglePointFull() { writer.point({ full: !ctx.store.view.point.value.full }); },
+    collapsePoint() { live.point?.collapse(); },
+    togglePointFull() {
+      const next = !ctx.store.view.point.value.full;
+      writer.point({ full: next });
+      ops.writeUrl(next ? 'push' : 'replace');
+    },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };
   return commands;

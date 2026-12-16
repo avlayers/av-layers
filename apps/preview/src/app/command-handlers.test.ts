@@ -129,12 +129,12 @@ it('syncs field overlays atomically on lift -> star-rating -> lift when wind is 
   expect(params().get('rain')).toBe('0');
   expect(params().get('wind')).toBe('1');
   expect(test.syncChannels).toHaveBeenCalledTimes(1);
-  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
   expect(test.cancelRestore).toHaveBeenCalledTimes(1);
   expect(test.windSet).not.toHaveBeenCalled();
   expect(test.startup.preferences.fields().sets.lift).toEqual({ wind: true, clouds: true, rain: true });
 
-  // star-rating -> lift: clouds/rain turn back on atomically in one syncChannels and one pushState.
+  // star-rating -> lift: clouds/rain turn back on atomically in one syncChannels and one replaceState.
   test.commands.selectLayer('lift');
   expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
   expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
@@ -143,7 +143,7 @@ it('syncs field overlays atomically on lift -> star-rating -> lift when wind is 
   expect(params().get('rain')).toBe('1');
   expect(params().get('wind')).toBe('1');
   expect(test.syncChannels).toHaveBeenCalledTimes(2);
-  expect(test.writes.map(w => w.mode)).toEqual(['push', 'push']);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace', 'replace']);
   expect(test.cancelRestore).toHaveBeenCalledTimes(2);
   expect(test.windSet).not.toHaveBeenCalled();
 });
@@ -154,18 +154,18 @@ it('syncs wind and sky overlays atomically without a spurious replaceState when 
 
   // lift -> star-rating
   test.commands.selectLayer('star-rating');
-  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
   expect(test.syncChannels).toHaveBeenCalledTimes(1);
 
   // Toggle wind OFF on star-rating (writes replaceState and remembers wind: false for star-rating).
   test.commands.toggleWeatherLayer('wind');
   expect(test.store.view.intent.value.windVisible).toBe(false);
   expect(params().get('wind')).toBe('0');
-  expect(test.writes.map(w => w.mode)).toEqual(['push', 'replace']);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace', 'replace']);
   expect(test.syncChannels).toHaveBeenCalledTimes(2);
   expect(test.startup.preferences.fields().sets['star-rating']).toEqual({ wind: false, clouds: false, rain: false });
 
-  // star-rating -> lift: wind turns back ON, clouds/rain turn ON, single syncChannels and single push (no replace before push).
+  // star-rating -> lift: wind turns back ON, clouds/rain turn ON, single syncChannels and single replace.
   test.syncChannels.mockClear();
   test.writes.length = 0;
   test.windSet.mockClear();
@@ -180,9 +180,9 @@ it('syncs wind and sky overlays atomically without a spurious replaceState when 
   expect(test.windSet).toHaveBeenCalledWith(expect.objectContaining({ visible: true }), 'defer');
   expect(test.windControlStates.at(-1)).toMatchObject({ visible: true });
   expect(test.syncChannels).toHaveBeenCalledTimes(1);
-  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
 
-  // lift -> star-rating: wind turns OFF again, clouds/rain turn OFF, single syncChannels and single push.
+  // lift -> star-rating: wind turns OFF again, clouds/rain turn OFF, single syncChannels and single replace.
   test.syncChannels.mockClear();
   test.writes.length = 0;
   test.windSet.mockClear();
@@ -197,7 +197,7 @@ it('syncs wind and sky overlays atomically without a spurious replaceState when 
   expect(test.windSet).toHaveBeenCalledWith(expect.objectContaining({ visible: false }), 'defer');
   expect(test.windControlStates.at(-1)).toMatchObject({ visible: false });
   expect(test.syncChannels).toHaveBeenCalledTimes(1);
-  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
 });
 
 it('zooms the map in and out, skipping animation when reduced motion is preferred', () => {

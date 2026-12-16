@@ -41,7 +41,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
   const load = vi.fn(async (model: ModelId, _resolved?: unknown, chosen = false) => {
     store.writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
     point.close();
-    if (chosen) ops.writeUrl('push');
+    if (chosen) ops.writeUrl('replace');
   });
   const ctx = {
     store, startup, history,
@@ -67,7 +67,7 @@ it.each(['time', 'model'] as const)('keeps an explicit %s choice after the resto
   expect(test.history.restoring()).toBe(false);
   if (choice === 'time') test.commands.selectFrame(1, 'push');
   else test.commands.selectModel('icon-eu');
-  expect(test.writes.at(-1)?.mode).toBe('push');
+  expect(test.writes.at(-1)?.mode).toBe('replace');
   expect(new URLSearchParams(test.location.search).get(choice === 'time' ? 't' : 'model')).toBe(choice === 'time' ? test.build.manifest.frames[1]!.validTime : 'icon-eu');
   test.forecast.resolve();
 });
@@ -79,12 +79,12 @@ it.each(['time', 'model'] as const)('keeps an explicit %s choice while the resto
   if (choice === 'time') test.commands.selectFrame(1, 'push');
   else test.commands.selectModel('icon-eu');
   expect(test.history.restoring()).toBe(false);
-  expect(test.writes.at(-1)?.mode).toBe('push');
+  expect(test.writes.at(-1)?.mode).toBe('replace');
   test.zone.resolve();
   await restoring;
   const params = new URLSearchParams(test.location.search);
   expect(params.get(choice === 'time' ? 't' : 'model')).toBe(choice === 'time' ? test.build.manifest.frames[1]!.validTime : 'icon-eu');
-  expect(test.writes.every(write => write.mode === 'push')).toBe(true);
+  expect(test.writes.map(write => write.mode)).toEqual(['replace', 'push']);
   test.forecast.resolve();
 });
 
@@ -93,7 +93,7 @@ it('reopens the same launch when history selects another immutable run', async (
   test.zone.resolve();
   await test.ops.applyHistory();
   expect(test.load).toHaveBeenCalledWith('gfs');
-  expect(test.point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(test.point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: false });
   expect(test.point.site()).toEqual(site);
   expect(test.store.view.intent.value.requestedRun).toBe('new-run');
   expect(new URLSearchParams(test.location.search).get('site')).toBe('46.00000,7.00000');
@@ -257,7 +257,7 @@ it('keeps the evaluated UTC instant when opening a launch before manual scrubbin
   commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
   await ops.openPendingSite();
 
-  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: true });
   expect(store.view.forecast.value.selectedFrame).toBe('f0');
   expect(store.view.intent.value.requestedTime).toBe(evaluated);
   expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
@@ -341,7 +341,7 @@ it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps
   expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
 
   await ops.openPendingSite();
-  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: true });
   expect(store.view.forecast.value.selectedFrame).toBe('f0');
   expect(store.view.intent.value.requestedTime).toBe(evaluated);
   expect(writes.at(-1)?.mode).toBe('push');
@@ -352,4 +352,107 @@ it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps
   await commands.selectModel('gfs');
   expect(store.view.forecast.value.selectedFrame).toBe('f0');
   expect(store.view.intent.value.requestedTime).toBe(evaluated);
+});
+
+it('steps cleanly through structured view states on Browser Back (Full -> Windgram -> PointCard -> Route -> Map, Glide, Packs, non-launch point)', async () => {
+  const build = fixtureBuild();
+  const arbitrary = { lat: 45.81234, lon: 6.25123 };
+  const routeEncoded = '_p~iF~ps|U_ulLnnqC';
+  const location = { search: '?model=gfs' };
+  let historyState: unknown = { avView: { kind: 'map' } };
+  vi.stubGlobal('window', { location, history: { get state() { return historyState; } } });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const writes: { mode: string; search: string; state: unknown }[] = [];
+  const history = createHistoryController({
+    pathname: () => '/', search: () => location.search, state: () => historyState,
+    push: (url, data) => { location.search = new URL(url, 'https://preview.test').search; historyState = data; writes.push({ mode: 'push', search: location.search, state: data }); },
+    replace: (url, data) => { location.search = new URL(url, 'https://preview.test').search; historyState = data; writes.push({ mode: 'replace', search: location.search, state: data }); }
+  }, false);
+
+  let shownAt: GeoPoint | null = null;
+  let routeNow: string | null = null;
+  const clearAside = vi.fn(), dismissGlide = vi.fn(), openGlide = vi.fn(async () => {}), togglePacks = vi.fn();
+  const point = {
+    site: () => null, // arbitrary non-launch point
+    at: () => shownAt,
+    shownAs: () => (store.view.point.value.expanded ? 'expanded' : 'card') as 'card' | 'expanded',
+    open: vi.fn((at: GeoPoint, mode: 'card' | 'expanded' | 'windgram' = 'card', opened?: () => void) => {
+      shownAt = at;
+      store.writer.point({ open: true, expanded: mode !== 'card', full: false });
+      opened?.();
+      return Promise.resolve();
+    }),
+    expand: vi.fn(() => store.writer.point({ expanded: true })),
+    collapse: vi.fn(() => store.writer.point({ expanded: false, full: false })),
+    close: vi.fn(() => { shownAt = null; store.writer.point({ open: false, expanded: false, full: false }); }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const route = {
+    encoded: () => routeNow,
+    briefing: () => ({}),
+    restore: vi.fn((next: string | null) => { routeNow = next; })
+  };
+  const ctx = {
+    store, startup, history,
+    live: {
+      point, route, clearAside,
+      glide: { dismiss: dismissGlide, viewState: () => null },
+      openGlide,
+      packs: { toggle: togglePacks, escape: () => false },
+      map: { getCenter: () => ({ lat: arbitrary.lat, lng: arbitrary.lon }), getZoom: () => 10, jumpTo() {} },
+      camera: { zoneReady: Promise.resolve() }
+    },
+    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  const ops = {} as PreviewOps;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  // Start in full-screen Windgram for an arbitrary non-launch point.
+  shownAt = arbitrary;
+  store.writer.point({ open: true, expanded: true, full: true });
+
+  // Back 1: Full Windgram -> Windgram (same point, does NOT clear suspended route).
+  historyState = { avView: { kind: 'point', at: arbitrary, mode: 'expanded' } };
+  await ops.applyHistory();
+  expect(store.view.point.value).toMatchObject({ open: true, expanded: true, full: false });
+  expect(clearAside).not.toHaveBeenCalled();
+
+  // Back 2: Windgram -> PointCard (same point, collapses in place).
+  historyState = { avView: { kind: 'point', at: arbitrary, mode: 'card' } };
+  await ops.applyHistory();
+  expect(point.collapse).toHaveBeenCalledOnce();
+  expect(store.view.point.value).toMatchObject({ open: true, expanded: false, full: false });
+  expect(clearAside).not.toHaveBeenCalled();
+
+  // Back 3: PointCard -> Route (closes point, clears aside, restores route).
+  historyState = { avView: { kind: 'route', encoded: routeEncoded } };
+  location.search = `?model=gfs&route=${encodeURIComponent(routeEncoded)}`;
+  await ops.applyHistory();
+  expect(clearAside).toHaveBeenCalledTimes(1);
+  expect(point.close).toHaveBeenCalledTimes(1);
+  expect(routeNow).toBe(routeEncoded);
+
+  // Back 4: Route -> Map (closes route, clears aside).
+  historyState = { avView: { kind: 'map' } };
+  location.search = '?model=gfs';
+  await ops.applyHistory();
+  expect(routeNow).toBeNull();
+  expect(dismissGlide).toHaveBeenCalled();
+
+  // Forward to Glide -> opens Glide; Back to Map -> dismisses Glide.
+  historyState = { avView: { kind: 'glide', from: { lat: 46, lon: 7, name: 'Ridge' } } };
+  await ops.applyHistory();
+  expect(openGlide).toHaveBeenCalledWith({ lat: 46, lon: 7, name: 'Ridge' }, undefined);
+
+  // Forward to Packs -> opens Packs.
+  historyState = { avView: { kind: 'packs' } };
+  await ops.applyHistory();
+  expect(togglePacks).toHaveBeenCalledOnce();
 });

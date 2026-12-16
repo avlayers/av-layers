@@ -14,6 +14,7 @@ interface LaunchDirectoryProps {
   readonly catalog: SiteCatalog;
   readonly savedPlaces: readonly SavedPlace[];
   readonly initialCountry: string | null;
+  readonly initialRegion?: string | null;
   readonly initialQuery: string;
   readonly theme: MapTheme;
   readonly wgTheme: WindgramTheme;
@@ -44,6 +45,7 @@ export function LaunchDirectory({
   catalog,
   savedPlaces,
   initialCountry,
+  initialRegion = null,
   initialQuery,
   theme,
   wgTheme,
@@ -57,7 +59,7 @@ export function LaunchDirectory({
   const [failed, setFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [country, setCountry] = useState(initialCountry ?? 'US');
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(initialRegion);
   const [query, setQuery] = useState(initialQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -81,8 +83,8 @@ export function LaunchDirectory({
 
   useEffect(() => {
     setCountry(initialCountry ?? 'US');
-    setSelectedRegion(null);
-  }, [initialCountry]);
+    setSelectedRegion(initialRegion);
+  }, [initialCountry, initialRegion]);
 
   useEffect(() => {
     setQuery(initialQuery);
@@ -101,16 +103,16 @@ export function LaunchDirectory({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Debounced URL sync for `?q=` and `?country=`
+  // Debounced URL sync for `?q=`, `?country=` and `?region=`
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const nextUrl = launchDirectoryUrl({ country, query, theme, wgTheme });
+      const nextUrl = launchDirectoryUrl({ country, region: selectedRegion, query, theme, wgTheme });
       if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-        try { window.history.replaceState(null, '', nextUrl); } catch { /* rate-limited */ }
+        try { window.history.replaceState(window.history.state, '', nextUrl); } catch { /* rate-limited */ }
       }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [country, query, theme, wgTheme]);
+  }, [country, selectedRegion, query, theme, wgTheme]);
 
   const savedKeySet = useMemo(() => new Set(savedPlaces.map(spotKey)), [savedPlaces]);
   const slugIndex: SiteSlugIndex | null = useMemo(() => (loaded ? catalogSlugIndex(catalog) : null), [catalog, loaded]);
@@ -238,6 +240,10 @@ export function LaunchDirectory({
   const openLaunch = (event: MouseEvent, url: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
+    const nextDirUrl = launchDirectoryUrl({ country, region: selectedRegion, query, theme, wgTheme });
+    if (`${window.location.pathname}${window.location.search}` !== nextDirUrl) {
+      try { window.history.replaceState(window.history.state, '', nextDirUrl); } catch { /* rate-limited */ }
+    }
     onNavigate(url);
   };
 

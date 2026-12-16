@@ -99,6 +99,7 @@ const GLYPHS = {
   ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
   close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
+  back: glyph('0 0 24 24', stroke('2.2'), path('M19 12H5m6-6-6 6 6 6')),
   // Right rail and row.
   // The map compass's needle: the north half takes the hazard red from `.compass-north`.
   compass: glyph('0 0 24 24', { fill: 'currentColor' }, path('M12 2.5 16 12H8z', { class: 'compass-north' }), path('M8 12h8l-4 9.5z')),

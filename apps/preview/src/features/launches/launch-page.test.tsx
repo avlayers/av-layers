@@ -212,6 +212,7 @@ function makeRoute(overrides: Partial<LaunchRoute> = {}): LaunchRoute {
     slug: 'annecy',
     spot: null,
     country: null,
+    region: null,
     query: '',
     model: 'gfs',
     run: null,
@@ -396,6 +397,20 @@ describe('LaunchPage build expiry', () => {
     main.scrollTop = 800;
     host.querySelector<HTMLElement>('.launch-back')!.click();
     expect(onNavigate).toHaveReturnedWith(800);
+  });
+
+  it('uses window.history.back() on ← Launches when history.state.fromDirectory is set', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000004', BASE_TIME_MS + 300_000));
+    win.history.replaceState({ fromDirectory: true }, '');
+    const backSpy = vi.spyOn(win.history, 'back').mockImplementation(() => {});
+    const onNavigate = vi.fn();
+
+    mountPage({ now: () => BASE_TIME_MS, onNavigate });
+    await flushEffects();
+
+    host.querySelector<HTMLElement>('.launch-back')!.click();
+    expect(backSpy).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it('restores the last row as models arrive', async () => {

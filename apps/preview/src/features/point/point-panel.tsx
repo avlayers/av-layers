@@ -24,6 +24,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       inert={!point.expanded}
       aria-busy={point.busy}
     >
+      <button type="button" id="point-card-back" class="point-card-back point-close"
+        aria-label="Back to point card" title="Back to point card" onClick={commands.collapsePoint}>
+        <Glyph id="back" width={14} height={14} />
+      </button>
       <SaveStar id="point-card-save" className="point-card-save" saved={point.saved ?? false}
         pack={point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null}
         onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
@@ -51,7 +55,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
           {point.site ? (
             <p class="point-site">
               {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
-              {launchHref ? <a href={launchHref}>Launch page</a> : null}
+              {launchHref ? <a href={launchHref} target="_blank" rel="noopener">Launch page</a> : null}
               {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
             </p>
           ) : null}

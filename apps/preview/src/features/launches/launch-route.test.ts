@@ -314,4 +314,11 @@ describe('launch unit precedence and locale defaults', () => {
     expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'America/New_York')).toBe('imperial');
     expect(resolveUnits(parseLaunchRoute('/launches/annecy', '').units, empty, 'en-US', 'Pacific/Honolulu')).toBe('imperial');
   });
+
+  it('round-trips ?region= in launchDirectoryUrl and parseLaunchRoute', () => {
+    const url = launchDirectoryUrl({ country: 'FR', region: 'Haute-Savoie', query: 'Annecy' });
+    expect(url).toBe('/launches?country=FR&region=Haute-Savoie&q=Annecy');
+    const parsed = parseLaunchRoute('/launches', url.slice('/launches'.length));
+    expect(parsed).toMatchObject({ kind: 'directory', country: 'FR', region: 'Haute-Savoie', query: 'Annecy' });
+  });
 });

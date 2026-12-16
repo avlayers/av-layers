@@ -468,7 +468,7 @@ it.each([1, 0])('preserves a point-only selection when same-build Auto resolves 
   await new Promise(resolve => setTimeout(resolve, 0));
   await until(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[resultIndex]!.id));
   expect(mocks.point!.frameId).toBe(test.frames[2]!.id);
-  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(1);
+  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(0);
 });
 
 it('repairs the current URL after an intervening camera write and a drag returned to start', async () => {
@@ -823,7 +823,7 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.close();
   expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
-  expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
+  expect(test.writes.at(-1)).toMatchObject({ mode: 'replace' });
 });
 
 it('stars any map point, estimates its facing sectors, renames it, searches it, and restores its name on re-star before close', async () => {

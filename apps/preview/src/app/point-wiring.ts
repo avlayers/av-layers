@@ -52,6 +52,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
+  /** The open point's view changed (opened, expanded, collapsed, full-screen exited, or closed). */
+  readonly viewChanged?: (mode: 'push' | 'replace') => void;
   /** The open point moved, opened or closed (null): the map clock follows its zone. */
   readonly pointMoved: (at: Coords | null) => void;
   /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
@@ -78,7 +80,7 @@ export interface PointWiring {
   /** Keeps the marker and the desktop card on the point as the map moves. */
   syncPosition(): void;
   /** `opened` runs once the point identity is set, before its forecast finishes loading. */
-  open(point: Coords, view?: PointOpenView, opened?: () => void): Promise<void>;
+  open(point: Coords, view?: PointOpenView, opened?: () => void, options?: { readonly push?: boolean }): Promise<void>;
   /** How the open point shows now, so a reopen can restore it. */
   shownAs(): PointOpenView;
   /** Shows the Windgram for the open point, in its Models, Sounding or Meteogram view when asked. */
@@ -128,7 +130,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
    * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
    */
-  const syncSite = (): void => {
+  const syncSite = (notify = true): void => {
     const resolved = coords ? options.siteAt(coords, session) : { site: null, saved: false };
     spot = resolved.site;
     saved = resolved.saved;
@@ -149,12 +151,14 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
     if (next === linked || samePoint(next, linked)) return;
     linked = next;
-    options.siteChanged();
+    if (notify) options.siteChanged();
   };
   const siteView = () => spot && { lat: spot.lat, lon: spot.lon, altitude: spot.altitude, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}), ...(asking && asking === coords ? { altitudePending: true as const } : {}) };
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
+  /** Whether the next `publish.open` pushes a history entry (false for deep-link / reload). */
+  let nextPush = true;
   /** The last reopen of a held point on a new build. */
   let reopening = Promise.resolve();
 
@@ -233,11 +237,11 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     card.style.setProperty('--point-wait', px ? `${px}px` : '');
     card.toggleAttribute('data-wait', Boolean(px));
   };
-  const forget = (): void => {
+  const forget = (notify = true): void => {
     stopComparing(); wanted = null; held = null; keepHeight(null);
     writer.point({ parent: null });
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
-    syncSite();
+    syncSite(notify);
     options.timeline()?.setHighlightedDays?.(null);
     marker.clear(); anchor.clear();
   };
@@ -270,11 +274,13 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       open: point => {
         const again = reopen && samePoint(reopen.point, point) ? reopen : null;
         reopen = null;
+        const push = !again && nextPush;
+        nextPush = true;
         if (!again && !samePoint(coords, point)) session++;
         ease = again ? null : { point, settled: false };
         coords = point;
         writer.point({ parent: api ? { api, point } : null });
-        syncSite();
+        syncSite(false);
         elevation = { metres: null, reference: null };
         marker.show(point); anchor.show(point);
         if (again?.comparing) comparing = true; else stopComparing();
@@ -282,10 +288,11 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         held = null;
         writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         pinClock();
+        options.viewChanged?.(push ? 'push' : 'replace');
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      close: () => { forget(false); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
       card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
       status: text => writer.point({ status: text }),
       busy: busy => {
@@ -330,7 +337,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const windgram = viewButton('windgram');
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
     if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
+    const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true });
+    if (!wasExpanded) options.viewChanged?.('push');
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
@@ -349,6 +358,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
     writer.point({ expanded: false, full: false });
     feature.collapse();
+    options.viewChanged?.('replace');
     options.onWindgramExit?.();
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
@@ -357,14 +367,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   function shownAs(): PointOpenView {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
-  function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void): Promise<void> {
+  function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void, openOptions?: { readonly push?: boolean }): Promise<void> {
     // A point picked while a model loads ends the hold: the held point closes.
     if (held) wiring.close();
     const was = { direct, expanded: view.point.value.expanded ?? false };
+    nextPush = openOptions?.push ?? true;
     direct = mode === 'windgram';
     writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true });
     // An open that bails (no live build, a failed import) leaves the view as it was.
-    const restore = () => { if (!feature.current && !feature.pending) { direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
+    const restore = () => { if (!feature.current && !feature.pending) { nextPush = true; direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
     return feature.open(point, opened).then(restore, error => { restore(); throw error; });
   }
 
@@ -374,7 +385,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     back() {
-      if (view.point.value.full) writer.point({ full: false });
+      if (view.point.value.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
       else if (view.point.value.expanded && !direct) collapse();
       else wiring.close();
     },

@@ -15,6 +15,7 @@ export interface LaunchRoute {
   /** Parsed coordinates when `slug` is `@lat,lon`, else null. */
   readonly spot: GeoPoint | null;
   readonly country: string | null;
+  readonly region: string | null;
   readonly query: string;
   readonly model: ModelId | null;
   /** Immutable run id from `?run=` when `model` is a concrete model, else null. */
@@ -39,6 +40,7 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
   const spot = slug ? parseSpotSlug(slug) : null;
   const rawCountry = params.get('country')?.trim().toUpperCase() ?? '';
   const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : null;
+  const region = params.get('region')?.trim() || null;
   const rawSpan = params.get('span');
   const rawUnits = params.get('units');
   const model = queryModel(params, offline);
@@ -48,6 +50,7 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
     slug,
     spot,
     country,
+    region,
     query: params.get('q')?.trim() ?? '',
     model,
     run,
@@ -73,6 +76,7 @@ export function launchPageUrl(slugOrPoint: string | GeoPoint, options: LaunchLin
 /** Builds `/launches` with optional country, search query and display parameters. */
 export function launchDirectoryUrl(options: {
   readonly country?: string | null;
+  readonly region?: string | null;
   readonly query?: string;
   readonly theme?: MapTheme | null;
   readonly wgTheme?: WindgramTheme | null;
@@ -80,6 +84,7 @@ export function launchDirectoryUrl(options: {
 } = {}): string {
   const params = new URLSearchParams();
   if (options.country) params.set('country', options.country.toUpperCase());
+  if (options.region?.trim()) params.set('region', options.region.trim());
   if (options.query?.trim()) params.set('q', options.query.trim());
   appendLaunchParams(params, options);
   const query = params.toString();

@@ -340,8 +340,8 @@ export function createPreviewApp(options: {
     live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
-      onSelect: (index, mode = 'push') => {
-        ops.selectIndex(index, mode, true);
+      onSelect: (index, mode = 'replace') => {
+        ops.selectIndex(index, mode === 'none' ? 'none' : 'replace', true);
         // An open card already reads its point's wind.
         if (!store.view.point.value.open) reticle?.hold();
       },
@@ -440,10 +440,15 @@ export function createPreviewApp(options: {
       },
       loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
-        ops.writeUrl('push');
+        ops.writeUrl('replace');
         const at = live.point?.site(), site = at && catalog?.launchAt(at);
         if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
         sites?.refit();
+      },
+      viewChanged: mode => {
+        ops.writeUrl(mode);
+        const at = live.point?.site(), site = at && catalog?.launchAt(at);
+        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
       },
       pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed
@@ -513,11 +518,12 @@ export function createPreviewApp(options: {
         if (signal.aborted || id !== glideRequest || session !== point.openSession() || shown !== point.shownAs()
           || route !== live.route?.encoded() || packsOpen.peek()) return;
         if (!module) { commands.hint('Glide unavailable'); return; }
-        live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); });
+        live.glide = module.createGlideWiring(ctx, root, map, at, () => { ops.syncChannels(); ops.updatePreparation(); }, mode => ops.writeUrl(mode));
       }
       commands.setPeeking(false);
       live.glide.open(at, destination);
     };
+    live.openGlide = openGlide;
     commands.glideFromHere = () => {
       const at = point.at();
       if (at && point.shownAs() === 'card') void openGlide(at);
@@ -528,7 +534,7 @@ export function createPreviewApp(options: {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
-          state.pendingSite = null; state.arriving = false;
+          state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
           point.open(at).catch(() => undefined);
         },
         closePoint: () => { if (store.view.point.value.open) point.close(); },
@@ -547,7 +553,8 @@ export function createPreviewApp(options: {
       zone: at => live.camera?.zoneAt(at.lat, at.lon)?.timeZone,
       foreground: forecastScheduler.foregroundBusy,
       model: activeModel, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
-      launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast });
+      launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast,
+      onOpenChange: open => ops.writeUrl(open ? 'push' : 'replace') });
     let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
     signal.addEventListener('abort', effect(() => {
@@ -578,7 +585,16 @@ export function createPreviewApp(options: {
         }
       });
     }), { once: true });
-    installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);
+    const panels = installExclusivePanels(
+      store,
+      point,
+      live.route,
+      live.packs && { close: () => void live.packs?.escape() },
+      () => ops.writeUrl('replace'),
+      signal,
+      { close: () => live.glide?.dismiss() }
+    );
+    live.clearAside = panels.clearAside;
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
     signal.addEventListener('abort', stopCredits, { once: true });

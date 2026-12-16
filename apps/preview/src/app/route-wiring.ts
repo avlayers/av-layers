@@ -19,18 +19,18 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
     return session;
   }).catch((error: unknown) => { loading = null; throw error; }); // Offline: the next press tries again.
-  const later = (run: (route: RouteWiring) => void) => { void ready().then(route => { if (!ctx.aborted()) run(route); }, () => deps.hint('Couldn\'t load the route planner')); };
+  const later = (run: (route: RouteWiring) => void): Promise<void> => ready().then(route => { if (!ctx.aborted()) run(route); }, () => deps.hint('Couldn\'t load the route planner'));
   return {
-    toggle: () => later(route => route.toggle()),
-    fromPoint: at => later(route => route.fromPoint(at)),
+    toggle: () => { void later(route => route.toggle()); },
+    fromPoint: at => { void later(route => route.fromPoint(at)); },
     escape: () => session?.escape() ?? false,
     key: event => session?.key(event) ?? false,
     encoded: () => session?.encoded() ?? null,
     briefing: () => session?.briefing() ?? {},
     suspend: push => session?.suspend(push),
     restore(encoded, ...options) {
-      if (session) session.restore(encoded, ...options);
-      else if (encoded !== null) later(route => route.restore(encoded, ...options));
+      if (session) { session.restore(encoded, ...options); return; }
+      if (encoded !== null) return later(route => route.restore(encoded, ...options));
     }
   };
 }

@@ -50,12 +50,13 @@ interface Options { from?: ModelId; site?: boolean; outside?: boolean; zoom?: nu
 function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10, route = false }: Options = {}) {
   auto.build = iconEu; auto.calls = 0; windgram.frames.length = 0; windgram.onFrame = null;
   const location = { search: `?model=${from}&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10` };
+  let historyState: unknown = { avView: { kind: 'map' } };
   const writes: string[] = [];
-  vi.stubGlobal('window', { location });
+  vi.stubGlobal('window', { location, history: { get state() { return historyState; } } });
   vi.stubGlobal('document', { querySelectorAll: () => [], querySelector: () => null, activeElement: null, body: null });
-  const history = createHistoryController({ pathname: () => '/', search: () => location.search,
-    push: url => { writes.push('push'); location.search = new URL(url, 'https://preview.test').search; },
-    replace: url => { writes.push('replace'); location.search = new URL(url, 'https://preview.test').search; } }, false);
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, state: () => historyState,
+    push: (url, data) => { writes.push('push'); historyState = data; location.search = new URL(url, 'https://preview.test').search; },
+    replace: (url, data) => { writes.push('replace'); historyState = data; location.search = new URL(url, 'https://preview.test').search; } }, false);
   const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
   store.writer.intent({ model: from, pointHorizon: 'day' });
   store.writer.forecast({ mapReady: true, timeZone: 'Europe/Zurich' });
@@ -111,7 +112,8 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     setHorizon: async horizon => { store.writer.intent({ pointHorizon: horizon }); await wiring.feature.loadRange(); },
     destroyed: () => false, selectModel: model => { void commands.selectModel(model); },
     siteAt: at => ({ site: site && Math.abs(at.lat - SITE.lat) < 1e-6 ? { name: 'Site', ...SITE } : null, saved: false }),
-    siteChanged: () => ops.writeUrl('push'),
+    siteChanged: () => ops.writeUrl('replace'),
+    viewChanged: mode => ops.writeUrl(mode),
     pointMoved: () => {},
     onWindgramExit: () => state.outlook?.exit?.()
   });
@@ -157,7 +159,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     await settleUntil(tapped);
     gfsLatest = deferred<PinnedBuild>();
   }
-  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, latest, model, shown, urlModel, url, flush, settleAll, settleUntil, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
+  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, setHistoryState: (next: unknown) => { historyState = next; }, latest, model, shown, urlModel, url, flush, settleAll, settleUntil, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
 }
 
 describe('the regional link to the GFS outlook', () => {
@@ -241,6 +243,7 @@ describe('the regional link to the GFS outlook', () => {
     const url = new URLSearchParams(t.location.search);
     url.delete('site');
     t.location.search = `?${url}`;
+    t.setHistoryState(null);
     await t.settleUntil(t.ops.applyHistory());
     expect(t.state.outlook).toBeNull();
     expect([t.model(), t.shown()]).toEqual([AUTO_MODEL_ID, 'icon-eu']);
@@ -326,8 +329,23 @@ describe('the regional link to the GFS outlook', () => {
     const url = new URLSearchParams(t.location.search);
     url.delete('model');
     t.location.search = `?${url}`;
+    t.setHistoryState(null);
     await t.settleUntil(t.ops.applyHistory());
     expect([t.model(), t.shown(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', null]);
+  });
+
+  it('does not overwrite the popped target entry with model=gfs on browser Back from GFS outlook', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start('card');
+    await t.tap();
+    expect([t.model(), t.shown()]).toEqual(['gfs', 'gfs']);
+    // Simulate Browser Back popping to the prior Map entry on icon-eu.
+    t.location.search = `?model=icon-eu&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10`;
+    t.setHistoryState({ avView: { kind: 'map' } });
+    await t.settleUntil(t.ops.applyHistory());
+    expect([t.model(), t.shown(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', null]);
+    expect(t.urlModel()).toBe('icon-eu');
+    expect(t.store.view.point.value.open).toBe(false);
   });
 
   it('settles a temporary model switch only once the held point has reopened on GFS', async () => {
