@@ -737,4 +737,71 @@ describe('route planner parent warnings and known hazards across pack failures (
       void win.happyDOM.close();
     }
   });
+
+  it('highlights + Add tool on first-run seed line (sheet: peek) until first edit, and steps departure by ±15m', async () => {
+    const win = new Window();
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('localStorage', win.localStorage);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const build = makeBuild('gfs', '2026-03-30T08:00:00Z', 12, '20260330T080000Z-00000000-0000-4000-8000-000000000010');
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build, selectedFrame: 'h4', timeZone: 'UTC' });
+    const routePack = vi.fn(() => new Promise<never>(() => {}));
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_b, samples) =>
+      samples.map(() => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM: 2200, liftAglM: 1700, climbMps: 2, wStarMps: 2.5 })));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (pts, _cum, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(500),
+      low: new Float32Array(groundAt.length).fill(500),
+      mid: new Float32Array(groundAt.length).fill(500),
+      turnpoints: new Float32Array(pts.length).fill(500),
+      failed: false
+    }));
+
+    const ctx = {
+      store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+      services: { api: { routePack }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+      live: { map: mockMap(root), channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+    } as unknown as PreviewContext;
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => ({ lat: 45, lon: 8, name: 'Seed Launch' }),
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    try {
+      // First run opens with 2-point seed line, sheet="peek", and + Add tool highlighted.
+      session.toggle();
+      expect(root.querySelector<HTMLElement>('#route-strip')?.dataset.sheet).toBe('peek');
+      const addBtn = () => root.querySelector<HTMLButtonElement>('[aria-label="Add turnpoints"]')!;
+      expect(addBtn().hasAttribute('data-highlight')).toBe(true);
+
+      // Expand sheet to half and wait for profile to settle, then step start time +15m.
+      root.querySelector<HTMLButtonElement>('.route-summary')!.click();
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')).not.toBeNull());
+      const beforeAt = Date.parse(session.briefing().routeAt!);
+      root.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!.click();
+      expect(Date.parse(session.briefing().routeAt!)).toBe(beforeAt + 15 * 60_000);
+      expect(routePack).not.toHaveBeenCalled();
+
+      // First edit clears the + highlight and persists av.route.edited so a subsequent fresh route doesn't re-highlight.
+      session.fromPoint({ lat: 0.1, lon: 0.1 });
+      await vi.waitFor(() => expect(addBtn().hasAttribute('data-highlight')).toBe(false));
+      session.toggle();
+      win.localStorage.removeItem('av.route.saved');
+      session.toggle();
+      expect(addBtn().hasAttribute('data-highlight')).toBe(false);
+    } finally {
+      session.restore(null, false);
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
 });
