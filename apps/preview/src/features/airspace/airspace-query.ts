@@ -3,7 +3,7 @@ import { PbfReader } from 'pbf';
 import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
-  boxText, ceilingHighM, limitText, floorLowM, isNzCfz, isNzMbz, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
+  boxText, ceilingHighM, limitText, floorLowM, nzLegacy, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
   type AirspaceLimit, type AreaProps
 } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
@@ -41,12 +41,15 @@ function partsIn(x: number, y: number): Promise<readonly Part[]> {
   const loading = airspaceTile(x, y).then(bytes => {
     const layer = bytes && new VectorTile(new PbfReader(bytes)).layers.area;
     if (!layer) return [];
-    return Array.from({ length: layer.length }, (_, i) => layer.feature(i)).flatMap(f => {
-      const p = f.properties as unknown as AreaProps;
-      if (p.k === 'notice' || p.k === 'ctl' && isNzCfz(p.n, p.c)) return [];
-      if (p.k === 'ctl' && isNzMbz(p.n, p.c)) { p.k = 'radio'; p.c = 'G'; p.e = 6; }
-      return [{ props: p, rings: f.loadGeometry(), box: f.bbox() as [number, number, number, number] }];
-    });
+    const out: Part[] = [];
+    for (let i = 0; i < layer.length; i++) {
+      const f = layer.feature(i), p = f.properties as unknown as AreaProps;
+      const nz = p.k === 'ctl' ? nzLegacy(p.n, p.c) : null;
+      if (p.k === 'notice' || nz === 'cfz') continue;
+      if (nz) { p.k = 'radio'; p.c = 'G'; p.e = 6; }
+      out.push({ props: p, rings: f.loadGeometry(), box: f.bbox() as [number, number, number, number] });
+    }
+    return out;
   });
   loading.catch(() => parts.delete(key));
   parts.set(key, loading);

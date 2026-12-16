@@ -73,7 +73,8 @@ describe('normalise', () => {
   it('reconciles NZ type 0 CFZ and MBZ records while preserving NZ Class C zones', () => {
     const nz = (overrides: Partial<OpenAipAirspace>) => normalise(record({ country: 'NZ', type: 0, ...overrides }), square(168.439, -44.721, 20));
     expect(nz({ _id: 'cfz1', icaoClass: 1, name: 'NZC776 QUEENSTOWN CFZ', lowerLimit: FT(0, 0), upperLimit: FT(6500) })).toEqual({ dropped: 'NZ CFZ' });
-    const mbz = nz({ _id: 'mbz1', icaoClass: 0, name: 'NZB978 WANAKA MBZ', lowerLimit: FT(0, 0), upperLimit: FT(4500) });
+    expect(nz({ _id: 'cfz2', icaoClass: 1, name: '  NZC776  QUEENSTOWN CFZ ', lowerLimit: FT(0, 0), upperLimit: FT(6500) })).toEqual({ dropped: 'NZ CFZ' });
+    const mbz = nz({ _id: 'mbz1', icaoClass: 0, name: '  NZB978 WANAKA MBZ', lowerLimit: FT(0, 0), upperLimit: FT(4500) });
     if (!('kept' in mbz)) throw new Error(JSON.stringify(mbz));
     expect(mbz.kept[0]!.properties).toMatchObject({ k: 'radio', c: 'G', e: 6, s: 'NZB978 WANAKA MBZ', n: 'NZB978 WANAKA MBZ' });
     expect(mbz.labels[0]!.properties).toMatchObject({ k: 'radio', pri: 100_000 });

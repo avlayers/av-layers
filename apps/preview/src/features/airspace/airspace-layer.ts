@@ -21,8 +21,9 @@ const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpeci
 /** Floors at the surface (`isSurface`), as the floor's `limitKey`. */
 const surfaces = (['ft', 'm'] as const).flatMap(u => (['GND', 'MSL'] as const).map(d => limitKey({ v: 0, u, d })));
 const fromGround = ['in', ['get', 'f'], ['literal', surfaces]] as ExpressionSpecification;
+const name = ['upcase', ['to-string', ['get', 'n']]] as ExpressionSpecification;
 const legacyNz = (c: 'A' | 'B', p: 'NZB' | 'NZC', t: 'MBZ' | 'CFZ') =>
-  ['all', ['==', kind, 'ctl'], ['==', ['get', 'c'], c], ['==', ['slice', ['get', 'n'], 0, 3], p], ['in', t, ['get', 'n']]] as ExpressionSpecification;
+  ['all', ['==', kind, 'ctl'], ['==', ['get', 'c'], c], ['==', ['slice', name, 0, 3], p], ['in', t, name]] as ExpressionSpecification;
 const legacyNzCfz = legacyNz('B', 'NZC', 'CFZ'), legacyNzMbz = legacyNz('A', 'NZB', 'MBZ');
 const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], ['!', legacyNzCfz], filter] as FilterSpecification;
 

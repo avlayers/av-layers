@@ -156,14 +156,25 @@ describe('AirspaceChannel', () => {
     const { map } = await shown();
     const matches = (id: string, props: Record<string, unknown>) => Boolean(evalExpr(map.specs[id]!.filter, 10, props));
     const cfz = { k: 'ctl', c: 'B', n: 'NZC776 QUEENSTOWN CFZ', f: '0 ft GND', lo: 0 };
+    const cfzLower = { k: 'ctl', c: 'B', n: 'nzc776 queenstown cfz', f: '0 ft GND', lo: 0 };
     const mbz = { k: 'ctl', c: 'A', n: 'NZB978 WANAKA MBZ', f: '0 ft GND', lo: 0 };
+    const mbzLower = { k: 'ctl', c: 'A', n: 'nzb978 wanaka mbz', f: '0 ft GND', lo: 0 };
+    const missingName = { k: 'ctl', c: 'B', f: '0 ft GND', lo: 0 };
+    const nonStringName = { k: 'ctl', c: 'A', n: null, f: '0 ft GND', lo: 0 };
     const cta = { k: 'ctl', c: 'C', n: 'NZA742 QUEENSTOWN CTA', f: '6500 ft MSL', lo: 1981 };
     for (const id of ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edge', 'av-airspace-dash']) {
       expect(matches(id, cfz)).toBe(false);
+      expect(matches(id, cfzLower)).toBe(false);
     }
     expect(matches('av-airspace-edge', mbz)).toBe(false);
     expect(matches('av-airspace-dash', mbz)).toBe(true);
     expect(matches('av-airspace-band', mbz)).toBe(true);
+    expect(matches('av-airspace-edge', mbzLower)).toBe(false);
+    expect(matches('av-airspace-dash', mbzLower)).toBe(true);
+    expect(matches('av-airspace-edge', missingName)).toBe(true);
+    expect(matches('av-airspace-dash', missingName)).toBe(false);
+    expect(matches('av-airspace-edge', nonStringName)).toBe(true);
+    expect(matches('av-airspace-dash', nonStringName)).toBe(false);
     expect(matches('av-airspace-edge', cta)).toBe(true);
     expect(matches('av-airspace-dash', cta)).toBe(false);
   });

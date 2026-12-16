@@ -23,7 +23,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, tileKey, icaoClass, isNzCfz, isNzMbz, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '../apps/preview/src/features/airspace/airspace-format';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
@@ -100,12 +100,14 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
     return { rejected: (error as Error).message };
   }
   if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}${record.activity === FREE_FLIGHT_ACTIVITY ? ' free flight' : ''}` };
+  const name = record.name.replace(/\s+/g, ' ').trim();
   // A FIR or UIR filed as "other" with a class (COLOMBO FIR, class A SFC–FL460) would draw as one country-wide CTR.
-  if (record.type === OTHER_TYPE && FIR_NAME.test(record.name)) return { dropped: 'type 0 FIR/UIR' };
+  if (record.type === OTHER_TYPE && FIR_NAME.test(name)) return { dropped: 'type 0 FIR/UIR' };
   let equipment: AreaProps['e'] = record.type === 5 || record.type === 6 ? record.type : undefined;
   if (record.country === 'NZ' && record.type === OTHER_TYPE) {
-    if (isNzCfz(record.name, cls)) return { dropped: 'NZ CFZ' };
-    if (isNzMbz(record.name, cls)) { kind = 'radio'; cls = 'G'; equipment = 6; }
+    const nz = nzLegacy(name, cls);
+    if (nz === 'cfz') return { dropped: 'NZ CFZ' };
+    if (nz === 'mbz') { kind = 'radio'; cls = 'G'; equipment = 6; }
   }
   if (floor.u === 'UNL') return { rejected: 'floor UNL' };
   // A zero ceiling over a surface floor is an unfilled top (NOTAM areas): draw it unlimited.
@@ -125,7 +127,6 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
     // A fix that moves more than 1% of the area is a guess: report it instead.
     if (Math.abs(valid.getArea() - projected.getArea()) > 0.01 * projected.getArea()) return { rejected: 'invalid geometry' };
   }
-  const name = record.name.replace(/\s+/g, ' ').trim();
   const lo = Math.round(floorLowM(floor));
   const props: Omit<AreaProps, 'r'> = { id: record._id, k: kind, c: cls, s: shortName(record.type, name), n: name, f: limitKey(floor), t: limitKey(ceiling), lo };
   if (equipment) props.e = equipment;
