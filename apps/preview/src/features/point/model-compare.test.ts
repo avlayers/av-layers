@@ -537,3 +537,84 @@ it('surfaces incomplete exact-hour coverage and Partial wind checks when any row
   ]);
   comparison.close();
 });
+
+it('handles noLift vs lift disagreement, threshold-straddling gusts, ready-only coverage denominator, and disclosure lifecycle (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const iso = '2026-12-13T13:00:00.000Z';
+  let units: 'metric' | 'imperial' = 'metric';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = cleanAssessment();
+
+  // 1. Loading and unavailable rows do not inflate the exact-hour denominator.
+  calls[0]!.onRows!([
+    { model: 'icon-eu', label: 'icon-eu', spacingM: 7000, state: 'loading' },
+    { model: 'rrfs', label: 'rrfs', spacingM: 3000, state: 'unavailable' },
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } }),
+    ready('icon', 2.1, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.1, 4, clean) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+
+  // 2. Gusts straddling gustHazardKmh (38 vs 45 km/h, Δ = 7 < 10) surface in Hazard split disclosure.
+  const safeGust = assessHour(starHour(2, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 38 / 3.6 }), v9Build);
+  const hazardGust = assessHour(starHour('hazard', 'gusts', 0, { ...cleanLayers, 'wind-gust-10m': 45 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    ready('gfs', 1.8, 600 * MIN, safeGust, { hours: { [iso]: hourSample(iso, 1.8, 4, safeGust) } }),
+    ready('icon', 1.9, 600 * MIN, hazardGust, { hours: { [iso]: hourSample(iso, 1.9, 4, hazardGust) } })
+  ]);
+  const details = () => host.querySelector<HTMLDetailsElement>('details.model-compare-disclosure');
+  expect(details()).not.toBeNull();
+  expect(details()!.open).toBe(false);
+  expect(details()!.querySelector('summary.model-compare-summary-bar')?.getAttribute('title')).toBe('Disagreement details');
+  expect(details()!.querySelector('.model-compare-info')?.getAttribute('aria-hidden')).toBe('true');
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['Gusts 38–45 km/h']);
+
+  // Disclosure open state persists across refresh() and resets on close().
+  details()!.open = true;
+  details()!.dispatchEvent(new window.Event('toggle') as unknown as Event);
+  units = 'imperial';
+  comparison.refresh();
+  expect(details()!.open).toBe(true);
+  units = 'metric';
+
+  // 3. Zero-spread hazard split renders a non-interactive div bar (no <details>).
+  const storm = assessHour(starHour('hazard', 'storm', 0, { ...cleanLayers, 'storm-level': 3 }), v9Build);
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } }),
+    ready('icon', 2.1, 600 * MIN, storm, { hours: { [iso]: hourSample(iso, 2.1, 4, storm) } })
+  ]);
+  expect(details()).toBeNull();
+  expect(host.querySelector('div.model-compare-summary-bar')).not.toBeNull();
+  expect(host.querySelector('.model-compare-badge')?.textContent).toBe('Hazard split');
+
+  // 4. noLift vs usable lift disagreement surfaces `No lift` (both 2-model and 3-model, never masked by Min top).
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean, { liftTopMslM: 2400 }) } }),
+    ready('icon', 0, 600 * MIN, undefined, { hours: { [iso]: hourSample(iso, 0, 4, undefined, { liftTopMslM: null, noLift: true }) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')?.getAttribute('data-severity')).toBe('split');
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['No lift']);
+
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean, { liftTopMslM: 2400 }) } }),
+    ready('icon-eu', 1.8, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 1.8, 4, clean, { liftTopMslM: 1800 }) } }),
+    ready('icon', 0, 600 * MIN, undefined, { hours: { [iso]: hourSample(iso, 0, 4, undefined, { liftTopMslM: null, noLift: true }) } })
+  ]);
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['No lift']);
+
+  // close() resets disclosureOpen so reopening starts collapsed.
+  comparison.close();
+  comparison.show(host, [DAY], 'UTC');
+  calls[1]!.onRows!([
+    ready('gfs', 1.8, 600 * MIN, safeGust, { hours: { [iso]: hourSample(iso, 1.8, 4, safeGust) } }),
+    ready('icon', 1.9, 600 * MIN, hazardGust, { hours: { [iso]: hourSample(iso, 1.9, 4, hazardGust) } })
+  ]);
+  expect(details()!.open).toBe(false);
+  comparison.close();
+});

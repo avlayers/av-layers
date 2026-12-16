@@ -5,6 +5,7 @@ import {
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import { formatShortDayLabel } from '@av/windgram';
 import { CLIMB_DRAWN_MPS } from '../../layers/lift';
 import { glyphElement } from '../../ui/glyphs';
@@ -98,10 +99,14 @@ function computeDisagreement(
   const spreads: string[] = [];
 
   const gusts = samples.flatMap(({ sample }) => sample.assessment?.gust.state === 'value' ? [sample.assessment.gust.kmh] : []);
-  const gustSplit = gusts.length >= 2 && Math.max(...gusts) - Math.min(...gusts) >= GUST_SPLIT_KMH;
+  const minGustKmh = gusts.length >= 2 ? Math.min(...gusts) : null;
+  const maxGustKmh = gusts.length >= 2 ? Math.max(...gusts) : null;
+  const gustSplit = minGustKmh !== null && maxGustKmh !== null
+    && (maxGustKmh - minGustKmh >= GUST_SPLIT_KMH
+      || (minGustKmh < STAR_RATING_PARAMETERS.gustHazardKmh && maxGustKmh >= STAR_RATING_PARAMETERS.gustHazardKmh));
   if (gustSplit) {
-    const lo = displayedGustSpeed(Math.min(...gusts) / KPH_PER_MPS, units);
-    const hi = displayedGustSpeed(Math.max(...gusts) / KPH_PER_MPS, units);
+    const lo = displayedGustSpeed(minGustKmh / KPH_PER_MPS, units);
+    const hi = displayedGustSpeed(maxGustKmh / KPH_PER_MPS, units);
     if (lo !== null && hi !== null) spreads.push(`Gusts ${lo}–${hi} ${windSpeedUnitLabel(units)}`);
   }
 
@@ -115,15 +120,19 @@ function computeDisagreement(
   if (dirSplit) spreads.push(`Dir Δ${dirSpreadDeg}°`);
 
   const tops = samples.flatMap(({ sample }) => !sample.noLift && sample.liftTopMslM !== null ? [sample.liftTopMslM] : []);
+  const hasNoLift = samples.some(({ sample }) => sample.noLift);
+  const liftSplit = hasNoLift && tops.length > 0;
   const minTopM = tops.length >= 2 ? Math.min(...tops) : null;
-  const topSplit = minTopM !== null && Math.max(...tops) - minTopM >= TOP_SPLIT_M;
-  if (topSplit) spreads.push(`Min top ${formatAltitude(minTopM, units)}`);
+  const topSplit = !liftSplit && minTopM !== null && Math.max(...tops) - minTopM >= TOP_SPLIT_M;
+  if (liftSplit) spreads.push('No lift');
+  else if (topSplit) spreads.push(`Min top ${formatAltitude(minTopM!, units)}`);
 
-  const incompleteHour = mode === 'hour' && ordered.length > 0 && samples.length < ordered.length;
-  const coverageText = incompleteHour ? `${samples.length}/${ordered.length} exact` : null;
+  const readyCount = ordered.filter(row => row.state === 'ready').length;
+  const incompleteHour = mode === 'hour' && readyCount > 0 && samples.length < readyCount;
+  const coverageText = incompleteHour ? `${samples.length}/${readyCount} exact` : null;
   const partialWindChecks = samples.some(({ sample }) => sample.assessment?.windChecks === 'unknown');
 
-  const hasSplit = hazardSplit || ratingRange !== null || gustSplit || dirSplit || topSplit;
+  const hasSplit = hazardSplit || ratingRange !== null || gustSplit || dirSplit || liftSplit || topSplit;
   if (!hasSplit && !incompleteHour && !partialWindChecks) return null;
 
   if (hasSplit) {
@@ -342,9 +351,9 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         details.open = disclosureOpen;
         details.addEventListener('toggle', () => { disclosureOpen = details.open; });
         const bar = element('summary', undefined, 'model-compare-summary-bar');
+        bar.title = 'Disagreement details';
         const info = element('span', 'ⓘ', 'model-compare-info');
-        info.setAttribute('aria-label', 'Disagreement details');
-        info.title = 'Disagreement details';
+        info.setAttribute('aria-hidden', 'true');
         bar.append(badgeEl, metaEl, info);
         const list = element('div', undefined, 'model-compare-spreads');
         list.append(...disagreement.spreads.map(text => element('span', text, 'model-compare-spread')));
