@@ -106,7 +106,7 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
     expect(session.encoded()).toBeNull();
     back();
     expect(session.encoded()).toBe(loop);
-    expect(session.briefing()).toEqual(briefing);
+    expect(session.briefing()).toEqual({ ...briefing, routeSpeedMode: 'air' });
     inspect();
     const undo = () => root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
     undo().click();
@@ -989,6 +989,115 @@ describe('route planner parent warnings and known hazards across pack failures (
       expect(new URLSearchParams(stack[0]!.search).has('route')).toBe(false);
       expect(stack[1]!.state).toEqual({ avView: { kind: 'route', encoded: session.encoded() } });
       expect(new URLSearchParams(stack[1]!.search).get('route')).toBe(session.encoded());
+    } finally {
+      session.restore(null, false);
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
+
+  it('carries speed mode through first restore, restoreBriefing and URL updates without clobbering stored Ground (#939)', () => {
+    const win = new Window();
+    win.localStorage.setItem('av.route.speedMode', 'ground');
+    const stack: { search: string; state: unknown }[] = [
+      { search: '?model=gfs', state: { avView: { kind: 'map' } } }
+    ];
+    let index = 0;
+    const location = {
+      pathname: '/',
+      get search() { return stack[index]!.search; },
+      set search(value: string) { stack[index]!.search = value; }
+    };
+    vi.stubGlobal('window', { location, history: { get state() { return stack[index]!.state; } } });
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('localStorage', win.localStorage);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const build = makeBuild('gfs', '2026-03-30T08:00:00Z', 12, '20260330T080000Z-00000000-0000-4000-8000-000000000939');
+    const startup = createStartup(location.search, null, false);
+    const store = createPreviewStore(startup.initial);
+    store.writer.forecast({ build, selectedFrame: 'h4', timeZone: 'UTC', mapReady: true });
+
+    const history = createHistoryController({
+      pathname: () => '/',
+      search: () => stack[index]!.search,
+      state: () => stack[index]!.state,
+      push: (url, data) => {
+        stack.splice(index + 1);
+        stack.push({ search: new URL(url, 'https://preview.test').search, state: data });
+        index = stack.length - 1;
+      },
+      replace: (url, data) => {
+        stack[index] = { search: new URL(url, 'https://preview.test').search, state: data };
+      }
+    }, false);
+
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(() => new Promise(() => {}));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(() => new Promise(() => {}));
+
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const live: Record<string, unknown> = {
+      map, channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) }
+    };
+    const ctx = {
+      store, startup, history, live,
+      aborted: () => false,
+      build: () => store.view.forecast.peek().build,
+      forecast: () => store.view.forecast.peek(),
+      intent: () => store.view.intent.peek(),
+      selectedFrame: () => store.view.forecast.peek().selectedFrame,
+      state: { routeRun: false, urlReady: true, pendingSite: null, arriving: false, outlook: null },
+      services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } }
+    } as unknown as PreviewContext;
+    const ops = {} as PreviewOps;
+    Object.assign(ops, createUrlWiring(ctx, ops));
+
+    const session = createRouteSession(ctx, ops, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    live.route = session;
+
+    const encoded = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.3, lon: 8.3 }]);
+    const modeButton = (label: 'Air' | 'Ground') =>
+      [...root.querySelectorAll<HTMLButtonElement>('.route-speed-mode button')].find(b => b.textContent === label)!;
+
+    try {
+      // 1. First restore() with stored Ground and an air briefing sets air without overwriting localStorage.
+      session.restore(encoded, false, { routeSpeed: 36, routeSpeedMode: 'air' });
+      expect(session.briefing()).toMatchObject({ routeSpeed: 36, routeSpeedMode: 'air' });
+      expect(modeButton('Air').getAttribute('aria-pressed')).toBe('true');
+      expect(win.localStorage.getItem('av.route.speedMode')).toBe('ground');
+
+      // 2. Switching to Ground with no other edit writes a URL with routeMode=ground.
+      modeButton('Ground').click();
+      expect(session.briefing().routeSpeedMode).toBe('ground');
+      expect(win.localStorage.getItem('av.route.speedMode')).toBe('ground');
+      expect(new URLSearchParams(stack[index]!.search).get('routeMode')).toBe('ground');
+
+      // 3. restoreBriefing() (same encoded route) with air sets air and leaves stored Ground intact.
+      session.restore(encoded, false, { routeSpeed: 36, routeSpeedMode: 'air' });
+      expect(session.briefing()).toMatchObject({ routeSpeed: 36, routeSpeedMode: 'air' });
+      expect(modeButton('Air').getAttribute('aria-pressed')).toBe('true');
+      expect(win.localStorage.getItem('av.route.speedMode')).toBe('ground');
+
+      // 4. Closing and restoring a briefing without routeSpeed keeps the stored Ground mode.
+      session.restore(null, false);
+      session.restore(encoded, false, {});
+      expect(session.briefing().routeSpeedMode).toBe('ground');
+      expect(modeButton('Ground').getAttribute('aria-pressed')).toBe('true');
+
+      // 5. Restoring a briefing with routeSpeed but no routeSpeedMode reads as air and leaves stored Ground intact.
+      session.restore(encoded, false, { routeSpeed: 28 });
+      expect(session.briefing()).toMatchObject({ routeSpeed: 28, routeSpeedMode: 'air' });
+      expect(win.localStorage.getItem('av.route.speedMode')).toBe('ground');
     } finally {
       session.restore(null, false);
       readSpy.mockRestore();

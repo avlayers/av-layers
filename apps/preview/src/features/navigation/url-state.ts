@@ -4,6 +4,7 @@ import type { UnitSystem } from '@av/client';
 import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, LIFT, type AltitudeReference } from '../../layers/lift';
+import type { SpeedMode } from '../route/route-model';
 
 type WindStyleParam = 'trails' | 'barbs' | 'hybrid';
 
@@ -32,7 +33,8 @@ export function previewQuery(search: string, offline: boolean) {
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');
-  const routeSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
+  const rawRouteSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
+  const routeSpeed = rawRouteSpeed !== null && rawRouteSpeed >= 5 && rawRouteSpeed <= 80 ? rawRouteSpeed : null;
   return {
     model: queryModel(params, offline),
     run: queryRun(params),
@@ -60,7 +62,8 @@ export function previewQuery(search: string, offline: boolean) {
     /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
     route: /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null,
     routeAt: departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
-    routeSpeed: routeSpeed !== null && routeSpeed >= 5 && routeSpeed <= 80 ? routeSpeed : null,
+    routeSpeed,
+    routeSpeedMode: routeSpeed !== null ? (params.get('routeMode') === 'ground' ? 'ground' : 'air') as SpeedMode : null,
     camera: queryCamera(params)
   };
 }
@@ -94,6 +97,7 @@ export function previewUrl(pathname: string, state: {
   route?: string | null;
   routeAt?: string | null;
   routeSpeed?: number | null;
+  routeSpeedMode?: SpeedMode | null;
 }): string {
   const params = new URLSearchParams({
     model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
@@ -115,7 +119,10 @@ export function previewUrl(pathname: string, state: {
   // The caller leaves units out unless the sender picked them or they differ from the sender's locale default.
   if (state.units) params.set('units', state.units);
   if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
-  if (state.route && state.routeSpeed != null) params.set('routeSpeed', String(state.routeSpeed));
+  if (state.route && state.routeSpeed != null) {
+    params.set('routeSpeed', String(state.routeSpeed));
+    if (state.routeSpeedMode === 'ground') params.set('routeMode', 'ground');
+  }
   const site = state.site ? `&site=${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}` : '';
   // Last, so the readable part of a link comes first.
   const route = state.route ? `&${new URLSearchParams({ route: state.route })}` : '';

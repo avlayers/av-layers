@@ -590,6 +590,20 @@ it('propagates caller abort to an in-flight request', async () => {
   expect(fetcher.mock.calls[0][1]!.signal!.aborted).toBe(true);
 });
 
+it('does not rescan the cache when an aborted detail fetch cannot fall back', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, caller = new AbortController();
+  const fetcher = vi.fn<typeof fetch>((url, init) => String(url).endsWith(`/data/${frame}`)
+    ? Promise.resolve(jsonResponse(descriptor(frame)))
+    : new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }); }));
+  const cache = new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES), source = src({ fetchImpl: fetcher, cache });
+  const scans = vi.spyOn(cache, 'horizonScan');
+  const rejected = expect(source.load({ build: pinned, frame, bounds, signal: caller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(1));
+  caller.abort();
+  await rejected;
+  expect(scans).toHaveBeenCalledOnce();
+});
+
 it('aborts a queued caller without starting the next fetch early', async () => {
   let finish!: () => void, calls = 0;
   const fetcher = vi.fn<typeof fetch>((_url, init) => ++calls === 1

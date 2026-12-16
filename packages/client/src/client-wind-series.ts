@@ -127,7 +127,10 @@ async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: s
       if (released) return;
       released = true;
       signal.removeEventListener('abort', abort);
-      if (--shared.waiters === 0 && !shared.settled) shared.controller.abort();
+      if (--shared.waiters > 0 || shared.settled) return;
+      // A warm that starts after this must not join the cancelled read.
+      if (pending.get(key) === shared) pending.delete(key);
+      shared.controller.abort();
     };
     const abort = () => { release(); reject(signal.reason); };
     signal.addEventListener('abort', abort, { once: true });

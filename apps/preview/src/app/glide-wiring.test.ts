@@ -11,8 +11,15 @@ import { createGlideWiring, glideRoute } from './glide-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 
+let lastGlideDeps: {
+  close(): void;
+  map?: { jumpTo?: () => void };
+  plan?: (flight: Parameters<typeof glideRoute>[0], routeSpeed: number, current?: () => boolean) => void;
+} | null = null;
+
 vi.mock('../features/glide/glide', () => ({
-  installGlide: (deps: { close(): void; map?: { jumpTo?: () => void } }) => {
+  installGlide: (deps: NonNullable<typeof lastGlideDeps>) => {
+    lastGlideDeps = deps;
     const isOpen = signal(false);
     const active = signal(false);
     let current: { from: GeoPoint & { readonly name?: string }; to?: GeoPoint } | null = null;
@@ -173,5 +180,35 @@ it('preserves the PointCard history entry when opening Glide so Browser Back ret
   expect(point.at()).toEqual({ lat: launch.lat, lon: launch.lon });
 
   trackPush.mockRestore();
+  lifecycle.abort();
+});
+
+it('hands off Glide to Route with routeSpeedMode set to air (#939)', () => {
+  const build = fixtureBuild();
+  const launch = { lat: 45.8142, lon: 6.247, name: 'Forclaz' };
+  const startup = createStartup('?model=gfs', null, false);
+  const store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const lifecycle = new AbortController();
+  const restore = vi.fn();
+  const ctx = {
+    store, startup, lifecycle,
+    live: { route: { restore, suspend: () => undefined } },
+    services: { windCache: {}, forecastScheduler: { request: () => Promise.resolve() }, preparationBudget: {} },
+    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    aborted: () => false
+  } as unknown as PreviewContext;
+  const root = { querySelector: () => null } as unknown as HTMLElement;
+  createGlideWiring(ctx, root, {} as never, launch, () => {});
+  const flight = {
+    distance: 4000, loss: 500, arrival: 100,
+    path: [
+      { xy: [6.247, 45.8142], ground: 1200, altitude: 1300, distance: 0 },
+      { xy: [6.22, 45.782], ground: 500, altitude: 800, distance: 4000 }
+    ]
+  };
+  const current = () => true;
+  lastGlideDeps?.plan?.(flight, 36, current);
+  expect(restore).toHaveBeenCalledExactlyOnceWith(encodeRoute(glideRoute(flight)), true, { routeSpeed: 36, routeSpeedMode: 'air' }, current);
   lifecycle.abort();
 });
