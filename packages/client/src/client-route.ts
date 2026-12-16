@@ -6,7 +6,7 @@ import { planSample, publishedReduction, sampleCells, type Cell } from '@av/cont
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, type Advisory } from './client-assessment.ts';
+import { assessHour, checkedHour, type Advisory } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -47,7 +47,7 @@ export interface RouteSampleValues {
   readonly advisories: readonly Advisory[];
   /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
   readonly weatherCap?: RouteWeatherCap | null;
-  /** True when gust, CAPE, rain, or wind-profile hazard checks were omitted or missing on this sample (e.g. packed route inputs). */
+  /** True when `checkedHour` is not `'clear'` on a non-hazard sample (e.g. packed inputs omitting gust/CAPE, missing storm-level, or pre-v8 wind checks). */
   readonly hazardChecksIncomplete?: boolean;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
@@ -67,7 +67,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
-  const hazardChecksIncomplete = hazard === null && (hour.gust.state !== 'value' || hour.cape.state !== 'value' || hour.rain.state !== 'value' || hour.missing.length > 0);
+  const hazardChecksIncomplete = hazard === null && checkedHour(hour) !== 'clear';
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   const precipMmHr = read('precip-rate');

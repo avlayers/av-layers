@@ -935,6 +935,7 @@ describe('route start hours', () => {
     const dayRating = finishStarRating(rateStarColumn({ ...baseColumn, daylight: true }, model), 0, 0);
     const dayVal = routeSampleValues({ layers: {
       'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+      'wind-gust-10m': cell(4), 'cape-jkg': cell(50), 'precip-rate': cell(0), 'storm-level': cell(0),
       'star-rating': cell(dayRating.stars), 'star-rating-reason': cell(starReasonCode(dayRating)!)
     } } as never, build);
 
@@ -979,5 +980,26 @@ describe('route start hours', () => {
     expect(ownHour({ condition: 'good', hazard: false }, { kind: 'advisory', factor: 'rain' }, false)).toEqual({ condition: 'advisory', hazard: false });
     expect(ownHour({ condition: 'good', hazard: false }, { kind: 'advisory', factor: 'gusts' }, false)).toEqual({ condition: 'advisory', hazard: false });
     expect(ownHour({ condition: 'advisory', hazard: false }, { kind: 'hazard', factor: 'gusts' }, false)).toEqual({ condition: 'hazard', hazard: true });
+  });
+
+  it('never yields a good chip on non-stalled headwind/crosswind when hazard checks are incomplete (#862)', () => {
+    const incomplete = {
+      covered: true, noLift: false, night: false, liftMslM: 2200, liftAglM: 1700, climbMps: 2.2, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.8, windFromDeg: 90, windMps: 4,
+      hazard: null, advisories: [], hazardChecksIncomplete: true,
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: 0
+    };
+    const samples = [
+      { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: 0, frame: 'f0' },
+      { atM: 10_000, lat: 0, lon: 0.09, leg: 0, etaMs: 1000, frame: 'f0' }
+    ];
+    const line: GroundLine = { groundAt: [0, 10_000], ground: [500, 500], cumulative: [0, 10_000], turnpointGround: [500, 500] };
+    const headwind = { along: -4, cross: 0, towardDeg: 270, speedMps: 4 };
+    const scored = flightScore(line, { samples, values: [incomplete, incomplete], legs: [headwind], legSpeedMps: [20 / 3.6 - 4] }, 20 / 3.6);
+    expect(scored.shown).toEqual({ kind: 'headwind', leg: 0, mps: -4 });
+    expect(scored.chip).toEqual({ condition: 'none', hazard: false });
+    expect(hourCondition([incomplete, incomplete], [500, 500])).toEqual({ condition: 'none', hazard: false });
+    expect(ownHour({ condition: 'good', hazard: false }, { kind: 'headwind', leg: 0, mps: -4 }, false, true)).toEqual({ condition: 'none', hazard: false });
+    expect(ownHour({ condition: 'good', hazard: false }, { kind: 'crosswind', leg: 0, mps: 4 }, false, true)).toEqual({ condition: 'none', hazard: false });
   });
 });

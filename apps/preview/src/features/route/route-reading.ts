@@ -481,8 +481,8 @@ export type Verdict =
   | { readonly kind: 'low'; readonly clearanceM: number | null }
   /** The forecast and ground cover only `coveredM` of the route. */
   | { readonly kind: 'partial'; readonly coveredM: number }
-  /** Covered lift where direct gust/CAPE/rain hazard checks were omitted or missing (e.g. packed route inputs). */
-  | { readonly kind: 'unchecked'; readonly m: number | null; readonly cloudBase: boolean }
+  /** Covered lift where `checkedHour` is not `'clear'` (e.g. packed inputs omitting gust/CAPE). */
+  | { readonly kind: 'unchecked'; readonly m: number | null }
   /** The lowest ceiling; `cloudBase` when cloud base sets it. */
   | { readonly kind: 'ceiling'; readonly m: number; readonly cloudBase: boolean };
 
@@ -585,7 +585,7 @@ export function verdict(
     if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
   const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
-  if (incompleteChecks) return { kind: 'unchecked', m: lowest?.m ?? null, cloudBase: lowest?.cloudBase ?? false };
+  if (incompleteChecks) return { kind: 'unchecked', m: lowest?.m ?? null };
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 
@@ -610,7 +610,7 @@ function mergeIntervals(runs: readonly [number, number, Condition][], spans: rea
 
 /** Stretches of the route with a reached hazard. */
 export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[], parent?: readonly { state: string }[]): [number, number][] {
-  const runs = conditionRuns(samples, values.map((value, i) => isHazard(value) || parent?.[i]?.state === 'warning' ? 'hazard' : 'none'), lengthM);
+  const runs = conditionRuns(samples, values.map((value, i) => Number.isFinite(samples[i]?.etaMs) && (isHazard(value) || parent?.[i]?.state === 'warning') ? 'hazard' : 'none'), lengthM);
   return mergeIntervals(runs, hazardSpans, 'hazard');
 }
 

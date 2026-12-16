@@ -799,10 +799,10 @@ it('surfaces parent conflict, keeps known child hazards across pack failures, an
   expect(parentFailed.html).toContain('class="route-verdict" data-tone="hazard" title="RRFS Gusts"');
   expect(parentFailed.html).toContain("Forecast didn't load: retry");
 
-  // 3. Partial/unchecked hazard checks render a muted partial-checks badge and never claim good / "workable lift".
-  const unchecked = renderStrip({ kind: 'unchecked', m: 2000, cloudBase: false });
+  // 3. Partial/unchecked hazard checks render a muted Incomplete badge and never claim good / "workable lift".
+  const unchecked = renderStrip({ kind: 'unchecked', m: 2000 });
   expect(unchecked.chip).toEqual({ condition: 'none', hazard: false });
-  expect(unchecked.html).toContain('class="route-verdict" data-tone="muted" title="Partial checks · 2,000 m"');
+  expect(unchecked.html).toContain('class="route-verdict" data-tone="muted" title="Incomplete · 2,000 m"');
   expect(unchecked.html).not.toContain('data-tone="good"');
   expect(unchecked.html).not.toContain('workable lift');
   expect(unchecked.html).not.toContain('data-condition="good"');

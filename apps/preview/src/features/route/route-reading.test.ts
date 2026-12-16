@@ -1304,14 +1304,16 @@ describe('route reading', () => {
     // Clear or unknown parent readings leave a fully checked child ceiling intact.
     expect(routeVerdict(two, clearVals, [500, 500], calm, 10_000, 20 / 3.6, crux(flatLine, two, clearVals), undefined, [parentClear, parentUnknown]))
       .toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
-    // Unreached parent warnings (etaMs: Infinity) do not override the reached route.
+    // Unreached parent warnings (etaMs: Infinity) do not override the reached route or paint hazardRuns.
     const stalled = [sample(0), { ...sample(10_000), etaMs: Infinity }];
     expect(routeVerdict(stalled, clearVals, [500, 500], calm, 10_000, 20 / 3.6, crux(flatLine, stalled, clearVals), undefined, [parentClear, parentWarn]))
       .toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
+    expect(hazardRuns(stalled, clearVals, 10_000, undefined, [parentClear, parentWarn])).toEqual([]);
+    expect(hazardRuns(two, clearVals, 10_000, undefined, [parentClear, parentWarn])).toEqual([[5000, 10_000]]);
 
     // Partial/unchecked hazard inputs (e.g. packed inputs omitting gust/CAPE) never produce an unqualified ceiling verdict.
     const packed = [value({ hazardChecksIncomplete: true }), value({ hazardChecksIncomplete: true })];
-    expect(verdict(two, packed, [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unchecked', m: 2000, cloudBase: false });
+    expect(verdict(two, packed, [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unchecked', m: 2000 });
     // Direct hazards, advisories, and weak lift still surface ahead of unchecked.
     expect(verdict(two, [value({ hazardChecksIncomplete: true }), value({ hazard: 'storm' })], [500, 500], calm, 10_000, 20 / 3.6))
       .toEqual({ kind: 'hazard', factor: 'storm' });

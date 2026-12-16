@@ -622,7 +622,8 @@ describe('route planner parent warnings and known hazards across pack failures (
     }));
     const parentSpy = vi.spyOn(routeParents, 'readParent').mockImplementation(async (_api, _child, locations) => {
       if (scenario !== 'parent-gust') return [];
-      return locations.map(() => ({
+      const f2Ms = Date.parse(frames[2]!.validTime);
+      return locations.map(loc => loc.validMs === f2Ms ? ({
         model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
         gustType: 'Max gust', state: 'warning' as const,
         assessment: {
@@ -631,6 +632,9 @@ describe('route planner parent warnings and known hazards across pack failures (
           gust: { state: 'value' as const, kmh: 37 }, rain: { state: 'value' as const, mmPerHour: 0 },
           cape: { state: 'value' as const, jkg: 50 }, stormLevel: { kind: 'level' as const, level: 0 as const }
         }
+      }) : ({
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        gustType: 'Max gust', state: 'clear' as const, assessment: null
       }));
     });
 
@@ -652,6 +656,17 @@ describe('route planner parent warnings and known hazards across pack failures (
         { colour: climbBandForNet(2.0)!.color, dash: false },
         { dash: true, over: true }
       ]);
+
+      // Switching to the next departure hour (f3, clear parent) must preserve f2's confirmed parent-hazard chip.
+      const chips = () => [...root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')];
+      const f2Index = chips().findIndex(c => c.getAttribute('aria-pressed') === 'true');
+      expect(f2Index).toBeGreaterThanOrEqual(0);
+      chips()[f2Index + 1]!.click();
+      await vi.waitFor(() => {
+        expect(chips()[f2Index + 1]!.getAttribute('aria-pressed')).toBe('true');
+        expect(chips()[f2Index + 1]!.dataset.condition).toBe('good');
+        expect(chips()[f2Index]!.dataset.condition).toBe('hazard');
+      });
 
       // 2. Known child storm + unrelated failed pack -> Storm headline survives alongside retry button.
       scenario = 'storm-pack-fail';

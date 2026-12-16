@@ -338,7 +338,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const own = profileStart(frames, starts, p.startMs);
     if (own >= 0) conditions[own] = score.peek()!.chip;
     const held = new Set<string>(), lost = new Set<string>();
-    const publish = () => { hourScores.value = { run, conditions: conditions.slice(), failed: incomplete || lost.size > 0 }; };
+    const publish = () => {
+      if (own >= 0 && profile.peek()?.samples === p.samples) {
+        const latest = score.peek();
+        if (latest) conditions[own] = latest.chip;
+      }
+      hourScores.value = { run, conditions: conditions.slice(), failed: incomplete || lost.size > 0 };
+    };
     publish();
     const hourController = new AbortController(), { signal } = hourController;
     // One background flight at a time, sharing loaded packs across the day.
@@ -414,7 +420,23 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       ({ lat, lon, validMs: frame && Number.isFinite(etaMs) ? times.get(frame) ?? NaN : NaN }));
     const parent = await readParent(host.api, build, points, signal);
     const current = profile.peek();
-    if (!signal.aborted && current?.samples === made.samples && parent.length) profile.value = { ...current, parent };
+    if (!signal.aborted && current?.samples === made.samples && parent.length) {
+      const updated = { ...current, parent };
+      profile.value = updated;
+      const hs = hourScores.peek(), run = hourRun.peek();
+      if (hs && hs.run === run) {
+        const own = profileStart(runFrames.peek(), run.key.split(','), updated.startMs);
+        if (own >= 0) {
+          const chip = flightScore(updated, updated, updated.speedMps).chip;
+          const prev = hs.conditions[own];
+          if (!prev || prev.condition !== chip.condition || prev.hazard !== chip.hazard) {
+            const conditions = hs.conditions.slice();
+            conditions[own] = chip;
+            hourScores.value = { ...hs, conditions };
+          }
+        }
+      }
+    }
   }
 
   /** Wind by height along `made`, every `WIND_STEP_M` from the lowest ground to above the highest lift; the chart thins it. */

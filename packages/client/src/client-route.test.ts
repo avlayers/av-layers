@@ -656,6 +656,19 @@ it('flags hazardChecksIncomplete when gust or CAPE checks are omitted or missing
   } } as never, build);
   expect(missingGust).toMatchObject({ hazard: null, hazardChecksIncomplete: true });
 
+  // Omitted storm-level or unknown windChecks (null build or pre-v8 star method) also mark hazardChecksIncomplete via checkedHour.
+  const withoutStorm = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2200), 'star-rating': cell(4), 'star-rating-reason': cell(cleanReason),
+    'wind-gust-10m': cell(20 / 3.6), 'cape-jkg': cell(100), 'precip-rate': cell(0)
+  } } as never, build);
+  expect(withoutStorm).toMatchObject({ hazard: null, hazardChecksIncomplete: true });
+
+  const noBuildWindChecks = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2200), 'star-rating': cell(4), 'star-rating-reason': cell(cleanReason),
+    'wind-gust-10m': cell(20 / 3.6), 'cape-jkg': cell(100), 'precip-rate': cell(0), 'storm-level': cell(0)
+  } } as never, null);
+  expect(noBuildWindChecks).toMatchObject({ hazard: null, hazardChecksIncomplete: true });
+
   // RoutePack round-trip omits wind-gust-10m and cape-jkg, so routePackValues surfaces hazardChecksIncomplete: true.
   const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!, frame = build.manifest.frames[0]!.id;
   const { reads, packs } = routePackReads(build, [{ ...point, frame }]);

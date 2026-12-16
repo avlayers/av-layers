@@ -150,7 +150,7 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };
     case 'unchecked': {
       const figure = verdict.m !== null ? altitude(verdict.m) : null;
-      return { glyph: 'info', figure, tone: 'muted', label: figure ? `Partial checks · ${figure}` : 'Partial checks' };
+      return { glyph: 'info', figure, tone: 'muted', label: figure ? `Incomplete · ${figure}` : 'Incomplete' };
     }
     case 'ceiling': return { glyph: verdict.cloudBase ? 'clouds' : 'lift', figure: altitude(verdict.m), tone: 'good', label: `${verdict.cloudBase ? 'Cloud base' : 'Top of lift'} ${altitude(verdict.m)}` };
   }
