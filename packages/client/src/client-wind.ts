@@ -117,7 +117,7 @@ export class WindDataSource {
     return { fieldSamplerBytes: this.fields.size * WIND_FIELD_SAMPLER_BYTES,
       preparedBytes: this.prepared.bytes,
       numericBytes: this.cache.allocatedBytes,
-      horizonNumericRemaining: this.horizonResources ? this.cache.horizonCost(this.horizonResources.root, this.horizonResources.tasks, this.options.horizon ?? 1).remaining : null };
+      horizonNumericRemaining: this.horizonResources ? this.cache.horizonScan(this.horizonResources.root)(this.horizonResources.tasks, this.options.horizon ?? 1).remaining : null };
   }
 
   get isOverview(): boolean | undefined {
@@ -462,8 +462,10 @@ export class WindDataSource {
     let fines = tilesForBounds(fine.grid, bounds, descriptor.fineTileSize, 2, fineMask);
     const wind = new Map<number, PackedWindChunk>(), fineData = new Map<number, DataView>();
     let capacityResource: 'numeric' | 'preparation' | null = null;
+    // One cache scan per synchronous admission pass; the pass after a failed fetch scans again.
+    let cost = this.cache.horizonScan(root);
     const horizonCost = (tasks: WindChunkTask[]) => {
-      const result = this.cache.horizonCost(root, tasks, this.options.horizon ?? 1);
+      const result = cost(tasks, this.options.horizon ?? 1);
       if (!result.fits) capacityResource = result.resource;
       return result.fits ? result.remaining : Infinity;
     };
@@ -498,11 +500,11 @@ export class WindDataSource {
             modes: new Map([[mode, new Map<number, DataView>()]]), loading: new Map<number, Promise<void>>() };
           const tasks = this.overviewTasks(native.grid, overview, mode, descriptor.version);
           const candidate = { overview, tasks, bounds: extent };
-          const single = this.cache.horizonCost(root, tasks, 1);
+          const single = cost(tasks, 1);
           const incoming = tasks.reduce((sum, task) => sum + task.bytes, 0);
           const response = Math.min(incoming, Math.max(0, single.remaining));
-          const full = this.cache.horizonCost(root, tasks, this.options.horizon ?? 1, response);
-          const partialPlan = response === 0 ? single : this.cache.horizonCost(root, tasks, 1, response);
+          const full = cost(tasks, this.options.horizon ?? 1, response);
+          const partialPlan = response === 0 ? single : cost(tasks, 1, response);
           if (full.fits) horizonChoice ??= candidate;
           else if (partialPlan.fits) partialChoice ??= candidate;
           else capacityResource = partialPlan.resource ?? full.resource ?? capacityResource;
@@ -524,7 +526,7 @@ export class WindDataSource {
         return chunk;
       };
       // Native detail needs every chunk, so a view past what the device holds falls back to the overview, which draws what it has.
-      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview)) {
+      for (const chunk of await this.transport.fetchChunks(root, build.expiresAtMs, tasks, baseSignal, decode, !!targetOverview, false, cost)) {
         if (chunk.kind === 'wind') wind.set(chunk.tile, chunk.decoded as PackedWindChunk);
         else if (targetOverview) targetOverview.modes.get(mode)!.set(chunk.tile - mode * targetOverview.tileCount, chunk.decoded as DataView);
         else fineData.set(chunk.tile, chunk.decoded as DataView);
@@ -549,7 +551,7 @@ export class WindDataSource {
         await fetchTasks(detailTasks);
       } catch (error) {
         for (const entry of [...this.transport.held]) if (entry !== descEntry) this.transport.release(entry);
-        wind.clear(); fineData.clear();
+        wind.clear(); fineData.clear(); cost = this.cache.horizonScan(root);
         const fallback = !baseSignal.aborted && ((this.options.overviewForHorizon && error instanceof WindCapacityError) || (error instanceof Error && error.message === 'Numeric chunk missing') || Boolean(build.fromDevice)) ? selectOverview() : undefined;
         if (!fallback) { controller.abort(); throw error; }
         this.horizonResources = { root, tasks: fallback.tasks };
