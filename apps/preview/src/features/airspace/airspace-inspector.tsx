@@ -9,8 +9,8 @@ import {
   type AirspaceSliceData, type SliceShelf
 } from './airspace-slice';
 import {
-  altitudeTicks, azimuthAxisLabels, defaultAirspaceScale, formatLateralDist, formatShelfStrip,
-  normalizeAzimuth, SCALE_PRESETS, scaleCeilingM, terrainMaxM, type AirspaceScaleId
+  altitudeTicks, azimuthAxisLabels, chartFloorM, defaultAirspaceScale, formatLateralDist, formatShelfStrip,
+  normalizeAzimuth, SCALE_PRESETS, scaleCeilingM, terrainMaxM, terrainMinM, type AirspaceScaleId
 } from './airspace-inspector-model';
 import './airspace-inspector.css';
 
@@ -33,6 +33,8 @@ export interface AirspaceInspectorProps {
 
 const W = 420, H = 208, L = 38, R = 408, T = 12, B = 184, PW = R - L, PH = B - T;
 const shelfKey = (s: SliceShelf) => `${s.id}:${Math.round(s.fromM)}`;
+/** Plot y for `m` metres MSL on a chart spanning `floorM`..`ceilingM`, clamped to the plot. */
+const yAt = (m: number, floorM: number, ceilingM: number) => B - ((Math.max(floorM, Math.min(ceilingM, m)) - floorM) / (ceilingM - floorM)) * PH;
 
 function shelfPaint(kind: SliceShelf['kind'], ctl: string, nogo: string, sel: boolean) {
   if (kind === 'nogo') return { c: nogo, op: sel ? 0.34 : 0.18, d: undefined, w: sel ? 2 : 1.2 };
@@ -92,10 +94,11 @@ export function AirspaceInspector({
 
   const ceilingM = scaleCeilingM(scale), radiusM = slice?.radiusM ?? DEFAULT_SLICE_RADIUS_M;
   const { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
-  const ticks = useMemo(() => altitudeTicks(scale, units), [scale, units]);
+  const floorM = useMemo(() => chartFloorM(scale, units, terrainMinM(ground, elevationM)), [scale, units, ground, elevationM]);
+  const ticks = useMemo(() => altitudeTicks(scale, units, floorM), [scale, units, floorM]);
   const axis = azimuthAxisLabels(azimuth);
   const xOf = (m: number) => L + ((m + radiusM) / (2 * radiusM)) * PW;
-  const yOf = (m: number) => B - (Math.max(0, Math.min(ceilingM, m)) / ceilingM) * PH;
+  const yOf = (m: number) => yAt(m, floorM, ceilingM);
 
   // Break terrain silhouette across NaN gaps so missing DEM never draws a false flat plateau.
   const terrainPath = useMemo(() => {
@@ -107,7 +110,7 @@ export function AirspaceInspector({
       const pts = [`M${x0.toFixed(1)} ${B}`];
       for (let k = start; k <= end; k++) {
         const x = L + (n > 1 ? (k / (n - 1)) * PW : 0);
-        const y = B - (Math.max(0, Math.min(ceilingM, ground[k]!)) / ceilingM) * PH;
+        const y = yAt(ground[k]!, floorM, ceilingM);
         pts.push(`L${x.toFixed(1)} ${y.toFixed(1)}`);
       }
       pts.push(`L${x1.toFixed(1)} ${B}Z`);
@@ -120,9 +123,9 @@ export function AirspaceInspector({
     }
     if (start !== -1) closeSeg(n - 1);
     return segs.join(' ');
-  }, [ground, ceilingM]);
+  }, [ground, floorM, ceilingM]);
 
-  const visibleShelves = useMemo(() => (slice?.shelves ?? []).filter(s => s.terrainMissing || (s.floorM ?? 0) < ceilingM), [slice, ceilingM]);
+  const visibleShelves = useMemo(() => (slice?.shelves ?? []).filter(s => s.terrainMissing || ((s.floorM ?? 0) < ceilingM && (s.ceilingM ?? ceilingM) > floorM)), [slice, floorM, ceilingM]);
   const selectedShelf = useMemo(() => (selectedKey ? visibleShelves.find(s => shelfKey(s) === selectedKey) ?? null : null), [selectedKey, visibleShelves]);
 
   const dragCompass = (e: PointerEvent) => {
@@ -153,20 +156,21 @@ export function AirspaceInspector({
       </header>
 
       <div class="as-row as-stage">
-        <svg class="as-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
+        <svg class="as-svg" data-loading={ground ? undefined : ''} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
           <defs>
             <pattern id="as-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="var(--av-text-muted)" stroke-width="1.5" opacity="0.55" />
             </pattern>
+            <clipPath id="as-above-floor"><rect x="0" y="0" width={W} height={B} /></clipPath>
           </defs>
           {ticks.map(t => <line key={t.m} stroke="var(--av-border-subtle)" stroke-width="0.8" x1={L} y1={yOf(t.m)} x2={R} y2={yOf(t.m)} />)}
           <line stroke="var(--av-text-muted)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65" x1={cx} y1={T} x2={cx} y2={B} />
-          {visibleShelves.map(s => {
+          <g clip-path="url(#as-above-floor)">{visibleShelves.map(s => {
             const key = shelfKey(s), sel = selectedShelf !== null && key === shelfKey(selectedShelf);
             const pt = shelfPaint(s.kind, airspaceControl, airspaceNoGo, sel);
             const x1 = xOf(s.fromM), x2 = xOf(s.toM);
             const y1 = s.terrainMissing && s.ceilingM === null ? T : yOf(Math.min(ceilingM, s.ceilingM ?? ceilingM));
-            const y2 = s.terrainMissing && s.floorM === null ? B : yOf(Math.max(0, s.floorM ?? 0));
+            const y2 = s.terrainMissing && s.floorM === null ? B : yOf(s.floorM ?? floorM);
             return (
               <rect key={key} class="airspace-shelf" data-shelf-id={s.id} data-kind={s.kind}
                 data-terrain-missing={s.terrainMissing ? '' : undefined}
@@ -178,8 +182,8 @@ export function AirspaceInspector({
                 onClick={e => { e.stopPropagation(); setSelectedKey(sel ? null : key); }}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setSelectedKey(sel ? null : key); } }} />
             );
-          })}
-          {terrainPath ? <path class="airspace-terrain" fill="color-mix(in srgb, var(--av-text-muted) 26%, transparent)" stroke="var(--av-text-muted)" stroke-width="1.2" d={terrainPath} /> : null}
+          })}</g>
+          {terrainPath ? <path class="airspace-terrain" fill="color-mix(in srgb, var(--av-text-muted) 26%, var(--av-surface-subtle))" stroke="var(--av-text-muted)" stroke-width="1.2" d={terrainPath} /> : null}
           {elevationM !== null && Number.isFinite(elevationM) && elevationM <= ceilingM ? (
             <polygon class="airspace-launch-mark" fill="var(--av-marker)" stroke="var(--av-surface)" stroke-width="1"
               points={`${cx},${yOf(elevationM) - 5} ${cx - 4},${yOf(elevationM) + 2} ${cx + 4},${yOf(elevationM) + 2}`} />
