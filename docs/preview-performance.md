@@ -100,6 +100,15 @@ and before adding `wind-gust-10m`, which adds ~1/6 field bytes):
 
 ## Historical benchmarks
 
+- **Field switch warm (16 Dec 2026)**: once per settled view, the drawn hour of
+  the other row Fields (detail and coarse level, background) goes to the map
+  chunk cache. A switch after the view settles fetches 0 current-hour chunks
+  (was 2 GFS, 4 ICON-EU, 5 RRFS). Click to `av:presented` for Climb /
+  Convergence / Stars (SwiftShader, local build against production, mean of 2
+  runs): GFS 2,425 / 1,390 / 936 → 1,668 / 952 / 805 ms, ICON-EU 2,356 / 1,418 /
+  1,242 → 1,208 / 526 / 456 ms. Cost per view: GFS 6 requests / 9 KB, ICON-EU
+  z8 12 / 35 KB, z6 18 / 100 KB, RRFS z8 15 / 10 KB. On RRFS only the first
+  switch per view found its chunks still cached.
 - **Pan & zoom (3 Dec 2026)**: snapped views + 2 parked views + parallel horizon
   warming cut `bench:scrub --gestures` requests (GFS Virginia, SwiftShader): pan
   away 92 → 20, zoom in 103 → 99, zoom out 110 → 0, pan back 244 → 0, zero

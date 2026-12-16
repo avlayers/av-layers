@@ -68,6 +68,9 @@ export const asRowField = (field: Field | null): RowField | null => isRowField(f
 
 /** The layer the Convergence Field draws with `terrainWave` on or off. */
 export const convergenceLayer = (terrainWave: boolean): LayerId => terrainWave ? ALL_MOTION_LAYER : 'bl-convergence';
+/** The layers the row's other Fields draw, past `shown` and Lift (which draws from data the view holds). */
+export const otherRowLayers = (shown: Field | null, terrainWave: boolean): LayerId[] =>
+  ROW_FIELDS.flatMap(field => field === 'lift' || field === shown ? [] : [field === 'bl-convergence' ? convergenceLayer(terrainWave) : field]);
 
 const flags = <T extends object>(value: unknown, base: T): T => {
   const raw = value && typeof value === 'object' ? value as Record<string, unknown> : {};
