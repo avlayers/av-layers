@@ -69,15 +69,15 @@ interface PlannedGroup {
 /** Lane caps, largest first; staging and uploads each take up to the cap their work needs, and each remote lane reserves four shard copies. */
 const TRANSFER_LANES = [4, 2, 1] as const;
 
-interface ServingTransfers { readonly stage: number; readonly upload: number; readonly workingBytes: number }
+interface ServingTransfers { readonly stage: number; readonly upload: number; readonly workingBytes: number; readonly lanes: number }
 
 /** Pick lanes for the whole invocation from its largest group so reader buffers stay covered across groups. */
-function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], localInputs: ReadonlySet<string>, remote: boolean, mergeBytes: number, availableBytes: number): ServingTransfers {
+function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], localInputs: ReadonlySet<string>, remote: boolean, mergeBytes: number, availableBytes: number, caps: readonly number[] = TRANSFER_LANES): ServingTransfers {
   // Borrowed local/upload buffer plus bounded SDK body, concatenation and transport storage.
   const lane = 4 * MAX_V5_SHARD_BYTES;
   if (!remote) {
     if (lane + mergeBytes > availableBytes) throw new Error('Serving compaction exceeds memory budget');
-    return { stage: 1, upload: 0, workingBytes: lane + mergeBytes };
+    return { stage: 1, upload: 0, workingBytes: lane + mergeBytes, lanes: 1 };
   }
   const staged = new Set<number>();
   let stageWork = 0, uploadWork = 1;
@@ -87,10 +87,10 @@ function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], l
     stageWork = Math.max(stageWork, fresh.reduce((n, source) => n + input.parts[source.partIndex]!.shards.filter(shard => !localInputs.has(shard.key)).length, 0));
     uploadWork = Math.max(uploadWork, group.shards.length);
   }
-  for (const lanes of TRANSFER_LANES) {
+  for (const lanes of caps) {
     // One stage, one merge and one upload run together. Hard links take a stage lane and no buffer.
     const downloads = Math.min(lanes, stageWork), upload = Math.min(lanes, uploadWork), workingBytes = lane * downloads + lane * upload + mergeBytes;
-    if (workingBytes <= availableBytes) return { stage: Math.max(1, downloads), upload, workingBytes };
+    if (workingBytes <= availableBytes) return { stage: Math.max(1, downloads), upload, workingBytes, lanes };
   }
   throw new Error('Serving compaction exceeds memory budget');
 }
@@ -179,8 +179,18 @@ function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGrou
   return { diskBytes, sourceBytes, outputBytes, mergeBytes, lastUse };
 }
 
-/** Stage each verified input once; merger cursors retain only individual blocks. */
-export async function writeServingGroups(input: ServingPlan & { root: string; store?: ObjectStorage; signal?: AbortSignal }): Promise<{ shards: ServingSampleShard[]; objects: ObjectReceipt[]; phasesMs: { stageMs: number; mergeMs: number; uploadMs: number } }> {
+type ServingInput = ServingPlan & { root: string; store?: ObjectStorage; signal?: AbortSignal };
+interface ServingResult { shards: ServingSampleShard[]; objects: ObjectReceipt[]; phasesMs: { stageMs: number; mergeMs: number; uploadMs: number } }
+interface InspectedSurface {
+  readonly input: ServingInput;
+  readonly groups: readonly PlannedGroup[];
+  readonly localInputs: ReadonlySet<string>;
+  readonly replacedBytes: number;
+  readonly resources: ReturnType<typeof estimateGroupResources>;
+}
+
+/** Plans groups and finds local inputs and outputs of an earlier attempt. */
+async function inspectSurface(input: ServingInput): Promise<InspectedSurface> {
   const groups = planGroups(input), localInputs = new Set<string>();
   input.signal?.throwIfAborted();
   await mkdir(input.root, { recursive: true });
@@ -202,10 +212,68 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
     }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
-  const resources = estimateGroupResources(input, groups, localInputs);
-  const disk = await statfs(input.root);
-  if (disk.bavail * disk.bsize + replacedBytes < resources.diskBytes) throw new Error(`Insufficient serving compaction disk: requires ${resources.diskBytes} bytes`);
-  const transfers = servingTransfers(input, groups, localInputs, !!input.store, resources.mergeBytes, BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss);
+  return { input, groups, localInputs, replacedBytes, resources: estimateGroupResources(input, groups, localInputs) };
+}
+
+/** Free disk plus reclaimable outputs covers every surface's peak additional bytes. */
+async function fitsDisk(surfaces: readonly InspectedSurface[]): Promise<boolean> {
+  const disk = await statfs(surfaces[0]!.input.root);
+  return surfaces.reduce((n, surface) => n + surface.replacedBytes - surface.resources.diskBytes, disk.bavail * disk.bsize) >= 0;
+}
+
+const transfersFor = (surface: InspectedSurface, availableBytes: number, caps?: readonly number[]): ServingTransfers =>
+  servingTransfers(surface.input, surface.groups, surface.localInputs, !!surface.input.store, surface.resources.mergeBytes, availableBytes, caps);
+
+/** Stage each verified input once; merger cursors retain only individual blocks. */
+export async function writeServingGroups(input: ServingInput): Promise<ServingResult> {
+  const surface = await inspectSurface(input);
+  if (!await fitsDisk([surface])) throw new Error(`Insufficient serving compaction disk: requires ${surface.resources.diskBytes} bytes`);
+  return compactSurface(surface, transfersFor(surface, BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss));
+}
+
+/**
+ * Lanes for running every surface at once: the largest shared cap whose combined working bytes fit, provided the
+ * surfaces together keep at least the lanes one surface alone would get. Undefined means run them in sequence.
+ */
+function concurrentTransfers(surfaces: readonly InspectedSurface[], availableBytes: number): ServingTransfers[] | undefined {
+  let solo: number;
+  try { solo = Math.min(...surfaces.map(surface => transfersFor(surface, availableBytes).lanes)); }
+  catch { return undefined; }
+  for (const cap of TRANSFER_LANES) {
+    if (cap * surfaces.length < solo) return undefined;
+    const transfers = surfaces.map(surface => transfersFor(surface, Infinity, [cap]));
+    if (transfers.reduce((n, transfer) => n + transfer.workingBytes, 0) <= availableBytes) return transfers;
+  }
+  return undefined;
+}
+
+/** Writes surfaces that share one root, results in input order; concurrent when admitted together, else in sequence. */
+export async function writeServingSurfaces(inputs: readonly ServingInput[]): Promise<ServingResult[]> {
+  const surfaces: InspectedSurface[] = [];
+  for (const input of inputs) surfaces.push(await inspectSurface(input));
+  const together = surfaces.length > 1 && await fitsDisk(surfaces)
+    ? concurrentTransfers(surfaces, BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss) : undefined;
+  if (!together) {
+    const results: ServingResult[] = [];
+    for (const input of inputs) results.push(await writeServingGroups(input));
+    return results;
+  }
+  // A failed surface stops its sibling; both drain and clean up before the first failure is thrown.
+  const stop = new AbortController();
+  let failure: { error: unknown } | undefined;
+  const settled = await Promise.allSettled(surfaces.map((surface, index) => {
+    const signal = surface.input.signal ? AbortSignal.any([surface.input.signal, stop.signal]) : stop.signal;
+    return compactSurface({ ...surface, input: { ...surface.input, signal } }, together[index]!).catch((error: unknown) => {
+      if (!failure) { failure = { error }; stop.abort(error); }
+      throw error;
+    });
+  }));
+  if (failure) throw failure.error;
+  return settled.map(result => (result as PromiseFulfilledResult<ServingResult>).value);
+}
+
+async function compactSurface(surface: InspectedSurface, transfers: ServingTransfers): Promise<ServingResult> {
+  const { input, groups, localInputs, resources } = surface;
   // These canonical outputs belong to this compaction attempt; immutable remote keys remain protected.
   for (const group of groups) for (const shard of group.shards) await rm(localPath(input.root, shard.key), { force: true });
   const staging = await mkdtemp(join(input.root, '.serving-'));

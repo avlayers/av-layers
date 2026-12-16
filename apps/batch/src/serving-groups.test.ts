@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { link, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { RegularLatLonGrid } from '@av/contracts';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 import { laneBarrier } from '../../../tests/lane-barrier.js';
 import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { sampleShardKey } from './sample-pack-v5.js';
-import { servingGroupResources, writeServingGroups, type HourSamplePart } from './serving-groups.js';
+import { servingGroupResources, writeServingGroups, writeServingSurfaces, type HourSamplePart } from './serving-groups.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
 
 const disk = vi.hoisted(() => ({ available: undefined as number | undefined, beforeCheck: undefined as (() => Promise<void>) | undefined, shardBytes: undefined as number | undefined }));
@@ -54,18 +54,18 @@ function packed(firstFrame: number, frameCount: number) {
   }
   return { layout, bytes };
 }
-async function fixture(partFrames = 10) {
-  const root = await tempRoot('serving'), store = new Store(), parts: HourSamplePart[] = [];
+async function fixture(partFrames = 10, surfaceId = 'fine', shared?: { root: string; store: Store }) {
+  const root = shared?.root ?? await tempRoot('serving'), store = shared?.store ?? new Store(), parts: HourSamplePart[] = [];
   for (let firstFrame = 0; firstFrame < 40; firstFrame += partFrames) {
     const { layout, bytes } = packed(firstFrame, partFrames), group = firstFrame / partFrames;
     const shards = layout.shards.map((shard, index) => {
-      const key = sampleShardKey('gfs', 'build', 'fine', index, group, 'samples', 'hour'), data = bytes[index]!;
+      const key = sampleShardKey('gfs', 'build', surfaceId, index, group, 'samples', 'hour'), data = bytes[index]!;
       store.objects.set(key, data);
       return { key, bytes: data.length, sha256: digest(data), firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (partFrames * layers * 5) };
     });
     parts.push({ firstFrame, frameCount: partFrames, shards });
   }
-  return { root, store, parts, model: 'gfs', buildId: 'build', surfaceId: 'fine', grid, blockIds: blocks, layers };
+  return { root, store, parts, model: 'gfs', buildId: 'build', surfaceId, grid, blockIds: blocks, layers };
 }
 
 async function localInputs(input: Awaited<ReturnType<typeof fixture>>, parts = input.parts): Promise<Set<string>> {
@@ -347,4 +347,65 @@ it('reserves no download lane when every input is local', async () => {
   expect(resources.workingBytes - servingGroupResources(input, keys, false).workingBytes).toBe(0);
   await expect(writeServingGroups(input)).resolves.toHaveProperty('shards');
   expect(input.store.gets.filter(key => keys.has(key))).toEqual([]);
+});
+
+describe('writeServingSurfaces', () => {
+  async function surfaces() {
+    const native = await fixture(10, 'native');
+    return [native, await fixture(10, 'fine', native)] as const;
+  }
+  /** Records which surface each whole-object GET and PUT belongs to, in call order. */
+  function trace(store: Store) {
+    const calls: string[] = [];
+    for (const method of ['get', 'put'] as const) {
+      const original = (store[method] as (...args: unknown[]) => Promise<unknown>).bind(store);
+      vi.spyOn(store, method).mockImplementation((async (...args: unknown[]) => {
+        if (method === 'get' && args[1] !== undefined) return original(...args);
+        calls.push(String(args[0]).includes('/native/') ? 'native' : 'fine');
+        await new Promise(resolve => setTimeout(resolve, 5));
+        return original(...args);
+      }) as never);
+    }
+    return calls;
+  }
+  const overlapped = (calls: readonly string[]) => calls.lastIndexOf('native') > calls.indexOf('fine');
+  async function expectWritten(inputs: readonly Awaited<ReturnType<typeof fixture>>[], results: Awaited<ReturnType<typeof writeServingSurfaces>>) {
+    expect(results.map(result => result.shards[0]!.key.includes('/native/'))).toEqual([true, false]);
+    for (const [index, result] of results.entries()) {
+      expect(result.objects.map(object => object.key)).toEqual(result.shards.map(shard => shard.key));
+      for (const shard of result.shards) {
+        expect(shard.sha256).toBe(expected(shard));
+        expect(stored(inputs[index]!, shard.key)).toBe(expected(shard));
+        expect(digest(await readFile(join(inputs[index]!.root, shard.key)))).toBe(expected(shard));
+      }
+    }
+    expect(await staged(inputs[0]!.root)).toEqual([]);
+  }
+
+  it('runs native and fine together with the digests one surface alone writes', async () => {
+    const inputs = await surfaces(), calls = trace(inputs[0].store);
+    const results = await writeServingSurfaces(inputs);
+    expect(overlapped(calls)).toBe(true);
+    await expectWritten(inputs, results);
+  });
+  it('runs in sequence when only one surface fits the free disk', async () => {
+    const inputs = await surfaces(), calls = trace(inputs[0].store);
+    disk.available = servingGroupResources(inputs[0]).diskBytes + servingGroupResources(inputs[1]).diskBytes - 1;
+    await expectWritten(inputs, await writeServingSurfaces(inputs));
+    expect(overlapped(calls)).toBe(false);
+  });
+  it.each([[5.5, false], [6.5, true]])('admits both surfaces in %s spare lanes only at a shared cap of at least half the solo cap: %s', async (spare, together) => {
+    const inputs = await surfaces(), lane = 4 * MAX_V5_SHARD_BYTES, calls = trace(inputs[0].store);
+    // Alone a surface takes cap 4 (three stage lanes, one upload). Cap 2 for both needs six lanes; cap 1 fits but halves the cap.
+    vi.spyOn(process, 'memoryUsage').mockReturnValue({ ...process.memoryUsage(), rss: BUILD_BUDGETS.workingSetBytes - spare * lane });
+    try { await expectWritten(inputs, await writeServingSurfaces(inputs)); }
+    finally { vi.mocked(process.memoryUsage).mockRestore(); }
+    expect(overlapped(calls)).toBe(together);
+  });
+  it('throws the first failure after both surfaces drain and clean their staging', async () => {
+    const inputs = await surfaces(), key = inputs[1].parts[3]!.shards[0]!.key;
+    inputs[0].store.objects.set(key, new Uint8Array(inputs[0].store.objects.get(key)!.length));
+    await expect(writeServingSurfaces(inputs)).rejects.toThrow('hash mismatch');
+    expect(await staged(inputs[0].root)).toEqual([]);
+  });
 });
