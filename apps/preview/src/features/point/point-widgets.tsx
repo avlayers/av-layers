@@ -262,7 +262,8 @@ function sectorPath(index: number): string {
 
 /** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
 export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
-  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
@@ -293,7 +294,8 @@ export function assessedHourPresentation(options: {
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
-  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
   const site = { wind: sectors, windEstimated: sectorsEstimated };

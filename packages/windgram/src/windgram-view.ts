@@ -404,8 +404,8 @@ export function buildWindgramDay(
   });
   const limits = { leftBound: left, rightBound: right };
   const plot = { sourceHours, viewHours: hours, scale, columnWidth, ...limits };
-  const { inversionFields, waveFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({ ...plot, sampling, cloudAnalyses, hours });
-  day.fields = [...inversionFields, ...waveFields, ...buildClimbDomeFieldPaths(plot)];
+  const { inversionFields, waveFields, subsidenceFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({ ...plot, sampling, cloudAnalyses, hours });
+  day.fields = [...inversionFields, ...subsidenceFields, ...waveFields, ...buildClimbDomeFieldPaths(plot)];
   day.cloudDeckFields = cloudDeckFields;
   day.skyCoverSpans = buildSkyCoverSpans({ ...plot, highCloudOnly: cloudAnalyses.map(a => a.highCloudOnly) });
 

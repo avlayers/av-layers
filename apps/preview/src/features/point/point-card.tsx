@@ -295,6 +295,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
             <div class="point-line">
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
+              {values?.sheared ? <span class="point-sheared">Sheared</span> : null}
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
             <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>

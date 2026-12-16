@@ -2,6 +2,7 @@
 
 import { formatNumber } from '@av/client';
 import type { WindgramReading } from './scene-types.ts';
+import { SUBSIDENCE_MIN_MPS } from './windgram-atmosphere.ts';
 import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
   clamp,
@@ -171,14 +172,14 @@ export function paintWindCell(
   return { effectiveAlert, nearSurface };
 }
 
-/** Returns the climb rate shown in quadrant 2, or null when none applies. */
+/** Returns the climb rate shown in quadrant 2 and whether it represents convective thermal lift. */
 export function paintClimbCell(
   el: TileElements,
   reading: WindgramReading,
   conditions: TileConditions,
   useTol: boolean,
   unitSystem: UnitSystem,
-): number | null {
+): { readonly displayClimbMps: number | null; readonly thermalClimb: boolean } {
   const { climbFill, climbVal, climbSub } = el;
   const { inInversion, shearedLift, hasRain, inConvectiveTower, activeLayer } = conditions;
   // Quadrant 2: Variometer Climb Rate & Neutral Model Vertical Motion
@@ -189,15 +190,18 @@ export function paintClimbCell(
   let climbCaption = inInversion && !useTol ? 'Inversion lid' : 'No thermal';
   let climbSubClass = 'wg-tile-sub';
   let waveMode: 'none' | 'up' | 'down' = 'none';
+  let thermalClimb = false;
   if (useTol) {
     const snappedClimb = resolveSnappedTolClimb(reading);
     if (snappedClimb) {
       displayClimbMps = snappedClimb.climbMps;
       climbCaption = snappedClimb.tileCaption;
+      thermalClimb = true;
     }
   } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
     displayClimbMps = estimatedClimbMps;
-    if (shearedLift) {
+    thermalClimb = true;
+    if (!hasRain && shearedLift && estimatedClimbMps >= 0.2) {
       climbCaption = '▲ Sheared lift';
       climbSubClass = 'wg-tile-sub is-caution';
     } else {
@@ -208,9 +212,9 @@ export function paintClimbCell(
     climbCaption = '△ Model ascent';
     climbSubClass = 'wg-tile-sub is-wave';
     waveMode = 'up';
-  } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps <= -0.6) {
+  } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps <= -SUBSIDENCE_MIN_MPS) {
     displayClimbMps = reading.waveVelocityMps;
-    climbCaption = '▽ Model descent';
+    climbCaption = '▽ Subsidence';
     climbSubClass = 'wg-tile-sub is-caution';
     waveMode = 'down';
   } else if (inConvectiveTower) {
@@ -249,7 +253,7 @@ export function paintClimbCell(
   }
   setText(climbSub, climbCaption);
   setAttr(climbSub, 'class', climbSubClass);
-  return displayClimbMps;
+  return { displayClimbMps, thermalClimb };
 }
 
 export function paintSkyCell(
