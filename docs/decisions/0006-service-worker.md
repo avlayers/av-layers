@@ -1,6 +1,6 @@
-# 0006. A service worker serves the app shell and held forecast builds on devices that hold a pack
+# 0006. A service worker serves the app shell and held forecast builds
 
-**Status:** accepted, 2026-12-04
+**Status:** accepted, 2026-12-04; registration for every visitor, 2026-12-16 ([#974](https://github.com/avlayers/av-layers/issues/974))
 
 ## Context
 
@@ -23,13 +23,19 @@ patched `minimatch` override.
   HTML shells, manifest, icons, and each reachable hashed asset once.
 - Shell and hashed assets serve precache-first (falling back to network on a
   miss) so each worker serves `index.html` matched to its hashed chunks.
-- Only devices with a pack or the installed app run the worker
-  ([worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)):
-  it registers on first download (or after first forecast on return visits) and
-  unregisters when the last pack is removed outside the installed app. First
-  visits in a regular browser tab skip registration.
-- Waiting updates activate on a fresh navigation or once all app windows hide;
-  first installs claim open pages without reloading.
+- Every visitor registers the worker after the first forecast
+  ([worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)),
+  and a pack download registers it at once. A browser tab without a pack skips
+  a first install on Save-Data, 2G, or a reported cellular link (Safari and
+  Firefox report no link type). The worker stays when the last pack is removed.
+- Pack holders and the installed app activate a waiting update within 3 s of
+  opening or once all app windows hide, then reload
+  ([worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)).
+  A browser tab without a pack asks only when the pilot reloads it (one more
+  reload); otherwise its update waits until a navigation finds no window on the
+  old worker. First installs claim open pages without reloading.
+- Without a pack, offline opens show the shell with an empty map: `catalog` and
+  `latest` fall back only to pack storage.
 
 ### Routing, timeouts, and held runs
 

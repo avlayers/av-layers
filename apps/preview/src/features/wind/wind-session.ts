@@ -8,7 +8,8 @@ import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField, WindOverlay } from './wind-overlay';
 import { windStopsFor, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark, windBench } from '../../platform/trace';
-import { constrainedNetwork, onNetworkChange } from '../../platform/network';
+import { constrainedNetwork } from '../../platform/connection';
+import { onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
 import { ALOFT_M } from '../sites/launch-fit';
 

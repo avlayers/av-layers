@@ -1,5 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -28,7 +28,8 @@ import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
 import { createRailStars } from './rail-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
-import { constrainedNetwork, onNetworkChange, online } from '../platform/network';
+import { constrainedNetwork } from '../platform/connection';
+import { onNetworkChange, online } from '../platform/network';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
@@ -178,8 +179,7 @@ export function createPreviewApp(options: {
     });
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
     const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
-    // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
-    const numericSource = { baseUrl: apiBaseUrl, cache: services.mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
+    // Lift and scalar-field layers draw from numeric map-data (`services.mapSource`) on the GPU; other layers and builds without readable map-data use the palette raster.
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
     /** Re-syncs layers after `mark` stops offering some; a drawn layer that is no longer offered is replaced. */
@@ -195,9 +195,9 @@ export function createPreviewApp(options: {
       });
     };
     // A field published after the build (CAPE on an older run) stops being offered there the same way.
-    const fieldSource = { ...numericSource, derivedTexelBytes: (layer: string) => scalarLayer(layer as LayerId)?.cloudTiers ? CLOUD_PLANE_BYTES : 0, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
+    const fieldSource = { ...services.mapSource, derivedTexelBytes: (layer: string) => scalarLayer(layer as LayerId)?.cloudTiers ? CLOUD_PLANE_BYTES : 0, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
     // Map-data this client cannot read for lift: a build without lift tiles stops offering Lift.
-    const liftSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
+    const liftSource = { ...services.mapSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
@@ -317,7 +317,7 @@ export function createPreviewApp(options: {
     sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => { promoteSavedLaunches(); live.point?.relabel(ctx.intent().units); }, () => wind.launchWind(), offlineFixture ? undefined : { api: services.api, current: () => {
       const displayed = live.clock?.displayed;
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
-    }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...numericSource, cache: services.gustCache })), selected: () => live.point?.site() ?? live.point?.at() ?? null });
+    }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...services.mapSource, cache: services.gustCache })), selected: () => live.point?.site() ?? live.point?.at() ?? null });
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();

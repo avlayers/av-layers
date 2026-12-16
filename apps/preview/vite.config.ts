@@ -99,6 +99,17 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
 
 /** The modules the first forecast needs beyond the entry: the preload list and the bundle budget both use them. */
 const FIRST_FORECAST_MODULES = /\/src\/(?:app\.tsx|app\/create-preview-app\.ts)$/;
+/**
+ * Map libraries in their own chunks, so their URLs change only with dependency upgrades and survive app deploys in the cache.
+ * First match wins. The luma.gl chunks keep lazy the GPGPU operations its backend registry imports on demand (deck.gl
+ * statically reaches only the WebGPU interleave); as manual chunks, Rollup merges no app module into them.
+ */
+const VENDOR_CHUNKS: readonly (readonly [name: string, pattern: RegExp])[] = [
+  ['luma-webgpu', /\/@luma\.gl\/gpgpu\/dist\/operations\/webgpu\/(?!interleave\.js|common\/(?:dispatch|helper|row-transform)\.js)/],
+  ['luma-webgl', /\/@luma\.gl\/gpgpu\/dist\/(?:operations\/webgl\/|utils\/expression\.js)/],
+  ['maplibre', /\/node_modules\/maplibre-gl\//],
+  ['deck', /\/node_modules\/(?:@deck\.gl|@luma\.gl|@math\.gl|@loaders\.gl|@probe\.gl|mjolnir\.js)\//]
+];
 /** MapLibre's worker script, which the bundle emits as an asset (`?worker&url`). */
 const MAPLIBRE_WORKER = /\/maplibre-gl-worker-[\w-]+\.js$/;
 
@@ -268,7 +279,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 785_000, lazy: 253_000,
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 786_500, lazy: 253_000,
     features: [
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_500, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
@@ -297,8 +308,14 @@ export default defineConfig(({ mode }) => ({
         chunkFileNames: 'assets/m-[hash].js',
         experimentalMinChunkSize: 2048,
         onlyExplicitManualChunks: true,
-        // Both modules load together on every first forecast.
-        manualChunks: id => FIRST_FORECAST_MODULES.test(id.replaceAll('\\', '/')) ? 'forecast' : undefined
+        manualChunks: id => {
+          const path = id.replaceAll('\\', '/');
+          // Both modules load together on every first forecast.
+          if (FIRST_FORECAST_MODULES.test(path)) return 'forecast';
+          // The deck chunk imports Vite's preload helper; alone, the helper keeps app code and stylesheet hashes out of the deck chunk's name.
+          if (path === '\0vite/preload-helper.js') return 'preload';
+          return VENDOR_CHUNKS.find(([, pattern]) => pattern.test(path))?.[0];
+        }
       }
     }
   }

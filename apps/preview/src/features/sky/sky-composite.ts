@@ -15,7 +15,7 @@ import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
 import { SelectionTrace } from '../../platform/trace';
-import { constrainedNetwork } from '../../platform/network';
+import { constrainedNetwork } from '../../platform/connection';
 import { canRemapTiles } from './remap-support';
 
 /** Clouds and rain keep one strength; the opacity slider and its per-theme defaults belong to Lift and Climb. */

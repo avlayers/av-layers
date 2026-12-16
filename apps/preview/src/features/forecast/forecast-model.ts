@@ -1,10 +1,8 @@
 import type { LayerId } from '@av/contracts/layers';
 import { renderedLayers } from '@av/contracts/layers';
 import type { PinnedBuild } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
 import type { ModelId } from '@av/contracts/publication';
 import type { AltitudeReference } from '../../layers/registry';
-import { frameIndexFor } from '../timeline/timeline-model';
 import { fieldOf } from '../controls/field-overlays';
 import { isLiftLayer, layerRecord, liftLayerFor, scalarLayer } from '../../layers/registry';
 
@@ -108,8 +106,3 @@ export function activeLayer(build: PinnedBuild | null, reference: AltitudeRefere
 
 /** Keeps the selected UTC instant while a model draws its nearest available frame. */
 export const keptRequest = (requested: string | null, shown: string): string => requested ?? shown;
-
-export function committedFrame(build: PinnedBuild, requestedTime: string | null, now: number): { id: string | null; validTime: string | null } {
-  const frames = renderedFrames(build.manifest), frame = frames[frameIndexFor(frames, requestedTime, now)];
-  return { id: frame?.id ?? null, validTime: frame?.validTime ?? null };
-}

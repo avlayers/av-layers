@@ -1,4 +1,4 @@
-import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, WindDataCache } from '@av/client';
+import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, WindDataCache, type ForecastRequestSpec } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { discoveryFetch } from '../platform/discovery';
 import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
@@ -31,6 +31,8 @@ export function createServices() {
   const gustCache = new WindDataCache(GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, preparationBudget);
   return {
     preparationBudget, requestLimits, forecastScheduler, api, windCache, mapCache, gustCache,
+    /** Where lift and Field map-data loads read: the overlay's sources and the entry's early descriptor request share it. */
+    mapSource: { baseUrl: apiBaseUrl, cache: mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true },
     pointSeries: new PointSeriesController(api),
     /** Empties the wind, map and launch gust chunk caches. */
     clearCaches: () => { windCache.clear(); mapCache.clear(); gustCache.clear(); }
