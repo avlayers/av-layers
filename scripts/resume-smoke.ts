@@ -32,7 +32,8 @@ try {
   // connection until `offline` is cleared. Failing the layout too keeps the retry on the reads that failed.
   const second = new Date((Math.floor(data.now / 3_600_000) + 2) * 3_600_000), secondUtc = second.toISOString().slice(11, 16);
   // The map clock follows the open place's zone: Central time at the fixture's centre.
-  const secondLabel = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Chicago' }).format(second);
+  const clock = (date: Date, minute = false) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', ...(minute ? { minute: '2-digit' } : {}), hourCycle: 'h23', timeZone: 'America/Chicago' }).format(date);
+  const secondLabel = clock(second), beforeLabel = clock(new Date(second.getTime() - 3_600_000), true);
   let offline = true;
   await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b|\/data-layout$/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
   const page = await context.newPage(), errors: string[] = [];
@@ -41,6 +42,8 @@ try {
   await page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 
   const first = await readout(page);
+  // Before the tap, the map shows the opening hour; stepping there passes through the hour before. Either may stay drawn.
+  const drawn = new Set([clock(new Date(Date.parse(new URL(page.url()).searchParams.get('t') ?? '')), true), beforeLabel]);
   check('the readout shows the linked time', !!first.utc && first.utc === linkUtc(page), `${first.text} | t=${linkUtc(page)}`);
   // The hour row labels only some hours (the selected day, wide enough cells, daylight): tap the label when it shows,
   // else step there with the arrow key.
@@ -55,7 +58,7 @@ try {
   }
   const failed = await eventually(async () => (await page.locator('#tile-error').innerText()).includes('Couldn\'t load this time'));
   const held = await readout(page);
-  check('a failed hour keeps the hour before on screen, marked unavailable', failed && held.utc === first.utc && held.text.includes('unavailable') && !held.text.includes('No forecast') && linkUtc(page) === secondUtc, held.text);
+  check('a failed hour keeps the hour before on screen, marked unavailable', failed && [...drawn].some(label => held.text.includes(`Showing ${label}`)) && held.text.includes('unavailable') && !held.text.includes('No forecast') && linkUtc(page) === secondUtc, held.text);
   offline = false;
   await context.setOffline(true); await context.setOffline(false); // The browser's `online` event.
   const resumed = await eventually(async () => (await readout(page)).utc === secondUtc && !(await page.locator('#tile-error').innerText()));
