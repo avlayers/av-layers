@@ -55,12 +55,10 @@ windows and recover trailing intervals via
   larger negatives become `unavailable`. Lift pairs trailing fluxes (HRDPS:
   valid-time snapshot) with the valid-time temperature profile.
 
-## RRFS and Windgrams
+## RRFS
 
 RRFS runs [NOAA's CONUS Lambert output](https://www.nco.ncep.noaa.gov/pmb/products/rrfs/)
-through the shared indexed adapter and terrain-column solver. With equal inputs,
-the lift equations match Windgrams 2.3 velocities and usable depths on
-`rrfs-blanchard-published.json`.
+through the shared indexed adapter and terrain-column solver.
 
 ## Lift depth and usable top
 
