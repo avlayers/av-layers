@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET } from '@av/soaring';
-import { fixtureBuild } from '../../../tests/forecast-fixture';
-import { starHour } from '../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import type { PinnedBuild } from './client-types';
 import { assessHour, boltLevel, checkedHour, hourStars } from './client-assessment';
 

@@ -7,9 +7,9 @@ import { compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHaza
 import { ApiClient } from './client-api.ts';
 import { formatAltitude, formatClimbRate, pointCardValues } from './client-view.ts';
 import { zoneClock } from './client-time.ts';
-import { fixturePointFetch, fixturePointSample, fixtureProfileBuild } from '../../../tests/client-point-fixture';
-import { fakeFetch } from '../../../tests/client-fetch';
-import { starHour } from '../../../tests/hour-fixture';
+import { fixturePointFetch, fixturePointSample, fixtureProfileBuild } from '~tests/client-point-fixture';
+import { fakeFetch } from '~tests/client-fetch';
+import { starHour } from '~tests/hour-fixture';
 import { assessHour, type HourAssessment } from './client-assessment.ts';
 import type { FrameSampleLayer, PinnedBuild } from './client-types.ts';
 

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
-import { fixtureBuild, rasterFreeBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';

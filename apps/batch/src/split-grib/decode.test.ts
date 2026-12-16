@@ -1,11 +1,11 @@
-import { SPLIT_PRODUCT } from '../../../../tests/model-fixtures.js';
+import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { splitSource } from './source.js';
 import { execFileSync } from 'node:child_process';
 import { expect, it } from 'vitest';
 import { recoverSplitGribFlux } from './acquire.js';
 import { decodeCcsdsSamples } from './codec/ccsds.js';
 import { decodeSplitGribField } from './grib.js';
-import { gribMessage, gribSection, signed16, type GribField } from '../../../../tests/sources-grib.js';
+import { gribMessage, gribSection, signed16, type GribField } from '~tests/sources-grib.js';
 import reference from './codec/ccsds-vectors.json' with { type: 'json' };
 
 // Exercise packing and donor extraction on a four-cell native mesh without allocating a full forecast.

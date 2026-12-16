@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { canonicalGridJson, planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
 import { clearanceCell } from './clearance-cell.js';

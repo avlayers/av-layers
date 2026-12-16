@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { MemoryStorage } from '../../../tests/memory-storage.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import type { ObjectStorage } from './storage.js';
 import { storageReport, storageSummary } from './storage-report.js';
 import { seriesKept } from './wind-series.js';

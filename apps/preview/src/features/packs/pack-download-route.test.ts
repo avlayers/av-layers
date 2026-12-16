@@ -5,9 +5,9 @@ import { joinRoutePacks, ROUTE_PACK_SIDE, routePackDays, routePackSurface } from
 import { packTiles } from '@av/client/pack-plan';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '../../../../../tests/client-point-fixture';
-import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
-import { A, API, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, routePackBytes, sha } from '../../../../../tests/pack-download-fixture';
+import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '~tests/client-point-fixture';
+import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '~tests/forecast-fixture';
+import { A, API, BOUNDS, cacheStorage, createPackNetwork, gridsOf, layoutOf, live, manifestOf, manifests, NOW, routePackBytes, sha } from '~tests/pack-download-fixture';
 import { fromPack } from './held-parent';
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';

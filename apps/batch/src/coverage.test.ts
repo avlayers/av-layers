@@ -1,4 +1,4 @@
-import { INDEXED_GRID, INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID, INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage, writeSparseCoverage } from './coverage.js';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -9,8 +9,8 @@ import { canonicalGridJson, coverageIndices, sparseCoverageFromDense, type Cover
 import { resolveProductFrameHours } from '@av/forecast';
 import { validateBuild } from './validate.js';
 
-import { rasterFreeManifest } from '../../../tests/forecast-fixture.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { rasterFreeManifest } from '~tests/forecast-fixture.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

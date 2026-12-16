@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { MemoryCache, bodyOf, encodeJson, r2Object, sha256Hex } from './api-env';
 import { realCoverage, realPublication } from './api-real-publication';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

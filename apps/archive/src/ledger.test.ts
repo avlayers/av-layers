@@ -8,7 +8,7 @@ import {
 import { workflowAuthority } from '../../batch/src/authority.js';
 import { cleanup } from '../../batch/src/publication.js';
 import { confirmActivation } from '../../../scripts/activation-confirm.js';
-import { MemoryStorage } from '../../../tests/memory-storage.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
 import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveWriteStore } from './storage.js';
 

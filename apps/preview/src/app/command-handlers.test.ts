@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { ChannelView } from '../channels/channel';
 import { createHistoryController } from '../features/navigation/history-controller';
 import { createPreviewStore } from '../stores/app-store';

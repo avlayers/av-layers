@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
-import { fixtureBuild, fixtureManifestV5, rasterFreeManifest } from '../tests/forecast-fixture.js';
+import { fixtureBuild, fixtureManifestV5, rasterFreeManifest } from '~tests/forecast-fixture.js';
 import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 import { UNREADABLE_MAP_DATA } from '../apps/api/src/problem.js';
 

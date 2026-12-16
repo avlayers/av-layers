@@ -12,7 +12,7 @@ import { publish, rollback } from './publication.js';
 import { buildObjects, forecastObjects } from './publication-objects.js';
 import { validateBuild } from './validate.js';
 import { sha256 } from './local-file.js';
-import { laneBarrier } from '../../../tests/lane-barrier.js';
+import { laneBarrier } from '~tests/lane-barrier.js';
 
 const overrides = vi.hoisted(() => ({ product: undefined as ProductDefinition | undefined, provider: undefined as ForecastProvider | undefined, mask: undefined as CoverageMask | undefined, fine: undefined as Awaited<ReturnType<typeof syntheticWholeDomain>>['fine'] | undefined }));
 vi.mock('@av/contracts/models', async importOriginal => {

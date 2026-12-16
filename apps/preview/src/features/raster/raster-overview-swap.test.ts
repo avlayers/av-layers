@@ -3,7 +3,7 @@ import { removeProtocol, type Map } from 'maplibre-gl';
 import type { PinnedBuild, RasterTileSourceProtocol, RasterTileSourceTransport } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createPreparationBudget, createSourceRasterTileProtocol } from '@av/client';
 import { RasterOverlay, type RasterOverlayOptions } from './raster-overlay';
 import type { OverlayState } from '../../channels/overlay-state';

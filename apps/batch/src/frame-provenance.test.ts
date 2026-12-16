@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { encodeBoundedJson, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseProvenance, type ManifestV5, type ProvenanceFrameReference } from '@av/contracts';
 import { adoptStoredFrameProvenance, readFrameProvenance, writeFrameProvenance } from './frame-provenance.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { createHash } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,10 +11,10 @@ import { describeSparseCoverage } from './coverage.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild } from './validate.js';
 import { sha256 } from './local-file.js';
-import { seedTerrainCatalog } from '../../../tests/terrain-fixtures.js';
-import { MemoryStorage } from '../../../tests/memory-storage.js';
+import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { CYCLE, fixtureProvider } from '../parallel-fixtures.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

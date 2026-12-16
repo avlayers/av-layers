@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { pilotHorizonFrameOrder, SynopticSampler } from './synoptic-sampler';
 
 const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: {} }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;

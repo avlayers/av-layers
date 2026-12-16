@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { packSpans, packTiles } from '@av/client/pack-plan';
-import { A, API, BOUNDS, cacheStorage, chunkFill, createPackNetwork, gridsOf, layoutOf, live, manifestOf, NOW } from '../../../../../tests/pack-download-fixture';
+import { A, API, BOUNDS, cacheStorage, chunkFill, createPackNetwork, gridsOf, layoutOf, live, manifestOf, NOW } from '~tests/pack-download-fixture';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { openPackStore, readTiles, type PackStore } from './pack-store';

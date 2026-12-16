@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RouteSampleValues } from '@av/client';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { RouteForecast } from './route-forecast';
 import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
 import { flightScore, planFlight, readFlight } from './route-hours';

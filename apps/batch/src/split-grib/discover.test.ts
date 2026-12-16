@@ -1,4 +1,4 @@
-import { SPLIT_PRODUCT } from '../../../../tests/model-fixtures.js';
+import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { splitSource } from './source.js';
 const profile = splitSource(SPLIT_PRODUCT);
 import { afterEach, describe, expect, it, vi } from 'vitest';

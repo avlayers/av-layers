@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { addProtocol, type Map } from 'maplibre-gl';
 import { createPreparationBudget, type RasterTileProtocol } from '@av/client';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { RasterOverlay, type RasterOverlayOptions } from './raster-overlay';
 import type { OverlayState } from '../../channels/overlay-state';
 

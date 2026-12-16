@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { setBit, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask } from '@av/contracts';
 import { deriveFrame, type IsobaricFrame } from '@av/forecast';
-import { sampleGrid } from '../../../tests/sample-grid.js';
-import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
+import { sampleGrid } from '~tests/sample-grid.js';
+import { INDEXED_GRID } from '~tests/model-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 
 describe('frame derivation', () => {

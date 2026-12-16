@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { CoverageMask, ProductDefinition } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { buildIntervalDaylightTimestampsMs, resolveProductFrameHours } from './daylight.js';
 
 const product: Pick<ProductDefinition, 'frameHours' | 'intervalHours' | 'capabilities'> = {

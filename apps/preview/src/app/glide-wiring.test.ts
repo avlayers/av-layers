@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { expect, it, vi } from 'vitest';
 import type { GeoPoint } from '@av/client';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController, type PreviewViewState } from '../features/navigation/history-controller';
 import { decodeRoute, encodeRoute, MAX_TURNPOINTS } from '../features/route/route-model';
 import { createPreviewStore } from '../stores/app-store';

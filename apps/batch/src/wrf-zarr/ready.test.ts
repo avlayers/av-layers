@@ -12,8 +12,8 @@ import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from 
 import type { ForecastSourceStore } from '../provider.js';
 import { createWrfZarrProvider } from './provider.js';
 import { readRun } from './ready.js';
-import { useTempDirs } from '../../../../tests/temp-dirs.js';
-import { MemoryStorage } from '../../../../tests/memory-storage.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 
 const temp = useTempDirs();
 

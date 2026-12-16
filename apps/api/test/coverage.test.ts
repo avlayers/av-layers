@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeJson, MemoryCache, r2Object, requestMetrics, sha256Hex } from './api-env';
 import * as contracts from '@av/contracts';

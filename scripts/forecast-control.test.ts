@@ -8,7 +8,7 @@ import { writeImmutable, type ObjectReceipt } from '../apps/batch/src/immutable-
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
-import { MemoryStorage } from '../tests/memory-storage.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, uploadForecastControlPlan } from './forecast-control.js';
 
 class ControlStorage extends MemoryStorage {

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame, FRAME_BRANCH, type FrameDiagnostics } from './frame.js';
 import { validateNormalizedFrame, type ModelLevelFrame, type NormalizedFrame } from './inputs.js';

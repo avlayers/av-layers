@@ -12,7 +12,7 @@ import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import * as maintenance from '../apps/batch/src/maintenance.js';
 import * as publication from '../apps/batch/src/publication.js';
 import * as storage from '../apps/batch/src/storage.js';
-import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';

@@ -7,7 +7,7 @@ import { CELL_BYTES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, setBit, sparseCoverageFr
 import { packedCellsFromRange, packedRecordsFromRange, profileRecordBytes, readProfileRecord, validateProfileRecord, writeProfileRecord, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES, type GridField } from '@av/forecast';
 import { createShardedSamplePackWriter, mergeShardedSamplePacks, samplePackAssemblyBufferBytes, samplePackWriterBufferBytes, sampleShardKey } from './sample-pack-v5.js';
 import { localPath } from './local-file.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

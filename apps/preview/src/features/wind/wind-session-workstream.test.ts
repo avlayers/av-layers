@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import { createPreparationBudget, type PinnedBuild, type PreparationBudget, type PreparationLease } from '@av/client';
 import { WindCapacityError, type WindPreparedGrid } from '@av/client/wind';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { WindHeight } from './wind-model';
 
 interface Request { frame: string; bounds: [number, number, number, number]; core?: number[]; finerThan?: number; signal: AbortSignal; startedAt: number }

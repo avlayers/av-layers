@@ -16,6 +16,8 @@
     "types": ["node"],
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true
+    "verbatimModuleSyntax": true,
+    // Test fixtures by one name from anywhere, so a test or fixture moves without import edits.
+    "paths": { "~tests/*": ["./tests/*"] }
   }
 }

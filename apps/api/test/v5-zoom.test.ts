@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYER_IDS, LAYERS, layerSurface, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
-import { REPRESENTATIVE_PRODUCTS } from '../../../tests/model-fixtures';
+import { REPRESENTATIVE_PRODUCTS } from '~tests/model-fixtures';
 import { createApp } from '../src/index';
 import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture } from './v5-fixture';

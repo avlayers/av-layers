@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,12 +6,12 @@ import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, s
 import { describeSparseCoverage } from '../coverage.js';
 import { sha256 } from '../local-file.js';
 import { createTerrainReader } from '../terrain/reader.js';
-import { seedTerrainCatalog } from '../../../../tests/terrain-fixtures.js';
-import { MemoryStorage } from '../../../../tests/memory-storage.js';
+import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { prepareWholeDomain } from './prepare.js';
 import { ensureWholeDomainTerrain } from './terrain.js';
 import { loadSparsePreparedTerrain } from '../terrain/staging.js';
-import { useTempDirs } from '../../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

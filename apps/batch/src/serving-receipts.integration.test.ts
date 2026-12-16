@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { CYCLE, fixtureProvider, mask, product, publicationStore, readManifest } from '../parallel-fixtures.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from './parallel.js';
 import { validateBuild } from './validate.js';
 import * as identity from './identity.js';

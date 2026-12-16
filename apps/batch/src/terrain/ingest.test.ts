@@ -4,7 +4,7 @@ import { encodeJson, parseJson, terrainCatalogSchema } from './contract.js';
 import { sha256 } from '../local-file.js';
 import { finalizeTerrainCatalog, syncTerrainShard, terrainImportId } from './ingest.js';
 import { parseSourceInventory } from './source.js';
-import { MemoryStorage } from '../../../../tests/memory-storage.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 
 /** Import storage that refuses bucket-wide listing and deletion. */
 class ImportStorage extends MemoryStorage {

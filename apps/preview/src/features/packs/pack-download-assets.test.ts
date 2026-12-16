@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '../../../../../tests/pack-download-fixture';
+import { A, API, BOUNDS, cacheStorage, createPackNetwork, live, NOW } from '~tests/pack-download-fixture';
 import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { tileKey as airspaceTileKey } from '../airspace/airspace-format';

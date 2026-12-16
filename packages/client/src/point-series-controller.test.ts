@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { outlookPointBuild, retainedPointBuild } from '../../../tests/client-point-fixture.ts';
-import { deferred } from '../../../tests/client-fetch.ts';
+import { outlookPointBuild, retainedPointBuild } from '~tests/client-point-fixture.ts';
+import { deferred } from '~tests/client-fetch.ts';
 import type { PointSeries, PointSeriesLoader } from './client-types.ts';
 import { PointSeriesController } from './point-series-controller.ts';
 

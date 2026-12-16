@@ -21,7 +21,7 @@ vi.mock('@av/contracts/models', async importOriginal => {
 vi.mock('./local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('./local-file.js')>(), readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

@@ -3,14 +3,14 @@ import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, OVERVI
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample, sampleCells } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns } from '@av/forecast/wind';
-import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
+import { fixtureBuild } from '~tests/forecast-fixture.ts';
 import { preparedBounds, WIND_NUMERIC_BYTES, WIND_WINDOW_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 import type { ForecastRequestHandle, ForecastRequestSpec } from './client-request-scheduler.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { createForecastRequestScheduler } from './client-request-scheduler.ts';
 import { WindTransport } from './client-wind-transport.ts';
-import { bytesResponse, fakeFetch, jsonResponse } from '../../../tests/client-fetch.ts';
+import { bytesResponse, fakeFetch, jsonResponse } from '~tests/client-fetch.ts';
 
 const TERRAIN_SAMPLE_SPEC = { supportsNoLift: false, noLiftSampleValue: null, supportsLiftFlags: false, zeroOnNoLiftInterpolation: false } as const;
 

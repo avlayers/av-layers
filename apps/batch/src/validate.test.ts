@@ -1,21 +1,21 @@
-import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { loadCoverage, describeCoverage } from './coverage.js';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, createWholeDomainDescriptors, createRecipeIdentity, getBit, isCovered, setBit, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, validateSampleFlags, type CoverageMask, type ProductDefinition } from '@av/contracts';
 import { prepareShardedSamplePackLayout, resolveProductFrameHours, deriveFrame } from '@av/forecast';
-import { sampleGrid } from '../../../tests/sample-grid.js';
-import { packCells, unpackCells } from '../../../tests/science-fixtures.js';
+import { sampleGrid } from '~tests/sample-grid.js';
+import { packCells, unpackCells } from '~tests/science-fixtures.js';
 import type { NormalizedFrame } from '@av/forecast';
-import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { forecastFrame } from './frame-build.js';
 import { createShardedSamplePackWriter } from './sample-pack-v5.js';
 import { validateBuild, validateSampleGroup } from './validate.js';
 import { runConcurrent } from './concurrent.js';
 import { sha256 } from './local-file.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

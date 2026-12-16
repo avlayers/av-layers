@@ -4,11 +4,11 @@ import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, s
 import { deriveSoaringViews } from '@av/soaring';
 import { profileRecordBytes } from '@av/forecast';
 import { ApiClient, ExpiredBuildError, failureKind, ForecastCapacityError, InvalidApiResponseError, isGoneRun } from './index';
-import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest, rasterFreeManifest } from '../../../tests/forecast-fixture';
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
+import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest, rasterFreeManifest } from '~tests/forecast-fixture';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { createPreparationBudget } from './client-preparation-budget';
 import { createForecastRequestScheduler } from './client-request-scheduler';
-import { fetchInOrder, jsonResponse, slowCancelResponse, untilAbort } from '../../../tests/client-fetch';
+import { fetchInOrder, jsonResponse, slowCancelResponse, untilAbort } from '~tests/client-fetch';
 
 type LatestPayload = ReturnType<typeof latestV5Schema.parse>;
 

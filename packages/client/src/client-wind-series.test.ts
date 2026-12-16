@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from './client-types.ts';
 import type { SeriesWarmTarget } from './client-numeric-mosaic.ts';
-import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
-import { jsonResponse, bytesResponse, streamResponse } from '../../../tests/client-fetch.ts';
+import { fixtureBuild } from '~tests/forecast-fixture.ts';
+import { jsonResponse, bytesResponse, streamResponse } from '~tests/client-fetch.ts';
 import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
 import { resetSeriesWarmCache, warmSeriesWindow } from './client-wind-series.ts';
 

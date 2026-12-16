@@ -1,7 +1,7 @@
-import { INDEXED_GRID, SPLIT_GRID } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID, SPLIT_GRID } from '~tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { getBit } from './coverage.js';
-import { latlon } from '../../../tests/science-fixtures.js';
+import { latlon } from '~tests/science-fixtures.js';
 import { geographicToGrid, gridToGeographic, snapGridCoordinate, type Grid, type LambertConformalGrid, type RotatedLatLonGrid } from './geometry.js';
 import { assertWholeDomainDonorsActive, planWholeDomainGrid, wholeDomainDonorSupport } from './whole-domain-grid.js';
 

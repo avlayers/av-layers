@@ -4,8 +4,8 @@ import { LAYERS, sampleStatusName, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VA
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
 import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackScale, routePackSurface } from '@av/contracts/route-pack';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { HAZARD_CASES, reasonCode, type HazardCase } from '../../../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { HAZARD_CASES, reasonCode, type HazardCase } from '~tests/hour-fixture';
 import { SiteHazards } from '../sites/site-hazards';
 import { hazardGlyphs } from './hazard-items';
 import { createPointForecast } from '../../../../../packages/windgram/src/from-av-profile';

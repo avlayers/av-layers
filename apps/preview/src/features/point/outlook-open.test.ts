@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PointSeriesController, type GeoPoint, type PointHorizon, type PointSeries, type PointSeriesLoader } from '@av/client';
-import { outlookPointBuild } from '../../../../../tests/client-point-fixture';
+import { outlookPointBuild } from '~tests/client-point-fixture';
 
 const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null>, previous: [] as unknown[] }));
 vi.mock('@av/windgram', () => ({

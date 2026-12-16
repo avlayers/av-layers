@@ -1,9 +1,9 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { type CoverageMask, type ManifestV5 } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, checkPerformance, estimateRetention, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from './capacity.js';
 import { loadBundledFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

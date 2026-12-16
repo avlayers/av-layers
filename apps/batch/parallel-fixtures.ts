@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { vi } from 'vitest';
 import { manifestV5Schema, setBit, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
-import { INDEXED_PRODUCT } from '../../tests/model-fixtures.js';
-import { MemoryStorage } from '../../tests/memory-storage.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { fillTarget, normalizedFixtureFrame } from '../../scripts/fixtures/normalized-provider.js';
 import type { ForecastProvider } from './src/provider.js';
 

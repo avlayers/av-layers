@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { availableParallelism } from 'node:os';
 import { configDefaults, defineConfig } from 'vitest/config';
 
@@ -7,6 +8,7 @@ const integration = [
 ];
 
 export default defineConfig({
+  resolve: { alias: [{ find: /^~tests\//, replacement: fileURLToPath(new URL('./tests/', import.meta.url)) }] },
   test: {
     // Every test starts from real globals, env and spies.
     unstubGlobals: true,

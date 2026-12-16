@@ -11,7 +11,7 @@ import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './pa
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';
 import { CYCLE, fixtureProvider, mask, product, readManifest } from '../parallel-fixtures.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

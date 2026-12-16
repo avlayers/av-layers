@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { pointLiftExpectation, type PointFrame } from '@av/client';
 import { STAR_FLAG_STORM } from '@av/soaring';
-import { fixtureProfileBuild, outlookPointBuild } from '../../../tests/client-point-fixture.ts';
+import { fixtureProfileBuild, outlookPointBuild } from '~tests/client-point-fixture.ts';
 import type { createPointForecast } from './from-av-profile.ts';
 import { createPointDataSource } from './point-data.ts';
 

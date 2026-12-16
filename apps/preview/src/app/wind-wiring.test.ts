@@ -3,7 +3,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { createPreparationBudget } from '@av/client';
 import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { WindHeight } from '../features/wind/wind-model';
 import { createPreviewStore } from '../stores/app-store';

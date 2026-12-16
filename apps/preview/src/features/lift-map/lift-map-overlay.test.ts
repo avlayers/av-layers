@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { OverlayState } from '../../channels/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';

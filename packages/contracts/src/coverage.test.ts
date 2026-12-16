@@ -1,8 +1,8 @@
-import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID } from '~tests/model-fixtures.js';
 import { expect, it } from 'vitest';
 import { assertSparseCoverageHalo, isCovered, setBit } from './coverage.js';
 import { sparseCoverageFromDense } from './sparse-coverage.js';
-import { denseCoverage } from '../../../tests/science-fixtures.js';
+import { denseCoverage } from '~tests/science-fixtures.js';
 
 it.each([false, true])('validates exact sparse halo and preserves dense admission with wrap=%s', wrapLongitude => {
   const grid = { ...INDEXED_GRID, width: 35, height: 20, lon0: -20, lat0: 20, dx: 1, dy: -1, wrapLongitude };

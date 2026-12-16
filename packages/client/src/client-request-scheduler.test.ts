@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { deferred, fetchInOrder, slowCancelResponse, streamResponse, untilAbort } from '../../../tests/client-fetch';
+import { deferred, fetchInOrder, slowCancelResponse, streamResponse, untilAbort } from '~tests/client-fetch';
 import { createForecastRequestScheduler, createSourceRasterTileProtocol } from './client-raster';
 import { createPreparationBudget } from './client-preparation-budget';
 import { createForecastFetch, type ForecastRequestHandle, type ForecastRequestSpec } from './client-request-scheduler';

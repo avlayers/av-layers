@@ -5,8 +5,8 @@ import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, 
 import type { ModelId } from '@av/contracts/publication';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { bandSwatches, starSwatch } from '../../layers/bands';

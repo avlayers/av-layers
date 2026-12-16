@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
-import { useTempDirs } from '../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
 
 const temp = useTempDirs();

@@ -1,7 +1,7 @@
 import { getProduct } from '@av/contracts/models';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
-import { NORTHERN_LAMBERT } from '../../../tests/lambert-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures.js';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,8 +15,8 @@ import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
 import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan, type WholeDomainReceipt } from './parallel.js';
-import { seedTerrainCatalog } from '../../../tests/terrain-fixtures.js';
-import { MemoryStorage } from '../../../tests/memory-storage.js';
+import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { admitWholeDomain, wholeDomainCapacityInput, wholeDomainSampleGroupLayouts } from './whole-domain/capacity.js';
 import { samplePackWriterBufferBytes } from './sample-pack-v5.js';
@@ -34,8 +34,8 @@ import { assertValidatedBuild, validateBuild, validateSampleGroup, type Validate
 import { sha256, createLocalFileReader, readLocalFile } from './local-file.js';
 import { assertUsefulHorizon, cleanup, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects } from './publication-objects.js';
-import { testAuthority } from '../../../tests/batch-fixtures.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { testAuthority } from '~tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const publicationPolicy = vi.hoisted(() => ({ minHorizonHours: 6 }));
 vi.mock('@av/contracts/models', async importOriginal => {

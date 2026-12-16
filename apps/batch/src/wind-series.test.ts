@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
-import { MemoryStorage } from '../../../tests/memory-storage.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { SERIES_SWEEP_GRACE_MS, seriesKept, sweepWindSeries, writeWindSeries } from './wind-series.js';
 
 // Two chunks a part, so a three-chunk page splits; lift windows are half as long as fine's.

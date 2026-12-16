@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { renderToString } from 'preact-render-to-string';
 import { Window } from 'happy-dom';
 import { assessHour, type ApiClient, type PinnedBuild } from '@av/client';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { compareParent } from './parent-badge';
 import { ParentCheck } from './parent-check';
 import { readParent } from '../route/route-parents';

@@ -9,7 +9,7 @@ import { createWrfFixtureStore } from '../../../../scripts/fixtures/wrf-zarr-sto
 import ready from '../../../../scripts/fixtures/wrf-zarr/_ready.json' with { type: 'json' };
 import oracle from '../../../../scripts/fixtures/wrf-zarr/oracle.json' with { type: 'json' };
 import { contract } from './ready.js';
-import { useTempDirs } from '../../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

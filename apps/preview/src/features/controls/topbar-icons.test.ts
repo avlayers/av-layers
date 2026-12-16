@@ -10,7 +10,7 @@ import {
   modelRegionSubtitle
 } from './topbar-model';
 import { LAYER_IDS } from '@av/contracts/layers';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { fieldButton } from '../../layers/channels';
 import { layerRecord, scalarLayer } from '../../layers/registry';
 

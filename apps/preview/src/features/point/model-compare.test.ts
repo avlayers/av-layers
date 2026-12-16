@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { assessHour, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { starHour } from '~tests/hour-fixture';
 
 const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void }[] = [];
 vi.mock('@av/client', async original => ({

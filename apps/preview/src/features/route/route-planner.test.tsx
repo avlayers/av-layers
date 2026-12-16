@@ -4,8 +4,8 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
 import type { PreviewOps } from '../../app/display-ops';

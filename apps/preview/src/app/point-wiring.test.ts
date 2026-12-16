@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PointSeriesController, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 
 vi.mock('@av/windgram', () => ({
   renderPointWindgram: () => () => {},

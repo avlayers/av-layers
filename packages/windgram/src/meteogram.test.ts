@@ -12,7 +12,7 @@ import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { precipIntervalDetail } from './windgram-format.ts';
-import { HAZARD_CASES, starHour } from '../../../tests/hour-fixture';
+import { HAZARD_CASES, starHour } from '~tests/hour-fixture';
 
 const base = scenarioForecast(SCENARIOS[0]!);
 const { timeZone } = base.site;

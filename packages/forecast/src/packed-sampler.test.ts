@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask } from '@av/contracts';
 import type { PackedGridField, SparseSamplingMask } from './sampler.js';
-import { sampleGrid } from '../../../tests/sample-grid.js';
-import { denseCoverage } from '../../../tests/science-fixtures.js';
+import { sampleGrid } from '~tests/sample-grid.js';
+import { denseCoverage } from '~tests/science-fixtures.js';
 
 function fixture() {
   const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 20, height: 4, lon0: -180, lat0: 3, dx: 18, dy: -1, wrapLongitude: true };

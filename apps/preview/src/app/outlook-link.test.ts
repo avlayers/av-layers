@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { outlookPointBuild } from '../../../../tests/client-point-fixture';
+import { outlookPointBuild } from '~tests/client-point-fixture';
 
 const auto = vi.hoisted(() => ({ build: null as unknown as PinnedBuild, calls: 0 }));
 vi.mock('@av/client', async original => ({

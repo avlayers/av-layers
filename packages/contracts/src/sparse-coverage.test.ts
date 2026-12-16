@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSparseCoverage, decodeSparseCoverage, encodeSparseCoverage, sparseCoverageFromDense, sparseCoverageLookup, type SparseCoverage } from './sparse-coverage.js';
-import { denseCoverage } from '../../../tests/science-fixtures.js';
+import { denseCoverage } from '~tests/science-fixtures.js';
 
 const gridHash = 'a1'.repeat(32);
 

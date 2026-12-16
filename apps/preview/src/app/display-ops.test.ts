@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 
 const network = vi.hoisted(() => ({ online: null as unknown as { value: boolean; peek(): boolean } }));
 vi.mock('../platform/network', async () => ({ online: network.online = (await import('@preact/signals')).signal(true) }));

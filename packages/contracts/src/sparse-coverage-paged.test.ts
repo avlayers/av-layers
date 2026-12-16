@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSparseCoverage, encodeSparseCoverage, sparseCoverageFromDense, sparseCoverageLookup } from './sparse-coverage.js';
 import { decodePagedSparsePage, encodePagedSparseCoverage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, PAGED_SPARSE_PAGE_BLOCKS } from './sparse-coverage-paged.js';
-import { denseCoverage } from '../../../tests/science-fixtures.js';
+import { denseCoverage } from '~tests/science-fixtures.js';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 
 const gridHash = 'ab'.repeat(32);

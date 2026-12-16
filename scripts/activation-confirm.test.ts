@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { activationConfirmationKey, encodeBoundedJson, MAX_POINTER_BYTES } from '@av/contracts';
-import { MemoryStorage } from '../tests/memory-storage.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { confirmActivation } from './activation-confirm.js';
 import { ServingSlow } from './smoke-api.js';
 

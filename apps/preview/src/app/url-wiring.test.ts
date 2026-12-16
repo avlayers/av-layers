@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController } from '../features/navigation/history-controller';
 import { committedFrame, keptRequest } from '../features/forecast/forecast-model';
 import { createPreviewStore } from '../stores/app-store';

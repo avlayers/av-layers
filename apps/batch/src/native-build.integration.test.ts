@@ -14,7 +14,7 @@ import { assertValidatedBuild } from './validate.js';
 import { sha256 } from './local-file.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
 import golden from './whole-domain/fixtures/golden-parity.json' with { type: 'json' };
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
 const temp = useTempDirs();
 

@@ -3,7 +3,7 @@ import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, starReasonCod
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
-import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '../../../tests/forecast-fixture';
+import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '~tests/forecast-fixture';
 import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
 
 

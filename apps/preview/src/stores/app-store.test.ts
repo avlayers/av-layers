@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseOpacityChoices } from './layer-opacity';
 import { createStartup } from '../app/startup';
 import { createPreviewStore, preparedAxisReadiness, type PreviewInitialState } from './app-store';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 
 function initial(): PreviewInitialState {
   const base = createStartup('', null).initial;

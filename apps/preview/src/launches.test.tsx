@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
 import type { PinnedBuild, PointSeries } from '@av/client';
-import { fixtureBuild } from '../../../tests/forecast-fixture';
-import { starHour } from '../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import type { StorageLike } from './platform/storage';
 import { resolveUnits } from './platform/units';
 

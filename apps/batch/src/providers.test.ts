@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID, INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures.js';
 import { createIndexedGribProvider } from './indexed-grib/provider.js';
 import { createSplitGribProvider } from './split-grib/provider.js';
 import { recentSourceCycles, sourceCycle } from './source.js';

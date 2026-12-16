@@ -10,7 +10,7 @@ import { formatWindgramReading } from './windgram-readout.ts';
 import { elevationTickMeters, precipIntervalDetail, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { add, dayView, fixture, merged, point, stitchedView } from '../../../tests/windgram-harness.ts';
+import { add, dayView, fixture, merged, point, stitchedView } from '~tests/windgram-harness.ts';
 import { skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 
 it('uses one temperature datum when a native level coincides with the 2 m observation', () => {

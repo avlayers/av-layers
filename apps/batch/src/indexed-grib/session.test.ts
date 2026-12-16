@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { indexedSource } from './source.js';
 const profile = indexedSource(INDEXED_PRODUCT);
 import { expect, it, vi } from 'vitest';
@@ -10,8 +10,8 @@ import { compactIndexedGribSamples, IndexedGribFieldSampler } from './sampling.t
 import { IndexedGribTransport } from './transport.ts';
 import type { IndexedGribFrameAcquisition } from './types.ts';
 import { createNormalizedFrameTarget } from '../provider.js';
-import { useTempDirs } from '../../../../tests/temp-dirs.js';
-import { laneBarrier } from '../../../../tests/lane-barrier.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
+import { laneBarrier } from '~tests/lane-barrier.js';
 
 const temp = useTempDirs();
 

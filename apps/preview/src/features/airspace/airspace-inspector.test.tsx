@@ -159,59 +159,15 @@ describe('AirspaceInspector component', () => {
   });
 
   it('labels cloud base as Base (never CB) and dry top of lift as TOL', async () => {
-    const win = new Window(), prevDoc = globalThis.document;
-    globalThis.document = win.document as unknown as Document;
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const loadSlice = mockSlice([]);
-    const loadGround = vi.fn(async (pts: readonly unknown[]) => new Float32Array(pts.length).fill(650));
-
-    try {
-      render(
-        <AirspaceInspector
-          at={{ lat: 45.9, lon: 6.1 }}
-          title="Annecy"
-          elevationM={950}
-          liftMslM={2400}
-          cloudBase={true}
-          units="metric"
-          theme="stone"
-          onClose={() => {}}
-          loadSlice={loadSlice as never}
-          loadGround={loadGround as never}
-        />,
-        host
-      );
-      await flush();
-      const cloudTexts = [...host.querySelectorAll('.as-svg text')].map(el => el.textContent);
-      expect(cloudTexts).toContain('Base');
-      expect(cloudTexts).not.toContain('CB');
-      expect(cloudTexts).not.toContain('TOL');
-
-      render(
-        <AirspaceInspector
-          at={{ lat: 45.9, lon: 6.1 }}
-          title="Annecy"
-          elevationM={950}
-          liftMslM={2400}
-          cloudBase={false}
-          units="metric"
-          theme="stone"
-          onClose={() => {}}
-          loadSlice={loadSlice as never}
-          loadGround={loadGround as never}
-        />,
-        host
-      );
-      await flush();
-      const dryTexts = [...host.querySelectorAll('.as-svg text')].map(el => el.textContent);
-      expect(dryTexts).toContain('TOL');
-      expect(dryTexts).not.toContain('Base');
-      expect(dryTexts).not.toContain('CB');
-    } finally {
-      render(null, host);
-      globalThis.document = prevDoc;
-      void win.happyDOM.close();
-    }
+    const labels = () => [...host.querySelectorAll('svg text')].map(el => el.textContent);
+    mount({ cloudBase: true, loadSlice: mockSlice([]) as never });
+    await flush();
+    expect(labels()).toContain('Base');
+    expect(labels()).not.toContain('CB');
+    expect(labels()).not.toContain('TOL');
+    mount({ cloudBase: false, loadSlice: mockSlice([]) as never });
+    await flush();
+    expect(labels()).toContain('TOL');
+    expect(labels()).not.toContain('Base');
   });
 });

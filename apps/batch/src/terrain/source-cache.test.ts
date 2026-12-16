@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dataIdentity } from './contract.js';
 import { sha256 } from '../local-file.js';
 import { openTerrainSourceCache, type TerrainSourceCache } from './source-cache.js';
-import { terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
-import { MemoryStorage } from '../../../../tests/memory-storage.js';
+import { terrainCatalogFixture } from '~tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 
 let directory: string;
 const caches: TerrainSourceCache[] = [];

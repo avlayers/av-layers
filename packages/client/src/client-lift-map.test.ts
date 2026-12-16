@@ -4,13 +4,13 @@ import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, type WindFrame } from '@av/contracts/wind-data';
 import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
 import { encodeWindColumns } from '@av/forecast/wind';
-import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
+import { fixtureBuild } from '~tests/forecast-fixture.ts';
 import { LiftMapSource } from './client-lift-map.ts';
 import { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
 import { resetSeriesWarmCache, warmSeriesWindow } from './client-wind-series.ts';
-import { bytesResponse, deferred, jsonResponse } from '../../../tests/client-fetch.ts';
+import { bytesResponse, deferred, jsonResponse } from '~tests/client-fetch.ts';
 
 
 const regional: Grid = { kind: 'regular-latlon', width: 512, height: 256, lon0: 0, lat0: 0, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };

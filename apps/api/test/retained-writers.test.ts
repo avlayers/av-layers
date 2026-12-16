@@ -12,7 +12,7 @@ import { decodeRoutePack } from '@av/contracts/route-pack';
 import { routePackReads, routePackValues, type PinnedBuild } from '@av/client';
 import { createApp } from '../src/index';
 import { bodyOf, fetchApi, workerEnv } from './api-env';
-import index from '../../../tests/fixtures/retained-writers/index.json' with { type: 'json' };
+import index from '~tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
 interface Corpus {
   sourceRevision: string; model: string; now: number;

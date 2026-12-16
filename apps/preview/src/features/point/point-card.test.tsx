@@ -4,7 +4,7 @@ import { renderToString } from 'preact-render-to-string';
 import { Window } from 'happy-dom';
 import { assessHour, type PointCardStars, type PointCardValues, type StarFactor } from '@av/client';
 import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { online } from '../../platform/network';
 import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';

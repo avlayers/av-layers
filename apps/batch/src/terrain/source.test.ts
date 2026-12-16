@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as localFile from '../local-file.js';
 import { fetchSourceInventory, fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, TERRAIN_INVENTORY_BYTES, TERRAIN_INVENTORY_SHA256, verifyTerrainCatalogInventory } from './source.js';
-import { terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
-import { MemoryStorage } from '../../../../tests/memory-storage.js';
+import { terrainCatalogFixture } from '~tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 
 const north = 'Copernicus_DSM_COG_30_N40_00_E044_00_DEM';
 const south = 'Copernicus_DSM_COG_30_S90_00_W180_00_DEM';

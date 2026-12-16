@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { frameIntent } from '../../app/frame-intent';
 import type { WindReference } from '@av/client/wind';
 import type { WindHeight, WindStatus } from './wind-model';

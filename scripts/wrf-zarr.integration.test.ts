@@ -10,7 +10,7 @@ import { WRF_ZARR_CYCLE, WRF_ZARR_FIXTURE } from './fixtures/wrf-zarr-product.js
 import { createWrfFixtureStore } from './fixtures/wrf-zarr-store.js';
 import { denseFixtureMask, syntheticWholeDomain } from './fixtures/whole-domain.js';
 import { seedLocalBuild } from './sample-preview.js';
-import { okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
+import { okReader, startFixtureWorker } from '~tests/scripts-wrangler.js';
 import { contract } from '../apps/batch/src/wrf-zarr/ready.js';
 
 it('builds producer-encoded Zarr into v5 and serves its map-data, samples and model-level profiles', async () => {

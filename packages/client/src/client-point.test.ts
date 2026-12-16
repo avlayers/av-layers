@@ -5,9 +5,9 @@ import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrid
 import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
 import type { PinnedBuild, PointSeries } from './client-types';
-import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, outlookPointBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '../../../tests/client-point-fixture';
-import { bytesResponse, deferred, fakeFetch, jsonResponse, untilAbort } from '../../../tests/client-fetch';
-import { nativeTileDescriptors } from '../../../tests/forecast-fixture';
+import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, outlookPointBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '~tests/client-point-fixture';
+import { bytesResponse, deferred, fakeFetch, jsonResponse, untilAbort } from '~tests/client-fetch';
+import { nativeTileDescriptors } from '~tests/forecast-fixture';
 
 const point = { lat: 32.9, lon: -117.25 }, API = 'https://api.test';
 const body = (value: unknown) => new Response(JSON.stringify(value));

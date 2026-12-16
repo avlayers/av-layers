@@ -1,11 +1,11 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, createRecipeIdentity, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { workflowAuthority } from './authority.js';
-import { testAuthority } from '../../../tests/batch-fixtures.js';
-import { useTempDirs } from '../../../tests/temp-dirs.js';
+import { testAuthority } from '~tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { writeImmutable, uploadBounded } from './immutable-upload.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
@@ -33,8 +33,8 @@ vi.mock('./validate.js', async importOriginal => {
 import { assertUsefulHorizon, buildIdTime, cleanup, MAX_UPLOAD_ARTIFACT_BYTES, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localPath, sha256 } from './local-file.js';
-import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
-import { md5Etag, MemoryStorage } from '../../../tests/memory-storage.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
+import { md5Etag, MemoryStorage } from '~tests/memory-storage.js';
 
 
 const authority = testAuthority();

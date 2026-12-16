@@ -7,7 +7,7 @@ import { readWindgram } from './windgram-inspector.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { outlookClimbMps } from './windgram-format.ts';
 import { outlookBannerLabel } from './point-view-mode.ts';
-import { fixture, merged, point, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { fixture, merged, point, stitchedView, tile } from '~tests/windgram-harness.ts';
 
 /** GFS 168 h, map to 72 h (40 frames), from the fixture's 30 Oct 00Z run, at a New York point (UTC-4 then UTC-5). */
 const HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];

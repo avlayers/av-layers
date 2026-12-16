@@ -4,7 +4,7 @@ import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routeP
 import { CLIMB_BANDS, climbBandForNet, shownClearanceM, thermalVelocityForNetClimb } from '@av/contracts/units';
 import { starReasonCode } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { METRES_PER_DEGREE } from '../map/mercator';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import { clearedGround, CONDITION_COLOUR, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, integrateRoute, legSpeed, legWinds, roughArrival, segmentColour, unforecastM, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';

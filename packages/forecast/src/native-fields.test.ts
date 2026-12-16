@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import * as soaring from '@av/soaring';
 import { CLOUD_SUPPORT_MASK, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID,
   sparseCoverageFromDense, sparseCoverageLookup, type LayerId } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { requiredAuxiliaryFields } from './direct-scalars.js';
 import { deriveFrame } from './frame.js';
