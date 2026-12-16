@@ -435,9 +435,10 @@ describe('paired Worker and Pages release', () => {
       if (cause === 'newer Worker') replaceWorker();
       throw new Error('timeout');
     });
-    steps.restore.mockRejectedValueOnce(new Error('failed'));
+    if (cause === 'restore') steps.restore.mockRejectedValueOnce(new Error('failed'));
     await expect(deploy()).rejects.toThrow('unresolved');
-    expect(writes).toEqual(['worker', 'pages']);
+    expect(writes).toEqual(cause === 'newer Worker' ? ['worker', 'pages', 'restore:old'] : ['worker', 'pages']);
+    if (cause === 'newer Worker') expect(await steps.live()).toEqual({ version: 'newer' });
   });
   it('has no recovery target on first promotion', async () => {
     const { steps, deploy, writes } = release(true);
