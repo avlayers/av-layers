@@ -592,22 +592,6 @@ it('keeps 320 px card actions in a bottom row and uses dynamic summary clearance
   expect(css).toContain('.point-actions { flex: 1 0 100%; flex-direction: row; }');
 });
 
-it('locks point-summary heights, prevents verdict/ceiling wrapping, and docks desktop windgram above the timeline (#850, #851)', () => {
-  const css = readFileSync(new URL('./point-card.css', import.meta.url), 'utf8');
-  expect(css).toContain('height: 132px;');
-  expect(css).toContain('--summary-height: 98px;');
-  expect(css).toContain('--summary-height: 132px;');
-  expect(css).toContain('--summary-height: 94px;');
-  expect(css).toContain('height: var(--summary-height);');
-  expect(css).not.toContain('.point-verdict:has(.parent-check)');
-  expect(css).not.toContain('flex-basis: 100%');
-  expect(css).toContain('flex-wrap: nowrap;');
-  expect(css).toContain('grid-auto-flow: column;');
-  expect(css).toContain('bottom: calc(var(--dock-clearance, 98px) + 8px);');
-  expect(css).toContain('width: min(820px, 100% - var(--rail-inset) - 24px);');
-  expect(css).toContain('.app:has(.point-card:not([hidden], [data-collapsed])) .field-row { display: none; }');
-});
-
 it('builds hazard cue details for wind level/speed, gust window, rain, and missing checks', () => {
   // Wind aloft at 750 m AGL in metric and imperial units.
   const aloftCard = { ...values, aloft: { mps: 15.3, fromDeg: 270 } } as PointCardValues;

@@ -23,10 +23,10 @@
     /* Centred above #map-dock; its ⓘ ☆ ⛶ ✕ ride on its top edge, clear of the chart. */
     top: auto;
     bottom: calc(var(--dock-clearance, 98px) + 8px);
-    left: max(12px, env(safe-area-inset-left));
-    right: max(12px, env(safe-area-inset-right));
-    margin-inline: auto;
-    width: min(820px, 100% - var(--rail-inset) - 24px);
+    left: max(12px, env(safe-area-inset-left), 50% - 410px);
+    right: max(calc(var(--rail-inset) + 12px), 50% - 410px);
+    width: auto;
+    margin-inline: 0;
     max-height: var(--card-max);
     overflow: visible;
     border-radius: 12px;
@@ -132,6 +132,7 @@
     /* Centred and as wide as the chart at its own shape. */
     .point-card[data-wg-fit] {
       --av-wg-chart-max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)) - 14px);
+      left: max(12px, env(safe-area-inset-left));
       right: max(12px, env(safe-area-inset-right));
       width: fit-content;
       margin-inline: auto;
@@ -155,8 +156,8 @@
   .parent-check {
     position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; gap: 2px; align-items: center;
     height: 18px; padding: 0 5px; border: 0; border-radius: var(--av-radius-pill);
-    background: color-mix(in srgb, var(--av-text-muted) 14%, transparent); color: inherit;
-    font-weight: 700; white-space: nowrap; cursor: pointer;
+    overflow: hidden; background: color-mix(in srgb, var(--av-text-muted) 14%, transparent); color: inherit;
+    font-weight: 700; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
   }
   .parent-run {
     max-width: 84vw; padding: 10px 12px; white-space: pre-line; background: var(--av-surface); color: var(--av-text);
@@ -427,11 +428,15 @@
     .point-summary { padding-block: 4px; }
     .point-summary .point-summary-lines { gap: 2px; }
   }
+  /* Narrow + short phones keep the wrapped actions row inside the card without clipping. */
+  @media (max-width: 400px) and (max-height: 560px) {
+    .app { --summary-height: 126px; }
+  }
   /* The ⓘ would sit on the open point card; it returns when the card closes. */
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
   .ceiling-button { min-width: 0; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-  .point-line .ceiling-button > span, .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .point-line .ceiling-button > span, .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; white-space: nowrap; }
   .point-line:first-child { overflow: visible; }
   .ceiling-terrain summary { width: 24px; height: 18px; border-radius: 6px; }
   .ceiling-button + .ceiling-terrain summary::before { left: -2px; }
