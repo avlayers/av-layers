@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeSparseCoverage, encodeSparseCoverage, sparseCoverageFromDense, sparseCoverageLookup } from './sparse-coverage.js';
-import { decodePagedSparsePage, encodePagedSparseCoverage, lookupPagedSparseBlock, lookupPagedSparseCell, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, PAGED_SPARSE_PAGE_BLOCKS } from './sparse-coverage-paged.js';
-import { denseCoverage } from '../../../tests/science-fixtures.js';
+import { decodePagedSparsePage, encodePagedSparseCoverage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, PAGED_SPARSE_PAGE_BLOCKS } from './sparse-coverage-paged.js';
+import { denseCoverage } from '~tests/science-fixtures.js';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 
 const gridHash = 'ab'.repeat(32);
@@ -29,12 +29,12 @@ describe('paged sparse coverage', () => {
       prefix += extent.width * extent.height;
       for (let y = extent.row; y < Math.min(extent.row + 16, coverage.height); y++) {
         for (let x = extent.column; x < Math.min(extent.column + 16, coverage.width); x++) {
-          expect(lookupPagedSparseCell(encoded.pages[page]!, coverage, x, y)?.output ?? false).toBe(sparseCoverageLookup(coverage, x, y)?.output ?? false);
+          const local = (y - extent.row) * 16 + x - extent.column;
+          expect((block!.output[local >> 3]! & 1 << (local & 7)) !== 0).toBe(sparseCoverageLookup(coverage, x, y)?.output ?? false);
         }
       }
     }
     expect(prefix).toBe(root.totalStoredCells);
-    expect(lookupPagedSparseCell(encoded.pages[0]!, coverage, -1, 0)?.output).toBe(sparseCoverageLookup(coverage, 39, 0)?.output);
     expect(decodeSparseCoverage(encodeSparseCoverage(coverage)).blockIds).toEqual(coverage.blockIds);
   });
 

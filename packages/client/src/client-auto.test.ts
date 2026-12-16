@@ -1,9 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
-import { ApiClient, isGlobeView, lateRun, resolveAutoBuild, selectAutoFrame, selectBestCatalogModel } from './index.js';
-import { REGION_A_BOUNDS, REGION_B_POINT, REGION_B_BOUNDS, REGION_A_POINT, autoBuild, autoCatalogRow, autoTime } from '../../../tests/auto-forecast-fixtures.js';
-import { fixtureBuild, fixtureLatest, rasterFreeBuild } from '../../../tests/forecast-fixture.js';
-import { fixturePointSample } from '../../../tests/client-point-fixture.js';
+import { ApiClient, isGlobeView, lateRun, rankCatalogModels, resolveAutoBuild, selectAutoFrame } from './index.js';
+import { REGION_A_BOUNDS, REGION_B_POINT, REGION_B_BOUNDS, REGION_A_POINT, autoBuild, autoCatalogRow, autoTime } from '~tests/auto-forecast-fixtures.js';
+import { fixtureBuild, fixtureLatest, rasterFreeBuild } from '~tests/forecast-fixture.js';
+import { fixturePointSample } from '~tests/client-point-fixture.js';
+
+const selectBestCatalogModel = (options: Parameters<typeof rankCatalogModels>[0]) => rankCatalogModels(options)[0]?.model.model ?? null;
 
 const global = autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 36, 60, 72]);
 const regional = autoBuild('icon-eu', [-23.5, 29.5, 62.5, 70.5], [1, 18, 36, 60, 72]);

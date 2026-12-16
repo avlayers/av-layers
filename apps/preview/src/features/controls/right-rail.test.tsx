@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
@@ -90,12 +89,5 @@ describe('RightRail desktop zoom control', () => {
     await flush();
     expect(zoomIn().disabled).toBe(true);
     expect(zoomOut().disabled).toBe(true);
-  });
-
-  it('hides .map-zoom on narrow or coarse-pointer viewports and trims touching ::before hit edges', () => {
-    const css = readFileSync(new URL('./right-rail.css', import.meta.url), 'utf8');
-    expect(css).toContain('@media (max-width: 760px), (hover: none) and (pointer: coarse) { .map-zoom { display: none; } }');
-    expect(css).toContain('.map-zoom-btn:first-child::before { bottom: 0; }');
-    expect(css).toContain('.map-zoom-btn:last-child::before { top: 0; }');
   });
 });

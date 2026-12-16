@@ -16,10 +16,9 @@ milliseconds.
 ## Entry points
 
 - [`@av/solar`](src/index.ts): `solarPosition`, `sunriseSunsetInRange` for UTC
-  window crossings, and `solarFluxFactor`.
+  window crossings, `solarFluxFactor`, and `DEFAULT_HORIZON_DEG`.
 - [`@av/solar/grid`](src/grid.ts): `createGridDaylightTester` for regular
   lat/lon and projected grids.
-- [`@av/solar/parameters`](src/parameters.ts): `DEFAULT_HORIZON_DEG` (`-0.833°`).
 
 See [science](../../docs/science.md).
 

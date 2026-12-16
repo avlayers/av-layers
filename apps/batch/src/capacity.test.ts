@@ -1,11 +1,11 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { type CoverageMask, type ManifestV5 } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, checkPerformance, estimateRetention, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from './capacity.js';
 import { loadBundledFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 const TOTAL_TILES = 30;
 const renderer = (tiles: number) => ({ native: { tiles }, fine: { tiles: 0 } });
@@ -64,7 +64,7 @@ function receipt(): ManifestV5 {
 
 describe('build capacity admission and performance budgets', () => {
   it('rejects missing fine coverage independently of bundled assets', async () => {
-    const directory = await tempRoot('capacity-coverage');
+    const directory = await temp.dir('av-capacity-coverage-');
     const product = { ...INDEXED_PRODUCT, coverageDir: directory };
     await expect(loadBundledFineCoverage(product, wholeDomainPlan(product)!)).rejects.toThrow('Fine coverage is missing');
   });

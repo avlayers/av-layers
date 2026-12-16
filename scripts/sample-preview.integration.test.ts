@@ -3,7 +3,7 @@ import { frameProvenanceSchema, multiPointSampleResponseSchema, profileResponseS
 import { offlinePreviewFixture } from './fixtures/offline-preview.js';
 import { openLocalPreviewStore, seedLocalBuild } from './sample-preview.js';
 import { probeApi } from './smoke-api.js';
-import { okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
+import { okReader, startFixtureWorker } from '~tests/scripts-wrangler.js';
 
 it('persists a v5 build across local Worker sessions and serves its pinned artifacts', async () => {
   const fixture = await offlinePreviewFixture();

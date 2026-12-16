@@ -18,11 +18,18 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 
 ## Entry points
 
-- [`@av/client`](src/index.ts): `ApiClient`, raster transport, frame matching,
-  tile URLs, `LiftMapSource`, `assessHour`, and `PointSeriesController`.
+- [`@av/client`](src/index.ts): `ApiClient`, frame matching, `LiftMapSource`,
+  `assessHour`, `PointSeriesController`, and the legacy raster transport
+  ([#478](https://github.com/avlayers/av-layers/issues/478)).
 - [`@av/client/wind`](src/client-wind.ts): bounded wind viewport loader for
   Surface, AGL, MSL, and Top-of-lift vectors. Call `dispose()` when its view
   closes.
+- Narrow subpaths:
+  [`timezone`](src/client-timezone.ts) (site time zones),
+  [`series`](src/client-wind-series.ts) (wind series warming),
+  [`retry`](src/client-retry.ts) (`Retry-After` delay),
+  [`pack-plan`](src/client-pack-plan.ts) (offline pack tiles and spans), and
+  [`transect`](src/client-transect.ts) (atmospheric transect reader).
 
 ## Key behaviors
 
@@ -31,7 +38,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   limiting factor, hazards (storm first), advisories, and missing checks.
 - **Lift map mosaics** ([client-lift-map.ts](src/client-lift-map.ts)):
   `LiftMapSource` loads fine or `lift-{stride}` chunks through the shared cache,
-  scheduler, and preparation budget (<= 2 screen px/cell, <= 1 MiB/fetch). Call
+  scheduler, and preparation budget. Call
   `release()` on unused mosaics; `unsupported(buildId)` reports unreadable
   builds.
 - **Interactive wind grids** ([client-wind.ts](src/client-wind.ts)):
@@ -41,7 +48,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   pressure; `retain()` keeps a grid charged until released.
 - **Auto model selection**:
   - Ranks models by match tier (center coverage with `locateSampleCell` returning
-    `valid` or `no-usable-lift`, then viewport overlap >= 15% via
+    `valid` or `no-usable-lift`, then viewport overlap via
     `boundsOverlapFraction`, then GFS) and native grid spacing.
   - Clamps out-of-range timestamps via `selectHostFrame`.
   - Globe views (`isGlobeView`: zoom <= 2 or longitude span >= 180°) and
@@ -53,8 +60,8 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
   default to the first frame and page within
   [serving budgets](../../docs/serving-budgets.md). Samples and profiles fetch
   independently and merge by frame ID; day views use the map frame prefix.
-  `PointSeriesController` caches the 3 most recent loaders per build and drops
-  them on `dispose()`.
+  `PointSeriesController` caches recent loaders per build and drops them on
+  `dispose()`.
 - **Request priority & metrics**: `RequestOptions.priority: 'background'` sends
   speculative JSON at low priority outside the foreground reserve and cancels
   bodies exceeding the parsing budget before download. `ApiClient.onMetric`

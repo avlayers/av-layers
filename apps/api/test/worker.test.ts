@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { MemoryCache, bodyOf, encodeJson, r2Object, sha256Hex } from './api-env';
 import { realCoverage, realPublication } from './api-real-publication';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,6 @@ import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } f
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
-import starV13Fixture from '../../../packages/contracts/src/fixtures/star-v13-descriptors.json' with { type: 'json' };
 import starV14Fixture from '../../../packages/contracts/src/fixtures/star-v14-descriptors.json' with { type: 'json' };
 import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
@@ -193,7 +192,9 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('read-only worker', () => {
   it('serves configured real fine coverages concurrently and reuses warm sparse masks', async () => {
-    const publications = await Promise.all(PRODUCTS.map(product => realPublication(product, '20261030T000000Z-12345678-1234-4234-8234-123456789abc', now)));
+    // One regular lat-lon and one Lambert product; concurrency and mask reuse do not branch on the model.
+    const served = PRODUCTS.filter(product => product.modelId === 'gfs' || product.modelId === 'rrfs');
+    const publications = await Promise.all(served.map(product => realPublication(product, '20261030T000000Z-12345678-1234-4234-8234-123456789abc', now)));
     const sparse = new SparseMemoryBucket(new Map(publications.flatMap(item => [...item.objects])), new Map(publications.flatMap(item => [...item.shards])));
     const paths = publications.map(realSample), sparseReads = () => sparse.reads.filter(item => item.key.endsWith('/sparse.bin'));
     const binding = vi.spyOn(contracts, 'assertSampleLayoutBindingV5');
@@ -202,15 +203,15 @@ describe('read-only worker', () => {
       await response.arrayBuffer();
     }
     const coldReads = sparseReads().length;
-    expect(coldReads).toBe(PRODUCTS.length);
-    expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
+    expect(coldReads).toBe(served.length);
+    expect(binding).toHaveBeenCalledTimes(served.length);
     for (const path of [...paths, ...paths]) {
       const response = await callSparse(sparse, path);
       expect(response.status, await response.clone().text()).toBe(200);
       expect(response.headers.get('x-av-response-cache')).toBe('bypass');
       await response.arrayBuffer();
     }
-    expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
+    expect(binding).toHaveBeenCalledTimes(served.length);
     expect(sparseReads()).toHaveLength(coldReads);
     expect(coverageMemory(sparse as unknown as R2Bucket)).toMatchObject({ leasedBytes: 0 });
     expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
@@ -252,7 +253,7 @@ describe('read-only worker', () => {
     };
     const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
     const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
-    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV14Fixture.gfs), 200], [published(starV13Fixture.gfs), 200],
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV14Fixture.gfs), 200], [published(JSON.parse(JSON.stringify(starV14Fixture.gfs).replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"'))), 200],
       [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);

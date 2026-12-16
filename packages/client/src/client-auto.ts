@@ -167,11 +167,6 @@ export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null,
   return candidates;
 }
 
-/** @internal */
-export function selectBestCatalogModel(options: CatalogSelection): string | null {
-  return rankCatalogModels(options)[0]?.model.model ?? null;
-}
-
 /** Match a rendered frame inside the run. An interior gap keeps the latest valid time at or before the clock. */
 export function selectAutoFrame<T extends FrameLike>(frames: readonly T[], validTimeMs: number): T | null {
   const valid = frames.map(frame => Date.parse(frame.validTime));

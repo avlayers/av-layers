@@ -1,13 +1,16 @@
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
-import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, PublicationStore, readManifest, temporaryRoot } from '../parallel-fixtures.js';
+import { CYCLE, fixtureProvider, mask, product, publicationStore, readManifest } from '../parallel-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from './parallel.js';
 import { validateBuild } from './validate.js';
 import * as identity from './identity.js';
+
+const temp = useTempDirs();
 
 // Force multiple serving shards on the small grid to exercise the HEAD limit.
 vi.mock('@av/forecast', async importOriginal => {
@@ -22,18 +25,17 @@ async function buildReceiptFixture() {
     layers: [...product.layers, 'sfc-temp-c'], execution: { ...product.execution, workers: 0 } };
   sealedRoot = await mkdtemp(join(tmpdir(), 'av-wd-remote-receipts-'));
   const wholeDomain = await syntheticWholeDomain(sealedRoot, configured);
-  const inputs = { out: sealedRoot, product: configured, mask, provider: fixtureProvider().provider, store: new PublicationStore() };
+  const inputs = { out: sealedRoot, product: configured, mask, provider: fixtureProvider().provider, store: publicationStore() };
   const plan = await createBuildPlan({ ...inputs, cycle: CYCLE, wholeDomain, shards: 2, numericWind: true });
   for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ ...inputs, plan, shard });
   return { inputs, plan, manifest: await readManifest(await finalizeBuild({ ...inputs, plan })) };
 }
 let receiptFixture: Awaited<ReturnType<typeof buildReceiptFixture>>;
 beforeAll(async () => { receiptFixture = await buildReceiptFixture(); }, 60_000);
-afterEach(cleanupTemporaryRoots);
 afterAll(async () => { if (sealedRoot) await rm(sealedRoot, { recursive: true, force: true }); });
 
 it('uses persisted upload receipts and hashes when the record is missing', async () => {
-  const { inputs, plan, manifest } = receiptFixture, out = await temporaryRoot(), store = new PublicationStore();
+  const { inputs, plan, manifest } = receiptFixture, out = await temp.dir('av-parallel-test-'), store = publicationStore();
   await cp(inputs.out, out, { recursive: true });
   store.objects = new Map(inputs.store.objects);
   const keys = new Set(manifest.surfaces.flatMap(surface => surface.samples.shards.map(shard => shard.key)));
@@ -52,7 +54,7 @@ it('uses persisted upload receipts and hashes when the record is missing', async
 }, 60_000);
 
 it('HEADs worker objects once on a receipts-only resume', async () => {
-  const { inputs, manifest } = receiptFixture, store = new PublicationStore();
+  const { inputs, manifest } = receiptFixture, store = publicationStore();
   store.objects = new Map(inputs.store.objects);
   const head = vi.spyOn(store, 'head');
   const objects = await verifyBuildReceipts(inputs.out, manifest, store, undefined, inputs);
@@ -68,7 +70,7 @@ it('HEADs worker objects once on a receipts-only resume', async () => {
 }, 60_000);
 
 it('rejects changed serving object identity against a persisted receipt', async () => {
-  const { inputs, manifest } = receiptFixture, store = new PublicationStore();
+  const { inputs, manifest } = receiptFixture, store = publicationStore();
   store.objects = new Map(inputs.store.objects);
   const key = manifest.surfaces[0].samples.shards[0].key, original = store.objects.get(key)!;
   const bytes = Uint8Array.from(original.bytes); bytes[0] ^= 1;
@@ -81,7 +83,7 @@ it.each(['complete', 'failure', 'abort'] as const)('bounds serving receipt HEADs
   let running: ReturnType<typeof verifyBuildReceipts> | undefined;
   try {
     const { inputs, manifest } = receiptFixture;
-    const store = new PublicationStore();
+    const store = publicationStore();
     store.objects = new Map(inputs.store.objects);
     const keys = manifest.surfaces.flatMap(surface => surface.samples.shards.map(shard => shard.key)), serving = new Set(keys);
     expect(keys.length).toBeGreaterThan(4);

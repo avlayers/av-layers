@@ -2,9 +2,9 @@ import { truncate, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createLocalFileReader, readLocalFile } from './local-file.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 const hooks = vi.hoisted(() => ({
   beforeRead: undefined as undefined | (() => void | Promise<void>),
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 it('bounds allocation using the opened file and enforces an exact reserved length', async () => {
-  const root = await tempRoot('local-file'), path = join(root, 'artifact');
+  const root = await temp.dir('av-local-file-'), path = join(root, 'artifact');
   await writeFile(path, Uint8Array.of(1, 2, 3));
   await expect(readLocalFile(path, 3, 3)).resolves.toEqual(Buffer.from([1, 2, 3]));
   await expect(readLocalFile(path, 2)).rejects.toThrow('byte budget');
@@ -49,7 +49,7 @@ it('bounds allocation using the opened file and enforces an exact reserved lengt
 });
 
 it('leases one allocation through the complete async consumer and reuses it for a shorter file', async () => {
-  const root = await tempRoot('local-file'), first = join(root, 'first'), second = join(root, 'second');
+  const root = await temp.dir('av-local-file-'), first = join(root, 'first'), second = join(root, 'second');
   await writeFile(first, Uint8Array.of(1, 2, 3)); await writeFile(second, Uint8Array.of(4));
   const allocations = vi.spyOn(Buffer, 'allocUnsafe'), read = createLocalFileReader(32);
   let entered!: () => void, release!: () => void, backing: ArrayBufferLike | undefined;
@@ -74,7 +74,7 @@ it('leases one allocation through the complete async consumer and reuses it for 
 });
 
 it('rejects invalid sizes and pre-aborted reads before workspace allocation', async () => {
-  const root = await tempRoot('local-file'), path = join(root, 'artifact');
+  const root = await temp.dir('av-local-file-'), path = join(root, 'artifact');
   await writeFile(path, Uint8Array.of(1, 2, 3));
   const allocations = vi.spyOn(Buffer, 'allocUnsafe'), read = createLocalFileReader(2), consume = vi.fn();
   await expect(read(path, undefined, consume)).rejects.toThrow('byte budget');
@@ -87,7 +87,7 @@ it('rejects invalid sizes and pre-aborted reads before workspace allocation', as
 });
 
 it('releases the lease after missing files, truncated reads, changed files and consumer errors', async () => {
-  const root = await tempRoot('local-file'), path = join(root, 'artifact');
+  const root = await temp.dir('av-local-file-'), path = join(root, 'artifact');
   const read = createLocalFileReader(8), consume = vi.fn();
   await expect(read(path, 3, consume)).rejects.toMatchObject({ code: 'ENOENT' });
   await writeFile(path, Uint8Array.of(1, 2, 3));
@@ -104,7 +104,7 @@ it('releases the lease after missing files, truncated reads, changed files and c
 });
 
 it('closes an aborted read and preserves close failures before consuming bytes', async () => {
-  const root = await tempRoot('local-file'), path = join(root, 'artifact');
+  const root = await temp.dir('av-local-file-'), path = join(root, 'artifact');
   await writeFile(path, Uint8Array.of(1, 2, 3));
   const read = createLocalFileReader(8), consume = vi.fn(), abort = new AbortController();
   hooks.afterRead = () => abort.abort();
@@ -119,7 +119,7 @@ it('closes an aborted read and preserves close failures before consuming bytes',
 });
 
 it('holds an aborted consumer lease until it settles', async () => {
-  const root = await tempRoot('local-file'), path = join(root, 'artifact');
+  const root = await temp.dir('av-local-file-'), path = join(root, 'artifact');
   await writeFile(path, Uint8Array.of(1, 2, 3));
   const read = createLocalFileReader(8), abort = new AbortController();
   let entered!: () => void, release!: () => void;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 import { join } from 'node:path';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
 import { canonicalGridJson, planWholeDomainGrid, setBit, sourceIntervalHours, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, type CoverageMask, type Grid } from '@av/contracts';
@@ -17,7 +17,7 @@ import { decodePackedWindChunk, normalizedWindColumn, samplePackedWindColumns } 
 import { normalizedFixtureFrame } from '../../../../scripts/fixtures/normalized-provider.js';
 import { createWindDataWriter } from '../wind-data.js';
 import type { WholeDomainPrepared } from '../whole-domain/prepare.js';
-import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
+import { contract } from '../wrf-zarr/ready.js';
 import { indexedGribCompanionSpecs, indexedGribCurrentSpecs } from './fields.ts';
 import { indexedGribWindowStart } from './intervals.ts';
 import { indexedSource } from './source.ts';

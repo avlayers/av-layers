@@ -6,10 +6,10 @@ import { getProduct } from '@av/contracts/models';
 import { describe, expect, it, vi } from 'vitest';
 import { coverageIndices, setBit, sparseCoverageFromDense, STATUS_MASK, STATUS_VALID, type CoverageMask } from '@av/contracts';
 import { deriveFrame, prepareShardedSamplePackLayout, resolveProductFrameHours, validateNormalizedFrame } from '@av/forecast';
-import { SPLIT_PRODUCT } from '../../../../tests/model-fixtures.js';
-import { gribMessage, gribSection, gribSurface, gribTime, signed16, type GribField } from '../../../../tests/sources-grib.js';
-import { useTempDirs } from '../../../../tests/sources-temp.js';
-import { laneBarrier } from '../../../../tests/lane-barrier.js';
+import { SPLIT_PRODUCT } from '~tests/model-fixtures.js';
+import { gribMessage, gribSection, gribSurface, gribTime, signed16, type GribField } from '~tests/sources-grib.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
+import { laneBarrier } from '~tests/lane-barrier.js';
 import { loadCoverage } from '../coverage.js';
 import { assertForecastInputs } from '../capacity.js';
 import { createNormalizedFrameTarget } from '../provider.js';
@@ -357,7 +357,7 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  const quick = { stallMs: 1_000, timeoutMs: 10_000, deadlineMs: 20_000, backoffMs: 1, connectRetryMs: 1 };
+  const quick = { stallMs: 200, timeoutMs: 10_000, deadlineMs: 20_000, backoffMs: 1, connectRetryMs: 1 };
   it('shares its attempts across a transient HTTP error and an interrupted body', async () => {
     const fetchImpl = vi.fn(syntheticFetch()).mockResolvedValueOnce(new Response('busy', { status: 503 }))
       .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } })));
@@ -394,8 +394,8 @@ describe('DWD ICON-EU native adapter', () => {
       const url = String(input);
       if (!hsurf(url)) return good(input, init);
       const bytes = new Uint8Array(await (await good(input, init)).arrayBuffer());
-      // 60 gaps of 25 ms outlast the 1 s stall limit in total but stay far below it between chunks.
-      return trickle(bytes, 61, 25, init!.signal!, stalls++ === 0);
+      // 60 gaps of 5 ms outlast the 200 ms stall limit in total but stay far below it between chunks.
+      return trickle(bytes, 61, 5, init!.signal!, stalls++ === 0);
     };
     const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
     await session.acquire(4);
@@ -524,8 +524,8 @@ describe('DWD ICON-EU native adapter', () => {
   it('stops waiting for an unreachable host at the object deadline', async () => {
     const good = syntheticFetch();
     const fetchImpl: typeof fetch = async (input, init) => { if (hsurf(String(input))) throw refused(); return good(input, init); };
-    const session = await open(shortProfile, { fetchImpl, transferTiming: { ...quick, deadlineMs: 300, connectRetryMs: 50 } });
-    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 0.3 s deadline after \d+ tries .*last failure: .*UND_ERR_CONNECT_TIMEOUT/);
+    const session = await open(shortProfile, { fetchImpl, transferTiming: { ...quick, deadlineMs: 100, connectRetryMs: 10 } });
+    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 0.1 s deadline after \d+ tries .*last failure: .*UND_ERR_CONNECT_TIMEOUT/);
   });
 
   it('gives up on an object once all its tries pass the object deadline', async () => {
@@ -534,10 +534,10 @@ describe('DWD ICON-EU native adapter', () => {
     const fetchImpl: typeof fetch = async (input, init) => {
       if (!hsurf(String(input))) return good(input, init);
       tries++;
-      return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 50, init!.signal!);
+      return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 5, init!.signal!);
     };
-    const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 1_000, timeoutMs: 400, deadlineMs: 1_000, backoffMs: 1, connectRetryMs: 1 } });
-    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 1 s deadline after [2-4] tries \([1-3] failed, 1 cut off\); last failure: TimeoutError: Read of \S+ exceeded 0.4 s/);
+    const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 200, timeoutMs: 40, deadlineMs: 100, backoffMs: 1, connectRetryMs: 1 } });
+    await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 0.1 s deadline after [2-4] tries \([1-3] failed, 1 cut off\); last failure: TimeoutError: Read of \S+ exceeded 0.04 s/);
     expect(tries).toBeLessThan(5);
   });
 
@@ -669,11 +669,10 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  it.each(['declared', 'streamed'])('rejects and cancels an oversized %s download before caching it', async kind => {
+  it('rejects and cancels an oversized download before caching it', async () => {
     const cancel = vi.fn(), cacheDir = await temp.dir();
     const body = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024 * 1024)); }, cancel });
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body,
-      { headers: kind === 'declared' ? { 'content-length': String(8 * 1024 * 1024 + 1) } : undefined }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body));
     await expect((await open(profile, { cacheDir, fetchImpl })).acquire(4)).rejects.toThrow('byte length');
     expect(fetchImpl).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();

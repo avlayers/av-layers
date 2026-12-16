@@ -28,7 +28,6 @@ afterEach(() => {
   render(null, host);
   host.remove();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 it('binds the offline badge to the displayed build fromDevice flag and ignores background checkNewRun() probes', async () => {

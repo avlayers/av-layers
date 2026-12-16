@@ -1,5 +1,5 @@
-import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures';
-import { laneBarrier } from '../../../tests/lane-barrier';
+import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '~tests/model-fixtures';
+import { laneBarrier } from '~tests/lane-barrier';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleResponseV5Schema, type LayerId, type ManifestV5 } from '@av/contracts';
 import { ApiClient, layerMaxZoom, previewRasterSource } from '@av/client';

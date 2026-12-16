@@ -1,4 +1,4 @@
-import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures';
 import { createHash } from 'node:crypto';
 import { vi } from 'vitest';
 import {

@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderToString } from 'preact-render-to-string';
 import { assessHour, pointCardValues, pointHourStars, routePackReads, routePackValues, type FrameSample, type FrameSampleLayer, type PinnedBuild } from '@av/client';
 import { LAYERS, sampleStatusName, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
 import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackScale, routePackSurface } from '@av/contracts/route-pack';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { HAZARD_CASES, reasonCode, type HazardCase } from '../../../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { HAZARD_CASES, reasonCode, type HazardCase } from '~tests/hour-fixture';
 import { SiteHazards } from '../sites/site-hazards';
 import { hazardGlyphs } from './hazard-items';
-import { Verdict } from './point-card';
+import { verdictItems } from './point-widgets';
 import { createPointForecast } from '../../../../../packages/windgram/src/from-av-profile';
 import { renderMeteogram } from '../../../../../packages/windgram/src/meteogram';
 
@@ -90,10 +89,9 @@ function charted(frame: FrameSample, from: PinnedBuild): { windgram: number | nu
 
 describe('one hour, every view', () => {
   it.each(HAZARD_CASES.map(c => [c.name, c] as const))('%s', async (_name, c) => {
-    const frame = sampled(c), hour = assessHour(frame, build), card = pointCardValues(frame, build).stars!;
-    const words = /class="point-hazard"[^>]*aria-label="([^"]*)"/.exec(renderToString(<Verdict stars={card} />))?.[1] ?? '';
+    const frame = sampled(c), hour = assessHour(frame, build);
     expect({
-      card: words, strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
+      card: verdictItems(pointCardValues(frame, build).stars!).map(item => item.glyph), strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
       readout: c.stars === 'hazard' ? hazardGlyphs(hour) : null, ...charted(frame, build)
     }).toEqual(c.views);
   });

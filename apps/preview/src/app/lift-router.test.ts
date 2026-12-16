@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import type { OverlayState } from '../channels/overlay-state';

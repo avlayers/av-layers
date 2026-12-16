@@ -3,10 +3,9 @@ import type { ArrayMetadata } from 'zarrita';
 import { modelIdSchema, type ModelDefinition } from '@av/contracts';
 import { assertWrfWeatherDefinitions } from '@av/forecast/direct-scalars';
 import type { AuxField, ModelLevelFrame } from '@av/forecast/inputs';
-import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { createAuxiliaryTargets, createNormalizedFrameTarget, type NormalizedFrameTarget, type ResolvableForecastProvider } from '../provider.js';
 import { copySourceIndices } from '../source.js';
-import { readRun, shardKey, type WrfRun } from './ready.js';
+import { contract, readRun, shardKey, type WrfRun } from './ready.js';
 import { validateMetadata } from './metadata.js';
 import { decodeShard } from './shard.js';
 

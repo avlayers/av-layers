@@ -1,18 +1,13 @@
 # AV Layers
 
-Forecast maps, point samples, and atmospheric profiles for GFS, ICON-EU, ICON
-(New Zealand), RRFS, HRDPS, and av-wrf. A batch pipeline builds immutable
-forecast files in R2; a Cloudflare Worker serves them to the web app
-([Windmark](https://www.windmark.app)) and API clients.
+Forecast maps, point samples, and atmospheric profiles for the
+[configured models](docs/reference.md#configured-models), with their coverage. A
+batch pipeline builds immutable forecast files in R2; a Cloudflare Worker serves
+them to the web app ([Windmark](https://www.windmark.app)) and API clients.
 
-Configured models live in [models.json](packages/contracts/config/models.json).
 Whole-domain terrain columns derive MSL and AGL lift
 ([science](docs/science.md#terrain-columns)). Live deployments and runs are
-listed in [deployments](docs/status.md).
-
-Coverage spans 55°S–65°N outside Russia, China, Antarctica, Greenland, and most
-of Africa (GFS includes South Africa, Namibia, Botswana, Lesotho, eSwatini,
-Zimbabwe, Kenya, Tanzania, Morocco, Western Sahara, and Tunisia).
+listed in [operations](docs/operations.md#deployments).
 
 ## For pilots
 
@@ -26,40 +21,24 @@ and defects with the
 
 ## Quick start
 
-Use the pnpm version pinned in [package.json](package.json):
-
 ```sh
 pnpm install
 pnpm dev
 ```
 
 `pnpm dev` builds a synthetic forecast, seeds local R2 state, and starts the
-local API and preview map. See
-[local development](docs/development.md#build-a-real-forecast) to build a real
-forecast.
+local API and preview map. [Development](docs/development.md#setup) covers
+setup and building a real forecast.
 
 ## Development checks
 
-Complete [setup](docs/development.md#setup) in each new worktree:
-
-- `pnpm test`: unit tests.
-- `pnpm test:integration`: local `workerd` and slow build scenarios.
-- `pnpm verify`: lint, workflow lint (`actionlint`), typecheck, `knip`,
-  `docs:check`, builds, and both test suites.
-
-See [tests and builds](docs/development.md#tests-and-builds) for browser smokes
-and structural comparison checks (`api-golden`, `visual-check`,
-`preview:screens`).
+Run `pnpm verify` before a pull request;
+[tests and builds](docs/development.md#tests-and-builds) lists what it runs and
+the browser smokes.
 
 ## Project layout
 
-[Architecture](docs/architecture.md#workspace-map) owns the workspace map:
-
-- `apps/`: `batch` (source adapters and builds), `api` (Cloudflare Worker),
-  `preview` (MapLibre GL map and `/launches`), and `archive` (historical
-  extraction).
-- `packages/`: `contracts`, `client`, `forecast`, `solar`, `thermodynamics`,
-  `soaring`, and `windgram`.
+[Architecture](docs/architecture.md#workspace-map) owns the workspace map.
 
 ## Documentation
 
@@ -75,8 +54,8 @@ and structural comparison checks (`api-golden`, `visual-check`,
   and clouds.
 - [Development](docs/development.md): local setup, builds, tests, and
   troubleshooting.
-- [Operations](docs/operations.md): GitHub Actions builds, deploys, rollbacks,
-  and archival.
+- [Operations](docs/operations.md): live deployments, GitHub Actions builds,
+  deploys, rollbacks, and archival.
 - [Runbook](docs/runbook.md): production incident procedures.
 - [Serving budgets](docs/serving-budgets.md): API and browser cache, memory, and
   request limits.
@@ -84,7 +63,6 @@ and structural comparison checks (`api-golden`, `visual-check`,
   offline packs, and bundle caps.
 - [Extensions](docs/extensions.md): adding models, protocols, layers, and format
   versions.
-- [Deployments](docs/status.md): live URLs and workflow history.
 - [Decisions](docs/decisions/README.md): architecture decision records.
 - [Compare](docs/compare/README.md): AV Layers beside Windy, meteoblue,
   SkySight, and other soaring tools.

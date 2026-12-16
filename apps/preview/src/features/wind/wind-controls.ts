@@ -3,10 +3,11 @@ import { prefersReducedMotion } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
 import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
-  WIND_MSL_STOPS, WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS,
+  WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY,
   windLabelledTicks, windStopLabel as stopLabel, windStopsFor, windStopValue as stopValue,
   type WindControlState, type WindHeight, type WindReference, type WindStatus, type WindUnits
 } from './wind-model';
+import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { readStored, writeStored } from '../../platform/storage';
 
 export type { WindControlState } from './wind-model';
@@ -66,12 +67,12 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   };
   let fixedAgl = reference === 'agl' && typeof state.height === 'number'
     ? state.height
-    : storedStop(init?.fixedHeight, 'agl') ?? stored?.fixedHeight ?? WIND_STOPS[0]!;
+    : storedStop(init?.fixedHeight, 'agl') ?? stored?.fixedHeight ?? WIND_HEIGHTS[0];
   let fixedMsl: number | undefined = reference === 'msl' && typeof state.height === 'number'
     ? state.height
     : storedStop(init?.fixedMslHeight, 'msl') ?? stored?.fixedMslHeight;
   const currentStops = () => windStopsFor(reference);
-  const currentFixed = () => reference === 'msl' ? (fixedMsl ?? WIND_MSL_STOPS[0]!) : fixedAgl;
+  const currentFixed = () => reference === 'msl' ? (fixedMsl ?? WIND_MSL_HEIGHTS[0]) : fixedAgl;
   const setCurrentFixed = (value: number) => { if (reference === 'msl') fixedMsl = value; else fixedAgl = value; };
   let units: WindUnits = 'metric', status: WindStatus = 'ready', overview = false, destroyed = false;
   let delivered = state, committed = state, committedFixedHeight = currentFixed(), changeRequest: number | null = null;
@@ -103,7 +104,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   track.append(trackFill);
   axis.append(track);
 
-  const maxTicks = Math.max(WIND_STOPS.length, WIND_MSL_STOPS.length);
+  const maxTicks = Math.max(WIND_HEIGHTS.length, WIND_MSL_HEIGHTS.length);
   const ticks = Array.from({ length: maxTicks }, () => {
     const tick = el('span', 'wind-controls-tick');
     tick.setAttribute('aria-hidden', 'true');

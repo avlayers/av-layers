@@ -154,12 +154,18 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }
 
+/** The verdict line's glyphs: the hour's hazards, and a warning where storm data is missing by day. */
+export function verdictItems(stars: PointCardStars) {
+  const items = hazardItems(stars);
+  if (stars.missing.includes('storm') && stars.factor !== 'night'
+    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
+  return items;
+}
+
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
 export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
-  const hazard = stars.status === 'hazard', items = hazardItems(stars);
-  if (stars.missing.includes('storm') && stars.factor !== 'night'
-    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
+  const hazard = stars.status === 'hazard', items = verdictItems(stars);
   const words = items.map(item => item.word).join(' · '), glyphs = items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />);
   return (
     <>
@@ -317,16 +323,21 @@ export function assessedHourPresentation(options: {
   return { stars, status, hazard, ariaLabel } as const;
 }
 
+/** Whether the dial reads off (strong wind or gust, lee or tailwind) and whether the launch is in the 750 m lee. */
+export function roseFit(values: PointCardValues | null, site: { wind?: number; windEstimated?: boolean }): { off: boolean; lee: boolean } {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const lee = leeSide(site, values?.aloft);
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  return { lee, off: mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail };
+}
+
 /** The ground-wind dial with launch good/possible sectors around the rim. */
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
   const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
-  const site = { wind: sectors, windEstimated: sectorsEstimated };
-  const lee = leeSide(site, values?.aloft);
-  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
-  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail;
+  const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   return (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>

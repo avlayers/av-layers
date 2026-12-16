@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { terrainReference } from './terrain-reference.js';
 
 /** A 9×3 native row 0.1° apart at the equator, subdivided `k` times, with fine terrain `z(lon)` where `covered(lon)`. */

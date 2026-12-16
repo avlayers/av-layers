@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';

@@ -60,7 +60,6 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
   } finally {
     stop?.();
     vi.useRealTimers();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -153,7 +152,6 @@ it('ignores stale worker messages across hour transitions and after worker error
   } finally {
     stop?.();
     vi.useRealTimers();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });

@@ -1,8 +1,8 @@
 import type { Browser, Page } from 'playwright';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 
-/** @internal Viewport dimensions exercised by the compact mobile smoke check. */
-export const COMPACT_VIEWPORTS = [
+/** Viewport dimensions exercised by the compact mobile smoke check. */
+const COMPACT_VIEWPORTS = [
   { width: 390, height: 844 },
   { width: 320, height: 640 }
 ] as const;
@@ -13,8 +13,7 @@ const COMPACT_ROUTE_POINTS = [
   { lat: 40, lon: -99.53 }
 ] as const;
 
-/** @internal */
-export interface ViewportRect {
+interface ViewportRect {
   readonly left: number;
   readonly right: number;
   readonly top: number;
@@ -23,8 +22,7 @@ export interface ViewportRect {
   readonly height: number;
 }
 
-/** @internal */
-export interface CompactViewportSnapshot {
+interface CompactViewportSnapshot {
   readonly innerWidth: number;
   readonly innerHeight: number;
   readonly documentScrollWidth: number;
@@ -53,13 +51,11 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new CompactSmokeFailure(message);
 }
 
-/** @internal */
-export function rectsIntersect(a: ViewportRect, b: ViewportRect): boolean {
+function rectsIntersect(a: ViewportRect, b: ViewportRect): boolean {
   return a.right > b.left + 0.5 && a.left < b.right - 0.5 && a.bottom > b.top + 0.5 && a.top < b.bottom - 0.5;
 }
 
-/** @internal */
-export function assertNoHorizontalOverflow(snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'documentScrollWidth' | 'bodyScrollWidth'>, label: string): void {
+function assertNoHorizontalOverflow(snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'documentScrollWidth' | 'bodyScrollWidth'>, label: string): void {
   assert(
     snapshot.documentScrollWidth <= snapshot.innerWidth,
     `${label}: horizontal overflow (documentElement.scrollWidth=${snapshot.documentScrollWidth} > innerWidth=${snapshot.innerWidth})`
@@ -70,8 +66,7 @@ export function assertNoHorizontalOverflow(snapshot: Pick<CompactViewportSnapsho
   );
 }
 
-/** @internal */
-export function assertRectWithinViewport(
+function assertRectWithinViewport(
   rect: ViewportRect,
   viewport: Pick<CompactViewportSnapshot, 'innerWidth' | 'innerHeight'>,
   name: string
@@ -86,8 +81,7 @@ export function assertRectWithinViewport(
   );
 }
 
-/** @internal */
-export function assertRightRailClear(
+function assertRightRailClear(
   snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'innerHeight' | 'rightRail' | 'rightRailControls' | 'timeline' | 'dock'>,
   label: string
 ): void {
@@ -111,8 +105,7 @@ export function assertRightRailClear(
   }
 }
 
-/** @internal */
-export function assertRouteStripLayout(
+function assertRouteStripLayout(
   snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'innerHeight' | 'rightRail' | 'routeStrip' | 'routeSummary' | 'routeTools' | 'routeProfile'>,
   sheet: 'peek' | 'expanded',
   label: string

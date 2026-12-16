@@ -131,7 +131,6 @@ describe('service worker shell() precache-first', () => {
 
   afterEach(async () => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
     await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
   });
 

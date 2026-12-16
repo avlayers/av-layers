@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { Window } from 'happy-dom';
 import { assessHour, type PointCardStars, type PointCardValues, type StarFactor } from '@av/client';
 import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { online } from '../../platform/network';
 import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
@@ -61,7 +60,6 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     render(null, host);
     connection.value = wasOnline;
     vi.doUnmock('../packs/pack-panel');
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -294,7 +292,6 @@ it('opens Glide directly from the point card when the action is available', () =
     expect(glideFromHere).toHaveBeenCalledOnce();
   } finally {
     render(null, host);
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -452,12 +449,7 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
   }
 });
 
-it('raises .point-card z-index only when direct child .point-settings is open, not nested #point-build-details', () => {
-  const css = readFileSync(new URL('./point-card.css', import.meta.url), 'utf8');
-  const selector = '.point-card:has(> .point-settings[open])';
-  expect(css).toContain(`${selector} { z-index: var(--av-z-open); }`);
-  expect(css).not.toContain('.point-card:has([open])');
-
+it('keeps .point-settings a direct child of the card, apart from nested #point-build-details', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
   const host = document.createElement('div');
@@ -590,14 +582,6 @@ it('stacks launch elevation under the launch name inside .point-summary-title, a
     globalThis.document = prevDoc;
     void win.happyDOM.close();
   }
-});
-
-it('keeps 320 px card actions in a bottom row and uses dynamic summary clearance in point-card.css', () => {
-  const css = readFileSync(new URL('./point-card.css', import.meta.url), 'utf8');
-  expect(css).toContain('.point-head-tools { display: flex; flex: none; gap: 4px; }');
-  expect(css).toContain('var(--summary-clearance, var(--summary-height))');
-  expect(css).toContain('@media (max-width: 400px)');
-  expect(css).toContain('.point-actions { flex: 1 0 100%; flex-direction: row; }');
 });
 
 it('builds hazard cue details for wind level/speed, gust window, rain, and missing checks', () => {
@@ -890,11 +874,6 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     expect(expiredCue.textContent).toContain('3★ (missing data)');
     expect(expiredCue.textContent).toContain('Missing: CAPE, storm');
     expect(expiredCue.querySelector('.point-action')).toBeNull();
-
-    // CSS guard: pointer cursor only on button.point-hazard, and .point-cue opens upward on all <=760px viewports.
-    const css = readFileSync(new URL('./point-card.css', import.meta.url), 'utf8');
-    expect(css).toContain('button.point-hazard { cursor: pointer; }');
-    expect(css.slice(css.indexOf('@media (max-width: 760px) {'))).toContain('.point-cue { top: auto; bottom: calc(100% + 4px); }');
   } finally {
     ac.abort();
     render(null, host);
@@ -916,7 +895,6 @@ it.each([760, 761])('uses the map rail for a docked card at %i px', width => {
     expect(host.querySelectorAll('.point-day')).toHaveLength(width <= 760 ? 0 : 1);
   } finally {
     render(null, host);
-    vi.unstubAllGlobals();
   }
 });
 

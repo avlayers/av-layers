@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { routePackHazardValues, routeSampleValues } from '@av/client';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackSurface } from '@av/contracts/route-pack';
-import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
+import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
 import { RouteForecast } from './route-forecast';
 import { startHours } from './route-hours';
 import { cumulativeM, type RouteFrame, type RouteSample } from './route-model';

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { ApiClient, ApiError, InvalidApiResponseError } from '@av/client/api';
+import { ApiClient, ApiError, InvalidApiResponseError } from '@av/client';
 import { encodeBoundedJson, probeKey, probeMessage, PROBE_LIMIT, PROBE_LIFETIME_MS, PROBE_PREFIX, type ManifestV5, type PublicationProbe } from '@av/contracts';
 import type { PublicationAuthority } from '../apps/batch/src/authority.js';
 import { readPointer, rollback, type RecordedActivation } from '../apps/batch/src/publication.js';

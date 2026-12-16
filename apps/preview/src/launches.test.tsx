@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
 import type { PinnedBuild, PointSeries } from '@av/client';
-import { fixtureBuild } from '../../../tests/forecast-fixture';
-import { starHour } from '../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import type { StorageLike } from './platform/storage';
 import { resolveUnits } from './platform/units';
 
@@ -123,52 +123,12 @@ function makeSeries(build: PinnedBuild): PointSeries {
   } as unknown as PointSeries;
 }
 
-type StorageScenario = {
-  readonly label: string;
-  readonly install: () => void;
-};
-
-function storageScenarios(): readonly StorageScenario[] {
-  const throwingStorage = (name: 'SecurityError' | 'QuotaExceededError'): StorageLike => ({
-    getItem: () => { throw new DOMException('blocked', name); },
-    setItem: () => { throw new DOMException('blocked', name); },
-    removeItem: () => { throw new DOMException('blocked', name); }
+/** The one hostile storage each page boots under: `platform/storage.test` owns the other failure modes. */
+function blockStorage(): void {
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new DOMException('The operation is insecure.', 'SecurityError'); }
   });
-  return [
-    {
-      label: 'localStorage getter throwing SecurityError',
-      install: () => {
-        Object.defineProperty(globalThis, 'localStorage', {
-          configurable: true,
-          get() { throw new DOMException('The operation is insecure.', 'SecurityError'); }
-        });
-      }
-    },
-    {
-      label: 'localStorage undefined',
-      install: () => {
-        Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined });
-      }
-    },
-    {
-      label: 'localStorage null',
-      install: () => {
-        Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: null });
-      }
-    },
-    {
-      label: 'getItem/setItem throwing SecurityError',
-      install: () => {
-        Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: throwingStorage('SecurityError') });
-      }
-    },
-    {
-      label: 'getItem/setItem throwing QuotaExceededError',
-      install: () => {
-        Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: throwingStorage('QuotaExceededError') });
-      }
-    }
-  ];
 }
 
 async function flush(turns = 6): Promise<void> {
@@ -274,48 +234,46 @@ describe('standalone /launches boot under blocked or missing storage', () => {
     });
   }
 
-  for (const scenario of storageScenarios()) {
-    it(`renders /launches directory and toggles theme/units in-session under ${scenario.label}`, async () => {
-      const app = await bootAt('https://windmark.test/launches', scenario.install);
+  it('renders /launches directory and toggles theme/units in-session when the localStorage getter throws', async () => {
+    const app = await bootAt('https://windmark.test/launches', blockStorage);
 
-      expect(app.classList.contains('launches-shell')).toBe(true);
-      await vi.waitFor(() => {
-        expect(app.textContent).toContain('Col de la Forclaz');
-      });
-
-      await exerciseThemeAndUnits(app);
+    expect(app.classList.contains('launches-shell')).toBe(true);
+    await vi.waitFor(() => {
+      expect(app.textContent).toContain('Col de la Forclaz');
     });
 
-    it(`renders /launches/<slug> and toggles theme, units, and star in-session under ${scenario.label}`, async () => {
-      const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs', scenario.install);
+    await exerciseThemeAndUnits(app);
+  });
 
-      expect(app.classList.contains('launches-shell')).toBe(true);
-      await vi.waitFor(() => {
-        expect(app.textContent).toContain('Col de la Forclaz');
-        expect(app.querySelector('button[aria-label="Save place"]')).not.toBeNull();
-      }, { timeout: 4000 });
+  it('renders /launches/<slug> and toggles theme, units, and star in-session when the localStorage getter throws', async () => {
+    const app = await bootAt('https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs', blockStorage);
 
-      await exerciseThemeAndUnits(app);
+    expect(app.classList.contains('launches-shell')).toBe(true);
+    await vi.waitFor(() => {
+      expect(app.textContent).toContain('Col de la Forclaz');
+      expect(app.querySelector('button[aria-label="Save place"]')).not.toBeNull();
+    }, { timeout: 4000 });
 
-      const starBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Save place"]');
-      expect(starBtn).not.toBeNull();
-      expect(starBtn!.getAttribute('aria-pressed')).toBe('false');
+    await exerciseThemeAndUnits(app);
 
-      starBtn!.click();
-      await vi.waitFor(() => {
-        const savedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]');
-        expect(savedBtn).not.toBeNull();
-        expect(savedBtn!.getAttribute('aria-pressed')).toBe('true');
-      });
+    const starBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Save place"]');
+    expect(starBtn).not.toBeNull();
+    expect(starBtn!.getAttribute('aria-pressed')).toBe('false');
 
-      app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]')!.click();
-      await vi.waitFor(() => {
-        const unsavedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Save place"]');
-        expect(unsavedBtn).not.toBeNull();
-        expect(unsavedBtn!.getAttribute('aria-pressed')).toBe('false');
-      });
+    starBtn!.click();
+    await vi.waitFor(() => {
+      const savedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]');
+      expect(savedBtn).not.toBeNull();
+      expect(savedBtn!.getAttribute('aria-pressed')).toBe('true');
     });
-  }
+
+    app.querySelector<HTMLButtonElement>('button[aria-label="Remove saved place"]')!.click();
+    await vi.waitFor(() => {
+      const unsavedBtn = app.querySelector<HTMLButtonElement>('button[aria-label="Save place"]');
+      expect(unsavedBtn).not.toBeNull();
+      expect(unsavedBtn!.getAttribute('aria-pressed')).toBe('false');
+    });
+  });
 
   it('restores stored/default theme, chart style, and units on popstate back to URLs without overrides', async () => {
     const store = new Map<string, string>([

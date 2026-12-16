@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { createWholeDomainDescriptors, manifestV5Schema } from '@av/contracts';
 import { classify, collectBuilds, matrix, packDaysFor, parseApiBase } from './release-matrix.js';
-import index from '../tests/fixtures/retained-writers/index.json' with { type: 'json' };
+import index from '~tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
 const WRITERS: Record<string, string> = { '8454aff4': 'v7', '0dd512a2': 'v9' };
 

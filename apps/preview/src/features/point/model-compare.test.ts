@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { assessHour, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { starHour } from '~tests/hour-fixture';
 
 const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void }[] = [];
 vi.mock('@av/client', async original => ({
@@ -10,7 +10,7 @@ vi.mock('@av/client', async original => ({
 }));
 const { createModelComparison } = await import('./model-compare');
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); calls.length = 0; });
+afterEach(() => { vi.useRealTimers(); calls.length = 0; });
 
 const MIN = 60_000, DAY = '2026-12-13';
 const buildWithStarMethod = (methodId: string): PinnedBuild => ({

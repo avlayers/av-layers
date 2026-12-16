@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createRasterTileProtocol, createSourceRasterTileProtocol } from './client-raster';
 import { createForecastRequestScheduler } from './client-request-scheduler';
 import { createPreparationBudget, type PreparationBudget } from './client-preparation-budget';
-import { streamResponse, untilAbort } from '../../../tests/client-fetch';
+import { streamResponse, untilAbort } from '~tests/client-fetch';
 
 const base = 'https://api.test', MiB = 1024 * 1024, aborted = { name: 'AbortError' };
 const RIFF = [82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80];

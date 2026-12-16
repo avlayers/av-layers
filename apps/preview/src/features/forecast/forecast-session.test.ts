@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { PreviewIntent } from '../../stores/app-store';
 import { createForecastSession } from './forecast-session';
 

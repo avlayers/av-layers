@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { canonicalGridJson, planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
 import { clearanceCell } from './clearance-cell.js';
@@ -265,7 +265,7 @@ it('groups native edges without requiring a missing diagonal donor', () => {
 
 it('delivers next-macrotask cancellation before a fine frame completes', async () => {
   const native = latlon({ width: 11, height: 11, lat0: 10 });
-  const plan = planWholeDomainGrid(native, 10), target = cellMask(plan.fine, () => 1);
+  const plan = planWholeDomainGrid(native, 4), target = cellMask(plan.fine, () => 1);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const active = Uint32Array.from({ length: 121 }, (_, i) => i);
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);

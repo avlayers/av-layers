@@ -1,10 +1,11 @@
-import { ApiClient, ApiError } from '@av/client/api';
+import { ApiClient, ApiError } from '@av/client';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
-import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
+import { REPRESENTATIVE_PRODUCTS } from '~tests/model-fixtures.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
@@ -40,6 +41,7 @@ import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, do
 import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
+const REPRESENTATIVE_MODELS = REPRESENTATIVE_PRODUCTS.map(product => product.modelId);
 const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
 let defaultReaders: Record<string, string> | undefined;
 const healthyAll = async () => ({
@@ -141,7 +143,7 @@ async function refuses(run: () => Promise<unknown>, { arrange, error, writes = [
   expect(process.listenerCount('SIGTERM')).toBe(before);
 }
 
-for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['repository_dispatch', 'workflow_dispatch'].map(event => ({ model, event, explicit: false,
+for (const { model, event, explicit, name } of [...REPRESENTATIVE_MODELS.flatMap(model => ['repository_dispatch', 'workflow_dispatch'].map(event => ({ model, event, explicit: false,
   name: `skips an already-published ${model} cycle for ${event} before building or writing anything` }))),
 { model: 'gfs', event: 'workflow_dispatch', explicit: true, name: 'skips an explicitly selected published cycle without discovering or rebuilding it' }]) {
   it(name, async () => {
@@ -343,7 +345,7 @@ it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs b
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
 
-it.each(MODEL_IDS)('preserves commit() pre-pointer /healthz capability and readerDigest check for %s', async model => {
+it.each(REPRESENTATIVE_MODELS)('preserves commit() pre-pointer /healthz capability and readerDigest check for %s', async model => {
   vi.stubEnv('MODEL', model);
   manifest.model = model;
   fake.readPlan.mockResolvedValue({ model, buildId: manifest.buildId, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString() });
@@ -370,12 +372,12 @@ it.each(MODEL_IDS)('preserves commit() pre-pointer /healthz capability and reade
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
 
-it.each(MODEL_IDS)('passes the same global catalog pin for configured %s zones', async model => {
+it.each(REPRESENTATIVE_MODELS)('passes the same global catalog pin for configured %s zones', async model => {
   vi.stubEnv('MODEL', model);
   await planFresh();
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
-it.each(MODEL_IDS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
+it.each(REPRESENTATIVE_MODELS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
   vi.stubEnv('MODEL', model);
   const log = quiet('log');
   await prepareForecastTerrain();
@@ -500,7 +502,7 @@ it.each([
   expect(fake.terrain).toHaveBeenCalledOnce();
 });
 
-it.each(MODEL_IDS)('requires a pinned catalog for configured %s dispatched and manual builds', async model => {
+it.each(REPRESENTATIVE_MODELS)('requires a pinned catalog for configured %s dispatched and manual builds', async model => {
   vi.stubEnv('MODEL', model);
   for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);

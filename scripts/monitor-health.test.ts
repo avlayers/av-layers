@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS, getProduct, mapFrameCount } from '@av/contracts/models';
 import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
-import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { assertUsefulHorizon } from '../apps/batch/src/publication.js';
 import { monitor } from './monitor-health.js';
 import * as serving from './smoke-api.js';

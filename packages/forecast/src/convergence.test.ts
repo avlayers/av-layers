@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gridVectorToEarth, LAYERS, prepareGridGeometry, validateSampleCell, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type Grid } from '@av/contracts';
-import { cellMask, latlon } from '../../../tests/science-fixtures.js';
+import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { CONVERGENCE_PARAMETERS } from '@av/soaring';
 import { omegaFromGeometricWPaS } from '@av/thermodynamics';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';

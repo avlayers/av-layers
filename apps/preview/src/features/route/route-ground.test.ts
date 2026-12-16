@@ -3,6 +3,28 @@ import { groundAlong, groundEnvelope, groundPixels, releaseGround } from './rout
 import { cumulativeM, pointAlong } from './route-model';
 import { DEM_PACK_ZOOM } from '../map/dem';
 
+/** Terrarium tiles flat at `fallbackM` except the pixels `spikes` names (`z/x/y px py` → m). */
+function stubDecoder(spikes: Record<string, number>, fallbackM = 100) {
+  vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ key: await blob.text(), close() {} })));
+  vi.stubGlobal('OffscreenCanvas', class {
+    private key = '';
+    getContext() {
+      return {
+        drawImage: (bitmap: { key: string }) => { this.key = bitmap.key; },
+        getImageData: () => {
+          const data = new Uint8ClampedArray(512 * 512 * 4), put = (i: number, m: number) => { data[i * 4] = (m + 32768) >> 8; data[i * 4 + 1] = (m + 32768) & 255; };
+          for (let i = 0; i < 512 * 512; i++) put(i, fallbackM);
+          for (const [at, m] of Object.entries(spikes)) {
+            const [key, x, y] = at.split(' ');
+            if (key === this.key) put(Number(y) * 512 + Number(x), m);
+          }
+          return { data };
+        }
+      };
+    }
+  });
+}
+
 describe('groundPixels', () => {
   it('reads a long route at one zoom within the tile budget', () => {
     const route = [{ lat: -44.7, lon: 169.13 }, { lat: -44.25, lon: 169.8 }, { lat: -43.98, lon: 170.45 }, { lat: -44.55, lon: 170.2 }, { lat: -44.7, lon: 169.2 }];
@@ -18,28 +40,7 @@ describe('groundPixels', () => {
 });
 
 describe('groundAlong', () => {
-  const stubDecoder = (spikes: Record<string, number>, fallbackM = 100) => {
-    vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ key: await blob.text(), close() {} })));
-    vi.stubGlobal('OffscreenCanvas', class {
-      private key = '';
-      getContext() {
-        return {
-          drawImage: (bitmap: { key: string }) => { this.key = bitmap.key; },
-          getImageData: () => {
-            const data = new Uint8ClampedArray(512 * 512 * 4);
-            for (let i = 0; i < 512 * 512; i++) {
-              const m = spikes[`${this.key} ${i % 512} ${Math.floor(i / 512)}`] ?? fallbackM;
-              data[i * 4] = (m + 32768) >> 8;
-              data[i * 4 + 1] = (m + 32768) & 255;
-            }
-            return { data };
-          }
-        };
-      }
-    });
-  };
-
-  afterEach(() => { vi.unstubAllGlobals(); releaseGround(); });
+  afterEach(() => { releaseGround(); });
 
   it('propagates NaN on HTTP 404 at Alpine coord (45.86, 6.2) instead of 0 m, and recovers on bounded retry', async () => {
     const alpine = [{ lat: 45.86, lon: 6.2 }];
@@ -108,26 +109,12 @@ describe('groundAlong', () => {
 });
 
 describe('groundEnvelope', () => {
-  // Terrarium tiles that are flat at 100 m except the pixels `spikes` names (`z/x/y px py` → m).
   const serve = (spikes: Record<string, number>, failing = new Set<string>()) => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       const key = /\/(\d+)\/(\d+)\/(\d+)\.\w+/.exec(url)!.slice(1).join('/');
       return failing.has(key) ? new Response(null, { status: 503 }) : new Response(key);
     }));
-    vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ key: await blob.text(), close() {} })));
-    vi.stubGlobal('OffscreenCanvas', class {
-      private key = '';
-      getContext() {
-        return {
-          drawImage: (bitmap: { key: string }) => { this.key = bitmap.key; },
-          getImageData: () => {
-            const data = new Uint8ClampedArray(512 * 512 * 4);
-            for (let i = 0; i < 512 * 512; i++) { const m = spikes[`${this.key} ${i % 512} ${Math.floor(i / 512)}`] ?? 100; data[i * 4] = (m + 32768) >> 8; data[i * 4 + 1] = (m + 32768) & 255; }
-            return { data };
-          }
-        };
-      }
-    });
+    stubDecoder(spikes);
   };
   const pixel = (lat: number, lon: number, zoom: number) => {
     const n = 2 ** zoom * 512, sin = Math.sin(lat * Math.PI / 180);
@@ -137,7 +124,7 @@ describe('groundEnvelope', () => {
   const route = [{ lat: 46.1, lon: 7.0 }, { lat: 46.1, lon: 7.6 }], cumulative = cumulativeM(route);
   const groundAt = Array.from({ length: 20 }, (_, i) => cumulative[1]! * i / 19);
   const run = () => groundEnvelope(route, cumulative, groundAt, new AbortController().signal);
-  afterEach(() => { vi.unstubAllGlobals(); releaseGround(); });
+  afterEach(() => { releaseGround(); });
 
   it('holds a crest one pixel wide between two entries, the highest and the lowest ground near each', async () => {
     // Halfway between entries 4 and 5: no entry's own point is on it.

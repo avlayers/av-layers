@@ -2,7 +2,7 @@ import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, 
 import { locateSampleCell, nearerContributor, prepareGridGeometry, sha256Hex, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
-import { fail } from './problem';
+import { fail, UNREADABLE_MAP_DATA } from './problem';
 import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, perBucket, countCacheHit, mapBounded, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
@@ -75,7 +75,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
   let root = rootCache.get(rootKey);
   if (!root) {
     let parsed;
-    try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', 'Invalid wind descriptor'); }
+    try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', UNREADABLE_MAP_DATA.root); }
     root = {
       model: parsed.model, buildId: parsed.buildId, frameIds: parsed.frames.map(item => item.id),
       framesById: new Map(parsed.frames.map(item => [item.id, item])), layout: parsed.layout
@@ -97,7 +97,7 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
     try {
       descriptor = parseWindFrame(bytes);
       assertWindFrameLayout(descriptor, { native: native.grid, fine: fine.grid });
-    } catch { return fail(503, 'publication-invalid', 'Invalid wind frame descriptor'); }
+    } catch { return fail(503, 'publication-invalid', UNREADABLE_MAP_DATA.frame); }
     if (descriptor.frame !== frame) return fail(503, 'publication-invalid', 'Wind frame identity mismatch');
     parsedFrame = { descriptor, parts: new Map(windFrameParts(descriptor).map(part => [part.kind, part.shards])) };
     if (remember) frameCache.set(frameKey, parsedFrame, bytes.byteLength + 512, until);
@@ -130,7 +130,7 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   const prefix = `builds/${m.model}/${m.buildId}`, until = Date.parse(entry.expiresAt);
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
   let parsed: WindRoot;
-  try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', 'Invalid wind descriptor'); }
+  try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', UNREADABLE_MAP_DATA.root); }
   const expectedFrames = renderedFrames(m).map(item => item.id);
   if (parsed.model !== m.model || parsed.buildId !== m.buildId || parsed.frames.length !== expectedFrames.length || parsed.frames.some((frame, i) => frame.id !== expectedFrames[i])) {
     return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');

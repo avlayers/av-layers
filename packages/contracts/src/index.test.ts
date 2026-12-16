@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinIndex, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask, type LayerId } from './index.js';
-import { latlon } from '../../../tests/science-fixtures.js';
-import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { latlon } from '~tests/science-fixtures.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { NATIVE_METHODS_BY_VERTICAL_COORDINATE } from './methods.js';
 

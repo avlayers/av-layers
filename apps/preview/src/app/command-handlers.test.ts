@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { expect, it, vi } from 'vitest';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { ChannelView } from '../channels/channel';
 import { createHistoryController } from '../features/navigation/history-controller';
 import { createPreviewStore } from '../stores/app-store';
@@ -106,7 +106,6 @@ function setupFieldSwitch() {
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
 
 it('copies coordinates as decimal degrees, latitude first, the way other map apps paste them', () => {
   expect(pointCoordsText({ lat: -45.031214, lon: 168.662699 })).toBe('-45.03121, 168.66270');

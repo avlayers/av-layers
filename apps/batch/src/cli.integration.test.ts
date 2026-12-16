@@ -21,9 +21,9 @@ vi.mock('@av/contracts/models', async importOriginal => {
 vi.mock('./local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('./local-file.js')>(), readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 const readRealFiles = async () => { fake.read.mockImplementation((await vi.importActual<typeof import('./local-file.js')>('./local-file.js')).readLocalFile); };
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
@@ -88,7 +88,7 @@ it('requires a catalog before loading a terrain store', async () => {
 });
 
 it('uses the local terrain store without constructing R2 storage', async () => {
-  const directory = await tempRoot('cli-terrain');
+  const directory = await temp.dir('av-cli-terrain-');
   const key = 'terrain/test.bin', bytes = Uint8Array.of(1, 2, 3);
   fake.storage.mockImplementation(() => { throw new Error('R2 must not be opened'); });
   fake.build.mockImplementationOnce(async (_model: string, { wholeDomain }: BuildOptions) => {

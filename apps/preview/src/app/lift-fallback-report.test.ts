@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { liftFallbackUrl, reportLiftFallback } from './lift-fallback-report';
 
 it('reports whether the fallback drew a coarse or a full raster', () => {

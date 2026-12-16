@@ -4,8 +4,8 @@ import { createPreparationBudget, type RasterTileResponse, type RasterTileSource
 import { MAX_TILE_BYTES } from '@av/contracts/format';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { until } from '../../../../../tests/preview-map-until';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { until } from '~tests/preview-map-until';
 import { RasterOverview, type RasterOverviewOptions } from './raster-overview';
 
 class Bitmap {
@@ -104,7 +104,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const overview of live.splice(0)) overview.destroy();
-  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+  vi.clearAllTimers(); vi.useRealTimers();
 });
 
 it.each(['addSource', 'addLayer'] as const)('rolls back display admission when %s fails', async operation => {

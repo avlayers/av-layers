@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { outlookPointBuild } from '../../../../tests/client-point-fixture';
+import { outlookPointBuild } from '~tests/client-point-fixture';
 
 const auto = vi.hoisted(() => ({ build: null as unknown as PinnedBuild, calls: 0 }));
 vi.mock('@av/client', async original => ({
@@ -165,7 +165,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
 describe('the regional link to the GFS outlook', () => {
   beforeAll(async () => { await import('@av/windgram'); await import('../features/lazy'); });
   beforeEach(() => vi.useFakeTimers({ now: NOW }));
-  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
   it('opens a direct Windgram on the link day\'s 13:00 GFS frame, keeps Auto in the URL, and returns to Auto on Back', async () => {
     const t = setup();

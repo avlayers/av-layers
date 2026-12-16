@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { assessHour, type PinnedBuild, type StarFactor } from '@av/client';
 import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { hazardGlyphs } from './hazard-items';
 import { StarHazards } from './star-hazards';
 

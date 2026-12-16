@@ -11,7 +11,7 @@ concurrency:
 jobs:
   verify:
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
-    runs-on: >-
+    runs-on: &runner >-
       ${{ github.event_name == 'pull_request'
       && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')
       && 'ubuntu-24.04'
@@ -41,12 +41,7 @@ jobs:
         run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
   # The smokes build their own fixture stack, so they run beside verify.
   smoke:
-    # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-      && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-24.04'
-      || format('runs-on={0}/runner=4cpu-linux-x64/spot={1}/image=ubuntu24-full-x64/extras=s3-cache', github.run_id, github.event_name == 'pull_request') }}
+    runs-on: *runner
     timeout-minutes: 30
     steps:
       - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
@@ -80,12 +75,7 @@ jobs:
       - name: Smoke scrub bench at full wind quality
         run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2
   integration:
-    # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-      && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]')
-      && 'ubuntu-24.04'
-      || format('runs-on={0}/runner=4cpu-linux-x64/spot={1}/image=ubuntu24-full-x64/extras=s3-cache', github.run_id, github.event_name == 'pull_request') }}
+    runs-on: *runner
     timeout-minutes: 30
     steps:
       - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1

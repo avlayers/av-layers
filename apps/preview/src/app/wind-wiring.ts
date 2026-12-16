@@ -4,7 +4,8 @@ import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { WindControls } from '../features/wind/wind-controls';
-import { translateWindHeight, WIND_MSL_STOPS, type WindHeight, type WindReference, type WindStyle } from '../features/wind/wind-model';
+import { WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
+import { translateWindHeight, type WindHeight, type WindReference, type WindStyle } from '../features/wind/wind-model';
 import { WindOverlay } from '../features/wind/wind-overlay';
 import { createWindSession, type WindSession } from '../features/wind/wind-session';
 import type { PreviewStore } from '../stores/app-store';
@@ -147,7 +148,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     },
     state: () => {
       const forecast = view.forecast.value, cur = intent(), ref = cur.reference;
-      const fixedHeight = ref === 'msl' ? (cur.fixedMslWindHeight ?? WIND_MSL_STOPS[0]!) : cur.fixedWindHeight;
+      const fixedHeight = ref === 'msl' ? (cur.fixedMslWindHeight ?? WIND_MSL_HEIGHTS[0]) : cur.fixedWindHeight;
       return {
         build: forecast.build, selectedFrame: forecast.selectedFrame, height: cur.windHeight, reference: ref, visible: cur.windVisible, fixedHeight,
         mapReady: forecast.mapReady, expired: forecast.expired, mapFailed: forecast.mapFailed, aborted: options.aborted()

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient, PinnedBuild } from '@av/client';
-import { SynopticSampler } from './synoptic-sampler';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { pilotHorizonFrameOrder, SynopticSampler } from './synoptic-sampler';
 
 const build = { manifest: { buildId: 'b1', layers: ['cloud-cover-total', 'cloud-cover-low'], frames: [], descriptors: {} }, expiresAtMs: Date.now() + 60_000 } as unknown as PinnedBuild;
 
@@ -14,7 +15,74 @@ function sampler(cells: (index: number) => Record<string, { status: string; valu
 }
 const view = { west: 40, south: 35, east: 50, north: 45 };
 
+interface SampleRequest { points: { lat: number; lon: number }[]; frames: readonly string[]; layers: readonly string[] }
+/** A samples API answering every point and frame with `layers(request)`. */
+function samplesApi(layers: (request: SampleRequest) => Record<string, { value: number | null; status?: string }>, onRequest = (_request: SampleRequest) => {}) {
+  return { samples: vi.fn(async (_build: unknown, request: SampleRequest) => (onRequest(request), {
+    points: request.points.map((_point, index) => ({ index, sample: { frames: request.frames.map(id => ({ id, layers: layers(request) })) } }))
+  })) };
+}
+
 describe('SynopticSampler cloud cells', () => {
+  it('fetches only visible synoptic channels and upgrades missing mslp-hpa in place without re-fetching clouds', async () => {
+    // The fixture build expires at a fixed instant; pin the clock inside its lifetime.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T00:00:00Z'));
+    onTestFinished(() => { vi.useRealTimers(); });
+    const build = fixtureBuild({ mapFrameCount: 6, createdAt: '2026-11-18T00:00:00Z', expiresAt: '2026-11-25T00:00:00Z' });
+    for (const layer of ['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa'] as const) if (!build.manifest.layers.includes(layer)) build.manifest.layers.push(layer);
+    const calls: { frames: readonly string[]; layers: readonly string[] }[] = [];
+    const values = { 'cloud-cover-total': 65, 'cloud-cover-low': 40, 'mslp-hpa': 1016 };
+    const sampler = new SynopticSampler(samplesApi(
+      request => Object.fromEntries(request.layers.filter(layer => layer in values).map(layer => [layer, { value: values[layer as keyof typeof values] }])),
+      request => calls.push({ frames: request.frames, layers: request.layers })) as never);
+    const view = { west: 44.0, south: 39.8, east: 45.2, north: 40.8 };
+    const frame0 = build.manifest.frames[0]!.id;
+
+    // 1. Default state (Clouds on, Isobars off) requests only cloud layers.
+    const cloudOnly = await sampler.load(build, frame0, view, { needClouds: true, needMslp: false });
+    expect(cloudOnly).not.toBeNull();
+    expect(cloudOnly!.hasClouds).toBe(true);
+    expect(cloudOnly!.hasMslp).toBe(false);
+    expect(calls[0]!.layers).toEqual(['cloud-cover-total', 'cloud-cover-low']);
+
+    // 2. A local pan inside the padded box hits the cache with no request.
+    const pannedView = { west: 44.15, south: 39.88, east: 45.35, north: 40.88 };
+    expect(sampler.findCached(build, frame0, pannedView, { needClouds: true, needMslp: false })).toBe(cloudOnly);
+    expect(calls).toHaveLength(1);
+
+    // 3. Isobars on upgrades only mslp-hpa and keeps the cloud arrays.
+    const upgraded = await sampler.load(build, frame0, view, { needClouds: true, needMslp: true });
+    expect(upgraded).not.toBeNull();
+    expect(upgraded!.hasClouds).toBe(true);
+    expect(upgraded!.hasMslp).toBe(true);
+    expect(upgraded!.total[0]).toBeCloseTo(0.65, 3);
+    expect(upgraded!.mslp[0]).toBeCloseTo(1016, 3);
+    expect(calls[1]!.layers).toEqual(['mslp-hpa']);
+
+    // 4. The horizon warm batches several frames per request.
+    sampler.warmHorizon(build, frame0, view, { needClouds: true, needMslp: false });
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(2));
+    expect(calls[2]!.frames.length).toBeGreaterThanOrEqual(2);
+    sampler.dispose();
+
+    // 5. Unavailable cloud cells stay NaN with hasClouds false, apart from a valid 0 % clear sky.
+    const cloud = (value: number | null, status: string) => samplesApi(() => ({ 'cloud-cover-total': { value, status }, 'cloud-cover-low': { value, status } }));
+    const unavailSampler = new SynopticSampler(cloud(null, 'unavailable') as never);
+    const unavailField = await unavailSampler.load(build, frame0, view, { needClouds: true, needMslp: false });
+    expect(unavailField).not.toBeNull();
+    expect(unavailField!.hasClouds).toBe(false);
+    expect(Number.isNaN(unavailField!.total[0]!)).toBe(true);
+    expect(Number.isNaN(unavailField!.low[0]!)).toBe(true);
+    unavailSampler.dispose();
+    const clearSampler = new SynopticSampler(cloud(0, 'valid') as never);
+    const clearField = await clearSampler.load(build, frame0, view, { needClouds: true, needMslp: false });
+    expect(clearField!.hasClouds).toBe(true);
+    expect(clearField!.total[0]).toBe(0);
+    expect(clearField!.low[0]).toBe(0);
+    clearSampler.dispose();
+  });
+
   it('keeps valid total cloud when low cloud is unavailable, and leaves low unknown', async () => {
     const field = await sampler(() => ({ 'cloud-cover-total': { status: 'valid', value: 80 }, 'cloud-cover-low': { status: 'unavailable', value: null } })).load(build, 'f0', view);
     expect(field!.hasClouds).toBe(true);
@@ -47,6 +115,21 @@ describe('SynopticSampler eviction', () => {
 });
 
 describe('SynopticSampler horizon order', () => {
+  it('prioritizes +1..+8h scrub neighbors and multi-day same-hour jumps in pilotHorizonFrameOrder', () => {
+    const frames = Array.from({ length: 24 }, (_, idx) => {
+      const ts = new Date(Date.parse('2026-11-18T12:00:00Z') + idx * 3 * 3_600_000).toISOString();
+      return { id: `f${String(idx).padStart(3, '0')}`, validTime: ts, intervalStart: ts, intervalEnd: ts };
+    });
+    const artifacts = frames.map(f => ({ frame: f.id, layer: 'usable-lift-agl', tilesKey: `t/${f.id}` }));
+    const anchor = frames[0]!.id, order = pilotHorizonFrameOrder({ manifest: { frames, artifacts } } as unknown as PinnedBuild, anchor);
+    expect(order).not.toContain(anchor);
+    expect(order).toHaveLength(frames.length - 1);
+    // Immediate scrub neighbors come first.
+    expect(order[0]).toBe(frames[1]!.id);
+    // Day +2 same-hour frame (index 16 = +48h) is promoted ahead of distant off-hour frames like index 11 (+33h).
+    expect(order.indexOf(frames[16]!.id)).toBeLessThan(order.indexOf(frames[11]!.id));
+  });
+
   it('warms frames in the app frame intent when it leads with the anchor', async () => {
     const frames = ['f0', 'f1', 'f2', 'f3'].map((id, hour) => ({ id, validTime: new Date(Date.UTC(2026, 0, 1, hour)).toISOString() }));
     const hinted = { ...build, manifest: { ...build.manifest, frames, mapFrameCount: 4, descriptors: { maxSampleValues: 1 } } } as unknown as PinnedBuild;

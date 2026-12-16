@@ -66,7 +66,6 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
 
   afterEach(() => {
     render(null, host);
-    vi.restoreAllMocks();
     vi.useRealTimers();
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;

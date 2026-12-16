@@ -4,7 +4,7 @@ import type { Grid } from '@av/contracts/geometry';
 import { LAYER_IDS, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { MAP_THEMES } from '../../themes/registry';
 import { colourTexel, liftRamp } from './lift-colour';
 import { fieldKind, liftKind } from './numeric-kinds';

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { addProtocol, type Map } from 'maplibre-gl';
 import { createPreparationBudget, type RasterTileProtocol } from '@av/client';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { RasterOverlay, type RasterOverlayOptions } from './raster-overlay';
 import type { OverlayState } from '../../channels/overlay-state';
 
@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const overlay of live.splice(0)) overlay.destroy();
-  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+  vi.clearAllTimers(); vi.useRealTimers();
 });
 
 it('prepares the sibling source before warming additional frames', async () => {

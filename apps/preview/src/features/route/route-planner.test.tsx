@@ -4,8 +4,8 @@ import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/co
 import { starReasonCode } from '@av/soaring';
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { northbound, departureBuild, delayedStorm } from '~tests/route-flight-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createStartup } from '../../app/startup';
 import { createUrlWiring } from '../../app/url-wiring';
 import type { PreviewOps } from '../../app/display-ops';
@@ -130,7 +130,6 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
     expect(undo().disabled).toBe(true);
   } finally {
     session.restore(null, false);
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -181,7 +180,6 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
     expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
   } finally {
     session.restore(null, false);
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -607,7 +605,6 @@ it.each([
     session.restore(null, false);
     read.mockRestore();
     terrain.mockRestore();
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -736,7 +733,6 @@ describe('route planner parent warnings and known hazards across pack failures (
       readSpy.mockRestore();
       groundSpy.mockRestore();
       parentSpy.mockRestore();
-      vi.unstubAllGlobals();
       void win.happyDOM.close();
     }
   });
@@ -803,7 +799,6 @@ describe('route planner parent warnings and known hazards across pack failures (
       session.restore(null, false);
       readSpy.mockRestore();
       groundSpy.mockRestore();
-      vi.unstubAllGlobals();
       void win.happyDOM.close();
     }
   });

@@ -222,51 +222,34 @@ it('withholds packWhole when a live build records missing lift chunks or route b
   expect(packWhole(legacyRouteIncomplete, now, served)).toBe(false);
 });
 
-it('reports actual run age and retained status when a model drops out after 6 hours', () => {
-  const initial = Date.UTC(2026, 11, 3, 12, 0, 0);
-  const sixHoursLater = initial + 6 * 3_600_000;
-  const retainedGfs: PackBuild = {
-    model: 'gfs',
-    buildId: 'gfs-20261203T120000Z',
-    cycle: '2026-12-03T12:00:00.000Z',
-    throughMs: sixHoursLater + 72 * 3_600_000,
-    held: true,
-    heldAt: initial,
-    retained: true
-  };
-  const retainedPack: Pack = {
-    ...makePack('alps', [6, 45, 7, 46], [], [retainedGfs], initial),
-    whole: true,
-    syncedAt: initial,
-    checkedAt: sixHoursLater
-  };
+const H = 3_600_000, at = Date.UTC(2026, 11, 6, 12);
+const run = (heldAt: number | undefined, more: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: `b${heldAt}`, cycle: '2026-12-06T06:00:00.000Z', throughMs: at, held: true, heldAt, ...more });
+const synced = (ago: number) => ({ createdAt: 0, syncedAt: at - ago, builds: [run(0)] });
+it.each([
+  ['20 s after its sync', synced(20_000), 'just now'],
+  ['a minute after', synced(60_000), '1 min ago'],
+  ['59 min 59 s after', synced(59 * 60_000 + 59_000), '59 min ago'],
+  ['an hour after', synced(H), '1 h ago'],
+  ['47 h after', synced(47 * H), '47 h ago'],
+  ['48 h after', synced(48 * H), '2 d ago'],
+  ['9 days after', synced(216 * H), '9 d ago'],
+  ['no timed sync: its newest held run', { createdAt: 0, builds: [run(at - 2 * H), run(at - 600_000), run(at - 1_000, { held: false })] }, '10 min ago'],
+  ['a run stored after its last finished sync', { createdAt: 0, syncedAt: at - 48 * H, builds: [run(at - 300_000)] }, '5 min ago'],
+  ['a run without heldAt: the pack\'s creation', { createdAt: at - 72 * H, builds: [run(undefined)] }, '3 d ago'],
+  ['no held run', { createdAt: at, syncedAt: at, builds: [run(at, { held: false })] }, null],
+  ['a clock set back', { createdAt: at, syncedAt: at + 5_000, builds: [run(at)] }, 'just now'],
+  // A retained run (its model dropped out) gives its own age, whatever the sync stamp or a fresher model beside it.
+  ['a retained run checked now', { createdAt: 0, syncedAt: at, builds: [run(at - 6 * H, { retained: true })] }, '6 h ago'],
+  ['a retained run beside a fresh model', { createdAt: 0, syncedAt: at, builds: [run(at - 6 * H, { retained: true }), run(at, { model: 'icon-eu' })] }, '6 h ago'],
+  ['a retained run without heldAt: its cycle', { createdAt: 0, syncedAt: at, builds: [run(undefined, { retained: true, cycle: new Date(at - 6 * H).toISOString() })] }, '6 h ago']
+] as const)('packAge: %s', (_label, pack, age) => {
+  expect(packAge(pack, at)).toBe(age);
+});
 
-  expect(packRetained(retainedPack)).toBe(true);
-  expect(packAge(retainedPack, sixHoursLater)).toBe('6 h ago');
-  // Even if syncedAt was stamped at check time, retained builds still report their actual run age.
-  expect(packAge({ ...retainedPack, syncedAt: sixHoursLater }, sixHoursLater)).toBe('6 h ago');
-
-  // Multi-model pack: a freshly updated model does not mask a 6 h-old retained model.
-  const freshIcon: PackBuild = {
-    model: 'icon-eu',
-    buildId: 'icon-20261203T180000Z',
-    cycle: '2026-12-03T18:00:00.000Z',
-    throughMs: sixHoursLater + 48 * 3_600_000,
-    held: true,
-    heldAt: sixHoursLater
-  };
-  const mixedPack: Pack = { ...retainedPack, builds: [retainedGfs, freshIcon] };
-  expect(packRetained(mixedPack)).toBe(true);
-  expect(packAge(mixedPack, sixHoursLater)).toBe('6 h ago');
-
-  // Legacy retained build without heldAt falls back to its cycle timestamp.
-  const legacyRetained: PackBuild = { ...retainedGfs, heldAt: undefined };
-  expect(packAge({ ...retainedPack, builds: [legacyRetained] }, sixHoursLater)).toBe('6 h ago');
-
-  // Backward compatibility: stored packs without checkedAt/retained behave as before.
-  const legacyPack = makePack('legacy', [6, 45, 7, 46], [], [gfsBuild('gfs-legacy', sixHoursLater)], sixHoursLater);
-  expect(packRetained(legacyPack)).toBe(false);
-  expect(packAge(legacyPack, sixHoursLater)).toBe('1 min ago');
+it('marks a pack retained while any of its runs is', () => {
+  const pack = (...builds: PackBuild[]) => makePack('alps', [6, 45, 7, 46], [], builds, at);
+  expect(packRetained(pack(run(at - 6 * H, { retained: true }), run(at, { model: 'icon-eu' })))).toBe(true);
+  expect(packRetained(pack(run(at)))).toBe(false);
 });
 
 it('invalidates packWhole when AIRSPACE_TAG or SITE_TILES.version changes and handles empty AIRSPACE_TAG', () => {

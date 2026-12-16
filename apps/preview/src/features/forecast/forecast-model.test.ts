@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LayerId } from '@av/contracts/layers';
-import { fixtureBuild, rasterFreeBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { activeLayer, committedFrame, drawable, layerOptions, markFieldless, markFieldMissing, markLiftUnsupported, markNumericUnavailable, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
 
 describe('committedFrame', () => {

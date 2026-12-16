@@ -1,7 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController } from '../features/navigation/history-controller';
 import { committedFrame, keptRequest } from '../features/forecast/forecast-model';
 import { createPreviewStore } from '../stores/app-store';
@@ -57,7 +57,6 @@ function setup(shown: GeoPoint | null = null, center = site) {
   return { build, store, zone, forecast, history, point, load, writes, location, ops, commands: createCommands(ctx, ops) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
 
 it.each(['time', 'model'] as const)('keeps an explicit %s choice after the restored point opens while its forecast still loads', async choice => {
   const test = setup();

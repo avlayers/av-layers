@@ -10,11 +10,9 @@
     "./frame": "./src/frame.ts",
     "./refinement": "./src/refinement.ts",
     "./sampler": "./src/sampler.ts",
-    "./sample-pack": "./src/sample-pack.ts",
     "./inputs": "./src/inputs.ts",
     "./direct-scalars": "./src/direct-scalars.ts",
     "./wind": "./src/wind.ts",
-    "./provenance.json": "./provenance.json",
     "./intervals": "./src/intervals.ts"
   },
   "dependencies": {

@@ -1,13 +1,14 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
   renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame, validateOverviewMode } from '@av/contracts/wind-data';
-import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
+import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client';
 import { decodePackedWindChunk } from '@av/forecast/wind';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../apps/batch/src/http-body.js';
 import { connectFailure } from '../apps/batch/src/retriable.js';
+import { UNREADABLE_MAP_DATA } from '../apps/api/src/problem.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 function invariant(condition: unknown, message: string): asserts condition {
@@ -187,8 +188,7 @@ function decodePublished<T>(decode: () => T): T {
   catch (error) { throw new InvalidApiResponseError(String(error)); }
 }
 
-/** The API's `publication-invalid` details for map-data whose digest checks out but whose format this Worker cannot parse (apps/api/src/wind-data.ts). */
-const UNREADABLE_MAP_DATA = new Set(['Invalid wind descriptor', 'Invalid wind frame descriptor']);
+const UNREADABLE = new Set<string>(Object.values(UNREADABLE_MAP_DATA));
 
 /** One live serving check for deployment and monitoring, pinned to a single immutable build. */
 export async function probeApi(options: {
@@ -264,7 +264,7 @@ export async function probeApi(options: {
     if (options.allowSupersededMapData && reply.status === 503) {
       const problem = await reply.json().catch(() => null) as { title?: string; detail?: string } | null;
       // Only a descriptor this Worker cannot parse is an older or newer format; digest, identity and grid faults fail the gate.
-      if (problem?.title === 'publication-invalid' && UNREADABLE_MAP_DATA.has(problem.detail ?? '')) {
+      if (problem?.title === 'publication-invalid' && UNREADABLE.has(problem.detail ?? '')) {
         console.warn(`Deployment warning: ${options.model} build ${manifest.buildId} has map data this Worker cannot read; numeric wind and the lift map wait for its next build`);
         return manifest;
       }
@@ -358,7 +358,7 @@ export async function verifyApiDeployment(options: {
  * answer, `required` fails; otherwise no model is held to its earlier availability.
  */
 export async function availableModels(options: { baseUrl: string; signal?: AbortSignal; fetchImpl?: typeof fetch; required?: boolean; retries?: number; delayMs?: number }): Promise<Map<string, string | undefined>> {
-  const client = new ApiClient({ baseUrl: options.baseUrl.replace(/\/+$/, ''), fetchImpl: options.fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS });
+  const client = new ApiClient({ baseUrl: options.baseUrl.replace(/\/+$/, ''), fetchImpl: options.fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS, retryDelayMs: options.delayMs });
   try {
     const { models } = await pRetry(() => client.catalogResponse({ signal: options.signal }), { retries: options.retries ?? 3, minTimeout: options.delayMs ?? 5000, factor: 1, signal: options.signal });
     return new Map(models.filter(entry => entry.available).map(entry => [entry.model, entry.expiresAt]));

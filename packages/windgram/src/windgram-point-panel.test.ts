@@ -9,8 +9,7 @@ import { renderWindgramKey } from './windgram-key.ts';
 import { windgramSeriesDefinitions } from './windgram-view.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
-import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dayView, forecastOf, level, merged, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { add, dayView, fixture, forecastOf, level, merged, point, set, stitchedView, tile } from '~tests/windgram-harness.ts';
 
 
 const keyHost = (el: Element) => (key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));

@@ -5,6 +5,14 @@ locks scope per environment and model (`forecast-<env>-<model>`), so different
 models run in parallel while same-model builds serialize. For incident triage and
 recovery steps, see [runbook](runbook.md).
 
+## Deployments
+
+Live applications: [Windmark](https://www.windmark.app/) (Pages origin:
+[windy-av-preview.pages.dev](https://windy-av-preview.pages.dev/)) and
+[API documentation](https://windy-av-api-production.jdorrance.workers.dev/docs).
+The [Actions history](https://github.com/avlayers/av-layers/actions) records
+verification, deployments, forecasts, and terrain imports.
+
 ## Set up an environment
 
 Configure repository secret `CLOUDFLARE_ACCOUNT_ID` and protected `staging` /

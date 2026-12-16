@@ -120,21 +120,6 @@ export function lookupPagedSparseBlock(bytes: Uint8Array, slot: number): PagedSp
   };
 }
 
-/** Output and halo bits for one cell, matching `sparseCoverageLookup` on the same directory. @internal */
-export function lookupPagedSparseCell(bytes: Uint8Array, grid: PagedSparseGrid, x: number, y: number): { output: boolean; halo: boolean; block: PagedSparseBlock } | null {
-  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || y < 0 || y >= grid.height) return null;
-  if (grid.wrapLongitude) x = ((x % grid.width) + grid.width) % grid.width;
-  else if (x < 0 || x >= grid.width) return null;
-  const columns = Math.ceil(grid.width / SAMPLE_BLOCK_SIZE);
-  const slot = Math.floor(y / SAMPLE_BLOCK_SIZE) * columns + Math.floor(x / SAMPLE_BLOCK_SIZE);
-  const block = lookupPagedSparseBlock(bytes, slot);
-  if (!block) return null;
-  const local = (y % SAMPLE_BLOCK_SIZE) * SAMPLE_BLOCK_SIZE + (x % SAMPLE_BLOCK_SIZE);
-  const bit = 1 << (local & 7), offset = local >> 3;
-  const output = (block.output[offset]! & bit) !== 0, halo = (block.halo[offset]! & bit) !== 0;
-  return output || halo ? { output, halo, block } : null;
-}
-
 export async function encodePagedSparseCoverage(coverage: SparseCoverage, grid: PagedSparseGrid, coverageHash: string, sparseSha256: string): Promise<{ root: PagedSparseRoot; rootBytes: Uint8Array; pages: Uint8Array[] }> {
   if (grid.width !== coverage.width || grid.height !== coverage.height || grid.wrapLongitude !== coverage.wrapLongitude) throw new Error('Paged sparse grid mismatch');
   if (!/^[a-f0-9]{64}$/.test(coverageHash) || !/^[a-f0-9]{64}$/.test(sparseSha256) || coverage.gridHash.length !== 64) throw new Error('Paged sparse identity mismatch');

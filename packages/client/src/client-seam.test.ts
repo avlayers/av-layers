@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import { outlineMeetsView } from './client-view.js';
 import { coverageParallels, seamLabel, seamLines, syncCoverageSeam, SEAM_HALO_ID, SEAM_LABEL_ID, SEAM_LINE_ID, SEAM_SOURCE_ID, type SeamMap } from './client-seam.js';
-import { fixtureBuild } from '../../../tests/forecast-fixture.js';
+import { fixtureBuild } from '~tests/forecast-fixture.js';
 
 it('draws coverage parallels off exact ±180 and leaves a wrapped grid without a ring', () => {
   const gfs = getProduct('gfs')!.grid;

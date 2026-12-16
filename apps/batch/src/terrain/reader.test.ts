@@ -3,12 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sparseCoverageFromDense } from '@av/contracts';
-import { coverageDescriptor as descriptorOf, sparseTerrainTarget } from '../../../../tests/sources-terrain.js';
+import { coverageDescriptor as descriptorOf, sparseTerrainTarget } from '~tests/sources-terrain.js';
 import { createTerrainReadBudget, createTerrainReader, TERRAIN_READ_LIMITS } from './reader';
 import * as terrainReader from './reader';
 import { ASSET_MAX_BYTES, dataIdentity, encodeJson, TERRAIN_BATCH_POINTS, TERRAIN_PACKING, TERRAIN_SOURCE, type TerrainCatalog, type TerrainGeometry, type TerrainTile } from './contract';
 import { sha256 } from '../local-file.js';
-import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 import { PREPARED_TERRAIN_METHOD, prepareSparseTerrain, readSparsePreparedTerrain, validateSparsePreparedTerrain } from './sparse';
 import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './staging';
 import * as terrainSource from './source.js';
@@ -21,7 +21,7 @@ beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(terrainSource, 'verifyTerrainC
 type Fixture = { south?: number; west?: number; width?: number; height?: number; registration?: 1 | 2; nodata?: number | null; value?: (lat: number, lon: number, row: number, col: number) => number };
 const ramp = (lat: number, lon: number) => -50 + lat * 100 + lon * 10;
 /** Reads a prepared terrain asset in full from storage. */
-const read = (storage: TerrainTestStorage) => async (asset: { key: string; bytes: number }) => (await storage.get(asset.key, undefined, asset.bytes))!.bytes;
+const read = (storage: MemoryStorage) => async (asset: { key: string; bytes: number }) => (await storage.get(asset.key, undefined, asset.bytes))!.bytes;
 async function collect<T>(values: AsyncIterable<T>): Promise<T[]> {
   const result: T[] = [];
   for await (const value of values) result.push(value);
@@ -76,11 +76,11 @@ function tiledFixture(input: Fixture = {}): { tile: TerrainTile; bytes: Uint8Arr
   } };
 }
 function setup(...inputs: Fixture[]) {
-  const storage = new TerrainTestStorage();
+  const storage = new MemoryStorage();
   const fixtures = (inputs.length ? inputs : [{}]).map(tiledFixture);
-  for (const fixture of fixtures) storage.objects.set(fixture.tile.asset.key, fixture.bytes);
+  for (const fixture of fixtures) storage.set(fixture.tile.asset.key, fixture.bytes);
   const inventory = Buffer.from(fixtures.map(fixture => fixture.tile.id).sort().join('\n') + '\n'), inventorySha256 = sha256(inventory);
-  storage.objects.set(`terrain/inventories/${inventorySha256}.txt`, inventory);
+  storage.set(`terrain/inventories/${inventorySha256}.txt`, inventory);
   const catalog: TerrainCatalog = { version: 1, source: TERRAIN_SOURCE, packing: TERRAIN_PACKING, inventorySha256, dataId: '', tiles: fixtures.map(fixture => fixture.tile).sort((a, b) => a.id.localeCompare(b.id)) };
   catalog.dataId = dataIdentity(catalog);
   return { storage, catalog };
@@ -161,7 +161,7 @@ describe('native terrain reader', () => {
     input.storage.objects.delete(key);
     const missing = closing(await createTerrainReader(input));
     await expect(missing.sample(5.5, 5.5)).rejects.toThrow('inventory snapshot missing or corrupt');
-    input.storage.objects.set(key, Buffer.from('corrupt'));
+    input.storage.set(key, Buffer.from('corrupt'));
     const corrupt = closing(await createTerrainReader(input));
     await expect(corrupt.sample(5.5, 5.5)).rejects.toThrow('inventory snapshot missing or corrupt');
   });
@@ -181,9 +181,9 @@ describe('native terrain reader', () => {
   });
 
   it('rejects a same-size COG replaced before the first read', async () => {
-    const input = setup(), tile = input.catalog.tiles[0], changed = input.storage.objects.get(tile.asset.key)!.slice();
+    const input = setup(), tile = input.catalog.tiles[0], changed = input.storage.bytes(tile.asset.key)!.slice();
     new DataView(changed.buffer, changed.byteOffset, changed.byteLength).setFloat32(2048 + (512 + 1) * 4, 9999, true);
-    input.storage.objects.set(tile.asset.key, changed);
+    input.storage.set(tile.asset.key, changed);
     const head = input.storage.head.bind(input.storage);
     vi.spyOn(input.storage, 'head').mockImplementation(async (...args) => { const result = await head(...args); return result && { ...result, metadata: { sha256: tile.asset.sha256 } }; });
     const reader = closing(await createTerrainReader(input));
@@ -192,12 +192,12 @@ describe('native terrain reader', () => {
 
   it('rejects a replacement during a bounded identity proof', async () => {
     const input = setup({ width: 1024 }), tile = input.catalog.tiles[0], original = input.storage.get.bind(input.storage);
-    const changed = input.storage.objects.get(tile.asset.key)!.slice();
+    const changed = input.storage.bytes(tile.asset.key)!.slice();
     changed[changed.length - 1] ^= 1;
     let reads = 0;
     vi.spyOn(input.storage, 'get').mockImplementation(async (...args) => {
       const result = await original(...args);
-      if (++reads === 1) input.storage.objects.set(tile.asset.key, changed);
+      if (++reads === 1) input.storage.set(tile.asset.key, changed);
       return result;
     });
     const reader = closing(await createTerrainReader({ ...input, limits: { maxRangeBytes: 1024 * 1024 } }));
@@ -238,14 +238,14 @@ describe('native terrain reader', () => {
     expect(await second.sampleBatch!([{ latitude: 0.75, longitude: 0.25 }])).toEqual([{ elevationM: 27.5, source: 'dem' }]);
     second.close();
     expect(get.mock.calls.filter(call => call[1]?.offset === 0 && call[1].length === tile.asset.bytes)).toHaveLength(1);
-    const changed = input.storage.objects.get(tile.asset.key)!.slice(); changed[changed.length - 1] ^= 1;
-    input.storage.objects.set(tile.asset.key, changed);
+    const changed = input.storage.bytes(tile.asset.key)!.slice(); changed[changed.length - 1] ^= 1;
+    input.storage.set(tile.asset.key, changed);
     const third = closing(await createTerrainReader({ ...input, budget }));
     await expect(third.sampleBatch!([{ latitude: 0.75, longitude: 0.25 }])).rejects.toThrow('changed terrain asset');
   });
 
   it('verifies local COG bytes and rejects a same-size replacement', async () => {
-    const input = setup(), tile = input.catalog.tiles[0], bytes = input.storage.objects.get(tile.asset.key)!;
+    const input = setup(), tile = input.catalog.tiles[0], bytes = input.storage.bytes(tile.asset.key)!;
     const directory = await mkdtemp(join(tmpdir(), 'terrain-identity-'));
     try {
       const storage = localTerrainStorage(directory);
@@ -325,12 +325,12 @@ describe('native terrain reader', () => {
       const { sourceIntegrity: _, ...oldDescriptor } = structuredClone(packed.descriptor);
       for (const asset of [...oldDescriptor.files.elevationM, ...oldDescriptor.files.valid]) {
         const oldKey = `${oldPrefix}/${asset.key.split('/').at(-1)}`;
-        input.storage.objects.set(oldKey, input.storage.objects.get(asset.key)!);
+        input.storage.set(oldKey, input.storage.bytes(asset.key)!);
         input.storage.objects.delete(asset.key);
         asset.key = oldKey;
       }
       const oldManifest = encodeJson(oldDescriptor), oldRef = { key: `${oldPrefix}/manifest.json`, bytes: oldManifest.length, sha256: sha256(oldManifest), arrayBytes: ref.arrayBytes };
-      input.storage.objects.set(oldRef.key, oldManifest);
+      input.storage.set(oldRef.key, oldManifest);
       input.storage.objects.delete(ref.key);
       await expect(readSparsePreparedTerrain(oldRef, read(input.storage), grid, coverage, coverageDescriptor)).rejects.toThrow();
       const head = vi.spyOn(input.storage, 'head');
@@ -351,7 +351,7 @@ describe('native terrain reader', () => {
       expect((await prepareSparseTerrain({ ...input, grid, coverage: different, coverageDescriptor: differentDescriptor })).key).not.toBe(ref.key);
       const otherPolicy = Buffer.from(JSON.stringify({ ...JSON.parse(coverageDescriptor.toString()), policy: 'other' }));
       expect((await prepareSparseTerrain({ ...input, grid, coverage, coverageDescriptor: otherPolicy })).key).not.toBe(ref.key);
-      const corrupted = input.storage.objects.get(packed.descriptor.files.valid[0].key)!; corrupted[0] ^= 1;
+      const corrupted = input.storage.bytes(packed.descriptor.files.valid[0].key)!; corrupted[0] ^= 1;
       await expect(prepareSparseTerrain({ ...input, grid, coverage, coverageDescriptor })).rejects.toThrow('integrity mismatch');
       const rejectedOut = await mkdtemp(join(tmpdir(), 'av-sparse-rejected-'));
       try { await expect(stageSparsePreparedTerrain({ ref, storage: input.storage, out: rejectedOut, grid, coverage, coverageDescriptor })).rejects.toThrow('integrity mismatch'); }
@@ -449,13 +449,13 @@ describe('native terrain reader', () => {
         if (name.startsWith('elevation-')) new DataView(bytes.buffer).setFloat32(0, i + 42.5, true);
         else bytes[0] = 1;
         const key = `${prefix}/${name}`;
-        input.storage.objects.set(key, bytes);
+        input.storage.set(key, bytes);
         list.push({ key, bytes: bytes.length, sha256: sha256(bytes) });
       }
     }
     const manifest = encodeJson({ version: 2, dataId: input.catalog.dataId, method: PREPARED_TERRAIN_METHOD, grid, gridHash, coverageHash, layoutVersion: 1, oceanCoverage: 'verified', sourceIntegrity: 'sha256-before-sampling-v1', cells, source: input.catalog.source, files });
     const ref = { key: `${prefix}/manifest.json`, bytes: manifest.length, sha256: sha256(manifest), arrayBytes: cells * 5 };
-    input.storage.objects.set(ref.key, manifest);
+    input.storage.set(ref.key, manifest);
     const out = await mkdtemp(join(tmpdir(), 'av-sparse-chunks-'));
     try {
       const checked = await validateSparsePreparedTerrain(ref, read(input.storage), grid, coverage, coverageDescriptor);
@@ -503,7 +503,7 @@ describe('native terrain reader', () => {
     const reader = await createTerrainReader({ ...input, budget });
     await reader.sampleBatch!([{ latitude: 0.75, longitude: 0.25 }]);
     reader.close();
-    const bytes = input.storage.objects.get(input.catalog.tiles[0].asset.key)!;
+    const bytes = input.storage.bytes(input.catalog.tiles[0].asset.key)!;
     bytes[bytes.length - 1] ^= 1;
     const next = closing(await createTerrainReader({ ...input, budget }));
     await expect(next.sampleBatch!([{ latitude: 0.75, longitude: 0.25 }])).rejects.toThrow('Missing or changed terrain asset');
@@ -571,9 +571,9 @@ describe('native terrain reader', () => {
     await reader.sample(0.75, 0.25);
     await reader.sample(1.75, 0.25);
     const key = input.catalog.tiles.find(tile => tile.south === 0)!.asset.key;
-    const changed = input.storage.objects.get(key)!.slice();
+    const changed = input.storage.bytes(key)!.slice();
     changed[changed.length - 1] ^= 1;
-    input.storage.objects.set(key, changed);
+    input.storage.set(key, changed);
     await expect(reader.sample(0.75, 0.25)).rejects.toThrow('changed terrain asset');
   });
 

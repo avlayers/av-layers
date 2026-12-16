@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { fixtureBuild, rasterFreeBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, PALETTES } from '@av/contracts/layers';
 import { THEME_OPTIONS } from '../../themes/registry';
 import type { LayerId } from '@av/contracts/layers';
-import { NORTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { convergenceLinesNote, fieldNotes, legendModel, linesNote } from './legend-model';

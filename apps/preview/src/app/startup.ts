@@ -11,11 +11,11 @@ import {
   parseWindPreferences,
   serializeWindPreferences,
   WIND_STORAGE_KEY,
-  WIND_STOPS,
   type StoredWindPreferences,
   type WindControlState,
   type WindReference
 } from '../features/wind/wind-model';
+import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
@@ -184,7 +184,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
   const initialFixedHeight = query.reference === 'agl' && typeof display.windHeight === 'number'
     ? display.windHeight
-    : storedWind?.fixedHeight ?? WIND_STOPS[0]!;
+    : storedWind?.fixedHeight ?? WIND_HEIGHTS[0];
   const initialFixedMslHeight = query.reference === 'msl' && typeof display.windHeight === 'number'
     ? display.windHeight
     : storedWind?.fixedMslHeight;

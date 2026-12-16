@@ -14,9 +14,9 @@ import { assertValidatedBuild } from './validate.js';
 import { sha256 } from './local-file.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
 import golden from './whole-domain/fixtures/golden-parity.json' with { type: 'json' };
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 const CYCLE = '2026-06-21T12:00:00.000Z';
 const wrapping: Grid = { kind: 'regular-latlon', width: 18, height: 3, earthRadiusM: 6371229, lon0: -180, lat0: 72, dx: 20, dy: -1, wrapLongitude: true };
@@ -31,7 +31,7 @@ function configured(model: string, grid: Grid, bounds: ProductDefinition['bounds
 }
 
 it('rejects invalid product shapes before opening a provider or writing coverage', async () => {
-  const out = await tempRoot('whole-domain-parity'), product = configured('gfs', regional, [10, 70, 12, 72]), mask = denseFixtureMask(product, regional);
+  const out = await temp.dir('av-whole-domain-parity-'), product = configured('gfs', regional, [10, 70, 12, 72]), mask = denseFixtureMask(product, regional);
   const open = vi.fn<ForecastProvider['open']>(async () => { throw new Error('Provider must not open'); });
   const provider = { id: 'fixture', provider: 'Synthetic', maxLevels: 3, open };
   const invalid = [
@@ -53,7 +53,7 @@ it.each([
   { model: 'icon-eu', grid: regional, bounds: [10, 70, 12, 72], lat: 71.5, lon: 10.5 },
   { model: 'rrfs', grid: gridSchema.parse(lambert.grid), bounds: [-180, -85, 180, 85], lat: 45, lon: -90 }
 ] satisfies { model: keyof typeof golden.models; grid: Grid; bounds: ProductDefinition['bounds']; lat: number; lon: number }[])('preserves $model scalar records and profiles from the baseline through sharded assembly', async ({ model, grid, bounds, lat, lon }) => {
-  const serial = await tempRoot('whole-domain-parity'), parallel = await tempRoot('whole-domain-parity');
+  const serial = await temp.dir('av-whole-domain-parity-'), parallel = await temp.dir('av-whole-domain-parity-');
   const product = configured(model, grid, bounds), mask = denseFixtureMask(product, grid);
   const close = vi.fn(async () => {});
   const provider = syntheticProvider(grid, { cycle: CYCLE, close, modelLevels: product.capabilities.verticalCoordinate === 'model-levels' });

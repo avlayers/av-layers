@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { createPreparationBudget } from '@av/client';
 import { preparationBudgetBytes } from '../../app/memory-budget';
@@ -95,11 +95,7 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     });
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('bounds cloud and rain cuff bitmap bytes through 48-frame wet scrub, day jump, and return pans under 128 MiB budget', () => {
+  it('bounds cloud and rain cuff bitmap bytes through a 16-frame wet scrub, day jump, and return pans under 128 MiB budget', () => {
     const budget = createPreparationBudget(preparationBudgetBytes(4), { foregroundReserveBytes: 24 * MIB });
     expect(budget.limit).toBe(128 * MIB);
     expect(budget.backgroundLimit).toBe(104 * MIB);
@@ -140,8 +136,8 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
       expect(rainUpload.coordinates[0]).toEqual([bounds.west, bounds.north]);
     };
 
-    // 1. 48-frame wet scrub at home viewport.
-    for (let i = 0; i < 48; i++) {
+    // 1. 16-frame wet scrub at home viewport: past the ~6 MiB background window by frame 12.
+    for (let i = 0; i < 16; i++) {
       paintBoth(`f${String(i).padStart(3, '0')}`, 'home', homeBounds);
     }
     const snapAfterScrub = budget.snapshot();

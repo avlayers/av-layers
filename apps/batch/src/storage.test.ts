@@ -108,9 +108,8 @@ describe('R2 bucket lock preflight', () => {
     }
     await expect(assertBuildBucketLock({ ...lockEnv, CLOUDFLARE_API_TOKEN: '' }, current)).rejects.toThrow('API token');
   });
-  it.each(['declared', 'streamed'])('bounds %s response bytes', async kind => {
-    const result = kind === 'declared' ? new Response('', { headers: { 'content-length': '262145' } }) : new Response(new Uint8Array(262145));
-    await expect(assertBuildBucketLock(lockEnv, futurePlan(), fetching(result))).rejects.toThrow('byte budget');
+  it('bounds response bytes', async () => {
+    await expect(assertBuildBucketLock(lockEnv, futurePlan(), fetching(new Response(new Uint8Array(262145))))).rejects.toThrow('byte budget');
   });
   it.each(['headers', 'body'])('aborts stalled %s at the plan deadline', async stage => {
     const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {

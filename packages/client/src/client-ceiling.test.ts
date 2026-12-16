@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { deriveLift, deriveNativeColumnDiagnostics, finishStarRating, rateStarColumn, SINK_RATE_MPS, usableLiftTopM, windFromComponents, type StarRatingInput } from '@av/soaring';
-import { fixtureBuild } from '../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { routeSampleValues, usableCeilingM } from './client-route';
 import { pointCardValues } from './client-view';
 

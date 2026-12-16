@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { FIELD_CHUNK_BYTES, WIND_FINE_CELL_BYTES, fieldLevelOffsets, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
-import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
+import { fixtureBuild } from '~tests/forecast-fixture.ts';
 import { FieldMapSource, fieldValue } from './client-field-map.ts';
 import { WindDataCache } from './client-wind.ts';
 

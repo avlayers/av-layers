@@ -6,9 +6,10 @@ import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { getProduct, PRODUCTS } from './products.js';
 
-// The star layers and method as earlier builds published them, from the code that published them.
-const publishedStar = (generation: LegacyStar): Record<string, unknown> =>
-  JSON.parse(readFileSync(new URL(`./fixtures/star-${generation}-descriptors.json`, import.meta.url), 'utf8'));
+// The star layers and method as earlier builds published them, from the code that published them. v13 is v14 under its own id.
+const starFixture = (generation: LegacyStar) => readFileSync(new URL(`./fixtures/star-${generation}-descriptors.json`, import.meta.url), 'utf8');
+const publishedStar = (generation: LegacyStar): Record<string, unknown> => JSON.parse(generation === 'v13'
+  ? starFixture('v14').replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"') : starFixture(generation));
 it.each(['gfs', 'icon', 'hrdps'].flatMap(modelId => LEGACY_STARS.map(generation => [modelId, generation] as const)))(
   'regenerates the %s star descriptors that %s builds published', (modelId, generation) => {
     const descriptors = createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!, { legacyStar: generation });

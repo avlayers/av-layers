@@ -4,16 +4,16 @@ import { encodeJson, parseJson, terrainCatalogSchema } from './contract.js';
 import { sha256 } from '../local-file.js';
 import { finalizeTerrainCatalog, syncTerrainShard, terrainImportId } from './ingest.js';
 import { parseSourceInventory } from './source.js';
-import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '~tests/memory-storage.js';
 
 /** Import storage that refuses bucket-wide listing and deletion. */
-class ImportStorage extends TerrainTestStorage {
+class ImportStorage extends MemoryStorage {
   override async list(): Promise<never> { throw new Error('Terrain import must not list the entire bucket'); }
   override async delete(): Promise<never> { throw new Error('Terrain import must not delete objects'); }
 }
 function memoryStorage() {
-  const store: ObjectStorage = new ImportStorage();
-  return { store, objects: (store as ImportStorage).objects };
+  const storage = new ImportStorage(), store: ObjectStorage = storage;
+  return { store, storage };
 }
 
 function fixture(count = 3) {
@@ -50,59 +50,59 @@ describe('global terrain ingestion', () => {
   });
 
   it('partitions every tile, resumes verified assets, and publishes the catalog last', async () => {
-    const { store, objects } = memoryStorage(), input = fixture();
-    objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
+    const { store, storage } = memoryStorage(), input = fixture();
+    storage.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
     const first = await syncTerrainShard({ store, ...input, shardIndex: 0, shardCount: 2 });
     expect(first).toMatchObject({ completed: 2, reused: 0, total: 2 });
     await expect(finalizeTerrainCatalog({ store, inventory: input.inventory })).rejects.toThrow('incomplete');
-    expect([...objects.keys()].some(key => key.startsWith('terrain/catalogs/'))).toBe(false);
+    expect([...storage.objects.keys()].some(key => key.startsWith('terrain/catalogs/'))).toBe(false);
     await syncTerrainShard({ store, ...input, shardIndex: 1, shardCount: 2 });
     const retry = await syncTerrainShard({ store, ...input });
     expect(retry).toMatchObject({ completed: 0, reused: 3, total: 3 });
     expect(input.fetch).toHaveBeenCalledTimes(3);
     const reference = await finalizeTerrainCatalog({ store, inventory: input.inventory });
-    const catalog = parseJson(objects.get(reference.key)!, terrainCatalogSchema);
+    const catalog = parseJson(storage.bytes(reference.key)!, terrainCatalogSchema);
     expect(catalog.tiles.map(tile => tile.id)).toEqual(input.inventory.tiles.map(tile => tile.id));
-    expect(sha256(objects.get(reference.key)!)).toBe(reference.sha256);
+    expect(sha256(storage.bytes(reference.key)!)).toBe(reference.sha256);
     expect(await finalizeTerrainCatalog({ store, inventory: input.inventory })).toEqual(reference);
   });
 
   it('rejects altered bytes and never publishes a catalog from changed assets', async () => {
-    const { store, objects } = memoryStorage(), input = fixture(1);
-    objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
+    const { store, storage } = memoryStorage(), input = fixture(1);
+    storage.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
     await syncTerrainShard({ store, ...input });
-    const asset = [...objects.keys()].find(key => key.endsWith('.tif'))!;
-    objects.set(asset, new Uint8Array([9, 8, 7, 6]));
+    const asset = [...storage.objects.keys()].find(key => key.endsWith('.tif'))!;
+    storage.set(asset, new Uint8Array([9, 8, 7, 6]));
     await expect(syncTerrainShard({ store, ...input })).rejects.toThrow('asset changed');
     await expect(finalizeTerrainCatalog({ store, inventory: input.inventory })).rejects.toThrow('asset changed');
   });
 
   it('repairs a missing asset only when its original source and packed bytes still match', async () => {
-    const { store, objects } = memoryStorage(), input = fixture(1);
+    const { store, storage } = memoryStorage(), input = fixture(1);
     await syncTerrainShard({ store, ...input });
-    const asset = [...objects.keys()].find(key => key.endsWith('.tif'))!;
-    objects.delete(asset);
+    const asset = [...storage.objects.keys()].find(key => key.endsWith('.tif'))!;
+    storage.objects.delete(asset);
     const changedFetch = vi.fn(async () => new Response(new Uint8Array([2])));
     await expect(syncTerrainShard({ store, ...input, fetch: changedFetch })).rejects.toThrow('source changed');
     expect(input.repack).toHaveBeenCalledTimes(1);
     expect(await syncTerrainShard({ store, ...input })).toMatchObject({ completed: 1, reused: 0 });
-    expect(objects.has(asset)).toBe(true);
+    expect(storage.objects.has(asset)).toBe(true);
   });
 
   it('rejects foreign inventory receipts', async () => {
-    const { store, objects } = memoryStorage(), input = fixture(1);
-    objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
+    const { store, storage } = memoryStorage(), input = fixture(1);
+    storage.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
     await syncTerrainShard({ store, ...input });
-    const key = [...objects.keys()].find(key => key.includes('/imports/'))!;
-    const receipt = JSON.parse(Buffer.from(objects.get(key)!).toString());
+    const key = [...storage.objects.keys()].find(key => key.includes('/imports/'))!;
+    const receipt = JSON.parse(Buffer.from(storage.bytes(key)!).toString());
     receipt.inventorySha256 = 'a'.repeat(64);
-    objects.set(key, encodeJson(receipt));
+    storage.set(key, encodeJson(receipt));
     await expect(finalizeTerrainCatalog({ store, inventory: input.inventory })).rejects.toThrow('does not match');
   });
 
   it.each(['sync', 'finalize'] as const)('identifies a failed tile receipt read during %s without retrying it', async command => {
-    const { store, objects } = memoryStorage(), input = fixture(1), cause = new Error('aborted');
-    objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
+    const { store, storage } = memoryStorage(), input = fixture(1), cause = new Error('aborted');
+    storage.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
     const read = store.get.bind(store);
     store.get = vi.fn(async (...args: Parameters<ObjectStorage['get']>) => {
       if (args[0].includes('/imports/')) throw cause;
@@ -115,12 +115,12 @@ describe('global terrain ingestion', () => {
     expect(store.get).toHaveBeenCalledTimes(command === 'sync' ? 1 : 2);
     expect(input.fetch).not.toHaveBeenCalled();
     expect(input.repack).not.toHaveBeenCalled();
-    expect(objects.size).toBe(1);
+    expect(storage.objects.size).toBe(1);
   });
 
   it.each(['sync', 'finalize'] as const)('preserves caller cancellation during %s', async command => {
-    const { store, objects } = memoryStorage(), input = fixture(1), controller = new AbortController(), reason = new Error('caller stopped import');
-    objects.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
+    const { store, storage } = memoryStorage(), input = fixture(1), controller = new AbortController(), reason = new Error('caller stopped import');
+    storage.set(`terrain/inventories/${input.inventory.sha256}.txt`, input.raw);
     const read = store.get.bind(store);
     store.get = async (...args: Parameters<ObjectStorage['get']>) => {
       if (args[0].includes('/imports/')) { controller.abort(reason); throw new Error('read interrupted'); }
@@ -132,20 +132,20 @@ describe('global terrain ingestion', () => {
     await expect(promise).rejects.toBe(reason);
     expect(input.fetch).not.toHaveBeenCalled();
     expect(input.repack).not.toHaveBeenCalled();
-    expect(objects.size).toBe(1);
+    expect(storage.objects.size).toBe(1);
   });
 
   it('requires the pinned raw inventory and rejects a catalog with truncated coverage', async () => {
-    const { store, objects } = memoryStorage(), input = fixture(2);
+    const { store, storage } = memoryStorage(), input = fixture(2);
     await syncTerrainShard({ store, ...input });
     await expect(finalizeTerrainCatalog({ store, inventory: input.inventory })).rejects.toThrow('snapshot is missing or changed');
     const key = `terrain/inventories/${input.inventory.sha256}.txt`;
-    objects.set(key, Buffer.from('changed inventory'));
+    storage.set(key, Buffer.from('changed inventory'));
     await expect(finalizeTerrainCatalog({ store, inventory: input.inventory })).rejects.toThrow('snapshot is missing or changed');
-    objects.set(key, input.raw);
+    storage.set(key, input.raw);
     const truncated = { ...input.inventory, tiles: input.inventory.tiles.slice(0, 1) };
     await expect(finalizeTerrainCatalog({ store, inventory: truncated })).rejects.toThrow('complete source inventory');
-    expect([...objects.keys()].some(key => key.startsWith('terrain/catalogs/'))).toBe(false);
+    expect([...storage.objects.keys()].some(key => key.startsWith('terrain/catalogs/'))).toBe(false);
   });
 
   it('bounds admitted repacks and drains work after a failure', async () => {
@@ -165,7 +165,7 @@ describe('global terrain ingestion', () => {
   });
 
   it('cancels an active sibling repack on the first failure and preserves that failure', async () => {
-    const { store, objects } = memoryStorage(), input = fixture(4);
+    const { store, storage } = memoryStorage(), input = fixture(4);
     const cause = new Error('first packing failure');
     let secondStarted = () => {};
     const started = new Promise<void>(resolve => { secondStarted = resolve; });
@@ -183,16 +183,16 @@ describe('global terrain ingestion', () => {
     });
     expect(siblingAborted).toBe(true);
     expect(repack).toHaveBeenCalledTimes(2);
-    expect(objects.size).toBe(0);
+    expect(storage.objects.size).toBe(0);
   });
 
   it('does not publish a receipt when an upload fails', async () => {
-    const { store, objects } = memoryStorage(), input = fixture(1), cause = new Error('upload failed');
+    const { store, storage } = memoryStorage(), input = fixture(1), cause = new Error('upload failed');
     store.put = async () => { throw cause; };
     await expect(syncTerrainShard({ store, ...input })).rejects.toMatchObject({
       message: `Terrain ${input.inventory.tiles[0].id}: write terrain asset failed: upload failed`, cause
     });
-    expect(objects.size).toBe(0);
+    expect(storage.objects.size).toBe(0);
   });
 
   it('validates shard and concurrency limits before downloads', async () => {

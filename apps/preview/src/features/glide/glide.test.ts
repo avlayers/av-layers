@@ -68,7 +68,6 @@ it('restores launch after interrupted drags and consumes map clicks without edit
     expect(close).toHaveBeenCalledWith(at);
   } finally {
     controller.abort();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -124,7 +123,6 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     expect(sources[1]!.dispose).toHaveBeenCalledOnce();
   } finally {
     controller.abort();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -190,7 +188,6 @@ it('clears cached area and shows Retry when transitioning from a loaded hour to 
     expect(root.querySelector('.glide-key')).toBeNull();
   } finally {
     controller.abort();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -235,7 +232,6 @@ it('expands the glide grid dynamically when reach clips the initial 12 km edge',
     expect((lastGrid.size >> 1) * lastGrid.stepM).toBe(24000);
   } finally {
     controller.abort();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -298,7 +294,6 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
     expect(east).toBeGreaterThan(0.24);
   } finally {
     controller.abort();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -352,7 +347,6 @@ it('shrinks the glide grid back down when reach drops well below half the expand
     }, { timeout: 2000 });
   } finally {
     controller.abort();
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });

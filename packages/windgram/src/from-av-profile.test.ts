@@ -1,6 +1,6 @@
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { fixtureProfileBuild } from '../../../tests/client-point-fixture.ts';
+import { fixtureProfileBuild } from '~tests/client-point-fixture.ts';
 import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { renderMeteogram } from './meteogram.ts';

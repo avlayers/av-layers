@@ -1,9 +1,9 @@
 import { Crc32cJs } from '@aws-sdk/checksums/crc';
 import { Array as ZarrArray, type ArrayMetadata, type Readable } from 'zarrita';
-import schema from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { decodingMetadata } from './codec.js';
+import { contract } from './ready.js';
 
-const [CHUNK_HEIGHT, CHUNK_WIDTH] = schema.innerSpatialChunk;
+const [CHUNK_HEIGHT, CHUNK_WIDTH] = contract.innerSpatialChunk;
 const CHUNK_CELLS = CHUNK_HEIGHT * CHUNK_WIDTH;
 async function validateIndex(bytes: Uint8Array, chunks: number): Promise<number> {
   const indexStart = bytes.byteLength - chunks * 16 - 4;
@@ -31,7 +31,7 @@ export async function decodeShard(bytes: Uint8Array, metadata: ArrayMetadata<'fl
   const grid = { width: metadata.shape.at(-1)!, height: metadata.shape.at(-2)! }, levels = metadata.shape.length === 4 ? metadata.shape[1]! : 1;
   const columns = Math.ceil(grid.width / CHUNK_WIDTH), rows = Math.ceil(grid.height / CHUNK_HEIGHT), chunks = columns * rows;
   if (!Number.isSafeInteger(grid.width) || grid.width < 1 || !Number.isSafeInteger(grid.height) || grid.height < 1 || chunks > 256
-    || !Number.isInteger(levels) || levels < 1 || levels > schema.maxVerticalLevels) throw new Error('Unsupported WRF Zarr shard dimensions');
+    || !Number.isInteger(levels) || levels < 1 || levels > contract.maxVerticalLevels) throw new Error('Unsupported WRF Zarr shard dimensions');
   if (targets.length !== levels || targets.some(target => target.values.length !== active.length || target.missing.length !== active.length)) {
     throw new Error('WRF Zarr target dimensions mismatch');
   }

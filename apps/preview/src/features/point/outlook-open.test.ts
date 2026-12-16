@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PointSeriesController, type GeoPoint, type PointHorizon, type PointSeries, type PointSeriesLoader } from '@av/client';
-import { outlookPointBuild } from '../../../../../tests/client-point-fixture';
+import { outlookPointBuild } from '~tests/client-point-fixture';
 
 const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null>, previous: [] as unknown[] }));
 vi.mock('@av/windgram', () => ({
@@ -17,7 +17,8 @@ vi.mock('./point-anchor', () => ({ createPointAnchor: () => ({ show() {}, sync()
 vi.mock('./point-camera', () => ({ easePointIntoClearView: () => false }));
 
 import { createPointWiring } from '../../app/point-wiring';
-import { createPreviewStore, emptyOverlay } from '../../stores/app-store';
+import { createPreviewStore } from '../../stores/app-store';
+import { createStartup } from '../../app/startup';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { openDay } from './outlook-open';
@@ -33,14 +34,10 @@ const MONDAY = '2026-11-02', MONDAY_FRAME = frames.find(frame => frame.validTime
 const CENTRE = { lat: 40, lng: -100 };
 
 function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint; zoom?: number } = {}, previous?: PointSessionOptions['previous']) {
+  const base = createStartup('', null).initial;
   const store = createPreviewStore({
-    intent: { model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: {}, units: 'metric', windStyle: 'trails', windVisible: false, windPaused: false, windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null },
-    forecast: { build, selectedFrame: MAP_FRAME, pendingModel: null, resolving: false, expired: false, mapReady: true, mapFailed: false, layers: [], timeZone: 'UTC', mapCenter: null },
-    overlay: emptyOverlay,
-    wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
-    point: { open: false, location: '', busy: false, status: '', wind: '' },
-    location: { message: '', detail: '', busy: false },
-    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false, basemapDown: false }
+    ...base, intent: { ...base.intent, model: 'gfs', windVisible: false, pointHorizon: 'day' },
+    forecast: { ...base.forecast, build, selectedFrame: MAP_FRAME, mapReady: true }
   });
   // Each load waits for `settle`, so the tap's steps run against a deferred open.
   const loads: Array<{ horizon: PointHorizon; frameId: string | null; settle(): void }> = [];

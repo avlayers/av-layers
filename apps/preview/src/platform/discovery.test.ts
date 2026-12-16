@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEVICE_HEADER, deviceMiss, discoveryFetch, MISS_HEADER, PACK_CHANNEL, windDetailMissed } from './discovery';
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 it('answers a chunk the device lacked again without asking, for 30 s or until the network is back', async () => {
   vi.useFakeTimers();

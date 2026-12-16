@@ -11,7 +11,8 @@ import { daylightForDate } from './windgram-time-axis.ts';
 import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
-import { HAZARD_CASES, starHour } from '../../../tests/hour-fixture';
+import { precipIntervalDetail } from './windgram-format.ts';
+import { HAZARD_CASES, starHour } from '~tests/hour-fixture';
 
 const base = scenarioForecast(SCENARIOS[0]!);
 const { timeZone } = base.site;
@@ -39,7 +40,8 @@ const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> & { frames?: (h: 
   });
 };
 const parse = (markup: string) => new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml').documentElement;
-const svg = (drawn: ReturnType<typeof draw>) => new DOMParser().parseFromString(drawn.svg, 'image/svg+xml').documentElement;
+const parsed = new WeakMap<ReturnType<typeof draw>, Element>();
+const svg = (drawn: ReturnType<typeof draw>) => parsed.get(drawn) ?? parsed.set(drawn, new DOMParser().parseFromString(drawn.svg, 'image/svg+xml').documentElement).get(drawn)!;
 // A cloud shape's corners (curve ends for cumulus bumps and shoulders), its bounds, and its shade at the hour's centre.
 const corners = (c: Element) => [...c.getAttribute('d')!.matchAll(/[MLAQ]([^MLAQZ]+)/g)].map(([, args]) => args!.trim().split(/[\s,]+/).map(Number).slice(-2) as [number, number]);
 const box = (c: Element) => { const p = corners(c), xs = p.map(q => q[0]), ys = p.map(q => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
@@ -740,7 +742,7 @@ describe('Meteogram', () => {
     expect(draw(forecast(), { idPrefix: 'p7' }).svg).toContain('id="p7-mg-clip"');
   });
 
-  it('surfaces precip interval length, total amount, and 3h outlook distinction on inspection (#587)', () => {
+  it('carries precip interval windows and outlook means into the cursor and readout (#587)', () => {
     const fc = {
       ...base,
       hours: base.hours.map((hour, i) => ({
@@ -753,12 +755,10 @@ describe('Meteogram', () => {
         },
       })),
     };
-    const drawn = draw(fc);
-    // 1h frozen-precipitation hour: shows 1h mean and 2.0 mm total without claiming rain.
-    expect([...parse(drawn.cursor(at(12))).querySelectorAll('.wg-mg-val-rain')].map(t => t.textContent)).toEqual(['2.0 mm/h (2.0 mm / 1h)']);
-    expect(drawn.readout(at(12))).toContain('precipitation 2.0 mm/h (1h mean, 2.0 mm)');
-    // 3h GFS outlook shower (9.0 mm over 3h = 3.0 mm/h): clearly distinguished as 3h outlook mean with 9.0 mm total.
-    expect([...parse(drawn.cursor(at(13))).querySelectorAll('.wg-mg-val-rain')].map(t => t.textContent)).toEqual(['3.0 mm/h (9.0 mm / 3h outlook)']);
-    expect(drawn.readout(at(13))).toContain('precipitation 3.0 mm/h (3h outlook mean, 9.0 mm)');
+    const drawn = draw(fc), hour = precipIntervalDetail(2, 1, undefined, 'metric')!, outlook = precipIntervalDetail(3, 3, true, 'metric')!;
+    expect(parse(drawn.cursor(at(12))).querySelector('.wg-mg-val-rain')!.textContent).toContain(hour.compactWindow);
+    expect(drawn.readout(at(12))).toContain(hour.windowTag);
+    expect(parse(drawn.cursor(at(13))).querySelector('.wg-mg-val-rain')!.textContent).toContain(outlook.compactWindow);
+    expect(drawn.readout(at(13))).toContain(outlook.windowTag);
   });
 });

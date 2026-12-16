@@ -31,7 +31,6 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     dom?.close();
     dom = null;
     vi.useRealTimers();
-    vi.unstubAllGlobals();
     vi.clearAllMocks();
     vi.resetModules();
   });

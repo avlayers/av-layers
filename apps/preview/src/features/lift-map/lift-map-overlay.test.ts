@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FieldMapSource, WindDataCache, type FieldMosaic, type FieldViewRequest, type LiftMapSource, type LiftMosaic, type MosaicBox, type PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { OverlayState } from '../../channels/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
@@ -709,14 +709,12 @@ it('warms nothing while lift is hidden and resumes when it shows again', async (
 
 it('skips coarse warming of distant frames on a constrained network', async () => {
   vi.stubGlobal('navigator', { connection: { saveData: true } });
-  try {
-    const f = fixture();
-    f.overlay.preferPreviewFrames(frames.slice(0, 3), 2);
-    f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-    f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
-    f.pending.at(-1)!.resolve(mosaic(frames[1]!)); await f.settle();
-    expect(f.source.load).toHaveBeenCalledTimes(2);
-  } finally { vi.unstubAllGlobals(); }
+  const f = fixture();
+  f.overlay.preferPreviewFrames(frames.slice(0, 3), 2);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  f.pending.at(-1)!.resolve(mosaic(frames[1]!)); await f.settle();
+  expect(f.source.load).toHaveBeenCalledTimes(2);
 });
 
 it('shows a coarse picture of a new view first when it lands before detail', async () => {

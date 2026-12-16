@@ -1,4 +1,4 @@
-import { INDEXED_GRID, INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
+import { INDEXED_GRID, INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

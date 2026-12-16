@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import type { GeoPoint, PinnedBuild, PointSeriesContext } from '@av/client';
 import { formatSitePlaceTime } from '@av/client/timezone';
 

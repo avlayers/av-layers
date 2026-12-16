@@ -1,4 +1,4 @@
-import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID } from '~tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { canonicalGridJson, planWholeDomainGrid, setBit, sparseCoverageFromDense, STATUS_MASK, STATUS_VALID } from '@av/contracts';

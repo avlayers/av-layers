@@ -10,7 +10,7 @@ export const WIND_ENCODING_OPTIONS: ReadonlyArray<{ readonly id: WindStyle; read
   { id: 'hybrid', label: 'Both', summary: WIND_STYLE_LABELS.hybrid }
 ];
 
-export function modelApproxKm(modelId: string | null | undefined): number | null {
+function modelApproxKm(modelId: string | null | undefined): number | null {
   if (!modelId) return null;
   const option = MODEL_OPTIONS.find(item => item.modelId === modelId);
   if (!option || !Number.isFinite(option.nominalDxMeters) || option.nominalDxMeters <= 0) return null;

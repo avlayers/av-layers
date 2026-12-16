@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { SOUTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
+import { SOUTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import { liftGeometry } from './lift-map-layer';
 
 const latlon: Grid = { kind: 'regular-latlon', width: 512, height: 256, lon0: -180, lat0: 90, dx: 360 / 512, dy: -180 / 256, earthRadiusM: 6371000, wrapLongitude: true };

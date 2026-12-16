@@ -7,9 +7,8 @@ import { renderWindgramSvg } from './windgram-chart.ts';
 import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import { classifyConvectiveCloudRegime } from './windgram-clouds.ts';
 import { windBarbSpeedColor } from '@av/contracts/units';
-import { fixture, point } from './windgram-test-fixture.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { add, dateView, dayView, forecastOf, level, merged, noLift, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, fixture, forecastOf, level, merged, noLift, point, set, stitchedView, tile } from '~tests/windgram-harness.ts';
 
 describe('Windgram physics', () => {
   it('renders the climb chart: Lenschow climb dome bounded by TOL, inversion lids, contoured RH cloud decks, OVC ceiling strip, active Cu only at LCL, and no root SVG title tooltip', () => {

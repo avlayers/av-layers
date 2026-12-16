@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, descriptorSchema, manifestV5Schema,
   projectClientManifest, weatherFieldDefinition, weatherFieldDefinitionSchema, WEATHER_LAYER_IDS, acceptDirectScalar, DIRECT_SCALAR_BOUNDARY } from './index.js';
-import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
 import contract from '../schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 
 describe('weather field definitions', () => {

@@ -26,7 +26,7 @@ const LAYER_MARKS: Partial<Record<LayerId, SpecMarks>> = Object.fromEntries([
 const MARKED_SPECS: Partial<Record<LayerId, ReductionSpec>> = Object.fromEntries(
   Object.entries(LAYER_MARKS).map(([id, marks]) => [id, { ...LAYERS[id as LayerId], ...marks }])
 );
-export const reductionSpec = (layer: LayerId | ReductionSpec): ReductionSpec =>
+const reductionSpec = (layer: LayerId | ReductionSpec): ReductionSpec =>
   typeof layer === 'string' ? MARKED_SPECS[layer] ?? LAYERS[layer] : layer;
 
 const marked = new WeakMap<ReductionSpec, ReductionSpec>();
@@ -47,16 +47,16 @@ interface Contributor { index: number; row: number; column: number; weight: numb
 export interface SamplePlan { contributors: Contributor[]; byteRange: { offset: number; length: number } }
 export interface Sample { value: number | null; status: number; support: number; interpolated: boolean }
 
-export const QUAD_OFFSETS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
+const QUAD_OFFSETS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 
-export function reductionBuffer(length: number) {
+function reductionBuffer(length: number) {
   return {
     values: new Float64Array(length), flags: new Uint8Array(length),
     weights: new Float64Array(length), rows: new Float64Array(length), columns: new Float64Array(length)
   };
 }
 
-export function reduceCells(cells: ReturnType<typeof reductionBuffer>, count: number, spec: ReductionSpec, out: Sample, retainNoLiftValue = false): void {
+function reduceCells(cells: ReturnType<typeof reductionBuffer>, count: number, spec: ReductionSpec, out: Sample, retainNoLiftValue = false): void {
   const { values, flags, weights, rows, columns } = cells;
   let takeNearest = false, finite = true, allNoLift = true, support = 0, noLiftWeight = 0, nearest = 0;
   for (let i = 0; i < count; i++) {

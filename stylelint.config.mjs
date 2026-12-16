@@ -11,6 +11,7 @@ export default {
     'color-named': 'never',
     'function-disallowed-list': ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color'],
     'declaration-no-important': true,
+    'declaration-property-unit-disallowed-list': { 'font-size': ['px'], '/^--av-text-/': ['px'] },
     'selector-max-id': 0,
     'selector-class-pattern': [/^(?!is-)/, { message: 'State lives in ARIA and data attributes, never an .is-* class' }],
     'selector-disallowed-list': [[/data-chrome/], { message: 'Only tokens.css reads data-chrome' }],
@@ -23,7 +24,7 @@ export default {
   overrides: [
     // Standalone Windgram owns its chart palette and SVG classes.
     { files: ['packages/windgram/src/styles/*.css'], rules: {
-      'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'selector-class-pattern': null
+      'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'selector-class-pattern': null, 'declaration-property-unit-disallowed-list': null
     } },
     { files: ['**/styles/tokens.css'], rules: { 'declaration-property-value-allowed-list': null, 'color-no-hex': null, 'color-named': null, 'function-disallowed-list': null, 'selector-disallowed-list': null, 'selector-max-id': null } },
     { files: ['**/styles/base.css', 'packages/windgram/src/styles/windgram-panel.css'], rules: { 'declaration-no-important': null } },

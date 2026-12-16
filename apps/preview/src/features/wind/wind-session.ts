@@ -114,7 +114,7 @@ const slotHeight = (slot: string, reference: WindReference): WindHeight | null =
  * buttons (or, from a button, the slider height a tap returns to, the other button, and that height's neighbours; a
  * drag passes through the stops on its way). Four, so with the grid on screen they fit the prepared-grid store.
  */
-export function warmOrder(height: WindHeight, fixedHeight: number | undefined, reference: WindReference = 'agl'): WindHeight[] {
+function warmOrder(height: WindHeight, fixedHeight: number | undefined, reference: WindReference = 'agl'): WindHeight[] {
   const stops = windStopsFor(reference);
   const stop = (index: number) => stops[index], at = typeof height === 'number' ? stops.indexOf(height) : -1;
   const fixed = fixedHeight !== undefined && stops.includes(fixedHeight) ? stops.indexOf(fixedHeight) : -1;

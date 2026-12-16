@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FieldMosaic, FieldViewRequest, PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { NORTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
 import type { ChannelView } from '../../channels/channel';
 import { ConvergenceLinesChannel, convergenceLinesTraceable, type FieldScene } from './convergence-lines-channel';
 

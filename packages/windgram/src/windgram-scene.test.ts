@@ -7,11 +7,10 @@ import { readWindgram } from './windgram-inspector.ts';
 import { renderWindgramKey } from './windgram-key.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
-import { elevationTickMeters, roundedElevationLabel } from './windgram-format.ts';
+import { elevationTickMeters, precipIntervalDetail, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dayView, merged, stitchedView } from '../../../tests/windgram-harness.ts';
+import { add, dayView, fixture, merged, point, stitchedView } from '~tests/windgram-harness.ts';
 import { skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 
 it('uses one temperature datum when a native level coincides with the 2 m observation', () => {
@@ -197,7 +196,19 @@ describe('Windgram scene', () => {
     for (const text of ['Retained CAPE 500 J/kg', 'hour-max gust']) expect(read()).toContain(text);
   });
 
-  it('surfaces precip interval length, total amount, and 3h GFS outlook means in Windgram inspection (#587)', () => {
+  it.each([
+    [2, 1, undefined, 'metric', { windowTag: '1h mean', compactWindow: '1h', totalText: '2.0 mm' }],
+    [2, 1, true, 'metric', { windowTag: '1h mean', compactWindow: '1h', totalText: '2.0 mm' }],
+    [3, 3, true, 'metric', { windowTag: '3h outlook mean', compactWindow: '3h outlook', totalText: '9.0 mm' }],
+    [3, 3, undefined, 'metric', { windowTag: '3h mean', compactWindow: '3h', totalText: '9.0 mm' }],
+    [3, 3, true, 'imperial', { windowTag: '3h outlook mean', totalText: '0.35 in' }],
+    [3, 0, true, 'metric', null], [3, null, true, 'metric', null]
+  ] as const)('formats a %s mm/h precip window of %sh (outlook %s, %s) (#587)', (rate, windowH, outlook, system, expected) => {
+    const detail = precipIntervalDetail(rate, windowH, outlook, system);
+    if (expected) expect(detail).toMatchObject(expected); else expect(detail).toBeNull();
+  });
+
+  it('carries precip interval windows and GFS outlook means into Windgram inspection (#587)', () => {
     const runStartMs = Date.parse('2026-10-30T00:00:00Z');
     const iso = (h: number) => new Date(runStartMs + h * 3_600_000).toISOString();
     const { build, sample, profile } = fixture([12, 15], 2);
@@ -227,20 +238,10 @@ describe('Windgram scene', () => {
     expect(site.hours[1]!.precipWindowH).toBe(3);
     expect(site.hours[1]!.outlook).toBe(true);
 
-    const metricScene = buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone });
-    const frozenReading = readWindgram(metricScene, 0, 1800);
-    const showerReading = readWindgram(metricScene, 1, 1800);
-    const frozenSurface = formatWindgramReading(metricScene, frozenReading, 'surface').join(' · ');
-    const showerSurface = formatWindgramReading(metricScene, showerReading, 'surface').join(' · ');
-    // Frozen precipitation (1h mean, -4 °C): labeled Precip with 1h mean and 2.0 mm total, never Rain.
-    expect(frozenSurface).toContain('Precip (1h mean) 2.0 mm/h (2.0 mm total)');
-    expect(frozenSurface).not.toMatch(/\bRain\b/);
-    // Concentrated shower spanning GFS hours 72-75 (9.0 mm total -> 3.0 mm/h 3h outlook mean).
-    expect(showerSurface).toContain('Precip (3h outlook mean) 3.0 mm/h (9.0 mm total)');
-
-    const imperialScene = buildWindgramView(site, { unitSystem: 'imperial', timeZone: site.site.timeZone });
-    const showerImperial = formatWindgramReading(imperialScene, readWindgram(imperialScene, 1, 1800), 'surface').join(' · ');
-    expect(showerImperial).toContain('Precip (3h outlook mean) 0.12 in/h (0.35 in total)');
+    const scene = buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone });
+    const surface = (hour: number) => formatWindgramReading(scene, readWindgram(scene, hour, 1800), 'surface').join(' · ');
+    expect(surface(0)).toContain(precipIntervalDetail(2, 1, undefined, 'metric')!.windowTag);
+    expect(surface(1)).toContain(precipIntervalDetail(3, 3, true, 'metric')!.windowTag);
   });
 
   it('converts only changed hours as sample and profile pages arrive', () => {

@@ -1,12 +1,12 @@
-import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
-import { NORTHERN_LAMBERT, SOUTHERN_LAMBERT } from '../../../tests/lambert-fixtures.js';
+import { INDEXED_GRID } from '~tests/model-fixtures.js';
+import { NORTHERN_LAMBERT, SOUTHERN_LAMBERT } from '~tests/lambert-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import fixture from './fixtures/lambert.json';
 import { gridSchema } from './grid-schema.js';
 import { boundsOverlap, boundsOverlapFraction, earthVectorToGrid, geographicToGrid, gridOutline, gridToGeographic, gridVectorToEarth, prepareGridGeometry, withinGeographicBounds, type Grid, type LambertConformalGrid, type RotatedLatLonGrid } from './geometry.js';
 import { isCovered, type CoverageMask } from './index.js';
 import { getProduct } from './products.js';
-import { latlon } from '../../../tests/science-fixtures.js';
+import { latlon } from '~tests/science-fixtures.js';
 
 const grid = gridSchema.parse(fixture.grid) as LambertConformalGrid;
 /** Replaces every number in `value` with `expect.closeTo` at `digits`. */

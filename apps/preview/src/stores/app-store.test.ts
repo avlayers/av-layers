@@ -1,25 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseOpacityChoices } from './layer-opacity';
-import { createPreviewStore, emptyOverlay, preparedAxisReadiness, type PreviewInitialState } from './app-store';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { createStartup } from '../app/startup';
+import { createPreviewStore, preparedAxisReadiness, type PreviewInitialState } from './app-store';
+import { fixtureBuild } from '~tests/forecast-fixture';
 
 function initial(): PreviewInitialState {
-  return {
-    intent: {
-      model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: { 'stone:lift': 0.5 }, units: 'metric',
-      windStyle: 'trails', windVisible: true, windPaused: false,
-      windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null
-    },
-    forecast: {
-      build: null, selectedFrame: null, pendingModel: null, resolving: false, expired: false, mapReady: false, mapFailed: false, layers: [],
-      timeZone: 'UTC', mapCenter: null
-    },
-    overlay: emptyOverlay,
-    wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
-    point: { open: false, location: '', busy: false, status: '', wind: '' },
-    location: { message: '', detail: '', busy: false },
-    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false, basemapDown: false }
-  };
+  const base = createStartup('', null).initial;
+  return { ...base, intent: { ...base.intent, model: 'gfs', opacityChoices: { 'stone:lift': 0.5 } } };
 }
 
 describe('preparedAxisReadiness', () => {
@@ -64,6 +51,12 @@ describe('createPreviewStore', () => {
     expect(before.opacity).toBe(0.5);
     expect(store.view.intent.value.opacity).toBe(0.4);
     expect(Object.isFrozen(store.view.intent.value)).toBe(true);
+    // A patch of identical values keeps the reference and notifies nothing.
+    const notices = store.view.notices.value, wind = store.view.wind.value;
+    store.writer.notices({ scaleText: notices.scaleText, error: '' });
+    store.writer.wind({ status: wind.status, displayed: wind.displayed });
+    expect(store.view.notices.value).toBe(notices);
+    expect(store.view.wind.value).toBe(wind);
   });
 
   it('derives opacity from the theme and field: the pilot\'s choice, else the theme default', () => {

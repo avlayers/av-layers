@@ -30,7 +30,6 @@ export function denseCoverage(width: number, height: number, wrapLongitude: bool
 }
 
 /** A scalar sample record in its "not yet written" state. */
-export const emptySample = () => ({ value: null as number | null, status: 3, support: 0, interpolated: false });
 
 /** A dense field as little-endian `CELL_BYTES` records (Float32 value, status byte), and back. */
 export function packCells(field: { values: Float32Array; flags: Uint8Array }): Uint8Array {

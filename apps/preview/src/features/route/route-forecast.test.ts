@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { routePackHazardValues } from '@av/client';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { RouteForecast } from './route-forecast';
 import type { RouteSample } from './route-model';
 

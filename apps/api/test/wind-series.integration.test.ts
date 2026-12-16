@@ -17,28 +17,29 @@ type Local = { root: string; manifest: ManifestV5; dispose(): Promise<void> };
 type Stored = { objects: Map<string, Uint8Array>; metadata: Map<string, Record<string, string>> };
 let fixture: { copy(): Promise<Local>; dispose(): Promise<void> }, local: Local, stored: Stored, wide: Stored, prefix: string;
 beforeAll(async () => {
-  const fixturePath = '../../../scripts/fixtures/offline-preview.js', dataPath = '../../batch/src/wind-data.js', seriesPath = '../../batch/src/wind-series.js', storePath = '../../../tests/terrain-fixtures.js';
+  const fixturePath = '../../../scripts/fixtures/offline-preview.js', dataPath = '../../batch/src/wind-data.js', seriesPath = '../../batch/src/wind-series.js', storePath = '../../../tests/memory-storage.js';
   fixture = await (await import(fixturePath) as { offlinePreviewFixture(): Promise<typeof fixture> }).offlinePreviewFixture();
   local = await fixture.copy();
   const numeric = await (await import(dataPath) as { localWindData(root: string, manifest: ManifestV5): Promise<{ reference: { bytes: number; sha256: string }; objects: Array<{ key: string; sha256: string }> }> }).localWindData(local.root, local.manifest);
-  const { TerrainTestStorage } = await import(storePath) as { TerrainTestStorage: new () => { objects: Map<string, Uint8Array>; head(key: string): Promise<object | null>; put(key: string, bytes: Uint8Array, condition: object): Promise<void> } };
+  type Store = { objects: Map<string, { bytes: Uint8Array; metadata?: Record<string, string> }>; set(key: string, bytes: Uint8Array, entry?: { metadata?: Record<string, string> }): void };
+  const { MemoryStorage } = await import(storePath) as { MemoryStorage: new () => Store };
   // The published build as the batch store holds it, with the metadata uploads carry.
-  const metadata = new Map<string, Record<string, string>>(), store = new (class extends TerrainTestStorage {
-    override async head(key: string) { const item = await super.head(key); return item ? { ...item, metadata: metadata.get(key) } : null; }
-    override async put(key: string, bytes: Uint8Array, condition: object, _type?: string, _md5?: string, meta?: Record<string, string>) { await super.put(key, bytes, condition); if (meta) metadata.set(key, meta); }
-  })();
+  const store = new MemoryStorage(), snapshot = (): Stored => ({
+    objects: new Map([...store.objects].map(([key, object]) => [key, object.bytes])),
+    metadata: new Map([...store.objects].flatMap(([key, object]) => object.metadata ? [[key, object.metadata] as const] : []))
+  });
   const { model, buildId, cycle, expiresAt } = local.manifest, manifestKey = `builds/${model}/${buildId}/manifest.json`;
-  for (const { key, sha256 } of numeric.objects) { store.objects.set(key, new Uint8Array(await readFile(join(local.root, key)))); metadata.set(key, { sha256 }); }
-  store.objects.set(`catalog/${model}/latest.json`, encodeJson({ version: 1, model, latestBuildId: buildId, retained: [{ buildId, manifestKey, cycle, expiresAt, mapData: numeric.reference }] }));
-  store.objects.set(manifestKey, encodeJson(local.manifest));
+  for (const { key, sha256 } of numeric.objects) store.set(key, new Uint8Array(await readFile(join(local.root, key))), { metadata: { sha256 } });
+  store.set(`catalog/${model}/latest.json`, encodeJson({ version: 1, model, latestBuildId: buildId, retained: [{ buildId, manifestKey, cycle, expiresAt, mapData: numeric.reference }] }));
+  store.set(manifestKey, encodeJson(local.manifest));
   const { writeWindSeries } = await import(seriesPath) as { writeWindSeries(store: unknown, model: string): Promise<{ status: string }> };
   expect(await writeWindSeries(store, model)).toMatchObject({ status: 'written' });
-  stored = { objects: new Map(store.objects), metadata: new Map(metadata) };
+  stored = snapshot();
   prefix = seriesPrefix(model, buildId);
   for (const key of store.objects.keys()) if (key.startsWith('series/')) store.objects.delete(key);
   sizes.window = 3;
   expect(await writeWindSeries(store, model)).toMatchObject({ status: 'written' });
-  wide = { objects: store.objects, metadata };
+  wide = snapshot();
 }, 120_000);
 afterAll(async () => { await local?.dispose(); await fixture?.dispose(); });
 

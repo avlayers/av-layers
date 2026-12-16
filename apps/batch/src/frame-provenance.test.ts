@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { encodeBoundedJson, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseProvenance, type ManifestV5, type ProvenanceFrameReference } from '@av/contracts';
 import { adoptStoredFrameProvenance, readFrameProvenance, writeFrameProvenance } from './frame-provenance.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 const identity = { model: 'gfs', buildId: 'provenance-test', cycle: '2026-11-05T00:00:00.000Z' };
 function frame(hour: number): ManifestV5['frames'][number] {
@@ -13,7 +13,7 @@ function frame(hour: number): ManifestV5['frames'][number] {
   return { id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(time).toISOString(), intervalStart: new Date(time - 3_600_000).toISOString(), intervalEnd: new Date(time).toISOString() };
 }
 const intervals = (value: ReturnType<typeof frame>) => ({ profileTime: value.validTime, fluxWindow: { start: value.intervalStart, end: value.intervalEnd } });
-const root = () => tempRoot('provenance');
+const root = () => temp.dir('av-provenance-');
 
 it('keeps a full run larger than the provenance budget in bounded verified frame files', async () => {
   const directory = await root(), frames = Array.from({ length: 24 }, (_, index) => frame(index + 1));

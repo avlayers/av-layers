@@ -7,9 +7,9 @@ import { CELL_BYTES, SAMPLE_BLOCK_SIZE, STATUS_OUTSIDE, setBit, sparseCoverageFr
 import { packedCellsFromRange, packedRecordsFromRange, profileRecordBytes, readProfileRecord, validateProfileRecord, writeProfileRecord, planSample, planShardedPackedSample, prepareShardedSamplePackLayout, SAMPLE_SHARD_TARGET_BYTES, type GridField } from '@av/forecast';
 import { createShardedSamplePackWriter, mergeShardedSamplePacks, samplePackAssemblyBufferBytes, samplePackWriterBufferBytes, sampleShardKey } from './sample-pack-v5.js';
 import { localPath } from './local-file.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 const grid = (width: number, height: number, wrapLongitude: boolean): RegularLatLonGrid => ({
   kind: 'regular-latlon', width, height, wrapLongitude, earthRadiusM: 6371229, lon0: 0, lat0: height - 1, dx: 1, dy: -1
@@ -21,7 +21,7 @@ const shardDir = (root: string, surface = 'fine', kind?: 'profiles') =>
 const listShardDir = (root: string, surface?: string, kind?: 'profiles') => readdir(shardDir(root, surface, kind)).catch(() => []);
 
 it('shares one assembly buffer across scalar and profile writers with bounded scratch allocations', async () => {
-  const root = await tempRoot('v5-buffers');
+  const root = await temp.dir('av-v5-buffers-');
   const g = grid(160, 32, true), coverage = coverageFor(g, Array.from({ length: 20 }, (_, index) => index));
   const layouts = [CELL_BYTES, profileRecordBytes(24)].map(recordBytes => prepareShardedSamplePackLayout(g, coverage.blockIds, 2, undefined, recordBytes));
   const assembly = Buffer.allocUnsafe(samplePackAssemblyBufferBytes(layouts.flatMap(layout => layout.shards)));
@@ -71,7 +71,7 @@ function denseFields(grid: RegularLatLonGrid, coverage: ReturnType<typeof covera
 const target = (root: string, surfaceId = 'fine') => ({ root, model: 'gfs', buildId: '20261104T000000Z', surfaceId });
 
 it('round trips multi-channel shards across the 1 MiB channel boundary', async () => {
-  const root = await tempRoot('v5-large');
+  const root = await temp.dir('av-v5-large-');
   const g = { ...grid(512, 512, true), lat0: 80, dx: 360 / 512, dy: -0.3 };
   const output = new Uint8Array(g.width * g.height / 8).fill(255), halo = new Uint8Array(output.length);
   for (let i = 0; i < g.width * g.height; i += 13) output[i >> 3] &= ~(1 << (i & 7));
@@ -139,7 +139,7 @@ it('round trips multi-channel shards across the 1 MiB channel boundary', async (
 });
 
 it('preserves distinct packed values at nonzero offsets in little-endian layout', async () => {
-  const root = await tempRoot('v5-stride');
+  const root = await temp.dir('av-v5-stride-');
   const g = grid(33, 1, false), coverage = coverageFor(g, [0, 1, 2]);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 1000);
   const writer = createShardedSamplePackWriter(layout, coverage, target(root));
@@ -155,7 +155,7 @@ it('preserves distinct packed values at nonzero offsets in little-endian layout'
 
 it.each([[33, 19, false], [33, 19, true], [3, 17, true], [16, 17, true]] as const)(
   'preserves core ranks and border records on %i×%i grids (wrap %s)', async (width, height, wrap) => {
-    const root = await tempRoot('v5-core');
+    const root = await temp.dir('av-v5-core-');
     const g = grid(width, height, wrap), cells = width * height;
     const output = new Uint8Array(Math.ceil(cells / 8)), halo = new Uint8Array(output.length);
     for (let i = 0; i < cells; i++) {
@@ -220,7 +220,7 @@ it.each([[33, 19, false], [33, 19, true], [3, 17, true], [16, 17, true]] as cons
 );
 
 it('writes surface-namespaced frame-group shard keys', async () => {
-  const root = await tempRoot('v5-group');
+  const root = await temp.dir('av-v5-group-');
   const g = grid(17, 1, false), coverage = coverageFor(g, [0, 1]);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 85);
   const writer = createShardedSamplePackWriter(layout, coverage, { ...target(root), group: 2 });
@@ -231,7 +231,7 @@ it('writes surface-namespaced frame-group shard keys', async () => {
 });
 
 it('retains every channel after LRU eviction across more than 32 shards', async () => {
-  const root = await tempRoot('v5-evict');
+  const root = await temp.dir('av-v5-evict-');
   const g = grid(16 * 35, 1, false), coverage = coverageFor(g, Array.from({ length: 35 }, (_, i) => i));
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 3, 255);
   expect(layout.shards.length).toBeGreaterThan(32);
@@ -266,7 +266,7 @@ it('retains every channel after LRU eviction across more than 32 shards', async 
 });
 
 it('retries partial reads and writes at advancing buffer and file offsets', async () => {
-  const root = await tempRoot('v5-short-io');
+  const root = await temp.dir('av-v5-short-io-');
   const probe = await open(join(root, 'probe'), 'wx+');
   const prototype = Object.getPrototypeOf(probe) as FileHandle;
   const originalRead = prototype.read as (this: FileHandle, buffer: Uint8Array, offset: number, length: number, position: number) => Promise<{ bytesRead: number; buffer: Uint8Array }>;
@@ -300,7 +300,7 @@ it('retries partial reads and writes at advancing buffer and file offsets', asyn
 });
 
 it('preserves existing shard objects and sentinel when a writer publication conflicts', async () => {
-  const root = await tempRoot('v5-conflict');
+  const root = await temp.dir('av-v5-conflict-');
   const g = grid(33, 1, false), coverage = coverageFor(g, [0, 1, 2]);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 85);
   const conflict = localPath(root, sampleShardKey('gfs', '20261104T000000Z', 'fine', 1));
@@ -319,7 +319,7 @@ it('preserves existing shard objects and sentinel when a writer publication conf
 });
 
 it('cleans only its own files after midstream cancellation or concurrent close', async () => {
-  const root = await tempRoot('v5-abort');
+  const root = await temp.dir('av-v5-abort-');
   const g = grid(33, 1, false), coverage = coverageFor(g, [0, 1, 2]);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 2, 170);
   const dir = shardDir(root);
@@ -348,7 +348,7 @@ it('cleans only its own files after midstream cancellation or concurrent close',
 });
 
 it('preserves pre-existing objects when merger publication conflicts', async () => {
-  const root = await tempRoot('v5-merge-conflict');
+  const root = await temp.dir('av-v5-merge-conflict-');
   const g = grid(33, 1, false), coverage = coverageFor(g, [0, 1, 2]);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 85);
   const source = join(root, 'source'), out = join(root, 'out');
@@ -365,7 +365,7 @@ it('preserves pre-existing objects when merger publication conflicts', async () 
 });
 
 it.each(['writer', 'merger'] as const)('rolls back only owned shards when %s publication is aborted', async kind => {
-  const root = await tempRoot('v5-publish-abort');
+  const root = await temp.dir('av-v5-publish-abort-');
   const g = grid(33, 1, false), coverage = coverageFor(g, [0, 1, 2]);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 85);
   const field = { values: Float32Array.of(1.5, -2.25, 3.75), flags: Uint8Array.of(1, 2, 3), coverage } as GridField;
@@ -396,7 +396,7 @@ async function combined(root: string, shards: readonly { key: string }[]): Promi
 }
 
 it.each([false, true])('writes bounded v5 shards equal to the dense pack, including wrap and partial clips (wrap=%s)', async wrap => {
-  const root = await tempRoot('v5-writer');
+  const root = await temp.dir('av-v5-writer-');
   const g = grid(33, 19, wrap), columns = Math.ceil(g.width / SAMPLE_BLOCK_SIZE), slots = Array.from({ length: columns * Math.ceil(g.height / SAMPLE_BLOCK_SIZE) }, (_, i) => i);
   const coverage = coverageFor(g, slots), fields = denseFields(g, coverage, 3);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, fields.length, 4400);
@@ -433,7 +433,7 @@ it.each([false, true])('writes bounded v5 shards equal to the dense pack, includ
 });
 
 it('writes packed active-offset fields into a huge sparse grid without dense timeline allocation', async () => {
-  const root = await tempRoot('v5-sparse');
+  const root = await temp.dir('av-v5-sparse-');
   const g = grid(14400, 7201, true), columns = Math.ceil(g.width / SAMPLE_BLOCK_SIZE), last = (Math.ceil(g.height / SAMPLE_BLOCK_SIZE) - 1) * columns + columns - 1;
   const ids = Uint32Array.of(0, columns + 4, last), blockIds = ids.length;
   const output = new Uint8Array(blockIds * 32), halo = new Uint8Array(blockIds * 32);
@@ -449,7 +449,7 @@ it('writes packed active-offset fields into a huge sparse grid without dense tim
 });
 
 it('rejects incomplete channels and cancellation without leaving final shards', async () => {
-  const root = await tempRoot('v5-incomplete');
+  const root = await temp.dir('av-v5-incomplete-');
   const g = grid(5, 2, true), coverage = coverageFor(g, [0]), fields = denseFields(g, coverage, 2);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 2, 200);
   const incomplete = createShardedSamplePackWriter(layout, coverage, target(root));
@@ -465,7 +465,7 @@ it('rejects incomplete channels and cancellation without leaving final shards', 
 });
 
 it('merges worker packs with different shard boundaries by block and channel order', async () => {
-  const root = await tempRoot('v5-merge');
+  const root = await temp.dir('av-v5-merge-');
   const g = grid(33, 19, true), coverage = coverageFor(g, Array.from({ length: 6 }, (_, i) => i)), fields = denseFields(g, coverage, 3);
   const worker = async (channels: number, targetBytes: number, offset: number) => {
     const workerRoot = join(root, `worker-${offset}`);
@@ -504,7 +504,7 @@ it('merges worker packs with different shard boundaries by block and channel ord
 });
 
 it('rejects corrupt, truncated, incomplete and cancelled worker packs without creating final shards', async () => {
-  const root = await tempRoot('v5-merge-invalid');
+  const root = await temp.dir('av-v5-merge-invalid-');
   const g = grid(17, 17, false), coverage = coverageFor(g, [0, 1]), fields = denseFields(g, coverage, 1);
   const make = async () => {
     const workerRoot = join(root, `worker-${Math.random()}`);
@@ -533,7 +533,7 @@ it('rejects corrupt, truncated, incomplete and cancelled worker packs without cr
 });
 
 it('writes and merges sparse profile records with explicit outside columns and non-scalar strides', async () => {
-  const root = await tempRoot('v5-profiles');
+  const root = await temp.dir('av-v5-profiles-');
   const g = grid(33, 19, true), coverage = coverageFor(g, [0, 1, 2, 3, 4, 5]), recordBytes = profileRecordBytes(2);
   const outsideRecord = new Uint8Array(recordBytes);
   writeProfileRecord(outsideRecord, { modelTerrainM: null, status: 'outside-domain', levels: [] });
@@ -584,7 +584,7 @@ it('writes and merges sparse profile records with explicit outside columns and n
 });
 
 it('aligns raw profile transposition across the 1 MiB write boundary', async () => {
-  const root = await tempRoot('v5-profile-chunks');
+  const root = await temp.dir('av-v5-profile-chunks-');
   const g = { ...grid(256, 256, true), lat0: 80, dx: 360 / 256, dy: -0.5 }, output = new Uint8Array(g.width * g.height / 8).fill(255), halo = new Uint8Array(output.length);
   const coverage = sparseCoverageFromDense({ width: g.width, height: g.height, wrapLongitude: true, gridHash: 'a'.repeat(64), output, halo });
   const recordBytes = 22, count = coverage.offsets[coverage.offsets.length - 1], outsideRecord = new Uint8Array(recordBytes);
@@ -611,7 +611,7 @@ it('aligns raw profile transposition across the 1 MiB write boundary', async () 
 });
 
 it('streams a raw block larger than the write chunk without losing records', async () => {
-  const root = await tempRoot('v5-wide-block');
+  const root = await temp.dir('av-v5-wide-block-');
   const g = grid(17, 17, false), coverage = coverageFor(g, [0]), recordBytes = 4096;
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 64 * 1024 * 1024, recordBytes);
   expect(layout.block(0).byteLength).toBeGreaterThan(1024 * 1024);
@@ -625,7 +625,7 @@ it('streams a raw block larger than the write chunk without losing records', asy
 });
 
 it('streams borrowed raw records at global grid indices with byte-identical halos', async () => {
-  const root = await tempRoot('v5-callback');
+  const root = await temp.dir('av-v5-callback-');
   const g = grid(33, 19, true), coverage = coverageFor(g, [0, 1, 2, 3, 4, 5]), recordBytes = profileRecordBytes(1);
   const layout = prepareShardedSamplePackLayout(g, coverage.blockIds, 1, 12_000, recordBytes), count = coverage.offsets.at(-1)!;
   const records = new Uint8Array(count * recordBytes), outsideRecord = new Uint8Array(recordBytes), scratch = new Uint8Array(recordBytes);

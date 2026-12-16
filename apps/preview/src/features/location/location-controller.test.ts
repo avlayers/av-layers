@@ -46,7 +46,7 @@ function memoryStorage() {
 
 describe('location controller', () => {
   beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('asks for a coarse and a precise fix at once; an on-screen coarse fix jumps to zoom 10', () => {
     const h = createHarness();

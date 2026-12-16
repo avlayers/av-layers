@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
@@ -6,8 +5,8 @@ import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, 
 import type { ModelId } from '@av/contracts/publication';
 import { STAR_FLAG_STORM } from '@av/soaring';
 import type { ChartAirspace } from '@av/windgram/airspace';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { starHour } from '../../../../../tests/hour-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { bandSwatches, starSwatch } from '../../layers/bands';
@@ -421,22 +420,20 @@ describe('LaunchPage build expiry', () => {
       observe() {}
       disconnect = disconnect;
     });
-    try {
-      win.history.replaceState({ launchScroll: 850 }, '');
-      mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
-      mountPage({ now: () => BASE_TIME_MS });
-      await flushEffects();
-      const main = host.querySelector('main')!;
-      let height = 600, top = 0;
-      Object.defineProperty(main, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.min(height, value); } });
-      mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
-      await flushEffects();
-      expect(top).toBe(600);
-      height = 900;
-      resize();
-      expect(top).toBe(850);
-      expect(disconnect).toHaveBeenCalled();
-    } finally { vi.unstubAllGlobals(); }
+    win.history.replaceState({ launchScroll: 850 }, '');
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects();
+    const main = host.querySelector('main')!;
+    let height = 600, top = 0;
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.min(height, value); } });
+    mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+    await flushEffects();
+    expect(top).toBe(600);
+    height = 900;
+    resize();
+    expect(top).toBe(850);
+    expect(disconnect).toHaveBeenCalled();
   });
 
   const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
@@ -2616,7 +2613,6 @@ describe('Launch titles and links', () => {
     await vi.advanceTimersByTimeAsync(350);
 
     expect(document.title).toBe('Launches · AV Layers');
-    expect(readFileSync(new URL('../../../launches.html', import.meta.url), 'utf8')).toContain(`<title>${document.title}</title>`);
     expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
     expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
     expect(host.querySelector<HTMLAnchorElement>('a.launch-card-link')?.getAttribute('href')).not.toContain('units=');

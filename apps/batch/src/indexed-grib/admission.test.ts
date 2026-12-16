@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
 import type { Grid } from '@av/contracts';
 import { parseFields, sampleFieldValuesAsync } from '@azohra/meteo.grib';
-import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
+import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { inspectIndexedGribField } from './admission.js';
 import { indexedGribCurrentSpecs, indexedGribPressureSpecs } from './fields.js';
 import { indexedSource } from './source.js';

@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { GeoPoint } from '@av/client';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '~tests/forecast-fixture';
 import { createHistoryController, type PreviewViewState } from '../features/navigation/history-controller';
 import { decodeRoute, encodeRoute, MAX_TURNPOINTS } from '../features/route/route-model';
 import { createPreviewStore } from '../stores/app-store';
@@ -57,7 +57,6 @@ vi.mock('../features/glide/glide', () => ({
 vi.mock('../features/map/map-controller', () => ({ closeCredits: () => {} }));
 vi.mock('../features/route/route-ground', () => ({ groundTile: () => Promise.resolve(null), releaseGround: () => {} }));
 
-afterEach(() => vi.unstubAllGlobals());
 
 it('hands off the endpoints and bends to Route across the dateline within its point budget', () => {
   const flight = { distance: 4000, loss: 500, arrival: 100 };

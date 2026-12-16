@@ -1,4 +1,4 @@
-import { INDEXED_GRID, INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
+import { INDEXED_GRID, INDEXED_PRODUCT } from '~tests/model-fixtures.js';
 import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage, writeSparseCoverage } from './coverage.js';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -9,10 +9,10 @@ import { canonicalGridJson, coverageIndices, sparseCoverageFromDense, type Cover
 import { resolveProductFrameHours } from '@av/forecast';
 import { validateBuild } from './validate.js';
 
-import { rasterFreeManifest } from '../../../tests/forecast-fixture.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { rasterFreeManifest } from '~tests/forecast-fixture.js';
+import { useTempDirs } from '~tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 let cachedIndexedCoverage: Promise<CoverageMask> | undefined;
 const indexedCoverage = () => cachedIndexedCoverage ??= loadCoverage(INDEXED_PRODUCT);
@@ -69,7 +69,7 @@ it('writes and verifies sparse coverage artifacts without changing dense descrip
   const grid = { ...INDEXED_GRID, width: 3, height: 3, wrapLongitude: false }, gridHash = createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
   const coverage = sparseCoverageFromDense({ width: 3, height: 3, wrapLongitude: false, gridHash, output: Uint8Array.of(0x10, 0), halo: Uint8Array.of(0xef, 1) });
   const mask = { grid, coverage, tiles: Uint8Array.of(1), maxZoom: 0 };
-  const root = await tempRoot('sparse-coverage');
+  const root = await temp.dir('av-sparse-coverage-');
   const description = describeSparseCoverage(mask, INDEXED_PRODUCT), hash = await writeSparseCoverage(root, mask, INDEXED_PRODUCT);
   expect(hash).toBe(description.hash);
   expect(await writeSparseCoverage(root, mask, INDEXED_PRODUCT)).toBe(hash);
