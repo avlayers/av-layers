@@ -4,7 +4,7 @@ import type { ObjectStorage } from '../apps/batch/src/storage.js';
 type Range = { offset: number; length: number };
 type Head = { size: number; etag: string; metadata?: Record<string, string> };
 /** A stored object; one seeded without an `etag` answers the MD5 of its current bytes, and without `lastModified` lists as 1970. */
-export interface StoredObject { bytes: Uint8Array; etag?: string; lastModified?: Date; metadata?: Record<string, string> }
+interface StoredObject { bytes: Uint8Array; etag?: string; lastModified?: Date; metadata?: Record<string, string> }
 
 /** A copy of the same type, so a Buffer stays a Buffer (whose `slice` is a view). */
 const copy = (bytes: Uint8Array): Uint8Array => bytes instanceof Buffer ? Buffer.from(bytes) : bytes.slice();
