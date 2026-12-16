@@ -30,6 +30,18 @@ const DOT_FADE = 0.3;
 const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, WEATHER_DOT, HAZARD, UNKNOWN, BADGE, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
+const RESTRICTION_SUFFIX = /\s*(\([^()]*(?:\bno\s*(?:pg|paragliding|paragliders?|fly)|(?:hg|hang\s*gliding|hang\s*gliders?)\s*only|\bclosed\b|\bdo\s*not\s*fly\b|\bprohibited\b|\bbanned\b|\bforbidden\b|\brestricted\b|\bprivate\b|\bpermit\b|\bstengt\b)[^()]*\)|\[[^[\]]*(?:\bno\s*(?:pg|paragliding|paragliders?|fly)|(?:hg|hang\s*gliding|hang\s*gliders?)\s*only|\bclosed\b|\bdo\s*not\s*fly\b|\bprohibited\b|\bbanned\b|\bforbidden\b|\brestricted\b|\bprivate\b|\bpermit\b|\bstengt\b)[^[\]]*\])$/i;
+
+function shortenLabel(name: string): string {
+  if (name.length <= LABEL_CHARS) return name;
+  const match = RESTRICTION_SUFFIX.exec(name);
+  if (match) {
+    const suffix = match[1]!, base = name.slice(0, match.index).trimEnd();
+    const keep = LABEL_CHARS - suffix.length - 2;
+    if (base && keep >= 4) return `${base.slice(0, keep).trimEnd()}… ${suffix}`;
+  }
+  return `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…`;
+}
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
   + '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>';
 
@@ -211,7 +223,7 @@ export class SitesChannel implements MapChannel {
   private props(site: Site): Record<string, string | boolean> {
     const saved = this.savedKeys.has(spotKey(site)), { name } = site;
     return {
-      ...(name ? { n: name.length > LABEL_CHARS ? `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…` : name } : {}),
+      ...(name ? { n: shortenLabel(name) } : {}),
       ...(saved ? { s: true } : {}),
       ...(site.own ? { o: true } : {})
     };

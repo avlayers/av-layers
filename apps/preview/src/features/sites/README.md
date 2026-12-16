@@ -17,9 +17,9 @@ pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_popul
 - Saved places (`av.places.v1` via [saved-places.ts](saved-places.ts)) draw as
   stars at every zoom (saved launches add a corner star badge at z10+) and snap
   at any zoom.
-- Closed, disused, or access-denied launches omit wind sectors in the
-  [tile build](../../../../../scripts/sites.ts); their pins and forecasts stay
-  available.
+- Closed, disused, access-denied, or paragliding-excluded launches omit wind
+  sectors in the [tile build](../../../../../scripts/sites.ts); their pins and
+  forecasts stay available.
 
 ## Launch wind fit
 

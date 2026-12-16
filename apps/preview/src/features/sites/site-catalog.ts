@@ -63,6 +63,10 @@ export interface Site extends GeoPoint {
 
 /** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
 export const TILE_ZOOM = 6;
+const PARAGLIDING_EXCLUDED_NAME = /\b(?:no\s*(?:pg|paragliding|paragliders?)|(?:hg|hang\s*gliding|hang\s*gliders?)\s*only|paragliding\s*(?:prohibited|banned|forbidden|not\s*allowed))\b/i;
+
+/** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
+export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
 const N = 2 ** TILE_ZOOM;
 const PUBLISHED = new Set<number>(SITE_TILES.keys);
 const RAD = Math.PI / 180;

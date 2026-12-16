@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import { decodeIndex, TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
+import { decodeIndex, paraglidingExcludedName, TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { createSiteSlugIndex, slugShards } from '../apps/preview/src/features/sites/site-slug';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
 import { launchTerrain, type LaunchTerrain } from './site-terrain';
@@ -176,6 +176,13 @@ function closedLaunch(name: string | null | undefined, tags: SourceSite['tags'])
     /^(?:disused|abandoned):(?:free_flying(?::site)?|sport|leisure)$/.test(key) && !!value && value !== 'no');
 }
 
+function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceSite['tags']): boolean {
+  if (paraglidingExcludedName(name)) return true;
+  if (!tags) return false;
+  return Object.entries(tags).some(([key, value]) =>
+    /^(?:(?:free_flying|sport):)?paragliding(?::takeoff)?$/.test(key) && value === 'no');
+}
+
 /**
  * A launch's wind directions as two bits per sector, and whether they are the terrain's estimate. The source's table
  * counts first, else its written directions and OpenStreetMap orientation tags, else the sectors the launch's slope faces. Every sector
@@ -183,7 +190,7 @@ function closedLaunch(name: string | null | undefined, tags: SourceSite['tags'])
  * source marks it unsuitable (ParaglidingEarth marks every sector it does not rate).
  */
 export function launchWind(site: Partial<Pick<SourceSite, 'name' | 'wind' | 'tags'>>, terrain: LaunchTerrain | undefined, o?: 'E' | 'W'): { code: number; estimated: boolean } {
-  if (closedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
+  if (closedLaunch(site.name, site.tags) || disciplineExcludedLaunch(site.name, site.tags)) return { code: 0, estimated: false };
   const { wind, tags } = site, level = (i: number) => wind?.[COMPASS[i]!] === 'good' ? 2 : wind?.[COMPASS[i]!] === 'possible' ? 1 : 0;
   const written = [wind?.direction_ideal, wind?.direction, tags?.['free_flying:site_orientation'], tags?.['free_flying:orientation']]
     .reduce((mask, text) => mask | writtenSectors(text, o), 0);

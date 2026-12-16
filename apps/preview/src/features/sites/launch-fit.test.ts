@@ -71,6 +71,14 @@ describe('launchFit', () => {
     expect([30, 35.9, 36].map(gust => launchFit(guessed, at(15, 180), calm, gust))).toEqual([FIT_PLAIN, FIT_PLAIN, FIT_OFF]);
   });
 
+  it('withholds affirmative green fit for paragliding-excluded launch names', () => {
+    for (const name of ['Yosemite (Glacier point) (no PG)', 'Fort Funston (no PG)', 'Ridge (HG only)', 'Cliff (no paragliding)']) {
+      expect(launchFit({ ...sw, name }, at(15, 225), calm, 0)).toBe(FIT_PLAIN);
+      expect(launchFit({ ...sw, windEstimated: true, name }, at(15, 225), calm, 0)).toBe(FIT_PLAIN);
+    }
+    expect(launchFit({ ...sw, name: 'Glacier Point' }, at(15, 225), calm, 0)).toBe(FIT_ON);
+  });
+
   it('flags sourced-sector tailwinds at or above 10 km/h in tailWind, matching launchFit', () => {
     const south = { wind: 2 << 8 };
     expect(tailWind(south, at(10, 0))).toBe(true);

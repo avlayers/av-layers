@@ -142,10 +142,35 @@ it('withholds sourced and terrain sectors for denied access, retired takeoffs an
   }
 });
 
-it('keeps wind at hang-gliding launches and sites with unrelated restrictions', () => {
-  for (const name of ['Fort Funston (no PG)', 'Yosemite (Glacier point) (no PG)', 'Closeburn', 'Cow Close',
+it('withholds sourced and terrain sectors for paragliding-excluded titles and tags while keeping the site inspectable', () => {
+  for (const source of [
+    { name: 'Fort Funston (no PG)' },
+    { name: 'Yosemite (Glacier point) (no PG)' },
+    { name: 'Cliff Launch (no paragliding)' },
+    { name: 'Ridge Launch (HG only)' },
+    { tags: { paragliding: 'no' } },
+    { tags: { 'free_flying:paragliding': 'no' } },
+    { tags: { 'sport:paragliding': 'no' } },
+    { tags: { 'paragliding:takeoff': 'no' } }
+  ]) {
+    for (const wind of [undefined, { N: 'good' }, { direction: 'S' }]) {
+      expect(launchWind({ ...source, wind }, { altitudeM: 100, wind: 2 })).toEqual({ code: 0, estimated: false });
+    }
+  }
+  const name = 'Yosemite (Glacier point) (no PG)';
+  const collection = { schema_version: '2', generated_utc: '', sites: [
+    site('takeoff', 37.7308, -119.5736, { name, source_id: '18706', wind: { N: 'good' }, tags: { paragliding: 'no' } })
+  ] };
+  const tile = siteTiles(collection, () => ({ altitudeM: 2190, wind: 2 })).get(tileKey(37.7308, -119.5736));
+  const point = { name: [name], lat: [3773080], lon: [-11957360] };
+  expect(tile?.pge).toEqual({ ...point, ref: [18706] });
+  expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
+});
+
+it('keeps wind at sites with unrelated restrictions', () => {
+  for (const name of ['Closeburn', 'Cow Close',
     'Geiranger (om Dalsnibba er stengt)', 'Bunyola Do Not Land']) {
-    expect(launchWind({ name, tags: { access: 'private', 'disused:highway': 'path' }, wind: { N: 'possible' } }, undefined).code).toBe(1);
+    expect(launchWind({ name, tags: { access: 'private', 'disused:highway': 'path', paragliding: 'yes' }, wind: { N: 'possible' } }, undefined).code).toBe(1);
   }
 });
 
