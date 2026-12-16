@@ -194,7 +194,7 @@ export function AirspaceInspector({
           <g fill="var(--av-text-muted)" font-size="9" font-weight="600">
             {ticks.map(t => <text key={t.m} x={L - 4} y={yOf(t.m) + 3} text-anchor="end">{t.label}</text>)}
             {!noLift && liftMslM !== null && Number.isFinite(liftMslM) && liftMslM <= ceilingM ? (
-              <text x={cx + 27} y={yOf(liftMslM) + 3}>{cloudBase ? 'CB' : 'TOL'}</text>
+              <text x={cx + 27} y={yOf(liftMslM) + 3}>{cloudBase ? 'Base' : 'TOL'}</text>
             ) : null}
             {[-radiusM, -radiusM / 2, 0, radiusM / 2, radiusM].map(m => (
               <text key={m} x={xOf(m)} y={H - 4} text-anchor={m === -radiusM ? 'start' : m === radiusM ? 'end' : 'middle'}>

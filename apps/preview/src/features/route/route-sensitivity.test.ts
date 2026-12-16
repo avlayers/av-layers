@@ -217,4 +217,78 @@ describe('route sensitivity & ground-average speed', () => {
     const anchored = startHours(frames, 'f24', 'UTC', () => true, at2345);
     expect(anchored.day).toBe('2026-03-30');
   });
+
+  it('caps sensitivity scenarios crossing a parent-warned frame while leaving outside scenarios and no-parent profiles unchanged (#931)', () => {
+    // ~15 km northbound at 60 km/h (~15 min flight):
+    // - slower (55 km/h): 06:00..06:16 -> all samples in f0 (outside warned f1)
+    // - delay30 (60 km/h): 06:30..06:45 -> all samples in f1 (crosses warned f1)
+    // - delay60 (60 km/h): 07:00..07:15 -> all samples in f1 (crosses warned f1)
+    const points = [{ lat: 40.3065, lon: 44.7 }, { lat: 40.4415, lon: 44.7 }];
+    const cumulative = cumulativeM(points);
+    const length = cumulative.at(-1)!;
+    const frames: RouteFrame[] = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const f0Ms = frames[0]!.validMs, f1Ms = frames[1]!.validMs;
+    const calmLift = {
+      ...routeSampleValues({ layers: {} }),
+      covered: true, hazard: null, liftMslM: 2500, liftAglM: 2000, climbMps: 2.0, wStarMps: 2.5, windMps: 0, windFromDeg: 0
+    };
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation(() => ({ hit: true, value: calmLift }));
+
+    const baseProfile = makeProfile({
+      points, cumulative, startMs: f0Ms, speedMps: 60 / 3.6,
+      groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500],
+      samples: [
+        { atM: 0, lat: points[0]!.lat, lon: points[0]!.lon, leg: 0, etaMs: f0Ms, frame: 'f0' },
+        { atM: length, lat: points[1]!.lat, lon: points[1]!.lon, leg: 0, etaMs: f1Ms, frame: 'f1' }
+      ],
+      values: [calmLift, calmLift]
+    });
+
+    // Without parent, all three scenarios keep their own ceiling verdict.
+    const noParent = evaluateSensitivity(forecast, departureBuild, baseProfile, frames);
+    for (const s of noParent) {
+      expect(s.available).toBe(true);
+      if (s.available) expect(s.verdict.kind).toBe('ceiling');
+    }
+
+    const parentBase = {
+      model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z', exactForcing: true, gustType: 'Max gust'
+    };
+    const stormParent = {
+      ...parentBase, state: 'warning' as const,
+      assessment: {
+        status: 'hazard' as const, stars: null, factor: 'storm' as const, limit: 'storm' as const,
+        hazards: [{ id: 'storm' as const, level: 2 as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false, boundaryIncomplete: false, hazardInputs: 'read' as const,
+        gust: { state: 'value' as const, kmh: 20 }, rain: { state: 'value' as const, mmPerHour: 12 },
+        cape: { state: 'value' as const, jkg: 1200 }, stormLevel: { kind: 'level' as const, level: 2 as const }
+      }
+    };
+    const clearParent = { ...parentBase, state: 'clear' as const, assessment: null };
+
+    // With parent storm on f1: delay30 and delay60 cross f1 -> parent-hazard; slower stays in f0 -> ceiling.
+    const withStorm = evaluateSensitivity(forecast, departureBuild, { ...baseProfile, parent: [clearParent, stormParent] }, frames);
+    const d30 = withStorm.find(s => s.id === 'delay30')!;
+    const d60 = withStorm.find(s => s.id === 'delay60')!;
+    const slower = withStorm.find(s => s.id === 'slower')!;
+    expect(d30.available && d30.verdict).toEqual({ kind: 'parent-hazard', model: 'RRFS', factor: 'storm' });
+    expect(d60.available && d60.verdict).toEqual({ kind: 'parent-hazard', model: 'RRFS', factor: 'storm' });
+    expect(slower.available && slower.verdict.kind).toBe('ceiling');
+
+    // A hazard-data-missing parent warning must not cap scenarios.
+    const missingParent = {
+      ...parentBase, state: 'warning' as const,
+      assessment: {
+        status: 'hazard' as const, stars: null, factor: 'hazard-data-missing' as const, limit: 'hazard-data-missing' as const,
+        hazards: [], advisories: [], missing: ['rain' as const], windChecks: 'read' as const, lowCloud: false, boundaryIncomplete: false, hazardInputs: 'missing' as const,
+        gust: { state: 'missing' as const }, rain: { state: 'missing' as const },
+        cape: { state: 'missing' as const }, stormLevel: { kind: 'unknown' as const }
+      }
+    };
+    const withMissing = evaluateSensitivity(forecast, departureBuild, { ...baseProfile, parent: [clearParent, missingParent] }, frames);
+    for (const s of withMissing) {
+      expect(s.available).toBe(true);
+      if (s.available) expect(s.verdict.kind).toBe('ceiling');
+    }
+  });
 });

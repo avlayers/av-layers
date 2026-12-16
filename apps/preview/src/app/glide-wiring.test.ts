@@ -12,7 +12,7 @@ import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
 
 vi.mock('../features/glide/glide', () => ({
-  installGlide: (deps: { close(): void }) => {
+  installGlide: (deps: { close(): void; map?: { jumpTo?: () => void } }) => {
     const isOpen = signal(false);
     const active = signal(false);
     let current: { from: GeoPoint & { readonly name?: string }; to?: GeoPoint } | null = null;
@@ -22,6 +22,8 @@ vi.mock('../features/glide/glide', () => ({
         current = { from, to };
         isOpen.value = true;
         active.value = true;
+        // Glide moves the camera synchronously on open, firing moveend -> writeUrl('replace').
+        deps.map?.jumpTo?.();
       },
       dismiss() {
         current = null;
@@ -117,9 +119,22 @@ it('preserves the PointCard history entry when opening Glide so Browser Back ret
   };
 
   const lifecycle = new AbortController();
+  let pushCount = 0;
+  const origPush = history.write.bind(history);
+  const trackPush = vi.spyOn(history, 'write').mockImplementation((...args) => {
+    const wrote = origPush(...args);
+    if (wrote && args[1] === 'push') pushCount++;
+    return wrote;
+  });
+  const map = {
+    getCenter: () => ({ lat: launch.lat, lng: launch.lon }),
+    getZoom: () => 10,
+    // Simulates map-wiring.ts moveend listener writing a replace when not restoring.
+    jumpTo() { if (!history.restoring()) ops.writeUrl('replace'); }
+  };
   const live = {
     point,
-    map: { getCenter: () => ({ lat: launch.lat, lng: launch.lon }), getZoom: () => 10, jumpTo() {} },
+    map,
     camera: { zoneReady: Promise.resolve() }
   } as unknown as PreviewContext['live'];
   const ctx = {
@@ -134,16 +149,18 @@ it('preserves the PointCard history entry when opening Glide so Browser Back ret
   Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {} }, createUrlWiring(ctx, ops));
 
   const root = { querySelector: () => null } as unknown as HTMLElement;
-  const glide = live.glide = createGlideWiring(ctx, root, {} as never, launch, () => {}, mode => ops.writeUrl(mode));
+  const glide = live.glide = createGlideWiring(ctx, root, map as never, launch, () => {}, mode => ops.writeUrl(mode));
 
   // 1. Open PointCard -> pushes { kind: 'point' } onto history stack.
   await point.open({ lat: launch.lat, lon: launch.lon }, 'card');
   expect(stack).toHaveLength(2);
   expect(stack[1]!.state).toEqual({ avView: { kind: 'point', at: { lat: launch.lat, lon: launch.lon }, mode: 'card' } });
 
-  // 2. Open Glide from PointCard -> closes point without clobbering stack[1], pushes { kind: 'glide' }.
+  // 2. Open Glide from PointCard -> closes point and moves camera without clobbering stack[1], pushes { kind: 'glide' } once.
+  pushCount = 0;
   glide.open(launch);
   expect(point.close).toHaveBeenCalledOnce();
+  expect(pushCount).toBe(1);
   expect(stack).toHaveLength(3);
   expect(stack[1]!.state).toEqual({ avView: { kind: 'point', at: { lat: launch.lat, lon: launch.lon }, mode: 'card' } });
   expect(stack[2]!.state).toEqual({ avView: { kind: 'glide', from: launch } });
@@ -155,5 +172,6 @@ it('preserves the PointCard history entry when opening Glide so Browser Back ret
   expect(store.view.point.value).toMatchObject({ open: true, expanded: false, full: false });
   expect(point.at()).toEqual({ lat: launch.lat, lon: launch.lon });
 
+  trackPush.mockRestore();
   lifecycle.abort();
 });

@@ -898,3 +898,89 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
     expect(wrfCard.noLift).toBe(wrfCompared.noLift);
   });
 });
+
+describe('day peak hazard separation (#935)', () => {
+  const frames = [
+    { id: 'f011', validTime: '2026-12-01T11:00:00.000Z', intervalStart: '2026-12-01T11:00:00.000Z', intervalEnd: '2026-12-01T11:00:00.000Z' },
+    { id: 'f012', validTime: '2026-12-01T12:00:00.000Z', intervalStart: '2026-12-01T12:00:00.000Z', intervalEnd: '2026-12-01T12:00:00.000Z' },
+    { id: 'f014', validTime: '2026-12-01T14:00:00.000Z', intervalStart: '2026-12-01T14:00:00.000Z', intervalEnd: '2026-12-01T14:00:00.000Z' }
+  ];
+
+  it('keeps the clean 12Z peak and carries a 14Z storm-nearby hour as dayHazard', async () => {
+    const client = api({
+      catalog: [{ model: 'gfs', available: true, bounds: [-180, -90, 180, 90] }],
+      builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': new Error('404') }
+    });
+    client.sample.mockImplementation(async (_pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+      frames: (request.frames as string[]).map(id => {
+        const isStorm = id === 'f014';
+        const climb = id === 'f012' ? 2.4 : 1.5;
+        const read: Record<string, ReturnType<typeof value>> = {
+          'usable-lift-msl': value(2300), 'usable-lift-agl': value(1800), 'surface-lcl-msl': value(2800),
+          'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
+          'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
+          'star-rating': isStorm ? value(null, 'hazard') : value(3),
+          'star-rating-reason': value(reason(isStorm ? 'storm-nearby' : 'climb')),
+          'storm-level': value(0), 'wind-gust-10m': value(5), 'precip-rate': value(0), 'cape-jkg': value(100)
+        };
+        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
+      })
+    }));
+    const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+    const gfs = rows.find(row => row.model === 'gfs')!;
+    if (gfs.state !== 'ready') throw new Error('not ready');
+    const dayPeak = gfs.days['2026-12-01']!;
+    expect(dayPeak.climbAt).toBe('2026-12-01T12:00:00.000Z');
+    expect(dayPeak.climbMps).toBeCloseTo(2.4, 3);
+    expect(dayPeak.assessment?.status).toBe('valid');
+    expect(dayPeak.assessment?.stars).toBe(3);
+    expect(dayPeak.dayHazard?.at).toBe('2026-12-01T14:00:00.000Z');
+    expect(dayPeak.dayHazard?.assessment.hazards).toContainEqual({ id: 'storm-nearby' });
+    expect(isPeakHazard(dayPeak)).toBe(true);
+    expect(isCleanPeak(dayPeak)).toBe(true);
+  });
+
+  it('picks a clean 3★ hour over a stronger hazard hour and ranks the worst daylight hazard', async () => {
+    const client = api({
+      catalog: [
+        { model: 'gfs', available: true, bounds: [-180, -90, 180, 90] },
+        { model: 'icon-eu', available: true, bounds: [-180, -90, 180, 90] }
+      ],
+      builds: { gfs: build('gfs', fullCompareLayers, frames), 'icon-eu': build('icon-eu', fullCompareLayers, frames) }
+    });
+    client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+      frames: (request.frames as string[]).map(id => {
+        const isGfs = pinned.manifest.model === 'gfs';
+        // GFS: 11Z rain hazard (1.8 m/s), 12Z clean 3★ (2.6 m/s), 14Z storm hazard with strongest climb (3.8 m/s).
+        // ICON-EU: clean 3★ all day (2.0 m/s).
+        const hazardKind = isGfs ? (id === 'f014' ? 'storm' : id === 'f011' ? 'rain' : null) : null;
+        const climb = isGfs ? (id === 'f014' ? 3.8 : id === 'f012' ? 2.6 : 1.8) : 2.0;
+        const read: Record<string, ReturnType<typeof value>> = {
+          'usable-lift-msl': value(2400), 'usable-lift-agl': value(1900), 'surface-lcl-msl': value(2900),
+          'thermal-velocity': value(thermalVelocityForNetClimb(climb)),
+          'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
+          'star-rating': hazardKind ? value(null, 'hazard') : value(3),
+          'star-rating-reason': value(reason(hazardKind ?? 'climb')),
+          'storm-level': value(hazardKind === 'storm' ? 3 : 0),
+          'wind-gust-10m': value(5), 'precip-rate': value(hazardKind === 'rain' ? 2 : 0), 'cape-jkg': value(100)
+        };
+        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
+      })
+    }));
+    const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+    const gfs = rows.find(row => row.model === 'gfs')!;
+    if (gfs.state !== 'ready') throw new Error('not ready');
+    const dayPeak = gfs.days['2026-12-01']!;
+    // Clean 12Z 3★ wins the day peak over the stronger 14Z storm climb.
+    expect(dayPeak.climbAt).toBe('2026-12-01T12:00:00.000Z');
+    expect(dayPeak.climbMps).toBeCloseTo(2.6, 3);
+    expect(dayPeak.assessment?.stars).toBe(3);
+    // dayHazard picks the worse 14Z storm over the 11Z rain.
+    expect(dayPeak.dayHazard?.at).toBe('2026-12-01T14:00:00.000Z');
+    expect(dayPeak.dayHazard?.assessment.hazards).toContainEqual({ id: 'storm', level: 3 });
+    expect(isPeakHazard(dayPeak)).toBe(true);
+    expect(isCleanPeak(dayPeak)).toBe(true);
+    // Clean 12Z peak (2.6 m/s) still wins strongestClimb over ICON-EU's 2.0 m/s.
+    expect(strongestClimb(rows, '2026-12-01')).toBeCloseTo(2.6, 3);
+  });
+});

@@ -453,12 +453,34 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     toggleRoute() { if (!live.glide?.plan()) live.route?.toggle(); },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
-    closePoint() { live.point?.close(); },
-    collapsePoint() { live.point?.collapse(); },
+    closePoint() {
+      const point = live.point;
+      if (!point) return;
+      const card = point.cardPushed?.() ?? false;
+      const expanded = point.expandedPushed?.() ?? false;
+      const full = point.fullPushed?.() ?? false;
+      if (card && expanded) { window.history.go(full ? -3 : -2); return; }
+      if (card && !ctx.store.view.point.value.expanded) { window.history.back(); return; }
+      point.close();
+    },
+    collapsePoint() {
+      const point = live.point;
+      if (!point) return;
+      const expanded = point.expandedPushed?.() ?? false;
+      const full = point.fullPushed?.() ?? false;
+      if (expanded) {
+        if (full) window.history.go(-2);
+        else window.history.back();
+        return;
+      }
+      point.collapse();
+    },
     togglePointFull() {
       const next = !ctx.store.view.point.value.full;
+      if (!next && live.point?.fullPushed?.()) { window.history.back(); return; }
       writer.point({ full: next });
-      ops.writeUrl(next ? 'push' : 'replace');
+      const pushed = ops.writeUrl(next ? 'push' : 'replace');
+      live.point?.setFullPushed?.(next && pushed);
     },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

@@ -119,6 +119,7 @@ interface FixtureOptions {
   cycleTime?: number;
   coveredTile?: boolean;
   nativeLayers?: readonly LayerId[];
+  nativeActive?: (x: number, y: number) => boolean;
   nativeValue?: (layer: LayerId, frame: number, x: number, y: number) => number | null;
   nativeFlags?: (layer: LayerId, frame: number, x: number, y: number) => number;
   /** Frames per sample shard group; one group holds the run when absent. */
@@ -127,7 +128,7 @@ interface FixtureOptions {
   legacyLiftDelivery?: boolean;
 }
 
-export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, nativeFlags, sampleGroupFrames, legacyLiftDelivery = true }: FixtureOptions = {}) {
+export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeActive, nativeValue, nativeFlags, sampleGroupFrames, legacyLiftDelivery = true }: FixtureOptions = {}) {
   const configuredNative = base.layers.filter(layer => layerSurface(layer) === 'native');
   const nativeChannels = nativeLayers ?? (configuredNative.length ? configuredNative : NATIVE_LAYERS);
   const product: ProductDefinition = { ...base, ...(nativeLayers ? { layers: [...FINE_LAYERS, ...nativeLayers] } : {}), grid, coverageId: 'native-mask', coverageDescription: 'Synthetic native surface', bounds, maxNativeZoom: renderZoom, supportHaloCells: 1, terrainSubdivisionFactor: 2 };
@@ -139,7 +140,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
     if (layer === 0) return x === 4 && y === 17 ? { value: 0, flags: 1 } : { value: 310.25 + frame * 10 + (y === 17 ? 10 : 0), flags: 4 };
     return x === 5 && y === 17 ? { value: 0, flags: 2 } : { value: 610.25 + frame * 10, flags: 8 };
   }, prefix, maxZoom, coveredTile, sampleGroupFrames);
-  const native = buildSurface(product, grid, 'native', 'native', [...nativeChannels], frames.length, (_x, y) => y >= 8 && y <= 10, (channel, x, y) => {
+  const native = buildSurface(product, grid, 'native', 'native', [...nativeChannels], frames.length, nativeActive ?? ((_x, y) => y >= 8 && y <= 10), (channel, x, y) => {
     const value = nativeValue ? nativeValue(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) : 7 + channel;
     return { value: value ?? NaN, flags: nativeFlags?.(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) ?? (value === null ? 2 : 0) };
   }, prefix, maxZoom, coveredTile, sampleGroupFrames);
@@ -185,7 +186,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
 
 /** Pack genuine profile records with the same block and frame-group layout as publication. */
 export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>, options: {
-  levels?: number; groupSize?: number | ((firstFrame: number) => number);
+  levels?: number; groupSize?: number | ((firstFrame: number) => number); shardTargetBytes?: number;
   profile?: (frame: number, x: number, y: number) => NativeProfileInput;
 } = {}) {
   const surface = fixture.manifest.surfaces.find(surface => surface.kind === 'native');
@@ -198,7 +199,7 @@ export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>
     const size = typeof groupSize === 'function' ? groupSize(firstFrame) : groupSize;
     if (!Number.isSafeInteger(size) || size < 1) throw new RangeError('Invalid profile group size');
     const frameCount = Math.min(size, fixture.manifest.frames.length - firstFrame);
-    const layout = prepareShardedSamplePackLayout(surface.grid, blockIds, frameCount, undefined, recordBytes);
+    const layout = prepareShardedSamplePackLayout(surface.grid, blockIds, frameCount, options.shardTargetBytes, recordBytes);
     const data = layout.shards.map(shard => new Uint8Array(shard.byteLength));
     for (let ordinal = 0; ordinal < layout.blockCount; ordinal++) {
       const block = layout.block(ordinal), bytes = data[block.shard]!;

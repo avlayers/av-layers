@@ -70,13 +70,14 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
 
     writeUrl(mode) {
       const map = live.map;
-      if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return;
+      if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return false;
       // The GFS outlook view is temporary: the URL keeps the model and hour it returns to, never GFS's run, and it adds no entry.
       const center = map.getCenter(), current = ctx.build(), cur = ctx.intent(), outlook = state.outlook, model = outlook?.from ?? cur.model;
       // The request rather than the frame shown, so a reload or a link returns to an hour this model lacks; Auto with none follows the clock.
       const validTime = outlook ? outlook.requestedTime ?? undefined
         : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
       const run = live.route?.encoded() && !outlook ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
+      const effectiveMode = outlook ? 'replace' : mode;
       const wrote = history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
@@ -88,8 +89,9 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // Default shared URLs omit units= so recipients keep their own saved or locale unit preference.
         windStyle: cur.windStyle, windHeight: cur.windHeight, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
-      }, outlook ? 'replace' : mode, true, currentView());
+      }, effectiveMode, true, currentView());
       if (wrote) ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
+      return wrote && effectiveMode === 'push';
     },
 
     async applyHistory() {
@@ -104,27 +106,37 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         outlook?.cancel();
         if (outlook) urlState.model ??= outlook.from;
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
+        const keepForecast = avView !== null;
         const targetKind = avView?.kind ?? (urlState.route ? 'route' : urlState.site ? 'point' : 'map');
         const targetRoute = avView?.kind === 'route' ? avView.encoded : (!avView ? urlState.route : null);
         const targetPoint = avView?.kind === 'point' ? avView.at : (!avView ? urlState.site : null);
         const targetPointMode = avView?.kind === 'point' ? avView.mode : 'card';
         const targetPointFull = avView?.kind === 'point' ? Boolean(avView.full) : false;
+        const targetModel = keepForecast ? (outlook ? outlook.from : cur.model) : urlState.model;
+        const targetTime = keepForecast ? (outlook ? outlook.requestedTime : cur.requestedTime) : urlState.validTime;
         // Route entries carry the build shown so Copy link shares an exact briefing; moving between them keeps Auto and live-run mode.
         const sameLiveRoute = Boolean(targetRoute && urlState.run && !cur.requestedRun && current?.manifest.model === urlState.model && current.manifest.buildId === urlState.run);
-        const changedRun = !sameLiveRoute && urlState.run !== (cur.requestedRun ?? null);
-        const changingBuild = !sameLiveRoute && Boolean(urlState.model && (urlState.model !== cur.model || changedRun));
-        // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
-        const linked = visibleCustomLayer(urlState.layer);
-        const requestedLayer = fieldOf(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
-        writer.intent({
-          reference: urlState.reference, requestedLayer,
-          customLayer: restoredCustomLayer(current, requestedLayer, !sameLiveRoute && Boolean(urlState.model && urlState.model !== cur.model)),
-          // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
-          opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
-          liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
-        });
-        ops.syncChannels();
-        live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight, previousReference: cur.reference });
+        const changedRun = !keepForecast && !sameLiveRoute && urlState.run !== (cur.requestedRun ?? null);
+        const changingBuild = keepForecast
+          ? Boolean(outlook && targetModel && targetModel !== cur.model)
+          : !sameLiveRoute && Boolean(urlState.model && (urlState.model !== cur.model || changedRun));
+        if (keepForecast) {
+          if (cur.peeking) writer.intent({ peeking: false });
+          ops.syncChannels();
+        } else {
+          // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
+          const linked = visibleCustomLayer(urlState.layer);
+          const requestedLayer = fieldOf(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
+          writer.intent({
+            reference: urlState.reference, requestedLayer,
+            customLayer: restoredCustomLayer(current, requestedLayer, !sameLiveRoute && Boolean(urlState.model && urlState.model !== cur.model)),
+            // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
+            opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
+            liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
+          });
+          ops.syncChannels();
+          live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight, previousReference: cur.reference });
+        }
 
         const shownAt = live.point?.at ? live.point.at() : (live.point?.site() ?? null);
         const shownSite = live.point?.site() ?? null;
@@ -140,6 +152,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
             if (targetPointMode === 'card') live.point?.collapse?.();
             else {
               if (!ctx.store.view.point.value.expanded) live.point?.expand?.();
+              if (!targetPointFull) live.point?.setFullPushed?.(false);
               writer.point({ full: targetPointFull });
             }
             state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
@@ -167,20 +180,24 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
 
         if (!urlState.run || !targetRoute || sameLiveRoute) state.routeRun = false;
         else if (changedRun) state.routeRun = true;
-        writer.intent({ requestedTime: urlState.validTime, requestedRun: sameLiveRoute ? null : urlState.run });
+        if (!keepForecast || outlook) {
+          writer.intent({ requestedTime: targetTime, requestedRun: keepForecast ? (cur.requestedRun ?? null) : (sameLiveRoute ? null : urlState.run) });
+        }
         if (changingBuild) {
           // Leaving the outlook view, a point that stays reopens on the entry's model, as Back would have kept it.
-          const release = outlook && live.point?.hold(urlState.model as ModelId);
-          await ctx.forecastSession.load(urlState.model as ModelId);
+          const release = outlook && live.point?.hold(targetModel as ModelId);
+          await ctx.forecastSession.load(targetModel as ModelId);
           release?.();
           return;
         }
         if (!sameLiveRoute && ctx.intent().model === AUTO_MODEL_ID) { await ctx.forecastSession.loadAuto(); return; }
-        if (current) {
-          const committed = committedFrame(current, urlState.validTime, Date.now());
+        if (current && (!keepForecast || outlook)) {
+          const committed = committedFrame(current, targetTime, Date.now());
           if (committed.id !== ctx.selectedFrame()) live.point?.feature.followMapFrame(committed.id);
-          if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, keptRequest(urlState.validTime, committed.validTime));
+          if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, keptRequest(targetTime, committed.validTime));
           ops.updateTimeUi(); ops.updateOverlay();
+        } else if (current) {
+          ops.updateTimeUi();
         }
       } finally {
         // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.

@@ -223,8 +223,9 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const hazard = isPeakHazard(sample);
     // Below the map's lowest drawn climb the table marks no strongest day either; only complete, non-hazard assessments win.
     if (sample.climbMps !== null && isCleanPeak(sample) && best !== null && sample.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
-    if (hazard && sample.assessment) {
-      const items = hazardItems(sample.assessment);
+    const hazardAssessment = 'dayHazard' in sample && sample.dayHazard ? sample.dayHazard.assessment : sample.assessment;
+    if (hazard && hazardAssessment) {
+      const items = hazardItems(hazardAssessment);
       const words = items.map(item => item.word).join(' · ') || 'Hazard';
       const badge = element('span', undefined, 'model-compare-hazard');
       badge.dataset.hazard = '';

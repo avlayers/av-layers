@@ -3,8 +3,9 @@ import type { RouteForecast } from './route-forecast';
 import { collectHazardSpans, stripTrailingSnapshotHazards, traverseRouteHazardCells } from './route-hazards';
 import { flightScore, planFlight } from './route-hours';
 import { flightMs, pointAlong, type RouteFrame, type SpeedMode } from './route-model';
+import type { ParentReading } from '../point/parent-forecast';
 import type { RouteProfile } from './route-profile';
-import { crux, integrateRouteSync, type Verdict } from './route-reading';
+import { crux, integrateRouteSync, parentHazard, warnedParentByFrame, type Verdict } from './route-reading';
 
 export type SensitivityId = 'delay30' | 'delay60' | 'slower';
 
@@ -38,6 +39,7 @@ export function evaluateSensitivity(
   lost?: ReadonlySet<string>
 ): SensitivityScenario[] {
   const speedMode: SpeedMode = profile.speedMode ?? 'air', length = profile.cumulative.at(-1) ?? 0;
+  const byFrame = warnedParentByFrame(profile.samples, profile.parent);
   const specs: readonly [SensitivityId, number, number][] = [
     ['delay30', profile.startMs + 1_800_000, profile.speedMps],
     ['delay60', profile.startMs + HOUR_MS, profile.speedMps],
@@ -62,12 +64,13 @@ export function evaluateSensitivity(
 
     const values = stripTrailingSnapshotHazards(traversal, flight.samples, flight.values);
     const hazardSpans = collectHazardSpans(traversal, crossed);
-    const { shown } = flightScore(profile, { ...flight, values, hazardSpans }, speedMps, speedMode);
+    const parent = byFrame.size ? flight.samples.map(s => (s.frame ? byFrame.get(s.frame) : undefined)) : undefined;
+    const { shown } = flightScore(profile, { ...flight, values, hazardSpans, parent }, speedMps, speedMode);
     const least = crux(profile, flight.samples, values);
     const stalled = flight.stallAtM != null || flight.legSpeedMps.includes(null);
     const arrivalMs = stalled ? Infinity : startMs + flightMs(profile.cumulative, length, speedMps, flight.legSpeedMps, flight.speedSpans);
     const maxStep = Math.max(HOUR_MS, ...flight.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0));
-    const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.stallAtM, flight.legSpeedMps);
+    const atM = focusAtM(profile, flight.samples, values, hazardSpans, shown, least, flight.stallAtM, flight.legSpeedMps, parent);
     const limitingLeg = shown.kind === 'headwind' || shown.kind === 'crosswind'
       ? shown.leg
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
@@ -87,7 +90,8 @@ function focusAtM(
   shown: Verdict,
   least: ReturnType<typeof crux>,
   stallAtM: number | null,
-  legSpeedMps: readonly (number | null)[]
+  legSpeedMps: readonly (number | null)[],
+  parent?: readonly (ParentReading | undefined)[]
 ): number | null {
   if (shown.kind === 'headwind' || shown.kind === 'crosswind') {
     const a = profile.cumulative[shown.leg] ?? 0, b = profile.cumulative[shown.leg + 1] ?? a;
@@ -103,6 +107,16 @@ function focusAtM(
     const anySpan = hazardSpans.find(h => h.hazard !== 'hazard-data-missing')?.startM;
     const anySample = samples.find((s, i) => Number.isFinite(s.etaMs) && isHazard(values[i]))?.atM;
     if (anySpan !== undefined || anySample !== undefined) return Math.min(anySpan ?? Infinity, anySample ?? Infinity);
+  }
+  if (shown.kind === 'parent-hazard' && parent?.length) {
+    const match = samples.find((s, i) => Number.isFinite(s.etaMs) && parentHazard(parent[i]) === shown.factor);
+    if (match) return match.atM;
+    const any = samples.find((s, i) => {
+      if (!Number.isFinite(s.etaMs)) return false;
+      const factor = parentHazard(parent[i]);
+      return !!factor && factor !== 'hazard-data-missing';
+    });
+    if (any) return any.atM;
   }
   if (shown.kind === 'nolift') {
     const hit = samples.find((s, i) => Number.isFinite(s.etaMs) && (values[i]?.noLift || values[i]?.night));

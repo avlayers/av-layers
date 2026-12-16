@@ -196,6 +196,15 @@ export function RouteStrip(props: StripProps) {
   const suggestedLabel = ooh ? `${suggestedDate} ${suggestedClock}${suggestedTz ? ` ${suggestedTz}` : ''}` : '';
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
+  // Hold the last sensitivity scenarios across pending re-reads so the row stays mounted and the sheet does not jump.
+  const liveSensitivity = fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater)
+    ? { profile: fresh, scenarios: props.sensitivity ?? null }
+    : null;
+  const lastSensitivity = useRef<{ profile: RouteProfile; scenarios: readonly SensitivityScenario[] | null } | null>(null);
+  if (liveSensitivity) lastSensitivity.current = liveSensitivity;
+  else if (!profile || (fresh && !fresh.pending) || lastSensitivity.current?.profile.points !== props.points || (!props.loading && !props.current)) lastSensitivity.current = null;
+  const shownSensitivity = liveSensitivity ?? lastSensitivity.current;
+  const sensitivityStale = !liveSensitivity;
   // Recent routes are read and named only while ⋯ is open.
   const [menuOpen, setMenuOpen] = useState(false);
   const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
@@ -241,9 +250,10 @@ export function RouteStrip(props: StripProps) {
           )
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
-        {mode !== 'wave' && fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater) ? (
+        {mode !== 'wave' && shownSensitivity ? (
           <SensitivityRow
-            profile={fresh} open={sheet !== 'peek'} scenarios={props.sensitivity ?? null} units={units} timeZone={props.timeZone} coarse={coarse}
+            profile={shownSensitivity.profile} open={sheet !== 'peek'} scenarios={shownSensitivity.scenarios} stale={sensitivityStale}
+            units={units} timeZone={props.timeZone} coarse={coarse}
             canStepEarlier={props.canStepEarlier ?? false} canStepLater={props.canStepLater ?? false}
             onStep={delta => actions.stepStart?.(delta)} onPreview={actions.scrub}
           />
@@ -565,10 +575,11 @@ const scenarioTag = (id: SensitivityId, units: UnitSystem): string =>
   id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : units === 'imperial' ? '−3 mph' : '−5 km/h';
 
 /** Compact 1-row ±15m start-time stepping and 3-pill sensitivity strip inside `#route-profile`. */
-function SensitivityRow({ profile, open, scenarios, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
+function SensitivityRow({ profile, open, scenarios, stale, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
   profile: RouteProfile;
   open: boolean;
   scenarios: readonly SensitivityScenario[] | null;
+  stale: boolean;
   units: UnitSystem;
   timeZone: string;
   coarse: boolean;
@@ -580,14 +591,19 @@ function SensitivityRow({ profile, open, scenarios, units, timeZone, coarse, can
   const [activeId, setActiveId] = useState<SensitivityId | null>(null);
   const hadPreview = useRef(false), previewCb = useRef(onPreview);
   previewCb.current = onPreview;
-  // Reset preview & map cursor on route/start/speed change or sheet collapse, while preserving it across async wind/parent updates.
+  // Reset preview & map cursor on route/start/speed change, re-read, or sheet collapse, while preserving it across async wind/parent updates.
   useEffect(() => {
     setActiveId(null);
     if (hadPreview.current) { hadPreview.current = false; previewCb.current(null); }
   }, [profile.samples, open]);
+  useEffect(() => {
+    if (!stale) return;
+    setActiveId(null);
+    if (hadPreview.current) { hadPreview.current = false; previewCb.current(null); }
+  }, [stale]);
   useEffect(() => () => { if (hadPreview.current) { hadPreview.current = false; previewCb.current(null); } }, []);
   const list: readonly SensitivityScenario[] = scenarios ?? SCENARIO_IDS.map(id => ({ id, available: false }));
-  const active = open && activeId ? list.find((item): item is Extract<SensitivityScenario, { available: true }> => item.id === activeId && item.available) ?? null : null;
+  const active = open && !stale && activeId ? list.find((item): item is Extract<SensitivityScenario, { available: true }> => item.id === activeId && item.available) ?? null : null;
   const toggle = (item: Extract<SensitivityScenario, { available: true }>) => {
     const next = activeId === item.id ? null : item.id;
     setActiveId(next);
@@ -599,11 +615,11 @@ function SensitivityRow({ profile, open, scenarios, units, timeZone, coarse, can
   const activeUnknown = !!active && (active.stalled || active.unforecastM > length / 2);
   const activeRough = !!active && !activeUnknown && roughArrival(active.unforecastM, length);
   return (
-    <div class="route-sensitivity" role="group" aria-label="Start sensitivity">
+    <div class="route-sensitivity" role="group" aria-label="Start sensitivity" aria-busy={stale ? 'true' : undefined}>
       <div class="route-sens-row">
         <div class="route-step-group">
-          <button type="button" class="route-step-btn" aria-label="15 minutes earlier" disabled={!canStepEarlier} onClick={() => onStep(-15)}>−15m</button>
-          <button type="button" class="route-step-btn" aria-label="15 minutes later" disabled={!canStepLater} onClick={() => onStep(15)}>+15m</button>
+          <button type="button" class="route-step-btn" aria-label="15 minutes earlier" disabled={stale || !canStepEarlier} onClick={() => onStep(-15)}>−15m</button>
+          <button type="button" class="route-step-btn" aria-label="15 minutes later" disabled={stale || !canStepLater} onClick={() => onStep(15)}>+15m</button>
         </div>
         <div class="route-sens-pills">
           {list.map(item => {
@@ -614,7 +630,7 @@ function SensitivityRow({ profile, open, scenarios, units, timeZone, coarse, can
             const badge = verdictBadge(item.verdict, units);
             return (
               <button key={item.id} type="button" class="route-sens-pill" data-scenario={item.id} data-tone={badge.tone}
-                aria-pressed={activeId === item.id} aria-label={`${tag}: ${badge.label}`} title={`${tag} · ${badge.label}`}
+                disabled={stale} aria-pressed={!stale && activeId === item.id} aria-label={`${tag}: ${badge.label}`} title={`${tag} · ${badge.label}`}
                 style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined} onClick={() => toggle(item)}>
                 <span>{tag}</span>
                 <span class="route-sens-val"><Glyph id={badge.glyph} width={12} height={12} />{badge.figure}</span>

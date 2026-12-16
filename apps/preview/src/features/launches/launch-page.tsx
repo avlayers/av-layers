@@ -683,12 +683,14 @@ export function LaunchPage({
     if (!series || !build) return [];
     return series.frames.map(frame => {
       const assessed = assessHour(frame, build);
+      const check = checkedHour(assessed);
       return {
         id: frame.id,
         validMs: Date.parse(frame.validTime),
         stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
         stepMs: frameStepMs(build.manifest, frame),
-        unchecked: checkedHour(assessed) !== 'clear'
+        unchecked: check !== 'clear',
+        ...(check === 'warning' ? { warning: true } : {})
       };
     });
   }, [build, series]);
@@ -722,7 +724,9 @@ export function LaunchPage({
       const cur = acc.get(day);
       if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
       cur.received++;
-      if (typeof hour.stars === 'number') {
+      if (hour.warning || hour.stars === 'hazard') {
+        cur.hasHazard = true;
+      } else if (typeof hour.stars === 'number') {
         if (!hour.unchecked) {
           if (cur.checkedPeak === null || hour.stars > cur.checkedPeak) {
             cur.checkedPeak = hour.stars;
@@ -732,8 +736,6 @@ export function LaunchPage({
           cur.uncheckedPeak = hour.stars;
           if (hour.stars >= 0.5) cur.uncheckedBestId = hour.id;
         }
-      } else if (hour.stars === 'hazard') {
-        cur.hasHazard = true;
       }
     }
     for (const [day, cur] of acc) {
