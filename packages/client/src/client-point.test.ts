@@ -15,13 +15,13 @@ type Route = (url: URL, init?: RequestInit) => Response | Promise<Response> | un
 /** A point API whose fetch answers through `route`, then the build's fixture payload. */
 function pointApi(build: PinnedBuild, route?: Route, options: Partial<ConstructorParameters<typeof ApiClient>[0]> = {}) {
   const fetchImpl = fakeFetch(async (input, init) => (await route?.(new URL(input), init)) ?? body(fixturePointFetch(build, input)));
-  const api = new ApiClient({ baseUrl: API, fetchImpl, now: () => Date.parse(build.manifest.createdAt), ...options });
+  const api = new ApiClient({ baseUrl: API, fetchImpl, now: () => Date.parse(build.manifest.createdAt), retryDelayMs: 0, ...options });
   return { fetchImpl, api, loader: api.pointSeries(build, point) };
 }
 function setup() {
   const build = retainedPointBuild();
   const fetchImpl = vi.fn<typeof fetch>(async input => body(fixturePointSample(build, String(input))));
-  const api = new ApiClient({ baseUrl: API, fetchImpl, now: () => Date.parse(build.manifest.createdAt) });
+  const api = new ApiClient({ baseUrl: API, fetchImpl, now: () => Date.parse(build.manifest.createdAt), retryDelayMs: 0 });
   return { build, fetchImpl, loader: api.pointSeries(build, point) };
 }
 const progress = () => vi.fn<(series: PointSeries, total: number, loading: boolean) => void>();
