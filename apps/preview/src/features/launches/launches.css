@@ -11,11 +11,11 @@
     font-family: var(--av-font-sans);
   }
 
-  .launches-shell :is(button, summary) {
+  .launches-shell :is(button, summary, a) {
     position: relative;
   }
 
-  .launches-shell :is(button, summary)::before {
+  .launches-shell :is(button, summary, a)::before {
     content: '';
     position: absolute;
     inset: min(0px, (100% - var(--av-hit)) / 2 - 1px);
@@ -167,6 +167,7 @@
   }
 
   .launches-search {
+    min-height: var(--av-hit);
     flex: 1;
     min-width: 0;
     border: 0;
@@ -199,7 +200,7 @@
   }
 
   .launches-select {
-    min-height: 36px;
+    min-height: var(--av-hit);
     max-width: 100%;
     padding: 6px 10px;
     border: 1px solid var(--av-border);
@@ -218,10 +219,11 @@
   }
 
   .launches-region-pill {
+    min-width: var(--av-hit);
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 30px;
+    min-height: 40px;
     padding: 4px 10px;
     border: 1px solid var(--av-border);
     border-radius: var(--av-radius-pill);
@@ -443,6 +445,11 @@
     cursor: pointer;
   }
 
+  .launch-forecast .point-close,
+  .launch-icon-btn {
+    min-width: var(--av-hit);
+  }
+
   .launch-icon-btn {
     padding: 5px 9px;
   }
@@ -553,6 +560,9 @@
   }
 
   .launch-meta a {
+    display: flex;
+    align-items: center;
+    min-height: var(--av-hit);
     color: var(--av-link);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -722,8 +732,12 @@
     min-width: 0;
   }
 
+  .launch-models-host .model-compare-mode,
   .launch-day-btn {
-    min-height: 28px;
+    min-height: var(--av-hit);
+  }
+
+  .launch-day-btn {
     padding: 3px 9px;
     font-size: 0.75rem;
     white-space: nowrap;
@@ -761,7 +775,7 @@
   }
 
   .launch-dock-track .point-day {
-    height: 40px;
+    height: var(--av-hit);
     margin-top: 0;
   }
 
@@ -786,9 +800,9 @@
 
   .launch-nearby-chip {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
-    min-height: 36px;
+    min-height: var(--av-hit);
     padding: 7px 12px;
     border: 1px solid var(--av-border);
     border-radius: 8px;

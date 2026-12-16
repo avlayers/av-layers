@@ -12,6 +12,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
+import { checkLaunches } from './launch-smoke.js';
 
 const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
@@ -37,7 +38,9 @@ async function stubHosts(context: BrowserContext, own: readonly string[]): Promi
   });
 }
 
-const data = await prepareFixtureData();
+// Two consecutive daylight hours on each of two days in Jalisco (UTC−6).
+const start = (17 + 24 - new Date().getUTCHours()) % 24 || 24;
+const data = await prepareFixtureData({ frameHours: [start, start + 1, start + 24, start + 25] });
 const stack = await startFixtureStack(data, undefined, true);
 const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
 // Playwright's Chromium, else installed Chrome, as `smoke:wind` does.
@@ -70,6 +73,13 @@ async function warmPresented(page: Page): Promise<number> {
 }
 
 try {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: viewport.width === 390, serviceWorkers: 'block' });
+    await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
+    await checkLaunches(await context.newPage(), stack.baseUrl);
+    await context.close();
+  }
+
   const plain = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   await stubHosts(plain, [stack.baseUrl, stack.apiUrl]);
   const plainPage = await plain.newPage();
