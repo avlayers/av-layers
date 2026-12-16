@@ -367,18 +367,18 @@ describe('paired Worker and Pages release', () => {
       pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest }),
       revision: async () => 'prior',
       deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
-      verify: async () => {},
+      verify: vi.fn(async () => {}),
       compatible: vi.fn(async (_revision: string, _local: boolean) => {}),
       promote: vi.fn(async () => { writes.push('pages'); id = 'new'; }),
       verifyPages: vi.fn(async (_revision: string) => {}),
       restore: vi.fn(async (target: string) => { writes.push('restore:' + target); id = target; }),
-      rollback: async (target: string) => { writes.push('rollback:' + target); worker = { version: target }; },
+      rollback: vi.fn(async (target: string) => { writes.push('rollback:' + target); worker = { version: target }; }),
       superseded: vi.fn(async () => false), report: vi.fn(), retry: { retries: 0 }, againAfterMs: 0
     };
     return {
       steps, writes, deploy: () => deployPair('production', 'revision', steps),
       failure: () => { latest = { id: 'failed', status: 'failure', revision: 'revision' }; }, replace: () => { id = 'newer'; },
-      replaceWorker: () => { worker = { version: 'newer' }; }
+      replaceWorker: (next: LiveWorker = { version: 'newer' }) => { worker = next; }
     };
   };
   it('runs each shell with the other API before promotion and records both deployments', async () => {
@@ -445,14 +445,74 @@ describe('paired Worker and Pages release', () => {
     await expect(deploy()).rejects.toThrow('no recovery target');
     expect(writes).toEqual(['worker', 'pages']);
   });
-  it('stops a superseded release without undoing the next deploy', async () => {
+  it('stops a superseded release without undoing the next deploy once live ownership moves', async () => {
+    const { steps, deploy, writes, replace } = release();
+    steps.verifyPages.mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+      replace();
+      throw new Error('timeout');
+    });
+    await expect(deploy()).resolves.toBe(false);
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('rolls back Pages and Worker and fails visibly when main advances without changing live ownership', async () => {
     const { steps, deploy, writes } = release();
     steps.verifyPages.mockImplementationOnce(async () => {
       steps.superseded.mockResolvedValue(true);
       throw new Error('timeout');
     });
-    await expect(deploy()).resolves.toBe(false);
-    expect(writes).toEqual(['worker', 'pages']);
+    await expect(deploy()).rejects.toThrow('timeout');
+    expect(writes).toEqual(['worker', 'pages', 'restore:old', 'rollback:before']);
+  });
+  it('rolls back the Worker and fails visibly when verification fails after a new main commit leaves live ownership unchanged', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes } = release();
+      steps.verify.mockImplementation(async () => {
+        steps.superseded.mockResolvedValue(true);
+        throw new Error('lost gfs');
+      });
+      await expect(deploy()).rejects.toThrow('lost gfs');
+      expect(writes).toEqual(['worker', 'rollback:before']);
+      expect(await steps.live()).toEqual({ version: 'before' });
+    } finally { vi.restoreAllMocks(); }
+  });
+  it.each([true, false])('skips Worker rollback when a newer live owner is already active (superseded=%s)', async isSuperseded => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes, replaceWorker } = release();
+      steps.verify.mockImplementation(async () => {
+        if (isSuperseded) steps.superseded.mockResolvedValue(true);
+        replaceWorker();
+        throw new Error('lost gfs');
+      });
+      if (isSuperseded) await expect(deploy()).resolves.toBe(false);
+      else await expect(deploy()).rejects.toThrow('Deployment ownership changed');
+      expect(writes).toEqual(['worker']);
+      expect(await steps.live()).toEqual({ version: 'newer' });
+    } finally { vi.restoreAllMocks(); }
+  });
+  it.each(['rollback-error', 'unknown-live'])('fails visibly when Worker recovery cannot restore a healthy version after main advances (%s)', async cause => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes, replaceWorker } = release();
+      steps.verify.mockImplementation(async () => {
+        steps.superseded.mockResolvedValue(true);
+        if (cause === 'unknown-live') replaceWorker('unknown');
+        throw new Error('lost gfs');
+      });
+      if (cause === 'rollback-error') steps.rollback.mockRejectedValueOnce(new Error('healthz not ready'));
+      const thrown = await deploy().catch((caught: unknown) => caught);
+      expect(thrown).toBeInstanceOf(AggregateError);
+      expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual([
+        'lost gfs',
+        cause === 'rollback-error' ? 'healthz not ready' : 'Deployment ownership changed'
+      ]);
+      expect(writes).toEqual(['worker']);
+    } finally { vi.restoreAllMocks(); }
   });
 });
 

@@ -229,18 +229,30 @@ export async function deployPair(environment: Environment, revision: string, ste
   const old = prior.id ? await steps.revision() : undefined;
   steps.report('before', prior.id, worker, old);
   const skipped = new Error('Deployment superseded');
+  const replaced = new Error('Deployment ownership changed');
   let candidate: string | undefined, pagesId: string | undefined;
-  const owned = async (id: string | null, version: LiveWorker) => {
-    if (await steps.superseded()) throw skipped;
+  const sameWorker = (a: LiveWorker, b: LiveWorker) =>
+    typeof a === 'object' ? typeof b === 'object' && a.version === b.version : a === b;
+  const isNewerOwner = (current: Pages, live: LiveWorker, id: string | null, version: LiveWorker) =>
+    (typeof live === 'object' && !sameWorker(live, version) && (typeof worker !== 'object' || live.version !== worker.version))
+    || (current.id !== null && current.id !== id && current.id !== prior.id);
+  const checkLive = async (id: string | null, version: LiveWorker) => {
     const live = await steps.live();
     const current = await steps.pages();
     if (current.latest && !['failure', 'success', 'canceled'].includes(current.latest.status)) throw new Error('Pending Pages deployment');
-    if ((typeof version === 'object' ? typeof live !== 'object' || version.version !== live.version : live !== version)
-      || current.id !== id) throw new Error('Deployment ownership changed');
+    if (!sameWorker(version, live) || current.id !== id) {
+      throw isNewerOwner(current, live, id, version) ? replaced : new Error('Deployment ownership changed');
+    }
   };
+  const owned = async (id: string | null, version: LiveWorker) => {
+    if (await steps.superseded()) throw skipped;
+    await checkLive(id, version);
+  };
+  const isReplaced = (error: unknown) =>
+    error === replaced || (error instanceof AggregateError && error.errors.includes(replaced));
   const rollback = async (version: string) => {
     if (!candidate) throw new Error('Unknown candidate Worker');
-    await owned(prior.id, { version: candidate });
+    await checkLive(prior.id, { version: candidate });
     await steps.rollback(version);
     await retryProbe('Restore Worker', async () => {
       const live = await steps.live();
@@ -260,13 +272,13 @@ export async function deployPair(environment: Environment, revision: string, ste
   };
   const recover = async (attempted: boolean) => {
     if (!candidate) throw new Error('Unknown candidate Worker');
-    if (attempted) {
+    if (attempted && !pagesId) {
       // Wrangler can time out while promotion is still running. Wait for a terminal result.
       await retryProbe('Reconcile Pages', () => readCandidate(true), steps.retry);
     }
     if (pagesId) {
       if (!prior.id || !old) throw new Error('First Pages deploy has no recovery target');
-      await owned(pagesId, { version: candidate });
+      await checkLive(pagesId, { version: candidate });
       try { await steps.restore(prior.id); }
       catch (failure) { console.warn('Pages rollback needs reconciliation', failure); }
       await retryProbe('Restore Pages', async () => {
@@ -301,13 +313,12 @@ export async function deployPair(environment: Environment, revision: string, ste
       try {
         await recover(attempted);
       } catch (recovery) {
-        if (recovery === skipped) throw recovery;
         throw new AggregateError([error, recovery], `Release failed (${String(error)}), recovery unresolved (${String(recovery)})`);
       }
       throw error;
     }
   } catch (error) {
-    if (error === skipped || await steps.superseded()) return false;
+    if (error === skipped || (isReplaced(error) && await steps.superseded())) return false;
     throw error;
   } finally {
     const [current, live] = await Promise.all([steps.pages().catch(() => null), steps.live().catch(() => 'unknown' as const)]);
