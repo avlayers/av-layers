@@ -84,6 +84,9 @@ export class LiftRouter implements LiftSurface {
     if (switched && latest) this.state(this.target, latest, true);
   }
 
+  /** The lift map's `retry`; the raster's tiles retry in MapLibre. */
+  retry(): void { if (!this.hidden && this.target === 'lift') this.lift.retry(); }
+
   isPrepared(build: PinnedBuild, layer: LayerId, frame: string): boolean {
     return this.surface(this.targetFor(build, layer, frame)).isPrepared(build, layer, frame);
   }

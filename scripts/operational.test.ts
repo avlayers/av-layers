@@ -65,7 +65,8 @@ describe('declarative workflows', () => {
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
     const smoke = steps(ci.smoke).map(step => String(step.run));
     expect(smoke.some(run => run.includes('--with rasterio==1.4.3 --with numpy==2.2.6'))).toBe(true);
-    expect(smoke).toContain('pnpm smoke:packs');
+    expect(smoke.some(run => run.includes('pnpm smoke:packs'))).toBe(true);
+    expect(smoke.some(run => run.includes('pnpm smoke:resume'))).toBe(true);
   });
 
   it('emits airspace release manifests and verifies their digests in deploy', () => {
