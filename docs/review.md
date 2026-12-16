@@ -212,8 +212,9 @@ comments need no review.
    `options` when the change alters what a pilot sees first, a default, or a
    calibration and two answers are defensible: bring two or three options with
    renders or numbers to the owner before building. Infer the rest from the
-   request. The lines go in the issue's `## Problem` and the pull request's
-   `## Intent`.
+   request. The intent lines go in the issue's `## Problem` and the pull
+   request's `## Intent`; the depth call goes in the issue's `## Guardrails`
+   and the pull request's `## Review`.
 2. **Plan review.** Deep work gets a plan, written in the issue or umbrella
    issue; work split over several pull requests takes its depth once, at the
    umbrella. The Steward blocks here on fit with the whole app and the

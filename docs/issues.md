@@ -114,8 +114,8 @@ optional `## Dependencies` (GitHub Issue Forms render the same headings as
 
 ```markdown
 ## Problem
-Symptom, reproduction or observation, pinned `main` SHA, and `file:line`
-anchors.
+Symptom, reproduction or observation, pinned `main` SHA, `file:line` anchors,
+and the intent lines (docs/review.md#stages).
 
 ## Scope
 Concrete change required (one concern per PR).
