@@ -457,7 +457,7 @@ describe('immutable ledger checkpoints', () => {
     expect(get.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
-  it('keeps draining from the previous checkpoint if the next snapshot exceeds its budget', async () => {
+  it('keeps draining from the previous checkpoint and surfaces size-limit when the next snapshot exceeds its budget', async () => {
     const { archive, pointer, drain } = fixture();
     pointer(1, [activation(1)]);
     await drain();
@@ -465,11 +465,38 @@ describe('immutable ledger checkpoints', () => {
     const encode = vi.spyOn(contracts, 'encodeBoundedJson').mockImplementation((value, limit, ...rest) =>
       original(value, value && typeof value === 'object' && 'revision' in value ? 1 : limit, ...rest));
     pointer(1, [activation(2, BUILD_B)]);
-    expect(await drain()).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 1 });
+    expect(await drain()).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 1, checkpointSkipped: 'size-limit' });
     expect((await archive.list(`${root}checkpoints/`))).toHaveLength(1);
     encode.mockRestore();
-    expect(await drain()).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 0 });
+    const recovered = await drain();
+    expect(recovered).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 0 });
+    expect(recovered.checkpointSkipped).toBeUndefined();
     expect((await archive.list(`${root}checkpoints/`))).toHaveLength(2);
+  });
+
+  it('drains trailing segments written before epoch rollover and then skips closed gapless confirmed historical epochs', async () => {
+    const { archive, pointer, segment, receipt, drain, cold } = fixture();
+    await segment(1, 1);
+    await segment(1, 2);
+    await receipt(1, 1);
+    await receipt(1, 2);
+    await drain();
+    // Write a trailing epoch-1 segment after the epoch-1 checkpoint and roll over to epoch 2.
+    await segment(1, 3);
+    await receipt(1, 3);
+    pointer(2, [activation(1, BUILD_B)]);
+    const rolled = await drain();
+    expect(rolled).toMatchObject({ epoch: 2, highestContiguousSeq: 1, confirmationsCopied: 1, gaps: [] });
+    const [latest] = await archive.list(`${root}checkpoints/seq-`, undefined, { limit: 1 });
+    const snapshot = JSON.parse(zstdDecompressSync(archive.raw.get(latest!.key)!.bytes).toString());
+    expect(snapshot.epochs[0]).toMatchObject({ epoch: 1, highestContiguousSeq: 3 });
+    expect(await drain()).toEqual(await cold());
+    // Now that epoch 2 is checkpointed, closed gapless confirmed epoch 1 requires zero segment list calls.
+    const list = vi.spyOn(archive, 'list');
+    expect(await drain()).toMatchObject({ epoch: 2, highestContiguousSeq: 1, gaps: [] });
+    expect(list.mock.calls.map(([prefix]) => prefix)).not.toContain(`${root}segments/1-`);
+    expect(list.mock.calls.map(([prefix]) => prefix)).toContain(`${root}segments/2-`);
+    list.mockRestore();
   });
 
   it('rejects a checkpoint with a valid digest but an unrelated cursor', async () => {
