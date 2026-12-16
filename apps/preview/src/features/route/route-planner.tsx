@@ -1,6 +1,6 @@
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import { frameStepMs, type PinnedBuild, type RouteSampleValues, type UnitSystem } from '@av/client';
+import { frameStepMs, hasNativeProfiles, type PinnedBuild, type RouteSampleValues, type UnitSystem } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { solarPosition } from '@av/solar';
 import type { Map } from 'maplibre-gl';
@@ -17,7 +17,7 @@ import { departure, flightScore, planFlight, profileStart, readFlight, startHour
 import { applyHazardSpans } from './route-hazards';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
+import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
 import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
@@ -65,6 +65,7 @@ interface Edits {
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits): RoutePlanner & { edits(): Edits } {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), selected = signal<number | null>(null);
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  const mode = signal<RouteMode>('xc');
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
   const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
   /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
@@ -81,6 +82,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const { view } = host.store;
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
   const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
+  const waveAvailable = computed(() => { const b = build.value; return !!b && hasNativeProfiles(b); });
   // Anchor route time formatting to the route start coordinate's TZ rather than map.getCenter().
   const zoneLoaded = signal(0);
   let disposed = false;
@@ -208,6 +210,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       sheet.value = next; stepped = null;
       writeStored(SHEET_KEY, next);
     },
+    mode(next: RouteMode) {
+      mode.value = next;
+      if (next === 'wave' && sheet.peek() === 'peek') { sheet.value = 'half'; stepped = null; writeStored(SHEET_KEY, 'half'); }
+    },
     speed(kmh: number) {
       speedKmh.value = Math.max(5, Math.min(80, Math.round(kmh * 10) / 10));
       writeStored(SPEED_KEY, String(speedKmh.value));
@@ -221,6 +227,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         scrubFrame = 0;
         const p = points.value, ready = profile.value?.points === p && !profile.value.pending ? profile.value : null;
         editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
+        if (mode.peek() === 'wave') return;
         // The app's time follows the pilot along the route.
         const eta = scrubAt === null || !ready ? null : etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM), at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
         if (at && at !== frame.peek()) { followedMs = msOf(at); host.selectFrame(at); }
@@ -310,7 +317,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (validMs === followedMs || validMs === departureMs.peek()) return;
     followedMs = null;
     const p = profile.peek(), along = p && p.points === points.peek() ? distanceAt(p.samples, validMs, p.speedSpans, p.startMs) : null;
-    if (along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
+    if (mode.peek() === 'wave' || along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
     editor.setCursor(pointAlong(p!.points, p!.cumulative, along));
   });
   const stopProfile = effect(() => {
@@ -466,6 +473,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
         hoursStale={!current.value || loading.value}
         outOfHorizon={outOfHorizon.value}
+        mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
+        wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
         offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
       />
