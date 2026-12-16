@@ -159,7 +159,23 @@ export function flightMs(
 }
 
 /** The time (ms) a pilot reaches `atM` along the route, between the samples' ETAs; null past a leg with no progress. */
-export function etaAt(samples: readonly RouteSample[], atM: number): number | null {
+export function etaAt(
+  samples: readonly RouteSample[],
+  atM: number,
+  speedSpans?: readonly SpeedSpan[],
+  startMs?: number,
+  stallAtM?: number | null
+): number | null {
+  if (speedSpans?.length && startMs !== undefined) {
+    if (atM < 0 || (stallAtM != null && atM >= stallAtM)) return null;
+    let ms = startMs;
+    for (const span of speedSpans) {
+      if (span.speedMps === null) return null;
+      if (atM <= span.endM) return ms + Math.max(0, atM - span.startM) / span.speedMps * 1000;
+      ms += (span.endM - span.startM) / span.speedMps * 1000;
+    }
+    return null;
+  }
   if (!samples.length) return null;
   let i = 0;
   while (i < samples.length - 1 && samples[i + 1]!.atM < atM) i++;
@@ -170,7 +186,23 @@ export function etaAt(samples: readonly RouteSample[], atM: number): number | nu
 }
 
 /** Where along the route (m) the pilot is at `ms`, or null outside the flight (or past where it stops progressing). */
-export function distanceAt(samples: readonly RouteSample[], ms: number): number | null {
+export function distanceAt(
+  samples: readonly RouteSample[],
+  ms: number,
+  speedSpans?: readonly SpeedSpan[],
+  startMs?: number
+): number | null {
+  if (speedSpans?.length && startMs !== undefined) {
+    if (ms < startMs) return null;
+    let t = startMs;
+    for (const span of speedSpans) {
+      if (span.speedMps === null || !(span.speedMps > 0)) return null;
+      const endMs = t + (span.endM - span.startM) / span.speedMps * 1000;
+      if (ms <= endMs) return span.startM + (ms - t) / 1000 * span.speedMps;
+      t = endMs;
+    }
+    return null;
+  }
   const first = samples[0], last = samples.findLast(sample => Number.isFinite(sample.etaMs));
   if (!first || !last || ms < first.etaMs || ms > last.etaMs) return null;
   let i = 0;

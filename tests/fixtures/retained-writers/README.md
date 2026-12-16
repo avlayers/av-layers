@@ -9,12 +9,10 @@ pnpm test apps/api/test/retained-writers.test.ts
 
 ## Corpus
 
-Twelve gzip fixtures (480,036 compressed bytes total) covering GFS, ICON
-model-level, and HRDPS instantaneous-flux variants across four revisions:
+Six gzip fixtures (241,886 compressed bytes total) covering GFS, ICON
+model-level, and HRDPS instantaneous-flux variants across two revisions:
 
-- `ff58380d` (stars v6, native parcel v3, storm level)
 - `8454aff4` (stars v7)
-- `5772d945` (stars v8)
 - `0dd512a2` (stars v9, cloud bands)
 
 Each archive contains the prior writer's manifest, sparse coverage, scalar and

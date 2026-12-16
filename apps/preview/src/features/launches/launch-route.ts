@@ -1,10 +1,9 @@
 import { AUTO_MODEL_ID, type GeoPoint, type UnitSystem } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
-import { parseMapTheme, type MapTheme } from '../../themes/registry';
+import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { parseChartTheme } from '../../themes/windgram';
 import type { AltitudeReference } from '../../layers/registry';
-import { previewUrl } from '../navigation/url-state';
 import { queryModel, queryRun } from '../navigation/query-model';
 import { formatSpotSlug, parseSpotSlug } from '../sites/site-slug';
 import { appendLaunchParams, normalizeRunId, normalizeValidTime, type LaunchLinkOptions } from './launch-link';
@@ -97,17 +96,17 @@ export function mapUrlForLaunch(point: GeoPoint, options: {
   readonly units?: UnitSystem | null;
 }): string {
   const run = options.model !== AUTO_MODEL_ID ? normalizeRunId(options.run) : null;
-  const validTime = normalizeValidTime(options.validTime) ?? undefined;
-  return previewUrl('/', {
+  const validTime = normalizeValidTime(options.validTime);
+  const params = new URLSearchParams({
     model: options.model,
-    run,
-    reference: options.reference,
-    lat: point.lat,
-    lon: point.lon,
-    zoom: 12,
-    validTime,
-    theme: options.theme,
-    units: options.units ?? undefined,
-    site: { lat: point.lat, lon: point.lon }
+    ref: options.reference,
+    lat: point.lat.toFixed(4),
+    lon: point.lon.toFixed(4),
+    z: '12'
   });
+  if (run) params.set('run', run);
+  if (validTime) params.set('t', validTime);
+  if (options.theme !== DEFAULT_THEME) params.set('theme', options.theme);
+  if (options.units) params.set('units', options.units);
+  return `/?${params}&site=${point.lat.toFixed(5)},${point.lon.toFixed(5)}`;
 }

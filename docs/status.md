@@ -1,6 +1,6 @@
 # Deployments
 
-Live applications: [Windmark](https://www.windmark.app) (Pages origin:
+Live applications: [Windmark](https://www.windmark.app/) (Pages origin:
 [windy-av-preview.pages.dev](https://windy-av-preview.pages.dev/)) and
 [API documentation](https://windy-av-api-production.jdorrance.workers.dev/docs).
 

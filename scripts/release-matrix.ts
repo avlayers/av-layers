@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { getProduct } from '@av/contracts/models';
 import { LEGACY_STARS, manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
-import { EARLIER_COVERAGE_IDS, publishedVariant } from '../apps/api/src/published-variant.js';
+import { publishedVariant } from '../apps/api/src/published-variant.js';
 
 /**
  * Compatibility code kept for published builds, and how to tell a build still needs it. API code may go once no retained
@@ -17,7 +17,6 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
   { id: 'star < v13 low-cloud check', code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && Number(b.star.slice(1)) < 13 },
   { id: 'earlier cloud support caveat', code: 'published-variant.ts LEGACY_CLOUD_SUPPORT', device: false, uses: b => b.legacyCloudSupport },
-  { id: 'earlier coverage ids', code: 'published-variant.ts EARLIER_COVERAGE_IDS', device: false, uses: b => b.earlierCoverage },
   { id: 'lift palette rasters', code: 'published-variant.ts legacyLiftDelivery, contracts legacyLiftDelivery, lift raster tiles route and readers (#478)', device: true, uses: b => b.liftRaster },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
 ];
@@ -32,7 +31,6 @@ interface Classified {
   writer: string;
   legacyCloudSupport: boolean;
   star?: string;
-  earlierCoverage: boolean;
   liftRaster: boolean;
   stormLevel: boolean;
 }
@@ -46,7 +44,6 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   return {
     model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + 3_600_000).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
     legacyCloudSupport: variant.legacyCloudSupport, ...variant.star && { star: variant.star },
-    earlierCoverage: manifest.surfaces.some(surface => EARLIER_COVERAGE_IDS[product.coverageId]?.includes(surface.coverage.id)),
     liftRaster: variant.legacyLiftDelivery || manifest.artifacts.some(artifact => artifact.layer.startsWith('usable-lift-')),
     stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))
   };

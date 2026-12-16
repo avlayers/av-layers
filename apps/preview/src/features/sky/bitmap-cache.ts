@@ -47,8 +47,10 @@ export class BudgetedBitmapCache<T extends { readonly image: ImageData | null }>
     let lease: PreparationLease | null = null;
     if (this.budget && bytes > 0) {
       lease = this.budget.reserve(this.category, bytes, 'background');
-      while (!lease && this.evictOldest(protectedKey, true)) {
-        lease = this.budget.reserve(this.category, bytes, 'background');
+      if (!lease && this.canFitBackground(bytes)) {
+        while (!lease && this.evictOldest(protectedKey, true)) {
+          lease = this.budget.reserve(this.category, bytes, 'background');
+        }
       }
       if (!lease) return false;
     }
@@ -76,6 +78,13 @@ export class BudgetedBitmapCache<T extends { readonly image: ImageData | null }>
   clear(): void {
     for (const entry of this.entries.values()) entry.lease?.release();
     this.entries.clear();
+  }
+
+  private canFitBackground(bytes: number): boolean {
+    if (!this.budget) return true;
+    let leased = 0;
+    for (const entry of this.entries.values()) leased += entry.lease?.bytes ?? 0;
+    return this.budget.used - leased + bytes <= this.budget.backgroundLimit;
   }
 
   private evictOldest(protectedKey: string, leasedOnly: boolean): boolean {

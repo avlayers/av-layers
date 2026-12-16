@@ -25,7 +25,6 @@ import {
   type GeoPoint,
   type PinnedBuild,
   type PointCardValues,
-  type PointFrame,
   type PointSeries,
   type UnitSystem
 } from '@av/client';
@@ -626,7 +625,6 @@ export function LaunchPage({
       },
       onError: msg => {
         if (!isActive()) return;
-        fullHorizonLoaded.current = false;
         setRequestError(msg);
         setRequestStatus('error');
         setSeriesLoading(false);
@@ -934,13 +932,8 @@ export function LaunchPage({
   }, [expired, siteLat, siteLon, timeZone, visibleDays]);
 
   // Derived point card summary values for the selected hour
-  const framesById = useMemo(() => new Map<string, PointFrame>((series?.frames ?? []).map(f => [f.id, f])), [series]);
-  const selectedFrame = frameId ? framesById.get(frameId) : undefined;
-  const selectedManifestFrame = useMemo(
-    () => (build && frameId ? build.manifest.frames.find(f => f.id === frameId) : undefined),
-    [build, frameId]
-  );
-  const validIso = selectedFrame?.validTime ?? selectedManifestFrame?.validTime ?? null;
+  const selectedFrame = frameId ? series?.frames.find(f => f.id === frameId) : undefined;
+  const validIso = selectedFrame?.validTime ?? (frameId ? build?.manifest.frames.find(f => f.id === frameId)?.validTime : undefined) ?? null;
   useEffect(() => {
     if (!validIso || expired) compareRef.current?.close();
     else compareRef.current?.refresh();
@@ -1003,25 +996,24 @@ export function LaunchPage({
       .map(hit => ({ hit, slug: slugIdx?.slugFor(hit) ?? hit }));
   }, [catalog, siteLat, siteLon, worldLoaded]);
 
-  const boxAirspace = useMemo(() => {
-    if (!airspace.length || !selectedFrame) return null;
-    return cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude);
-  }, [airspace, selectedFrame, series?.siteTerrain, site?.altitude]);
+  const boxAirspace = airspace.length && selectedFrame
+    ? cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude)
+    : null;
+
+  const pageUrlOptions = {
+    model: committedModel,
+    run: committedRun,
+    reference,
+    validTime: requestedTime,
+    span,
+    theme,
+    wgTheme
+  };
 
   // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)
-  const canonicalPath = useMemo(() => {
-    if (!site || !route.slug) return null;
-    const canonicalSlug = worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug;
-    return launchPageUrl(canonicalSlug, {
-      model: committedModel,
-      run: committedRun,
-      reference,
-      validTime: requestedTime,
-      span,
-      theme,
-      wgTheme
-    });
-  }, [catalog, committedModel, committedRun, reference, requestedTime, route.slug, route.spot, site, span, theme, wgTheme, worldLoaded]);
+  const canonicalPath = site && route.slug
+    ? launchPageUrl(worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug, pageUrlOptions)
+    : null;
 
   const chartsReady = !!visibleDays?.length;
   useEffect(() => {
@@ -1041,17 +1033,21 @@ export function LaunchPage({
   useEffect(() => {
     if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);
-  const savedFallback = !online.value ? savedList.map(item =>
-    <a key={launchPageUrl(item)} class="launch-btn" href={launchPageUrl(item)}>{item.name}</a>) : null;
+  const savedFallback = !online.value ? savedList.map(item => {
+    const url = launchPageUrl(item);
+    return <a key={url} class="launch-btn" href={url}>{item.name}</a>;
+  }) : null;
+
+  const navTo = (url: string) => (event: MouseEvent) => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(url); } };
+  const dirUrl = launchDirectoryUrl({ theme, wgTheme });
 
   if (siteState === 'loading') {
-    const dirUrl = launchDirectoryUrl({ theme, wgTheme });
     return (
       <>
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
           <div class="launch-sticky-inner">
             <div class="launch-sticky-left">
-              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>
+              <a class="launch-back" href={dirUrl} onClick={navTo(dirUrl)}>
                 <span>← Launches</span>
               </a>
             </div>
@@ -1073,13 +1069,12 @@ export function LaunchPage({
     );
   }
   if (siteState === 'missing' || !site) {
-    const dirUrl = launchDirectoryUrl({ theme, wgTheme });
     return (
       <main class="launches-main">
         <section class="launch-missing">
           <h1>Launch not found</h1>
           {savedFallback}
-          <a class="launch-btn" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>Browse launches</a>
+          <a class="launch-btn" href={dirUrl} onClick={navTo(dirUrl)}>Browse launches</a>
         </section>
       </main>
     );
@@ -1087,13 +1082,7 @@ export function LaunchPage({
 
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
-  const mapHref = mapUrlForLaunch(site, {
-    model: committedModel,
-    run: committedRun,
-    reference,
-    validTime: requestedTime,
-    theme
-  });
+  const mapHref = mapUrlForLaunch(site, pageUrlOptions);
   const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme });
   const copyLink = () => {
     if (copyBlock) return;
@@ -1139,13 +1128,23 @@ export function LaunchPage({
   const showLoadingSkeleton = !showSeries && !hasForecastError && (!expired || requestStatus === 'loading');
   const staleAttr = isSwitching ? '' : undefined;
   const errorMessage = requestError ?? (isSwitchError ? `${modelLabel(request.model)} unavailable` : 'Forecast unavailable');
+  const keyPop = (label: string, hostRef: { current: HTMLDivElement | null }) => (
+    <details class="launch-pop launch-key-pop pop">
+      <summary class="launch-chip" aria-label={label}>Key</summary>
+      <div class="launch-key-body av-windgram-key" ref={hostRef} />
+    </details>
+  );
+
+  const chip = (label: string, onClick: () => void, disabled?: boolean) => (
+    <button type="button" class="launch-chip" disabled={disabled} onClick={onClick}>{label}</button>
+  );
 
   return (
     <div class="launch-forecast">
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(backUrl); } }}>
+            <a class="launch-back" href={backUrl} onClick={navTo(backUrl)}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
@@ -1293,13 +1292,9 @@ export function LaunchPage({
         {expired ? (
           <div class="launches-error-row" role="alert">
             <span>{unavailable}{refreshing ? ' · Refreshing…' : isSwitchError ? ` · ${errorMessage}` : ''}</span>
-            {isSwitchError ? (
-              <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
-            ) : committedRun || revoked ? (
-              <button type="button" class="launch-chip" disabled={refreshing} onClick={() => selectModel(committedModel, revoked ? activeId : undefined)}>Latest</button>
-            ) : requestStatus !== 'loading' ? (
-              <button type="button" class="launch-chip" onClick={retryForecast}>Reload</button>
-            ) : null}
+            {isSwitchError ? chip('Retry', retryForecast)
+              : committedRun || revoked ? chip('Latest', () => selectModel(committedModel, revoked ? activeId : undefined), refreshing)
+                : requestStatus !== 'loading' ? chip('Reload', retryForecast) : null}
           </div>
         ) : outside ? (
           <div class="launches-error-row" role="status">No forecast available</div>
@@ -1307,17 +1302,17 @@ export function LaunchPage({
           <div class="launches-error-row" role="alert">
             <span>{errorMessage}</span>
             {savedFallback}
-            <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
+            {chip('Retry', retryForecast)}
           </div>
         ) : build && update && !isSwitching ? (
           <div class="launches-notice-row" role="status">
             <span>{update} {modelLabel(build.manifest.model)} run</span>
-            <button type="button" class="launch-chip" onClick={() => selectModel(committedModel, build.manifest.buildId)}>Update</button>
+            {chip('Update', () => selectModel(committedModel, build.manifest.buildId))}
           </div>
         ) : runFallbackNotice ? (
           <div class="launches-notice-row" role="status">
             <span>{runFallbackNotice}</span>
-            <button type="button" class="launch-chip" onClick={() => setRunFallbackNotice(null)}>Dismiss</button>
+            {chip('Dismiss', () => setRunFallbackNotice(null))}
           </div>
         ) : null}
 
@@ -1337,13 +1332,8 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
             <div class="launch-panel-tools" ref={windgramTools}>
-              {canSnapTol ? (
-                <button type="button" class="launch-chip" onClick={() => deckRef.current?.snapToTol()}>↺ TOL</button>
-              ) : null}
-              <details class="launch-pop launch-key-pop pop">
-                <summary class="launch-chip" aria-label="Windgram key">Key</summary>
-                <div class="launch-key-body av-windgram-key" ref={windgramKeyHost} />
-              </details>
+              {canSnapTol ? chip('↺ TOL', () => deckRef.current?.snapToTol()) : null}
+              {keyPop('Windgram key', windgramKeyHost)}
             </div>
           </div>
           {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
@@ -1354,10 +1344,7 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
-              <details class="launch-pop launch-key-pop pop">
-                <summary class="launch-chip" aria-label="Meteogram key">Key</summary>
-                <div class="launch-key-body av-windgram-key" ref={meteogramKeyHost} />
-              </details>
+              {keyPop('Meteogram key', meteogramKeyHost)}
             </div>
           </div>
           {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
@@ -1370,10 +1357,7 @@ export function LaunchPage({
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
                 <span class="launch-sounding-hour" ref={soundingHourHost} />
-                <details class="launch-pop launch-key-pop pop">
-                  <summary class="launch-chip" aria-label="Sounding key">Key</summary>
-                  <div class="launch-key-body av-windgram-key" ref={soundingKeyHost} />
-                </details>
+                {keyPop('Sounding key', soundingKeyHost)}
               </div>
             </div>
             {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
@@ -1403,21 +1387,13 @@ export function LaunchPage({
             </div>
             <div class="launch-nearby-grid">
               {nearbyLaunches.map(({ hit, slug }) => {
-                const href = launchPageUrl(slug, {
-                  model: committedModel,
-                  run: expired ? null : committedRun,
-                  reference,
-                  validTime: requestedTime,
-                  span,
-                  theme,
-                  wgTheme
-                });
+                const href = launchPageUrl(slug, expired ? { ...pageUrlOptions, run: null } : pageUrlOptions);
                 return (
                   <a
                     key={`${hit.lat},${hit.lon}`}
                     class="launch-nearby-chip"
                     href={href}
-                    onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(href); } }}
+                    onClick={navTo(href)}
                   >
                     <span class="launch-nearby-name">{hit.english || hit.name}</span>
                     <span class="launch-nearby-dist">{formatAway(hit, units)}</span>

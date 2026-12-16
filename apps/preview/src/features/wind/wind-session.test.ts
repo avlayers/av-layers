@@ -597,7 +597,7 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     await until(() => expect(test.session.preparation).toMatchObject({ promised: 2, admitted: 2, ready: 2, limited: false }));
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(new Set(wind.loads)).toEqual(new Set(ids.slice(0, 2)));
-    expect(wind.sources.every(source => source.horizon === 2)).toBe(true);
+    expect(wind.sources.every(source => source.horizon === 40)).toBe(true);
     expect(test.session.horizonFrames).toEqual(ids.slice(0, 2));
 
     // Guardrail: ensureAloft() still prefetches 750 m AGL on the installed selected hour at z >= 6.

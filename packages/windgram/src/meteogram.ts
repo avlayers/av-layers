@@ -41,6 +41,8 @@ export interface MeteogramInput {
   readonly build: PinnedBuild;
   /** Prefixes the SVG's ids, unique per document. */
   readonly idPrefix: string;
+  /** Multiplies source CAPE before comparing against `HIGH_INSTABILITY_CAPE_JKG` (1.5 for mixed-layer CAPE, 1 otherwise). */
+  readonly capeFactor?: number;
 }
 
 export interface Meteogram {
@@ -105,9 +107,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const back = step(i) !== null && !gapBefore[i] ? step(i) : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1) : null;
     const own = Math.min(back ?? fwd ?? HOUR_MS, fwd ?? back ?? HOUR_MS);
     const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined;
+    const capeFactor = input.capeFactor ?? 1;
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
-      storm: hour ? thundery(hour, point ? assessHour(point, input.build) : null) : false,
+      storm: hour ? thundery(hour, point ? assessHour(point, input.build) : null, capeFactor) : false,
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
@@ -577,12 +580,12 @@ function label(x: number, y: number, text: string, anchor: 'start' | 'middle' | 
  * A thunderstorm: a storm in the hour's hazards (the star rating's storm or the map's bolt at the point, both levels
  * alike); on a build without the storm level, where the rating has no say, high CAPE with rain.
  */
-function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null): boolean {
+function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null, capeFactor = 1): boolean {
   if (assessed?.hazards.some(hazard => hazard.id === 'storm')) return true;
   if (assessed && assessed.stormLevel.kind !== 'absent') return false;
   // Delete from here once `pnpm release:matrix` dates its `no storm level` row on both environments.
   if (assessed && assessed.factor !== null && assessed.factor !== 'night') return false;
-  return (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
+  return (hour.surface.capeJkg ?? 0) * capeFactor >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
 const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers'] }>();

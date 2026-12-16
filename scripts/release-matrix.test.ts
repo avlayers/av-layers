@@ -6,7 +6,7 @@ import { createWholeDomainDescriptors, manifestV5Schema } from '@av/contracts';
 import { classify, collectBuilds, matrix, packDaysFor, parseApiBase } from './release-matrix.js';
 import index from '../tests/fixtures/retained-writers/index.json' with { type: 'json' };
 
-const WRITERS: Record<string, string> = { ff58380d: 'v6', '8454aff4': 'v7', '5772d945': 'v8', '0dd512a2': 'v9' };
+const WRITERS: Record<string, string> = { '8454aff4': 'v7', '0dd512a2': 'v9' };
 
 it.each(index)('classifies the retained writer $file', entry => {
   const corpus = JSON.parse(gunzipSync(readFileSync(new URL(`../tests/fixtures/retained-writers/${entry.file}`, import.meta.url))).toString()) as {
@@ -14,22 +14,22 @@ it.each(index)('classifies the retained writer $file', entry => {
   };
   const manifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product }), writer = WRITERS[entry.sourceRevision.slice(0, 8)]!;
-  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyCloudSupport: true, liftRaster: true, earlierCoverage: false });
+  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyCloudSupport: true, liftRaster: true });
 });
 
 const build = (model: string, buildId: string, uses: { star?: string; liftRaster?: boolean; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
   model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
-  earlierCoverage: false, legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
+  legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
 });
 
 it('dates each capability by the builds that still use it', () => {
   const rows = Object.fromEntries(matrix([
-    build('gfs', '1', { star: 'v6', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
+    build('gfs', '1', { star: 'v9', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
     build('icon', '1', { star: 'v7' }), build('icon', '3', { star: 'v7' }), build('icon', '4', {})
   ], 6).map(row => [row.id, row]));
   expect(rows['earlier cloud support caveat']).toMatchObject({ builds: 0, until: null });
   // The API reads a legacy star build until it expires; each variant is dated on its own.
-  expect(rows['star v6 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
+  expect(rows['star v9 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
   expect(rows['star v7 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
   // GFS's newest build still has lift rasters.
   expect(rows['lift palette rasters']).toMatchObject({ builds: 2, until: 'newest', code: expect.stringContaining('legacyLiftDelivery') });
@@ -39,7 +39,7 @@ it('dates each capability by the builds that still use it', () => {
 it('tracks star < v8 wind checks as device code separate from API descriptors', () => {
   const rows = Object.fromEntries(matrix([
     build('gfs', '1', { star: 'v7' }),
-    build('gfs', '2', { star: 'v8' }),
+    build('gfs', '2', { star: 'v9' }),
     build('gfs', '3', {})
   ], 6).map(row => [row.id, row]));
   expect(rows['star v7 descriptors']).toMatchObject({ builds: 1, device: false, until: '2026-12-11T00:00:00.000Z' });
@@ -47,10 +47,10 @@ it('tracks star < v8 wind checks as device code separate from API descriptors', 
     builds: 1, device: true, models: ['gfs'], lastWriter: 'w1', until: '2026-12-21T00:00:00.000Z',
     code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION'
   });
-  // v8 and current builds do not use the pre-v8 client gate, but unused device code still waits packDays.
-  const v8Only = matrix([build('gfs', '2', { star: 'v8' }), build('gfs', '3', {})], 6).find(row => row.id === 'star < v8 wind checks');
-  expect(v8Only).toMatchObject({ builds: 0, device: true, until: null, packDays: 6 });
-  // v8 still uses the pre-v13 low-cloud check fallback, while current (v13+) builds do not.
+  // v9 and current builds do not use the pre-v8 client gate, but unused device code still waits packDays.
+  const v9Only = matrix([build('gfs', '2', { star: 'v9' }), build('gfs', '3', {})], 6).find(row => row.id === 'star < v8 wind checks');
+  expect(v9Only).toMatchObject({ builds: 0, device: true, until: null, packDays: 6 });
+  // v9 still uses the pre-v13 low-cloud check fallback, while current (v13+) builds do not.
   expect(rows['star < v13 low-cloud check']).toMatchObject({
     builds: 2, device: true, models: ['gfs'], lastWriter: 'w2', until: '2026-12-22T00:00:00.000Z',
     code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION'
@@ -100,14 +100,14 @@ it('parses --api flags cleanly', () => {
 });
 
 it('handles catalog unavailability: skips publication-unavailable, checks not-retained runs, and aborts on invalid/incomplete', async () => {
-  const latestFixture = index.find(e => e.sourceRevision.startsWith('5772d945'))!;
+  const latestFixture = index.find(e => e.sourceRevision.startsWith('0dd512a2'))!;
   const corpus = JSON.parse(gunzipSync(readFileSync(new URL(`../tests/fixtures/retained-writers/${latestFixture.file}`, import.meta.url))).toString()) as {
     model: string; responses: { manifest: { bytes: string } };
   };
   const rawManifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const fixtureManifest = {
     ...rawManifest,
-    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v8', legacyLiftDelivery: true })
+    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v9', legacyLiftDelivery: true })
   };
 
   const requested: string[] = [];
@@ -130,7 +130,7 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
   expect(requested).not.toContain('https://api.example.com/v1/models/icon/runs');
   expect(res.idle).toEqual(['icon', 'hrrr']);
   expect(res.builds).toHaveLength(1);
-  expect(res.builds[0]).toMatchObject({ model: corpus.model, buildId: fixtureManifest.buildId, star: 'v8' });
+  expect(res.builds[0]).toMatchObject({ model: corpus.model, buildId: fixtureManifest.buildId, star: 'v9' });
 
   for (const error of ['publication-invalid', 'publication-incomplete', undefined]) {
     await expect(collectBuilds('https://api.example.com', async () => ({

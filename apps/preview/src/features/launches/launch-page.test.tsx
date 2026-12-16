@@ -1015,6 +1015,46 @@ describe('LaunchPage model switching', () => {
     expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
   });
 
+  it('3d full-horizon failure does not enter an infinite loadFullHorizon retry loop and recovers on Retry', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(buildA);
+    let forecastHorizonAttempts = 0;
+    let shouldFailFullHorizon = true;
+    mocks.seriesLoad.mockImplementation((
+      build: PinnedBuild | null,
+      _frameId: string | null,
+      callbacks: { onLoading?: () => void; onProgress: (series: PointSeries, total: number, loading: boolean) => void; onError?: (msg: string) => void },
+      horizon: string
+    ) => {
+      if (!build) return Promise.resolve();
+      if (horizon === 'forecast') {
+        forecastHorizonAttempts++;
+        callbacks.onLoading?.();
+        if (shouldFailFullHorizon) {
+          callbacks.onError?.('Full horizon unavailable');
+          return Promise.resolve();
+        }
+      }
+      callbacks.onProgress(makeSeries(build, METRICS.gfs), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '3d' }) });
+    await flushEffects();
+    await flushEffects();
+
+    expect(forecastHorizonAttempts).toBe(1);
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Full horizon unavailable');
+
+    shouldFailFullHorizon = false;
+    alert?.querySelector<HTMLButtonElement>('button.launch-chip')?.click();
+    await flushEffects();
+
+    expect(forecastHorizonAttempts).toBe(2);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('A -> B (series fail): does not partially commit B build when B series fails, reverts to A, and preserves retry', async () => {
     const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
     const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');

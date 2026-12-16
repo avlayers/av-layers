@@ -552,12 +552,12 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
     surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
     nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
   };
-  const fromRating = (rating: ReturnType<typeof finishStarRating>, precipMmHr = 0) => routeSampleValues({ layers: {
+  const fromRating = (rating: ReturnType<typeof finishStarRating>, precipMmHr = 0, targetBuild = build) => routeSampleValues({ layers: {
     'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
     'precip-rate': cell(precipMmHr),
     'star-rating': cell(rating.status === 'hazard' ? null : rating.stars, 0, rating.status === 'hazard' ? 'hazard' : 'valid'),
     'star-rating-reason': cell(starReasonCode(rating)!)
-  } } as never, build);
+  } } as never, targetBuild);
 
   // 1. 0.8 mm/h sub-hazard rain (1★, factor: 'rain', STAR_FLAG_WET) surfaces weatherCap: 'rain' and advisories: ['wet'].
   const rain08 = finishStarRating(rateStarColumn(baseInput, instantModel), 0.8, 0);
@@ -569,10 +569,29 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
   expect(lowCloudRain).toMatchObject({ status: 'valid', stars: 1, factor: 'rain' });
   expect(fromRating(lowCloudRain, 0.8)).toMatchObject({ hazard: null, lowCloud: true, advisories: ['wet'], weatherCap: 'rain' });
 
-  // 0.6 mm/h parameterised rain (factor: 'rain' without STAR_FLAG_WET) still exposes weatherCap: 'rain'.
+  // 0.6 mm/h parameterised rain (<= 2★) exposes weatherCap: 'rain', while 0.25 mm/h trace drizzle (4.5★) does not,
+  // and 0.55 mm/h parameterised rain masked by a 1★ low-cloud deck still exposes weatherCap: 'rain'.
+  const paramBuild = { ...build, manifest: { ...build.manifest, model: 'gfs' } } as typeof build;
+  const fiveStarInput = {
+    ...baseInput,
+    thermalTopM: 4200,
+    effectiveCloudLimitM: 4200,
+    surfaceLclM: 3800,
+    mixedLayerLclM: 4200,
+    thermalVelocityMps: 3.5
+  };
   const rain06 = finishStarRating(rateStarColumn(baseInput, paramModel), 0.6, 0);
   expect(rain06).toMatchObject({ status: 'valid', factor: 'rain' });
-  expect(fromRating(rain06, 0.6)).toMatchObject({ hazard: null, advisories: [], weatherCap: 'rain' });
+  expect(fromRating(rain06, 0.6, paramBuild)).toMatchObject({ hazard: null, advisories: [], weatherCap: 'rain' });
+  const drizzle025 = finishStarRating(rateStarColumn(fiveStarInput, paramModel), 0.25, 0);
+  expect(drizzle025.factor).toBe('rain');
+  expect(drizzle025.stars).toBeGreaterThan(2);
+  expect(fromRating(drizzle025, 0.25, paramBuild)).toMatchObject({ hazard: null, weatherCap: null });
+  const paramMaskedRain = finishStarRating(rateStarColumn({ ...baseInput, saturatedLayerM: 800, lowCloudPercent: 95 }, paramModel), 0.55, 0);
+  expect(paramMaskedRain.factor).toBe('low-cloud');
+  expect(fromRating(paramMaskedRain, 0.55, paramBuild)).toMatchObject({ hazard: null, lowCloud: true, weatherCap: 'rain' });
+  // Convection-resolving neighbourhood rain (STAR_FLAG_WET from 0.8 mm/h nearby while local cell precip is 0.1 mm/h) masked by low-cloud still surfaces weatherCap: 'rain'.
+  expect(fromRating(lowCloudRain, 0.1)).toMatchObject({ hazard: null, lowCloud: true, advisories: ['wet'], weatherCap: 'rain' });
 
   // 2. 43 km/h instant gust (½★) and 37 km/h 1-hour gust (2★) surface weatherCap: 'gusts'; 45 km/h gust and 1.1 mm/h rain stay direct hazards.
   const gust43 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 43 / 3.6 }, instantModel), 0, 0);

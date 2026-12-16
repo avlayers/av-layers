@@ -29,13 +29,6 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
   return renamed;
 }
 
-/**
- * Earlier coverage ids each current coverage id still reads, so retained builds stay readable across a coverage change.
- * Delete an entry once every build published under its earlier ids has expired.
- */
-export const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {};
-export const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
-
 const LEGACY_CLOUD_SUPPORT = 'Cloud support flags combine available positive-weight native-column diagnostics.';
 
 /** Reconstruct only the variants retained builds need. Retire each with its row in pnpm release:matrix. */

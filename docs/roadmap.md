@@ -9,25 +9,78 @@ plans and checklists; shipped behaviour lives in [science](science.md),
 
 ### Launch blockers (`P0:launch-blocker`)
 
-- No open launch blockers; check the live
-  [`P0:launch-blocker` queue](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP0%3Alaunch-blocker).
+Live queue:
+[`P0:launch-blocker`](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP0%3Alaunch-blocker).
+
+- **Deployment & domain routing** (`apps/preview`, `apps/api`):
+  - Redirect apex `windmark.app` to `www` and verify on deploy
+    ([#691](https://github.com/avlayers/av-layers/issues/691)).
+  - Recover failed deployments by live ownership
+    ([#860](https://github.com/avlayers/av-layers/issues/860)).
+- **Route hazards & interval weather** (`apps/preview`, `packages/forecast`):
+  - Keep parent and known hazards in route summaries
+    ([#862](https://github.com/avlayers/av-layers/issues/862)).
+  - Apply interval weather to the occupied flight segment
+    ([#863](https://github.com/avlayers/av-layers/issues/863)).
+- **Offline packs & airspace release** (`apps/preview`, `scripts/airspace`):
+  - Activate offline pack replacements only after per-hour and point checks
+    ([#861](https://github.com/avlayers/av-layers/issues/861)).
+  - Require equipment-capable v2 airspace tiles for primary release
+    ([#864](https://github.com/avlayers/av-layers/issues/864)).
 
 ### Pre-launch (`P1:pre-launch`)
 
 Live queue:
 [`P1:pre-launch`](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP1%3Apre-launch).
 
-- **Meteorology, route & launch hazards** (`apps/preview`, `packages/windgram`,
-  `packages/forecast`):
+- **Meteorology, hazards & terrain reference** (`apps/preview`,
+  `packages/windgram`, `packages/forecast`):
   - Surface dry RRFS lightning threat without a rain gate
     ([#575](https://github.com/avlayers/av-layers/issues/575)).
   - Flag unknown clear-air ceiling through low stratus decks
     ([#576](https://github.com/avlayers/av-layers/issues/576)).
   - Propagate incomplete hazard checks into route and launches
     ([#577](https://github.com/avlayers/av-layers/issues/577)).
-- **Airspace classification** (`apps/preview`, `scripts/airspace`):
+  - Remove stride aliasing in `terrainReference`
+    ([#773](https://github.com/avlayers/av-layers/issues/773)).
+  - Reconcile active model and launch peak net climb
+    ([#865](https://github.com/avlayers/av-layers/issues/865)).
+  - Expose incomplete neighborhood checks on regional grids
+    ([#869](https://github.com/avlayers/av-layers/issues/869)).
+  - Resolve raw gust limits across interval and snapshot models
+    ([#870](https://github.com/avlayers/av-layers/issues/870)).
+- **Launches & Auto model selection** (`apps/preview`, `scripts/sites`):
+  - Stop promoting unsuitable sectors to possible in the catalog
+    ([#608](https://github.com/avlayers/av-layers/issues/608)).
+  - Key Auto model candidates by advertised build
+    ([#866](https://github.com/avlayers/av-layers/issues/866)).
+  - Measure final evaluated fit and respect the viewport cache
+    ([#867](https://github.com/avlayers/av-layers/issues/867)).
+  - Withhold green fit on discipline-excluded launches
+    ([#868](https://github.com/avlayers/av-layers/issues/868)).
+- **Glide, map UI & view navigation** (`apps/preview`):
+  - Stop glide scrub jump and compact mobile glide layout
+    ([#849](https://github.com/avlayers/av-layers/issues/849)).
+  - Lock point card height and compact vertical layout
+    ([#850](https://github.com/avlayers/av-layers/issues/850)).
+  - Dock desktop Windgram above timeline and hide layer bar
+    ([#851](https://github.com/avlayers/av-layers/issues/851)).
+  - Expand glide grid dynamically for long glides
+    ([#852](https://github.com/avlayers/av-layers/issues/852)).
+  - Smooth glide paths with terrain-safe string-pulling
+    ([#853](https://github.com/avlayers/av-layers/issues/853)).
+  - Unify view navigation, back button, and browser history
+    ([#854](https://github.com/avlayers/av-layers/issues/854)).
+  - Guard missing controls, terrain row bounds, and worker lifecycle in glide
+    ([#855](https://github.com/avlayers/av-layers/issues/855)).
+- **Airspace, archive & health alerting** (`apps/preview`, `scripts/airspace`,
+  `apps/archive`, `av-clock`):
   - Reconcile NZC776 Fiordland CFZ Class B classification
     ([#580](https://github.com/avlayers/av-layers/issues/580)).
+  - Add dead-man heartbeat and independent health alerting
+    ([#615](https://github.com/avlayers/av-layers/issues/615)).
+  - Stop masking non-transient archive errors and surface checkpoint limits
+    ([#856](https://github.com/avlayers/av-layers/issues/856)).
 
 ## Next
 
@@ -62,20 +115,20 @@ Live queue:
 - **Airspace, launches & offline packs** (`apps/preview`):
   - Airspace and sky coverage honesty follow-ups
     ([#405](https://github.com/avlayers/av-layers/issues/405)).
-  - LaunchPage shared controller, tests, and unsuitable-sector handling
+  - LaunchPage shared controller and tests
     ([#605](https://github.com/avlayers/av-layers/issues/605),
-    [#607](https://github.com/avlayers/av-layers/issues/607),
-    [#608](https://github.com/avlayers/av-layers/issues/608)).
+    [#607](https://github.com/avlayers/av-layers/issues/607)).
   - iOS offline warnings
     ([#613](https://github.com/avlayers/av-layers/issues/613)).
-- **API, pipeline & GFS outlook** (`apps/batch`, `apps/api`, `av-clock`):
+- **API, pipeline, archive & GFS outlook** (`apps/batch`, `apps/api`,
+  `apps/archive`, `av-clock`):
   - GFS tail-shard terrain staging and earlier dispatch
     ([#334](https://github.com/avlayers/av-layers/issues/334)).
   - API, pipeline, perf, and CI follow-ups
     ([#401](https://github.com/avlayers/av-layers/issues/401),
     [#441](https://github.com/avlayers/av-layers/issues/441)).
-  - Dead-man heartbeat alerting
-    ([#615](https://github.com/avlayers/av-layers/issues/615)).
+  - Persist last compacted archive date beyond yesterday
+    ([#871](https://github.com/avlayers/av-layers/issues/871)).
 
 ## Later
 
