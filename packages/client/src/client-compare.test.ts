@@ -4,9 +4,14 @@ import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { peakNetClimbMps, thermalVelocityForNetClimb } from '@av/contracts/units';
 import { starReasonCode } from '@av/soaring';
 import { compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDaysRow } from './client-compare.ts';
+import { ApiClient } from './client-api.ts';
+import { formatAltitude, formatClimbRate, pointCardValues } from './client-view.ts';
+import { zoneClock } from './client-time.ts';
+import { fixturePointFetch, fixturePointSample, fixtureProfileBuild } from '../../../tests/client-point-fixture';
+import { fakeFetch } from '../../../tests/client-fetch';
 import { starHour } from '../../../tests/hour-fixture';
 import { assessHour, type HourAssessment } from './client-assessment.ts';
-import type { PinnedBuild } from './client-types.ts';
+import type { FrameSampleLayer, PinnedBuild } from './client-types.ts';
 
 // The Alps: inside GFS and ICON-EU, outside every North American model. Local time is UTC+1.
 const point = { lat: 46.5, lon: 10 };
@@ -586,4 +591,290 @@ it('marks a cut-off run partial and deduplicates the selected daylight frame', a
   const row = rows.find(r => r.model === 'gfs')!;
   expect(row.state === 'ready' && row.days[days[0]!]?.partial).toEqual({ received: 3, expected: 9 });
   expect(client.sample.mock.calls[0]![1].frames).toEqual(frames.map(f => f.id));
+});
+
+describe('reconciled point headline vs Selected Hour model comparison (#865)', () => {
+  interface PairedFixture {
+    readonly name: string;
+    readonly model: 'gfs' | 'icon-eu' | 'icon' | 'rrfs' | 'av-wrf';
+    readonly point: { readonly lat: number; readonly lon: number };
+    readonly timeZone: string;
+    readonly day: string;
+    readonly frameId: string;
+    readonly sample: {
+      readonly liftMsl: FrameSampleLayer;
+      readonly liftAgl: FrameSampleLayer;
+      readonly wStar: FrameSampleLayer;
+      readonly lcl: FrameSampleLayer;
+      readonly u10: number;
+      readonly v10: number;
+      readonly blU: number;
+      readonly blV: number;
+    };
+    /** Single-donor /profile scalars that intentionally disagree with bilinear /sample. */
+    readonly profile: {
+      readonly wStar: FrameSampleLayer;
+      readonly lcl: FrameSampleLayer;
+      readonly u10: number;
+      readonly v10: number;
+    };
+  }
+
+  const cell = (v: number | null, status: FrameSampleLayer['status'] = 'valid', support = 0, interpolated = true, surfaceId = 'native'): FrameSampleLayer =>
+    ({ value: v, status, support, interpolated, surfaceId });
+
+  function modelProfileBuild(model: PairedFixture['model'], frameHours: readonly number[]): PinnedBuild {
+    const built = fixtureProfileBuild({ frameHours, mapFrameCount: frameHours.length });
+    built.manifest.model = model;
+    built.manifest.buildId = `${model}-pinned-865`;
+    built.manifest.descriptors.bounds = [-180, -90, 180, 90];
+    return built;
+  }
+
+  const pairedFixtures: readonly PairedFixture[] = [
+    {
+      name: 'Alps / GFS dry convective climb (87 ft/min sample-vs-profile w* gap)',
+      model: 'gfs',
+      point: { lat: 46.5, lon: 10 },
+      timeZone: 'Europe/Zurich',
+      day: '2026-12-01',
+      frameId: 'f012',
+      sample: {
+        liftMsl: cell(2650, 'valid', 0, true, 'gfs-fine'),
+        liftAgl: cell(1150, 'valid', 0, true, 'gfs-fine'),
+        wStar: cell(thermalVelocityForNetClimb(1.82), 'valid', 0, true, 'gfs-native'),
+        lcl: cell(3100, 'valid', 0, true, 'gfs-native'),
+        u10: 0, v10: 2.5, blU: -6, blV: 0
+      },
+      profile: {
+        wStar: cell(thermalVelocityForNetClimb(2.26), 'valid', 0, false, 'gfs-native'),
+        lcl: cell(2900, 'valid', 0, false, 'gfs-native'),
+        u10: 0, v10: -4.2
+      }
+    },
+    {
+      name: 'Alps / ICON-EU cumulus-capped ceiling (50.3 m sample-vs-profile LCL gap)',
+      model: 'icon-eu',
+      point: { lat: 46.5, lon: 10 },
+      timeZone: 'Europe/Zurich',
+      day: '2026-12-01',
+      frameId: 'f012',
+      sample: {
+        liftMsl: cell(2820, 'valid', SUPPORT_CUMULUS, true, 'gfs-fine'),
+        liftAgl: cell(1320, 'valid', SUPPORT_CUMULUS, true, 'gfs-fine'),
+        wStar: cell(thermalVelocityForNetClimb(1.45), 'valid', SUPPORT_CUMULUS, true, 'gfs-native'),
+        lcl: cell(2410.4, 'valid', 0, true, 'gfs-native'),
+        u10: 1.2, v10: 1.8, blU: -4, blV: 3
+      },
+      profile: {
+        wStar: cell(thermalVelocityForNetClimb(1.62), 'valid', 0, false, 'gfs-native'),
+        lcl: cell(2460.7, 'valid', 0, false, 'gfs-native'),
+        u10: -3, v10: 0
+      }
+    },
+    {
+      name: 'Alps / AV-WRF shallow cloud cap leaves no climbable depth (missing climb)',
+      model: 'av-wrf',
+      point: { lat: 46.5, lon: 10 },
+      timeZone: 'Europe/Zurich',
+      day: '2026-12-01',
+      frameId: 'f012',
+      sample: {
+        liftMsl: cell(2400, 'valid', SUPPORT_CLOUD_CAPPED, true, 'gfs-fine'),
+        liftAgl: cell(900, 'valid', SUPPORT_CLOUD_CAPPED, true, 'gfs-fine'),
+        wStar: cell(thermalVelocityForNetClimb(2.1), 'valid', SUPPORT_CLOUD_CAPPED, true, 'gfs-native'),
+        lcl: cell(1502, 'valid', 0, true, 'gfs-native'),
+        u10: 2, v10: 0, blU: 0, blV: -5
+      },
+      profile: {
+        wStar: cell(thermalVelocityForNetClimb(2.5), 'valid', 0, false, 'gfs-native'),
+        lcl: cell(2900, 'valid', 0, false, 'gfs-native'),
+        u10: -2, v10: 0
+      }
+    },
+    {
+      name: 'Wanaka / ICON no usable lift',
+      model: 'icon',
+      point: { lat: -44.7, lon: 169.15 },
+      timeZone: 'Pacific/Auckland',
+      day: '2026-12-01',
+      frameId: 'f001',
+      sample: {
+        liftMsl: cell(null, 'no-usable-lift', 0, false, 'gfs-fine'),
+        liftAgl: cell(0, 'no-usable-lift', 0, false, 'gfs-fine'),
+        wStar: cell(0.4, 'valid', 0, true, 'gfs-native'),
+        lcl: cell(2200, 'valid', 0, true, 'gfs-native'),
+        u10: 1.5, v10: 0, blU: -7, blV: 0
+      },
+      profile: {
+        wStar: cell(2.4, 'valid', 0, false, 'gfs-native'),
+        lcl: cell(2300, 'valid', 0, false, 'gfs-native'),
+        u10: 0, v10: 3
+      }
+    },
+    {
+      name: 'Torrey / RRFS unavailable lift state',
+      model: 'rrfs',
+      point: { lat: 32.9, lon: -117.25 },
+      timeZone: 'America/Los_Angeles',
+      day: '2026-12-01',
+      frameId: 'f018',
+      sample: {
+        liftMsl: cell(null, 'unavailable', 0, false, 'gfs-fine'),
+        liftAgl: cell(null, 'unavailable', 0, false, 'gfs-fine'),
+        wStar: cell(2.1, 'valid', 0, true, 'gfs-native'),
+        lcl: cell(1950, 'valid', 0, true, 'gfs-native'),
+        u10: 3, v10: 1, blU: -2, blV: 4
+      },
+      profile: {
+        wStar: cell(2.8, 'valid', 0, false, 'gfs-native'),
+        lcl: cell(2100, 'valid', 0, false, 'gfs-native'),
+        u10: -1, v10: -1
+      }
+    }
+  ];
+
+  function createPairedApi(buildsByModel: ReadonlyMap<PairedFixture['model'], { readonly build: PinnedBuild; readonly fixture: PairedFixture }>) {
+    const fetchImpl = fakeFetch(async input => {
+      const url = new URL(input);
+      if (url.pathname === '/v1/catalog') {
+        const models = [...buildsByModel.values()].map(({ build: b }) => ({
+          model: b.manifest.model, available: true, latestBuildId: b.manifest.buildId, bounds: [-180, -90, 180, 90]
+        }));
+        return new Response(JSON.stringify({ version: 1, models }));
+      }
+      const match = [...buildsByModel.values()].find(({ build: b }) => url.pathname.includes(`/${b.manifest.model}/`));
+      if (!match) return new Response(null, { status: 404 });
+      const { build: b, fixture: f } = match;
+      if (url.pathname.endsWith('/sample')) {
+        const payload = fixturePointSample(b, input);
+        for (const frame of payload.frames) {
+          if (frame.layers['usable-lift-msl']) frame.layers['usable-lift-msl'] = f.sample.liftMsl;
+          if (frame.layers['usable-lift-agl']) frame.layers['usable-lift-agl'] = f.sample.liftAgl;
+          if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'] = f.sample.wStar;
+          if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'] = f.sample.lcl;
+          if (frame.layers['wind-10m-u']) frame.layers['wind-10m-u'] = cell(f.sample.u10, 'valid', 0, true, 'gfs-native');
+          if (frame.layers['wind-10m-v']) frame.layers['wind-10m-v'] = cell(f.sample.v10, 'valid', 0, true, 'gfs-native');
+          if (frame.layers['bl-mean-wind-u']) frame.layers['bl-mean-wind-u'] = cell(f.sample.blU, 'valid', 0, true, 'gfs-native');
+          if (frame.layers['bl-mean-wind-v']) frame.layers['bl-mean-wind-v'] = cell(f.sample.blV, 'valid', 0, true, 'gfs-native');
+        }
+        return new Response(JSON.stringify(payload));
+      }
+      if (url.pathname.endsWith('/profile')) {
+        const payload = fixturePointFetch(b, input) as { frames: Array<{ layers: Record<string, FrameSampleLayer> }> };
+        for (const frame of payload.frames) {
+          if (frame.layers['thermal-velocity']) frame.layers['thermal-velocity'] = f.profile.wStar;
+          if (frame.layers['surface-lcl-msl']) frame.layers['surface-lcl-msl'] = f.profile.lcl;
+          if (frame.layers['wind-10m-u']) frame.layers['wind-10m-u'] = cell(f.profile.u10, 'valid', 0, false, 'gfs-native');
+          if (frame.layers['wind-10m-v']) frame.layers['wind-10m-v'] = cell(f.profile.v10, 'valid', 0, false, 'gfs-native');
+        }
+        return new Response(JSON.stringify(payload));
+      }
+      return new Response(null, { status: 404 });
+    });
+    const firstBuild = [...buildsByModel.values()][0]!.build;
+    return new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(firstBuild.manifest.createdAt) });
+  }
+
+  it.each(pairedFixtures)('matches peak net climb, ceiling, and missing state identically for $name', async fixture => {
+    const hour = Number(fixture.frameId.slice(1));
+    const pinnedBuild = modelProfileBuild(fixture.model, [hour]);
+    const validTime = pinnedBuild.manifest.frames[0]!.validTime;
+    const localDay = zoneClock(Date.parse(validTime), fixture.timeZone)!.day;
+    const client = createPairedApi(new Map([[fixture.model, { build: pinnedBuild, fixture }]]));
+
+    const series = await client.pointSeries(pinnedBuild, fixture.point).load('day', undefined, { frameId: fixture.frameId });
+    const pointFrame = series.frames.find(f => f.id === fixture.frameId)!;
+    const card = pointCardValues(pointFrame, pinnedBuild);
+
+    const rows = await compareModelDays(client, {
+      point: fixture.point,
+      days: [localDay],
+      timeZone: fixture.timeZone,
+      selectedMs: Date.parse(validTime),
+      pinned: [pinnedBuild],
+      signal: new AbortController().signal,
+      now: () => Date.parse(pinnedBuild.manifest.createdAt)
+    });
+    const row = rows.find(r => r.model === fixture.model)!;
+    expect(row.state).toBe('ready');
+    const compared = hourSampleAt(row, validTime)!;
+    expect(compared).not.toBeNull();
+
+    // Exact raw and rounded display equality in both metric and imperial units.
+    expect(card.climbMps).toBe(compared.climbMps);
+    expect(card.liftMslM).toBe(compared.liftTopMslM);
+    expect(card.cloudBase).toBe(compared.cloudBase);
+    expect(card.noLift).toBe(compared.noLift);
+    for (const units of ['metric', 'imperial'] as const) {
+      expect(formatClimbRate(card.climbMps, units)).toBe(formatClimbRate(compared.climbMps, units));
+      expect(formatAltitude(card.liftMslM, units)).toBe(formatAltitude(compared.liftTopMslM, units));
+    }
+    // Native sounding profile stays intact, and 10 m / BL-mean / aloft winds remain distinct.
+    expect(pointFrame.profile?.status).toBe('valid');
+    expect(pointFrame.derived?.effectiveCloudLimitM).toBe(2800);
+    expect(card.windMps).toBeCloseTo(Math.hypot(fixture.sample.u10, fixture.sample.v10), 6);
+    expect(compared.windSpeedMps).toBeCloseTo(Math.hypot(fixture.sample.blU, fixture.sample.blV), 6);
+    expect(card.windMps).not.toBeCloseTo(compared.windSpeedMps!, 2);
+  });
+
+  it('stays identically reconciled before and after switching active models at the same site and hour', async () => {
+    const alpsFixtures = pairedFixtures.filter(f => f.point.lat === 46.5);
+    const entries = new Map(alpsFixtures.map(f => [f.model, { build: modelProfileBuild(f.model, [12]), fixture: f }] as const));
+    const gfsBuild = entries.get('gfs')!.build;
+    const iconEuBuild = entries.get('icon-eu')!.build;
+    const wrfBuild = entries.get('av-wrf')!.build;
+    const validTime = gfsBuild.manifest.frames[0]!.validTime;
+    const localDay = zoneClock(Date.parse(validTime), timeZone)!.day;
+    const client = createPairedApi(entries);
+
+    // 1. Active model starts on GFS; compare loads all three models for the Alps.
+    const gfsSeries = await client.pointSeries(gfsBuild, point).load('day', undefined, { frameId: 'f012' });
+    const gfsCard = pointCardValues(gfsSeries.frames[0]!, gfsBuild);
+    const initialRows = await compareModelDays(client, {
+      point, days: [localDay], timeZone, selectedMs: Date.parse(validTime),
+      pinned: [gfsBuild],
+      builds: [iconEuBuild, wrfBuild],
+      committed: { build: gfsBuild, frames: gfsSeries.frames },
+      signal: new AbortController().signal,
+      now: () => Date.parse(gfsBuild.manifest.createdAt)
+    });
+    const gfsCompared = hourSampleAt(initialRows.find(r => r.model === 'gfs')!, validTime)!;
+    expect(formatClimbRate(gfsCard.climbMps, 'imperial')).toBe(formatClimbRate(gfsCompared.climbMps, 'imperial'));
+    expect(formatAltitude(gfsCard.liftMslM, 'metric')).toBe(formatAltitude(gfsCompared.liftTopMslM, 'metric'));
+
+    // 2. Switch active model to ICON-EU: headline matches BOTH the already-loaded compare row and a refreshed compare.
+    const iconSeries = await client.pointSeries(iconEuBuild, point).load('day', undefined, { frameId: 'f012' });
+    const iconCard = pointCardValues(iconSeries.frames[0]!, iconEuBuild);
+    const existingIconCompared = hourSampleAt(initialRows.find(r => r.model === 'icon-eu')!, validTime)!;
+    expect(iconCard.climbMps).toBe(existingIconCompared.climbMps);
+    expect(iconCard.liftMslM).toBe(existingIconCompared.liftTopMslM);
+    expect(iconCard.cloudBase).toBe(existingIconCompared.cloudBase);
+    expect(iconCard.noLift).toBe(existingIconCompared.noLift);
+    expect(formatClimbRate(iconCard.climbMps, 'imperial')).toBe(formatClimbRate(existingIconCompared.climbMps, 'imperial'));
+    expect(formatAltitude(iconCard.liftMslM, 'metric')).toBe(formatAltitude(existingIconCompared.liftTopMslM, 'metric'));
+
+    const refreshedRows = await compareModelDays(client, {
+      point, days: [localDay], timeZone, selectedMs: Date.parse(validTime),
+      pinned: [iconEuBuild],
+      builds: [gfsBuild, wrfBuild],
+      committed: { build: iconEuBuild, frames: iconSeries.frames },
+      signal: new AbortController().signal,
+      now: () => Date.parse(iconEuBuild.manifest.createdAt)
+    });
+    const refreshedIconCompared = hourSampleAt(refreshedRows.find(r => r.model === 'icon-eu')!, validTime)!;
+    expect(iconCard.climbMps).toBe(refreshedIconCompared.climbMps);
+    expect(iconCard.liftMslM).toBe(refreshedIconCompared.liftTopMslM);
+    expect(iconCard.cloudBase).toBe(refreshedIconCompared.cloudBase);
+
+    // 3. Switch active model to AV-WRF (shallow cloud cap -> missing climb): headline and compare agree on null climb & ceiling.
+    const wrfSeries = await client.pointSeries(wrfBuild, point).load('day', undefined, { frameId: 'f012' });
+    const wrfCard = pointCardValues(wrfSeries.frames[0]!, wrfBuild);
+    const wrfCompared = hourSampleAt(refreshedRows.find(r => r.model === 'av-wrf')!, validTime)!;
+    expect(wrfCard.climbMps).toBeNull();
+    expect(wrfCompared.climbMps).toBeNull();
+    expect(wrfCard.liftMslM).toBe(wrfCompared.liftTopMslM);
+    expect(wrfCard.cloudBase).toBe(wrfCompared.cloudBase);
+    expect(wrfCard.noLift).toBe(wrfCompared.noLift);
+  });
 });

@@ -1,6 +1,6 @@
 import {
   comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
-  type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type UnitSystem
+  type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type PointFrame, type UnitSystem
 } from '@av/client';
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
@@ -15,6 +15,8 @@ interface ModelComparisonOptions {
   readonly point: () => GeoPoint | null;
   /** Builds already pinned, reused instead of fetched. */
   readonly builds: () => readonly PinnedBuild[];
+  /** Committed point frames for the active model at `point`, reused for matching frames' headline values. */
+  readonly committed?: () => { readonly build: PinnedBuild; readonly frames: readonly PointFrame[] } | null;
   readonly withdrawn?: ReadonlyMap<string, unknown>;
   readonly units: () => UnitSystem;
   /** The model the map shows; its name is plain text, since selecting it changes nothing. */
@@ -271,7 +273,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       request = { key, days, timeZone, atMs: now }; rows = stale ? rows : [];
       for (const [model, build] of loaded) if (!(build.expiresAtMs > now)) loaded.delete(model);
       compareModelDays(options.api, {
-        point, days, timeZone, selectedMs, signal: active.signal, pinned: current, builds: [...loaded.values()], now: options.now,
+        point, days, timeZone, selectedMs, signal: active.signal, pinned: current, builds: [...loaded.values()], committed: options.committed?.() ?? null, now: options.now,
         onRows: next => {
           if (controller !== active) return;
           rows = next.map(row => row.state === 'loading' ? kept.find(old => old.model === row.model) ?? row : row);

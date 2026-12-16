@@ -9,7 +9,9 @@ const MAX_PROFILE_GROUPS_PER_PAGE = 6;
 const PROFILE_PROGRESS_COALESCE_MS = 50;
 const VISIBLE_DAY_HALF_WINDOW_MS = 12 * 3600_000;
 const liftLayers = ['usable-lift-msl', 'usable-lift-agl'] as const;
+const headlineLiftLayers = ['thermal-velocity', 'surface-lcl-msl'] as const;
 const surfaceWindLayers = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m'] as const;
+const sampledNativeLayers = [...surfaceWindLayers, ...headlineLiftLayers] as const;
 const diagnostics = ['precip-rate', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl',
   'bl-mean-wind-u', 'bl-mean-wind-v', 'wind-10m-u', 'wind-10m-v'] as const;
 const scalarFields: readonly LayerId[] = [...liftLayers, ...diagnostics, 'cloud-cover-total'];
@@ -111,10 +113,16 @@ function pointSelection(build: PinnedBuild) {
     return { layers, sample: { layers, frames: undefined }, profile: null };
   }
   const lift = pointLiftExpectation(build);
+  const max = build.manifest.descriptors.maxSampleValues;
+  const sampledNative = sampledNativeLayers.filter(layer => native.layers.includes(layer));
+  const headlineLift = headlineLiftLayers.filter(layer => native.layers.includes(layer));
   const surfaceWind = surfaceWindLayers.filter(layer => native.layers.includes(layer));
-  const sample = lift.layers.length > 0 && surfaceWind.length > 0
-    && lift.layers.length + surfaceWind.length <= build.manifest.descriptors.maxSampleValues
-    ? { layers: [...lift.layers, ...surfaceWind], frames: lift.frames }
+  const extra = lift.layers.length + sampledNative.length <= max ? sampledNative
+    : lift.layers.length + headlineLift.length <= max ? headlineLift
+    : lift.layers.length + surfaceWind.length <= max ? surfaceWind
+    : [];
+  const sample = lift.layers.length > 0 && extra.length > 0
+    ? { layers: [...lift.layers, ...extra], frames: lift.frames }
     : lift;
   const selected = native.layers.filter(layer => profileFields.includes(layer));
   // The profile route requires a scalar selection alongside the atmospheric levels.

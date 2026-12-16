@@ -7,11 +7,12 @@ import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
 import { assessHour, checkedHour, type HourAssessment } from './client-assessment.ts';
 import { pointCardValues } from './client-view.ts';
-import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
+import type { FrameSample, GeoPoint, PinnedBuild, PointFrame } from './client-types.js';
 import { comparisonInstant, expectedDaylight, siteDay } from './site-day.ts';
 
 /** Layers one comparison reads, when the model publishes them. */
 const COMPARE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const satisfies readonly LayerId[];
+const HEADLINE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl'] as const satisfies readonly LayerId[];
 
 /** One model's best hour of one local day at the point: the hour of strongest climb and what it holds. */
 export interface ModelDayPeak {
@@ -80,6 +81,8 @@ interface CompareDaysOptions {
   readonly pinned?: readonly PinnedBuild[];
   /** Builds fetched earlier, reused while live and still each model's latest in the catalog. */
   readonly builds?: readonly PinnedBuild[];
+  /** Committed point frames for one pinned build at `point`, reused for matching frames' headline values. */
+  readonly committed?: { readonly build: PinnedBuild; readonly frames: readonly PointFrame[] } | null;
   /** Called each time a row changes, with every row in model order. */
   readonly onRows?: (rows: readonly ModelDaysRow[]) => void;
   readonly now?: () => number;
@@ -152,6 +155,12 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
       }
       const values = [...frames.values()].flatMap(frame => Object.values(frame.layers));
       if (values.length && values.every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
+      const committedFrames = options.committed
+        && options.committed.build.manifest.model === build.manifest.model
+        && options.committed.build.manifest.buildId === build.manifest.buildId
+        ? new Map(options.committed.frames.map(frame => [frame.id, frame]))
+        : null;
+      const headlineLayers = HEADLINE_LAYERS.filter(layer => layers.includes(layer));
       for (const date of dates) {
         const { day } = date;
         const dayHours = hours.filter(hour => hour.day === day);
@@ -160,10 +169,13 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
         let assessment: HourAssessment | null = null;
         let received = 0;
         for (const { frame, daylight } of dayHours) {
-          const hour = frames.get(frame.id), layers = hour?.layers ?? {};
-          const card = hour && pointCardValues(hour);
+          const hour = frames.get(frame.id), hourLayers = hour?.layers ?? {};
+          const committedFrame = committedFrames?.get(frame.id);
+          const committedReady = committedFrame !== undefined
+            && headlineLayers.every(layer => committedFrame.layers[layer] !== undefined);
+          const card = committedReady ? pointCardValues(committedFrame, build) : (hour && pointCardValues(hour));
           const hourAssessment = hour ? assessHour(hour, build) : null;
-          const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
+          const read = (layer: LayerId) => hourLayers[layer]?.status === 'valid' ? hourLayers[layer].value : null;
           const hourWind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
           if (hour) {
             const validMs = Date.parse(frame.validTime);
@@ -174,7 +186,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
               climbMps: card?.climbMps ?? null,
               liftTopMslM: card?.liftMslM ?? null,
               cloudBase: card?.cloudBase ?? false,
-              noLift: layers['usable-lift-msl']?.status === 'no-usable-lift',
+              noLift: card?.noLift ?? false,
               windSpeedMps: hourWind.speedMps,
               windDirectionDeg: hourWind.directionDeg,
               ...(hasHourAssessment ? { assessment: hourAssessment } : {})
@@ -189,7 +201,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
             wind = hourWind;
             assessment = hourAssessment;
           }
-          if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
+          if (hourLayers['usable-lift-msl'] || hourLayers['usable-lift-agl']) { lifts++; if (card?.noLift) noLift++; }
         }
         if (!received) continue;
         const expected = expectedDaylight(date, build);

@@ -3,10 +3,10 @@ import { Window } from 'happy-dom';
 import { assessHour, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
 import { starHour } from '../../../../../tests/hour-fixture';
 
-const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void }[] = [];
+const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void; committed?: { readonly build: PinnedBuild; readonly frames: readonly unknown[] } | null }[] = [];
 vi.mock('@av/client', async original => ({
   ...await original<typeof import('@av/client')>(),
-  compareModelDays: vi.fn(async (_api: unknown, options: { onRows?: (rows: readonly ModelDaysRow[]) => void }) => { calls.push(options); })
+  compareModelDays: vi.fn(async (_api: unknown, options: { onRows?: (rows: readonly ModelDaysRow[]) => void; committed?: { readonly build: PinnedBuild; readonly frames: readonly unknown[] } | null }) => { calls.push(options); })
 }));
 const { createModelComparison } = await import('./model-compare');
 
@@ -347,5 +347,21 @@ it('rejects unread/missing hazard inputs, v7 windChecks, hazard-data-missing, ni
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
   expect(cell('gfs').hasAttribute('data-best')).toBe(false);
 
+  comparison.close();
+});
+
+it('forwards the active model committed point frames to compareModelDays (#865)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const committed = { build: v9Build, frames: [] };
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [v9Build], committed: () => committed,
+    units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.committed).toBe(committed);
   comparison.close();
 });

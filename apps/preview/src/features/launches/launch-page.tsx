@@ -914,6 +914,9 @@ export function LaunchPage({
       now,
       point: () => pointRef.current,
       builds: () => committedRef.current && !expiredRef.current ? [committedRef.current.build] : [],
+      committed: () => committedRef.current && !expiredRef.current && committedRef.current.series
+        ? { build: committedRef.current.build, frames: committedRef.current.series.frames }
+        : null,
       units: () => unitsRef.current,
       currentModel: () => committedRef.current?.build.manifest.model ?? null,
       selectedValidTime: () => requestedRef.current,

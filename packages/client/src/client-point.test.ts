@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
-import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
+import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
 import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
@@ -234,13 +234,57 @@ describe('cached point forecast pages', () => {
     const series = await pending;
     const sampleUrls = fetchImpl.mock.calls.map(([input]) => new URL(String(input))).filter(url => isPath(url, '/sample'));
     expect(sampleUrls).toHaveLength(2);
-    expect(sampleUrls[0]!.searchParams.get('layers')!.split(',')).toEqual(expect.arrayContaining(['usable-lift-msl', 'usable-lift-agl', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m']));
+    expect(sampleUrls[0]!.searchParams.get('layers')!.split(',')).toEqual(expect.arrayContaining(['usable-lift-msl', 'usable-lift-agl', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'thermal-velocity', 'surface-lcl-msl']));
     for (const frame of series.frames) {
       expect(frame.layers['wind-10m-v']).toMatchObject({ value: 2.36, interpolated: true });
       expect(frame.layers['wind-gust-10m']!.value).toBeCloseTo(29.79 / 3.6, 6);
       // Single-donor vertical profile column and derived diagnostics stay intact for Windgram/Sounding.
       expect(frame.profile?.status).toBe('valid');
       expect(frame.derived?.wind10mSpeedMps).toBe(4);
+    }
+  });
+
+  it.each(['sample-first', 'profile-first'] as const)('keeps bilinear /sample thermal-velocity and surface-lcl-msl over single-donor /profile scalars (%s) while preserving native profile diagnostics (#865)', async order => {
+    const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
+    const sampleGate = deferred(), profileGate = deferred();
+    const { fetchImpl, api } = pointApi(build, async url => {
+      if (isPath(url, '/sample')) {
+        if (order === 'profile-first') await sampleGate.promise;
+        const payload = fixturePointSample(build, String(url));
+        for (const frame of payload.frames) {
+          frame.layers['usable-lift-msl'] = { value: 2600, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-fine' };
+          frame.layers['usable-lift-agl'] = { value: 1100, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-fine' };
+          frame.layers['thermal-velocity'] = { value: 2.35, status: 'valid', support: SUPPORT_CUMULUS, interpolated: true, surfaceId: 'gfs-native' };
+          frame.layers['surface-lcl-msl'] = { value: 2420.4, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+        }
+        return body(payload);
+      }
+      if (isPath(url, '/profile')) {
+        if (order === 'sample-first') await profileGate.promise;
+        const payload = fixturePointFetch(build, String(url)) as { frames: Array<{ layers: Record<string, unknown>; derived?: Record<string, unknown> }> };
+        for (const frame of payload.frames) {
+          // Single-donor nearest cell differs in w*, cloud support flags, and LCL.
+          frame.layers['thermal-velocity'] = { value: 2.95, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['surface-lcl-msl'] = { value: 2470.7, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['bl-mean-wind-u'] = { value: -5, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['bl-mean-wind-v'] = { value: 0, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+        }
+        return body(payload);
+      }
+      return undefined;
+    });
+    const pending = api.pointSeries(build, point).load('day', undefined, { frameId: 'f001' });
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(2));
+    sampleGate.resolve();
+    profileGate.resolve();
+    const series = await pending;
+    for (const frame of series.frames) {
+      expect(frame.layers['thermal-velocity']).toMatchObject({ value: 2.35, support: SUPPORT_CUMULUS, interpolated: true });
+      expect(frame.layers['surface-lcl-msl']).toMatchObject({ value: 2420.4, interpolated: true });
+      // Native profile column, derived vertical diagnostics, and BL-mean wind stay intact.
+      expect(frame.profile?.status).toBe('valid');
+      expect(frame.derived?.effectiveCloudLimitM).toBe(2800);
+      expect(frame.layers['bl-mean-wind-u']).toMatchObject({ value: -5, interpolated: false });
     }
   });
 
