@@ -360,7 +360,7 @@ describe('R2 S3 client configuration', () => {
     const order: string[] = [];
     const spy = send().mockImplementationOnce(async () => { order.push('send'); throw failure; })
       .mockImplementationOnce(async () => { order.push('send'); return okBody(); });
-    const result = await store().get('tile', { offset: 0, length: 2 }, 2, undefined, () => { order.push('reserve'); });
+    const result = await withBackoff(() => store().get('tile', { offset: 0, length: 2 }, 2, undefined, () => { order.push('reserve'); }));
     expect([...result!.bytes]).toEqual([1, 2]);
     expect(order).toEqual(['send', 'reserve', 'send']);
     expect(await clientOf(spy).config.maxAttempts()).toBe(1);
