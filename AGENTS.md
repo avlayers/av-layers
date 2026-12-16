@@ -40,18 +40,22 @@ tests, commands, comments, config, and UI.
 
 ## Pilot workflows
 
-[Pilot workflows](docs/pilots.md) owns the target roles, five decision gates,
-cross-cutting constraints, and ten review seams for user-facing work and issue
-specs. Judge UI, Windgram, route, glide, launch, and offline changes against
-those flows:
+[Pilot workflows](docs/pilots.md) owns who the app serves and what they need:
+the pilot roles with their drives and devices, five decision gates,
+cross-cutting constraints, and review seams. Judge every user-facing change
+and issue spec against them:
 
-- Scope covers foot-launched and winch-towed paragliding and hang gliding;
-  state travels without accounts via URLs, QR links, bookmarks, `av.places.v1`,
-  and offline packs.
-- Answer Gate 0–1 checks (outlook trend, launch wind fit, column shear through
-  and above `TOL`, cloud-on-launch, hazards) in one glance; keep Gate 3–4 tools
-  out of the way until needed, and preserve site, requested UTC instant, model,
-  and units across `/launches/<slug>`, the map, `Glide`, and `RoutePlanner`.
+- Scope covers foot-launched and winch-towed paragliding and hang gliding.
+  Nobody signs in; a pilot's state follows them across devices, to other
+  people, and offline.
+- Gate 0–1 questions answer in one glance. Deeper tools stay out of the way
+  until needed. Place, time, model, and units hold wherever the pilot goes.
+
+## Review
+
+[Review lenses](docs/review.md) owns how every plan and pull request here and
+in the sibling repositories is reviewed: depth by risk, lenses, routing,
+stages, conflict order, and owner decisions.
 
 ## UI text
 
