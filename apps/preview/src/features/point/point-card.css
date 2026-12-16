@@ -212,7 +212,6 @@
   .point-airspace-box { display: inline-grid; justify-items: center; font-size: 0.63rem; line-height: 11px; }
   .point-airspace-box > :first-child { border-bottom: 1.2px solid currentcolor; }
   .point-airspace-more { color: var(--av-text-muted); font-size: 0.75rem; }
-  .point-airspace-nearby { --swatch-bg: var(--av-text-muted); color: var(--av-text-muted); }
   /* The day strip: 16 hour cells under a bracket per window, hour labels below; drags select the hour. */
   .point-day { position: relative; flex: none; height: 28px; margin-top: 3px; touch-action: none; cursor: pointer; }
   .point-day-cells { position: absolute; inset: 4px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 12px; }

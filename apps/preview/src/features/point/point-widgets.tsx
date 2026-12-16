@@ -226,11 +226,11 @@ export function AirspaceNearbyBadge({ onOpen }: { onOpen: (() => void) | null })
   const badge = <span class="point-airspace-badge">&lt;5 km</span>;
   const label = 'Airspace within 5 km';
   if (!onOpen) {
-    return <span class="point-airspace point-airspace-nearby" title={label} role="img" aria-label={label} aria-disabled="true" onClick={event => event.stopPropagation()}>{badge}</span>;
+    return <span class="point-airspace point-airspace-nearby" title={label} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => event.stopPropagation()}>{badge}</span>;
   }
   return (
     <button type="button" class="point-airspace point-airspace-nearby" title={label} aria-label={label}
-      onClick={event => { event.stopPropagation(); onOpen(); }}>
+      style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen(); }}>
       {badge}
     </button>
   );
