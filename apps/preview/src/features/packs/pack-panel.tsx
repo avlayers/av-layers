@@ -10,7 +10,8 @@ import { browserPacks } from './browser-packs';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
-import { homeScreenBrowser } from '../install/install-offer';
+import { iosBrowserTab, keepNoted } from './ios-keep';
+import { KeepNote } from './keep-note';
 import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
 export { nearestHeld } from './point-inventory';
 import { pointKey, type PackPoint, keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
@@ -132,24 +133,6 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now()): boolean =>
  * failed, or one still installing) nothing draws offline, so no area shows its check.
  */
 const shell = signal(false);
-/**
- * In an iOS browser tab (`tab`) Safari deletes stored packs after 7 days without a visit, whatever `persisted()` says;
- * a home-screen app keeps its own storage and starts without the tab's packs. One line says where to download, over the sheet while the device holds packs, and as a
- * toast after the download that gives the device its first pack.
- */
-export const KEEP_TEXT = 'Add to Home Screen, download there';
-/** Whether the line shows over the sheet, the frame's bottom edge rising above it. */
-export const keepNoted = (tab: boolean, held: number): boolean => tab && held > 0;
-/** Whether a press of Download is followed by the line as a toast: only the first pack, as the note says it after. */
-export const keepToasted = (tab: boolean, heldBefore: number): boolean => tab && heldBefore === 0;
-
-export function KeepNote({ shown }: { shown: boolean }) {
-  return shown ? (
-    <p class="packs-keep toast glass" data-tone="warn" role="note">
-      <Glyph id="share" class="toast-glyph" width={16} height={16} /><span class="toast-text">{KEEP_TEXT}</span>
-    </p>
-  ) : null;
-}
 const statusOf = (pack: Pack, state: Packs['state']['value'], now = Date.now()): PackStatus =>
   state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
@@ -448,7 +431,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   // The list alone, not the state: progress changes the state ten times a second, and what reads the list must not run for each.
   const stored = computed(() => packs.state.value.packs);
   // An iOS browser tab, where Add to Home Screen is the way to keep storage.
-  const tab = homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints) && typeof matchMedia === 'function' && matchMedia('(display-mode: browser)').matches;
+  const tab = iosBrowserTab();
   let open = false, asked = false, iosHinted = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopExpiry = effect(() => {
     void clock.value;
@@ -606,13 +589,12 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           kept.value = { frame: area.join(), id }; asked = true;
           // Switched off, or refused by the browser: the button offers Download again.
           const dropped = () => { if (pending.value?.id === id) pending.value = null; if (packs.state.value.packs.some(pack => pack.id === id) || deleted.delete(id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
-          const name = placeName(area, deps.launch), toast = keepToasted(tab, packs.state.value.packs.length);
+          const name = placeName(area, deps.launch);
           // Outlined and marked from the press: the worker and the first requests can take seconds on a weak connection.
           pending.value = { id, name, bounds: area, detail: [], createdAt: Date.now(), builds: [] };
           void packs.add({ id, name, bounds: area }, saved()).then(dropped, dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
-          if (toast) deps.hint(KEEP_TEXT);
         }}
         onDelete={pack => { deleted.add(pack.id); if (pending.value?.id === pack.id) pending.value = null; if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}
