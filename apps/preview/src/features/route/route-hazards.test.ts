@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RouteSampleValues } from '@av/client';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
+import { RouteForecast } from './route-forecast';
+import { applyHazardSpans, collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
+import { flightScore, planFlight, readFlight } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { integrateRoute } from './route-reading';
+import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict, type GroundLine } from './route-reading';
 
 const HOUR = 3_600_000;
 const DEG_LAT_M = 111_194.92664455873;
@@ -174,5 +176,160 @@ describe('route-hazards (#863)', () => {
     expect(causalSpans[0]!.hazard).toBe('storm');
     expect(causalSpans[0]!.startM).toBeCloseTo(4_000, 1);
     expect(causalSpans[0]!.endM).toBeCloseTo(length, 1);
+  });
+
+  it('reconciles pre-flight vs in-flight trailing hazards end-to-end through readFlight, verdict, hazardRuns, applyHazardSpans, and flightScore', async () => {
+    const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
+    const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
+    const speedMps = 20 / 3.6;
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 6_670 / DEG_LAT_M, lon: 8.0 }];
+    const cumulative = cumulativeM(route), length = cumulative.at(-1)!;
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500] };
+    const plan = planFlight(build, route, routeFrames, startMs, speedMps);
+    const signal = new AbortController().signal;
+
+    // 1. Pre-flight rain only in f013 (12, 13], dry in f014 (13, 14] -> no false warning anywhere downstream.
+    const priorForecast = new RouteForecast({ routePack: vi.fn() });
+    vi.spyOn(priorForecast, 'read').mockImplementation(async (_, samples) => samples.map(s =>
+      s.frame === 'f013'
+        ? sampleValue({ hazard: 'rain', advisories: ['wet'], weatherCap: 'rain', precipMmHr: 2.0 })
+        : sampleValue()
+    ));
+    const priorFlight = await readFlight(priorForecast, build, route, plan, signal, new Set());
+    expect(priorFlight.hazardSpans).toEqual([]);
+    const priorGround = clearedGround(flatLine, priorFlight.samples.map(s => s.atM));
+    const priorVerdict = verdict(
+      priorFlight.samples, priorFlight.values, priorGround,
+      legWinds(route, priorFlight.samples, priorFlight.values), length, speedMps,
+      crux(flatLine, priorFlight.samples, priorFlight.values), priorFlight.hazardSpans
+    );
+    expect(priorVerdict.kind).toBe('ceiling');
+    expect(hazardRuns(priorFlight.samples, priorFlight.values, length, priorFlight.hazardSpans)).toEqual([]);
+    expect(applyHazardSpans(priorFlight.samples, priorFlight.values, length, priorFlight.hazardSpans).every(v => v?.hazard === null)).toBe(true);
+    expect(flightScore(flatLine, priorFlight, speedMps).chip).toEqual({ condition: 'good', hazard: false });
+
+    // 2. Dry f013, 2 mm/h rain in f014 (13, 14] -> full hazard across verdict, hazardRuns, applyHazardSpans, and flightScore.
+    const nextForecast = new RouteForecast({ routePack: vi.fn() });
+    vi.spyOn(nextForecast, 'read').mockImplementation(async (_, samples) => samples.map(s =>
+      s.frame === 'f014'
+        ? sampleValue({ hazard: 'rain', advisories: ['wet'], weatherCap: 'rain', precipMmHr: 2.0 })
+        : sampleValue()
+    ));
+    const nextFlight = await readFlight(nextForecast, build, route, plan, signal, new Set());
+    expect(nextFlight.hazardSpans.some(s => s.hazard === 'rain')).toBe(true);
+    const nextScore = flightScore(flatLine, nextFlight, speedMps);
+    expect(nextScore.shown).toEqual({ kind: 'hazard', factor: 'rain' });
+    expect(nextScore.chip).toEqual({ condition: 'hazard', hazard: true });
+    expect(hazardRuns(nextFlight.samples, nextFlight.values, length, nextFlight.hazardSpans).length).toBeGreaterThan(0);
+    expect(applyHazardSpans(nextFlight.samples, nextFlight.values, length, nextFlight.hazardSpans).every(v => v?.hazard === 'rain')).toBe(true);
+
+    // 3. ICON-EU pre-flight gusts in f013 (12, 13], calm f014 -> no false warning end-to-end.
+    const icon = hourlyBuild('icon-eu', [12, 13, 14, 15]);
+    const iconPlan = planFlight(icon.build, route, icon.routeFrames, icon.routeFrames.find(f => f.id === 'f013')!.validMs, speedMps);
+    const iconForecast = new RouteForecast({ routePack: vi.fn() });
+    vi.spyOn(iconForecast, 'read').mockImplementation(async (_, samples) => samples.map(s =>
+      s.frame === 'f013' ? sampleValue({ hazard: 'gusts', weatherCap: 'gusts' }) : sampleValue()
+    ));
+    const iconFlight = await readFlight(iconForecast, icon.build, route, iconPlan, signal, new Set());
+    expect(flightScore(flatLine, iconFlight, speedMps).chip).toEqual({ condition: 'good', hazard: false });
+  });
+
+  it('retains trailing checks on the reached prefix when traversal truncates at maxCells', () => {
+    const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15, 16, 17, 18]);
+    const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
+    const speedMps = 20 / 3.6;
+    // 100 km northbound crosses ~4-5 GFS cells; maxCells=3 truncates mid-route after evaluating cell 0 (both f013 & f014).
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 100_000 / DEG_LAT_M, lon: 8.0 }];
+    const traversal = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames, maxCells: 3 });
+    expect(traversal.truncated).toBe(true);
+    expect(traversal.truncatedFromM).not.toBeNull();
+    expect(traversal.truncatedFromM!).toBeGreaterThan(0);
+    // Trailing rain in f014 on the reached prefix is still detected alongside hazard-data-missing for the truncated tail.
+    const vals = traversal.samples.map(s => s.frame === 'f014' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue());
+    const spans = collectHazardSpans(traversal, vals);
+    expect(spans.some(s => s.hazard === 'rain')).toBe(true);
+    expect(spans.some(s => s.hazard === 'hazard-data-missing' && s.startM <= traversal.truncatedFromM! + 1)).toBe(true);
+  });
+
+  it('emits hazard-data-missing when an overlapping trailing frame is unread, uncovered, or missing', () => {
+    const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
+    const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
+    const speedMps = 20 / 3.6;
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 6_670 / DEG_LAT_M, lon: 8.0 }];
+    const traversal = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames });
+
+    for (const badTrailing of [null, sampleValue({ covered: false }), sampleValue({ hazard: 'hazard-data-missing' })]) {
+      const vals = traversal.samples.map(s => s.frame === 'f014' ? badTrailing : sampleValue());
+      const spans = collectHazardSpans(traversal, vals);
+      expect(spans.some(s => s.hazard === 'hazard-data-missing')).toBe(true);
+    }
+  });
+
+  it('does not match pre-flight trailing interval (12, 13] on a zero-duration takeoff sliver at 13:00', () => {
+    const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
+    const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
+    const speedMps = 20 / 3.6;
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 6_670 / DEG_LAT_M, lon: 8.0 }];
+    // stallAtM: 0 forces the zero-duration reachedEndM === 0 branch at takeoff (13:00).
+    const traversal = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames, stallAtM: 0 });
+    const wetPrior = traversal.samples.map(s => s.frame === 'f013' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue());
+    expect(collectHazardSpans(traversal, wetPrior)).toEqual([]);
+
+    const wetNext = traversal.samples.map(s => s.frame === 'f014' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue());
+    expect(collectHazardSpans(traversal, wetNext).some(s => s.hazard === 'rain')).toBe(true);
+  });
+
+  it('emits hazard-data-missing across 3-hour trailing cadence gaps (24, 26] and caps fallback trailing width to 1 h', () => {
+    const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+    const manifestFrames = [
+      { id: 'f024', validTime: new Date(cycleMs + 24 * HOUR).toISOString(), intervalStart: new Date(cycleMs + 23 * HOUR).toISOString(), intervalEnd: new Date(cycleMs + 24 * HOUR).toISOString() },
+      { id: 'f027', validTime: new Date(cycleMs + 27 * HOUR).toISOString(), intervalStart: new Date(cycleMs + 26 * HOUR).toISOString(), intervalEnd: new Date(cycleMs + 27 * HOUR).toISOString() }
+    ];
+    const build = fixtureBuild({
+      model: 'gfs',
+      frames: manifestFrames,
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'star-rating', 'star-rating-reason']
+    });
+    const routeFrames: RouteFrame[] = [
+      { id: 'f024', validMs: cycleMs + 24 * HOUR, stepMs: HOUR },
+      { id: 'f027', validMs: cycleMs + 27 * HOUR, stepMs: 3 * HOUR }
+    ];
+    const speedMps = 20 / 3.6;
+    // 60 km @ 20 km/h from 24:00 -> 27:00: [0, 40 km] is uncovered trailing gap (24, 26], [40, 60 km] is f027 (26, 27].
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 60_000 / DEG_LAT_M, lon: 8.0 }];
+    const traversal = traverseRouteHazardCells(build, route, { startMs: cycleMs + 24 * HOUR, speedMps, frames: routeFrames });
+    const spans = collectHazardSpans(traversal, traversal.samples.map(() => sampleValue()));
+    const missing = spans.find(s => s.hazard === 'hazard-data-missing');
+    expect(missing).toBeDefined();
+    expect(missing!.startM).toBeCloseTo(0, 1);
+    expect(missing!.endM).toBeCloseTo(40_000, -2);
+
+    // Fallback when f027 is absent from build.manifest.frames caps trailing width to 1 h (not 3 h), preserving the (24, 26] gap.
+    const fallbackBuild = fixtureBuild({
+      model: 'gfs',
+      frames: [manifestFrames[0]!],
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'star-rating', 'star-rating-reason']
+    });
+    const fallbackTrav = traverseRouteHazardCells(fallbackBuild, route, { startMs: cycleMs + 24 * HOUR, speedMps, frames: routeFrames });
+    const fallbackMissing = collectHazardSpans(fallbackTrav, fallbackTrav.samples.map(() => sampleValue())).find(s => s.hazard === 'hazard-data-missing');
+    expect(fallbackMissing).toBeDefined();
+    expect(fallbackMissing!.endM).toBeCloseTo(40_000, -2);
+  });
+
+  it('preserves snapshot rain hazards on zero-duration manifest frames (intervalStart === intervalEnd) without trailing coverage', () => {
+    const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+    const t0 = new Date(cycleMs).toISOString();
+    const build = fixtureBuild({
+      model: 'gfs',
+      frames: [{ id: 'f000', validTime: t0, intervalStart: t0, intervalEnd: t0 }],
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'star-rating', 'star-rating-reason']
+    });
+    const routeFrames: RouteFrame[] = [{ id: 'f000', validMs: cycleMs, stepMs: HOUR }];
+    const route = [{ lat: 46.5, lon: 8.0 }, { lat: 46.5 + 6_670 / DEG_LAT_M, lon: 8.0 }];
+    const traversal = traverseRouteHazardCells(build, route, { startMs: cycleMs, speedMps: 20 / 3.6, frames: routeFrames });
+    const spans = collectHazardSpans(traversal, traversal.samples.map(() => sampleValue({ hazard: 'rain', precipMmHr: 2.0 })));
+    expect(spans).toHaveLength(1);
+    expect(spans[0]!.hazard).toBe('rain');
+    expect(spans.some(s => s.hazard === 'hazard-data-missing')).toBe(false);
   });
 });

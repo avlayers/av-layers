@@ -27,6 +27,8 @@ interface NativeCellSpan {
   readonly endM: number;
   /** Index into `samples`, or -1 when off-grid or when the reached ETA has no supporting forecast frame. */
   readonly sampleIndex: number;
+  /** True when a zero-duration snapshot frame (`intervalStart === intervalEnd`) has no overlapping trailing interval. */
+  readonly keepTrailing?: boolean;
 }
 
 /** Result of traversing all native donor cells and valid-frame intervals along a single departure. */
@@ -36,6 +38,7 @@ interface HazardTraversal {
   readonly trailingSpans: NativeCellSpan[];
   readonly precipTrailing: boolean;
   readonly gustTrailing: boolean;
+  readonly zeroDurationFrames: ReadonlySet<string>;
   readonly truncated: boolean;
   readonly truncatedFromM: number | null;
   readonly reachedEndM: number;
@@ -201,58 +204,89 @@ function splitByFrames(
   return true;
 }
 
-/** Trailing accumulation/max-gust intervals `(t_prev, t_frame]` for `frames`, using manifest `intervalStart`/`intervalEnd` when present. */
-function trailingIntervals(build: PinnedBuild, frames: readonly RouteFrame[]): FrameInterval[] {
+/** Trailing accumulation/max-gust intervals `(t_prev, t_frame]` for `frames`, plus manifest zero-duration frame ids. */
+function trailingIntervals(build: PinnedBuild, frames: readonly RouteFrame[]): {
+  readonly intervals: FrameInterval[];
+  readonly zeroDuration: Set<string>;
+} {
   const byId = new Map<string, { startMs: number; endMs: number } | null>();
+  const zeroDuration = new Set<string>();
   for (const f of build.manifest.frames) {
     const startMs = Date.parse(f.intervalStart), endMs = Date.parse(f.intervalEnd);
-    byId.set(f.id, Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs ? { startMs, endMs } : null);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+      byId.set(f.id, { startMs, endMs });
+    } else {
+      byId.set(f.id, null);
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs === startMs) zeroDuration.add(f.id);
+    }
   }
-  const out: FrameInterval[] = [];
+  const intervals: FrameInterval[] = [];
   for (let i = 0; i < frames.length; i++) {
     const cur = frames[i]!;
     if (byId.has(cur.id)) {
       const span = byId.get(cur.id);
-      if (span) out.push({ startMs: span.startMs, endMs: span.endMs, id: cur.id });
+      if (span) intervals.push({ startMs: span.startMs, endMs: span.endMs, id: cur.id });
       continue;
     }
     const prev = frames[i - 1];
-    const step = Math.max(HOUR_MS, cur.stepMs ?? HOUR_MS);
-    const startMs = prev && cur.validMs - prev.validMs > 0 && cur.validMs - prev.validMs <= step
-      ? prev.validMs
-      : cur.validMs - step;
-    out.push({ startMs, endMs: cur.validMs, id: cur.id });
+    const width = prev && cur.validMs - prev.validMs > 0
+      ? Math.min(HOUR_MS, cur.validMs - prev.validMs)
+      : HOUR_MS;
+    intervals.push({ startMs: cur.validMs - width, endMs: cur.validMs, id: cur.id });
   }
-  return out;
+  return { intervals, zeroDuration };
 }
 
-/** Intersects `[startM, endM]` (reached over `[eta0, eta1]` at constant speed) with trailing intervals `(startMs, endMs]`. */
+/** Whether `[t0, t1]` overlaps any trailing interval in `intervals` (forward-covering `[startMs, endMs)` at zero duration). */
+function hasTrailingCoverage(intervals: readonly FrameInterval[], t0: number, t1: number): boolean {
+  if (t1 <= t0 + TIME_EPS_MS) {
+    return intervals.some(iv => iv.startMs <= t0 + TIME_EPS_MS && iv.endMs > t0 + TIME_EPS_MS);
+  }
+  for (const iv of intervals) {
+    if (iv.endMs <= t0 + TIME_EPS_MS) continue;
+    if (iv.startMs >= t1 - TIME_EPS_MS) break;
+    if (Math.min(t1, iv.endMs) > Math.max(t0, iv.startMs) + TIME_EPS_MS) return true;
+  }
+  return false;
+}
+
+/** Intersects `[startM, endM]` (reached over `[eta0, eta1]` at constant speed) with trailing intervals `(startMs, endMs]`, emitting `null` for uncovered gaps. */
 function splitByTrailingIntervals(
   intervals: readonly FrameInterval[],
   startM: number,
   endM: number,
   eta0: number,
   eta1: number,
-  emit: (subStartM: number, subEndM: number, etaMid: number, frame: string) => boolean
+  emit: (subStartM: number, subEndM: number, etaMid: number, frame: string | null) => boolean
 ): boolean {
-  if (!Number.isFinite(eta0) || !Number.isFinite(eta1) || !intervals.length) return true;
+  if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return true;
   if (eta1 <= eta0 + TIME_EPS_MS) {
     for (const iv of intervals) {
-      if (eta0 > iv.startMs + TIME_EPS_MS && eta0 <= iv.endMs + TIME_EPS_MS) {
+      if (iv.startMs <= eta0 + TIME_EPS_MS && iv.endMs > eta0 + TIME_EPS_MS) {
         return emit(startM, endM, eta0, iv.id);
       }
     }
-    return true;
+    return emit(startM, endM, eta0, null);
   }
   const dt = eta1 - eta0, dm = endM - startM;
   const distAt = (ms: number) => startM + dm * ((ms - eta0) / dt);
+  let cursor = eta0;
   for (const iv of intervals) {
-    if (iv.endMs <= eta0 + TIME_EPS_MS) continue;
+    if (iv.endMs <= cursor + TIME_EPS_MS) continue;
     if (iv.startMs >= eta1 - TIME_EPS_MS) break;
-    const ovStart = Math.max(eta0, iv.startMs), ovEnd = Math.min(eta1, iv.endMs);
+    if (iv.startMs > cursor + TIME_EPS_MS) {
+      const gapEnd = Math.min(iv.startMs, eta1);
+      if (!emit(distAt(cursor), distAt(gapEnd), (cursor + gapEnd) / 2, null)) return false;
+      cursor = gapEnd;
+    }
+    const ovStart = Math.max(cursor, iv.startMs), ovEnd = Math.min(eta1, iv.endMs);
     if (ovEnd > ovStart + TIME_EPS_MS) {
       if (!emit(distAt(ovStart), distAt(ovEnd), (ovStart + ovEnd) / 2, iv.id)) return false;
+      cursor = ovEnd;
     }
+  }
+  if (cursor < eta1 - TIME_EPS_MS) {
+    if (!emit(distAt(cursor), endM, (cursor + eta1) / 2, null)) return false;
   }
   return true;
 }
@@ -321,8 +355,11 @@ export function traverseRouteHazardCells(
   const layerDescriptors = build.manifest.descriptors?.layers;
   const precipTrailing = layerDescriptors?.['precip-rate']?.timeSupport === 'interval-mean';
   const gustTrailing = layerDescriptors?.['wind-gust-10m']?.timeSupport === 'interval-maximum';
+  const trailingInfo = precipTrailing || gustTrailing ? trailingIntervals(build, options.frames) : { intervals: [], zeroDuration: new Set<string>() };
+  const trailing = trailingInfo.intervals;
+  const zeroDurationFrames = trailingInfo.zeroDuration;
   if (points.length < 2 || length <= 0 || !options.frames.length) {
-    return { samples, spans, trailingSpans, precipTrailing, gustTrailing, truncated: false, truncatedFromM: null, reachedEndM: 0 };
+    return { samples, spans, trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated: false, truncatedFromM: null, reachedEndM: 0 };
   }
   const nullLeg = options.legSpeedMps?.indexOf(null) ?? -1;
   const nullLegAtM = nullLeg >= 0 ? cumulative[nullLeg]! : Infinity;
@@ -330,12 +367,11 @@ export function traverseRouteHazardCells(
   const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, nullSpanAtM, options.stallAtM ?? Infinity));
   const grid = nativeGridOf(build), geometry = grid ? gridGeometry(grid) : null;
   if (!grid || !geometry) {
-    return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], trailingSpans, precipTrailing, gustTrailing, truncated: false, truncatedFromM: null, reachedEndM };
+    return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated: false, truncatedFromM: null, reachedEndM };
   }
 
   const maxCells = options.maxCells ?? MAX_HAZARD_CELLS;
   const intervals = frameIntervals(options.frames);
-  const trailing = precipTrailing || gustTrailing ? trailingIntervals(build, options.frames) : [];
   const localSeen = new Set<string>();
   let truncated = false, truncatedFromM: number | null = null;
 
@@ -359,8 +395,6 @@ export function traverseRouteHazardCells(
     return index;
   };
 
-  const pendingTrailing: { readonly col: number; readonly row: number; readonly nativeCell: number; readonly startM: number; readonly endM: number; readonly eta0: number; readonly eta1: number }[] = [];
-
   const recordCellSpan = (col: number, row: number, rawStartM: number, rawEndM: number): boolean => {
     const cellStartM = Math.min(rawStartM, reachedEndM), cellEndM = Math.min(rawEndM, reachedEndM);
     const eta0 = options.startMs + flightMs(cumulative, cellStartM, options.speedMps, options.legSpeedMps, options.speedSpans);
@@ -371,7 +405,8 @@ export function traverseRouteHazardCells(
       return true;
     }
     const nativeCell = row * grid.width + col;
-    if (trailing.length) pendingTrailing.push({ col, row, nativeCell, startM: cellStartM, endM: cellEndM, eta0, eta1 });
+    const dm = cellEndM - cellStartM, dt = eta1 - eta0;
+    const timeAt = (m: number) => dm > EPS ? eta0 + dt * ((m - cellStartM) / dm) : eta0;
     return splitByFrames(intervals, options.frames, cellStartM, cellEndM, eta0, eta1, (subStartM, subEndM, etaMid, frame) => {
       if (!frame) {
         spans.push({ startM: subStartM, endM: subEndM, sampleIndex: -1 });
@@ -379,30 +414,28 @@ export function traverseRouteHazardCells(
       }
       const index = registerSample(col, row, nativeCell, subStartM, subEndM, etaMid, frame);
       if (index === null) return false;
-      spans.push({ startM: subStartM, endM: subEndM, sampleIndex: index });
-      return true;
-    });
-  };
-
-  const flushTrailing = () => {
-    if (truncated || !pendingTrailing.length) return;
-    for (const entry of pendingTrailing) {
-      const ok = splitByTrailingIntervals(trailing, entry.startM, entry.endM, entry.eta0, entry.eta1, (subStartM, subEndM, etaMid, frame) => {
-        const index = registerSample(entry.col, entry.row, entry.nativeCell, subStartM, subEndM, etaMid, frame);
-        if (index === null) return false;
-        trailingSpans.push({ startM: subStartM, endM: subEndM, sampleIndex: index });
+      const t0 = timeAt(subStartM), t1 = timeAt(subEndM);
+      const keepTrailing = zeroDurationFrames.has(frame) && !hasTrailingCoverage(trailing, t0, t1);
+      spans.push({ startM: subStartM, endM: subEndM, sampleIndex: index, ...(keepTrailing ? { keepTrailing: true } : {}) });
+      if ((!precipTrailing && !gustTrailing) || keepTrailing) return true;
+      return splitByTrailingIntervals(trailing, subStartM, subEndM, t0, t1, (trStartM, trEndM, trEtaMid, trFrame) => {
+        if (!trFrame) {
+          trailingSpans.push({ startM: trStartM, endM: trEndM, sampleIndex: -1 });
+          return true;
+        }
+        const trIndex = registerSample(col, row, nativeCell, trStartM, trEndM, trEtaMid, trFrame);
+        if (trIndex === null) return false;
+        trailingSpans.push({ startM: trStartM, endM: trEndM, sampleIndex: trIndex });
         return true;
       });
-      if (!ok) break;
-    }
+    });
   };
 
   if (reachedEndM <= EPS) {
     const p0 = points[0]!, g0 = geometry.geographicToGrid(p0.lat, p0.lon);
     if (g0) ddaSegment(grid, g0.x, g0.y, g0.x, g0.y, 0, 0, recordCellSpan);
     else recordCellSpan(-1, -1, 0, 0);
-    flushTrailing();
-    return { samples, spans, trailingSpans, precipTrailing, gustTrailing, truncated, truncatedFromM, reachedEndM: 0 };
+    return { samples, spans, trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated, truncatedFromM, reachedEndM: 0 };
   }
 
   outer: for (let leg = 0; leg + 1 < points.length; leg++) {
@@ -425,9 +458,8 @@ export function traverseRouteHazardCells(
       }
     }
   }
-  flushTrailing();
 
-  return { samples, spans, trailingSpans, precipTrailing, gustTrailing, truncated, truncatedFromM, reachedEndM };
+  return { samples, spans, trailingSpans, precipTrailing, gustTrailing, zeroDurationFrames, truncated, truncatedFromM, reachedEndM };
 }
 
 function isTrailingHazard(
@@ -438,6 +470,32 @@ function isTrailingHazard(
   if (traversal.precipTrailing && (hazard === 'rain' || hazard === 'showers')) return true;
   if (traversal.gustTrailing && hazard === 'gusts') return true;
   return false;
+}
+
+/**
+ * Strips trailing-only snapshot hazards (`rain`/`showers` when `precipTrailing`, `gusts` when `gustTrailing`)
+ * from reached profile samples whose frame has a trailing interval, so those hazards come strictly from
+ * overlapping trailing intervals in `hazardSpans`.
+ */
+export function stripTrailingSnapshotHazards(
+  traversal: Pick<HazardTraversal, 'precipTrailing' | 'gustTrailing' | 'zeroDurationFrames'>,
+  samples: readonly RouteSample[],
+  values: readonly (RouteSampleValues | null)[]
+): (RouteSampleValues | null)[] {
+  if (!traversal.precipTrailing && !traversal.gustTrailing) return [...values];
+  return values.map((value, i) => {
+    const sample = samples[i];
+    if (!value || !sample || !Number.isFinite(sample.etaMs) || !sample.frame) return value;
+    if (traversal.zeroDurationFrames.has(sample.frame)) return value;
+    if (!isTrailingHazard(value.hazard, traversal)) return value;
+    const isRainHazard = traversal.precipTrailing && (value.hazard === 'rain' || value.hazard === 'showers');
+    const isGustHazard = traversal.gustTrailing && value.hazard === 'gusts';
+    const advisories = isRainHazard ? value.advisories.filter(a => a !== 'wet') : value.advisories;
+    const weatherCap = (isRainHazard && value.weatherCap === 'rain') || (isGustHazard && value.weatherCap === 'gusts')
+      ? null
+      : value.weatherCap;
+    return { ...value, hazard: null, advisories, ...(weatherCap !== value.weatherCap ? { weatherCap } : {}) };
+  });
 }
 
 /**
@@ -468,14 +526,19 @@ export function collectHazardSpans(
     const value = values[span.sampleIndex];
     if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
       push(span.startM, span.endM, 'hazard-data-missing');
-    } else if (isHazard(value) && !isTrailingHazard(value.hazard, traversal)) {
+    } else if (isHazard(value) && (span.keepTrailing || !isTrailingHazard(value.hazard, traversal))) {
       push(span.startM, span.endM, value.hazard!);
     }
   }
   for (const span of traversal.trailingSpans) {
+    if (span.sampleIndex < 0) {
+      push(span.startM, span.endM, 'hazard-data-missing');
+      continue;
+    }
     const value = values[span.sampleIndex];
-    if (!value) continue;
-    if (isHazard(value) && isTrailingHazard(value.hazard, traversal)) {
+    if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
+      push(span.startM, span.endM, 'hazard-data-missing');
+    } else if (isHazard(value) && isTrailingHazard(value.hazard, traversal)) {
       push(span.startM, span.endM, value.hazard!);
     } else if (traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
       push(span.startM, span.endM, 'rain');

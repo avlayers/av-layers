@@ -1,6 +1,6 @@
 import { routePackHazardValues, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
-import { collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
+import { collectHazardSpans, stripTrailingSnapshotHazards, traverseRouteHazardCells } from './route-hazards';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import type { RouteProfile } from './route-profile';
 import { clearedGround, condition, CONDITIONS, crux, integrateRoute, verdict, type Condition, type GroundLine, type Verdict } from './route-reading';
@@ -101,7 +101,11 @@ export async function readFlight(
   signal.throwIfAborted();
   const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
   const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, held, routePackHazardValues) : [];
-  return { ...flight, hazardSpans: collectHazardSpans(traversal, crossed) };
+  return {
+    ...flight,
+    values: stripTrailingSnapshotHazards(traversal, flight.samples, flight.values),
+    hazardSpans: collectHazardSpans(traversal, crossed)
+  };
 }
 
 /** The profile owns only a chip with the same departure instant. */
