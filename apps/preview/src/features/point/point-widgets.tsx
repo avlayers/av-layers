@@ -317,16 +317,21 @@ export function assessedHourPresentation(options: {
   return { stars, status, hazard, ariaLabel } as const;
 }
 
+/** Whether the dial reads off (strong wind or gust, lee or tailwind) and whether the launch is in the 750 m lee. */
+export function roseFit(values: PointCardValues | null, site: { wind?: number; windEstimated?: boolean }): { off: boolean; lee: boolean } {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const lee = leeSide(site, values?.aloft);
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  return { lee, off: mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail };
+}
+
 /** The ground-wind dial with launch good/possible sectors around the rim. */
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
   const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
-  const site = { wind: sectors, windEstimated: sectorsEstimated };
-  const lee = leeSide(site, values?.aloft);
-  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
-  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail;
+  const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   return (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>

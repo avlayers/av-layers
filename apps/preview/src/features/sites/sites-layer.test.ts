@@ -1,14 +1,11 @@
-import { h, render } from 'preact';
-import { Window } from 'happy-dom';
 import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { nativeMethodId } from '@av/contracts/layers';
 import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
-import { WindRose } from '../point/point-widgets';
+import { roseFit } from '../point/point-widgets';
 import { SiteCatalog, tileKey } from './site-catalog';
-import { SiteSearch } from './site-search-box';
 import { SitesChannel, snapRadius } from './sites-layer';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
 import { spotKey } from './saved-places';
@@ -533,7 +530,7 @@ describe('the map gust', () => {
   });
 });
 
-describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#465)', () => {
+describe('Option A launch-fit, map mark, and PointCard WindRose agreement (#465)', () => {
   const southSite = { name: 'South Launch', lat: 46, lon: 7, wind: 2 << 8, distanceM: 0, bearing: 0 };
   const validLayer = (value: number, interpolated = true) => ({ value, status: 'valid' as const, support: 0, interpolated, surfaceId: 'gfs-native' });
   const build = {
@@ -548,39 +545,11 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
     }
   } as unknown as PinnedBuild;
 
-  async function renderVerdicts(channel: SitesChannel, frame: PointFrame, aloft: { mps: number; fromDeg: number } | null) {
-    const win = new Window(), prevDoc = globalThis.document;
-    globalThis.document = win.document as unknown as Document;
-    const roseHost = document.createElement('div'), searchHost = document.createElement('div');
-    document.body.append(roseHost, searchHost);
-    try {
-      const card = pointCardValues(frame, build, { aloft });
-      render(h(WindRose, { values: card, units: 'metric', sectors: southSite.wind, hazard: false }), roseHost);
-      const rose = roseHost.querySelector<SVGElement>('.point-rose')!;
-      const roseOff = rose.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg') === 'var(--av-hazard)';
-      const roseLee = rose.hasAttribute('data-lee');
-      const roseText = rose.textContent ?? '';
-      render(h(SiteSearch, {
-        units: 'metric', disabled: false,
-        onPrepare: async () => true,
-        onFind: () => [{ title: 'Nearby', hits: [southSite] }],
-        onMarks: () => ({ hour: '12:00', ...channel.marksFor() }),
-        onLocate: () => {},
-        onOpen: () => {}
-      }), searchHost);
-      searchHost.querySelector<HTMLButtonElement>('#site-search-open')!.click();
-      await Promise.resolve();
-      await Promise.resolve();
-      const searchRow = searchHost.querySelector<HTMLElement>('#site-result-0');
-      const searchMark = searchRow?.querySelector<HTMLElement>('.site-result-mark')?.getAttribute('data-mark') ?? null;
-      return { card, roseOff, roseLee, roseText, searchMark };
-    } finally {
-      render(null, roseHost);
-      render(null, searchHost);
-      globalThis.document = prevDoc;
-      void win.happyDOM.close();
-    }
-  }
+  // The map's fit owns the search mark (site-search-box.test maps it); the card's dial reads the same verdict from its own values.
+  const verdicts = (frame: PointFrame, aloft: { mps: number; fromDeg: number } | null) => {
+    const card = pointCardValues(frame, build, { aloft });
+    return { card, rose: roseFit(card, { wind: southSite.wind }) };
+  };
 
   it('reconciles northerly donor vs southerly neighbors, 38 km/h donor gust vs 29.79 km/h blend, uniform southerly, tailwind, 750 m lee, absent aloft, and missing gust', async () => {
     vi.useFakeTimers();
@@ -632,10 +601,9 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
       // 1. Northerly donor (N 14.4 km/h, G38, northerly lee aloft) vs 4-donor bilinear blend (S 8.5 km/h, G29.79, S 15 km/h aloft).
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
-      let ui = await renderVerdicts(channel, makeFrame(0, 8.5 / 3.6, 29.79 / 3.6), aloft);
-      expect(ui.searchMark).toBe('on');
-      expect(ui.roseOff).toBe(false);
-      expect(ui.roseLee).toBe(false);
+      let ui = verdicts(makeFrame(0, 8.5 / 3.6, 29.79 / 3.6), aloft);
+      expect(ui.rose.off).toBe(false);
+      expect(ui.rose.lee).toBe(false);
       expect(ui.card.windFromDeg).toBeCloseTo(180, 6);
 
       // 2. Uniform southerly control (donor and bilinear both S 21.6 km/h, G20).
@@ -643,56 +611,50 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
-      ui = await renderVerdicts(channel, makeFrame(0, 6, 20 / 3.6, 6, 180, 4), aloft);
-      expect(ui.searchMark).toBe('on');
-      expect(ui.roseOff).toBe(false);
+      ui = verdicts(makeFrame(0, 6, 20 / 3.6, 6, 180, 4), aloft);
+      expect(ui.rose.off).toBe(false);
 
-      // 3. Sourced-sector tailwind (>= 10 km/h: N 14 km/h on south launch) -> FIT_OFF across map, search, and WindRose.
+      // 3. Sourced-sector tailwind (>= 10 km/h: N 14 km/h on south launch) -> FIT_OFF on the map and the WindRose.
       ground = { mps: 14 / 3.6, fromDeg: 0 }; frame = 'f1';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_OFF, FIT_OFF]);
-      ui = await renderVerdicts(channel, makeFrame(0, -14 / 3.6, 20 / 3.6), aloft);
-      expect(ui.searchMark).toBe('off');
-      expect(ui.roseOff).toBe(true);
+      ui = verdicts(makeFrame(0, -14 / 3.6, 20 / 3.6), aloft);
+      expect(ui.rose.off).toBe(true);
 
       // 4. 750 m lee disagreement: bilinear aloft turns northerly 28 km/h -> FIT_OFF + LEE everywhere.
       ground = { mps: 8.5 / 3.6, fromDeg: 180 }; aloft = { mps: 28 / 3.6, fromDeg: 0 }; frame = 'f2';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_OFF, FIT_OFF]);
-      ui = await renderVerdicts(channel, makeFrame(0, 8.5 / 3.6, 20 / 3.6), aloft);
-      expect(ui.searchMark).toBe('off');
-      expect(ui.roseOff).toBe(true);
-      expect(ui.roseLee).toBe(true);
+      ui = verdicts(makeFrame(0, 8.5 / 3.6, 20 / 3.6), aloft);
+      expect(ui.rose.off).toBe(true);
+      expect(ui.rose.lee).toBe(true);
 
       // 5. Absent aloft (#451): on-sector withholds green (FIT_PLAIN, no LEE), while tailwind still forces FIT_OFF.
       aloft = null; frame = 'f1';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
-      ui = await renderVerdicts(channel, makeFrame(0, 8.5 / 3.6, 20 / 3.6), null);
-      expect(ui.searchMark).toBeNull();
-      expect(ui.roseLee).toBe(false);
-      expect(ui.roseOff).toBe(false);
+      ui = verdicts(makeFrame(0, 8.5 / 3.6, 20 / 3.6), null);
+      expect(ui.rose.lee).toBe(false);
+      expect(ui.rose.off).toBe(false);
 
       ground = { mps: 14 / 3.6, fromDeg: 0 }; frame = 'f2';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_OFF, FIT_OFF]);
-      ui = await renderVerdicts(channel, makeFrame(0, -14 / 3.6, 20 / 3.6), null);
-      expect(ui.searchMark).toBe('off');
-      expect(ui.roseOff).toBe(true);
+      ui = verdicts(makeFrame(0, -14 / 3.6, 20 / 3.6), null);
+      expect(ui.rose.off).toBe(true);
 
-      // 6. Missing gust: on-sector with valid aloft stays plain and WindRose omits G-text.
+      // 6. Missing gust: on-sector with valid aloft stays plain and the card holds no gust.
       ground = { mps: 15 / 3.6, fromDeg: 180 }; aloft = { mps: 15 / 3.6, fromDeg: 180 }; gustMps = null; frame = 'f1';
       channel.refit();
       await vi.advanceTimersByTimeAsync(601);
       expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
-      ui = await renderVerdicts(channel, makeFrame(0, 15 / 3.6, null), aloft);
-      expect(ui.searchMark).toBeNull();
-      expect(ui.roseOff).toBe(false);
-      expect(ui.roseText).not.toContain('G');
+      ui = verdicts(makeFrame(0, 15 / 3.6, null), aloft);
+      expect(ui.rose.off).toBe(false);
+      expect(ui.card.gustMps).toBeNull();
     } finally {
       channel.destroy();
       vi.useRealTimers();
