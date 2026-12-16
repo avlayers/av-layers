@@ -445,7 +445,11 @@ export function createPreviewApp(options: {
         if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
         sites?.refit();
       },
-      viewChanged: mode => ops.writeUrl(mode),
+      viewChanged: mode => {
+        ops.writeUrl(mode);
+        const at = live.point?.site(), site = at && catalog?.launchAt(at);
+        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
+      },
       pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed
     });
@@ -530,7 +534,7 @@ export function createPreviewApp(options: {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openGlide, openPoint: at => {
           ctx.history.cancelRestore();
-          state.pendingSite = null; state.arriving = false;
+          state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
           point.open(at).catch(() => undefined);
         },
         closePoint: () => { if (store.view.point.value.open) point.close(); },

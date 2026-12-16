@@ -68,9 +68,16 @@ export function createGlideWiring(
   return {
     ...glide,
     open(from: Launch, to?: GeoPoint) {
-      // Closing a point can bring back the route it covered.
-      if (live.point?.isOpen()) live.point.close();
-      const back = live.route?.suspend(false);
+      // Suppress URL rewrites during teardown so the prior view (e.g. PointCard) stays on the history stack underneath Glide.
+      const suppressed = ctx.history && !ctx.history.restoring() ? ctx.history.beginRestore() : null;
+      let back: (() => void) | undefined;
+      try {
+        // Closing a point can bring back the route it covered.
+        if (live.point?.isOpen()) live.point.close();
+        back = live.route?.suspend(false);
+      } finally {
+        if (suppressed !== null) ctx.history.endRestore(suppressed);
+      }
       const sample = import.meta.env.DEV && !back && location.pathname === '/glide' && samePoint(from, { lat: 45.8142, lon: 6.247 });
       glide.open(from, to ?? (sample ? { lat: 45.782, lon: 6.22 } : undefined), back);
       writeUrl?.('push');

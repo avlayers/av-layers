@@ -93,7 +93,7 @@ it('reopens the same launch when history selects another immutable run', async (
   test.zone.resolve();
   await test.ops.applyHistory();
   expect(test.load).toHaveBeenCalledWith('gfs');
-  expect(test.point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(test.point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: false });
   expect(test.point.site()).toEqual(site);
   expect(test.store.view.intent.value.requestedRun).toBe('new-run');
   expect(new URLSearchParams(test.location.search).get('site')).toBe('46.00000,7.00000');
@@ -257,7 +257,7 @@ it('keeps the evaluated UTC instant when opening a launch before manual scrubbin
   commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
   await ops.openPendingSite();
 
-  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: true });
   expect(store.view.forecast.value.selectedFrame).toBe('f0');
   expect(store.view.intent.value.requestedTime).toBe(evaluated);
   expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
@@ -341,7 +341,7 @@ it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps
   expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
 
   await ops.openPendingSite();
-  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: true });
   expect(store.view.forecast.value.selectedFrame).toBe('f0');
   expect(store.view.intent.value.requestedTime).toBe(evaluated);
   expect(writes.at(-1)?.mode).toBe('push');

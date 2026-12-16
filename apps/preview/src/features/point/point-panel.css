@@ -1,9 +1,0 @@
-@layer features {
-  .point-card-back {
-    position: absolute;
-    z-index: 5;
-    top: -10px;
-    left: -4px;
-    box-shadow: var(--av-shadow-raised);
-  }
-}

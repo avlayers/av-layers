@@ -102,7 +102,8 @@ export interface PackSessionDeps {
 /** The packs chunk ([pack-panel.tsx](../features/packs/pack-panel.tsx)), loaded on first use. */
 export interface PackPanelModule { createPackSession(deps: PackSessionDeps): PackSession }
 
-export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape' | 'retitle'> {
+export interface PackWiring extends Pick<PackSession, 'escape' | 'retitle'> {
+  toggle(): Promise<void>;
   /** A launch was saved or unsaved: its pack follows. */
   saved(): void;
   /** The route's offline switch or saved route changed: its pack follows. */
@@ -180,7 +181,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); }, { once: true });
   return {
-    toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
+    toggle: () => ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')),
     escape: () => session?.escape() ?? false,
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {

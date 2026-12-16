@@ -5,7 +5,6 @@ import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
 import { pointLaunchHref, SaveStar } from './point-card';
 import { Ceiling } from './point-widgets';
-import './point-panel.css';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {

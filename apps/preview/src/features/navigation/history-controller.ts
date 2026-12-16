@@ -71,7 +71,7 @@ interface HistoryHost {
 interface HistoryController {
   read(search: string): ReturnType<typeof previewQuery>;
   readView(): PreviewViewState | null;
-  write(state: PreviewUrlState, mode: 'push' | 'replace', allowed: boolean, view?: PreviewViewState): void;
+  write(state: PreviewUrlState, mode: 'push' | 'replace', allowed: boolean, view?: PreviewViewState): boolean;
   beginRestore(): number;
   endRestore(generation: number): void;
   cancelRestore(): void;
@@ -87,13 +87,14 @@ export function createHistoryController(host: HistoryHost, offline: boolean): Hi
     read(search) { return previewQuery(search, offline); },
     readView() { return host.state ? readPreviewView(host.state()) : null; },
     write(state, mode, allowed, view) {
-      if (!allowed || active !== null) return;
+      if (!allowed || active !== null) return false;
       const next = previewUrl(host.pathname(), state);
       const sameUrl = next === `${host.pathname()}${host.search()}`;
-      if (sameUrl && (view === undefined || sameView(currentView(), view))) return;
+      if (sameUrl && (view === undefined || sameView(currentView(), view))) return false;
       const data = view !== undefined ? { avView: view } : undefined;
       if (view !== undefined) lastView = view;
       (mode === 'push' ? host.push : host.replace)(next, data);
+      return true;
     },
     beginRestore() { active = ++revision; lastView = null; return active; },
     endRestore(generation) { if (active === generation) active = null; },

@@ -30,7 +30,7 @@ export function installExclusivePanels(
   const stop = effect(() => {
     const pointOpen = store.view.point.value.open, planning = routeOpen.value, downloading = packsOpen.value, gliding = glideOpen.value;
     const pointNew = pointOpen && !pointWas, routeNew = planning && !routeWas, packsNew = downloading && !packsWas, glideNew = gliding && !glideWas;
-    const closed = (!pointOpen && pointWas) || (!downloading && packsWas);
+    const closed = (!pointOpen && pointWas) || (!downloading && packsWas) || (!gliding && glideWas);
     pointWas = pointOpen; routeWas = planning; packsWas = downloading; glideWas = gliding;
     if (downloading && packsNew) {
       if (pointOpen) point.close();

@@ -40,6 +40,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     ops.syncTimeZone(site);
     // A site that lands while downloading is dropped: the download view opens no forecast over itself.
     if (packsOpen.peek()) { state.arriving = false; return; }
+    const push = state.arriving;
     if (state.arriving) {
       state.arriving = false;
       if (!ctx.intent().requestedTime) {
@@ -51,7 +52,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       void live.point!.open(site, view?.mode ?? 'card', () => {
         if (view?.full) writer.point({ full: true });
         resolve();
-      }).then(resolve, resolve);
+      }, { push }).then(resolve, resolve);
     });
   }
   return {
@@ -76,7 +77,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const validTime = outlook ? outlook.requestedTime ?? undefined
         : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
       const run = live.route?.encoded() && !outlook ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
-      history.write({
+      const wrote = history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
@@ -88,20 +89,20 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         windStyle: cur.windStyle, windHeight: cur.windHeight, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
       }, outlook ? 'replace' : mode, true, currentView());
-      ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
+      if (wrote) ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
     },
 
     async applyHistory() {
       if (ctx.aborted()) return;
       live.timeline?.cancelGesture();
-      // Back ends a GFS outlook view the in-app way, with no load of its own; the entry's model (the one the view
-      // kept in the URL) then loads as on any Back.
-      const outlook = state.outlook;
-      outlook?.cancel();
       const avView = history.readView();
       const urlState = history.read(window.location.search), change = history.beginRestore();
-      if (outlook) urlState.model ??= outlook.from;
       try {
+        // Back ends a GFS outlook view the in-app way, with no load of its own; the entry's model (the one the view
+        // kept in the URL) then loads as on any Back.
+        const outlook = state.outlook;
+        outlook?.cancel();
+        if (outlook) urlState.model ??= outlook.from;
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
         const targetKind = avView?.kind ?? (urlState.route ? 'route' : urlState.site ? 'point' : 'map');
         const targetRoute = avView?.kind === 'route' ? avView.encoded : (!avView ? urlState.route : null);
@@ -154,9 +155,15 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         }
 
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
-        if (targetRoute) live.route?.restore(targetRoute, !urlState.camera, urlState);
-        else if (targetKind === 'packs' && !packsOpen.peek()) live.packs?.toggle();
-        else if (targetKind === 'glide' && avView?.kind === 'glide') void live.openGlide?.(avView.from, avView.to ?? undefined);
+        if (targetRoute) {
+          const pending = live.route?.restore(targetRoute, !urlState.camera, urlState);
+          if (pending) await pending;
+        } else if (targetKind === 'packs' && !packsOpen.peek()) {
+          const pending = live.packs?.toggle();
+          if (pending) await pending;
+        } else if (targetKind === 'glide' && avView?.kind === 'glide') {
+          await live.openGlide?.(avView.from, avView.to ?? undefined);
+        }
 
         if (!urlState.run || !targetRoute || sameLiveRoute) state.routeRun = false;
         else if (changedRun) state.routeRun = true;
