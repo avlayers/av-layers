@@ -7,7 +7,7 @@ reusable elevation arrays on target forecast grids.
 ## Import a dataset
 
 Run the **Global terrain** workflow on `main` for `staging` or `production`, or
-invoke the CLI steps directly:
+run the CLI steps:
 
 ```sh
 pnpm terrain inventory --out output/terrain-inventory.json
@@ -17,9 +17,9 @@ pnpm terrain finalize --inventory output/terrain-inventory.json --out output/ter
 
 Set `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and
 `R2_BUCKET` (or `TARGET_ENV=staging|production`), or pass `--store-dir PATH` for
-local storage. `sync` accepts `--shard`, `--shards`, and `--concurrency` and
-reuses verified upload receipts across retries. [repack.py](repack.py) losslessly
-repacks each source tile into a 512×512-tiled Cloud-Optimized GeoTIFF via `uv`
+local storage. `sync` supports `--shard`, `--shards`, and `--concurrency` and
+reuses verified upload receipts across retries. [repack.py](repack.py) repacks
+source tiles into 512×512-tiled Cloud-Optimized GeoTIFFs via `uv`
 ([ingest.ts](ingest.ts)).
 
 ## Inspect a region
@@ -29,40 +29,29 @@ pnpm terrain inspect --catalog-ref output/terrain-catalog-ref.json \
   --bounds 43.99,40.49,44.01,40.51 --out output/terrain-read.json
 ```
 
-`--bounds` takes `west,south,east,north` (with `west > east` crossing the
-dateline).
+`--bounds` takes `west,south,east,north` (`west > east` crosses the dateline).
 
 ## Use in forecasts
 
-The `forecast-terrain` operation prepares or validates packed DEM values in R2
-from the pinned global catalog. Its cache identity binds source data, fine grid,
-coverage and preparation method. Progress reports expose preparation and reuse.
-When tile metadata changes, hosted preparation rekeys published arrays after
-verifying matching source data, grid, method and exact packed sparse coverage.
-The [whole-domain producer](../whole-domain/prepare.ts) stages cached values in
-sparse coverage offset order with coverage files in the frozen plan. Shards
-validate their identities and load them before weather acquisition. Local
-forecast builds prepare a missing cache on first use.
+`forecast-terrain` prepares or validates packed DEM arrays in R2 from the pinned
+catalog. Its cache identity binds source data, fine grid, coverage, and
+preparation method (rekeying published arrays when only tile metadata changes).
+[prepare.ts](../whole-domain/prepare.ts) stages cached values in sparse coverage
+offset order inside the frozen plan; shards validate identities before weather
+acquisition. Local forecast builds prepare missing caches on first use.
 
-Prepare a configured model locally and upload its verified arrays to R2:
+Prepare a model locally and upload its arrays to R2 (run from a branch before
+merging a coverage change):
 
 ```sh
 pnpm terrain prepare-model --model icon-eu --catalog-ref output/terrain-catalog-ref.json \
   --source-cache-dir .cache/terrain-source/icon-eu --out output/terrain-icon-eu.json
 ```
 
-Use `--model gfs` for GFS. A coverage change (such as GFS `soaring-land-v2`)
-changes the cache identity, so run this from the branch before merging it.
-Preparation keeps a bounded cache of verified source
-files per model and fetches a few files concurrently. Each completed
-window writes a verified checkpoint to R2. Retrying the command or
-failed workflow resumes those windows. Completed arrays and their manifest
-retain the existing terrain identity.
-
-
-[Operations](../../../../docs/operations.md#terrain-data) configures the hosted
-catalog pin; [development](../../../../docs/development.md#build-a-real-forecast)
-covers local builds with `--terrain-catalog-ref PATH`.
+Each completed window checkpoints to R2 so retries resume cleanly. See
+[operations](../../../../docs/operations.md#terrain-data) for the hosted pin and
+[development](../../../../docs/development.md#build-a-real-forecast) for local
+`--terrain-catalog-ref` usage.
 
 ```mermaid
 flowchart LR
@@ -78,12 +67,14 @@ flowchart LR
 ## Source layout
 
 - [contract.ts](contract.ts): schemas, digests, and bounds validation.
-- [source.ts](source.ts), [ingest.ts](ingest.ts), [repack.py](repack.py): upstream inventory, resumable R2 import, and COG repacking.
-- [reader.ts](reader.ts): bounded COG range reads, tile seam stitching, and block cache.
-- [sparse.ts](sparse.ts), [staging.ts](staging.ts): packed coverage-bound DEM preparation and local shard staging.
-- [cli.ts](cli.ts) & [local-store.ts](local-store.ts): CLI entry point and filesystem storage backend.
-
-Run tests:
+- [source.ts](source.ts), [ingest.ts](ingest.ts), [repack.py](repack.py):
+  upstream inventory, resumable R2 import, and COG repacking.
+- [reader.ts](reader.ts): bounded COG range reads, seam stitching, and block
+  cache.
+- [sparse.ts](sparse.ts), [staging.ts](staging.ts): packed coverage-bound DEM
+  preparation and local shard staging.
+- [cli.ts](cli.ts) & [local-store.ts](local-store.ts): CLI entry point and
+  filesystem storage backend.
 
 ```sh
 pnpm test apps/batch/src/terrain

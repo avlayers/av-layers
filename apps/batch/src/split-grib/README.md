@@ -1,66 +1,60 @@
 # Split GRIB2 input
 
-Fetches configured single-field GRIB2 objects and normalizes model-level or
-isobaric columns.
+Fetches single-field GRIB2 objects and normalizes model-level or isobaric
+columns for ICON-EU, ICON, and HRDPS.
 
 ```sh
 pnpm input:proof
 pnpm test apps/batch/src/split-grib
 ```
 
-[models.json](../../../../packages/contracts/config/models.json) owns URLs,
-parameter identities, field roles, flux signs, selected levels and cycles.
-[source.ts](source.ts) validates each instance and derives half-level interfaces
-or isobaric level lists.
-[acquire.ts](acquire.ts) owns static geometry, companion reuse and cancellation;
-[fields.ts](fields.ts) checks source parameters, levels and statistical windows.
-Optional `auxSurface` and `auxLevels` descriptors select instantaneous diagnostics;
-their [normalized fields](../../../../packages/forecast/src/inputs.ts) retain
-per-cell missingness and sentinel masking. Layer descriptors bind both fixed
-surfaces. Configured precipitation accumulations use same-run companions to
-recover trailing rates with the shared interval kernel and GRIB packing
-tolerances.
+## Configuration and pipeline
 
-ICON-EU and ICON (global R03B07, bounded to New Zealand by its output grid) read
-DWD's native triangular mesh through the v1 URLs in the source configuration ([announcement](https://www.dwd.de/DE/leistungen/opendata/neuigkeiten/opendata_september2026_1.html)).
-[grib.ts](grib.ts) accepts uncompressed grid template 3.101 objects that match
-the configured `nativeGrid` number, UUID and point count, and decodes simple or
-CCSDS packing; [codec/ccsds.ts](codec/ccsds.ts) is a bounded pure-TypeScript
-decoder. Reference tests cover libaec and ecCodes data.
+- [models.json](../../../../packages/contracts/config/models.json) owns URLs,
+  parameter identities, field roles, flux signs, selected levels, and cycles.
+- [source.ts](source.ts): validates each product and derives half-level
+  interfaces or isobaric level lists.
+- [acquire.ts](acquire.ts): owns static geometry, companion reuse, and
+  cancellation; [fields.ts](fields.ts) verifies parameters, levels, and
+  statistical windows.
+- Optional `auxSurface` and `auxLevels` descriptors select instantaneous
+  diagnostics in [normalized fields](../../../../packages/forecast/src/inputs.ts)
+  with per-cell missingness and sentinel masking. Precipitation accumulations
+  recover trailing rates from same-run companions using GRIB packing tolerances.
 
-HRDPS reads ECCC MSC Datamart split GRIB2 objects on the Continental 2.5 km
-rotated lat-lon grid (template 3.1) with JPEG 2000 (DRT 5.40) decoding and rotates grid-relative winds to Earth-relative east/north components. Sets of up to
-`MAX_REGION_DECODE_POINTS` (4096) cells use region decode, which entropy-decodes only the touched
-codeblocks; larger sets decode the whole image with OpenJPEG's WASM build and gather, because region
-decode of a shard's millions of cells is about 200x slower.
-Object reads try the configured `mirrorUrlTemplates` first (ECCC's HPFX
-server, same path as Datamart). Each object gets one mirror try, decode
-included; any failure reads it from `urlTemplate`, which keeps its own retries; a try ends when it stops receiving bytes or passes a cap,
-and all tries of one object share a deadline ([limits](acquire.ts)). A try that cannot connect waits 30 s
-and does not count against the tries, so a runner that loses its route to the host keeps asking until the deadline. A retry continues a
-partial object where the server allows it. A session stops using a mirror once it has failed three
-objects and more than a fifth of its tries. Receipts and the cache key keep the
-primary URL, and run discovery probes only the primary.
-`fetchConcurrency` sets object reads in flight per frame; JPEG 2000 decodes
-stay capped by the decoder pool. Shard logs report
-`downloadMs`, `decodeMs`, bytes, retries (connect waits included), `resumes`, `connectWaits` and mirror counts beside `phasesMs`.
+## ICON-EU and ICON (DWD triangular mesh)
 
-[native-grid.ts](native-grid.ts) maps active output cells to the nearest native
-cell on the sphere within `nativeGrid.maxMappingDistanceM`. A session reads `CLAT` and `CLON` once, validates the configured
-mesh identity, then reuses one donor per output column across terrain, half-level
-heights, weather and statistical companions. Unmapped cells fail acquisition.
-Frame receipts retain coordinate object hashes, mesh identity and the donor-map
-hash. [Capacity admission](../whole-domain/capacity.ts) includes the retained map.
+- Reads DWD's native triangular mesh via v1 URLs
+  ([announcement](https://www.dwd.de/DE/leistungen/opendata/neuigkeiten/opendata_september2026_1.html)).
+- [grib.ts](grib.ts) validates uncompressed grid template 3.101 objects
+  (`nativeGrid` number, UUID, point count) and decodes simple or CCSDS packing
+  via [codec/ccsds.ts](codec/ccsds.ts) (pure TypeScript, verified against libaec
+  and ecCodes vectors).
+- [native-grid.ts](native-grid.ts) reads `CLAT` and `CLON` once per session and
+  maps active output cells to the nearest native cell within
+  `nativeGrid.maxMappingDistanceM`. Unmapped cells fail acquisition; receipts
+  record coordinate hashes, mesh identity, and the donor-map hash (counted in
+  [capacity admission](../whole-domain/capacity.ts)).
+- Native U/V are Earth-relative. ICON converts `TD_2M` to 2 m specific humidity
+  (`dewpoint-to-specific-humidity`) and derives `pblHeightM` via bulk Richardson
+  number.
 
-The regular output grid, coverage and terrain subdivision remain configured in
-`models.json`. Nearest-cell columns preserve native values; they differ from
-DWD's former field-specific regular-grid interpolation
-([DWD interpolation guide](https://www.dwd.de/DE/leistungen/opendata/help/modelle/Opendata_cdo_EN.pdf?__blob=publicationFile&v=3)).
-Native U/V are Earth-relative east/north components.
+## HRDPS (ECCC MSC Datamart)
 
-ICON sets `fields.specificHumidity2m.conversion: dewpoint-to-specific-humidity` to
-convert `TD_2M` with surface pressure, and `derivedSurface.pblHeightM: bulk-richardson`
-to compute boundary-layer depth from the model-level columns.
+- Reads Continental 2.5 km rotated lat-lon objects (template 3.1) with JPEG 2000
+  (DRT 5.40) decoding and rotates grid-relative winds to Earth-relative
+  east/north.
+- Sets up to `MAX_REGION_DECODE_POINTS` (4,096) cells use region decode; larger
+  sets decode the full image with OpenJPEG WASM and gather.
+- **Mirror & retries** ([acquire.ts](acquire.ts)): each object tries
+  `mirrorUrlTemplates` (ECCC HPFX) once, decode included, before falling back to
+  `urlTemplate` with retries and byte-range resume under one per-object
+  deadline. Connect failures wait 30 s outside the retry count. A session drops
+  a mirror after 3 failed objects and > 20% failure rate. Cache keys, receipts,
+  and run discovery use the primary URL.
+- `fetchConcurrency` caps in-flight reads per frame; JPEG 2000 decodes share the
+  decoder pool. Shard logs emit `downloadMs`, `decodeMs`, bytes, retries,
+  `resumes`, `connectWaits`, and mirror counts beside `phasesMs`.
 
 See [science](../../../../docs/science.md#input-fields) for midpoint heights and
 flux recovery, and [third-party notices](../../../../THIRD_PARTY_NOTICES.txt).

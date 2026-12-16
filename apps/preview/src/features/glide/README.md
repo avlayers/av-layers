@@ -1,55 +1,76 @@
 # Glide reach
 
-Glide computes terrain reach from a launch, wing settings and the selected forecast hour.
+Computes terrain glide reach from a launch, wing settings, and the selected
+forecast hour.
 
 ```sh
 pnpm exec vitest run --project unit apps/preview/src/features/glide
 ```
 
-[App wiring](../../app/glide-wiring.ts) loads [Glide](glide.tsx) on first use. It supplies the forecast clock, terrain and wind readers, and navigation callbacks. [Reach](glide-model.ts) and [vector sampling](glide-wind.ts) accept plain inputs and run without the app, DOM or network.
+[glide-wiring.ts](../../app/glide-wiring.ts) lazy-loads [glide.tsx](glide.tsx)
+with the forecast clock, terrain/wind readers, and navigation callbacks.
+[glide-model.ts](glide-model.ts) and [glide-wind.ts](glide-wind.ts) run in pure
+Node without DOM or network.
 
 ## Pilot workflow
 
-Tap the wing beside the save star on the [point card](../point/point-card.tsx). Drag either pin. Tap the map to pin a landing. Clear it to inspect by hover. Right-click moves launch.
+Tap the wing icon beside the save star on the
+[point card](../point/point-card.tsx) (or **Glide leg** on a route turnpoint).
+Drag either pin, tap the map to pin a landing, or right-click to move launch.
 
 | View | Question | Display |
 | --- | --- | --- |
 | Still air | Where does terrain cut off the glide? | Arrival height above ground |
-| Forecast | How does the selected hour affect the landing? | Arrival, duration, track and profile |
-| Compare | Which destinations cross my minimum in wind? | Lost, both, gained and the change at the pin |
+| Forecast | How does the selected hour affect the landing? | Arrival, duration, track, and profile |
+| Compare | Which destinations cross my minimum in wind? | Lost, both, gained, and pin delta |
 
-Open **Wing**. Set **Min arrival** to 200 m, scrub the existing hour and day controls, then try **Extra sink** at +0.5 m/s. The minimum filters destinations. Solid hour bars use the [arrival scale](glide-scale.ts). Stripes mark a shortfall in amber or an unreachable pin in grey. Blank hours lack a result.
-
-Hover, drag or use arrow keys on the profile to read local clearance, ground elevation, flight altitude, wind and ground speed. **Low point** jumps to the tightest interior dip below the orange tick. Tap the wing or arrival value to open the corresponding forecast. Closing it resumes Glide.
-
-**Route** copies the selected track's endpoints and major bends into the planner at the selected hour and wing speed. Closing the planner resumes Glide. A turnpoint's **Glide leg** opens the next leg, or the incoming leg at the goal. **Back to route** restores geometry, hour and speed. The route session retains the undo stack while the leg is open.
+- **Wing settings**: adjust glide ratio, airspeed, **Min arrival**, and
+  **Extra sink**. Hour bars use [glide-scale.ts](glide-scale.ts) (amber stripes
+  for shortfall, grey stripes for unreachable, blank for missing).
+- **Profile**: hover, drag, or use arrow keys for clearance, elevation, flight
+  altitude, wind, and ground speed. **Low point** jumps to the tightest interior
+  dip.
+- **Route handoff**: **Route** sends the track to the route planner at the
+  selected hour and speed; **Back to route** restores geometry, hour, speed, and
+  undo stack.
 
 ## Calculation
 
-- [Terrain](glide-terrain.ts) shares the route DEM cache. The 24 km square uses up to four base tiles plus four finer tiles around launch. The 40 m grid sets the computational spacing. Source detail varies with latitude and tile availability.
-- [Reach](glide-model.ts) starts 10 m above ground at 8:1 and 36 km/h. The first 80 m favour the steepest downhill headings on a slope. Sixteen tracks account for headwind, tailwind and the airspeed needed to hold course in crosswind. Each step loses height at airspeed divided by glide ratio plus any extra sink. Turns are instantaneous. Discrete headings can miss bearings in strong wind. Retaining one altitude per cell can miss alternatives in shear.
-- [Wind](glide-forecast.ts) samples the production overview at 11 levels from 10 to 4,000 m AGL on a 17 × 17 lattice. The 1.5 km spacing resamples the source forecast. Each departure reads both vector components at its position and height over terrain. Below 10 m the surface wind holds. Missing 20 m vectors use the 10 and 100 m pair when available. Other gaps block the affected steps.
-- [Inspection](glide-view.ts) follows the chosen track to the exact pin, recomputing ground speed for the final bearing. It checks the cached DEM and track feasibility in the local wind every 20 m or closer. A ridge, missing wind or an untrackable heading can reject the track inside a coloured cell. The hour bars use the same check. A low pass can coexist with a large arrival margin.
-- One forecast instant covers the descent. Ground speed holds across each 40–89 m step, which can bias the result in steep wind shear. Vertical air motion, gusts, rotor, obstacles and landing suitability are outside the calculation. Extra sink is a uniform sensitivity input. Arrival by hour measures glide reach alone.
+- **Terrain** ([glide-terrain.ts](glide-terrain.ts)): shares the route DEM
+  cache. Covers a 24 km square on a 40 m grid from up to four base tiles plus
+  four finer launch tiles.
+- **Reach** ([glide-model.ts](glide-model.ts)): starts 10 m AGL (default 8:1,
+  36 km/h); first 80 m favour steepest downhill headings. Evaluates 16 headings
+  with wind-triangle ground speed and sink = airspeed / glide ratio + extra
+  sink. Instantaneous turns, discrete headings, and one altitude per cell.
+- **Wind** ([glide-forecast.ts](glide-forecast.ts)): samples 11 overview levels
+  (10–4,000 m AGL) on a 17 × 17 lattice at 1.5 km spacing. Below 10 m uses
+  surface wind; missing 20 m interpolates 10 m and 100 m.
+- **Inspection** ([glide-view.ts](glide-view.ts)): traces the track to the
+  exact pin every <= 20 m against cached DEM and local wind. Uses one forecast
+  instant across the descent; vertical air motion, gusts, rotor, and obstacles
+  are excluded.
 
-## Cost and validation
+## Performance and validation
 
-Launch drags use cached terrain at 80 m and the previous wind field shifted to the moving pin. Release refreshes both. Landing drags reuse the solved grid. A [worker](glide-reach.worker.ts) keeps terrain between hours and transfers the full result. Only the newest waiting hour runs next. The map traces the contour after 120 ms idle. The selected hour gets its mark only when the wind field and completed solve match the request.
+- Launch drags preview at 80 m with shifted cached wind and refresh on release;
+  landing drags reuse the solved grid. [glide-reach.worker.ts](glide-reach.worker.ts)
+  retains terrain across hours and runs only the latest queued hour. Contours
+  trace after 120 ms idle.
+- [glide-hours.ts](glide-hours.ts) warms hour marks after 250 ms at a fixed pin
+  (nearest visible hours first, skipped on constrained networks, <= 32 wind
+  fields / ~0.8 MB).
 
-[Hour marks](glide-hours.ts) start after 250 ms at a fixed pin. One background worker solves to that pin, nearest visible hours first. The shared scheduler and cache own tile requests. Constrained networks skip warming. Up to 32 local wind fields use about 0.8 MB. Changing the arrival minimum reuses the solves.
+Benchmarks (Chromium, M4 Max, 15 Dec 2026 12Z ICON-EU):
 
-Measurements used Chromium on an M4 Max and the 15 Dec 2026 12 UTC ICON-EU run.
+- Cold hour at Forclaz: 14,482 B metadata, 5,120 B surface wind, 51,200 B
+  10-level pack.
+- Median full solve + raster (Forclaz/Brévent): 3–6 ms at +10 m, 17–28 ms at
+  +1,000 m.
+- 40-step touch drags and warmed 390 × 844 scrub: zero external requests,
+  16.7 ms p95 frame interval, 11 ms p95 launch preview.
 
-- At Forclaz a cold hour read 14,482 bytes of metadata, 5,120 bytes of surface wind and 51,200 bytes for the other ten levels in one pack. Tile boundaries and pack availability change the count.
-- At Forclaz and Brévent the median full solve plus raster took 3–6 ms at +10 m and 17–28 ms at +1,000 m across three hours. These timings exclude network, worker scheduling and map rendering.
-- Two 40-step touch drags of the landing and launch made zero external requests. Their p95 frame intervals were 16.7 ms. The launch preview took 11 ms at p95.
-- A warmed touch scrub at 390 × 844 issued zero forecast requests. The p95 frame interval was 16.7 ms. Each sampled pin matched the selected hour.
-- At 36 km/h, 8:1 gives 1.25 m/s sink. Adding 0.5 m/s gives 1.75 m/s, equivalent to 5.7:1 at that speed. Changing airspeed scales the ratio term and leaves extra sink fixed.
-
-## Further validation
-
-1. Compare wind vectors against native columns along alpine and coastal tracks. Quantify arrival changes from forecast cadence, shear, model terrain and the near-surface gap rule. Test time interpolation for long glides.
-2. Validate clearance against independent high-resolution transects and measured still-air glides. Include narrow ridges, missing data, below-launch crossings, turn losses and speed-dependent sink. Track false reach and missed reach separately.
-3. Check simplified legs against terrain. Define shared state for launch, pin, wing, model run and time, with restore and offline coverage tests.
-4. Measure cold and warm input-to-paint, transferred bytes, battery and peak memory on physical low-end phones. Exercise rapid frame changes, drag cancellation, rotation and offline recovery. Keep the [serving budgets](../../../../../docs/serving-budgets.md).
-5. Verify map, hour and inspector agreement on recorded fixtures.
+Open validation targets: native-column wind comparison, high-resolution ridge
+clearance benchmarks, simplified-leg terrain checks, low-end phone memory/paint
+budgets ([serving budgets](../../../../../docs/serving-budgets.md)), and
+recorded-fixture parity across map, hour bars, and inspector.
