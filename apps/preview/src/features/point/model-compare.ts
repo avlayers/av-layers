@@ -4,7 +4,7 @@ import {
 } from '@av/client';
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
-import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
 import { CLIMB_DRAWN_MPS } from '../../layers/lift';
 import { glyphElement } from '../../ui/glyphs';
@@ -39,11 +39,111 @@ export interface ModelComparison {
 }
 
 const NO_VALUE = '—';
+const CALM_WIND_KMH = 9;
+const GUST_SPLIT_KMH = 10;
+const DIR_SPLIT_DEG = 45;
+const TOP_SPLIT_M = 300;
+const STAR_SPLIT = 1.5;
+const starText = (stars: number): string => String(stars).replace(/^0(?=\.)/, '').replace('.5', '½');
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
 type CompareMode = 'hour' | 'peak';
 
 type VisibleRow = Exclude<ModelDaysRow, { readonly state: 'outside' }>;
+type CompareSample = ModelDayPeak | ModelHourSample;
+
+interface DisagreementSummary {
+  readonly severity: 'hazard' | 'split' | 'info';
+  readonly badge: string;
+  readonly meta: string;
+  readonly spreads: readonly string[];
+}
+
+/** Smallest circular arc (0–360°) spanning `angles`, or null with fewer than two directions. */
+function circularSpreadDeg(angles: readonly number[]): number | null {
+  if (angles.length < 2) return null;
+  const sorted = [...angles].sort((a, b) => a - b);
+  let maxGap = sorted[0]! + 360 - sorted[sorted.length - 1]!;
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = sorted[i]! - sorted[i - 1]!;
+    if (gap > maxGap) maxGap = gap;
+  }
+  return Math.round(360 - maxGap);
+}
+
+/**
+ * Cross-model disagreement summary for the focus column: deduplicates independent forcing
+ * families while computing physical spreads across every sampled ready row so nested high-res
+ * hazards are never masked. Returns null when models agree cleanly.
+ */
+function computeDisagreement(
+  ordered: readonly VisibleRow[],
+  samples: readonly { readonly row: VisibleRow; readonly sample: CompareSample }[],
+  mode: CompareMode,
+  units: UnitSystem
+): DisagreementSummary | null {
+  if (!samples.length) return null;
+  const families = new Set(samples.map(({ row }) => forcingLineage(row)?.parentModel ?? row.model)).size;
+  const familyText = `${families} ${families === 1 ? 'family' : 'families'}`;
+
+  const hasHazard = samples.some(({ sample }) => isPeakHazard(sample));
+  const ratedStars = samples.flatMap(({ sample }) => !isPeakHazard(sample) && sample.assessment?.stars != null ? [sample.assessment.stars] : []);
+  const hazardSplit = hasHazard && ratedStars.length > 0;
+  const ratingRange = hazardSplit
+    ? `${starText(Math.max(...ratedStars))}★–Haz`
+    : !hasHazard && ratedStars.length >= 2 && Math.max(...ratedStars) - Math.min(...ratedStars) >= STAR_SPLIT
+      ? `${starText(Math.min(...ratedStars))}–${starText(Math.max(...ratedStars))}★`
+      : null;
+
+  const spreads: string[] = [];
+
+  const gusts = samples.flatMap(({ sample }) => sample.assessment?.gust.state === 'value' ? [sample.assessment.gust.kmh] : []);
+  const gustSplit = gusts.length >= 2 && Math.max(...gusts) - Math.min(...gusts) >= GUST_SPLIT_KMH;
+  if (gustSplit) {
+    const lo = displayedGustSpeed(Math.min(...gusts) / KPH_PER_MPS, units);
+    const hi = displayedGustSpeed(Math.max(...gusts) / KPH_PER_MPS, units);
+    if (lo !== null && hi !== null) spreads.push(`Gusts ${lo}–${hi} ${windSpeedUnitLabel(units)}`);
+  }
+
+  const dirs = samples.flatMap(({ sample }) =>
+    sample.windSpeedMps !== null && sample.windDirectionDeg !== null && sample.windSpeedMps * KPH_PER_MPS >= CALM_WIND_KMH
+      ? [((sample.windDirectionDeg % 360) + 360) % 360]
+      : []
+  );
+  const dirSpreadDeg = circularSpreadDeg(dirs);
+  const dirSplit = dirSpreadDeg !== null && dirSpreadDeg >= DIR_SPLIT_DEG;
+  if (dirSplit) spreads.push(`Dir Δ${dirSpreadDeg}°`);
+
+  const tops = samples.flatMap(({ sample }) => !sample.noLift && sample.liftTopMslM !== null ? [sample.liftTopMslM] : []);
+  const minTopM = tops.length >= 2 ? Math.min(...tops) : null;
+  const topSplit = minTopM !== null && Math.max(...tops) - minTopM >= TOP_SPLIT_M;
+  if (topSplit) spreads.push(`Min top ${formatAltitude(minTopM, units)}`);
+
+  const incompleteHour = mode === 'hour' && ordered.length > 0 && samples.length < ordered.length;
+  const coverageText = incompleteHour ? `${samples.length}/${ordered.length} exact` : null;
+  const partialWindChecks = samples.some(({ sample }) => sample.assessment?.windChecks === 'unknown');
+
+  const hasSplit = hazardSplit || ratingRange !== null || gustSplit || dirSplit || topSplit;
+  if (!hasSplit && !incompleteHour && !partialWindChecks) return null;
+
+  if (hasSplit) {
+    if (coverageText) spreads.push(coverageText);
+    if (partialWindChecks) spreads.push('Partial wind checks');
+    return {
+      severity: hazardSplit ? 'hazard' : 'split',
+      badge: hazardSplit ? 'Hazard split' : 'Split',
+      meta: [ratingRange, familyText].filter(Boolean).join(' · '),
+      spreads
+    };
+  }
+
+  return {
+    severity: 'info',
+    badge: partialWindChecks ? 'Partial wind checks' : coverageText!,
+    meta: familyText,
+    spreads: partialWindChecks && coverageText ? [coverageText] : []
+  };
+}
 
 /** Order visible rows with nested regional models placed directly beneath their forcing parent when present. */
 function orderWithLineage(rows: readonly ModelDaysRow[]): VisibleRow[] {
@@ -81,6 +181,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   let rows: readonly ModelDaysRow[] = [];
   /** User's explicit mode choice while open; defaults to Selected Hour when a clock is available. */
   let modeChoice: CompareMode | null = null;
+  let disclosureOpen = false;
   /** Redraws when the first shown run expires, so it stops counting. */
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let host: HTMLElement | null = null, status: HTMLElement | null = null, body: HTMLElement | null = null;
@@ -221,6 +322,40 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       }
       tbody.append(tr);
     }
+    const focusIndex = selectedClock ? Math.max(0, days.indexOf(selectedClock.day)) : 0;
+    const focusDay = days[focusIndex];
+    const focusSamples = focusDay
+      ? ordered.flatMap(row => {
+          const sample = cellSample(row, focusDay, focusIndex);
+          return sample ? [{ row, sample }] : [];
+        })
+      : [];
+    const disagreement = computeDisagreement(ordered, focusSamples, mode, units);
+    let summaryEl: HTMLElement | null = null;
+    if (disagreement) {
+      summaryEl = element('div', undefined, 'model-compare-summary');
+      summaryEl.dataset.severity = disagreement.severity;
+      const badgeEl = element('span', disagreement.badge, 'model-compare-badge');
+      const metaEl = element('span', disagreement.meta, 'model-compare-meta');
+      if (disagreement.spreads.length) {
+        const details = element('details', undefined, 'model-compare-disclosure');
+        details.open = disclosureOpen;
+        details.addEventListener('toggle', () => { disclosureOpen = details.open; });
+        const bar = element('summary', undefined, 'model-compare-summary-bar');
+        const info = element('span', 'ⓘ', 'model-compare-info');
+        info.setAttribute('aria-label', 'Disagreement details');
+        info.title = 'Disagreement details';
+        bar.append(badgeEl, metaEl, info);
+        const list = element('div', undefined, 'model-compare-spreads');
+        list.append(...disagreement.spreads.map(text => element('span', text, 'model-compare-spread')));
+        details.append(bar, list);
+        summaryEl.append(details);
+      } else {
+        const bar = element('div', undefined, 'model-compare-summary-bar');
+        bar.append(badgeEl, metaEl);
+        summaryEl.append(bar);
+      }
+    }
     const note = element('p', undefined, 'model-compare-note');
     // The heights' word as the cells write it: top, base, or both.
     const heights = new Set(ordered.flatMap(row => row.state === 'ready' ? days.flatMap((day, index) => {
@@ -231,7 +366,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     note.textContent = mode === 'hour'
       ? `${clock.format(new Date(selectedMs))} · BL mean wind · ${heightsWord} MSL`
       : `Peak net · Daylight · BL mean wind · ${heightsWord} MSL`;
-    body.replaceChildren(modes, table, note);
+    body.replaceChildren(modes, ...(summaryEl ? [summaryEl] : []), table, note);
     const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));
     const text = loading ? `Loading ${loading} model${loading === 1 ? '' : 's'}…` : `${ready} model${ready === 1 ? '' : 's'} with data at this point.`;
@@ -284,7 +419,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     close() {
       clearTimeout(expiry);
       controller?.abort();
-      controller = null; request = null; rows = []; modeChoice = null;
+      controller = null; request = null; rows = []; modeChoice = null; disclosureOpen = false;
       host?.replaceChildren();
       host = status = body = null;
       drawn = ''; drawnRows = null;
