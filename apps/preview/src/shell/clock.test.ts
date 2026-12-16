@@ -418,3 +418,8 @@ it('speaks the hour with its stars or hazard, and an empty run as no time', () =
   clock.timeline.update([], null);
   expect([clock.tape.getAttribute('aria-valuetext'), clock.tape.getAttribute('aria-valuenow'), clock.tape.getAttribute('aria-disabled')]).toEqual(['No forecast time', '0', 'true']);
 });
+
+it('names a weekday that comes round again by its date', () => {
+  const clock = world({ hours: 9 * 24 });
+  expect(clock.chips().map(chip => chip.querySelector('.ck-chip-name')!.textContent)).toEqual(['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su', '8', '9']);
+});

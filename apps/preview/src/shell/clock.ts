@@ -193,14 +193,18 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     const nowMs = Date.now();
     if (nowMs > originMs && nowMs < endMs) { const mark = el(doc, 'i', 'ck-nowmark'); mark.style.left = `${x(nowMs)}px`; track.append(mark); }
 
+    // A weekday that comes round again on a long outlook is named by its date.
+    const named = new Set<string>();
     for (const chip of win.chips) {
+      const weekday = dayName(chip.day, 2), again = !chip.link && named.has(weekday);
+      if (!chip.link) named.add(weekday);
       const button = el(doc, 'button', 'ck-chip');
       button.type = 'button';
       button.dataset.day = chip.day;
       button.dataset.chip = String(chips.length);
       button.disabled = off;
       const lane = el(doc, 'span', 'ck-lane'), start = localMs(chip.day, 0, win.timeZone), end = localMs(nextDay(chip.day), 0, win.timeZone);
-      button.append(lane, el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : dayName(chip.day, 2)));
+      button.append(lane, el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : again ? String(Number(chip.day.slice(8))) : weekday));
       if (chip.outlook || chip.link) {
         const label = chip.link ? null : win.outlookLabel(chip, paint);
         button.dataset.outlook = '';
