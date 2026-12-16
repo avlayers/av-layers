@@ -610,7 +610,25 @@
     gap: 10px;
   }
 
+  .launch-seg-btn,
+  .launch-forecast summary.point-hazard {
+    min-width: var(--av-hit);
+    min-height: var(--av-hit);
+    justify-content: center;
+  }
+
+  .launch-time-dock .point-cue {
+    bottom: 100%;
+    top: auto;
+  }
+
+  .launch-summary-hour .point-cue {
+    bottom: auto;
+    top: 100%;
+  }
+
   .launch-summary-hour {
+    position: relative;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -659,6 +677,7 @@
   }
 
   .launch-time-dock {
+    position: relative;
     margin: 0 auto 8px;
     width: min(760px, calc(100% - 24px));
     z-index: var(--av-z-chrome);

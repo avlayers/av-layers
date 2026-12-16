@@ -59,7 +59,42 @@ export class ForecastCapacityError extends Error {
 const fetchBudgets = new WeakMap<typeof fetch, PreparationBudget>();
 export function schedulerFetchBudget(fetchImpl: typeof fetch): PreparationBudget | undefined { return fetchBudgets.get(fetchImpl); }
 
+/** Schedule fetch-only consumers without the raster request and lease adapter. */
+export function createForecastFetch(options: SchedulerOptions = {}) {
+  const { fetch, dispose } = createScheduler(options);
+  return { fetch, dispose };
+}
+
 export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
+  const { schedule, maxInFlightBytes, maxBackgroundBytes, reserveBytes, ...transport } = createScheduler(options);
+  return {
+    ...transport,
+    request(spec: ForecastRequestSpec): ForecastRequestHandle {
+      if (!Number.isSafeInteger(spec.maxResponseBytes) || spec.maxResponseBytes <= 0
+        || (spec.exactResponseBytes !== undefined && (!Number.isSafeInteger(spec.exactResponseBytes) || spec.exactResponseBytes < 0 || spec.exactResponseBytes > spec.maxResponseBytes))
+        || (spec.initialReserveBytes !== undefined && (!Number.isSafeInteger(spec.initialReserveBytes) || spec.initialReserveBytes <= 0 || spec.initialReserveBytes > spec.maxResponseBytes))) {
+        throw new ForecastCapacityError('configuration', 'Invalid forecast request size');
+      }
+      const bound = spec.priority === 'foreground' ? maxInFlightBytes
+        : Math.min(maxBackgroundBytes, Math.max(0, maxInFlightBytes - reserveBytes));
+      const precharged = spec.responseLease?.lease.bytes;
+      const taskReserve = precharged ?? Math.min(spec.exactResponseBytes ?? spec.initialReserveBytes ?? INITIAL_RESERVE_BYTES, spec.maxResponseBytes);
+      if (taskReserve > bound) throw new ForecastCapacityError('capacity', 'Forecast request exceeds its class bound');
+      if (precharged !== undefined && precharged !== (spec.exactResponseBytes ?? spec.maxResponseBytes)) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
+      if (options.budget && taskReserve > options.budget.limit) throw new ForecastCapacityError('capacity', 'Forecast request exceeds preparation budget');
+      let responseLease: PreparationLease | undefined;
+      if (spec.responseLease) {
+        if (!options.budget || spec.responseLease.budget !== options.budget) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
+        responseLease = options.budget.transfer(spec.responseLease.lease) ?? undefined;
+        if (!responseLease) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
+      }
+      return schedule(spec.url, { ...spec.init, priority: spec.priority === 'background' ? 'low' : 'high' } as RequestInit,
+        { foreground: spec.priority === 'foreground', maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
+    }
+  };
+}
+
+function createScheduler(options: SchedulerOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const maxActive = options.maxActive ?? 24, maxQueued = options.maxQueued ?? 64, maxInFlightBytes = options.maxInFlightBytes ?? 24 * 1024 * 1024;
   const reserveActive = Math.min(maxActive >= 16 ? 4 : FOREGROUND_RESERVE_ACTIVE, Math.max(0, maxActive - 1));
@@ -88,13 +123,13 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
 
   function admits(foreground: boolean, reserve: number, precharged = false): boolean {
     if (active.size >= maxActive) return false;
-    if (maxInFlightBytes !== undefined && bodyBytes + reserve > maxInFlightBytes) return false;
+    if (bodyBytes + reserve > maxInFlightBytes) return false;
     if (options.budget && !precharged && !options.budget.canReserve(reserve, foreground ? 'foreground' : 'background')) return false;
     if (foreground) return true;
     return !foregroundPending && backgroundActive < maxBackgroundActive
       && active.size < maxActive - reserveActive
       && backgroundBytes + reserve <= maxBackgroundBytes
-      && (maxInFlightBytes === undefined || bodyBytes + reserve + reserveBytes <= maxInFlightBytes);
+      && bodyBytes + reserve + reserveBytes <= maxInFlightBytes;
   }
 
   function pump() {
@@ -338,28 +373,7 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
 
   return {
     fetch: scheduledFetch,
-    request(spec: ForecastRequestSpec): ForecastRequestHandle {
-      if (!Number.isSafeInteger(spec.maxResponseBytes) || spec.maxResponseBytes <= 0
-        || (spec.exactResponseBytes !== undefined && (!Number.isSafeInteger(spec.exactResponseBytes) || spec.exactResponseBytes < 0 || spec.exactResponseBytes > spec.maxResponseBytes))
-        || (spec.initialReserveBytes !== undefined && (!Number.isSafeInteger(spec.initialReserveBytes) || spec.initialReserveBytes <= 0 || spec.initialReserveBytes > spec.maxResponseBytes))) {
-        throw new ForecastCapacityError('configuration', 'Invalid forecast request size');
-      }
-      const bound = spec.priority === 'foreground' ? (maxInFlightBytes ?? MAX_IN_FLIGHT_BYTES)
-        : Math.min(maxBackgroundBytes, maxInFlightBytes === undefined ? maxBackgroundBytes : Math.max(0, maxInFlightBytes - reserveBytes));
-      const precharged = spec.responseLease?.lease.bytes;
-      const taskReserve = precharged ?? Math.min(spec.exactResponseBytes ?? spec.initialReserveBytes ?? INITIAL_RESERVE_BYTES, spec.maxResponseBytes);
-      if (taskReserve > bound) throw new ForecastCapacityError('capacity', 'Forecast request exceeds its class bound');
-      if (precharged !== undefined && precharged !== (spec.exactResponseBytes ?? spec.maxResponseBytes)) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
-      if (options.budget && taskReserve > options.budget.limit) throw new ForecastCapacityError('capacity', 'Forecast request exceeds preparation budget');
-      let responseLease: PreparationLease | undefined;
-      if (spec.responseLease) {
-        if (!options.budget || spec.responseLease.budget !== options.budget) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
-        responseLease = options.budget.transfer(spec.responseLease.lease) ?? undefined;
-        if (!responseLease) throw new ForecastCapacityError('configuration', 'Invalid forecast response lease');
-      }
-      return schedule(spec.url, { ...spec.init, priority: spec.priority === 'background' ? 'low' : 'high' } as RequestInit,
-        { foreground: spec.priority === 'foreground', maxResponseBytes: spec.maxResponseBytes, exactResponseBytes: spec.exactResponseBytes, initialReserveBytes: spec.initialReserveBytes, responseLease });
-    },
+    schedule, maxInFlightBytes, maxBackgroundBytes, reserveBytes,
     setForegroundPending(epoch: number, pending: boolean) {
       if (!Number.isSafeInteger(epoch) || epoch < 0) throw new RangeError('Invalid foreground epoch');
       if (epoch < foregroundEpoch) return;

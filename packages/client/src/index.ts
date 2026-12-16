@@ -15,7 +15,7 @@ export { isHazard, routePackHazardValues, routePackReads, routePackValues, route
 export * from './client-raster.ts';
 export * from './client-seam.ts';
 
-export { ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
+export { createForecastFetch, ForecastCapacityError, type ForecastRequestHandle, type ForecastRequestSpec, type RequestPriority } from './client-request-scheduler.ts';
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';
 export { WIND_FIELD_SAMPLER_BYTES, WindDataCache } from './client-wind-cache.ts';
 export { WIND_PREPARED_GRID_BYTES } from './client-wind-preparation.ts';

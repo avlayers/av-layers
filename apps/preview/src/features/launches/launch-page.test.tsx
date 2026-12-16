@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   deckStep: vi.fn(),
   deckDispose: vi.fn(),
   deckRefresh: vi.fn(),
+  comparison: vi.fn(),
   compareClose: vi.fn(),
   compareShow: vi.fn(),
   compareRefresh: vi.fn(),
@@ -119,11 +120,10 @@ vi.mock('../airspace/airspace-release', () => ({
 }));
 
 vi.mock('../point/model-compare', () => ({
-  createModelComparison: () => ({
-    show: mocks.compareShow,
-    refresh: mocks.compareRefresh,
-    close: mocks.compareClose
-  })
+  createModelComparison: ({ api }: { api: unknown }) => {
+    mocks.comparison(api);
+    return { show: mocks.compareShow, refresh: mocks.compareRefresh, close: mocks.compareClose };
+  }
 }));
 
 vi.mock('../sites/site-slug', async importOriginal => {
@@ -316,6 +316,61 @@ describe('LaunchPage build expiry', () => {
     return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
   }
 
+  it('switches altitude on the page and its map link without reloading the forecast', async () => {
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
+    mountPage({ route: makeRoute({ reference: 'msl' }) });
+    await flushEffects(8);
+    const [agl, msl] = host.querySelectorAll<HTMLButtonElement>('[aria-label="Altitude reference"] button');
+    expect(msl!.getAttribute('aria-pressed')).toBe('true');
+    expect(new URL(win.location.href).searchParams.get('ref')).toBe('msl');
+    agl!.click();
+    await flushEffects(8);
+    expect(agl!.getAttribute('aria-pressed')).toBe('true');
+    expect(msl!.getAttribute('aria-pressed')).toBe('false');
+    expect(new URL(win.location.href).searchParams.has('ref')).toBe(false);
+    expect(new URL(mapLink().href).searchParams.get('ref')).toBe('agl');
+    expect(mocks.latest).toHaveBeenCalledOnce();
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+  });
+
+  it('shares the active catalog with comparison across cancellation and resume', async () => {
+    const first = deferred<{ model: string; available: boolean }[]>();
+    const models = [{ model: 'gfs', available: true }];
+    mocks.catalog.mockReturnValueOnce(first.promise);
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    const [api] = mocks.comparison.mock.lastCall!;
+    const controller = new AbortController();
+    void api.catalog({ signal: controller.signal });
+    controller.abort();
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(false);
+    first.resolve(models);
+    await flushEffects();
+    expect(await api.catalog()).toBe(models);
+    expect(mocks.catalog).toHaveBeenCalledOnce();
+    const next = [{ model: 'icon', available: true }];
+    mocks.catalog.mockResolvedValueOnce(next);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(await api.catalog()).toBe(next);
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a fresh comparison read after a failed poll', async () => {
+    mocks.catalog.mockRejectedValueOnce(new TypeError('offline'));
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    const [api] = mocks.comparison.mock.lastCall!;
+    const retry = api.catalog();
+    expect(api.catalog()).toBe(retry);
+    await retry;
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the time bar outside the focusable chart scroller', async () => {
     mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
     mountPage({ now: () => BASE_TIME_MS });
@@ -397,6 +452,7 @@ describe('LaunchPage build expiry', () => {
       catalog: Object.assign(makeCatalog(), { at: () => site })
     });
     await flushEffects(8);
+    expect(mocks.catalog).toHaveBeenCalledOnce();
     if (result === 'offline' || result.endsWith('error')) {
       expect(host.querySelector('[role="alert"]')?.textContent).toContain('Forecast unavailable');
       expect(host.querySelector('[role="alert"] button')?.textContent).toBe('Retry');
@@ -419,6 +475,41 @@ describe('LaunchPage build expiry', () => {
       expect(mocks.deckMount).toHaveBeenCalledOnce();
       expect(host.querySelector('.launch-time-dock')).not.toBeNull();
     }
+  });
+
+  it.each(['visibilitychange', 'pagehide'])('keeps discovery alive on %s during Auto', async event => {
+    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    const pending = deferred<{ model: string; available: boolean }[]>();
+    mocks.catalog.mockImplementationOnce(({ signal }) => {
+      signal.addEventListener('abort', () => pending.reject(signal.reason));
+      return pending.promise;
+    });
+    mountPage({ route: makeRoute({ model: 'auto' }) });
+    await flushEffects();
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
+    (event === 'pagehide' ? win : win.document).dispatchEvent(new win.Event(event));
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: false });
+    win.dispatchEvent(new win.Event('pageshow'));
+    expect(mocks.catalog).toHaveBeenCalledOnce();
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(false);
+    pending.resolve([{ model: 'gfs', available: false }]);
+    await flushEffects();
+    expect(mocks.latest).not.toHaveBeenCalled();
+  });
+
+  it('refreshes comparison only when a new withdrawal arrives', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    mocks.compareRefresh.mockClear();
+    mocks.catalog.mockResolvedValue([{ model: 'icon', available: true, rolledBackFrom: [run06] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.compareRefresh).toHaveBeenCalledOnce();
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.compareRefresh).toHaveBeenCalledOnce();
   });
 
   it('drops a pending catalog on pagehide before checking the restored page', async () => {
@@ -1458,6 +1549,16 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     const launchSurface = readSurface(launchSummary);
     const cardSurface = readSurface(cardHost);
 
+    if (expected.verdictHazard) {
+      const dock = launchHost.querySelector<HTMLElement>('.launch-time-dock')!;
+      for (const panel of [launchSummary, dock]) {
+        const badge = panel.querySelector<HTMLElement>('summary.point-hazard')!;
+        badge.click();
+        expect(panel.querySelector('details[open] .point-cue')?.textContent).toContain('Gusts 33 km/h');
+        badge.click();
+        expect(panel.querySelector('details[open] .point-cue')).toBeNull();
+      }
+    }
     expect(launchSurface).toEqual(cardSurface);
     expect(launchSurface).toEqual({
       ringHazard: expected.ringHazard,

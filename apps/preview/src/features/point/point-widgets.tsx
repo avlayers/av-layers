@@ -5,7 +5,7 @@ import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
-import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
+import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 import { dayStrip, STRIP_HOURS } from './day-strip';
 import { hazardItems } from './hazard-items';
@@ -155,7 +155,7 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cueOpen?: boolean; onToggleCue?: () => void }) {
+export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = hazardItems(stars);
   if (stars.missing.includes('storm') && stars.factor !== 'night'
@@ -164,7 +164,12 @@ export function Verdict({ stars, cueOpen, onToggleCue }: { stars: PointCardStars
   return (
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
-      {items.length ? onToggleCue ? (
+      {items.length ? cue ? (
+        <details class="pop">
+          <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>
+          <div class="point-cue pop-body" role="region" aria-label="Hazard">{cue}</div>
+        </details>
+      ) : onToggleCue ? (
         <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words} title={words}
           aria-expanded={cueOpen ? 'true' : 'false'} aria-controls={cueOpen ? 'point-cue' : undefined}
           onClick={event => { event.stopPropagation(); onToggleCue(); }}>{glyphs}</button>
@@ -255,16 +260,18 @@ function sectorPath(index: number): string {
   return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
 }
 
-/** The rose in words: the ground wind and gust, any lee wind aloft, then the launch's sectors. */
+/** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
 export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}${gustWindow ? ` (${gustWindow})` : ''}`}`;
-  const aloft = values?.aloft, lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, aloft);
-  const leeText = lee ? `. Lee aloft ${speed(aloft!.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft!.fromDeg) ?? ''}` : '';
-  return `${wind}${leeText}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
+  const site = { wind: sectors, windEstimated: sectorsEstimated }, aloft = values?.aloft;
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  const high = leeSide(site, aloft) ? 'Lee' : aloft && aloft.mps >= ROUGH_MPS ? 'Rough' : '';
+  const above = high && aloft ? `. ${high} aloft ${speed(aloft.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft.fromDeg) ?? ''}` : '';
+  return `${wind}${tail ? '. Tailwind' : ''}${above}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
 }
 
 /** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */

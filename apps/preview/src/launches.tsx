@@ -1,7 +1,7 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import type { UnitSystem } from '@av/client';
+import { createForecastFetch, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
@@ -46,6 +46,8 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [chunkAttempt, setChunkAttempt] = useState(0);
+  const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
+  useEffect(() => () => scheduler?.dispose(), [scheduler]);
   const catalog = useMemo(() => new LaunchCatalog(fetchJson), []);
   const savedPlaces = useMemo(() => createSavedPlaces(safeStorage()), []);
 
@@ -155,6 +157,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         key={route.slug ?? ''}
         route={route}
         apiBaseUrl={apiBaseUrl}
+        fetchImpl={scheduler?.fetch}
         catalog={catalog}
         savedList={savedList}
         saved={isSaved}

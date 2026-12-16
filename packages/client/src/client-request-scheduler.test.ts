@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { deferred, fetchInOrder, slowCancelResponse, streamResponse, untilAbort } from '../../../tests/client-fetch';
 import { createForecastRequestScheduler, createSourceRasterTileProtocol } from './client-raster';
 import { createPreparationBudget } from './client-preparation-budget';
-import type { ForecastRequestHandle, ForecastRequestSpec } from './client-request-scheduler';
+import { createForecastFetch, type ForecastRequestHandle, type ForecastRequestSpec } from './client-request-scheduler';
 
 const MiB = 1024 * 1024, url = (path: string) => `https://example.test/${path}`;
 /** A foreground 1 KiB wind request for `path`. */
@@ -18,6 +18,17 @@ async function teardown(scheduler: { dispose(): void }, ...handles: ForecastRequ
   scheduler.dispose();
   await Promise.allSettled(handles.flatMap(handle => [handle.response, handle.settled]));
 }
+
+it('holds the launch slot through the body and cancels pending point work on disposal', async () => {
+  const response = streamResponse(), fetchImpl = streamFetch([response]);
+  const launch = createForecastFetch({ fetchImpl, maxActive: 1 });
+  const active = (await launch.fetch(url('catalog'))).arrayBuffer();
+  const queued = launch.fetch(url('model'));
+  expect(fetchImpl).toHaveBeenCalledOnce();
+  launch.dispose();
+  await Promise.all([expect(active).rejects.toMatchObject(aborted), expect(queued).rejects.toMatchObject(aborted)]);
+  expect(fetchImpl).toHaveBeenCalledOnce();
+});
 
 it('shares six slots until mixed response bodies finish', async () => {
   const items = streams(12), fetchImpl = streamFetch(items);

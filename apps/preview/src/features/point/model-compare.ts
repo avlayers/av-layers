@@ -15,6 +15,7 @@ interface ModelComparisonOptions {
   readonly point: () => GeoPoint | null;
   /** Builds already pinned, reused instead of fetched. */
   readonly builds: () => readonly PinnedBuild[];
+  readonly withdrawn?: ReadonlyMap<string, unknown>;
   readonly units: () => UnitSystem;
   /** The model the map shows; its name is plain text, since selecting it changes nothing. */
   readonly currentModel: () => ModelId | null;
@@ -134,8 +135,9 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     return td;
   };
 
-  /** The rows with each run that expired by `now` shown as unavailable. */
-  const live = (now: number): readonly ModelDaysRow[] => rows.map(row => row.state === 'ready' && !(row.build.expiresAtMs > now) ? { model: row.model, label: row.label, spacingM: row.spacingM, state: 'unavailable' } : row);
+  const live = (now: number): readonly ModelDaysRow[] => rows.map(row => row.state === 'ready'
+    && (!(row.build.expiresAtMs > now) || options.withdrawn?.has(row.build.manifest.buildId))
+    ? { model: row.model, label: row.label, spacingM: row.spacingM, state: 'unavailable' } : row);
 
   /** Redraws at the earliest future expiry of a shown run. */
   function arm(now: number): void {
@@ -156,7 +158,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       return adjacent?.day === selectedClock.day && adjacent.minute === selectedClock.minute;
     });
     const mode: CompareMode = selectedClock ? (modeChoice ?? 'hour') : 'peak';
-    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}`;
+    const signature = `${request.key}|${units}|${current}|${mode}|${selectedIso ?? ''}|${Math.floor(now / 60_000)}|${options.withdrawn?.size}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
     // A run that expired while shown has no data to compare.
