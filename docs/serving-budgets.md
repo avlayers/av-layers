@@ -105,9 +105,9 @@ prior 96 MiB gate):
 - 8 MiB transient parsed metadata
 - 22 MiB Worker runtime and stack headroom
 
-Worker bundle: 419 KB minified (120 KB gzip), 5.6 MiB Node heap.
-`pnpm --filter @av/api build` fails above 760,000 B unminified `dist/index.js`
-(719 KB measured) or if classic zod enters the bundle.
+Worker bundle: 168 KB gzip, 5.6 MiB Node heap.
+`pnpm --filter @av/api build` fails above 785,000 B unminified `dist/index.js`
+(770 KB measured) or if classic zod enters the bundle.
 
 ## Runtime and load checks
 

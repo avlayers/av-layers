@@ -1642,6 +1642,7 @@ Shared limits and storage constants:
 - `CELL_BYTES`: `5`.
 - `DEFAULT_PROBE_TIMEOUT_MS`: `30000`.
 - `DEFAULT_REQUEST_TIMEOUT_MS`: `15000`.
+- `DEFAULT_TRANSECT_COLUMNS`: `48`.
 - `MAX_COVERAGE_BITSET_BYTES`: `524288`.
 - `MAX_COVERAGE_DESCRIPTOR_BYTES`: `131072`.
 - `MAX_FORECAST_SHARDS`: `256`.
@@ -1666,6 +1667,10 @@ Shared limits and storage constants:
 - `MAX_SAMPLE_VALUES`: `256`.
 - `MAX_SPARSE_COVERAGE_BYTES`: `268435456`.
 - `MAX_TILE_BYTES`: `1048576`.
+- `MAX_TRANSECT_COLUMNS`: `64`.
+- `MAX_TRANSECT_R2_READS`: `8`.
+- `MAX_TRANSECT_RANGE_BYTES`: `262144`.
+- `MAX_TRANSECT_RESPONSE_BYTES`: `1048576`.
 - `RETENTION_DAYS`: `2`.
 - `SAMPLE_BLOCK_SIZE`: `16`.
 
@@ -1695,5 +1700,6 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /v1/models/{model}/runs/{buildId}/samples`.
 - `GET /v1/models/{model}/runs/{buildId}/series`.
 - `GET /v1/models/{model}/runs/{buildId}/series/pack`.
+- `GET /v1/models/{model}/runs/{buildId}/transect`.
 - `GET /v1/palettes/{id}.json`.
 - `GET /v1/palettes/{id}.svg`.

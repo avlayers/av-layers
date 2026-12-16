@@ -1,6 +1,6 @@
 import * as z from '@av/contracts/zod';
 import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
-  profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
+  profileResponseSchema, provenanceSchema, sampleResponseV5Schema, transectResponseSchema } from '@av/contracts';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 
@@ -64,6 +64,7 @@ export const ROUTES = {
   routePacks: route('/v1/models/:model/runs/:buildId/route-packs', run, z.object({ blocks: z.string(), day: z.string(), version: z.optional(z.enum(['1', '2'])) }),
     ok(binary, 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
   profile: route('/v1/models/:model/runs/:buildId/profile', run, located, ok(profileResponseSchema), numeric),
+  transect: route('/v1/models/:model/runs/:buildId/transect', run, z.object({ points: z.string(), frame: z.optional(param), columns: z.optional(z.string()) }), ok(transectResponseSchema), numeric),
   paletteJson: route('/v1/palettes/:id.json', z.object({ id: param }), none, ok(paletteSchema, 'Palette metadata'), model),
   paletteSvg: route('/v1/palettes/:id.svg', z.object({ id: param }), none, ok(z.string(), 'Palette legend SVG', 'image/svg+xml'), model),
   tile: route('/tiles/:model/:buildId/:layer/:frame/:z/:x/:y.webp', z.object({ model: param, buildId: param, layer: param, frame: param, z: param, x: param, y: param }), none,
