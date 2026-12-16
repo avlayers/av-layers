@@ -97,6 +97,33 @@ describe('wave transect physics helpers', () => {
     expect(detectLeeRotorBands(wave).length).toBeGreaterThan(0);
     expect(detectLeeRotorBands(coarse)).toEqual([]);
   });
+
+  it('hatches rotor only on along-track reversal or shear', () => {
+    const base = waveTransectFixture(true, 4);
+    const strongVerticalOnly: TransectResponse = {
+      ...base,
+      columns: base.columns.map(col => ({
+        ...col,
+        terrainM: 1200,
+        z: [1500, 2200, 2700, 4000, 5000],
+        w: [0.2, 2.4, -2.4, 0.4, -0.3],
+        uAlong: [6, 8, 10, 12, 14]
+      }))
+    };
+    expect(detectLeeRotorBands(strongVerticalOnly)).toEqual([]);
+
+    const reversalOnly: TransectResponse = {
+      ...base,
+      columns: base.columns.map((col, i) => ({
+        ...col,
+        terrainM: 1200,
+        z: [1500, 2200, 2700, 4000, 5000],
+        w: [0, 0, 0, 0, 0],
+        uAlong: i === 1 ? [4, -2, 0, 4, 8] : [6, 8, 10, 12, 14]
+      }))
+    };
+    expect(detectLeeRotorBands(reversalOnly)).toHaveLength(1);
+  });
 });
 
 describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
