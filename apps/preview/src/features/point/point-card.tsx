@@ -335,7 +335,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
               {point.airspace && !launchPending
                 ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openInspector} />
                 : !point.airspace && point.airspaceNearby && !launchPending
-                  ? <AirspaceNearbyBadge onOpen={actionsOff ? null : openInspector} />
+                  ? <AirspaceNearbyBadge units={units} onOpen={actionsOff ? null : openInspector} />
                   : null}
             </div>
           </div>

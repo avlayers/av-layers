@@ -190,7 +190,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // Re-evaluate synchronously as background hour packs settle, without issuing any network requests.
     void hourScores.value;
     const p = profile.value, pinned = build.value;
-    if (sheet.value === 'peek' || !pinned || !p || p.pending || !current.value) return null;
+    if ((mode.value === 'wave' && waveAvailable.value) || sheet.value === 'peek' || !pinned || !p || p.pending || !current.value) return null;
     return evaluateSensitivity(forecast, pinned, p, runFrames.value);
   });
   // Send must work on a weak connection: the export code loads with the planner.

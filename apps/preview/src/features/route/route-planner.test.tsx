@@ -1106,4 +1106,94 @@ describe('route planner parent warnings and known hazards across pack failures (
       void win.happyDOM.close();
     }
   });
+
+  it('skips sensitivity evaluation in Wave mode when waveAvailable, but keeps it when falling back to XC (RT-10)', async () => {
+    const win = new Window();
+    win.localStorage.setItem('av.route.sheet', 'half');
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('localStorage', win.localStorage);
+    vi.stubGlobal('Node', win.Node);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const baseBuild = makeBuild('icon-eu', '2026-03-30T08:00:00Z', 8, '20260330T080000Z-00000000-0000-4000-8000-000000000945');
+    const waveBuild: typeof baseBuild = {
+      ...baseBuild,
+      manifest: {
+        ...baseBuild.manifest,
+        surfaces: [
+          {
+            ...baseBuild.manifest.surfaces[0]!,
+            kind: 'native',
+            profiles: { format: 'native-column-profile-v1', blockSize: 16, levelCount: 40, recordBytes: 568, coverageHash: '0', blockCount: 1, storedCells: 1, groups: [] }
+          }
+        ]
+      }
+    };
+    const plainBuild = makeBuild('gfs', '2026-03-30T08:00:00Z', 8, '20260330T080000Z-00000000-0000-4000-8000-000000000946');
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: waveBuild, selectedFrame: 'h2', timeZone: 'UTC', mapReady: true });
+
+    const sampleValue: RouteSampleValues = {
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1400, climbMps: 2.0, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: 270, windMps: 3,
+      hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+    };
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) => samples.map(() => sampleValue));
+    const readIfLoadedSpy = vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockImplementation(() => ({ hit: true, value: sampleValue }));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (pts, _cum, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(1000),
+      low: new Float32Array(groundAt.length).fill(1000),
+      mid: new Float32Array(groundAt.length).fill(1000),
+      turnpoints: new Float32Array(pts.length).fill(1000),
+      failed: false
+    }));
+
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const ctx = {
+      store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+      services: { api: {}, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+      live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+    } as unknown as PreviewContext;
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    const encoded = encodeRoute([{ lat: 45, lon: 8 }, { lat: 45.2, lon: 8.2 }]);
+    try {
+      session.restore(encoded, false, {});
+      await vi.waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
+
+      // Switch to Wave mode on a native-profile build: sensitivity must stop evaluating on hour/profile updates.
+      const waveBtn = [...root.querySelectorAll<HTMLButtonElement>('.route-mode button')].find(b => b.textContent === 'Wave')!;
+      waveBtn.click();
+      readIfLoadedSpy.mockClear();
+
+      // Trigger a new profile + hourScores publish while in Wave mode.
+      const beforeReads = readSpy.mock.calls.length;
+      const chip = root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3];
+      chip?.click();
+      await vi.waitFor(() => expect(readSpy.mock.calls.length).toBeGreaterThan(beforeReads));
+      expect(readIfLoadedSpy).not.toHaveBeenCalled();
+
+      // Switch to a build without native profiles: mode is still 'wave', but waveAvailable is false so strip falls back to XC and evaluates sensitivity.
+      store.writer.forecast({ build: plainBuild, selectedFrame: 'h2' });
+      await vi.waitFor(() => expect(readIfLoadedSpy).toHaveBeenCalled());
+      expect(root.querySelector('.route-sensitivity')).not.toBeNull();
+    } finally {
+      session.restore(null, false);
+      readIfLoadedSpy.mockRestore();
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
 });

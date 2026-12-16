@@ -5,6 +5,7 @@ import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
+import { formatLateralDist } from '../airspace/airspace-inspector-model';
 import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 import { dayStrip, STRIP_HOURS } from './day-strip';
@@ -227,10 +228,11 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
   );
 }
 
-/** Muted hollow `<5 km` badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
-export function AirspaceNearbyBadge({ onOpen }: { onOpen: (() => void) | null }) {
-  const badge = <span class="point-airspace-badge">&lt;5 km</span>;
-  const label = 'Airspace within 5 km';
+/** Muted hollow nearby-airspace badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
+export function AirspaceNearbyBadge({ units, onOpen }: { units: UnitSystem; onOpen: (() => void) | null }) {
+  const dist = formatLateralDist(5000, units);
+  const badge = <span class="point-airspace-badge">&lt;{dist}</span>;
+  const label = `Airspace within ${dist}`;
   if (!onOpen) {
     return <span class="point-airspace point-airspace-nearby" title={label} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => event.stopPropagation()}>{badge}</span>;
   }
