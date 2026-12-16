@@ -249,3 +249,18 @@ it('string-pulls safely in uniform wind and rejects shortcuts through headwind p
   // Direct chord through 9 m/s headwind would lose > 50 m; detour loses far less.
   expect(detoured.loss).toBeLessThan(35);
 });
+
+it('detects a vertical NaN wind-gap layer crossed during a steep terrain drop', () => {
+  const grid = localTerrain(41); // 1 cell east of launch (40 m)
+  grid.ground.fill(800); // flat 800 m grid so solveGlide reaches cell 41 at 30 m -> 25 m AGL
+  // Level 100 m AGL is NaN while 10, 50, 150, 300 m AGL are valid.
+  const field = { size: 3, stepM: 1500, levels: [10, 50, 100, 150, 300], east: new Float32Array(45), north: new Float32Array(45), maxWindMs: 0 };
+  field.east.fill(NaN, 18, 27);
+  const air = { extraM: 30, ratio: 8, speedKmh: 36, field };
+  const reach = solveGlide({ ...grid, ...air, eastMs: 0, northMs: 0 });
+  // Sub-cell canyon dip to 600 m at midpoint jumps AGL from 30 m -> ~227.5 m -> 25 m, straddling the 100 m NaN layer.
+  const midLon = grid.at(41).lon / 2;
+  const height = (p: { lon: number }) => Math.abs(p.lon - midLon) < 1e-6 ? 600 : 800;
+  expect(inspectGlide(grid, reach, grid.at(41), height, undefined, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
+  expect(tracePin(grid, glidePath(reach, 41), grid.at(41), height, air)).toBe('Wind gap');
+});

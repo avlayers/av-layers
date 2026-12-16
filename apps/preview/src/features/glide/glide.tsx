@@ -150,13 +150,12 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const shown = computed(() => visible.value ? scene.value : null);
   const stopExpand = effect(() => {
     const current = scene.value;
-    if (!current || dragging.value || pending.value || !current.area.limit) return;
+    if (!current || dragging.value || pending.value) return;
     const span = spanM.peek();
-    if (span >= maxRadiusM || (current.grid.size >> 1) * current.grid.stepM !== span) return;
-    batch(() => {
-      preview.value = current.area;
-      spanM.value = Math.min(maxRadiusM, span * 2);
-    });
+    if ((current.grid.size >> 1) * current.grid.stepM !== span) return;
+    const next = current.area.limit && span < maxRadiusM ? Math.min(maxRadiusM, span * 2)
+      : !current.area.limit && span > radiusM && current.area.extentM < span * 0.4 ? Math.max(radiusM, span / 2) : 0;
+    if (next) batch(() => { preview.value = current.area; spanM.value = next; });
   });
   const stopDrawing = effect(() => {
     const current = shown.value;
@@ -226,7 +225,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
       pinned.value = !!destination;
       dragging.value = null;
       target.value = destination;
-      if (!samePoint(launch.peek(), at)) spanM.value = radiusM;
+      spanM.value = radiusM;
       launch.value = at;
       open.value = true;
     });
@@ -335,7 +334,10 @@ export function installGlide(options: GlideHost, initial: Launch) {
       onMinimum={value => { minArrival.value = value; }}
       onRelease={() => { pinned.value = false; target.value = null; }}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
-    if (currentArea && props.at === fitLaunch && (!currentArea.limit || spanM.peek() >= maxRadiusM)) {
+    const settled = scene.value;
+    if (settled && currentArea && !props.pending && props.at === fitLaunch &&
+        (settled.grid.size >> 1) * settled.grid.stepM === spanM.peek() &&
+        (!settled.area.limit || spanM.peek() >= maxRadiusM)) {
       fitLaunch = null;
       checkPins = false;
       requestAnimationFrame(() => { if (active.peek() && launch.peek() === props.at) fit(); });

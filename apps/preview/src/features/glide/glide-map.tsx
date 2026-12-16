@@ -23,6 +23,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
   launch.append(direction);
   let firstStep: number[] | undefined;
   let contourTimer: ReturnType<typeof setTimeout> | undefined;
+  let contourMask: Uint8Array | null = null;
   const cursor = document.createElement('div');
   cursor.className = 'glide-probe';
   let origin: GeoPoint | null = null, arrival: GeoPoint | null = null, probe: GeoPoint | null = null;
@@ -143,14 +144,15 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       if (map.getLayoutProperty(edge, 'visibility') !== 'none') map.setLayoutProperty(edge, 'visibility', 'none');
       if (!preview) contourTimer = setTimeout(() => {
         const padded = size + 2;
-        const mask = new Uint8Array(padded * padded);
+        if (contourMask?.length !== padded * padded) contourMask = new Uint8Array(padded * padded);
         for (let y = 0; y < size; y++) {
+          const row = (y + 1) * padded + 1;
           for (let x = 0; x < size; x++) {
-            if (area.image.data[4 * (y * size + x) + 3]) mask[(y + 1) * padded + x + 1] = 1;
+            contourMask[row + x] = area.image.data[4 * (y * size + x) + 3] ? 1 : 0;
           }
         }
         const [[west, north], [east], [, south]] = corners;
-        const coordinates = contourLines(mask, padded, padded, 0.5, (x, y) =>
+        const coordinates = contourLines(contourMask, padded, padded, 0.5, (x, y) =>
           [west + (x - 0.5) / size * (east - west), north + (y - 0.5) / size * (south - north)]);
         map.getSource<GeoJSONSource>(edge)?.setData({ type: 'MultiLineString', coordinates });
         if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
