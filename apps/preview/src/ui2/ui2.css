@@ -253,6 +253,13 @@
   /* Laid out unseen at its final width, so opening the charts only reveals them. */
   .app[data-ui="2"] .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
   .app[data-ui="2"] .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 96px); --av-wg-chart-max-height: max(140px, var(--card-height)); top: auto; }
+  /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
+  .app[data-ui="2"] .point-summary .point-line > .ceiling-terrain { order: -1; }
+  .app[data-ui="2"] .point-summary .point-line > :is(.tol-badge, .point-line-lead) { order: -2; }
+  .app[data-ui="2"] .point-summary .point-line:has(.point-sheared) { gap: 5px; }
+  .app[data-ui="2"] .point-summary .point-line:has(.point-sheared) .point-line-lead { width: 36px; }
+  .app[data-ui="2"] .point-summary .point-stars { min-width: 36px; }
+  .app[data-ui="2"] .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
   /* The charts' head is one row: back and the hour's lift top, then the place's facts (ground heights, details) and the card's actions. */
   .app[data-ui="2"] .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
   .app[data-ui="2"] .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
@@ -287,10 +294,13 @@
   @media (max-width: 760px) { .app[data-ui="2"]:has(.u2-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; } }
 
   /* The value under the mouse: the Field, then the wind as the reticle says it. */
-  .u2-hover-wind { display: inline-flex; align-items: center; gap: 5px; padding-left: 7px; border-left: 1px solid var(--av-border-inverse); }
-  .u2-hover-wind:first-child { padding-left: 0; border-left: 0; }
+  .app[data-ui="2"] .map-readout { gap: 8px; padding: 5px 10px; border-radius: var(--av-radius-pill); font-size: var(--u2-t2); }
+  .u2-hover-wind, .u2-hover-field { display: inline-flex; align-items: center; gap: 6px; }
+  .u2-hover-field { padding-left: 8px; border-left: 1px solid var(--av-border-inverse); }
   .u2-hover-arrow { flex: none; fill: none; stroke: var(--swatch-bg, currentColor); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-  .map-readout .reticle-tag { font-size: var(--u2-t1); font-weight: 750; opacity: .75; }
+  .u2-hover-wind > .tier-pill { box-sizing: border-box; min-width: 62px; text-align: center; }
+  .u2-hover-wind > .tier-pill + span { min-width: 30px; }
+  .map-readout .reticle-tag { font-size: var(--u2-t1); font-weight: 650; opacity: .75; }
 
   /* Clock: one continuous tape under a fixed needle, the read row above it, the week below. */
   .u2-clock { position: relative; width: 100%; background: var(--av-surface); color: var(--av-text); box-shadow: 0 -1px 0 var(--av-border-subtle); }
