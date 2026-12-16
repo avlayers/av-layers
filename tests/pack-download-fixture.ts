@@ -140,7 +140,7 @@ export function createPackNetwork(tileJsonUrl: string) {
         return new Response(join(spans.map(item => span(pack[1]!, item[1]!, Number(item[2]), Number(item[3] ?? item[2])))));
       }
       const chunk = /\/data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
-      if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])) as Uint8Array<ArrayBuffer>);
+      if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])));
       if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
       // Route packs, alone and (`state.routePacks`) several of a day together, at most 8, each as its length and its bytes.
       const routePack = (block: string, day: string) => routePackBytes(state.buildId, block, day);
