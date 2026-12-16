@@ -353,6 +353,20 @@ export function installGlide(options: GlideHost, initial: Launch) {
       queueMicrotask(() => requestAnimationFrame(() => { if (scrub.peek() === id) scrub.value = null; }));
     },
     active,
+    isOpen: computed(() => open.value),
+    viewState(): { readonly kind: 'glide'; readonly from: Launch; readonly to?: GeoPoint } | null {
+      if (!open.peek()) return null;
+      const from = launch.peek(), to = pinned.peek() ? target.peek() : null;
+      return {
+        kind: 'glide',
+        from: { lat: from.lat, lon: from.lon, ...(from.name ? { name: from.name } : {}) },
+        ...(to ? { to: { lat: to.lat, lon: to.lon } } : {})
+      };
+    },
+    dismiss() {
+      returnRoute = undefined;
+      open.value = false;
+    },
     dismissLeg() {
       if (!returnRoute) return;
       returnRoute = undefined;

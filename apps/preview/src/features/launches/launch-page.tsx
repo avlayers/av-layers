@@ -377,6 +377,11 @@ export function LaunchPage({
     if (content.current) saveScroll(content.current);
     navigate(url);
   }
+  function onBack(fallbackUrl: string) {
+    if (content.current) saveScroll(content.current);
+    if (window.history.state?.fromDirectory) window.history.back();
+    else navigate(fallbackUrl);
+  }
   const windgramHost = useRef<HTMLDivElement>(null);
   const windgramTools = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
@@ -1047,7 +1052,7 @@ export function LaunchPage({
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
           <div class="launch-sticky-inner">
             <div class="launch-sticky-left">
-              <a class="launch-back" href={dirUrl} onClick={navTo(dirUrl)}>
+              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onBack(dirUrl); } }}>
                 <span>← Launches</span>
               </a>
             </div>
@@ -1144,7 +1149,7 @@ export function LaunchPage({
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={navTo(backUrl)}>
+            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onBack(backUrl); } }}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>

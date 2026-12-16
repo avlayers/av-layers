@@ -133,11 +133,15 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     writeStored(UNITS_STORAGE_KEY, next);
   }, []);
 
-  const navigate = useCallback((url: string) => {
-    window.history.pushState(null, '', url);
+  const navigate = useCallback((url: string, state?: unknown) => {
+    window.history.pushState(state ?? null, '', url);
     setRoute(readRoute());
     window.scrollTo(0, 0);
   }, []);
+
+  const navigateFromDirectory = useCallback((url: string) => {
+    navigate(url, { fromDirectory: true });
+  }, [navigate]);
 
   const toggleSaved = useCallback((place: SavedPlace) => {
     savedPlaces.toggle(place);
@@ -196,6 +200,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       catalog={catalog}
       savedPlaces={savedList}
       initialCountry={route.country}
+      initialRegion={route.region}
       initialQuery={route.query}
       theme={theme}
       wgTheme={wgTheme}
@@ -203,7 +208,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
       onThemeChange={setTheme}
       onWgThemeChange={setWgTheme}
       onUnitsChange={setUnits}
-      onNavigate={navigate}
+      onNavigate={navigateFromDirectory}
     />
   );
 }

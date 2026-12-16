@@ -208,7 +208,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
       ops.updateTimeUi(); live.point?.feature.followMapFrame(frame.id); ops.updateOverlay(); live.point?.feature.syncSelection();
       if (mode !== 'none') {
-        ops.writeUrl(mode);
+        ops.writeUrl('replace');
         if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
       }
     },
@@ -217,8 +217,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const cancelled = live.timeline?.cancelGesture();
       const current = ctx.build();
       const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
-      if (index >= 0) { ops.selectIndex(index, 'push'); return; }
-      if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
+      if (index >= 0) { ops.selectIndex(index, 'replace'); return; }
+      if (cancelled?.changed) ops.writeUrl('replace');
       if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
     },
 

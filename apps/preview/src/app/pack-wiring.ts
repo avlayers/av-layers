@@ -121,11 +121,18 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   readonly signal: AbortSignal;
   /** Resolves once the first forecast is visible, or after the startup fallback timeout. */
   readonly whenReady?: (signal: AbortSignal) => Promise<void>;
+  /** Fires when the download view opens or closes. */
+  readonly onOpenChange?: (open: boolean) => void;
 }): PackWiring {
   let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now();
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
     ...deps,
-    opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); },
+    opened: open => {
+      const was = packsOpen.peek();
+      packsOpen.value = open;
+      deps.root.toggleAttribute('data-packs', open);
+      if (open !== was) deps.onOpenChange?.(open);
+    },
     progress: (fraction, stopped, held, states, models) => {
       packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held;
       if (!sameStates(packStates.peek(), states)) packStates.value = states;

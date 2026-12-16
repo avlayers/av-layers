@@ -74,12 +74,13 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     win.close();
   });
 
-  function mountDirectory(catalog: SiteCatalog, opts: { initialCountry?: string | null; initialQuery?: string } = {}) {
+  function mountDirectory(catalog: SiteCatalog, opts: { initialCountry?: string | null; initialRegion?: string | null; initialQuery?: string; onNavigate?: (url: string) => void } = {}) {
     render(
       <LaunchDirectory
         catalog={catalog}
         savedPlaces={[]}
         initialCountry={opts.initialCountry ?? 'FR'}
+        initialRegion={opts.initialRegion ?? null}
         initialQuery={opts.initialQuery ?? ''}
         theme="chart"
         wgTheme="paper"
@@ -87,7 +88,7 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
         onThemeChange={() => {}}
         onWgThemeChange={() => {}}
         onUnitsChange={() => {}}
-        onNavigate={() => {}}
+        onNavigate={opts.onNavigate ?? (() => {})}
       />,
       host
     );
@@ -424,5 +425,24 @@ describe('LaunchDirectory pagination and search pre-warm', () => {
     secondWarm![1].fn();
     expect(prepareSpy).toHaveBeenCalledWith(sites, expect.any(Function));
     expect(prepareSpy).toHaveBeenCalledWith(places);
+  });
+
+  it('restores initialRegion and syncs selectedRegion to ?region= via replaceState before navigating', async () => {
+    const sites = makeSites(10, 'FR', ['Savoie', 'Haute-Savoie']);
+    const onNavigate = vi.fn();
+    const replaceSpy = vi.spyOn(win.history, 'replaceState');
+    mountDirectory(makeCatalog(sites), { initialCountry: 'FR', initialRegion: 'Haute-Savoie', onNavigate });
+    await flush();
+
+    const pills = [...host.querySelectorAll<HTMLButtonElement>('.launches-region-pill')];
+    expect(pills.find(p => p.textContent?.includes('Haute-Savoie'))?.getAttribute('aria-pressed')).toBe('true');
+
+    // Switch region to Savoie and immediately click a launch card -> URL is synced with ?region=Savoie before navigating.
+    pills.find(p => p.textContent?.startsWith('Savoie'))!.click();
+    await flush();
+    host.querySelector<HTMLAnchorElement>('.launch-card-link')!.click();
+    expect(replaceSpy).toHaveBeenCalled();
+    expect(new URLSearchParams(win.location.search).get('region')).toBe('Savoie');
+    expect(onNavigate).toHaveBeenCalledOnce();
   });
 });

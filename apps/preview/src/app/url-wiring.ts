@@ -1,6 +1,7 @@
 import { AUTO_MODEL_ID, samePoint, type GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { committedFrame, keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
+import type { PreviewViewState } from '../features/navigation/history-controller';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
@@ -13,21 +14,45 @@ import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer } = ctx.store, { live, history, state } = ctx;
   let opening: { site: GeoPoint; promise: Promise<void> } | null = null;
+  function currentView(): PreviewViewState {
+    if (packsOpen.peek()) return { kind: 'packs' };
+    const glideView = live.glide?.viewState?.();
+    if (glideView) return glideView;
+    const route = live.route?.encoded();
+    if (route) return { kind: 'route', encoded: route };
+    const at = live.point?.at ? live.point.at() : (live.point?.site() ?? null);
+    if (at) {
+      return {
+        kind: 'point',
+        at: { lat: at.lat, lon: at.lon },
+        mode: live.point?.shownAs ? live.point.shownAs() : 'card',
+        ...(ctx.store.view.point.value.full ? { full: true } : {})
+      };
+    }
+    return { kind: 'map' };
+  }
   async function openSite(site: GeoPoint): Promise<void> {
-      await live.camera?.zoneReady;
-      if (ctx.aborted() || state.pendingSite !== site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired) return;
-      state.pendingSite = null;
-      ops.syncTimeZone(site);
-      // A site that lands while downloading is dropped: the download view opens no forecast over itself.
-      if (packsOpen.peek()) { state.arriving = false; return; }
-      if (state.arriving) {
-        state.arriving = false;
-        if (!ctx.intent().requestedTime) {
-          const validTime = ctx.build()!.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
-          if (validTime) writer.intent({ requestedTime: validTime });
-        }
+    await live.camera?.zoneReady;
+    if (ctx.aborted() || state.pendingSite !== site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired) return;
+    const view = state.pendingPointView;
+    state.pendingSite = null;
+    state.pendingPointView = null;
+    ops.syncTimeZone(site);
+    // A site that lands while downloading is dropped: the download view opens no forecast over itself.
+    if (packsOpen.peek()) { state.arriving = false; return; }
+    if (state.arriving) {
+      state.arriving = false;
+      if (!ctx.intent().requestedTime) {
+        const validTime = ctx.build()!.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+        if (validTime) writer.intent({ requestedTime: validTime });
       }
-      await new Promise<void>(resolve => { void live.point!.open(site, 'card', resolve).then(resolve, resolve); });
+    }
+    await new Promise<void>(resolve => {
+      void live.point!.open(site, view?.mode ?? 'card', () => {
+        if (view?.full) writer.point({ full: true });
+        resolve();
+      }).then(resolve, resolve);
+    });
   }
   return {
     openPendingSite() {
@@ -62,7 +87,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // Default shared URLs omit units= so recipients keep their own saved or locale unit preference.
         windStyle: cur.windStyle, windHeight: cur.windHeight, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
-      }, outlook ? 'replace' : mode, true);
+      }, outlook ? 'replace' : mode, true, currentView());
       ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
     },
 
@@ -73,12 +98,18 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       // kept in the URL) then loads as on any Back.
       const outlook = state.outlook;
       outlook?.cancel();
+      const avView = history.readView();
       const urlState = history.read(window.location.search), change = history.beginRestore();
       if (outlook) urlState.model ??= outlook.from;
       try {
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
+        const targetKind = avView?.kind ?? (urlState.route ? 'route' : urlState.site ? 'point' : 'map');
+        const targetRoute = avView?.kind === 'route' ? avView.encoded : (!avView ? urlState.route : null);
+        const targetPoint = avView?.kind === 'point' ? avView.at : (!avView ? urlState.site : null);
+        const targetPointMode = avView?.kind === 'point' ? avView.mode : 'card';
+        const targetPointFull = avView?.kind === 'point' ? Boolean(avView.full) : false;
         // Route entries carry the build shown so Copy link shares an exact briefing; moving between them keeps Auto and live-run mode.
-        const sameLiveRoute = Boolean(urlState.route && urlState.run && !cur.requestedRun && current?.manifest.model === urlState.model && current.manifest.buildId === urlState.run);
+        const sameLiveRoute = Boolean(targetRoute && urlState.run && !cur.requestedRun && current?.manifest.model === urlState.model && current.manifest.buildId === urlState.run);
         const changedRun = !sameLiveRoute && urlState.run !== (cur.requestedRun ?? null);
         const changingBuild = !sameLiveRoute && Boolean(urlState.model && (urlState.model !== cur.model || changedRun));
         // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
@@ -93,13 +124,41 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         });
         ops.syncChannels();
         live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight, previousReference: cur.reference });
-        // The entry's flying site replaces the one shown; a point that is no site stays.
-        const shown = live.point?.site() ?? null;
-        if (shown && !samePoint(shown, urlState.site)) live.point?.close();
-        state.pendingSite = !changingBuild && samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
+
+        const shownAt = live.point?.at ? live.point.at() : (live.point?.site() ?? null);
+        const shownSite = live.point?.site() ?? null;
+        const keepingSamePoint = !changingBuild && targetPoint !== null && shownAt !== null && samePoint(shownAt, targetPoint);
+        // Clear any suspended route unless stepping between views of the same open point (e.g. Windgram -> PointCard).
+        if (!keepingSamePoint) live.clearAside?.();
+        if (targetKind !== 'glide') live.glide?.dismiss?.();
+        if (targetKind !== 'packs' && packsOpen.peek()) live.packs?.escape();
+        if (!targetRoute) live.route?.restore(null, false);
+
+        if (targetPoint) {
+          if (keepingSamePoint) {
+            if (targetPointMode === 'card') live.point?.collapse?.();
+            else {
+              if (!ctx.store.view.point.value.expanded) live.point?.expand?.();
+              writer.point({ full: targetPointFull });
+            }
+            state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+          } else {
+            if (shownAt && !samePoint(shownAt, targetPoint)) live.point?.close();
+            state.pendingSite = targetPoint;
+            state.pendingPointView = { mode: targetPointMode, full: targetPointFull };
+            state.arriving = false;
+          }
+        } else {
+          if (shownAt && (avView !== null || !outlook || shownSite !== null)) live.point?.close();
+          state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
+        }
+
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
-        live.route?.restore(urlState.route, !urlState.camera, urlState);
-        if (!urlState.run || !urlState.route || sameLiveRoute) state.routeRun = false;
+        if (targetRoute) live.route?.restore(targetRoute, !urlState.camera, urlState);
+        else if (targetKind === 'packs' && !packsOpen.peek()) live.packs?.toggle();
+        else if (targetKind === 'glide' && avView?.kind === 'glide') void live.openGlide?.(avView.from, avView.to ?? undefined);
+
+        if (!urlState.run || !targetRoute || sameLiveRoute) state.routeRun = false;
         else if (changedRun) state.routeRun = true;
         writer.intent({ requestedTime: urlState.validTime, requestedRun: sameLiveRoute ? null : urlState.run });
         if (changingBuild) {

@@ -9,7 +9,7 @@ import { lonNear, METRES_PER_DEGREE } from '../features/map/mercator';
 import { groundTile, releaseGround } from '../features/route/route-ground';
 import { encodeRoute, MAX_TURNPOINTS, simplify } from '../features/route/route-model';
 import type { PreviewContext } from './context';
-import { packsOpen } from './pack-wiring';
+import { glideOpen } from './exclusive-panels';
 import { routeOpen } from './route-wiring';
 import { apiBaseUrl } from './services';
 
@@ -24,12 +24,18 @@ export function glideRoute({ path }: NonNullable<ReturnType<typeof trace>>) {
 }
 
 /** The only bridge from Glide to the map's forecast, point card, planner and shared data sources. */
-export function createGlideWiring(ctx: PreviewContext, root: HTMLElement, map: Map, initial: Launch, syncChannels: () => void) {
+export function createGlideWiring(
+  ctx: PreviewContext,
+  root: HTMLElement,
+  map: Map,
+  initial: Launch,
+  syncChannels: () => void,
+  writeUrl?: (mode: 'push' | 'replace') => void
+) {
   const { live, services, store: { view }, lifecycle: { signal } } = ctx;
   const glide = installGlide({
     root, map, signal, groundTile,
-    enabled: computed(() => view.forecast.value.mapReady && !view.forecast.value.mapFailed &&
-      !routeOpen.value && !packsOpen.value && !view.point.value.open),
+    enabled: computed(() => view.forecast.value.mapReady && !view.forecast.value.mapFailed),
     peeking: computed(() => view.intent.value.peeking),
     units: computed(() => view.intent.value.units),
     build: computed(() => view.forecast.value.expired ? null : view.forecast.value.build),
@@ -39,16 +45,16 @@ export function createGlideWiring(ctx: PreviewContext, root: HTMLElement, map: M
       cache: services.windCache, request: services.forecastScheduler.request, budget: services.preparationBudget, priority
     }),
     forecast(at) { void live.point?.open(at); },
-    close(at) {
-      void live.point?.open(at, 'card', () => {
-        requestAnimationFrame(() => root.querySelector<HTMLElement>('[data-point-action="glide"]')?.focus({ preventScroll: true }));
-      });
+    close() {
+      writeUrl?.('replace');
+      root.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
     },
     plan: live.route ? (flight, routeSpeed, current) => live.route?.restore(encodeRoute(glideRoute(flight)), true, { routeSpeed }, current) : undefined
   }, initial);
 
   let visible = false;
   const stop = effect(() => {
+    glideOpen.value = glide.isOpen.value;
     if (routeOpen.value) glide.dismissLeg();
     if (visible === glide.active.value) return;
     visible = glide.active.value;
@@ -58,15 +64,16 @@ export function createGlideWiring(ctx: PreviewContext, root: HTMLElement, map: M
       syncChannels();
     });
   });
-  signal.addEventListener('abort', () => { stop(); if (visible) releaseGround(); }, { once: true });
+  signal.addEventListener('abort', () => { stop(); glideOpen.value = false; if (visible) releaseGround(); }, { once: true });
   return {
     ...glide,
     open(from: Launch, to?: GeoPoint) {
       // Closing a point can bring back the route it covered.
       if (live.point?.isOpen()) live.point.close();
-      const back = live.route?.suspend();
+      const back = live.route?.suspend(false);
       const sample = import.meta.env.DEV && !back && location.pathname === '/glide' && samePoint(from, { lat: 45.8142, lon: 6.247 });
       glide.open(from, to ?? (sample ? { lat: 45.782, lon: 6.22 } : undefined), back);
+      writeUrl?.('push');
     }
   };
 }

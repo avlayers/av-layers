@@ -87,6 +87,8 @@ export interface PreviewCommands {
   /** Retries offline downloads that stopped short. */
   retryPacks(): void;
   closePoint(): void;
+  /** Returns from the Windgram panel to its point card. */
+  collapsePoint?(): void;
   /** Fills the screen with the open Windgram, or returns it to its card. */
   togglePointFull(): void;
   refreshPointDiagnostics(): void;

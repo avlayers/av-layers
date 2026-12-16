@@ -52,6 +52,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
+  /** The open point's view changed (opened, expanded, collapsed, full-screen exited, or closed). */
+  readonly viewChanged?: (mode: 'push' | 'replace') => void;
   /** The open point moved, opened or closed (null): the map clock follows its zone. */
   readonly pointMoved: (at: Coords | null) => void;
   /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
@@ -282,10 +284,11 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         held = null;
         writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         pinClock();
+        options.viewChanged?.(again ? 'replace' : 'push');
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      close: () => { forget(); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
       card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
       status: text => writer.point({ status: text }),
       busy: busy => {
@@ -330,7 +333,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const windgram = viewButton('windgram');
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
     if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
+    const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true });
+    if (!wasExpanded) options.viewChanged?.('push');
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
@@ -349,6 +354,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
     writer.point({ expanded: false, full: false });
     feature.collapse();
+    options.viewChanged?.('replace');
     options.onWindgramExit?.();
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
@@ -374,7 +380,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     back() {
-      if (view.point.value.full) writer.point({ full: false });
+      if (view.point.value.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
       else if (view.point.value.expanded && !direct) collapse();
       else wiring.close();
     },

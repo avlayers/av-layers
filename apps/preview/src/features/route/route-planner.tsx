@@ -600,9 +600,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
    */
   function open(given: readonly Turnpoint[] | null, { fit, orDefault, briefing = {}, edits, push }: {
     fit?: boolean; orDefault?: boolean; briefing?: RouteBriefing; edits?: Edits; push?: boolean
-  }): void {
+  }): ReturnType<typeof createRoutePlanner> | null {
     const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
-    if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
+    if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return null;
     suspended = null;
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
@@ -625,7 +625,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         setOfflineRoute(on ? encodeRoute(shown) : null); routeOffline.value = on; deps.routeOffline?.(on);
       },
       retryOffline: () => deps.retryPacks?.(),
-      closed: () => { close(true); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
+      closed: () => { close(true); ops.writeUrl('replace'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
     }, points, !given, briefing, edits);
     remember(points);
     ctx.live.channels.push(planner);
@@ -646,6 +646,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     // fitBounds fires moveend synchronously and replaces the current history entry.
     if (push) ops.writeUrl('push');
     if (given && fit) settling = fitSettled(map, points, host);
+    return planner;
   }
 
   /** The route on screen is the one the URL carries and the Route button reopens; the route kept offline follows `offlineAfter`. */
@@ -679,7 +680,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
 
   return {
     toggle() {
-      if (planner) { close(true); ops.writeUrl('push'); return; }
+      if (planner) { close(true); ops.writeUrl('replace'); return; }
       // The last route comes back only where the map already shows it: the button never moves the map.
       const map = ctx.live.map, kept = readStored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
       open(map && last && inView(map, last) ? last : null, { orDefault: true, push: true });
@@ -693,6 +694,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         ...(at.altitude !== undefined && Number.isFinite(at.altitude) ? { launchAltM: at.altitude } : {})
       };
       if (planner && inView(map, planner.points())) { planner.add(point); return; }
+      if (!planner && suspended && inView(map, suspended.points)) {
+        const draft = suspended;
+        const restored = open(draft.points, { briefing: draft.briefing, edits: draft.edits, push: false });
+        restored?.add(point);
+        return;
+      }
       // A route off screen (the map moved to another place) gives way to a new one here.
       if (planner) close();
       const start = map.project([point.lon, point.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
@@ -707,12 +714,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const draft = { encoded: encodedNow, points: planner.points(), edits: planner.edits(), briefing: planner.briefing() };
       suspended = draft;
       close();
-      if (!push) return;
-      ops.writeUrl('push');
+      if (push) ops.writeUrl('push');
       return () => {
         // Back or another route may already have taken over.
         if (suspended !== draft || ctx.aborted()) return;
-        open(draft.points, { fit: true, briefing: draft.briefing, edits: draft.edits, push: true });
+        open(draft.points, { fit: true, briefing: draft.briefing, edits: draft.edits, push: false });
+        ops.writeUrl('replace');
       };
     },
     restore(encoded, fit, briefing = {}, pushIfCurrent) {

@@ -132,6 +132,57 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
   }
 });
 
+it('appends to a suspended in-view route on fromPoint instead of wiping it, and closes with replace instead of push', async () => {
+  const win = new Window();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div><button id="route-button"></button>';
+  document.body.append(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.value,
+    build: () => null, selectedFrame: () => null, state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: {} },
+    live: { map: mockMap(root), channels: [] }
+  } as unknown as PreviewContext;
+  const writeUrl = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, c = { lat: 45.7, lon: 8.7 };
+    const initial = encodeRoute([a, b]);
+    const appended = encodeRoute([a, b, c]);
+    session.restore(initial, false);
+    session.suspend(false);
+    expect(session.encoded()).toBeNull();
+
+    writeUrl.mockClear();
+    session.fromPoint({ ...c, name: 'Peak' });
+    expect(session.encoded()).toBe(appended);
+
+    // Undo removes the appended turnpoint, proving the suspended route was restored with its turnpoints intact.
+    const undo = () => root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+    await vi.waitFor(() => expect(undo().disabled).toBe(false));
+    undo().click();
+    expect(session.encoded()).toBe(initial);
+
+    // Closing via toggle uses replace (never pushes a closed entry).
+    writeUrl.mockClear();
+    session.toggle();
+    expect(session.encoded()).toBeNull();
+    expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
 describe('route planner model switch and date shift', () => {
   it('keeps out-of-horizon departure unshifted across model switch, restores on switch-back, and binds strip and URL on explicit shift', async () => {
     const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
