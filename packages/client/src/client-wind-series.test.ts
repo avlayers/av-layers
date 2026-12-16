@@ -171,3 +171,39 @@ it('reports completed windows before later packs and bounds the whole fill', asy
   expect(stalled.cancel).toHaveBeenCalledOnce();
   expect(progress).toHaveBeenCalledOnce();
 });
+
+it('shares one in-flight layout read across callers and survives one caller aborting', async () => {
+  resetSeriesWarmCache();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    if (!String(input).endsWith('/series')) return new Response(null, { status: 404 });
+    await gate;
+    return jsonResponse({ frames: ['f0', 'f1'], kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] });
+  });
+  const source = target(fetchImpl), pinned = build(), first = new AbortController();
+  const a = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: first.signal });
+  const b = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+  first.abort();
+  await a;
+  release();
+  await b;
+  const urls = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
+  expect(urls.filter(path => path.endsWith('/series'))).toHaveLength(1);
+  expect(urls.filter(path => path.endsWith('/series/pack'))).toHaveLength(1);
+});
+
+it('retries a layout read that rejected', async () => {
+  resetSeriesWarmCache();
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError('network'))
+    .mockResolvedValueOnce(jsonResponse({ frames: ['f0', 'f1'], kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] }))
+    .mockResolvedValue(new Response(null, { status: 404 }));
+  const source = target(fetchImpl), pinned = build();
+  await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  const urls = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
+  expect(urls.filter(path => path.endsWith('/series'))).toHaveLength(2);
+  expect(urls.at(-1)).toMatch(/\/series\/pack$/);
+});

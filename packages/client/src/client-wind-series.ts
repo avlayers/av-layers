@@ -10,11 +10,13 @@ import { SERIES_INDEX_LIMIT, seriesPlaneBytes, untransposeSeriesWindow, windSeri
 const ABSENT_MS = 60_000;
 const layouts = new Map<string, { layout: WindSeriesLayout; until: number }>();
 const absentUntil = new Map<string, number>();
+const pending = new Map<string, Promise<WindSeriesLayout | null>>();
 
 /** @internal */
 export function resetSeriesWarmCache(): void {
   layouts.clear();
   absentUntil.clear();
+  pending.clear();
 }
 
 interface SeriesWarmRequest {
@@ -86,9 +88,28 @@ export async function warmSeriesWindow(request: SeriesWarmRequest): Promise<void
   finally { clearTimeout(timer); }
 }
 
-async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal | undefined): Promise<WindSeriesLayout | null> {
+/** Shares one in-flight `/series` read per build; each caller's signal ends only its own wait. */
+async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
+  signal.throwIfAborted();
   const cached = layouts.get(key);
   if (cached && cached.until > Date.now()) return cached.layout;
+  let shared = pending.get(key);
+  if (!shared) {
+    const timeout = new AbortController(), timer = setTimeout(() => timeout.abort(new DOMException('Series layout timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
+    const settled: Promise<WindSeriesLayout | null> = readLayout(source, build, key, timeout.signal).finally(() => {
+      clearTimeout(timer);
+      if (pending.get(key) === settled) pending.delete(key);
+    });
+    pending.set(key, shared = settled);
+  }
+  return new Promise<WindSeriesLayout | null>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
   const { model, buildId } = build.manifest;
   const url = `${source.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/series`;
   const { status, body } = await readSeries(source, url, 'application/json', SERIES_INDEX_LIMIT, signal);
