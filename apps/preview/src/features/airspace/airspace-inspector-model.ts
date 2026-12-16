@@ -103,7 +103,7 @@ export function chartFloorM(scale: AirspaceScaleId, units: UnitSystem, lowestM: 
   if (lowestM === null || !(lowestM > 0)) return 0;
   const { step, unitM } = tickStep(scale, units), half = step / 2;
   const highest = scaleCeilingM(scale) / unitM - step;
-  return Math.max(0, Math.floor(Math.min(lowestM / unitM, highest) / half) * half) * unitM;
+  return Math.floor(Math.min(lowestM / unitM, highest) / half) * half * unitM;
 }
 
 /** Altitude grid ticks from `floorM` (from `chartFloorM`) up to the scale top in the active unit system. */
