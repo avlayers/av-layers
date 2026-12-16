@@ -13,6 +13,7 @@ import * as maintenance from '../apps/batch/src/maintenance.js';
 import * as publication from '../apps/batch/src/publication.js';
 import * as storage from '../apps/batch/src/storage.js';
 import { fixtureManifestV5 } from '~tests/forecast-fixture.js';
+import { probeCandidate } from './candidate-probe.js';
 import { ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
@@ -35,6 +36,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
+vi.mock('./candidate-probe.js', async importOriginal => ({ ...await importOriginal<typeof import('./candidate-probe.js')>(), probeCandidate: vi.fn() }));
 vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: vi.fn() }));
 vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
@@ -171,6 +173,7 @@ it.each(['verified', 'failed', 'missing', 'slow', 'superseded', 'skipped'])('jou
   const run = maintenance.maintenanceWorkflow;
   vi.spyOn(maintenance, 'maintenanceWorkflow').mockImplementation(options => run({ ...options, receiptPath }));
   vi.spyOn(publication, 'rollback').mockImplementation(async (_store, _model, _target, _authority, _now, options) => {
+    expect(typeof options?.preflight).toBe(outcome === 'skipped' ? 'undefined' : 'function');
     options!.onPointerOutcome!('confirmed');
     options!.onActivation!({ epoch: 1, activation });
   });
@@ -190,6 +193,35 @@ it.each(['verified', 'failed', 'missing', 'slow', 'superseded', 'skipped'])('jou
     expect(probe).toHaveBeenCalledTimes(['missing', 'skipped'].includes(outcome) ? 0 : 1);
     expect(put).toHaveBeenCalledTimes(outcome === 'verified' ? 1 : 0);
     if (outcome === 'slow' || outcome === 'superseded') expect(log).toHaveBeenCalledWith(expect.stringMatching(`^::warning::.*${outcome}`));
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('probes the rollback candidate before moving the pointer when API_BASE_URL is set', async () => {
+  const manifest = fixtureManifestV5(), { model, buildId, cycle, expiresAt } = manifest;
+  const entry = { buildId, cycle, expiresAt, manifestKey: `builds/${model}/${buildId}/manifest.json` };
+  const dir = mkdtempSync(join(tmpdir(), 'av-rollback-preflight-')), receiptPath = join(dir, 'maintenance.json');
+  const storeMock = { get: vi.fn(), put: vi.fn(), head: vi.fn(), list: vi.fn(), delete: vi.fn() };
+  stubEnv({ ...inputs, ...workflow, ACTION: 'rollback', MODEL: model, BUILD_ID: buildId, API_BASE_URL: base.API_BASE_URL });
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(storage, 'r2Storage').mockReturnValue(storeMock);
+  const run = maintenance.maintenanceWorkflow;
+  vi.spyOn(maintenance, 'maintenanceWorkflow').mockImplementation(options => run({ ...options, receiptPath }));
+  const probe = vi.mocked(probeCandidate).mockReset().mockRejectedValueOnce(new Error('candidate probe failed'));
+  vi.spyOn(publication, 'rollback').mockImplementation(async (_store, _model, _target, _authority, _now, options) => {
+    expect(options?.preflight).toBeTypeOf('function');
+    await options!.preflight!(manifest, entry, 'a'.repeat(64));
+    options!.onPointerOutcome!('confirmed');
+  });
+  try {
+    await expect(runOperation('maintenance')).rejects.toThrow('candidate probe failed');
+    expect(probe).toHaveBeenCalledOnce();
+    expect(probe).toHaveBeenCalledWith(
+      expect.objectContaining({ store: storeMock, apiBaseUrl: base.API_BASE_URL, signal: expect.any(AbortSignal) }),
+      { manifest, entry, digest: 'a'.repeat(64) }
+    );
+    expect(JSON.parse(readFileSync(receiptPath, 'utf8'))).toMatchObject({ status: 'failed', rollbackOutcome: 'not-attempted', servingOutcome: 'skipped' });
   } finally {
     vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true });
   }

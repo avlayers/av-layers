@@ -8,10 +8,11 @@ import { getProduct, type Environment } from '@av/contracts/models';
 import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { seriesWorkflowAuthority, workflowAuthority, type PublicationAuthority } from '../apps/batch/src/authority.js';
-import type { RecordedActivation } from '../apps/batch/src/publication.js';
+import type { Preflight, RecordedActivation } from '../apps/batch/src/publication.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { confirmActivation } from './activation-confirm.js';
+import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
@@ -401,28 +402,33 @@ async function superseded(): Promise<boolean> {
   return true;
 }
 
-function rollbackCheck(store: ObjectStorage, { model, environment }: PublicationAuthority) {
+function rollbackCheck(store: ObjectStorage, authority: PublicationAuthority) {
+  const { model, environment } = authority;
   if (!process.env.API_BASE_URL) {
     console.warn(JSON.stringify({ event: 'rollback-confirmation-skipped', model, reason: 'API_BASE_URL unset' }));
-    return;
+    return {};
   }
   const apiBaseUrl = workerOrigin(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, loadWranglerConfig()[environment].name);
-  return async (recorded: RecordedActivation, signal: AbortSignal) => {
-    const { buildId, cycle, seq } = recorded.activation;
-    const { status, probeError, receiptWritten, receiptError } = await confirmActivation({
-      store, environment, model, recorded, apiBaseUrl, signal,
-      async probe() {
-        const object = await store.get(`builds/${model}/${buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES, signal);
-        if (!object) throw new Error('Rollback manifest missing');
-        const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
-        if (manifest.model !== model || manifest.buildId !== buildId || manifest.cycle !== cycle) throw new Error('Rollback manifest does not match activation');
-        await verifyPublishedForecast({ baseUrl: apiBaseUrl, manifest, signal });
-      }
-    });
-    console.log(JSON.stringify({ event: 'rollback-confirmation', model, buildId, epoch: recorded.epoch, seq, status, receiptWritten, receiptError }));
-    if (status === 'failed') throw probeError ?? new Error('Rollback serving check failed');
-    if (status !== 'verified') console.log(`::warning::Rollback serving check ${status} for ${model} ${buildId}`);
-    return status;
+  return {
+    preflight: (...[manifest, entry, digest, signal]: [...Parameters<Preflight>, AbortSignal]) =>
+      probeCandidate({ store, authority, apiBaseUrl, signal }, { manifest, entry, digest }),
+    confirmServing: async (recorded: RecordedActivation, signal: AbortSignal) => {
+      const { buildId, cycle, seq } = recorded.activation;
+      const { status, probeError, receiptWritten, receiptError } = await confirmActivation({
+        store, environment, model, recorded, apiBaseUrl, signal,
+        async probe() {
+          const object = await store.get(`builds/${model}/${buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES, signal);
+          if (!object) throw new Error('Rollback manifest missing');
+          const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
+          if (manifest.model !== model || manifest.buildId !== buildId || manifest.cycle !== cycle) throw new Error('Rollback manifest does not match activation');
+          await verifyPublishedForecast({ baseUrl: apiBaseUrl, manifest, signal });
+        }
+      });
+      console.log(JSON.stringify({ event: 'rollback-confirmation', model, buildId, epoch: recorded.epoch, seq, status, receiptWritten, receiptError }));
+      if (status === 'failed') throw probeError ?? new Error('Rollback serving check failed');
+      if (status !== 'verified') console.log(`::warning::Rollback serving check ${status} for ${model} ${buildId}`);
+      return status;
+    }
   };
 }
 
@@ -489,8 +495,8 @@ export async function runOperation(command: string): Promise<void> {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);
       const authority = workflowAuthority();
-      const confirmServing = action === 'rollback' ? rollbackCheck(store, authority) : undefined;
-      const receipt = await maintenanceWorkflow({ action, model, buildId, authority, store, confirmServing });
+      const { preflight, confirmServing } = action === 'rollback' ? rollbackCheck(store, authority) : {};
+      const receipt = await maintenanceWorkflow({ action, model, buildId, authority, store, preflight, confirmServing });
       console.log(JSON.stringify(receipt));
       if (receipt.report && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, (await import('../apps/batch/src/storage-report.js')).storageSummary(receipt.report));
     }

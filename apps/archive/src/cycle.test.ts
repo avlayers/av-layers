@@ -415,7 +415,8 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     };
     live.raw.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(rolledOffPointer, MAX_MANIFEST_BYTES), etag: 'ptr-gfs-2' });
 
-    // Add a new station so rosterHash changes (causing gfsBuildId to also get a second generation extracted!).
+    // Add a new station so rosterHash changes: already-archived gfsBuildId must NOT be re-extracted,
+    // while new rolledOffBuildId IS extracted under the updated roster.
     archive.raw.set('rosters/v1/production/stations-active.json', {
       bytes: Buffer.from(JSON.stringify([{
         sourceNetwork: 'madis',
@@ -444,8 +445,10 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
       now: () => Date.parse('2026-12-15T08:35:00.000Z')
     });
     expect(lateRun.failures).toEqual([]);
-    // Rolled-off recoverable build sorted BEFORE unexpired retained gfsBuildId!
-    expect(lateRun.pointsExtracted.map(p => p.buildId)).toEqual([rolledOffBuildId, gfsBuildId]);
+    // Only the new recoverable rolledOffBuildId is extracted; already-archived gfsBuildId keeps its existing generation.
+    expect(lateRun.pointsExtracted.map(p => p.buildId)).toEqual([rolledOffBuildId]);
+    const gfsGenerations = [...archive.raw.keys()].filter(k => k.startsWith(`runs/production/gfs/${gfsBuildId}/`) && k.endsWith('/manifest.json'));
+    expect(gfsGenerations).toHaveLength(1);
     // Auto-compaction merged late arrival into seq 2 without Duplicate buildId error!
     expect(lateRun.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-14', seq: 2 })]);
   });

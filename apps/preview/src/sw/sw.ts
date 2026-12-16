@@ -69,7 +69,7 @@ async function shell(request: Request): Promise<Response> {
 }
 
 /**
- * Network-first launch detail HTML so live previews and real 404s pass through, falling back to
+ * Network-first launch directory and detail HTML so live previews and real 404s pass through, falling back to
  * the precached launch shell when the fetch fails, returns 5xx, or stalls past `LAUNCH_WAIT_MS`.
  */
 async function launchPage(request: Request): Promise<Response> {
@@ -113,7 +113,7 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate') {
     const wait = () => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)).then(killSwitch);
-    const launch = /^\/launches\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?)\/?$/i.test(url.pathname);
+    const launch = /^\/launches\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?)\/?$/i.test(url.pathname) || /^\/launches\/?$/.test(url.pathname);
     if (!launch && url.pathname !== '/' && url.pathname !== SHELL) {
       event.waitUntil(wait());
       return;

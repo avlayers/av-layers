@@ -685,6 +685,20 @@ export interface RunArchiveCycleSummary {
  *    - Optionally extract deduplicated native atmospheric profiles.
  * 4. Compact a requested UTC cycle date, or auto-compact missed UTC dates strictly after each model's persisted compaction checkpoint up through yesterday (once current UTC hour >= 06, bounded by `maxCompactDaysPerCycle`).
  */
+async function hasPointGenerationManifest(
+  archiveStore: ArchiveReadStore,
+  environment: 'staging' | 'production',
+  model: ModelId,
+  buildId: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const prefix = `runs/${environment}/${model}/${buildId}/`;
+  for (const { key } of await archiveStore.list(prefix, signal, { delimiter: '/' })) {
+    if (key.endsWith('/') && await archiveStore.head(`${key}manifest.json`, signal)) return true;
+  }
+  return false;
+}
+
 export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<RunArchiveCycleSummary> {
   const {
     liveStore,
@@ -876,7 +890,9 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
           omitUncoveredPoints: true
         });
         const pointManKey = `runs/${environment}/${model}/${buildId}/${genHash}/manifest.json`;
-        if (!(await archiveStore.head(pointManKey, signal))) {
+        const alreadyExtracted = Boolean(await archiveStore.head(pointManKey, signal))
+          || (cand.status === 'archived' && await hasPointGenerationManifest(archiveStore, environment, model, buildId, signal));
+        if (!alreadyExtracted) {
           const genMan = await extractBuildPoints({
             liveStore,
             archiveStore,

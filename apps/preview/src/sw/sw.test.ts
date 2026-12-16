@@ -142,12 +142,15 @@ describe('service worker shell() precache-first', () => {
     });
     precacheStore.set('/launches.html', 'directory');
     const read = (path: string) => worker.dispatchFetch(navigateRequest(path)).response;
+    expect(await (await read('/launches')!).text()).toBe('site');
+    expect(await (await read('/launches/')!).text()).toBe('site');
     expect(await (await read('/launches/site')!).text()).toBe('site');
     expect((await read('/launches/unknown')!).status).toBe(404);
     online = false;
-    for (const path of ['/launches/site?t=1', '/launches/%4040%2C-100']) expect(await (await read(path)!).text()).toBe('directory');
-    for (const path of ['/launches', '/launches/foo/bar', '/launches/@..,2', '/launches/file.js', '/404.html', '/assets/missing.js']) expect(read(path)).toBeUndefined();
+    for (const path of ['/launches', '/launches/', '/launches/site?t=1', '/launches/%4040%2C-100']) expect(await (await read(path)!).text()).toBe('directory');
+    for (const path of ['/launches/foo/bar', '/launches/@..,2', '/launches/file.js', '/404.html', '/assets/missing.js']) expect(read(path)).toBeUndefined();
     precacheStore.delete('/launches.html');
+    await expect(read('/launches')).rejects.toThrow('offline');
     await expect(read('/launches/site')).rejects.toThrow('offline');
   });
 
@@ -280,22 +283,38 @@ describe('service worker shell() precache-first', () => {
     expect(harness.dispatchFetch(navigateRequest('/')).response).toBeUndefined();
   });
 
-  it('runs killSwitch on standalone /launches navigations without intercepting the HTML navigation', async () => {
+  it('runs killSwitch on /launches directory navigations and unintercepted navigations', async () => {
     const harness = await bootWorker(async input => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url === '/sw-off.json') return Response.json({ off: true });
       return new Response('launches');
     });
+    precacheStore.set('/launches.html', 'saved-launch-shell');
 
-    const nav = harness.dispatchFetch(navigateRequest('/launches'));
+    const dirNav = harness.dispatchFetch(navigateRequest('/launches'));
+    expect(await (await dirNav.response!).text()).toBe('launches');
+    expect(dirNav.waitUntil).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(dirNav.waitUntil);
+
+    expect(harness.unregisterSpy).toHaveBeenCalledOnce();
+    expect(harness.deletedCaches).toEqual(['av-shell-v1', 'av-build-a']);
+
+    const unintercepted = await bootWorker(async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/sw-off.json') return Response.json({ off: true });
+      return new Response('not found', { status: 404 });
+    });
+    const nav = unintercepted.dispatchFetch(navigateRequest('/404.html'));
     expect(nav.response).toBeUndefined();
     expect(nav.waitUntil).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(2_000);
     await Promise.all(nav.waitUntil);
 
-    expect(harness.unregisterSpy).toHaveBeenCalledOnce();
-    expect(harness.deletedCaches).toEqual(['av-shell-v1', 'av-build-a']);
+    expect(unintercepted.unregisterSpy).toHaveBeenCalledOnce();
+    expect(unintercepted.deletedCaches).toEqual(['av-shell-v1', 'av-build-a']);
   });
 
   it('falls back to network only when precache misses', async () => {
