@@ -6,7 +6,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { validatedCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
-import type { PreviewOps } from './display-ops';
+import { pinShownHour, type PreviewOps } from './display-ops';
 import type { PreviewCommands } from './preview-commands';
 import type { Site } from '../features/sites/site-catalog';
 import { zoneClock } from './overlay-status';
@@ -120,6 +120,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       const prevPendingSite = state.pendingSite, prevArriving = state.arriving;
       if (away) { state.pendingSite = null; state.pendingPointView = null; state.arriving = false; }
+      // The next model opens on the hour on screen.
+      if (model !== AUTO_MODEL_ID) pinShownHour(ctx);
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
       const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
       const committed = switched === true || (switched === undefined && ctx.intent().model === model);
@@ -427,10 +429,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Broad places/towns and the download view only frame the map: no forecast opens over them.
       const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
       if (openCard) {
-        if (!ctx.intent().requestedTime) {
-          const validTime = ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
-          if (validTime) writer.intent({ requestedTime: validTime });
-        }
+        pinShownHour(ctx);
         live.point.close();
         state.pendingSite = at;
         state.pendingPointView = null;

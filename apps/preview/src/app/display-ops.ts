@@ -48,6 +48,13 @@ export interface PreviewOps {
   openPendingSite(): Promise<void>;
 }
 
+/** Auto with no hour asked follows the clock; this makes the hour on screen the request, so the next build opens on it. */
+export function pinShownHour(ctx: Pick<PreviewContext, 'store' | 'intent' | 'build' | 'selectedFrame'>): void {
+  if (ctx.intent().requestedTime) return;
+  const validTime = ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+  if (validTime) ctx.store.writer.intent({ requestedTime: validTime });
+}
+
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
 export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer, view } = ctx.store, { live, state } = ctx;
