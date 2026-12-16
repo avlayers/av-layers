@@ -8,7 +8,7 @@ import { WRF_ZARR_CYCLE, WRF_ZARR_FIXTURE } from '../../../../scripts/fixtures/w
 import { createWrfFixtureStore } from '../../../../scripts/fixtures/wrf-zarr-store.js';
 import ready from '../../../../scripts/fixtures/wrf-zarr/_ready.json' with { type: 'json' };
 import oracle from '../../../../scripts/fixtures/wrf-zarr/oracle.json' with { type: 'json' };
-import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
+import { contract } from './ready.js';
 import { useTempDirs } from '../../../../tests/temp-dirs.js';
 
 const temp = useTempDirs();

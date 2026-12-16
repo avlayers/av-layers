@@ -1,9 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ArrayMetadata } from 'zarrita';
 import { parseBoundedJson, sameGrid } from '@av/contracts';
-import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { runConcurrent } from '../concurrent.js';
-import { COORDINATES, type WrfRun } from './ready.js';
+import { contract, COORDINATES, type WrfRun } from './ready.js';
 
 /** Validate the sole supported producer layout before decoding any weather arrays. */
 export async function validateMetadata(run: WrfRun): Promise<ReadonlyMap<string, ArrayMetadata<'float32'>>> {

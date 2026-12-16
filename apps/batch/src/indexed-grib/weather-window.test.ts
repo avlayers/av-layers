@@ -17,7 +17,7 @@ import { decodePackedWindChunk, normalizedWindColumn, samplePackedWindColumns } 
 import { normalizedFixtureFrame } from '../../../../scripts/fixtures/normalized-provider.js';
 import { createWindDataWriter } from '../wind-data.js';
 import type { WholeDomainPrepared } from '../whole-domain/prepare.js';
-import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
+import { contract } from '../wrf-zarr/ready.js';
 import { indexedGribCompanionSpecs, indexedGribCurrentSpecs } from './fields.ts';
 import { indexedGribWindowStart } from './intervals.ts';
 import { indexedSource } from './source.ts';

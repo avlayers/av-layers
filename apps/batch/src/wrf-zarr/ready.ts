@@ -5,6 +5,9 @@ import { forecastSourcePinSchema, type ForecastSourcePin, type ForecastSourceSto
 import { privateUpstreamPrefix, sourceCycle, sourceCycleParts, sourceModelId } from '../source.js';
 import { sha256 } from '../local-file.js';
 
+/** The av-wrf wire contract, imported once for batch. */
+export { contract };
+
 const digest = z.string().regex(/^[a-f0-9]{64}$/), timestamp = z.iso.datetime();
 const times = z.array(timestamp).min(1).max(MAX_SAMPLE_VALUES);
 const receiptSchema = z.strictObject({
