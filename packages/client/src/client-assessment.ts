@@ -1,6 +1,6 @@
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
-import { decodeStarReason, shownStars, STAR_RATING_PARAMETERS, STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
+import { decodeStarReason, shownStars, STAR_RATING_PARAMETERS, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
   type StarFactor } from '@av/soaring';
 import type { FrameSample, PinnedBuild } from './client-types.ts';
 
@@ -42,8 +42,12 @@ export interface HourAssessment {
   readonly missing: readonly MissingCheck[];
   /** `read`: the reason holds every wind hazard and the wind-profile check (star method v8); `unknown` before, where it names the first wind hazard only. */
   readonly windChecks: 'read' | 'unknown';
-  /** Corroborated low-cloud cap below `missingHazardDataStars` (bit 12 on star method v13+, else `factor === 'low-cloud'`). */
+  /** Corroborated low-cloud deck (bit 12 on star method v13+, decoupled from cap in v15+, else `factor === 'low-cloud'`). */
   readonly lowCloud: boolean;
+  /** True when the 15 km hazard neighbourhood clipped a grid edge or missing donor (bit 13 on star method v15+). */
+  readonly boundaryIncomplete: boolean;
+  /** Whether star-rating-reason certifies CAPE/gust/rain completeness (bit 14 on star method v15+): `'read'` when all present, `'missing'` when any was null, `'unknown'` on pre-v15 or unread reason. */
+  readonly hazardInputs: 'read' | 'missing' | 'unknown';
   readonly gust: Reading<{ readonly kmh: number }>;
   readonly rain: Reading<{ readonly mmPerHour: number }>;
   readonly cape: Reading<{ readonly jkg: number }>;
@@ -55,7 +59,7 @@ export interface HourAssessment {
  * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). Bit 12 (`STAR_CHECK_LOW_CLOUD`) starts at v13.
  * Read through `decodeStarReason(code).checks`.
  */
-const WIND_CHECKS_STAR_METHOD_VERSION = 8, LOW_CLOUD_CHECK_STAR_METHOD_VERSION = 13;
+const WIND_CHECKS_STAR_METHOD_VERSION = 8, LOW_CLOUD_CHECK_STAR_METHOD_VERSION = 13, V15_CHECKS_STAR_METHOD_VERSION = 15;
 const WIND_CHECKS: readonly (readonly [number, HazardId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
 /** The star method's version from its id (`nativeMethodId('star-rating')`); 0 for an id of any other shape, so the bits stay unread. */
 const starMethodVersion = (methodId: string | undefined): number => Number(/^native-star-rating(?:-model-levels)?-v(\d+)$/.exec(methodId ?? '')?.[1] ?? 0);
@@ -79,15 +83,15 @@ const read = (frame: Frame, layer: LayerId): number | null | undefined => {
 };
 
 /** What the build says once: which check bits its reasons carry. */
-type BuildFacts = { readonly windChecks: boolean; readonly lowCloudCheck: boolean };
-const NO_BUILD: BuildFacts = { windChecks: false, lowCloudCheck: false };
+type BuildFacts = { readonly windChecks: boolean; readonly lowCloudCheck: boolean; readonly v15Checks: boolean };
+const NO_BUILD: BuildFacts = { windChecks: false, lowCloudCheck: false, v15Checks: false };
 const facts = new WeakMap<PinnedBuild, BuildFacts>();
 function buildFacts(build: PinnedBuild | null): BuildFacts {
   if (!build) return NO_BUILD;
   let known = facts.get(build);
   if (!known) {
     const version = starMethodVersion(build.manifest.descriptors?.layers?.['star-rating']?.methodId);
-    known = { windChecks: version >= WIND_CHECKS_STAR_METHOD_VERSION, lowCloudCheck: version >= LOW_CLOUD_CHECK_STAR_METHOD_VERSION };
+    known = { windChecks: version >= WIND_CHECKS_STAR_METHOD_VERSION, lowCloudCheck: version >= LOW_CLOUD_CHECK_STAR_METHOD_VERSION, v15Checks: version >= V15_CHECKS_STAR_METHOD_VERSION };
     facts.set(build, known);
   }
   return known;
@@ -116,12 +120,15 @@ export function hourStars(frame: Frame): Pick<HourAssessment, 'status' | 'stars'
  */
 export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessment {
   const { status, stars, hazard, rated, gust, rain, gusts, raining } = rating(frame);
-  const { windChecks, lowCloudCheck } = buildFacts(build);
+  const { windChecks, lowCloudCheck, v15Checks } = buildFacts(build);
   const reason = rated ? read(frame, 'star-rating-reason') : null;
   const decoded = reason == null ? null : decodeStarReason(reason);
   const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, checks = windChecks ? decoded?.checks ?? 0 : 0;
   const limit = hazard && factor ? factor : gusts ? 'gusts' : raining ? 'rain' : stars === 5 ? null : factor;
   const lowCloud = lowCloudCheck ? (checks & STAR_CHECK_LOW_CLOUD) !== 0 : factor === 'low-cloud';
+  const boundaryIncomplete = v15Checks && (checks & STAR_CHECK_BOUNDARY_INCOMPLETE) !== 0;
+  const hazardInputs: HourAssessment['hazardInputs'] = !v15Checks || decoded === null ? 'unknown'
+    : (checks & STAR_CHECK_HAZARD_INPUT_MISSING) !== 0 ? 'missing' : 'read';
   const storm = read(frame, 'storm-level');
   const bolt = storm == null ? 0 : storm >= PRECIP_LIGHTNING ? 3 : storm >= PRECIP_STORM ? 2 : 0, level = bolt || null;
   const stormLevel = storm === undefined ? ABSENT : storm === null ? UNKNOWN : LEVELS[bolt];
@@ -151,7 +158,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   if (factor === 'storms') advisories.push('storm-risk');
   if (flags & STAR_FLAG_WET) advisories.push('wet');
   return {
-    status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown', lowCloud,
+    status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown', lowCloud, boundaryIncomplete, hazardInputs,
     gust: gust === undefined ? UNREAD : gust === null ? MISSING : { state: 'value', kmh: gust * 3.6 },
     rain: rain === undefined ? UNREAD : rain === null ? MISSING : { state: 'value', mmPerHour: rain },
     cape: cape === undefined ? UNREAD : cape === null ? MISSING : { state: 'value', jkg: cape },
@@ -168,7 +175,11 @@ export const boltLevel = (assessment: Pick<HourAssessment, 'hazards'>): 2 | 3 | 
 /** A verified clear hour includes every weather check, even at night and at zero stars. */
 export function checkedHour(a: HourAssessment): 'warning' | 'clear' | 'unknown' {
   if (a.status === 'hazard' || a.hazards.length) return 'warning';
+  const certified = a.hazardInputs === 'read';
+  const rawOk = a.hazardInputs !== 'missing'
+    && (a.gust.state === 'value' || (certified && a.gust.state === 'unread'))
+    && (a.rain.state === 'value' || (certified && a.rain.state === 'unread'))
+    && (a.cape.state === 'value' || (certified && a.cape.state === 'unread'));
   return a.status === 'valid' && a.factor && a.factor !== 'hazard-data-missing' && !a.missing.length &&
-    a.windChecks === 'read' && a.gust.state === 'value' && a.rain.state === 'value' && a.cape.state === 'value' &&
-    a.stormLevel.kind === 'level' ? 'clear' : 'unknown';
+    a.windChecks === 'read' && rawOk && a.stormLevel.kind === 'level' ? 'clear' : 'unknown';
 }

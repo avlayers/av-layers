@@ -124,7 +124,9 @@ export function renderWindgramSvg(
       ? '<title>Inversion</title>'
       : field.className.startsWith('wg-wave-')
         ? '<title>Stable ascent</title>'
-        : '';
+        : field.className.startsWith('wg-subsidence-')
+          ? '<title>Subsidence</title>'
+          : '';
     parts.push(
       `<path d="${escape(field.path)}" class="${escape(field.className)}" fill-rule="evenodd"${field.className === 'windgram-missing' ? ` fill="url(#${id}-missing)"` : ''}>${fieldTitle}</path>`,
     );

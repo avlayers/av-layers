@@ -49,6 +49,8 @@ export interface RouteSampleValues {
   readonly weatherCap?: RouteWeatherCap | null;
   /** True when `checkedHour` is not `'clear'` on a non-hazard sample (e.g. packed inputs omitting gust/CAPE, missing storm-level, or pre-v8 wind checks). */
   readonly hazardChecksIncomplete?: boolean;
+  /** True when the 15 km hazard neighbourhood clipped a grid edge or missing donor (`HourAssessment.boundaryIncomplete`). */
+  readonly boundaryIncomplete?: boolean;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -91,6 +93,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
     ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
+    ...(hour.boundaryIncomplete ? { boundaryIncomplete: true } : {}),
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
     lowCloudPercent: read('cloud-cover-low'), precipMmHr
   };

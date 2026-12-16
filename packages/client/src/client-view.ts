@@ -202,6 +202,8 @@ export interface PointCardValues {
   readonly cloudBase: boolean;
   /** Peak net climb (`cappedPeakNetClimbMps`); null at or below zero, or when cloud base leaves no climbable subcloud depth. */
   readonly climbMps: number | null;
+  /** True when dry climbing thermals (`climbMps >= 0.2`) have low buoyancy/shear ratio (`<= 0.35`). */
+  readonly sheared?: boolean;
   /** The model finds no usable lift here: a forecast, not missing data. */
   readonly noLift: boolean;
   /** Null on a build without the star rating. */
@@ -370,7 +372,7 @@ export function pointCardValues(
   options?: { readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null },
 ): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
-  const gustMps = read('wind-gust-10m'), precipMmHr = read('precip-rate');
+  const rawGustMps = read('wind-gust-10m'), precipMmHr = read('precip-rate');
   const precipWindowH = build && precipMmHr !== null ? precipWindowHours(build, frame) : null;
   const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
   // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
@@ -396,10 +398,16 @@ export function pointCardValues(
     ? (cloudLimitM !== null && Number.isFinite(cloudLimitM) ? Math.min(thermalTopM, cloudLimitM) : thermalTopM)
     : (ceiling?.m ?? null);
   const bands = profileBandWinds(frame.profile, { ...wind, uMps: wind10mU, vMps: wind10mV }, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
+  const gustMps = rawGustMps !== null && wind.speedMps !== null ? Math.max(rawGustMps, wind.speedMps) : rawGustMps;
+  const climbMps = usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null;
+  const bs = derived?.buoyancyShearRatio;
+  const sheared = !noLift && climbMps !== null && climbMps >= 0.2
+    && !(precipMmHr !== null && precipMmHr > 0.04)
+    && bs != null && Number.isFinite(bs) && bs <= 0.35;
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
-    launchGustKmh: gustMps !== null ? launchGustKmh(gustMps) : null,
-    gustWindowH: build && gustMps !== null ? gustWindowHours(build, frame) : null,
+    launchGustKmh: rawGustMps !== null ? launchGustKmh(rawGustMps) : null,
+    gustWindowH: build && rawGustMps !== null ? gustWindowHours(build, frame) : null,
     precipWindowH,
     ...(precipOutlook ? { precipOutlook: true } : {}),
     aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
@@ -407,7 +415,8 @@ export function pointCardValues(
     modelGroundM: frame.profile?.modelTerrainM ?? null,
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
-    climbMps: usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null,
+    climbMps,
+    ...(sheared ? { sheared: true } : {}),
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),
     noLift, stars
   };

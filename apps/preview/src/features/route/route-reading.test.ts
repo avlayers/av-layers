@@ -892,15 +892,24 @@ describe('route reading', () => {
     expect(mixed.towardDeg).toBeCloseTo(90, 6);
   });
 
-  it('degrades low-cloud capped samples to weak while preserving precedence and controls (#474)', () => {
+  it('rates low-cloud columns as advisory and suppresses verified crux clearance (#474, #576)', () => {
     const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
     const two = [sample(0), sample(10_000)];
+    const flatLine = { groundAt: [0, 5_000, 10_000], ground: [350, 350, 350], cumulative: [0, 10_000], turnpointGround: [350, 350] };
 
-    // Trapped stratus column (1★, factor: 'low-cloud', 2,600 m dry top, +2.6 m/s) degrades 'good' to 'weak' without fabricating a low ceiling.
+    // Trapped stratus column (lowCloud: true, 2,600 m dry top, +2.6 m/s) rates 'advisory' ('low-cloud') and suppresses verified crux clearance.
     const stratus = value({ liftMslM: 2600, liftAglM: 2250, climbMps: 2.6, cloudBaseM: null, lowCloud: true });
     expect(usableCeilingM(stratus)).toBe(2600);
-    expect(condition(stratus, 350)).toBe('weak');
-    expect(verdict(two, [stratus, stratus], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });
+    expect(condition(stratus, 350)).toBe('advisory');
+    expect(crux(flatLine, two, [stratus, stratus])).toBeNull();
+    expect(verdict(two, [stratus, stratus], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor: 'low-cloud' });
+
+    // All-lowCloud route with < 500 m clearance still returns low-ceiling verdict (never falls through to green ceiling when crux is null).
+    const lowStratus = value({ liftMslM: 800, liftAglM: 450, climbMps: 2.6, cloudBaseM: null, lowCloud: true });
+    const lowCrux = crux(flatLine, two, [lowStratus, lowStratus]);
+    expect(lowCrux).toBeNull();
+    expect(condition(lowStratus, 350)).toBe('low');
+    expect(verdict(two, [lowStratus, lowStratus], [350, 350], calm, 10_000, 20 / 3.6, flatLine)).toEqual({ kind: 'low', clearanceM: null });
 
     // Precedence: hazard > none (uncovered / hazard-data-missing / NaN ground) > nolift > terrain low (< 500 m) outrank lowCloud.
     expect(condition(value({ ...stratus, hazard: 'gusts' }), 350)).toBe('hazard');
@@ -1231,10 +1240,10 @@ describe('route reading', () => {
     const two = [sample(0), sample(10_000)];
     expect(CONDITION_COLOUR.advisory).toBe('var(--av-warn)');
 
-    // 1. Rain + low-cloud monotonicity: low-cloud alone rates 'weak'; adding sub-hazard rain (wet / rain cap) transitions monotonically to 'advisory' (never 'good' / ceiling).
+    // 1. Rain + low-cloud monotonicity: low-cloud alone rates 'advisory' ('low-cloud'); adding sub-hazard rain transitions to 'advisory' ('rain').
     const lowCloudOnly = value({ liftMslM: 1254, liftAglM: 904, climbMps: 2.0, lowCloud: true });
-    expect(condition(lowCloudOnly, 350)).toBe('weak');
-    expect(verdict(two, [lowCloudOnly, lowCloudOnly], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });
+    expect(condition(lowCloudOnly, 350)).toBe('advisory');
+    expect(verdict(two, [lowCloudOnly, lowCloudOnly], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor: 'low-cloud' });
 
     const rainAlone = value({ liftMslM: 1254, liftAglM: 904, climbMps: 2.0, advisories: ['wet'], weatherCap: 'rain', precipMmHr: 0.8 });
     expect(condition(rainAlone, 350)).toBe('advisory');
@@ -1287,7 +1296,7 @@ describe('route reading', () => {
     const clearVals = [value(), value()];
     const gustAssessment = {
       status: 'hazard' as const, stars: null, factor: 'gusts' as const, limit: 'gusts' as const,
-      hazards: [{ id: 'gusts' as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false,
+      hazards: [{ id: 'gusts' as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false, boundaryIncomplete: false, hazardInputs: 'read' as const,
       gust: { state: 'value' as const, kmh: 37 }, rain: { state: 'value' as const, mmPerHour: 0 },
       cape: { state: 'value' as const, jkg: 50 }, stormLevel: { kind: 'level' as const, level: 0 as const }
     };

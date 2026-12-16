@@ -172,6 +172,10 @@
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
   /* A value on the Windgram's colour for it; white and yellow tiers keep an edge on a light card. */
   .tier-pill { display: inline-block; padding: 0 7px; border-radius: var(--av-radius-pill); background: var(--swatch-bg, var(--av-surface-hover)); color: var(--swatch-ink, var(--av-text)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-weight: 750; line-height: 18px; }
+  .point-line:has(.point-sheared) { gap: 3px; }
+  .point-line:has(.point-sheared) .point-line-lead { width: 16px; }
+  .point-line:has(.point-sheared) .tier-pill { padding: 0 5px; font-size: 0.74rem; }
+  .point-sheared { flex: 0 1 auto; min-width: 0; overflow: hidden; padding: 0 4px; border-radius: var(--av-radius-pill); background: color-mix(in srgb, var(--av-text-warn) 14%, transparent); color: var(--av-text-warn); font-size: 0.65rem; font-weight: 700; line-height: 16px; text-overflow: ellipsis; }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   /* At least the lead glyph's width, so the ceiling value stays put when cloud base takes the lead; larger reader text widens it rather than spilling. */
@@ -268,6 +272,19 @@
   .model-compare-mode { font: inherit; font-size: 0.66rem; font-weight: 600; padding: 2px 7px; border: 0; border-radius: 4px; background: none; color: var(--av-text-muted); cursor: pointer; }
   .model-compare-mode[aria-pressed="true"] { background: var(--av-surface-subtle); color: var(--av-text); }
   .model-compare-mode:disabled { opacity: 0.45; cursor: default; }
+  .model-compare-summary { margin: 0 5px 5px; font-size: 0.68rem; }
+  .model-compare-summary-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--av-border); border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); list-style: none; }
+  summary.model-compare-summary-bar { cursor: pointer; }
+  summary.model-compare-summary-bar::before { inset: -3px 0; }
+  summary.model-compare-summary-bar::-webkit-details-marker { display: none; }
+  .model-compare-badge { flex: none; padding: 1px 5px; border-radius: var(--av-radius-pill); font-size: 0.64rem; font-weight: 700; line-height: 1.3; }
+  .model-compare-summary[data-severity="hazard"] .model-compare-badge { background: color-mix(in srgb, var(--av-hazard) 18%, transparent); color: var(--av-text-error); }
+  .model-compare-summary[data-severity="split"] .model-compare-badge { background: color-mix(in srgb, var(--av-warn) 22%, transparent); color: var(--av-text-warn); }
+  .model-compare-summary[data-severity="info"] .model-compare-badge { background: color-mix(in srgb, var(--av-text-muted) 16%, transparent); color: var(--av-text-muted); }
+  .model-compare-meta { flex: 1 1 auto; min-width: 0; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .model-compare-info { flex: none; color: var(--av-text-muted); font-weight: 700; }
+  .model-compare-spreads { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 4px 6px 2px; color: var(--av-text-muted); font-size: 0.66rem; font-variant-numeric: tabular-nums; }
+  .model-compare-spread { white-space: nowrap; }
   .model-compare-table { width: 100%; table-layout: fixed; border-collapse: collapse; color: var(--av-text); }
   .model-compare-table thead th:first-child { width: 27%; }
   .model-compare-table th, .model-compare-table td { padding: 3px 5px; text-align: left; font-weight: 400; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
@@ -475,4 +492,21 @@
     .point-chart-ceiling { left: 34px; }
   }
   .ceiling-button [data-below-launch] { color: var(--av-text-error); }
+  .point-edge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 5px;
+    border-radius: var(--av-radius-pill);
+    border: 1px dashed var(--av-border);
+    color: var(--av-text-muted);
+    font-size: 0.66rem;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    list-style: none;
+  }
+  .point-edge::-webkit-details-marker { display: none; }
+  .launch-day-btn[data-unchecked] .launch-day-stars,
+  .launch-peak-btn[data-unchecked] { opacity: 0.58; }
 }

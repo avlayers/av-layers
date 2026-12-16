@@ -144,7 +144,9 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
         : { glyph: 'ground', figure, tone: 'warn', label: `Ceiling ${figure} above ground` };
     }
     case 'unstable': return { glyph: 'parcel', figure: null, tone: 'warn', label: verdict.advisory === 'storm-risk' ? 'Storm risk' : 'Unstable air' };
-    case 'advisory': return { glyph: HAZARD_GLYPH[verdict.factor], figure: null, tone: 'warn', label: HAZARD_WORD[verdict.factor] };
+    case 'advisory': return verdict.factor === 'low-cloud'
+      ? { glyph: 'clouds', figure: null, tone: 'warn', label: 'Low cloud' }
+      : { glyph: HAZARD_GLYPH[verdict.factor], figure: null, tone: 'warn', label: HAZARD_WORD[verdict.factor] };
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
     case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };

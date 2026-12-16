@@ -272,7 +272,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       if (!installed) return null;
       const { source } = installed;
       return {
-        build: installed.build, frame: installed.frame, height: installed.height, overview: installed.isOverview,
+        build: installed.build, frame: installed.frame, height: installed.height, reference: installed.reference, overview: installed.isOverview,
         sample: (lat, lon) => source.sample(lat, lon, installed.height, installed.reference),
         ...(intent().windVisible ? {
           aloft(lat: number, lon: number) {

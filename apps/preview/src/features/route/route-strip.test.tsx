@@ -708,10 +708,11 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
     return { v, computed, own, html };
   };
 
-  // 1. 0.8 mm/h rain alone and beneath a 95% low-cloud deck: monotonic from 'weak' to warn-tier Precip (never green Top 1,254 m).
+  // 1. Low-cloud alone surfaces warn-tier Low cloud; adding 0.8 mm/h rain transitions monotonically to warn-tier Precip (never green Top 1,254 m).
   const lowCloud = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0, 0), 1254, 0));
-  expect(lowCloud.v).toEqual({ kind: 'weak' });
-  expect(lowCloud.own).toEqual({ condition: 'weak', hazard: false });
+  expect(lowCloud.v).toEqual({ kind: 'advisory', factor: 'low-cloud' });
+  expect(lowCloud.own).toEqual({ condition: 'advisory', hazard: false });
+  expect(lowCloud.html).toContain('class="route-verdict" data-tone="warn" title="Low cloud"');
 
   for (const rainRating of [
     finishStarRating(rateStarColumn(baseColumn, instantModel), 0.8, 0),
@@ -806,4 +807,37 @@ it('surfaces parent conflict, keeps known child hazards across pack failures, an
   expect(unchecked.html).not.toContain('data-tone="good"');
   expect(unchecked.html).not.toContain('workable lift');
   expect(unchecked.html).not.toContain('data-condition="good"');
+});
+
+it('draws dashed TOL, translucent stratus band and terse cursor tags for lowCloud (#576) and boundaryIncomplete (#869)', () => {
+  const baseCol = {
+    covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, wStarMps: 2.2, climbMps: 1.8,
+    cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: 2400, lclM: 2800,
+    windFromDeg: 270, windMps: 4, hazard: null, advisories: [], surfaceTempC: 22, dewPointC: 10,
+    cloudCoverPercent: 90, lowCloudPercent: 95, precipMmHr: 0, groundM: 500, time: '13:00'
+  };
+  const sectionInput = {
+    width: 400, height: 180, lengthM: 10_000, system: 'metric' as const, southern: false,
+    ground: [{ atM: 0, m: 500 }, { atM: 10_000, m: 500 }],
+    turnpoints: [{ atM: 0, time: '13:00' }, { atM: 10_000, time: '13:30' }],
+    columns: [
+      { ...baseCol, atM: 0, lowCloud: true, boundaryIncomplete: true },
+      { ...baseCol, atM: 5000, lowCloud: true },
+      { ...baseCol, atM: 10_000, lowCloud: false }
+    ]
+  };
+  const svg = routeSectionSvg(sectionInput);
+  expect(svg).toContain('class="route-section-low-cloud"');
+  expect(svg).toContain('class="route-section-tol-low-cloud"');
+
+  const win = new Window();
+  const host = win.document.createElement('div');
+  const cursor = mountRouteSection(host as unknown as HTMLElement, sectionInput);
+  const pick0 = cursor.near({ atM: 0, heightM: 1500, snap: null })!;
+  expect(cursor.describe(pick0)).toContain('Low cloud · Base ?');
+  expect(cursor.describe(pick0)).toContain('Grid edge · < 15 km');
+  const pick2 = cursor.near({ atM: 10_000, heightM: 1500, snap: null })!;
+  expect(cursor.describe(pick2)).not.toContain('Low cloud · Base ?');
+  expect(cursor.describe(pick2)).not.toContain('Grid edge · < 15 km');
+  win.close();
 });

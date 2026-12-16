@@ -15,11 +15,11 @@ export function paintWeatherCell(
   conditions: TileConditions,
   useTol: boolean,
   unitSystem: UnitSystem,
-  prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly displayClimbMps: number | null },
+  prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly displayClimbMps: number | null; readonly thermalClimb: boolean },
 ): void {
   const { back, tempEl, dewpointEl, rainBg, rainIcon, hazardEl } = el;
   const { inLiquidSaturatedCloud, inConvectiveTower, hasRain, precipMm, inSaturatedCloud, shearedLift, inInversion } = conditions;
-  const { tempC, count, cuLayer, effectiveAlert, nearSurface, displayClimbMps } = prior;
+  const { tempC, count, cuLayer, effectiveAlert, nearSurface, displayClimbMps, thermalClimb } = prior;
   // Quadrant 4: Temperature + Dewpoint (Td) + Input-Supported Weather Cues
   if (tempC === null) {
     setText(tempEl, '—');
@@ -92,10 +92,10 @@ export function paintWeatherCell(
     const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
     return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');
   }
-  if (reading.warmLayerAloft) return hazard('Warm aloft');
-  if (!inSaturatedCloud && displayClimbMps !== null && displayClimbMps >= 0.2 && shearedLift) {
+  if (thermalClimb && !inSaturatedCloud && displayClimbMps !== null && displayClimbMps >= 0.2 && shearedLift) {
     return hazard(`B/S ${Math.max(1, Math.round(reading.buoyancyShearRatio! * 10))} · Sheared`, 'caution');
   }
+  if (reading.warmLayerAloft) return hazard('Warm aloft');
   if (inInversion) return hazard('Inversion');
   const dry = Number.isFinite(precipMm);
   if (count >= 2) return hazard(dry ? `Dry · ${count} layers` : `${count} cloud layers`);

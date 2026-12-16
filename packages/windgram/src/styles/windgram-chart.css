@@ -99,6 +99,8 @@
   .windgram .wg-inversion-strong { fill: #171c36; fill-opacity: 0.74; }
   .windgram .wg-wave-lift { fill: #22d3ee; fill-opacity: 0.19; stroke: none; }
   .windgram .wg-wave-strong { fill: #38bdf8; fill-opacity: 0.34; stroke: none; }
+  .windgram .wg-subsidence-light { fill: var(--wg-subsidence, #64748b); fill-opacity: 0.18; stroke: none; }
+  .windgram .wg-subsidence-medium { fill: var(--wg-subsidence-strong, #475569); fill-opacity: 0.32; stroke: none; }
 
   .windgram .wg-tol-halo { fill: none; stroke: #f8fafc; stroke-opacity: 0.92; stroke-linecap: round; stroke-linejoin: round; }
   .windgram .wg-tol-core { fill: none; stroke: #0f3a6d; stroke-linecap: round; stroke-linejoin: round; }
@@ -159,6 +161,9 @@
   @keyframes route-section-pending { from { fill-opacity: 0.08; } to { fill-opacity: 0.26; } }
   @media (prefers-reduced-motion: reduce) { .windgram .route-section-pending { animation: none; } }
   .windgram .route-section-rain { opacity: 0.85; }
+  .windgram .route-section-low-cloud { fill: #94a3b8; fill-opacity: 0.24; pointer-events: none; }
+  .windgram .route-section-tol-low-cloud { stroke: #64748b; stroke-width: 1.6; stroke-dasharray: 4 3; stroke-linecap: round; opacity: 0.78; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) .route-section-tol-low-cloud { stroke: #cbd5e1; }
   .windgram .route-section-crux path { fill: none; stroke: #fde047; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .windgram .route-section-crux-back { fill: #1e1b3a; fill-opacity: 0.88; stroke: #ffffff; stroke-opacity: 0.7; stroke-width: 0.8; }
   .windgram .route-section-crux-label { fill: #ffffff; font-size: 10.5px; font-weight: 750; stroke: none; }
@@ -175,6 +180,8 @@
     --wg-edge: #c3ced9;
     --wg-stable: #d5deea;
     --wg-inversion: #b3baea;
+    --wg-subsidence: #64748b;
+    --wg-subsidence-strong: #475569;
     --wg-sky-bkn: #94a3b899;
     --wg-sky-ovc: #64748bd9;
     --wg-sky-high: #94a3b866;
@@ -202,6 +209,8 @@
     --wg-sky-bkn: #cbd5e185;
     --wg-sky-ovc: #94a3b8d6;
     --wg-sky-high: #cbd5e157;
+    --wg-subsidence: #cbd5e1;
+    --wg-subsidence-strong: #e2e8f0;
   }
 
   .windgram[data-wg-theme="navy"] .wg-lift { fill: #fbbf24; }

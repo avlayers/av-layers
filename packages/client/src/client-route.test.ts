@@ -593,14 +593,14 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
   // Convection-resolving neighbourhood rain (STAR_FLAG_WET from 0.8 mm/h nearby while local cell precip is 0.1 mm/h) masked by low-cloud still surfaces weatherCap: 'rain'.
   expect(fromRating(lowCloudRain, 0.1)).toMatchObject({ hazard: null, lowCloud: true, advisories: ['wet'], weatherCap: 'rain' });
 
-  // 2. 43 km/h instant gust (½★) and 37 km/h 1-hour gust (2★) surface weatherCap: 'gusts'; 45 km/h gust and 1.1 mm/h rain stay direct hazards.
+  // 2. 43 km/h instant gust (½★) and 37 km/h 1-hour gust (½★ under v15 raw launch-gust convergence) surface weatherCap: 'gusts'; 45 km/h gust and 1.1 mm/h rain stay direct hazards.
   const gust43 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 43 / 3.6 }, instantModel), 0, 0);
   expect(gust43).toMatchObject({ status: 'valid', stars: 0.5, factor: 'gusts' });
   expect(fromRating(gust43)).toMatchObject({ hazard: null, weatherCap: 'gusts' });
 
   const gust37Hourly = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 37 / 3.6 }, hourlyModel), 0, 0);
   expect(gust37Hourly).toMatchObject({ status: 'valid', factor: 'gusts' });
-  expect(shownStars(gust37Hourly.stars!)).toBe(2);
+  expect(shownStars(gust37Hourly.stars!)).toBe(0.5);
   expect(fromRating(gust37Hourly)).toMatchObject({ hazard: null, weatherCap: 'gusts' });
 
   const gust45 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 45 / 3.6 }, instantModel), 0, 0);
@@ -669,13 +669,31 @@ it('flags hazardChecksIncomplete when gust or CAPE checks are omitted or missing
   } } as never, null);
   expect(noBuildWindChecks).toMatchObject({ hazard: null, hazardChecksIncomplete: true });
 
-  // RoutePack round-trip omits wind-gust-10m and cape-jkg, so routePackValues surfaces hazardChecksIncomplete: true.
+  // RoutePack round-trip omits wind-gust-10m and cape-jkg: v15 certifies completeness via star-rating-reason, while missing input bit or pre-v15 builds flag hazardChecksIncomplete: true (#577).
   const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!, frame = build.manifest.frames[0]!.id;
   const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
-  const pack = decodeRoutePack(encodeRoutePack({
+  const makePack = (reasonCode: number) => decodeRoutePack(encodeRoutePack({
     version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
     layers: ['usable-lift-msl', 'precip-rate'], scales: [1, 100], values: new Int16Array([2200, 0]), flags: new Uint8Array(2),
-    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason', 'storm-level'], scales: [100, 1, 1], values: new Int16Array([400, cleanReason, 0]), flags: new Uint8Array(3) }
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason', 'storm-level'], scales: [100, 1, 1], values: new Int16Array([400, reasonCode, 0]), flags: new Uint8Array(3) }
   }));
-  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]]))).toMatchObject({ covered: true, liftMslM: 2200, hazard: null, hazardChecksIncomplete: true });
+  const cleanPack = makePack(cleanReason);
+  const v15Clean = routePackValues(build, reads[0]!, new Map([[packs[0]!.key, cleanPack]]));
+  expect(v15Clean).toMatchObject({ covered: true, liftMslM: 2200, hazard: null });
+  expect(v15Clean?.hazardChecksIncomplete).toBeUndefined();
+
+  // v15 RoutePack with STAR_CHECK_HAZARD_INPUT_MISSING (bit 14 = 64 << 8) flags hazardChecksIncomplete: true.
+  const missingInputReason = starReasonCode({ status: 'valid', stars: 2.5, factor: 'climb', flags: 0, checks: 64 })!;
+  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, makePack(missingInputReason)]]))).toMatchObject({ covered: true, hazard: null, hazardChecksIncomplete: true });
+
+  // Pre-v15 (v14) RoutePack retains strict raw-layer checks (hazardChecksIncomplete: true when gust/CAPE unread).
+  const v14Build = { ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors,
+    layers: { ...build.manifest.descriptors.layers, 'star-rating': { ...build.manifest.descriptors.layers['star-rating']!, methodId: 'native-star-rating-v14' } } } } };
+  expect(routePackValues(v14Build, reads[0]!, new Map([[packs[0]!.key, cleanPack]]))).toMatchObject({ covered: true, liftMslM: 2200, hazard: null, hazardChecksIncomplete: true });
+
+  // v15 RoutePack with STAR_CHECK_BOUNDARY_INCOMPLETE (bit 13 = 32 << 8) preserves clear check while exposing boundaryIncomplete: true (#869).
+  const edgeReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', flags: 0, checks: 32 })!;
+  const edgeVal = routePackValues(build, reads[0]!, new Map([[packs[0]!.key, makePack(edgeReason)]]));
+  expect(edgeVal).toMatchObject({ covered: true, liftMslM: 2200, hazard: null, boundaryIncomplete: true });
+  expect(edgeVal?.hazardChecksIncomplete).toBeUndefined();
 });

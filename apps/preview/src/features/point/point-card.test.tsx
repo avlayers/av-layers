@@ -432,8 +432,12 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     expect(gusty[0]).toBe(windSwatch(9.7)!.bg);
     expect(gusty[0]).not.toBe(windSwatch(1.4)!.bg);
     expect(gusty[1]).toEqual(['5', 'km/h', 'G35']);
-    // A gust under the wind (an interval mean above an instant read) leaves the wind's colour.
-    expect(dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 })[0]).toBe(windSwatch(6)!.bg);
+    // A gust under the wind (an interval mean above an instant read) leaves the wind's colour and never displays G < sustained.
+    const subGust = dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 });
+    expect(subGust[0]).toBe(windSwatch(6)!.bg);
+    expect(subGust[1]).toEqual(['22', 'km/h', 'G22']);
+    // Missing gust renders no G… text in the dial.
+    expect(dial({ windMps: 5, gustMps: null, launchGustKmh: null })[1]).toEqual(['18', 'km/h']);
     // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
     expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
@@ -982,6 +986,15 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
     expect(ktm.getAttribute('aria-valuenow')).toBe('1');
     expect(ktm.getAttribute('aria-valuetext')).toBe('12:45');
     expect([...ktm.querySelectorAll('.point-day-hours > span')].map(el => el.textContent)).toEqual(['9:45', '12:45', '15:45', '18:45']);
+
+    // Compact Sheared tag renders on the PointCard lift sub-line only when values.sheared is set.
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, sheared: true, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelector('.point-sheared')?.textContent).toBe('Sheared');
+    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelector('.point-sheared')).toBeNull();
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

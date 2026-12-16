@@ -20,27 +20,52 @@ const v9Build = buildWithStarMethod('native-star-rating-v9');
 const v7Build = buildWithStarMethod('native-star-rating-v7');
 const cleanLayers = { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
 const cleanAssessment = () => assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
-const peak = (climbMps: number, assessment?: HourAssessment) =>
-  ({ climbMps, climbAt: '2026-12-13T13:00:00Z', liftTopMslM: 2000, cloudBase: false, noLift: false, windSpeedMps: 3, windDirectionDeg: 270, ...(assessment ? { assessment } : {}) });
-const hourSample = (validTime: string, climbMps: number, windSpeedMps = 4, assessment?: HourAssessment): ModelHourSample =>
-  ({ validTime, climbMps, liftTopMslM: 2200, cloudBase: false, noLift: false, windSpeedMps, windDirectionDeg: 270, ...(assessment ? { assessment } : {}) });
+const peak = (
+  climbMps: number,
+  assessment?: HourAssessment,
+  overrides?: Partial<{ liftTopMslM: number | null; windSpeedMps: number | null; windDirectionDeg: number | null; noLift: boolean }>
+) => ({
+  climbMps, climbAt: '2026-12-13T13:00:00Z', liftTopMslM: 2000, cloudBase: false, noLift: false, windSpeedMps: 3, windDirectionDeg: 270,
+  ...(assessment ? { assessment } : {}),
+  ...overrides
+});
+const hourSample = (
+  validTime: string,
+  climbMps: number,
+  windSpeedMps = 4,
+  assessment?: HourAssessment,
+  overrides?: Partial<{ liftTopMslM: number | null; windDirectionDeg: number | null; noLift: boolean }>
+): ModelHourSample => ({
+  validTime, climbMps, liftTopMslM: 2200, cloudBase: false, noLift: false, windSpeedMps, windDirectionDeg: 270,
+  ...(assessment ? { assessment } : {}),
+  ...overrides
+});
 const ready = (
   model: 'icon-eu' | 'gfs' | 'icon' | 'rrfs' | 'av-wrf' | 'wrf-va-1km' | 'wrf-nz-alps-1p5km',
   climbMps: number,
   expiresAtMs: number,
   assessment?: HourAssessment,
-  extra?: { cycle?: string; forcingCycle?: string; hours?: Record<string, ModelHourSample> }
+  extra?: {
+    cycle?: string;
+    forcingModel?: string;
+    forcingCycle?: string;
+    hours?: Record<string, ModelHourSample>;
+    peakOverrides?: Partial<{ liftTopMslM: number | null; windSpeedMps: number | null; windDirectionDeg: number | null; noLift: boolean }>;
+  }
 ): ModelDaysRow => ({
   model, label: model, spacingM: 7000, state: 'ready',
   build: {
     manifest: {
       model, buildId: model,
       cycle: extra?.cycle ?? '2026-12-13T00:00:00Z',
-      source: extra?.forcingCycle ? { forcingCycle: extra.forcingCycle } : {}
+      source: {
+        ...(extra?.forcingModel ? { forcingModel: extra.forcingModel } : {}),
+        ...(extra?.forcingCycle ? { forcingCycle: extra.forcingCycle } : {})
+      }
     },
     expiresAtMs
   } as unknown as PinnedBuild,
-  days: { [DAY]: peak(climbMps, assessment) },
+  days: { [DAY]: peak(climbMps, assessment, extra?.peakOverrides) },
   ...(extra?.hours ? { hours: extra.hours } : {})
 });
 
@@ -347,5 +372,249 @@ it('rejects unread/missing hazard inputs, v7 windChecks, hazard-data-missing, ni
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
   expect(cell('gfs').hasAttribute('data-best')).toBe(false);
 
+  comparison.close();
+});
+
+it('stays quiet when models agree cleanly (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const iso = '2026-12-13T13:00:00.000Z';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const a1 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 20 / 3.6 }), v9Build);
+  const a2 = assessHour(starHour(3.5, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 24 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    ready('icon-eu', 2.2, 600 * MIN, a1, { hours: { [iso]: hourSample(iso, 2.2, 5, a1, { liftTopMslM: 2100, windDirectionDeg: 270 }) } }),
+    ready('gfs', 2.0, 600 * MIN, a2, { hours: { [iso]: hourSample(iso, 2.0, 5, a2, { liftTopMslM: 2250, windDirectionDeg: 285 }) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+  comparison.close();
+});
+
+it('leads with Hazard split (1½★–Haz), deduplicates parent/child forcing families, and preserves nested gust spread (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const iso = '2026-12-13T00:00:00.000Z';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: -44.7, lon: 169.16 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  // Wānaka fixture: GFS 29 km/h gust (1½★) vs nested WRF-NZ forced by GFS 49 km/h gust hazard.
+  const gfsRated = assessHour(starHour(1.5, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 29 / 3.6 }), v9Build);
+  const wrfHazard = assessHour(starHour('hazard', 'gusts', 0, { ...cleanLayers, 'wind-gust-10m': 49 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    ready('gfs', 1.4, 600 * MIN, gfsRated, { hours: { [iso]: hourSample(iso, 1.4, 5, gfsRated) } }),
+    ready('wrf-nz-alps-1p5km', 1.6, 600 * MIN, wrfHazard, {
+      forcingModel: 'gfs',
+      hours: { [iso]: hourSample(iso, 1.6, 8, wrfHazard) }
+    })
+  ]);
+  const summary = host.querySelector<HTMLElement>('.model-compare-summary')!;
+  expect(summary).not.toBeNull();
+  expect(summary.dataset.severity).toBe('hazard');
+  expect(summary.querySelector('.model-compare-badge')?.textContent).toBe('Hazard split');
+  // Parent GFS + child WRF-NZ deduplicate to 1 family, while physical spread still includes WRF-NZ's 49 km/h gust.
+  expect(summary.querySelector('.model-compare-meta')?.textContent).toBe('1½★–Haz · 1 family');
+  expect(summary.querySelector('.model-compare-info')?.textContent).toBe('ⓘ');
+  const spreads = [...summary.querySelectorAll('.model-compare-spread')].map(node => node.textContent);
+  expect(spreads).toEqual(['Gusts 29–49 km/h']);
+  // Header sits directly above the comparison table.
+  const bodyChildren = [...host.querySelector('.model-compare-body')!.children];
+  expect(bodyChildren.indexOf(summary)).toBeLessThan(bodyChildren.indexOf(host.querySelector('.model-compare-table')!));
+  comparison.close();
+});
+
+it('shows Split with gust, direction, and min-top spreads (Δ >= 300 m) across families and respects units (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  let units: 'metric' | 'imperial' = 'metric';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
+    currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const a1 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 18 / 3.6 }), v9Build);
+  const a2 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 32 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    ready('icon-eu', 2.2, 600 * MIN, a1, { peakOverrides: { liftTopMslM: 2400, windSpeedMps: 5, windDirectionDeg: 270 } }),
+    ready('gfs', 2.0, 600 * MIN, a2, { peakOverrides: { liftTopMslM: 1900, windSpeedMps: 6, windDirectionDeg: 0 } })
+  ]);
+  const summary = () => host.querySelector<HTMLElement>('.model-compare-summary')!;
+  expect(summary().dataset.severity).toBe('split');
+  expect(summary().querySelector('.model-compare-badge')?.textContent).toBe('Split');
+  expect(summary().querySelector('.model-compare-meta')?.textContent).toBe('2 families');
+  expect([...summary().querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual([
+    'Gusts 18–32 km/h', 'Dir Δ90°', 'Min top 1,900 m'
+  ]);
+
+  units = 'imperial';
+  comparison.refresh();
+  expect([...summary().querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual([
+    'Gusts 12–20 mph', 'Dir Δ90°', 'Min top 6,234 ft'
+  ]);
+  comparison.close();
+});
+
+it('excludes calm winds (< 9 km/h) from direction spread (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = cleanAssessment();
+  // 2.0 m/s = 7.2 km/h (< 9 km/h calm) from 90° vs 5.0 m/s (18 km/h) from 270° -> excluded, so quiet.
+  calls[0]!.onRows!([
+    ready('icon-eu', 2.2, 600 * MIN, clean, { peakOverrides: { windSpeedMps: 2.0, windDirectionDeg: 90 } }),
+    ready('gfs', 2.0, 600 * MIN, clean, { peakOverrides: { windSpeedMps: 5.0, windDirectionDeg: 270 } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+
+  // Adding a 3rd non-calm model at 285° still excludes the calm 90° row (spread 15° < 45° -> quiet).
+  calls[0]!.onRows!([
+    ready('icon-eu', 2.2, 600 * MIN, clean, { peakOverrides: { windSpeedMps: 2.0, windDirectionDeg: 90 } }),
+    ready('gfs', 2.0, 600 * MIN, clean, { peakOverrides: { windSpeedMps: 5.0, windDirectionDeg: 270 } }),
+    ready('icon', 2.1, 600 * MIN, clean, { peakOverrides: { windSpeedMps: 4.0, windDirectionDeg: 285 } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+  comparison.close();
+});
+
+it('surfaces incomplete exact-hour coverage and Partial wind checks when any row has windChecks === unknown (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const iso = '2026-12-13T13:00:00.000Z';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = cleanAssessment();
+  const v7 = assessHour(starHour(3, 'climb', 0, cleanLayers), v7Build);
+
+  // Incomplete exact-hour coverage alone (ICON-EU is 3-hourly off-step at 13Z -> 2/3 exact).
+  calls[0]!.onRows!([
+    ready('icon-eu', 2.2, 600 * MIN, clean, { hours: {} }),
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } }),
+    ready('icon', 2.1, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.1, 4, clean) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')?.getAttribute('data-severity')).toBe('info');
+  expect(host.querySelector('.model-compare-badge')?.textContent).toBe('2/3 exact');
+
+  // Retained v7 row (windChecks === 'unknown') with agreeing models surfaces Partial wind checks.
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } }),
+    ready('icon', 2.1, 600 * MIN, v7, { hours: { [iso]: hourSample(iso, 2.1, 4, v7) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')?.getAttribute('data-severity')).toBe('info');
+  expect(host.querySelector('.model-compare-badge')?.textContent).toBe('Partial wind checks');
+
+  // Combined with a physical split and incomplete exact-hour coverage, both appear inside the ⓘ disclosure.
+  calls[0]!.onRows!([
+    ready('icon-eu', 2.2, 600 * MIN, clean, { hours: {} }),
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 5, clean, { liftTopMslM: 2500 }) } }),
+    ready('icon', 2.1, 600 * MIN, v7, { hours: { [iso]: hourSample(iso, 2.1, 5, v7, { liftTopMslM: 1800 }) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')?.getAttribute('data-severity')).toBe('split');
+  expect(host.querySelector('.model-compare-badge')?.textContent).toBe('Split');
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual([
+    'Min top 1,800 m', '2/3 exact', 'Partial wind checks'
+  ]);
+  comparison.close();
+});
+
+it('handles noLift vs lift disagreement, threshold-straddling gusts, ready-only coverage denominator, and disclosure lifecycle (#612)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const iso = '2026-12-13T13:00:00.000Z';
+  let units: 'metric' | 'imperial' = 'metric';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => units,
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = cleanAssessment();
+
+  // 1. Loading and unavailable rows do not inflate the exact-hour denominator.
+  calls[0]!.onRows!([
+    { model: 'icon-eu', label: 'icon-eu', spacingM: 7000, state: 'loading' },
+    { model: 'rrfs', label: 'rrfs', spacingM: 3000, state: 'unavailable' },
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } }),
+    ready('icon', 2.1, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.1, 4, clean) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+
+  // 2. Gusts straddling gustHazardKmh (38 vs 45 km/h, Δ = 7 < 10) surface in Hazard split disclosure.
+  const safeGust = assessHour(starHour(2, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 38 / 3.6 }), v9Build);
+  const hazardGust = assessHour(starHour('hazard', 'gusts', 0, { ...cleanLayers, 'wind-gust-10m': 45 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    ready('gfs', 1.8, 600 * MIN, safeGust, { hours: { [iso]: hourSample(iso, 1.8, 4, safeGust) } }),
+    ready('icon', 1.9, 600 * MIN, hazardGust, { hours: { [iso]: hourSample(iso, 1.9, 4, hazardGust) } })
+  ]);
+  const details = () => host.querySelector<HTMLDetailsElement>('details.model-compare-disclosure');
+  expect(details()).not.toBeNull();
+  expect(details()!.open).toBe(false);
+  expect(details()!.querySelector('summary.model-compare-summary-bar')?.getAttribute('title')).toBe('Disagreement details');
+  expect(details()!.querySelector('.model-compare-info')?.getAttribute('aria-hidden')).toBe('true');
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['Gusts 38–45 km/h']);
+
+  // Disclosure open state persists across refresh() and resets on close().
+  details()!.open = true;
+  details()!.dispatchEvent(new window.Event('toggle') as unknown as Event);
+  units = 'imperial';
+  comparison.refresh();
+  expect(details()!.open).toBe(true);
+  units = 'metric';
+
+  // 3. Zero-spread hazard split renders a non-interactive div bar (no <details>).
+  const storm = assessHour(starHour('hazard', 'storm', 0, { ...cleanLayers, 'storm-level': 3 }), v9Build);
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean) } }),
+    ready('icon', 2.1, 600 * MIN, storm, { hours: { [iso]: hourSample(iso, 2.1, 4, storm) } })
+  ]);
+  expect(details()).toBeNull();
+  expect(host.querySelector('div.model-compare-summary-bar')).not.toBeNull();
+  expect(host.querySelector('.model-compare-badge')?.textContent).toBe('Hazard split');
+
+  // 4. noLift vs usable lift disagreement surfaces `No lift` (both 2-model and 3-model, never masked by Min top).
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean, { liftTopMslM: 2400 }) } }),
+    ready('icon', 0, 600 * MIN, undefined, { hours: { [iso]: hourSample(iso, 0, 4, undefined, { liftTopMslM: null, noLift: true }) } })
+  ]);
+  expect(host.querySelector('.model-compare-summary')?.getAttribute('data-severity')).toBe('split');
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['No lift']);
+
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 2.0, 4, clean, { liftTopMslM: 2400 }) } }),
+    ready('icon-eu', 1.8, 600 * MIN, clean, { hours: { [iso]: hourSample(iso, 1.8, 4, clean, { liftTopMslM: 1800 }) } }),
+    ready('icon', 0, 600 * MIN, undefined, { hours: { [iso]: hourSample(iso, 0, 4, undefined, { liftTopMslM: null, noLift: true }) } })
+  ]);
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['No lift']);
+
+  // close() resets disclosureOpen so reopening starts collapsed.
+  comparison.close();
+  comparison.show(host, [DAY], 'UTC');
+  calls[1]!.onRows!([
+    ready('gfs', 1.8, 600 * MIN, safeGust, { hours: { [iso]: hourSample(iso, 1.8, 4, safeGust) } }),
+    ready('icon', 1.9, 600 * MIN, hazardGust, { hours: { [iso]: hourSample(iso, 1.9, 4, hazardGust) } })
+  ]);
+  expect(details()!.open).toBe(false);
   comparison.close();
 });
