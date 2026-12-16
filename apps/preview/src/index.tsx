@@ -61,12 +61,12 @@ try {
   // The redesigned shell (`?ui=2`) loads in place of the current one, with its Clock as the timeline.
   const ui2 = ui2Enabled(params);
   if (ui2) root.dataset.ui = '2';
-  const [{ createPreviewApp }, App, firstVisit, timeline] = await Promise.all([import('./app/create-preview-app'),
-    ui2 ? import('./ui2/app2').then(module => module.App2) : import('./app').then(module => module.App),
-    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null,
-    ui2 ? import('./ui2/clock').then(module => module.createTapeTimeline) : undefined]);
+  const [[createPreviewApp, App], firstVisit] = await Promise.all([
+    ui2 ? import('./ui2').then(module => [module.createPreviewApp2, module.App2] as const)
+      : Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./app').then(module => module.App)]),
+    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
   const app = createPreviewApp({
-    services, handoff, firstVisit, timeline,
+    services, handoff, firstVisit,
     // The early import serves the first load only, so a failed one retries on the next press.
     routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
+import { Freshness } from '../app';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
 import { DayViewSwitch } from '../features/controls/bottom-dock';
@@ -23,9 +24,16 @@ type SheetId = 'layers' | 'key' | 'settings';
 /** A drag on the Place sheet's grip this far switches between the glance and the charts. */
 const GRIP_PX = 24;
 
-function Freshness({ store }: { store: PreviewStore }) {
-  return <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>;
-}
+/**
+ * The conventional settings gear: Feather's `settings` outline (MIT, THIRD_PARTY_NOTICES.txt). Drawn here and not in the
+ * glyph table, which both entry pages load, until this shell is the default.
+ */
+const Gear = () => (
+  <svg class="glyph" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+  </svg>
+);
 
 /** Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and the shortcut list. */
 function TopRight({ store, commands, onSettings }: { store: PreviewStore; commands: PreviewCommands; onSettings: () => void }) {
@@ -36,7 +44,7 @@ function TopRight({ store, commands, onSettings }: { store: PreviewStore; comman
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
       <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-label="Settings" title="Settings" onClick={onSettings}>
-        <Glyph id="settings" width={21} height={21} />
+        <Gear />
         {alert ? <span class="packs-badge" /> : null}
       </button>
       <div class="map-zoom glass" role="group" aria-label="Map zoom">
