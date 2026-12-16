@@ -102,7 +102,18 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
-const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();
+const dayPlans = new WeakMap<object, Map<string, { day: number; frame: number }>>();
+const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
+
+function offset(items: readonly (string | number)[], item: string | number) {
+  let index = offsets.get(items);
+  if (!index) {
+    index = new Map();
+    for (let i = items.length - 1; i >= 0; i--) index.set(items[i]!, i);
+    offsets.set(items, index);
+  }
+  return index.get(item) ?? -1;
+}
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
@@ -110,14 +121,25 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
   if (!grid) return { reads: points.map(() => null), packs: [] };
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  const { width, height } = grid, frames = renderedFrames(build.manifest), frameIds = frames.map(frame => frame.id);
+  const { width, height } = grid;
   let days = dayPlans.get(build.manifest);
-  if (!days) dayPlans.set(build.manifest, days = routePackDays(frames, grid));
+  if (!days) {
+    const frames = renderedFrames(build.manifest);
+    days = new Map();
+    for (const [day, [first, count]] of routePackDays(frames, grid).entries()) {
+      for (let frame = 0; frame < count; frame++) days.set(frames[first + frame]!.id, { day, frame });
+    }
+    dayPlans.set(build.manifest, days);
+  }
+  const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
   const reads = points.map(point => {
-    const frameIndex = point.frame === null ? -1 : frameIds.indexOf(point.frame), at = frameIndex < 0 ? null : geometry?.geographicToGrid(point.lat, point.lon);
+    if (point.frame === null) return null;
+    const slot = days.get(point.frame);
+    if (!slot) return null;
+    const { day, frame } = slot, at = geometry?.geographicToGrid(point.lat, point.lon);
     if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
     const x = grid.wrapLongitude ? ((at.x % width) + width) % width : at.x;
-    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0, day = days.findIndex(([first, count]) => frameIndex < first + count);
+    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0;
     const neighbours: Neighbour[] = [];
     // The cells and weights `planSample` takes.
     for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
@@ -128,10 +150,9 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
       neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
     }
-    const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
     const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
     const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
-    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame!, nativeCell: donor?.index ?? null };
+    return { neighbours, frame, frameId: point.frame, nativeCell: donor?.index ?? null };
   });
   return { reads, packs: [...packs.values()] };
 }
@@ -141,21 +162,41 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
  * unless every neighbour has the pinned build and frame.
  */
 export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>): RouteSampleValues | null {
+  return packValues(build, read, packs, ROUTE_LAYERS);
+}
+
+const HAZARD_LAYERS = ['usable-lift-msl', ...ROUTE_NATIVE_LAYERS, 'precip-rate', 'usable-lift-agl'] as const;
+
+/** Crossed cells need coverage and hazards only. The flight profile still reads wind, climb and ceiling. */
+export function routePackHazardValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>) {
+  return packValues(build, read, packs, HAZARD_LAYERS);
+}
+
+function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>, wanted: readonly LayerId[]): RouteSampleValues | null {
   if (!read?.neighbours.length) return null;
-  const frame = read.frame;
+  const frame = read.frame, fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
+  let nativeDonors = false, legacy = false;
   for (const neighbour of read.neighbours) {
     const pack = packs.get(neighbour.pack);
     if (pack?.buildId !== build.manifest.buildId || pack.frames[frame] !== read.frameId) return null;
+    if (fine && pack.version === 2) nativeDonors = true;
+    if (fine && pack.version === 1) legacy = true;
   }
   const layers: Record<string, FrameSampleLayer> = {};
-  for (const layer of ROUTE_LAYERS) {
+  for (const layer of wanted) {
+    // An AGL no-lift flag still establishes coverage where MSL is missing.
+    if (wanted === HAZARD_LAYERS && layer === 'usable-lift-agl') {
+      const msl = layers['usable-lift-msl']?.status;
+      if (msl === 'valid' || msl === 'no-usable-lift') continue;
+    }
     let neighbours = read.neighbours;
-    const categorical = (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer), fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
-    if (categorical && fine && read.neighbours.some(n => packs.get(n.pack)?.version === 2)) {
+    const categorical = (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer);
+    if (categorical && nativeDonors) {
       for (const neighbour of read.neighbours) {
-        const pack = packs.get(neighbour.pack)!, native = pack.native, cell = read.nativeCell === null ? -1 : native?.cells.indexOf(read.nativeCell) ?? -1;
-        const l = native?.layers.indexOf(layer) ?? -1;
-        if (!native || cell < 0 || l < 0) continue;
+        const pack = packs.get(neighbour.pack)!, native = pack.native;
+        if (!native || read.nativeCell === null) continue;
+        const cell = offset(native.cells, read.nativeCell), l = offset(native.layers, layer);
+        if (cell < 0 || l < 0) continue;
         const i = (l * pack.frames.length + frame) * native.cells.length + cell, raw = native.values[i]!;
         let sample;
         try { sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
@@ -169,7 +210,7 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
       neighbours = [{ ...nearest, weight: 1 }];
     }
     const cells = neighbours.map(n => {
-      const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer);
+      const pack = packs.get(n.pack)!, l = offset(pack.layers, layer);
       if (l < 0) return null;
       const i = (l * pack.frames.length + frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
       return { flags: pack.flags[i]!, value: raw === ROUTE_PACK_NULL ? NaN : raw / pack.scales[l]! };
@@ -182,7 +223,7 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   }
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
-  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) {
+  if (legacy) {
     return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
   }
   return value;

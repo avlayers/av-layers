@@ -1,4 +1,4 @@
-import { timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { routePackHazardValues, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
 import { collectHazardSpans, traverseRouteHazardCells } from './route-hazards';
 import { PER_FRAME, RouteForecast } from './route-forecast';
@@ -91,15 +91,16 @@ export async function readFlight(
   forecast: RouteForecast, build: PinnedBuild, points: readonly Turnpoint[], plan: ReturnType<typeof planFlight>, signal: AbortSignal,
   lost: Set<string>, progress?: Parameters<RouteForecast['read']>[4], held?: Set<string>
 ) {
+  const priority = progress ? 'foreground' : 'background';
   const read = (samples: readonly RouteSample[], part?: typeof progress) => {
     signal.throwIfAborted();
-    return forecast.read(build, samples, signal, progress ? 'foreground' : 'background', part, lost, held);
+    return forecast.read(build, samples, signal, priority, part, lost, held);
   };
   const samples = plan.samples, values = await read(samples, progress);
   const flight = await integrateRoute(points, plan, { samples, values }, moved => read(moved), sample => forecast.readIfLoaded(build, sample, lost));
   signal.throwIfAborted();
   const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
-  const crossed = traversal.samples.length ? await read(traversal.samples) : [];
+  const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, held, routePackHazardValues) : [];
   return { ...flight, hazardSpans: collectHazardSpans(traversal, crossed) };
 }
 

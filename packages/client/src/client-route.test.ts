@@ -9,7 +9,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { ApiClient } from './client-api';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackDays, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
-import { routePackReads, routePackValues, routeSampleValues } from './client-route';
+import { routePackHazardValues, routePackReads, routePackValues, routeSampleValues } from './client-route';
 
 it('uses sampled rain even without a packed gust and keeps sub-threshold gusts clear', () => {
   const hazard = (layers: Record<string, number>) => routeSampleValues(starHour(5, 'climb', 0, layers)).hazard;
@@ -79,6 +79,38 @@ it('reads storm-level from v2 packs and stays compatible with retained v2 packs 
     native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: new Int16Array([400, 300]), flags: new Uint8Array(2) }
   }));
   expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, withoutStorm]]))).toMatchObject({ covered: true, liftMslM: 2000, hazard: null });
+});
+
+it.each([1, 2] as const)('matches profile hazards on every frame of a v%i pack', version => {
+  const base = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason', 'storm-level', 'precip-rate'] });
+  const frames = Array.from({ length: 6 }, (_, i) => ({
+    ...base.manifest.frames[0]!, id: 'f' + i, validTime: new Date(Date.UTC(2026, 1, 2, 8 + i)).toISOString()
+  }));
+  const build = { ...base, manifest: { ...base.manifest, frames } };
+  const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!;
+  const { reads, packs } = routePackReads(build, frames.map(({ id }) => ({ ...point, frame: id })));
+  const native = {
+    cells: [reads[0]!.nativeCell!], layers: ['storm-level', 'star-rating-reason', 'star-rating'] as const, scales: [1, 1, 1],
+    values: Int16Array.from([
+      0, 0, 0, 3, 0, 0,
+      0, 3 + (STAR_FLAG_WET << 5), starReasonCode({ status: 'valid', stars: 2, factor: 'gusts', checks: STAR_CHECK_LOW_CLOUD, flags: 0 })!, 0, 3, 3,
+      0, 4, 2, 0, 5, 4
+    ]), flags: new Uint8Array(18)
+  };
+  const pack: RoutePack = {
+    version, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: frames.map(f => f.id),
+    layers: ['precip-rate', 'usable-lift-msl', 'usable-lift-agl', 'sfc-temp-c', ...native.layers], scales: [1, 1, 1, 1, ...native.scales],
+    values: Int16Array.from([0, 0, 0, 0, 2, 0, ...Array(18).fill(20), ...native.values]), flags: new Uint8Array(42),
+    ...(version === 2 ? { native } : {})
+  };
+  pack.flags[11] = 2;
+  pack.flags[17] = 1;
+  const byKey = new Map([[packs[0]!.key, pack]]);
+  for (const read of reads) {
+    const { covered, night, lowCloud, hazard, advisories, weatherCap, surfaceTempC } = routePackValues(build, read, byKey)!;
+    expect(surfaceTempC).toBe(20);
+    expect(routePackHazardValues(build, read, byKey)).toMatchObject({ covered, night, lowCloud, hazard, advisories, weatherCap, surfaceTempC: null });
+  }
 });
 
 it('negotiates native categories and only falls back for an unsupported version query', async () => {
