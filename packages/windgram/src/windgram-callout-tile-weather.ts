@@ -2,6 +2,7 @@
 
 import { formatNumber } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
+import { shearedLift } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
@@ -18,7 +19,7 @@ export function paintWeatherCell(
   prior: ReturnType<typeof paintSkyCell> & ReturnType<typeof paintWindCell> & { readonly displayClimbMps: number | null; readonly thermalClimb: boolean },
 ): void {
   const { back, tempEl, dewpointEl, rainBg, rainIcon, hazardEl } = el;
-  const { inLiquidSaturatedCloud, inConvectiveTower, hasRain, precipMm, inSaturatedCloud, shearedLift, inInversion } = conditions;
+  const { inLiquidSaturatedCloud, inConvectiveTower, hasRain, precipMm, inSaturatedCloud, inInversion } = conditions;
   const { tempC, count, cuLayer, effectiveAlert, nearSurface, displayClimbMps, thermalClimb } = prior;
   // Quadrant 4: Temperature + Dewpoint (Td) + Input-Supported Weather Cues
   if (tempC === null) {
@@ -92,8 +93,8 @@ export function paintWeatherCell(
     const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
     return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');
   }
-  if (thermalClimb && !inSaturatedCloud && displayClimbMps !== null && displayClimbMps >= 0.2 && shearedLift) {
-    return hazard(`B/S ${Math.max(1, Math.round(reading.buoyancyShearRatio! * 10))} · Sheared`, 'caution');
+  if (thermalClimb && !inSaturatedCloud && shearedLift({ climbMps: displayClimbMps, buoyancyShearRatio: reading.buoyancyShearRatio, precipMmHr: precipMm })) {
+    return hazard('Sheared', 'caution');
   }
   if (reading.warmLayerAloft) return hazard('Warm aloft');
   if (inInversion) return hazard('Inversion');

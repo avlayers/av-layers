@@ -2,12 +2,9 @@ import '../point/point-card.css';
 import {
   ForecastClient,
   AUTO_MODEL_ID,
-  assessHour,
-  checkedHour,
   formatAltitude,
   formatClimbRate,
   formatRunAge,
-  frameStepMs,
   expectedDaylight,
   lateRun,
   siteDay,
@@ -45,6 +42,7 @@ import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { online } from '../../platform/network';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
+import { pointHoursFor } from '../point/day-strip';
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
@@ -530,17 +528,38 @@ export function LaunchPage({
       }
       setSite(found);
       setSiteState('ready');
-      if (!catalog.worldLoaded) await catalog.loadWorld();
-      if (!active) return;
-      setWorldLoaded(catalog.worldLoaded);
-      if (spot) {
-        const enriched = catalog.at(spot);
-        if (enriched) setSite(enriched);
-      }
+      if (catalog.worldLoaded) setWorldLoaded(true);
     };
     resolve();
     return () => { active = false; };
   }, [catalog, controller, resetForecast, route.slug, siteAttempt, spotLat, spotLon]);
+
+  // Load the world index for nearby launches and @lat,lon canonicalisation after the first series commit or in idle time.
+  const seriesCommitted = series !== null;
+  useEffect(() => {
+    if (siteState !== 'ready' || worldLoaded) return;
+    if (!catalog.worldLoaded && navigator.onLine === false) return;
+    let active = true;
+    const spot = spotLat !== null && spotLon !== null ? { lat: spotLat, lon: spotLon } : null;
+    const run = () => {
+      void (catalog.worldLoaded ? Promise.resolve() : catalog.loadWorld()).then(() => {
+        if (!active || !catalog.worldLoaded) return;
+        setWorldLoaded(true);
+        if (spot) {
+          const enriched = catalog.at(spot);
+          if (enriched) setSite(enriched);
+        }
+      });
+    };
+    if (catalog.worldLoaded || seriesCommitted) {
+      run();
+      return () => { active = false; };
+    }
+    const cancel = typeof requestIdleCallback === 'function'
+      ? ((id: number) => () => cancelIdleCallback(id))(requestIdleCallback(run, { timeout: 2000 }))
+      : ((id: ReturnType<typeof setTimeout>) => () => clearTimeout(id))(setTimeout(run, 300));
+    return () => { active = false; cancel(); };
+  }, [catalog, seriesCommitted, siteState, spotLat, spotLon, worldLoaded]);
 
   useEffect(() => {
     if (siteState !== 'error') return;
@@ -679,21 +698,10 @@ export function LaunchPage({
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
     [build, selectedFrame]
   );
-  const pointHours: readonly PointHour[] = useMemo(() => {
-    if (!series || !build) return [];
-    return series.frames.map(frame => {
-      const assessed = assessHour(frame, build);
-      const check = checkedHour(assessed);
-      return {
-        id: frame.id,
-        validMs: Date.parse(frame.validTime),
-        stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
-        stepMs: frameStepMs(build.manifest, frame),
-        unchecked: check !== 'clear',
-        ...(check === 'warning' ? { warning: true } : {})
-      };
-    });
-  }, [build, series]);
+  const pointHours: readonly PointHour[] = useMemo(
+    () => (series && build ? pointHoursFor(series, build) : []),
+    [build, series]
+  );
 
   const dates = useMemo(() => {
     const map = new Map<string, ReturnType<typeof siteDay>>();
@@ -775,7 +783,8 @@ export function LaunchPage({
     validTime: requestedTime,
     span,
     theme,
-    wgTheme
+    wgTheme,
+    units: route.units
   };
 
   // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)
@@ -1052,7 +1061,10 @@ export function LaunchPage({
                     </div>
                     <div class="launch-kpi">
                       <span class="launch-kpi-label">Peak net</span>
-                      <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                      <div class="launch-kpi-val">
+                        <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                        {cardValues?.sheared ? <span class="point-sheared">Sheared</span> : null}
+                      </div>
                     </div>
                   </div>
                 </div>

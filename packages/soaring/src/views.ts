@@ -20,6 +20,18 @@ export interface SoaringViewInput {
 
 const finite = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
 
+/** True when dry climbing thermals (>= 0.2 m/s) have a low buoyancy/shear ratio (<= 0.35) without rain (> 0.04 mm/h). */
+export function shearedLift(input: {
+  readonly climbMps: number | null | undefined;
+  readonly buoyancyShearRatio: number | null | undefined;
+  readonly precipMmHr?: number | null | undefined;
+}): boolean {
+  const { climbMps, buoyancyShearRatio, precipMmHr } = input;
+  return finite(climbMps) && climbMps >= 0.2
+    && finite(buoyancyShearRatio) && buoyancyShearRatio <= 0.35
+    && !(finite(precipMmHr) && precipMmHr > 0.04);
+}
+
 /** Calm vectors have no meteorological direction. */
 export function windFromComponents(u: number | null | undefined, v: number | null | undefined) {
   if (!finite(u) || !finite(v)) return { speedMps: null, directionDeg: null };

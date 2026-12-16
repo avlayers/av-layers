@@ -6,7 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
+import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, shearedLift, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
 
@@ -41,10 +41,14 @@ export function formatAltitude(meters: number | null, unitSystem: UnitSystem): s
   return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / METRES_PER_FOOT : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
 }
 
-/** A climb rate in m/s, or ft/min in imperial; '—' without one. */
+/** A climb rate in m/s, or ft/min rounded to 5 in imperial; '—' without one. */
 export function formatClimbRate(mps: number | null, unitSystem: UnitSystem, digits = 1): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  return unitSystem === 'imperial' ? `${formatNumber(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${formatNumber(mps, digits)} m/s`;
+  if (unitSystem === 'imperial') {
+    const fpm = Math.round(Math.abs(mps) / FEET_PER_MINUTE_TO_MPS / 5) * 5;
+    return `${formatNumber(mps < 0 && fpm > 0 ? -fpm : fpm)} ft/min`;
+  }
+  return `${formatNumber(mps, digits)} m/s`;
 }
 
 /** Recover fine terrain only from two valid values with the same sampled surface. */
@@ -400,10 +404,7 @@ export function pointCardValues(
   const bands = profileBandWinds(frame.profile, { ...wind, uMps: wind10mU, vMps: wind10mV }, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
   const gustMps = rawGustMps !== null && wind.speedMps !== null ? Math.max(rawGustMps, wind.speedMps) : rawGustMps;
   const climbMps = usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null;
-  const bs = derived?.buoyancyShearRatio;
-  const sheared = !noLift && climbMps !== null && climbMps >= 0.2
-    && !(precipMmHr !== null && precipMmHr > 0.04)
-    && bs != null && Number.isFinite(bs) && bs <= 0.35;
+  const sheared = !noLift && shearedLift({ climbMps, buoyancyShearRatio: derived?.buoyancyShearRatio, precipMmHr });
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
     launchGustKmh: rawGustMps !== null ? launchGustKmh(rawGustMps) : null,

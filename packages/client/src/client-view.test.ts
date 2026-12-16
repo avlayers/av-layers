@@ -190,7 +190,7 @@ it('formats point altitude, wind vectors and regime without inventing missing te
   const view = pointFrameView(frame, build, 'imperial');
   expect(view.terrainM).toBeNull(); expect(view.summary).toContain('Surface elevation unknown');
   expect(view.summary).toContain('10 m 11.2 mph 0°'); expect(view.summary).toContain('Cu');
-  expect(view.summary).toContain('w* 197 ft/min');
+  expect(view.summary).toContain('w* 195 ft/min');
   expect(pointFrameView(frame, build, 'metric').summary).toContain('w* 1.0 m/s');
   expect(view.summary).not.toContain('Blue');
   expect(formatAltitude(1000, 'imperial')).toBe('3,281 ft');
@@ -328,7 +328,10 @@ it('groups thousands and fixes decimals', () => {
   expect(formatNumber(-0.04, 1)).toBe('0.0');
   expect(formatNumber(1234.56, 1)).toBe('1,234.6');
   expect(formatAltitude(3200, 'imperial')).toBe('10,499 ft');
-  expect(formatClimbRate(5.2, 'imperial')).toBe('1,024 ft/min');
+  expect(formatClimbRate(5.2, 'imperial')).toBe('1,025 ft/min');
+  expect(formatClimbRate(1, 'imperial')).toBe('195 ft/min');
+  expect(formatClimbRate(-1, 'imperial')).toBe('-195 ft/min');
+  expect(formatClimbRate(-0.01, 'imperial')).toBe('0 ft/min');
   expect(formatClimbRate(-0.01, 'metric')).toBe('0.0 m/s');
 });
 

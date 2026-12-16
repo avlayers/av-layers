@@ -1,6 +1,7 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
 import { formatNumber } from '@av/client';
+import { shearedLift } from '@av/soaring';
 import type { WindgramReading } from './scene-types.ts';
 import { SUBSIDENCE_MIN_MPS } from './windgram-atmosphere.ts';
 import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
@@ -91,10 +92,6 @@ export function tileConditions(reading: WindgramReading, useTol: boolean) {
   const inInversion = reading.lapseCPer1000Ft != null && Number.isFinite(reading.lapseCPer1000Ft) && reading.lapseCPer1000Ft > 0.05;
   const precipMm = reading.precipitationMmHr;
   const hasRain = precipMm !== null && Number.isFinite(precipMm) && precipMm > 0.04;
-  const shearedLift =
-    reading.buoyancyShearRatio != null &&
-    Number.isFinite(reading.buoyancyShearRatio) &&
-    reading.buoyancyShearRatio <= 0.35;
   return {
     liquidRhVal,
     cloudRhVal,
@@ -107,7 +104,6 @@ export function tileConditions(reading: WindgramReading, useTol: boolean) {
     inInversion,
     precipMm,
     hasRain,
-    shearedLift,
   };
 }
 
@@ -181,7 +177,7 @@ export function paintClimbCell(
   unitSystem: UnitSystem,
 ): { readonly displayClimbMps: number | null; readonly thermalClimb: boolean } {
   const { climbFill, climbVal, climbSub } = el;
-  const { inInversion, shearedLift, hasRain, inConvectiveTower, activeLayer } = conditions;
+  const { inInversion, hasRain, precipMm, inConvectiveTower, activeLayer } = conditions;
   // Quadrant 2: Variometer Climb Rate & Neutral Model Vertical Motion
   // An outlook hour rounds the climb once, before it picks the caption, band and bar.
   const round = (mps: number | null) => mps !== null && reading.outlook ? outlookClimbMps(mps, unitSystem) : mps;
@@ -201,7 +197,7 @@ export function paintClimbCell(
   } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
     displayClimbMps = estimatedClimbMps;
     thermalClimb = true;
-    if (!hasRain && shearedLift && estimatedClimbMps >= 0.2) {
+    if (shearedLift({ climbMps: estimatedClimbMps, buoyancyShearRatio: reading.buoyancyShearRatio, precipMmHr: precipMm })) {
       climbCaption = '▲ Sheared lift';
       climbSubClass = 'wg-tile-sub is-caution';
     } else {

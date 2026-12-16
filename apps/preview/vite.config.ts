@@ -84,7 +84,7 @@ async function launchPreviews(root: string, dist: string, policy: string): Promi
   const index = launchIndex(dir);
   for (const [file, body] of slugShards(index)) await writeFile(join(dir, file), body);
   const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
-    [slug, [site.name, [site.region, site.country].filter(Boolean).join(', ')]]));
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ')]]));
   const shell = await readFile(join(dist, 'launches.html'), 'utf8');
   const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
   await build({

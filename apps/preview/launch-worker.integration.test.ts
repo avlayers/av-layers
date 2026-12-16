@@ -6,14 +6,16 @@ import worker from './launch-worker';
 const sites = createSiteSlugIndex([
   { lat: 1, lon: 2, name: 'North <&> "$1"', region: 'PNW', country: 'US' },
   { lat: 1, lon: 3, name: 'North <&> "$1"', region: 'PNW', country: 'US' },
-  { lat: 1, lon: 4, name: 'South', country: 'NZ' }
+  { lat: 1, lon: 4, name: 'South', country: 'NZ' },
+  { lat: 46.23, lon: 7.36, name: 'Sitten', english: 'Sion', region: 'Wallis', regionEnglish: 'Valais', country: 'CH' }
 ]);
-const [north, other, south] = [...sites.bySlug.keys()];
+const [north, other, south, sion] = [...sites.bySlug.keys()];
 const request = (slug: string, init?: RequestInit) => worker.fetch(new Request(`https://preview.test/launches/${slug}`, init));
 
 beforeEach(async () => {
   const shell = await readFile(new URL('./launches.html', import.meta.url), 'utf8');
-  const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) => [slug, [site.name, site.country]]));
+  const names = Object.fromEntries([...sites.bySlug].map(([slug, site]) =>
+    [slug, [site.english || site.name, [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ')]]));
   vi.stubGlobal('LAUNCH_HEAD', { shell, names, revision: 'release', policy: "frame-ancestors 'none'" });
 });
 
@@ -33,6 +35,9 @@ it('serves distinct launch HTML from the first response with stable canonical an
   expect(request(north! + '/', { headers }).status).toBe(304);
   expect(request(other!, { headers }).status).toBe(200);
   expect(await request(south!).text()).toContain('<title>South · AV Layers</title>');
+  const sionPage = await request(sion!).text();
+  expect(sionPage).toContain('<title>Sion · AV Layers</title>');
+  expect(sionPage).toContain('content="Sion · Valais, CH"');
   expect(await request(south!, { method: 'HEAD' }).text()).toBe('');
 });
 
@@ -46,7 +51,9 @@ it('excludes coordinates and malformed or missing sites from previews', async ()
   for (const slug of ['missing', '%zz', 'a%2Fb', '@99,100', 'constructor']) {
     const res = request(slug);
     expect(res.status).toBe(404);
-    expect(await res.text()).toContain('href="/launches"');
+    const body = await res.text();
+    expect(body).toContain('href="/launches"');
+    expect(body).toContain('<noscript><a href="/launches">Launches</a></noscript>');
   }
   expect(JSON.parse(await readFile(new URL('./public/_routes.json', import.meta.url), 'utf8'))).toEqual({
     version: 1, include: ['/launches/*'], exclude: ['/launches/']

@@ -1,11 +1,12 @@
 import {
-  assessHour, checkedHour, frameStepMs, pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
+import { pointHoursFor } from './day-strip';
 import type { PreviousStarsSource } from '../../app/previous-stars';
 
 type PointWindgram = typeof import('@av/windgram');
@@ -174,18 +175,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!progress) return;
     const { payload } = progress;
     if (hours?.payload !== payload) {
-      const { build } = progress.context;
-      const list = payload.frames.map((item): PointHour => {
-        const hour = assessHour(item, build);
-        const check = checkedHour(hour);
-        return {
-          id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(build.manifest, item),
-          stars: hour.status === 'hazard' ? 'hazard' : hour.stars,
-          unchecked: check !== 'clear',
-          ...(check === 'warning' ? { warning: true } : {})
-        };
-      });
-      hours = { payload, list };
+      hours = { payload, list: pointHoursFor(payload, progress.context.build) };
     }
     const aloft = readAloft(frame?.id);
     lastAloft = aloft;

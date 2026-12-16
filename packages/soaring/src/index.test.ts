@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LENSCHOW_F_MAX, SINK_RATE_MPS, WXTOFLY_SINK_MPS, deriveLift, usableLiftDepthM } from './index.js';
+import { LENSCHOW_F_MAX, SINK_RATE_MPS, WXTOFLY_SINK_MPS, deriveLift, shearedLift, usableLiftDepthM } from './index.js';
 
 const column = () => ({ terrainM: 500, surfacePressureHpa: 950, surfaceTemperatureC: 25, humidity: { specificHumidityKgKg: 0.007 },
   sensibleHeatFluxWm2: 20, latentHeatFluxWm2: 5, levels: ([[700, 22.85], [1300, 16.95], [1900, 11.25], [2500, 7.65], [3100, 5.35]] as const)
@@ -54,4 +54,17 @@ it('preserves production solver bytes across valid and unavailable branches', ()
   expect(JSON.stringify(deriveLift(input, 3))).toBe('{"status":"valid","usableDepthM":1158.4838004851847,"branch":"profile-top","depthM":1400,"thermalVelocityMps":0.945377693233115}');
   expect(JSON.stringify(deriveLift({ ...input, sensibleHeatFluxWm2: -100, latentHeatFluxWm2: 0 }, 5))).toBe('{"status":"no-lift","usableDepthM":0,"branch":"non-convective","depthM":0,"thermalVelocityMps":0}');
   expect(JSON.stringify(deriveLift({ ...input, humidity: { specificHumidityKgKg: 0.9 } }, 5))).toBe('{"status":"unavailable","usableDepthM":null,"branch":"unavailable","depthM":null,"thermalVelocityMps":null}');
+});
+
+describe('shearedLift', () => {
+  it('flags dry climbing thermals at or below B/S 0.35 and suppresses on weak lift, rain, or missing input', () => {
+    expect(shearedLift({ climbMps: 0.2, buoyancyShearRatio: 0.35 })).toBe(true);
+    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: 0.2, precipMmHr: 0.04 })).toBe(true);
+    expect(shearedLift({ climbMps: 0.19, buoyancyShearRatio: 0.35 })).toBe(false);
+    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: 0.36 })).toBe(false);
+    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: 0.2, precipMmHr: 0.05 })).toBe(false);
+    expect(shearedLift({ climbMps: null, buoyancyShearRatio: 0.2 })).toBe(false);
+    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: null })).toBe(false);
+    expect(shearedLift({ climbMps: NaN, buoyancyShearRatio: 0.2 })).toBe(false);
+  });
 });
