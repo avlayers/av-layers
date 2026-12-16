@@ -23,7 +23,7 @@ const channel = (key: 'clouds' | 'rain' | 'isobars' | 'convergenceLines' | 'wind
  * The `?` sheet: a legend of the screen, group by group as it lies there, each mark with its name and key
  * (`app/shortcuts.ts` acts on them); a Field's or overlay's letter comes from its own record.
  */
-export const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly HelpRow[] }[] = [
+const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly HelpRow[] }[] = [
   { title: 'Map', rows: [
     { glyph: 'aim', name: 'Point forecast', keys: 'F' },
     { glyph: 'search', name: 'Search', keys: '/' },
@@ -32,7 +32,8 @@ export const HELP_GROUPS: readonly { readonly title: string; readonly rows: read
     { glyph: 'model', name: 'Model', keys: 'M' },
     { glyph: 'plus', name: 'Zoom', keys: '+ / −', keyed: true },
     { glyph: 'map', name: 'Map style', keys: '[ / ]' },
-    { mark: 'km', name: 'Units', keys: 'U' }
+    { mark: 'km', name: 'Units', keys: 'U' },
+    { glyph: 'settings', name: 'Settings' }
   ] },
   { title: 'Fields', rows: [
     ...ROW_FIELDS.map((field): HelpRow => { const record = fieldButton(field); return { glyph: field === 'star-rating' ? 'star' : record.glyph, name: record.title, keys: record.shortcut }; }),

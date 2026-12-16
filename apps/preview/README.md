@@ -34,8 +34,8 @@ pnpm --filter @av/preview build
 
 - **Fields and overlays**: the Field dock above the Clock holds the active
   Field (Dry top, Climb, Convergence, or Stars), cloud and rain toggles, and
-  Layers (expert Fields, isobars, wind style, airspace, opacity). A tap on the
-  active Field opens its key. The wind column (top of lift, a ladder of
+  Layers (expert Fields, isobars, convergence lines, wind style, airspace). A
+  tap on the active Field opens its key (ramp, opacity, the Field's switches). The wind column (top of lift, a ladder of
   heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
   holds units, themes, offline areas, Help and About. Sheets load on first
   open. State persists in `av.fields.v1` and URL flags.
@@ -72,7 +72,7 @@ pnpm --filter @av/preview build
   - [Map themes](src/themes/README.md): Stone, Slate, Chart, and Classic over
     Mapterhorn DEM hillshade and OpenFreeMap vectors.
 - **Keyboard shortcuts**: press `?` for all keyboard shortcuts
-  ([shortcut-list.ts](src/features/controls/shortcut-list.ts)).
+  ([help.tsx](src/shell/help.tsx)); [shortcuts.ts](src/app/shortcuts.ts) acts on them.
 
 ## Rendering and browser targets
 

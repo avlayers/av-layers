@@ -1,7 +1,7 @@
 @layer features {
 /*
  * The route strip: above the dock on a desktop, from the dock's left edge to 820 px or the right column, clear of the
- * credits' corner; above the Field row on a phone. Nothing under it moves.
+ * credits' corner; above the Field dock on a phone. Nothing under it moves.
  */
 .route-strip {
   position: absolute; z-index: var(--av-z-chrome);
@@ -158,7 +158,7 @@
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
-  /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
+  /* Route focus: the planner takes the screen; the bottom stack and top bar come back when it closes. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
   [data-route] :is(.map-controls, .topbar) { display: none; }
   .route-tool.route-wide { display: none; }
@@ -225,10 +225,8 @@
 
 /* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
 .route-profile { position: relative; height: 200px; margin-top: 2px; touch-action: none; user-select: none; outline: none; }
-.route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px)); }
-@media (pointer: coarse) {
-  .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 240px)); }
-}
+/* The tallest sheet stops under the top row, so the model and the Fields stay in reach. */
+.route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - var(--row-clearance, 254px) - var(--topbar-clearance, 64px) - 212px)); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
 .route-out-of-horizon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }

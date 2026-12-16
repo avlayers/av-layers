@@ -459,7 +459,7 @@ export function createPreviewApp(options: {
     live.locationController.prime();
 
     const signal = ctx.lifecycle.signal;
-    /** Steps the selection with `pick` (shared with the rail's own keys); false when there is nothing to step. */
+    /** Steps the selection with `pick` (shared with the Clock's own keys); false when there is nothing to step. */
     const stepWith = (pick: (frames: ReturnType<typeof renderedFrames>, index: number, step: number) => number, step: number) => {
       const current = ctx.build();
       if (!current || !ctx.forecastSession.ensureLive()) return false;
@@ -591,7 +591,7 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', stopCredits, { once: true });
     const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
-    /** The map between the top bar and the dock; on a phone also above the Field row (when it sits low) and an open card. */
+    /** The map between the top bar and the dock; on a phone also above the Field dock and an open card. */
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
       const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;

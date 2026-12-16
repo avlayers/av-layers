@@ -84,7 +84,7 @@
   --av-clock-height: calc(126px + env(safe-area-inset-bottom));
   /*
    * Stacking over the map, lowest first: chrome (top bar, right column, dock, route and download sheets), the point
-   * card, toasts, then chrome holding an open popover or hover card, whose body sits at `pop` inside it. So an open
+   * card, toasts, then chrome holding an open popover or sheet, whose body sits at `pop` inside it. So an open
    * popover is never under the card or a toast, and a toast never under the card.
    */
   --av-z-chrome: 3;

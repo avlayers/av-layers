@@ -27,7 +27,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 };
 
 /**
- * The Clock: the same contract as the compact timeline (`CompactTimeline`), drawn as one continuous time tape under a
+ * The Clock (`CompactTimeline`), drawn as one continuous time tape under a
  * fixed needle. The tape scrolls through every map frame of the run without paging; a ribbon carries each hour's stars
  * (hazard hours hatched), nights dim, and the week bar under it is a coarser handle on the same time. The selected
  * frame is the one nearest the needle.
@@ -65,7 +65,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   week.setAttribute('aria-label', 'Forecast days');
   const bracket = el(doc, 'i', 'ck-bracket');
   /**
-   * The chosen day's daylight hours as cells, in the compact rail's shape (`.ct-cells > .ct-cell[data-index]`): the glide
+   * The chosen day's daylight hours as cells (`.ct-cells > .ct-cell[data-index]`): the glide
    * view marks each with its reach and warms that hour's wind, so a scrub across them redraws at once.
    */
   const hourCells = el(doc, 'div', 'ck-cells ct-cells');
@@ -285,8 +285,8 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     });
   }
   /**
-   * The gesture's one committed choice, as the compact rail writes it: a history entry when a pointer moved the hour,
-   * a replaced one for a key, a cancelled press or a scrub that came back.
+   * The gesture's one committed choice: `push` when a pointer moved the hour (the app decides what that writes),
+   * `replace` for a key, a cancelled press or a scrub that came back.
    */
   function commit(index: number, history: 'push' | 'replace'): void {
     const start = gestureStart ?? win.sceneIndex;
@@ -308,7 +308,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     owed = false;
     host.toggleAttribute('data-scrubbing', false);
   }
-  /** Each day's frame nearest the selected clock time, as the compact rail warms them: asked for once the tape rests. */
+  /** Each day's frame nearest the selected clock time: asked for once the tape rests. */
   function warm(): void {
     view.clearTimeout(warmTimer);
     warmTimer = view.setTimeout(() => {
@@ -426,8 +426,8 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     for (const chip of chips) chip.tabIndex = 'selected' in chip.dataset ? 0 : -1;
   }
   /**
-   * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram, as on the
-   * compact rail. A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
+   * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram.
+   * A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
    */
   function pressChip(button: HTMLElement | null, history: 'push' | 'replace' = 'push'): void {
     if (win.off()) return;
@@ -507,7 +507,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       if (built && own && (busy || nextIndex === win.selectedIndex)) { warm(); return; }
       // The tape's own hour with something else redrawn around it (the outlook's days, its link): the gesture goes on and commits at its end.
       const keep = busy && own && !nextDisabled && nextFrames.length === win.frames.length && nextFrames.every((frame, index) => frame.id === win.frames[index]!.id && frame.validTime === win.frames[index]!.validTime);
-      // Anything else is another control's choice, and it wins over a gesture in progress, as on the compact rail.
+      // Anything else is another control's choice, and it wins over a gesture in progress.
       if (!keep) drop();
       if (!same) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) build(); }, link); }
       win.sceneIndex = nextIndex;

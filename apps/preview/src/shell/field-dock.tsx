@@ -11,7 +11,7 @@ import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 
 type Choice = 'lift' | LayerId;
-/** A press this long on a Field names it instead of choosing it, as on the current row. */
+/** A press this long on a Field names it instead of choosing it. */
 const PRESS_MS = 400;
 
 /** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
@@ -23,10 +23,14 @@ function fieldRamp(store: PreviewStore, field: Choice): string | null {
   return legend ? spectrumGradientCss(legend.stops) : null;
 }
 
-/** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden. */
+/** Why the Field on screen draws nothing in this view (Cloud base with no cloud to find); empty when it draws. */
+const drawsNothing = (store: PreviewStore): string =>
+  store.view.overlay.value.displayed?.layer === 'surface-lcl-msl' && store.view.intent.value.liftVisible ? store.view.notices.value.cloudNote : '';
+
+/** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden or draws nothing in view. */
 export function ClockRamp({ store }: { store: PreviewStore }) {
   const intent = store.view.intent.value, fill = fieldRamp(store, intent.requestedLayer ?? 'lift');
-  return <i class="sh-clock-ramp" data-muted={intent.liftVisible && !intent.peeking ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
+  return <i class="sh-clock-ramp" data-muted={intent.liftVisible && !intent.peeking && !drawsNothing(store) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
 /**
@@ -40,6 +44,7 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
   const available = (field: Choice) => forecast.layers.some(option => option.id === field);
   const ramp = (field: Choice) => fieldRamp(store, field);
   const expert = FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
+  const nothing = drawsNothing(store);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
 
   const overlay = (key: 'clouds' | 'rain', on: boolean) => {
@@ -91,8 +96,8 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
       <i class="sh-dock-rule" aria-hidden="true" />
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
-      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && !available(expert) ? '' : undefined}
-        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} title="Layers" aria-pressed={expert ? true : undefined} onClick={onLayers}>
+      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && (!available(expert) || nothing) ? '' : undefined}
+        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert ? true : undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="sh-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
       </button>

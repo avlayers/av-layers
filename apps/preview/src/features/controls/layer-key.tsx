@@ -106,10 +106,10 @@ function LayerKeyBody(props: ResolvedKeyProps) {
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
-    <div class="ribbon-key-body">
-      <div class="capsule-popover-controls">
-        <label class="opacity-label capsule-opacity-row" aria-label="Layer opacity">
-          <span class="capsule-opacity-title">Opacity</span>
+    <div class="key-body">
+      <div class="key-rows">
+        <label class="opacity-label key-row" aria-label="Layer opacity">
+          <span class="key-row-title">Opacity</span>
           <input
             id="opacity" class="opacity"
             aria-label="Layer opacity"
@@ -123,13 +123,13 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           <span class="opacity-readout">{opacityPct}</span>
         </label>
         {props.model ? (
-          <div class="capsule-popover-scale">
+          <div class="key-scale">
             <ScaleStops model={props.model} />
           </div>
         ) : null}
         {/* Ascent only belongs to the up/down field, the only layer that draws sink. */}
         {props.model?.ascentOnly !== undefined ? (
-          <label id="ascent-only" class="capsule-opacity-row">
+          <label id="ascent-only" class="key-row">
             <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
             <span>Ascent only</span>
           </label>

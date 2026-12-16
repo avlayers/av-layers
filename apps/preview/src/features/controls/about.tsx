@@ -43,7 +43,7 @@ function reportUrl(template: ReportTemplate, view: ReportView): string {
 
 const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener">{text}</a>;
 
-/** The About rows inside ⋯: models and their grids, sources, privacy, reports and source code. Loaded on first open. */
+/** The About rows in Settings: models and their grids, sources, privacy, reports and source code. Loaded on first open. */
 export function About({ view, onClearLocation }: { view: () => ReportView; onClearLocation?: () => void }) {
   const [cleared, setCleared] = useState(false);
   // Set on every way a link opens (click, middle click, long press), so each carries the view.

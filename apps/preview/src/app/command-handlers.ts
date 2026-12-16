@@ -14,7 +14,7 @@ import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/s
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
 import { prefersReducedMotion } from '../platform/layout';
-// Eager: a lazy link builder saved 690 B gzip but left the ⋯ rows dead until its chunk loaded.
+// Eager: a lazy link builder saved 690 B gzip but left the Settings rows dead until its chunk loaded.
 import { googleMapsLink, meteoblueLink, windyLink, type ElsewhereView } from '../features/point/elsewhere';
 import { translateWindHeight } from '../features/wind/wind-model';
 
@@ -83,10 +83,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     const stored = preferences.fields();
     preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: asRowField(field) ?? stored.last });
   };
-  /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
+  /** Stores one Layers switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
-  /** Routine layer, reference and ⋯ changes replace the current history entry; only view transitions push. */
+  /** Routine layer, reference and Layers changes replace the current history entry; only view transitions push. */
   let pairedWindStop: { agl: number; msl: number; groundM: number | null } | null = null;
   const localGroundM = (): number | null => {
     const point = ctx.store.view.point.value;

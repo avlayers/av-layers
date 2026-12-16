@@ -28,17 +28,6 @@ type SheetId = 'layers' | 'key' | 'settings' | 'help';
 const GRIP_PX = 24;
 
 /**
- * The conventional settings gear: Feather's `settings` outline (MIT, THIRD_PARTY_NOTICES.txt). Drawn here and not in the
- * glyph table, which the launch pages load too.
- */
-const Gear = () => (
-  <svg class="glyph" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-  </svg>
-);
-
-/**
  * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key opens
  * `#shortcut-help` (shortcuts.ts), and that opens the Help sheet.
  */
@@ -54,7 +43,7 @@ function TopRight({ store, commands, help, onSettings, onHelp }: { store: Previe
         <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
       </div>
       <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-label="Settings" title="Settings" onClick={onSettings}>
-        <Gear />
+        <Glyph id="settings" width={21} height={21} />
         {alert ? <span class="packs-badge" /> : null}
       </button>
       <details id="shortcut-help" class="shortcut-help" open={help} onToggle={event => onHelp(event.currentTarget.open)}>
@@ -156,7 +145,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
         <div id="map-dock" class="sh-stack">
           {wide ? null : dock}
           <PlaceSheet store={store} commands={commands} />
-          <footer class="sh-clock"><ClockRamp store={store} /><div id="compact-timeline" class="compact-timeline-host" /></footer>
+          <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="compact-timeline" class="compact-timeline-host" /></footer>
           <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>
         </div>
       </div>

@@ -17,7 +17,7 @@ both pages:
 | `base` | focus ring, element defaults, reduced motion | `styles/base.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
 | `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
-| `shell` | where the views sit on screen and the shell's own controls | `shell/shell.css` |
+| `shell` | where the views sit on screen and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/shell.css`, `shell/sheets.css` (loaded with the sheets) |
 | `utilities` | single-purpose classes (`.glass`, `.sr-only`) | `styles/utilities.css` |
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
@@ -49,6 +49,7 @@ islands write the same markup. A primitive lands with its first caller.
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
 | Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into | `open` |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
+| Sheet | `div.sh-scrim` + `section.sh-sheet[role=dialog]` > `header.sh-sheet-head` + `div.sh-sheet-body` ([`shell/sheets.tsx`](src/shell/sheets.tsx)) | `data-rail`: drops beside the right rail on a wide screen | mounted while open; focus returns to its opener |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
 in TSX, `glyphHtml('tol', { width: 11, height: 11 })` in islands. Records name
@@ -96,7 +97,8 @@ Scripts read their queries from [`platform/layout.ts`](src/platform/layout.ts).
 a press outside closes the top popover (`details.pop`) and returns focus.
 Opening a popover closes the others outside it, and a control marked
 `data-dismiss` closes the popover holding it. A layer that is no `<details>`
-(the Field hover card, the launch search) joins with `register(el, close)`.
+(a sheet, the launch search) joins with `register(el, close)`; a sheet passes
+`modal`, so the press that closes it does nothing to the map under it.
 Document `keydown` and `pointerdown` listeners live only there and in
 [`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
 planner its undo and delete keys.

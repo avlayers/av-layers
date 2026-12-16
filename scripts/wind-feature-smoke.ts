@@ -467,6 +467,11 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             appTop: document.querySelector('#app')?.getBoundingClientRect().top,
             documentWidth: document.documentElement.scrollWidth,
             bodyWidth: document.body.scrollWidth,
+            // A rung's label must fit inside the ladder, whatever the units.
+            clippedRungs: Array.from(document.querySelectorAll<HTMLElement>('.sh-wind-rung > span')).filter(label => {
+              const track = label.closest('.sh-wind-track')!.getBoundingClientRect(), box = label.getBoundingClientRect();
+              return track.height > 0 && box.left < track.left - 0.5;
+            }).map(label => label.textContent ?? ''),
             ...boxes,
             hasStatusDom: Boolean(document.querySelector('#frame-status')),
             windBackings,
@@ -492,6 +497,10 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(!intersects(layout.column, layout.dock), `${width}px wind column overlaps the Field dock`);
         assert(!intersects(layout.rail, layout.clock), `${width}px right column overlaps the Clock`);
         assert(!intersects(layout.dock, layout.clock), `${width}px Field dock overlaps the Clock`);
+        // The map keeps its room: a phone's Field dock and Clock together, or a wide screen's Clock alone, take no more than this.
+        const stackCap = width >= 761 ? 132 : 200, stack = layout.innerHeight - (width >= 761 ? layout.clock.top : layout.dock.top);
+        assert(stack <= stackCap, `${width}px bottom stack is ${stack}px tall, cap ${stackCap}`);
+        assert(layout.clippedRungs.length === 0, `${width}px wind ladder labels are clipped: ${layout.clippedRungs.join(', ')}`);
         assert(layout.hasStatusDom, `${width}px forecast status region is missing`);
         const clockFloor = width >= 761 ? 560 : width - 40;
         assert(layout.clock.width >= clockFloor, `${width}px Clock width is ${layout.clock.width}`);

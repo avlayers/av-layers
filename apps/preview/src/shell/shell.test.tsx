@@ -1,0 +1,239 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import { renderToString } from 'preact-render-to-string';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { createDismissStack } from '../app/dismiss-stack';
+import type { PreviewCommands } from '../app/preview-commands';
+import { createStartup } from '../app/startup';
+import { layerOptions } from '../features/forecast/forecast-model';
+import { reticleParts } from '../features/lift-map/map-reticle';
+import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../stores/app-store';
+import { App } from './app';
+import { ClockRamp, FieldDock } from './field-dock';
+import { hoverHtml } from './hover';
+import { HelpSheet, KeySheet, LayersSheet, SettingsSheet } from './sheets';
+import { WindColumn } from './wind-column';
+
+type Layers = NonNullable<Parameters<typeof fixtureBuild>[0]>['layers'];
+
+/** A store on a build with `layers`, wind supported and ready, and `intent` over the startup defaults. */
+function world(layers: Layers = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity'], intent: Partial<PreviewIntent> = {}) {
+  const build = fixtureBuild({ layers });
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build, layers: layerOptions(build), selectedFrame: build.manifest.frames[0]!.id! });
+  store.writer.wind({ supported: true, status: 'ready' });
+  store.writer.intent(intent);
+  const commands = {
+    selectLayer: vi.fn(), prepareLayer: vi.fn(), hint: vi.fn(), setWind: vi.fn(), showReticle: vi.fn(), toggleWeatherLayer: vi.fn(),
+    prepareWeatherChannel: vi.fn(), selectReference: vi.fn()
+  };
+  return { build, store, commands, as: commands as unknown as PreviewCommands };
+}
+
+let host: HTMLElement;
+beforeEach(() => { host = document.createElement('div'); document.body.append(host); });
+afterEach(() => { render(null, host); host.remove(); vi.useRealTimers(); });
+const flush = () => new Promise(resolve => setTimeout(resolve, 30));
+const pointer = (target: Element, type: string, init: Record<string, unknown> = {}) => {
+  const event = new Event(type, { bubbles: true });
+  Object.assign(event, { pointerType: 'touch', pointerId: 1, button: 0, ...init });
+  target.dispatchEvent(event);
+};
+
+describe('FieldDock', () => {
+  const mount = (w: ReturnType<typeof world>) => {
+    const onKey = vi.fn(), onLayers = vi.fn();
+    render(<FieldDock store={w.store} commands={w.as} onLayers={onLayers} onKey={onKey} />, host);
+    return { onKey, onLayers, field: (id: string) => host.querySelector<HTMLButtonElement>(`[data-field="${id}"]`)! };
+  };
+
+  it('chooses another Field on a tap, and opens the key from the chosen one', () => {
+    const w = world(), dock = mount(w);
+    dock.field('thermal-velocity').click();
+    expect(w.commands.selectLayer).toHaveBeenCalledWith('thermal-velocity');
+    dock.field('lift').click();
+    expect(dock.onKey).toHaveBeenCalledOnce();
+    expect(w.commands.selectLayer).toHaveBeenCalledOnce();
+  });
+
+  it('names a Field on a long press without choosing it, and the next plain click still chooses', () => {
+    vi.useFakeTimers();
+    const w = world(), dock = mount(w), target = dock.field('thermal-velocity');
+    pointer(target, 'pointerdown');
+    vi.advanceTimersByTime(600);
+    expect(w.commands.hint).toHaveBeenCalledOnce();
+    pointer(target, 'pointerup'); target.click();
+    expect(w.commands.selectLayer).not.toHaveBeenCalled();
+    // A long press that ended with no click (the finger slid off) leaves nothing behind for a mouse.
+    pointer(target, 'pointerdown');
+    vi.advanceTimersByTime(600);
+    pointer(target, 'pointerup');
+    pointer(target, 'pointerdown', { pointerType: 'mouse' });
+    target.click();
+    expect(w.commands.selectLayer).toHaveBeenCalledWith('thermal-velocity');
+  });
+
+  it('dims a Field the model lacks and says why once it is chosen', () => {
+    const html = (intent: Partial<PreviewIntent>) => { const w = world(['usable-lift-msl', 'usable-lift-agl'], intent); return renderToString(<FieldDock store={w.store} commands={w.as} onLayers={() => {}} onKey={() => {}} />); };
+    expect(html({})).toMatch(/data-field="star-rating" data-elsewhere/);
+    expect(html({ requestedLayer: 'star-rating', customLayer: null })).toMatch(/data-field="star-rating"[^>]*aria-description="Not in /);
+  });
+
+  it('hatches clouds and rain the model has none of here', () => {
+    const w = world(undefined, { cloudsVisible: true, rainVisible: true });
+    w.store.writer.notices({ skyStatus: { clouds: 'unavailable', rain: 'unavailable' } });
+    const html = renderToString(<FieldDock store={w.store} commands={w.as} onLayers={() => {}} onKey={() => {}} />);
+    expect(html).toMatch(/id="toggle-clouds"[^>]*data-elsewhere/);
+    expect(html).toMatch(/id="toggle-rain"[^>]*data-elsewhere/);
+  });
+
+  it('mutes the ramp and marks Layers when the Field on screen draws nothing in view', () => {
+    const w = world(['usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl'], { requestedLayer: 'surface-lcl-msl', customLayer: 'surface-lcl-msl' });
+    w.store.writer.overlay({ ...emptyOverlay, displayed: { build: w.build, layer: 'surface-lcl-msl', frame: w.build.manifest.frames[0]!.id! } });
+    const dock = () => renderToString(<><FieldDock store={w.store} commands={w.as} onLayers={() => {}} onKey={() => {}} /><ClockRamp store={w.store} /></>);
+    expect(dock()).not.toMatch(/sh-clock-ramp" data-muted/);
+    w.store.writer.notices({ cloudNote: 'No cloud base in view' });
+    expect(dock()).toMatch(/sh-clock-ramp" data-muted/);
+    expect(dock()).toMatch(/id="layers-open"[^>]*data-elsewhere[^>]*aria-description="No cloud base in view"/);
+  });
+});
+
+describe('WindColumn', () => {
+  const mount = (w: ReturnType<typeof world>) => { render(<WindColumn store={w.store} commands={w.as} />, host); return host.querySelector<HTMLElement>('.sh-wind')!; };
+  const labels = () => [...host.querySelectorAll('.sh-wind-rung > span')].map(node => node.textContent);
+
+  it('labels the ladder in at most four characters and gives the exact height on the pill', () => {
+    const w = world(undefined, { units: 'imperial', windHeight: 4000 });
+    mount(w);
+    expect(labels()).toEqual(['70', '820', '3.3k', '13k']);
+    expect(host.querySelector('.sh-wind-pill')!.textContent).toBe('13,100ft AGL');
+    expect(host.querySelector('.sh-wind-track')!.getAttribute('aria-valuetext')).toBe('13,100 ft AGL');
+    w.store.writer.intent({ reference: 'msl', windHeight: 5500 });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    expect(labels()).toEqual(['330', '3.3k', '9.8k', '18k']);
+  });
+
+  it('sets a height from each end and from a press on the ladder, both ends of it included', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 'surface' });
+    mount(w);
+    const [top, surface] = [...host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')], track = host.querySelector<HTMLElement>('.sh-wind-track')!;
+    top!.click();
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift', visible: true }));
+    surface!.click();
+    expect(w.commands.setWind).toHaveBeenCalledOnce();
+    track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
+    track.setPointerCapture = () => {};
+    pointer(track, 'pointerdown', { clientY: 100 });
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 4000 }));
+    pointer(track, 'pointerdown', { clientY: 216 });
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 20 }));
+  });
+
+  it('brings the wind back from a peek on a tap at the height already chosen', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 'lift', peeking: true });
+    const column = mount(w);
+    expect(column.hasAttribute('data-off')).toBe(true);
+    host.querySelector<HTMLButtonElement>('.sh-wind-end')!.click();
+    expect(w.commands.setWind).toHaveBeenCalledWith(expect.objectContaining({ height: 'lift', visible: true }));
+  });
+
+  it('says why a model without wind sets none', () => {
+    const w = world(undefined, { windVisible: true });
+    w.store.writer.wind({ supported: false });
+    mount(w);
+    host.querySelector<HTMLButtonElement>('.sh-wind-end')!.click();
+    host.querySelector<HTMLButtonElement>('.sh-wind-switch')!.click();
+    expect(w.commands.setWind).not.toHaveBeenCalled();
+    expect(w.commands.toggleWeatherLayer).not.toHaveBeenCalled();
+    expect(w.commands.hint).toHaveBeenCalledTimes(2);
+  });
+
+  it('hatches the switch and says so when the wind is on with none to draw', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 'lift' });
+    w.store.writer.wind({ supported: true, status: 'unavailable' });
+    mount(w);
+    const button = host.querySelector<HTMLButtonElement>('.sh-wind-switch')!;
+    expect([button.dataset.status, button.title]).toEqual(['unavailable', 'Wind unavailable']);
+    expect(host.querySelector('[role="status"]')!.textContent).toBe('Wind unavailable');
+    w.store.writer.wind({ supported: true, status: 'loading' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    expect([button.dataset.status, button.getAttribute('aria-busy')]).toEqual([undefined, 'true']);
+  });
+});
+
+describe('sheets', () => {
+  it('closes on Escape and on a press outside, swallows that press, and returns focus to its opener', async () => {
+    const controller = new AbortController(), stack = createDismissStack(document, controller.signal);
+    const w = world(), opener = document.createElement('button'), onClose = vi.fn(() => render(null, host));
+    document.body.append(opener); opener.focus();
+    render(<HelpSheet onClose={onClose} />, host);
+    await flush();
+    const sheet = host.querySelector<HTMLElement>('#help-sheet, .sh-sheet')!;
+    expect(document.activeElement).toBe(sheet);
+    expect(sheet.hasAttribute('aria-modal')).toBe(false);
+    expect(stack.pressOutside(sheet.querySelector('h2'))).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    stack.pressOutside(document.body);
+    expect(onClose).toHaveBeenCalledOnce();
+    const click = new Event('click', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(opener);
+    render(<KeySheet store={w.store} commands={w.as} onClose={onClose} />, host);
+    await flush();
+    expect(stack.closeTop(null)).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    opener.remove(); controller.abort();
+  });
+
+  it('opens the key from the chosen expert Field, chooses another, and offers Help from Settings', () => {
+    const w = world(['usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl', 'cape-jkg'], { requestedLayer: 'cape-jkg', customLayer: 'cape-jkg' });
+    const onKey = vi.fn(), onClose = vi.fn(), onHelp = vi.fn();
+    render(<LayersSheet store={w.store} commands={w.as} onClose={onClose} onKey={onKey} />, host);
+    host.querySelector<HTMLButtonElement>('.more-field[data-field="cape-jkg"]')!.click();
+    expect(onKey).toHaveBeenCalledOnce();
+    host.querySelector<HTMLButtonElement>('.more-field[data-field="surface-lcl-msl"]')!.click();
+    expect(w.commands.selectLayer).toHaveBeenCalledWith('surface-lcl-msl');
+    expect(onClose).toHaveBeenCalledOnce();
+    render(null, host);
+    render(<SettingsSheet store={w.store} commands={w.as} onClose={onClose} onHelp={onHelp} />, host);
+    [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => /Help/.test(button.textContent ?? ''))!.click();
+    expect(onHelp).toHaveBeenCalledOnce();
+  });
+});
+
+it('reads the hover wind with its height in full and holds the arrow slot when calm', () => {
+  const southWest = { u: 3.75, v: 3.75 };
+  const tag = (html: string) => /class="reticle-tag">([^<]*)</.exec(html)?.[1];
+  const at = (height: 'lift' | 'surface' | number, units: 'metric' | 'imperial', sample: { u: number; v: number; surface?: true } = southWest, reference: 'agl' | 'msl' = 'agl') =>
+    hoverHtml(reticleParts(null, sample, height, units, undefined, reference), units);
+  expect(tag(at(1500, 'metric'))).toBe('1,500 m');
+  expect(tag(at(3000, 'imperial', southWest, 'msl'))).toBe('9,800 ft MSL');
+  expect(tag(at('lift', 'metric'))).toBe('TOL');
+  expect(tag(at('lift', 'metric', { ...southWest, surface: true }))).toBe('SFC');
+  expect(tag(at('surface', 'metric'))).toBeUndefined();
+  expect(at(1500, 'metric')).toContain('<path');
+  expect(at(1500, 'metric', { u: 0.1, v: 0.1 })).toMatch(/sh-hover-arrow[^>]*><\/svg>/);
+});
+
+describe('App', () => {
+  const page = (forecast: Parameters<ReturnType<typeof world>['store']['writer']['forecast']>[0] = {}) => {
+    const w = world();
+    w.store.writer.forecast(forecast);
+    return renderToString(<App store={w.store} commands={w.as} />);
+  };
+
+  it('gives every controller the host it looks up by id', () => {
+    const html = page();
+    for (const id of ['map', 'topbar', 'right-rail', 'map-controls', 'map-dock', 'field-row', 'compact-timeline', 'clock-foot', 'frame-status', 'route-host', 'packs-host', 'settings-open', 'forecast-here'])
+      expect(html, id).toContain(`id="${id}"`);
+  });
+
+  it('disables zoom at its limits and when the map has failed', () => {
+    const zoom = (html: string) => ['Zoom in', 'Zoom out'].map(label => new RegExp(`aria-label="${label}"[^>]* disabled`).test(html));
+    expect(zoom(page({ atMaxZoom: true, atMinZoom: false }))).toEqual([true, false]);
+    expect(zoom(page({ atMaxZoom: false, atMinZoom: true }))).toEqual([false, true]);
+    expect(zoom(page({ mapFailed: true }))).toEqual([true, true]);
+  });
+});

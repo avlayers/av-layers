@@ -1,10 +1,10 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewIntent } from '../../stores/app-store';
 
-/** The Fields of the Field row, in order; only one draws at a time. */
+/** The Fields of the Field dock, in order; only one draws at a time. */
 export const ROW_FIELDS = ['lift', 'thermal-velocity', 'bl-convergence', 'star-rating'] as const satisfies readonly ('lift' | LayerId)[];
 type RowField = (typeof ROW_FIELDS)[number];
-/** Every Field: the row's, then the expert Fields of ⋯. */
+/** Every Field: the dock's, then the expert Fields of Layers. */
 export const FIELDS = [...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl'] as const satisfies readonly ('lift' | LayerId)[];
 export type Field = (typeof FIELDS)[number];
 
@@ -15,7 +15,7 @@ export interface OverlaySet {
   readonly rain: boolean;
 }
 
-/** The ⋯ switches; one set for every Field. */
+/** The Layers switches; one set for every Field. */
 export interface MoreSet {
   readonly isobars: boolean;
   readonly convergenceLines: boolean;
@@ -52,7 +52,7 @@ const REFERENCE_OFF = 'Lift or wind only';
 export const referenceOff = (layer: LayerId | null, windActive = false, numericWind = true): string | null =>
   layer === null ? null : layer === 'surface-lcl-msl' ? (windActive && numericWind ? null : 'MSL only') : windActive ? null : REFERENCE_OFF;
 
-/** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
+/** What `av.fields.v1` holds: each Field's dock toggles, the Layers switches, and the Field shown last. */
 export interface StoredFields {
   readonly sets: Partial<Record<Field, OverlaySet>>;
   readonly more: MoreSet;
@@ -78,7 +78,7 @@ const flags = <T extends object>(value: unknown, base: T): T => {
 };
 
 /**
- * Before `more`, each Field kept its own ⋯ switches. Isobars on was always the pilot's choice, so the last Field's
+ * Before `more`, each Field kept its own Layers switches. Isobars on was always the pilot's choice, so the last Field's
  * carries over; the old off defaults for lines and ascent only give way to the new on defaults.
  */
 function legacyMore(sets: unknown, last: RowField | null): Partial<MoreSet> {
@@ -106,7 +106,7 @@ export function parseStoredFields(text: string | null): StoredFields {
 export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVisible' | 'rainVisible'>): OverlaySet =>
   ({ wind: intent.windVisible, clouds: intent.cloudsVisible, rain: intent.rainVisible });
 
-/** Row toggles and ⋯ switches as the intent fields they set; wind goes through the wind wiring instead. */
+/** Dock toggles and Layers switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
   ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
 export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'airspaceVisible'> =>

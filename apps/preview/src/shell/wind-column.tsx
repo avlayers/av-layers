@@ -91,13 +91,15 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
         </div>
         <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
         <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
+          data-status={status && wind.status !== 'loading' ? wind.status : undefined}
           aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
-          title={wind.supported ? `${channel.title} (${channel.shortcut})` : NO_WIND} aria-keyshortcuts={channel.shortcut} disabled={disabled}
+          title={!wind.supported ? NO_WIND : status || `${channel.title} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
           onPointerEnter={event => { if (event.pointerType !== 'touch' && !intent.windVisible) commands.prepareWeatherChannel('wind'); }}
           onClick={() => { if (!wind.supported) commands.hint(NO_WIND); else commands.toggleWeatherLayer('wind'); }}>
           <Glyph id={channel.styleGlyphs?.[intent.windStyle] ?? channel.glyph} width={20} height={20} />
         </button>
       </div>
+      <span class="sr-only" role="status">{status}</span>
     </div>
   );
 }

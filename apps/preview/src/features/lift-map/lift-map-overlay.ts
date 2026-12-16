@@ -25,7 +25,7 @@ import { MAX_LAT, metresPerPixel as groundMetresPerPixel } from '../map/mercator
 export const LIFT_RETAINED_MOSAICS = 8;
 /** Near frames loaded as mosaics after each reveal; the rest of the near frames are only warmed. */
 const HORIZON_MOSAICS = 3;
-/** Coarse mosaics kept for the current view: day previews, and the first picture of a distant hour. */
+/** Coarse mosaics kept for the current view: the first picture of a distant hour. */
 const PREVIEW_MOSAICS = 64;
 /** Previews draw from a level at least this many times coarser than the view's. */
 const PREVIEW_COARSENING = 4;

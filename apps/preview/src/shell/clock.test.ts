@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); });
  * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
  * it takes the hour and echoes it through `update`.
  */
-function world(options: { link?: boolean } = {}) {
+function world(options: { link?: boolean; hours?: number } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
   let clock = 1000, ids = 0, selected = 30, link = !!options.link, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
@@ -36,7 +36,7 @@ function world(options: { link?: boolean } = {}) {
   element.setPointerCapture = () => { if (refuse) { refuse = false; throw new Error('NotFoundError'); } };
   const host = doc.createElement('div');
   doc.body.append(host);
-  const list = Array.from({ length: 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date(DAY0 + index * HOUR).toISOString() }));
+  const list = Array.from({ length: options.hours ?? 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date(DAY0 + index * HOUR).toISOString() }));
   const calls: string[] = [], warmed: number[][] = [], opened: string[] = [];
   let shown: readonly { id: string; validTime: string }[] = list;
   const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, [], link); };
@@ -72,7 +72,7 @@ function world(options: { link?: boolean } = {}) {
   calls.length = 0;
   return {
     host,
-    doc, timeline, calls, warmed, opened, tape, week, tick, run, pointer, drag, show,
+    doc, window, timeline, calls, warmed, opened, tape, week, tick, run, pointer, drag, show,
     /** The app redraws the hour it holds with the rail's link changed, as it does when the device goes offline. */
     redraw: () => { link = !link; show(selected); },
     /** The app disables the rail on the hour it holds, as when the forecast expires. */
@@ -358,4 +358,63 @@ it('goes to the hour in progress and keeps focus when Now hides', () => {
   expect(clock.calls).toEqual(['10:push']);
   expect(clock.now.disabled).toBe(true);
   expect(clock.doc.activeElement).toBe(clock.tape);
+});
+
+it('opens GFS from the link chip of a day the map only half covers, by pointer and by key', async () => {
+  // The map ends at 13:00 on the fifth day: that day keeps its chip and the link chip names the same day.
+  const clock = world({ link: true, hours: 110 });
+  await vi.dynamicImportSettled();
+  const chips = clock.chips(), link = chips.findIndex(chip => 'link' in chip.dataset);
+  expect(chips[link]!.dataset.day).toBe(chips[link - 1]!.dataset.day);
+  clock.pointer(clock.week, 'pointerdown', chipX(link));
+  clock.pointer(clock.week, 'pointerup', chipX(link));
+  expect(clock.opened).toEqual(['2026-06-05']);
+  chips[link]!.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
+  expect(clock.opened).toHaveLength(2);
+  expect(clock.calls.filter(call => !call.endsWith(':none'))).toEqual([]);
+  // One tab stop, and the day's own chip is the current one.
+  expect(chips.filter(chip => chip.tabIndex === 0)).toHaveLength(1);
+  expect(chips[link]!.hasAttribute('aria-current')).toBe(false);
+});
+
+it('steps a key pressed mid-glide from the hour already chosen', () => {
+  const clock = world();
+  clock.tape.focus();
+  clock.key('PageDown');
+  clock.run(150);
+  clock.key('ArrowRight');
+  clock.run(1200);
+  expect(clock.calls).toEqual(['54:replace', '55:replace']);
+  expect(clock.selected()).toBe(55);
+  clock.calls.length = 0;
+  clock.key('PageDown'); clock.run(120); clock.key('PageDown'); clock.run(1200);
+  expect(clock.selected()).toBe(103);
+});
+
+it('takes no key, chip or focus while it is off, and says so', () => {
+  const clock = world();
+  clock.disable();
+  expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['true', -1]);
+  expect(clock.chips().every(chip => (chip as HTMLButtonElement).disabled)).toBe(true);
+  clock.chips()[3]!.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
+  clock.key('ArrowRight');
+  clock.run(700);
+  expect(clock.calls).toEqual([]);
+  clock.show(30);
+  expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['false', 0]);
+});
+
+it('speaks the hour with its stars or hazard, and an empty run as no time', () => {
+  const clock = world();
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00, 3½ stars');
+  clock.key('ArrowRight'); clock.run(700);
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00, hazard');
+  clock.key('ArrowRight'); clock.run(700);
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 08:00');
+  clock.timeline.setStars({ stars: new Map(), palette, state: 'loading' });
+  expect(clock.tape.getAttribute('aria-busy')).toBe('true');
+  clock.timeline.update([], null);
+  expect([clock.tape.getAttribute('aria-valuetext'), clock.tape.getAttribute('aria-valuenow'), clock.tape.getAttribute('aria-disabled')]).toEqual(['No forecast time', '0', 'true']);
 });

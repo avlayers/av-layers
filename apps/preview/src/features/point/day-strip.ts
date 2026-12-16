@@ -8,7 +8,7 @@ const STRIP_FIRST_HOUR = 6;
 export const STRIP_HOURS = 16;
 const TICK_HOURS = [9, 12, 15, 18] as const;
 
-export function inStarWindow(hour: Pick<PointHour, 'stars' | 'unchecked'>): boolean {
+function inStarWindow(hour: Pick<PointHour, 'stars' | 'unchecked'>): boolean {
   return !hour.unchecked && typeof hour.stars === 'number' && hour.stars >= 3;
 }
 

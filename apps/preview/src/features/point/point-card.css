@@ -128,7 +128,7 @@
       padding-top: 24px;
       max-height: var(--full-height);
     }
-    /* The top bar, right column and Field row step aside while it fills the screen; M and / still open theirs. */
+    /* The top bar, right column and Field dock step aside while it fills the screen; M and / still open theirs. */
     .app:has(.point-card[data-wg-fit]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }
   }
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {

@@ -18,7 +18,7 @@ interface ChannelRecord {
   readonly styleGlyphs?: Partial<Record<WindStyle, GlyphId>>;
 }
 
-/** The overlay channels the row and ⋯ menu toggle. */
+/** The overlay channels the Field dock and Layers toggle. */
 export const WEATHER_CHANNELS: Readonly<Record<Exclude<WeatherChannelKey, 'lift'>, ChannelRecord>> = {
   // Lines only: the convergence fill is the Convergence Field.
   convergenceLines: { id: 'toggle-convergence-lines', shortLabel: 'Convergence lines', shortcut: 'N', glyph: 'convergence-lines' },
@@ -28,7 +28,7 @@ export const WEATHER_CHANNELS: Readonly<Record<Exclude<WeatherChannelKey, 'lift'
   isobars: { id: 'toggle-isobars', shortLabel: 'Isobars', shortcut: 'I', glyph: 'isobars' }
 };
 
-/** A Field picker button: hover-card copy and glyph for Lift or a field layer. */
+/** A Field picker button: tooltip copy and glyph for Lift or a field layer. */
 interface FieldButtonRecord {
   readonly title: string;
   readonly shortcut?: string;

@@ -69,8 +69,16 @@
   @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
     .app[data-route] .sh-bottom { display: flex; }
     .app[data-route] .sh-stack { display: none; }
-    .app[data-route] .sh-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 8px); }
+    /* Clear of the sheet and of its grip's target above it. */
+    .app[data-route] .sh-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 26px); }
     .app[data-route] .distance-scale { visibility: hidden; }
+  }
+  @media (max-width: 760px) {
+    /* The profile at full height is the view; the map's tools come back when it steps down. */
+    .app[data-route]:has(.route-strip[data-sheet="full"]) .sh-float { display: none; }
+    /* A short phone has no room for the ladder above the sheet, and a shorter one none for TOL and SFC: the switch stays. */
+    .app[data-route] .sh-wind { --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 730px, 150px)); }
+    .app[data-route] .sh-wind-end { height: clamp(0px, (100dvh - 700px) * 1000, 44px); overflow: hidden; }
   }
   /* On its side the planner is a 380 px panel down the left: the tools stand at the foot beside it. The scale leaves the row, so the wind column fits a 568 px screen. */
   @media (max-height: 560px) and (orientation: landscape) {
@@ -128,7 +136,7 @@
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
   .sh-wind-switch[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
-  .sh-wind-track { position: relative; width: var(--wind-width); height: var(--wind-track); overflow: hidden; touch-action: none; cursor: ns-resize; }
+  .sh-wind-track { user-select: none; position: relative; width: var(--wind-width); height: var(--wind-track); overflow: hidden; touch-action: none; cursor: ns-resize; }
   .sh-wind-rail { position: absolute; right: 10px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-rung { position: absolute; right: 13px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
   .sh-wind-rung[data-major] { width: 8px; background: var(--av-text-muted); }
@@ -150,12 +158,12 @@
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
   }
   .sh-ref button {
-    position: relative; height: 36px; padding: 0 9px; border: 0; border-radius: 18px; background: none; color: var(--av-text-muted);
+    position: relative; min-width: 44px; height: 36px; padding: 0 9px; border: 0; border-radius: 18px; background: none; color: var(--av-text-muted);
     font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .03em; cursor: pointer;
   }
   .sh-ref button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .sh-ref button[aria-disabled="true"] { opacity: var(--av-disabled); }
-  @media (max-width: 400px) { .sh-ref button { padding: 0 6px; } }
+  .sh-ref button::before { content: ""; position: absolute; inset: -4px 0; }
   /*
    * A wide screen's charts are 840 px across. A window under 1168 px has no map left at the column's side, so the switch stands on
    * the column and the pill on the switch (`--narrow` is huge there and 0 px from 1168 px up); the ladder folds away unless the
@@ -186,7 +194,8 @@
   }
   .sh-wind-pill > span { font-size: var(--av-type-1); font-weight: 650; opacity: .75; }
   /* Loading, unavailable or below the terrain: the pill is hatched and its title says which. */
-  .sh-wind-pill[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
+  /* On with no wind to draw (unavailable, below terrain): hatched, so it never reads as calm. */
+  .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
   .sh-wind :is(button, .sh-wind-track):focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. */
@@ -212,7 +221,9 @@
   }
   @keyframes sh-rise { from { transform: translateY(24px); opacity: 0; } }
   @keyframes sh-fade { from { opacity: 0; } }
-  .sh-grip { display: grid; place-items: center; width: 100%; height: 18px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+  .sh-grip { position: relative; z-index: 1; display: grid; place-items: center; width: 100%; height: 18px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+  /* A 44 px target that reaches up over the map; the grip's own strip wins over the head buttons' pads under it. */
+  .sh-grip::before { content: ""; position: absolute; inset: -24px 0 -2px; }
   .sh-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
   .point-summary {
     position: relative; inset: auto; width: auto; height: auto; min-height: 104px; padding: 0 4px 4px; transform: none;
@@ -327,10 +338,11 @@
   .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ck-note[hidden] { display: none; }
   .ck-now {
-    position: relative; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
+    position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
     transition: opacity var(--av-fast) var(--av-ease);
   }
+  .ck-now::before { content: ""; position: absolute; inset: -8px 0; }
   /* Its room is kept, so the row never shifts. */
   .ck-now:disabled { opacity: 0; pointer-events: none; }
   .ck-tape { position: relative; height: 50px; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -2px; }
@@ -362,7 +374,7 @@
     border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; cursor: pointer;
   }
   /* Each day's target runs 44 px tall, from above its lane to the screen's foot. */
-  .ck-chip::before { content: ""; position: absolute; inset: -8px -2px -8px; }
+  .ck-chip::before { content: ""; position: absolute; inset: -10px -2px -6px; }
   .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
   /* A hazard stands proud of the lane: read by shape as well as colour. */
   .ck-lane > .ck-hazard { top: -2px; height: 10px; border-radius: 1px; background: var(--av-hazard); }

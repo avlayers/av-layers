@@ -2,7 +2,7 @@ import type { OutlookShiftKit, PinnedBuild, PointHourStars } from '@av/client';
 import type { TimelineFrame } from './timeline-model';
 
 /** Told which frames the timeline shows, so the app can prepare them first. */
-export interface FramePreference {
+interface FramePreference {
   prefer(indices: readonly number[]): void;
 }
 

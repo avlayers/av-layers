@@ -14,3 +14,4 @@ change. Number sequentially, keep numbers permanent, and mark replaced records
 | [0005](0005-route-editor-is-custom.md) | Edit the route planner's line with a purpose-built MapLibre editor |
 | [0006](0006-service-worker.md) | Serve the app shell and held forecast builds from one service worker built around `workbox-precaching` |
 | [0007](0007-profile-groups-follow-shards.md) | Keep atmospheric profiles in their build shard's frame groups |
+| [0008](0008-one-shell.md) | Replace the preview's controls with one shell: Clock, Field dock, wind column, sheets |

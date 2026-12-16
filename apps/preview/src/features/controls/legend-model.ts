@@ -17,7 +17,7 @@ import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { RasterSelection } from '../../channels/overlay-state';
 
-export interface LegendStop { readonly color: string; readonly label: string }
+interface LegendStop { readonly color: string; readonly label: string }
 export interface LegendModel {
   readonly title: string;
   readonly stops: readonly LegendStop[];
@@ -176,7 +176,7 @@ const CLOUD_MARKS = (() => {
   ];
 })();
 
-/** What the Field row and the key say about the chosen Field and convergence on this build. */
+/** What the Field dock and the key say about the chosen Field and convergence on this build. */
 interface FieldNotes {
   /** The build draws the Convergence field. */
   readonly convergence: boolean;

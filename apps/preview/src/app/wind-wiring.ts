@@ -54,7 +54,7 @@ export interface WindWiring {
   syncReservation(): void;
   /** Applies a wind control change; it is saved, and `'defer'` leaves intent, channels and URL to the caller. */
   set(state: WindState, commit?: true | 'defer'): void;
-  /** Syncs an `AGL <-> MSL` reference change (and optional translated numeric height) across wind controls and session. */
+  /** Syncs an `AGL <-> MSL` reference change (and optional translated numeric height) across the wind session. */
   setReference(reference: WindReference, previousReference: WindReference, nextHeight?: WindHeight): void;
   /** Applies wind state restored from history. */
   restore(state: Pick<WindState, 'style' | 'visible' | 'height'> & { previousReference?: WindReference }): void;

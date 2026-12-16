@@ -11,7 +11,7 @@ import { convergenceLayer, fieldOf } from '../features/controls/field-overlays';
 import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
-/** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the ⋯ settings. */
+/** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the Layers and Settings choices. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer } = ctx.store, { live, history, state } = ctx;
   let opening: { site: GeoPoint; promise: Promise<void> } | null = null;
@@ -122,7 +122,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
           if (cur.peeking) writer.intent({ peeking: false });
           ops.syncChannels();
         } else {
-          // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
+          // The Layers and Settings choices (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
           const linked = visibleCustomLayer(urlState.layer);
           const requestedLayer = fieldOf(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
           writer.intent({
@@ -202,7 +202,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         await ops.openPendingSite();
         const own = history.restoring() && history.revision() === change && ctx.build() !== null;
         history.endRestore(change);
-        // The entry then carries the ⋯ settings the view kept, so a reload or a shared link shows what is on screen.
+        // The entry then carries the Layers and Settings choices the view kept, so a reload or a shared link shows what is on screen.
         if (own) ops.writeUrl('replace');
       }
     }

@@ -16,7 +16,7 @@ const PROMPT_ZOOM = 8;
 let latest = 0;
 
 /**
- * Opens the Windgram on local `day` (an outlook chip, or the rail's afternoon link) at its frame nearest 13:00, past the
+ * Opens the Windgram on local `day` (an outlook chip) at its frame nearest 13:00, past the
  * map's hours where the day has any, without moving the map's hour. The Windgram shows before the hour moves, so the
  * card never shows an outlook hour. An open point expands; otherwise a direct Windgram opens at `sampled`, where the rail
  * read a marked chip's change (so the Windgram shows that change), else at the place `placeNear` picks.

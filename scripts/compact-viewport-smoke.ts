@@ -220,23 +220,25 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     assert(isCoarse, `${tag}: expected coarse-pointer media query to match`);
 
-    // 1. Map load state: zero horizontal overflow, #right-rail clear of the Clock, and a day chip that takes a tap at its centre.
+    // 1. Map load state: zero horizontal overflow, #right-rail clear of the Clock, and a day chip that takes a tap at its centre and 9 px above itself (its 44 px target).
     const mapLoad = await readSnapshot(page);
     assertNoHorizontalOverflow(mapLoad, `${tag} map load`);
     assertRightRailClear(mapLoad, `${tag} map load`);
     const chipPad = await page.evaluate(() => {
       const chip = document.querySelector('.ck-chip');
-      if (!chip) return { found: false as const, hit: false, target: 'missing' };
+      if (!chip) return { found: false as const, hit: false, pad: false, target: 'missing' };
       const r = chip.getBoundingClientRect();
-      const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), above = document.elementFromPoint(r.left + r.width / 2, r.top - 9);
       return {
         found: true as const,
         hit: target === chip || chip.contains(target),
+        pad: above === chip || chip.contains(above),
         target: target ? `${target.tagName.toLowerCase()}${target.className ? `.${target.className}` : ''}` : 'null'
       };
     });
     assert(chipPad.found, `${tag} map load: .ck-chip is missing`);
     assert(chipPad.hit, `${tag} map load: the centre of .ck-chip hit ${chipPad.target}`);
+    assert(chipPad.pad, `${tag} map load: 9 px above .ck-chip misses its target`);
 
     // 2. PointCard open state: tap map center away from right rail/dock.
     const mapBox = await page.locator('#map').boundingBox();
