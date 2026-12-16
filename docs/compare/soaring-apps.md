@@ -35,7 +35,7 @@ the day, convergence, airspace, XCTrack export and offline use.
 **Choose XC Skies** for HRRR updated every hour in the US, ICON-D2 and AROME
 in Europe, radiosondes, and earlier runs overlaid on PointCast.
 
-Open Owens Valley in [AV Layers](https://windy-av-preview.pages.dev/?lat=37.36&lon=-118.39&z=9)
+Open Owens Valley in [AV Layers](https://www.windmark.app/?lat=37.36&lon=-118.39&z=9)
 and [XC Skies](https://xcskies.com/map#-118.39/37.36/9/hrrr/xclift225/10m).
 
 Sources: [xcskies.com](https://xcskies.com/),
@@ -57,7 +57,7 @@ free with no account.
 **Choose Airmass** for ridge and wave, XC speed from your polar, ECMWF and
 ICON-CH1, live traffic, and flight-computer task files.
 
-Open Annecy in [AV Layers](https://windy-av-preview.pages.dev/?lat=45.86&lon=6.21&z=10)
+Open Annecy in [AV Layers](https://www.windmark.app/?lat=45.86&lon=6.21&z=10)
 and [Airmass](https://airmass.app/#45.860,6.210,10/wstar/icon).
 
 Sources: [about](https://airmass.app/about),
@@ -80,7 +80,7 @@ route profile with arrival times.
 **Choose Meteo-Parapente** in the Alps and Europe for 1–2.5 km models and a
 second model on the same screen.
 
-Open Annecy in [AV Layers](https://windy-av-preview.pages.dev/?lat=45.86&lon=6.21&z=10)
+Open Annecy in [AV Layers](https://www.windmark.app/?lat=45.86&lon=6.21&z=10)
 and [Meteo-Parapente](https://meteo-parapente.com/#/45.86,6.21,10).
 
 Sources: [model](https://portal.meteo-parapente.com/about/model/),

@@ -29,7 +29,7 @@ CAPE and CIN. Image © [meteoblue](https://www.meteoblue.com/en/weather/aviation
 
 ![meteoblue AIR meteogram, Governador Valadares, three days](img/meteoblue-gv-air.webp)
 
-Open the launch in [AV Layers](https://windy-av-preview.pages.dev/?site=-18.88660,-41.91500&lat=-18.8866&lon=-41.9150&z=11)
+Open the launch in [AV Layers](https://www.windmark.app/?site=-18.88660,-41.91500&lat=-18.8866&lon=-41.9150&z=11)
 and [meteoblue](https://www.meteoblue.com/en/weather/aviation/air/-18.887N-41.915E).
 AV Layers: basemap © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap;
 launches ParaglidingEarth.

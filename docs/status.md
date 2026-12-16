@@ -1,6 +1,6 @@
 # Deployments
 
-Live applications: [production map](https://windy-av-preview.pages.dev/)
+Live applications: [production map](https://www.windmark.app/)
 and [API documentation](https://windy-av-api-production.jdorrance.workers.dev/docs).
 
 The API model catalog lists published models. Each expanded latest-build response

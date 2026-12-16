@@ -13,31 +13,60 @@ applications are in [deployments](status.md). New models and layers follow
 
 ### Launch blockers (`P0:launch-blocker`)
 
-- No open launch blockers; check the live
-  [`P0:launch-blocker` queue](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP0%3Alaunch-blocker).
+Live queue:
+[`P0:launch-blocker`](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP0%3Alaunch-blocker).
+
+- **Deployment & domain routing** (`apps/preview`, `apps/api`): redirect apex
+  `windmark.app` to `www` and verify on deploy
+  ([#691](https://github.com/avlayers/av-layers/issues/691)), and recover failed
+  deployments by live ownership
+  ([#860](https://github.com/avlayers/av-layers/issues/860)).
+- **Route hazards & interval weather** (`apps/preview`, `packages/forecast`):
+  keep parent and known hazards in route summaries
+  ([#862](https://github.com/avlayers/av-layers/issues/862)), and apply interval
+  weather to the occupied flight segment
+  ([#863](https://github.com/avlayers/av-layers/issues/863)).
+- **Offline packs & airspace release** (`apps/preview`, `scripts/airspace`):
+  activate offline pack replacements only after per-hour and point checks
+  ([#861](https://github.com/avlayers/av-layers/issues/861)), and require
+  equipment-capable v2 airspace tiles for primary release
+  ([#864](https://github.com/avlayers/av-layers/issues/864)).
 
 ### Pre-launch (`P1:pre-launch`)
 
 Live queue:
 [`P1:pre-launch`](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP1%3Apre-launch).
 
-- **Meteorology, route & launch hazards** (`apps/preview`, `packages/windgram`,
-  `packages/forecast`): surface dry RRFS lightning threat without a rain gate
+- **Meteorology, hazards & terrain reference** (`apps/preview`,
+  `packages/windgram`, `packages/forecast`): surface dry RRFS lightning threat
+  without a rain gate
   ([#575](https://github.com/avlayers/av-layers/issues/575)), flag unknown
   clear-air ceiling through low stratus decks
   ([#576](https://github.com/avlayers/av-layers/issues/576)), propagate
   incomplete hazard checks into route and launches
-  ([#577](https://github.com/avlayers/av-layers/issues/577)), and require known
-  gust and clear weather for green launch fit
-  ([#578](https://github.com/avlayers/av-layers/issues/578)).
-- **Airspace classification** (`apps/preview`, `scripts/airspace`): separate
-  RMZ and TMZ equipment zones from flight limits
-  ([#579](https://github.com/avlayers/av-layers/issues/579)) and reconcile
-  NZC776 Fiordland CFZ Class B classification
-  ([#580](https://github.com/avlayers/av-layers/issues/580)).
-- **Publication safety** (`apps/batch`, `apps/api`): probe immutable builds
-  pre-commit and roll back on failure
-  ([#582](https://github.com/avlayers/av-layers/issues/582)).
+  ([#577](https://github.com/avlayers/av-layers/issues/577)), remove stride
+  aliasing in `terrainReference`
+  ([#773](https://github.com/avlayers/av-layers/issues/773)), reconcile active
+  model and launch peak net climb
+  ([#865](https://github.com/avlayers/av-layers/issues/865)), expose incomplete
+  neighborhood checks on regional grids
+  ([#869](https://github.com/avlayers/av-layers/issues/869)), and resolve raw
+  gust limits across interval and snapshot models
+  ([#870](https://github.com/avlayers/av-layers/issues/870)).
+- **Launches & Auto model selection** (`apps/preview`, `scripts/sites`): stop
+  promoting unsuitable sectors to possible in the catalog
+  ([#608](https://github.com/avlayers/av-layers/issues/608)), key Auto model
+  candidates by advertised build
+  ([#866](https://github.com/avlayers/av-layers/issues/866)), measure final
+  evaluated fit and respect the viewport cache
+  ([#867](https://github.com/avlayers/av-layers/issues/867)), and withhold green
+  fit on discipline-excluded launches
+  ([#868](https://github.com/avlayers/av-layers/issues/868)).
+- **Airspace & health alerting** (`apps/preview`, `scripts/airspace`,
+  `av-clock`): reconcile NZC776 Fiordland CFZ Class B classification
+  ([#580](https://github.com/avlayers/av-layers/issues/580)), and add dead-man
+  heartbeat and independent health alerting
+  ([#615](https://github.com/avlayers/av-layers/issues/615)).
 
 ## Next
 
@@ -64,39 +93,28 @@ Live queue:
   first-visit example area and tomorrow target labeling
   ([#610](https://github.com/avlayers/av-layers/issues/610)).
 - **Meteorology, model comparison & route follow-ups** (`apps/preview`,
-  `packages/forecast`, `packages/windgram`): parent-model hazards beside nested
-  WRF ([#391](https://github.com/avlayers/av-layers/issues/391)), Route Planner
-  delayed-launch sensitivity and audit follow-ups
+  `packages/forecast`, `packages/windgram`): Route Planner delayed-launch
+  sensitivity and audit follow-ups
   ([#398](https://github.com/avlayers/av-layers/issues/398)), PointCard vs Point
   Details wind alignment and stored Bowen/shear/lee-sink surfacing
-  ([#440](https://github.com/avlayers/av-layers/issues/440)), unified site-day
-  solar bounds and comparison hour range
-  ([#606](https://github.com/avlayers/av-layers/issues/606)), aligned launch
-  altitude and climb labels
-  ([#609](https://github.com/avlayers/av-layers/issues/609)), cell-aligned cloud
-  sampling ([#611](https://github.com/avlayers/av-layers/issues/611)), and
+  ([#440](https://github.com/avlayers/av-layers/issues/440)), and
   disagreement-first model comparison
   ([#612](https://github.com/avlayers/av-layers/issues/612)).
 - **Airspace, launches & offline packs** (`apps/preview`): airspace and sky
   coverage honesty follow-ups
   ([#405](https://github.com/avlayers/av-layers/issues/405)), LaunchPage shared
-  controller, tests and unsuitable-sector handling
-  ([#605](https://github.com/avlayers/av-layers/issues/605),
-  [#607](https://github.com/avlayers/av-layers/issues/607),
-  [#608](https://github.com/avlayers/av-layers/issues/608)), and iOS offline
-  warnings and held Windgram fallback
-  ([#613](https://github.com/avlayers/av-layers/issues/613),
-  [#614](https://github.com/avlayers/av-layers/issues/614)).
-- **API, pipeline, performance & GFS outlook** (`apps/batch`, `apps/api`,
-  `av-clock`): GFS tail-shard terrain staging and earlier dispatch
-  ([#334](https://github.com/avlayers/av-layers/issues/334)), Dec 13 API,
-  pipeline and release follow-ups
+  forecast controller
+  ([#605](https://github.com/avlayers/av-layers/issues/605)), and iOS offline
+  pack warnings
+  ([#613](https://github.com/avlayers/av-layers/issues/613)).
+- **API, pipeline, archive & GFS outlook** (`apps/batch`, `apps/api`,
+  `apps/archive`, `av-clock`): GFS tail-shard terrain staging and earlier
+  dispatch ([#334](https://github.com/avlayers/av-layers/issues/334)), Dec 13
+  API, pipeline and release follow-ups
   ([#401](https://github.com/avlayers/av-layers/issues/401), split perf and CI
-  items in [#441](https://github.com/avlayers/av-layers/issues/441)), dead-man
-  heartbeat alerting
-  ([#615](https://github.com/avlayers/av-layers/issues/615)), and Pages rollback
-  and older-shell compatibility checks
-  ([#616](https://github.com/avlayers/av-layers/issues/616)).
+  items in [#441](https://github.com/avlayers/av-layers/issues/441)), and
+  persisting the last compacted archive date beyond yesterday
+  ([#871](https://github.com/avlayers/av-layers/issues/871)).
 
 ## Later
 
