@@ -128,7 +128,7 @@ export class AirspaceLayer {
     try {
       map.addSource(SOURCE, {
         type: 'vector', tiles: [`${SCHEME}://{z}/{x}/{y}`], minzoom: TILE_ZOOM, maxzoom: TILE_ZOOM,
-        attribution: `© <a href="https://www.openaip.net" target="_blank">openAIP</a> (CC BY-NC 4.0), ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
+        attribution: `© <a href="https://www.openaip.net" target="_blank" rel="noopener noreferrer">openAIP</a> (CC BY-NC 4.0), ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
       });
     } catch { return; }
     const banded = ['any', loud, fromGround] as ExpressionSpecification, tinted = ['all', strong, ['!=', kind, 'notice']] as ExpressionSpecification;

@@ -106,7 +106,8 @@ function isSeparateCatalogBuild(entry: CatalogModelEntry, held: PinnedBuild): bo
   return entry.cycle !== undefined && entry.cycle !== held.manifest.cycle && Date.parse(entry.cycle) !== Date.parse(held.manifest.cycle);
 }
 
-function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false, currentBuild = null }: CatalogSelection & { currentBuild?: PinnedBuild | null }): RankedCandidate[] {
+/** Order eligible catalog entries for Auto and its full-horizon point fallback. */
+export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false, currentBuild = null }: CatalogSelection & { currentBuild?: PinnedBuild | null }): RankedCandidate[] {
   const point = finitePoint(lat, lon);
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   const heldActive = currentBuild && currentBuild.expiresAtMs > nowMs ? currentBuild : null;

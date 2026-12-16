@@ -610,7 +610,20 @@
     gap: 10px;
   }
 
+  .launch-seg-btn,
+  .launch-summary-hour summary.point-hazard {
+    min-width: var(--av-hit);
+    min-height: var(--av-hit);
+    justify-content: center;
+  }
+
+  .launch-summary-hour .point-cue {
+    bottom: auto;
+    top: 100%;
+  }
+
   .launch-summary-hour {
+    position: relative;
     display: flex;
     align-items: center;
     flex-wrap: wrap;

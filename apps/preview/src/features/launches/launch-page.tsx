@@ -14,6 +14,7 @@ import {
   pointCardValues,
   pointHourStars,
   PointSeriesController,
+  rankCatalogModels,
   resolveAutoBuild,
   runCycle,
   selectAutoFrame,
@@ -48,7 +49,7 @@ import { online } from '../../platform/network';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, hazardCue, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
@@ -62,6 +63,7 @@ import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } 
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
   readonly apiBaseUrl: string;
+  readonly fetchImpl?: typeof fetch;
   readonly catalog: LaunchCatalog;
   readonly savedList: readonly SavedPlace[];
   readonly saved: (point: GeoPoint) => boolean;
@@ -113,42 +115,18 @@ async function resolvePointHorizonBuild(
     signal.throwIfAborted();
     models = MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
   }
-  const nowMs = now();
-  const candidates = models.flatMap(entry => {
-    const id = entry.model;
-    const published = MODEL_OPTIONS.find(option => option.modelId === id);
-    const bounds = entry.bounds ?? published?.bounds;
-    const spacing = entry.nominalDxMeters ?? published?.nominalDxMeters;
-    const expiresAt = entry.expiresAt ?? entry.freshness?.expiresAt;
-    if (!entry.available || id === AUTO_MODEL_ID || !bounds || spacing === undefined || !(spacing > 0) || !Number.isFinite(spacing)) return [];
-    if (expiresAt !== undefined && !(Date.parse(expiresAt) > nowMs)) return [];
-    if (!withinGeographicBounds(lat, lon, bounds)) return [];
-    const earliestMs = entry.freshness?.earliestValidTime !== undefined ? Date.parse(entry.freshness.earliestValidTime) : Number.NaN;
-    if (Number.isFinite(earliestMs) && validTimeMs < earliestMs) return [];
-    return [{
-      model: id,
-      spacing,
-      cycle: Date.parse(entry.cycle ?? '') || 0,
-      late: lateRun(id, entry.cycle, nowMs)
-    }];
-  });
-  candidates.sort((a, b) =>
-    Number(a.late) - Number(b.late)
-    || a.spacing - b.spacing
-    || b.cycle - a.cycle
-    || (a.model < b.model ? -1 : Number(a.model > b.model))
-  );
-
+  // The catalog's end time limits the map. Point forecasts can extend beyond it.
+  const candidates = rankCatalogModels({ models, lat, lon, validTimeMs, nowMs: now(), clampTime: true });
   let bestLate: { selection: AutoForecastSelection; spacing: number } | null = null;
   let fallback: { selection: AutoForecastSelection; late: boolean; spacing: number } | null = null;
-  for (const { model, spacing } of candidates) {
+  for (const { model: { model, freshness }, spacing } of candidates) {
+    if (freshness?.earliestValidTime && validTimeMs < Date.parse(freshness.earliestValidTime)) continue;
     signal.throwIfAborted();
     try {
       const build = await api.latest(model, { signal });
       signal.throwIfAborted();
       const checkNow = now();
-      const parsedExpiry = Date.parse(build.manifest.expiresAt);
-      const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
+      const expiresAtMs = expiry(build);
       if (expiresAtMs <= checkNow) continue;
       if (!withinGeographicBounds(lat, lon, build.manifest.descriptors.bounds)) continue;
       const frame = selectAutoFrame(build.manifest.frames, validTimeMs);
@@ -182,6 +160,11 @@ async function resolvePointHorizonBuild(
   }
   signal.throwIfAborted();
   return bestLate?.selection ?? fallback?.selection ?? null;
+}
+
+function expiry(build: PinnedBuild): number {
+  const published = Date.parse(build.manifest.expiresAt);
+  return Number.isFinite(published) ? published : build.expiresAtMs;
 }
 
 function modelLabel(id: ModelId): string {
@@ -273,13 +256,13 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
   const [models, setModels] = useState<readonly CatalogModelEntry[]>([]);
   const withdrawn = useMemo(() => new Map<string, string | undefined>(), []);
   const latest = useMemo(() => new Map<string, CatalogModelEntry>(), []);
-  useEffect(() => {
-    if (!enabled) return;
+  // The page owns discovery. Switching hours or cancelling comparison leaves the shared request alive.
+  const discover = useMemo(() => {
+    let shared: Promise<CatalogModelEntry[]> | undefined;
     let pending: AbortController | null = null;
-    const cancel = () => { pending?.abort(); pending = null; };
-    const check = () => {
-      if (document.hidden) return cancel();
-      if (pending) return;
+    const cancel = () => { pending?.abort(); pending = null; shared = undefined; };
+    const read = () => {
+      if (pending && shared) return shared;
       pending = new AbortController();
       const { signal } = pending;
       const stored = deviceWithdrawals().then(ids => {
@@ -287,7 +270,8 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
         for (const [id, target] of ids) if (!withdrawn.get(id)) withdrawn.set(id, target);
         setModels(old => [...old]);
       });
-      const live = api.catalog({ signal }).then(entries => {
+      shared = api.catalog({ signal });
+      const live = shared.then(entries => {
         if (signal.aborted) return;
         for (const entry of entries) {
           entry.rolledBackFrom?.forEach(id => withdrawn.set(id, entry.latestBuildId));
@@ -297,9 +281,22 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
             || catalogUpdate(entry, { cycle: prior.cycle, buildId: prior.latestBuildId })) latest.set(entry.model, entry);
         }
         setModels(entries);
-      });
-      void Promise.allSettled([stored, live]).then(() => { if (!signal.aborted) pending = null; });
+        if (!entries.some(row => row.available)) shared = undefined;
+      }, () => { if (!signal.aborted) shared = undefined; });
+      void Promise.allSettled([stored, live]).then(() => { if (pending?.signal === signal) pending = null; });
+      return shared;
     };
+    return {
+      catalog: () => shared ?? read(),
+      latest: api.latest.bind(api),
+      sample: api.sample.bind(api),
+      check: () => document.hidden ? cancel() : void read(),
+      cancel
+    };
+  }, [api, latest, withdrawn]);
+  useEffect(() => {
+    if (!enabled) return;
+    const { check, cancel } = discover;
     const timer = setInterval(check, NEW_RUN_CHECK_MS);
     const stop = onResume(check);
     window.addEventListener('pagehide', cancel);
@@ -310,13 +307,14 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
       cancel();
       stop();
     };
-  }, [api, enabled, latest, withdrawn]);
-  return { models, withdrawn, latest };
+  }, [discover, enabled]);
+  return { models, withdrawn, latest, discover };
 }
 
 export function LaunchPage({
   route,
   apiBaseUrl,
+  fetchImpl,
   catalog,
   savedList,
   saved,
@@ -330,7 +328,7 @@ export function LaunchPage({
   onNavigate: navigate,
   now = Date.now
 }: LaunchPageProps) {
-  const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now }), [apiBaseUrl, now]);
+  const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now, fetchImpl }), [apiBaseUrl, now, fetchImpl]);
   const [site, setSite] = useState<Site | null>(null);
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [siteAttempt, setSiteAttempt] = useState(0);
@@ -347,7 +345,7 @@ export function LaunchPage({
   const [runFallbackNotice, setRunFallbackNotice] = useState<string | null>(null);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
-  const { models: catalogModels, withdrawn, latest } = useRunCatalog(api, !!site);
+  const { models: catalogModels, withdrawn, latest, discover } = useRunCatalog(api, !!site);
   const [elapsed, setExpired] = useState(false);
   const build = committed?.build ?? null;
   const activeId = build?.manifest.buildId ?? request.replacing ?? request.run;
@@ -605,28 +603,22 @@ export function LaunchPage({
       seriesCtrlRef.current = ctrl;
     }
     const activeCtrl = ctrl;
-    const { model: targetModel, run: targetRun, build: buildForLoad } = current;
+    const isActive = () => loadGenRef.current === expectedGen && seriesCtrlRef.current === activeCtrl;
     fullHorizonLoaded.current = true;
     void activeCtrl.load('forecast', frameIdRef.current ?? activeCtrl.frameId, {
       onLoading: () => {
-        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== activeCtrl) return;
+        if (!isActive()) return;
         setSeriesLoading(true);
       },
       onProgress: (next, total, loading) => {
-        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== activeCtrl) return;
-        const nextCommitted: CommittedForecast = {
-          model: targetModel,
-          run: targetRun,
-          build: buildForLoad,
-          series: next,
-          totalFrames: total
-        };
+        if (!isActive()) return;
+        const nextCommitted = { ...current, series: next, totalFrames: total };
         committedRef.current = nextCommitted;
         setCommitted(nextCommitted);
         setSeriesLoading(loading);
       },
       onError: msg => {
-        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== activeCtrl) return;
+        if (!isActive()) return;
         fullHorizonLoaded.current = false;
         setRequestError(msg);
         setRequestStatus('error');
@@ -682,7 +674,7 @@ export function LaunchPage({
           const latest = new Map<string, Promise<PinnedBuild>>();
           const lost = (error: unknown): never => { failed = true; throw error; };
           const probes: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'> = {
-            catalog: options => catalog ??= api.catalog(options).then(rows => {
+            catalog: () => catalog ??= discover.catalog().then(rows => {
               failed ||= !rows.some(row => row.available);
               return rows;
             }, lost),
@@ -731,9 +723,7 @@ export function LaunchPage({
           fail(null);
           return;
         }
-        const parsedExpiry = Date.parse(nextBuild.manifest.expiresAt);
-        const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : nextBuild.expiresAtMs;
-        if (expiresAtMs <= now()) {
+        if (expiry(nextBuild) <= now()) {
           const currentCommitted = committedRef.current;
           if (!currentCommitted || (currentCommitted.model === request.model && currentCommitted.run === request.run)) {
             setExpired(true);
@@ -841,14 +831,12 @@ export function LaunchPage({
         activeCtrl = null;
       }
     };
-  }, [api, loadFullHorizon, now, request, siteLat, siteLon, timeZone, withdrawn]);
+  }, [api, discover, loadFullHorizon, now, request, siteLat, siteLon, timeZone, withdrawn]);
 
   // 4b. Watch active build expiry via timer plus visibilitychange, pageshow, and focus resume events
   useEffect(() => {
     if (!build || expired) return;
-    const parsedExpiry = Date.parse(build.manifest.expiresAt);
-    const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
-    return watchBuildExpiry(expiresAtMs, () => {
+    return watchBuildExpiry(expiry(build), () => {
       setExpired(true);
       if (!pinnedRunRef.current) {
         setRequest(prev => ({ ...prev }));
@@ -920,7 +908,8 @@ export function LaunchPage({
 
   useEffect(() => {
     const compare = createModelComparison({
-      api,
+      api: discover,
+      now,
       point: () => pointRef.current,
       builds: () => (buildRef.current && !expiredRef.current ? [buildRef.current] : []),
       units: () => unitsRef.current,
@@ -935,7 +924,7 @@ export function LaunchPage({
       compare.close();
       compareRef.current = null;
     };
-  }, [api, selectModel]);
+  }, [discover, now, selectModel]);
 
   useEffect(() => {
     if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
@@ -1246,9 +1235,17 @@ export function LaunchPage({
                   ))}
                 </select>
               </label>
+              <div class="launch-seg" role="group" aria-label="Altitude reference">
+                {(['agl', 'msl'] as const).map(ref => (
+                  <button key={ref} type="button" class="launch-seg-btn" aria-pressed={reference === ref}
+                    onClick={() => setReference(ref)}>{ref.toUpperCase()}</button>
+                ))}
+              </div>
               <div class="launch-seg" role="group" aria-label="Forecast span">
-                <button type="button" class="launch-seg-btn" aria-pressed={span === '1d' ? 'true' : 'false'} aria-keyshortcuts="1" onClick={() => setSpan('1d')}>1d</button>
-                <button type="button" class="launch-seg-btn" aria-pressed={span === '3d' ? 'true' : 'false'} aria-keyshortcuts="3" onClick={() => setSpan('3d')}>3d</button>
+                {(['1d', '3d'] as const).map(value => (
+                  <button key={value} type="button" class="launch-seg-btn" aria-pressed={span === value}
+                    aria-keyshortcuts={value[0]} onClick={() => setSpan(value)}>{value}</button>
+                ))}
               </div>
             </div>
           </div>
@@ -1265,7 +1262,7 @@ export function LaunchPage({
                     {build?.manifest.source?.forcingModel && validMs != null && selectedFrame ?
                       <ParentCheck request={{ api, child: build, point: site, validMs, cold: loadHeld }} stars={hour.stars} units={units}
                         key={`${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}`} /> : null}
-                    <Verdict stars={hour.stars} />
+                    <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} cue={hour.stars && hazardCue(hour.stars, cardValues, units).text} />
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
                   <div class="launch-kpi-grid">

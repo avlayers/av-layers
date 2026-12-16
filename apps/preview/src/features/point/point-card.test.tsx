@@ -80,11 +80,11 @@ it('stacks equipment badges separately from the limit count and exposes each zon
 it('says the ground wind and the launch sectors, and when the sectors come from terrain', () => {
   const sectors = 2 | 1 << 2 | 2 << 14;
   expect(roseLabel(values, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33');
-  expect(roseLabel(values, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33. Good wind N, NW · possible NE');
+  expect(roseLabel(values, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33. Tailwind. Good wind N, NW · possible NE');
   expect(roseLabel(values, 'metric', sectors, true)).toBe('Wind from the west, 18 km/h, gusts 33. Good wind N, NW · possible NE (from terrain)');
   expect(roseLabel(null, 'metric', 2)).toBe('Ground wind unavailable. Good wind N');
   expect(roseLabel({ ...values, gustWindowH: 1 }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33 (1h max)');
-  expect(roseLabel({ ...values, gustWindowH: 3 }, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33 (3h max). Good wind N, NW · possible NE');
+  expect(roseLabel({ ...values, gustWindowH: 3 }, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33 (3h max). Tailwind. Good wind N, NW · possible NE');
   expect(roseLabel({ ...values, gustWindowH: null }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33');
 });
 
@@ -486,9 +486,9 @@ it('shows a lee warning in WindRose when 750 m wind blows from behind the launch
   document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial);
   const east = 2 << 2 | 2 << 4 | 2 << 6;
-  const show = (fromDeg: number) => {
+  const show = (fromDeg: number, kmh = 28) => {
     store.writer.point({ open: true, location: 'East Launch', site: { lat: 46, lon: 7, wind: east },
-      card: { windFromDeg: 90, windMps: 8 / 3.6, gustMps: null, launchGustKmh: null, aloft: { mps: 28 / 3.6, fromDeg }, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
+      card: { windFromDeg: 90, windMps: 8 / 3.6, gustMps: null, launchGustKmh: null, aloft: { mps: kmh / 3.6, fromDeg }, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
     return host.querySelector<SVGElement>('.point-rose')!;
   };
@@ -505,6 +505,8 @@ it('shows a lee warning in WindRose when 750 m wind blows from behind the launch
     expect(on.querySelector('.rose-lee')).toBeNull();
     expect(on.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(8 / 3.6)!.bg);
     expect(on.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(false);
+    expect(on.getAttribute('aria-label')).not.toContain('Rough');
+    expect(show(90, 35).getAttribute('aria-label')).toContain('Rough aloft 35 km/h E');
   } finally {
     render(null, host);
     globalThis.document = prevDoc;
@@ -528,6 +530,9 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
   try {
     // 14 km/h northerly tailwind on south launch -> off (hazard face).
     expect(show(14, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+    expect(show(10, 0).getAttribute('aria-label')).toContain('Tailwind');
+    expect(show(9, 0).getAttribute('aria-label')).not.toContain('Tailwind');
+    expect(show(14, 0, { wind: south, windEstimated: true }).getAttribute('aria-label')).not.toContain('Tailwind');
     // Exact 10 km/h threshold -> off (hazard face).
     expect(show(10, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
     // 9 km/h light valley breeze from behind -> normal wind swatch.
