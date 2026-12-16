@@ -1,5 +1,4 @@
-import { hasPacks } from './pack-flag';
-import { installedApp } from './pack-shell';
+import { hasPacks, installedApp } from './pack-flag';
 
 /** Watch an existing offline shell at startup. Defer new registrations until the first forecast. */
 export async function registerWorkerWhenPresented(whenReady: () => Promise<void>): Promise<void> {
