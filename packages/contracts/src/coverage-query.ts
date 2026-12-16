@@ -1,6 +1,5 @@
 import { geographicToGrid, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid } from './geometry.js';
 import { getBit } from './bits.js';
-export { getBit } from './bits.js';
 import { sparseCoverageLookup, type SparseCoverage } from './sparse-coverage.js';
 
 export interface CoverageMask { grid: Grid; bounds?: GeographicBounds; output: Uint8Array; halo: Uint8Array; tiles: Uint8Array; maxZoom: number }
