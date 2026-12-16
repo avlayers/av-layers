@@ -32,7 +32,11 @@ export class RouteForecast {
    * rejects only on abort. `onPart` gets the values so far and the columns whose packs have all settled; `lost` gets
    * the key of each pack that failed to load for this read (the next read tries it again).
    */
-  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void, lost?: Set<string>, held?: Set<string>): Promise<(RouteSampleValues | null)[]> {
+  async read(
+    build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground',
+    onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void,
+    lost?: Set<string>, held?: Set<string>, reduce = routePackValues
+  ): Promise<(RouteSampleValues | null)[]> {
     const { reads, packs } = routePackReads(build, samples), id = build.manifest.buildId, keys = packs.map(({ key }) => `${id}|${key}`);
     const settled = new Set(packs.flatMap(({ key }, i) => this.loaded.has(keys[i]!) ? [key] : []));
     // The packs this read uses become the most recently used.
@@ -50,12 +54,12 @@ export class RouteForecast {
         settled.add(key);
         if (!onPart || signal.aborted) return;
         const byKey = this.inMemory(build, packs);
-        onPart(reads.map(read => routePackValues(build, read, byKey)), new Set(reads.flatMap((read, i) => !read || read.neighbours.every(n => settled.has(n.pack)) ? [i] : [])));
+        onPart(reads.map(read => reduce(build, read, byKey)), new Set(reads.flatMap((read, i) => !read || read.neighbours.every(n => settled.has(n.pack)) ? [i] : [])));
       });
       if (waits.length) await Promise.race([Promise.all(waits), aborted(signal)]);
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       const byKey = this.inMemory(build, packs);
-      return reads.map(read => routePackValues(build, read, byKey));
+      return reads.map(read => reduce(build, read, byKey));
     } finally {
       if (!held) this.release(keys);
     }

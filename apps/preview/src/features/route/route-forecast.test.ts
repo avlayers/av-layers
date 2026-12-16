@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { routePackHazardValues } from '@av/client';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
@@ -41,7 +42,7 @@ it('reads each pack once across a row larger than the settled cache, then releas
   const requests = routePack.mock.calls.length;
   expect(requests).toBeGreaterThan(48);
   expect(lost.size).toBe(1);
-  await read();
+  await forecast.read(build, samples, signal, 'background', undefined, lost, held, routePackHazardValues);
   expect(routePack).toHaveBeenCalledTimes(requests);
   forecast.release(held);
   await forecast.read(build, samples, signal);
