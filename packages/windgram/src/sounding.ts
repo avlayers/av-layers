@@ -34,6 +34,8 @@ interface SoundingInput {
   readonly label: string;
   /** Multiplies source CAPE before comparing against `HIGH_INSTABILITY_CAPE_JKG` (1.5 for mixed-layer CAPE, 1 otherwise). */
   readonly capeFactor?: number;
+  /** Prefixes the SVG's `<clipPath>` id, unique per document. */
+  readonly idPrefix?: string;
 }
 
 /** Values at one height: the height and wind as text, air and dew point as text for their own colours. */
@@ -142,8 +144,9 @@ export function renderSounding(input: SoundingInput): Sounding {
     }
     return d;
   };
-  const parts: string[] = [`<defs><clipPath id="wg-sounding-clip"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
-    `<rect class="wg-sounding-plot" x="${left}" y="${top}" width="${plotW}" height="${plotH}"/>`, '<g clip-path="url(#wg-sounding-clip)">'];
+  const clipId = `${input.idPrefix ?? 'wg'}-sounding-clip`;
+  const parts: string[] = [`<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
+    `<rect class="wg-sounding-plot" x="${left}" y="${top}" width="${plotW}" height="${plotH}"/>`, `<g clip-path="url(#${clipId})">`];
 
   // Background: altitude grid, isotherms on round display values, dry adiabats every 10 °C, three saturated adiabats.
   const ticks = elevationTickMeters(floorM, topM, system, plotH);

@@ -179,10 +179,13 @@ export function mountLaunchDeck(
     if (target && target.id !== opts.frameId) opts.onFrame(target.id);
   };
 
+  const dayIncomplete = (dayKey: string) => (manifestCalendar.days.get(dayKey) ?? []).some(hour => !data.loaded.has(hour.id));
+
   const selectDay = (targetDayKey: string) => {
-    const dayHours = data.days.get(targetDayKey) ?? manifestCalendar.days.get(targetDayKey);
+    const incomplete = dayIncomplete(targetDayKey);
+    const dayHours = (incomplete ? manifestCalendar : data).days.get(targetDayKey) ?? (incomplete ? data : manifestCalendar).days.get(targetDayKey);
     if (!dayHours?.length) return;
-    if (!data.days.has(targetDayKey)) opts.onRequestFullHorizon?.();
+    if (incomplete) opts.onRequestFullHorizon?.();
     const targetFrameId = pickRepresentativeFrameInDay(dayHours, currentPointValidTime(), initialProbeSite.timeZone);
     if (targetFrameId && targetFrameId !== opts.frameId) opts.onFrame(targetFrameId);
   };
@@ -209,9 +212,10 @@ export function mountLaunchDeck(
   const onSoundingLeave = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') showSoundingReading(soundingRest);
   };
-  hosts.sounding.addEventListener('pointerdown', onSoundingPointer);
-  hosts.sounding.addEventListener('pointermove', onSoundingPointer);
-  hosts.sounding.addEventListener('pointerleave', onSoundingLeave);
+  const ac = new AbortController(), sig = { signal: ac.signal };
+  hosts.sounding.addEventListener('pointerdown', onSoundingPointer, sig);
+  hosts.sounding.addEventListener('pointermove', onSoundingPointer, sig);
+  hosts.sounding.addEventListener('pointerleave', onSoundingLeave, sig);
 
   const showMeteogramCursor = (validAt: string | null) => {
     const layer = hosts.meteogram.querySelector('[data-mg-cursor]');
@@ -252,12 +256,12 @@ export function mountLaunchDeck(
     const next = delta > 0 ? hours.find(hour => Date.parse(hour.validAt) > at) : hours.findLast(hour => Date.parse(hour.validAt) < at);
     if (next) opts.onFrame(next.id); else stepHour(delta);
   };
-  hosts.meteogram.addEventListener('pointermove', onMeteogramMove);
-  hosts.meteogram.addEventListener('pointerleave', onMeteogramLeave);
-  hosts.meteogram.addEventListener('pointerup', onMeteogramUp);
-  hosts.meteogram.addEventListener('pointercancel', restMeteogramCursor);
-  hosts.meteogram.addEventListener('click', onMeteogramClick);
-  hosts.meteogram.addEventListener('keydown', onMeteogramKeyDown);
+  hosts.meteogram.addEventListener('pointermove', onMeteogramMove, sig);
+  hosts.meteogram.addEventListener('pointerleave', onMeteogramLeave, sig);
+  hosts.meteogram.addEventListener('pointerup', onMeteogramUp, sig);
+  hosts.meteogram.addEventListener('pointercancel', restMeteogramCursor, sig);
+  hosts.meteogram.addEventListener('click', onMeteogramClick, sig);
+  hosts.meteogram.addEventListener('keydown', onMeteogramKeyDown, sig);
 
   const hostWidth = (el: HTMLElement, fallback: number) => Math.max(280, Math.floor(el.clientWidth || fallback));
 
@@ -271,7 +275,8 @@ export function mountLaunchDeck(
     const southern = opts.point.lat < 0;
     const selectedValidAt = currentPointValidTime();
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    if (!heightOnly && !opts.loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
+    const missingSelected = opts.frameId !== null && !data.loaded.has(opts.frameId) && manifestFrameById.has(opts.frameId);
+    if (!heightOnly && !opts.loading && (missingSelected || (selectedDay !== undefined && dayIncomplete(selectedDay)))) {
       queueMicrotask(() => { if (!disposed) opts.onRequestFullHorizon?.(); });
     }
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
@@ -321,16 +326,19 @@ export function mountLaunchDeck(
       }
       const airspaceKey = cachedAirspaceKey;
       let view: WindgramView;
-      if (effectiveMode === '3d') {
-        const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-        const key = `${windowDays.join(',')}|${data.bestDayKey ?? ''}|${units}|${widthPx}|${frames.length}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
+      if (effectiveMode === '3d' || data.outlookDays.has(targetDayKey)) {
+        const stitchDays = effectiveMode === '3d' ? windowDays : [targetDayKey];
+        const frames = stitchDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
+        const key = `${stitchDays.join(',')}|${effectiveMode}|${data.bestDayKey ?? ''}|${units}|${widthPx}|${frames.length}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
         if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
           stitchedCache = {
             key, frames,
             view: buildStitchedWindgramView(data.forecast, {
               unitSystem: units, timeZone, widthPx, heightRange: height.range,
               launchM: opts.launchM, airspace: opts.airspace,
-              dateKeys: windowDays, selectedDateKey: targetDayKey, bestDateKey: data.bestDayKey,
+              dateKeys: stitchDays,
+              selectedDateKey: effectiveMode === '3d' ? targetDayKey : null,
+              bestDateKey: effectiveMode === '3d' ? data.bestDayKey : null,
               outlookDays: data.outlookDays, outlookChanges: data.outlookChanges,
             }),
           };
@@ -405,12 +413,16 @@ export function mountLaunchDeck(
           timeZone, width, height, system: units, theme, southernHemisphere: southern,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           build, idPrefix: `${idPrefix}-mg`,
+          capeFactor: data.forecast.semantics.capeFactor,
         });
         hosts.meteogram.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);
         meteogramState = { drawn, key, hours: hours.filter(hour => drawnHours.has(hour.validAt)), frames };
       }
       showMeteogramCursor(selectedValidAt);
+      if (selectedValidAt && hosts.meteogram === owner.activeElement) {
+        srReadout.textContent = meteogramState.drawn.readout(selectedValidAt);
+      }
       const nextMgKey = `${units}|${southern ? 'S' : 'N'}`;
       if (hosts.meteogramKey && mgKeySig !== nextMgKey) {
         hosts.meteogramKey.innerHTML = meteogramKeyMarkup(data.forecast.semantics, units, southern);
@@ -441,6 +453,7 @@ export function mountLaunchDeck(
             hours: present, index: index >= 0 ? index : 0, width, height, system: units, southern, theme, label,
             daylight: daylightForDate(data.forecast, targetDayKey, timeZone),
             capeFactor: data.forecast.semantics.capeFactor,
+            idPrefix: `${idPrefix}-sd`,
           });
           hosts.sounding.innerHTML = drawn.svg;
           soundingRead = drawn.readAt;
@@ -466,9 +479,10 @@ export function mountLaunchDeck(
     }
   };
 
-  if (supportsMultiDay && opts.viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
-    opts.onRequestFullHorizon?.();
-  }
+  const ensureMultiDay = () => {
+    if (supportsMultiDay && opts.viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) opts.onRequestFullHorizon?.();
+  };
+  ensureMultiDay();
   render();
 
   const onResize = () => {
@@ -481,7 +495,7 @@ export function mountLaunchDeck(
       render();
     }
   };
-  browser?.addEventListener('resize', onResize);
+  browser?.addEventListener('resize', onResize, sig);
   const observer = browser?.ResizeObserver ? new browser.ResizeObserver(onResize) : null;
   observer?.observe(hosts.windgram);
   observer?.observe(hosts.meteogram);
@@ -493,9 +507,7 @@ export function mountLaunchDeck(
       opts = nextOptions;
       rawFrames = nextInput.frames;
       data = derive(nextInput, nextOptions);
-      if (supportsMultiDay && opts.viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
-        opts.onRequestFullHorizon?.();
-      }
+      ensureMultiDay();
       render();
     },
     selectDay,
@@ -505,17 +517,8 @@ export function mountLaunchDeck(
       if (disposed) return;
       disposed = true;
       publishVisibleDays(null);
-      browser?.removeEventListener('resize', onResize);
+      ac.abort();
       observer?.disconnect();
-      hosts.sounding.removeEventListener('pointerdown', onSoundingPointer);
-      hosts.sounding.removeEventListener('pointermove', onSoundingPointer);
-      hosts.sounding.removeEventListener('pointerleave', onSoundingLeave);
-      hosts.meteogram.removeEventListener('pointermove', onMeteogramMove);
-      hosts.meteogram.removeEventListener('pointerleave', onMeteogramLeave);
-      hosts.meteogram.removeEventListener('pointerup', onMeteogramUp);
-      hosts.meteogram.removeEventListener('pointercancel', restMeteogramCursor);
-      hosts.meteogram.removeEventListener('click', onMeteogramClick);
-      hosts.meteogram.removeEventListener('keydown', onMeteogramKeyDown);
       mounted?.dispose();
       mounted = null;
       height.button.remove();

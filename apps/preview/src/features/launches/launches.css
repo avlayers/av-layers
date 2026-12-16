@@ -11,11 +11,11 @@
     font-family: var(--av-font-sans);
   }
 
-  .launches-shell :is(button, summary, a) {
+  :where(.launches-shell :is(button, summary, a):not(.av-point-bar)) {
     position: relative;
   }
 
-  .launches-shell :is(button, summary, a)::before {
+  :where(.launches-shell :is(button, summary, a):not(.av-point-bar))::before {
     content: '';
     position: absolute;
     inset: min(0px, (100% - var(--av-hit)) / 2 - 1px);

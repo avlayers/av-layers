@@ -135,7 +135,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (response.status === 429) {
         void response.body?.cancel().catch(() => {});
         const at = now(), retry = retryDelayMs(response.headers.get('retry-after'), 0, at);
-        down.set(host, at + (retry > 0 ? retry : NETWORK_DOWN_MS));
+        down.set(host, Math.max(down.get(host) ?? 0, at + (retry > 0 ? retry : NETWORK_DOWN_MS)));
       } else if (okOnly ? response.ok : response.status < 500) {
         if (json && response.ok) {
           const text = await readText(response, controller.signal);
@@ -151,12 +151,11 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         return response;
       } else {
         void response.body?.cancel().catch(() => {});
-        down.delete(host);
       }
     } catch (error) {
       if (request.signal.aborted) throw error;
       // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
-      if (!timedOut || downOnTimeout) down.set(host, now() + NETWORK_DOWN_MS);
+      if (!timedOut || downOnTimeout) down.set(host, Math.max(down.get(host) ?? 0, now() + NETWORK_DOWN_MS));
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }

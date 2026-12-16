@@ -762,3 +762,44 @@ it('preserves caller AbortSignal, 400/404/410 client errors, and unbuffered bina
   releaseChunk();
   expect(new Uint8Array(await demRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
 });
+
+it('keeps an active 429 Retry-After cooldown intact across concurrent 503, network error, or shorter 429', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  for (const settleInFlight of [
+    (resolve: (res: Response) => void) => resolve(new Response('unavailable', { status: 503 })),
+    (_resolve: (res: Response) => void, reject: (err: unknown) => void) => reject(new TypeError('Failed to fetch')),
+    (resolve: (res: Response) => void) => resolve(new Response('rate limited', { status: 429 }))
+  ]) {
+    let clock = Date.UTC(2026, 11, 3, 12, 0, 0);
+    let resolveFirst!: (res: Response) => void;
+    let rejectFirst!: (err: unknown) => void;
+    const fetchConcurrent = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject; }))
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429, headers: { 'retry-after': '60' } }))
+      .mockResolvedValueOnce(new Response('{"live":true}', { status: 200 }));
+
+    const held = responder(fetchConcurrent, caches, () => clock);
+    await held.refresh();
+    const inFlight = get(held, catalogUrl);
+    await vi.waitFor(() => expect(fetchConcurrent).toHaveBeenCalledTimes(1));
+
+    // Second concurrent request gets 429 Retry-After: 60 before the first settles.
+    expect((await get(held, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+    expect(fetchConcurrent).toHaveBeenCalledTimes(2);
+
+    settleInFlight(resolveFirst, rejectFirst);
+    expect((await inFlight).headers.get(DEVICE_HEADER)).toBe('1');
+
+    // Cooldown must still suppress network calls past NETWORK_DOWN_MS (30 s) up to the full 60 s.
+    clock += 45_000;
+    expect((await get(held, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+    expect(fetchConcurrent).toHaveBeenCalledTimes(2);
+
+    clock += 15_000;
+    expect(await (await get(held, latestUrl)).json()).toEqual({ live: true });
+    expect(fetchConcurrent).toHaveBeenCalledTimes(3);
+  }
+});

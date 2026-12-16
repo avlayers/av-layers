@@ -210,6 +210,24 @@ describe('service worker shell() precache-first', () => {
     expect(harness.dispatchFetch(navigateRequest('/')).response).toBeUndefined();
   });
 
+  it('runs killSwitch on standalone /launches navigations without intercepting the HTML navigation', async () => {
+    const harness = await bootWorker(async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/sw-off.json') return Response.json({ off: true });
+      return new Response('launches');
+    });
+
+    const nav = harness.dispatchFetch(navigateRequest('/launches'));
+    expect(nav.response).toBeUndefined();
+    expect(nav.waitUntil).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(nav.waitUntil);
+
+    expect(harness.unregisterSpy).toHaveBeenCalledOnce();
+    expect(harness.deletedCaches).toEqual(['av-shell-v1', 'av-build-a']);
+  });
+
   it('falls back to network only when precache misses', async () => {
     precacheStore.delete('/index.html');
     const harness = await bootWorker(async input => {

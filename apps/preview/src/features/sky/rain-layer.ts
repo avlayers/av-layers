@@ -190,9 +190,12 @@ export class RainLayerController {
     this.bolts.setVisible(visible);
   }
 
-  /** Evicts offscreen cached rain cuff bitmaps to free at least `requiredBytes`, keeping the shown bitmap. */
+  /** Evicts offscreen cached rain cuff bitmaps and decoded fields to free at least `requiredBytes`, keeping the active field. */
   relievePressure(requiredBytes = 1): number {
-    return this.cuff.relievePressure(requiredBytes);
+    const freedCuff = this.cuff.relievePressure(requiredBytes);
+    const remaining = Math.max(0, requiredBytes - freedCuff);
+    const freedFields = remaining > 0 ? (this.source?.relievePressure(remaining, this.activeField?.key ?? '') ?? 0) : 0;
+    return freedCuff + freedFields;
   }
 
   /** Hides rain; `release` also drops the retained decoded fields (page suspension). */

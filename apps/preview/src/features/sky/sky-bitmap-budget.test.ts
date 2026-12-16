@@ -278,4 +278,28 @@ describe('sky bitmap PreparationBudget leasing and LRU eviction', () => {
     cuff.clear();
     expect(budget.used).toBe(0);
   });
+
+  it('retains existing cached sky bitmaps when foreground reserve occupation makes a new background lease impossible', () => {
+    const budget = createPreparationBudget(128 * MIB, { foregroundReserveBytes: 24 * MIB });
+    const { map } = fakeMap();
+    const styles = themeOption('classic');
+    const clouds = new CloudLayerController(map, true, budget);
+
+    clouds.paint(cloudField('f001', 'home'), styles, 0.72, true);
+    clouds.paint(cloudField('f002', 'home'), styles, 0.72, true);
+    const cachedBytes = budget.snapshot()['sky-cloud-bitmap'] ?? 0;
+    expect(cachedBytes).toBe(2 * CLOUD_BITMAP_BYTES);
+
+    // Push foreground usage deep into the 24 MiB foreground reserve (past backgroundLimit + cachedBytes).
+    const fg = budget.reserve('wind-deck', 106 * MIB, 'foreground')!;
+    expect(fg).not.toBeNull();
+    expect(budget.used - cachedBytes).toBeGreaterThan(budget.backgroundLimit);
+
+    // Painting f003 renders without wiping f001 and f002 from the cache.
+    clouds.paint(cloudField('f003', 'home'), styles, 0.72, true);
+    expect(budget.snapshot()['sky-cloud-bitmap']).toBe(cachedBytes);
+
+    fg.release();
+    clouds.clear();
+  });
 });

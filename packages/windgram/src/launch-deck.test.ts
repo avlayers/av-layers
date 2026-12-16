@@ -85,4 +85,20 @@ describe('mountLaunchDeck', () => {
 
     deck.dispose();
   });
+
+  it('requests full horizon in 1d mode when the active day only holds partial map frames', async () => {
+    const hosts = createHosts();
+    const full = fixture([10, 11, 12, 16, 19]);
+    const partialFrames = merged({ sample: full.sample, profile: full.profile }).slice(0, 3);
+    const onRequestFullHorizon = vi.fn();
+
+    const deck = mountLaunchDeck(hosts, { frames: partialFrames }, full.build, {
+      point, frameId: 'f011', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: 5, loading: false, onFrame: vi.fn(), onRequestFullHorizon,
+    });
+
+    await Promise.resolve();
+    expect(onRequestFullHorizon).toHaveBeenCalled();
+    deck.dispose();
+  });
 });

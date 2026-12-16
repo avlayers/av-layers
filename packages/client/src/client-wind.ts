@@ -550,7 +550,7 @@ export class WindDataSource {
       } catch (error) {
         for (const entry of [...this.transport.held]) if (entry !== descEntry) this.transport.release(entry);
         wind.clear(); fineData.clear();
-        const fallback = !baseSignal.aborted && ((this.options.overviewForHorizon && error instanceof WindCapacityError) || (error instanceof Error && error.message === 'Numeric chunk missing')) ? selectOverview() : undefined;
+        const fallback = !baseSignal.aborted && ((this.options.overviewForHorizon && error instanceof WindCapacityError) || (error instanceof Error && error.message === 'Numeric chunk missing') || Boolean(build.fromDevice)) ? selectOverview() : undefined;
         if (!fallback) { controller.abort(); throw error; }
         this.horizonResources = { root, tasks: fallback.tasks };
         overview = fallback.overview;

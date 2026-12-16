@@ -6,7 +6,7 @@ import { online } from '../../platform/network';
 import type { ParentReading } from '../point/parent-forecast';
 import { hazardItems } from '../point/hazard-items';
 import { cardHour, cardWeekday } from '../point/point-card';
-import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
+import { etaAt, flightMs, pointAlong, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
 import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
@@ -30,6 +30,8 @@ export interface RouteProfile extends GroundLine {
   readonly values: readonly (RouteSampleValues | null)[];
   /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it; the head names the stall. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
+  /** Causal ground-speed intervals from `integrateRoute`, when available. */
+  readonly speedSpans?: readonly SpeedSpan[];
   /** Distance (m) of the first Pass-3 retimed sample failing progress, or null when unblocked mid-leg. */
   readonly stallAtM?: number | null;
   /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
@@ -256,13 +258,17 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
  * Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it); a
  * flight that stops progressing is searched up to its last known time.
  */
-function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | null {
+function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, stallAtM }: RouteProfile): number | null {
   const lit = (atM: number) => {
-    const ms = etaAt(samples, atM), at = pointAlong(points, cumulative, atM);
+    const ms = etaAt(samples, atM, speedSpans, startMs, stallAtM), at = pointAlong(points, cumulative, atM);
     return ms !== null && solarPosition(at.lat, at.lon, ms).isDaylight;
   };
-  const length = samples.findLast(sample => Number.isFinite(sample.etaMs))?.atM ?? 0;
-  if (!samples.length || !lit(0) || lit(length)) return null;
+  const reachedSpanEnd = speedSpans?.findLast(span => span.speedMps !== null)?.endM;
+  const rawEnd = reachedSpanEnd !== undefined
+    ? (stallAtM != null ? Math.min(reachedSpanEnd, Math.max(0, stallAtM - 1)) : reachedSpanEnd)
+    : (samples.findLast(sample => Number.isFinite(sample.etaMs))?.atM ?? 0);
+  const length = Math.max(0, rawEnd);
+  if (!samples.length || length <= 0 || !lit(0) || lit(length)) return null;
   let lo = 0, hi = length;
   while (hi - lo > length / 200) { const mid = (lo + hi) / 2; if (lit(mid)) lo = mid; else hi = mid; }
   return hi;

@@ -207,7 +207,7 @@ function samplePointForCell(
 ): { lat: number; lon: number; leg: number } {
   const at = pointAlong(points, cumulative, midM);
   const g = geometry.geographicToGrid(at.lat, at.lon);
-  if (g) {
+  if (g && g.y >= 0 && g.y <= grid.height - 1 && (grid.wrapLongitude || (g.x >= 0 && g.x <= grid.width - 1))) {
     const atCol = clampCol(startCell(g.x, 0), grid.width, !!grid.wrapLongitude);
     const atRow = clampRow(startCell(g.y, 0), grid.height);
     if (atCol === col && atRow === row) return at;
@@ -255,7 +255,8 @@ export function traverseRouteHazardCells(
   const localSeen = new Set<string>();
   let truncated = false, truncatedFromM: number | null = null;
 
-  const recordCellSpan = (col: number, row: number, cellStartM: number, cellEndM: number): boolean => {
+  const recordCellSpan = (col: number, row: number, rawStartM: number, rawEndM: number): boolean => {
+    const cellStartM = Math.min(rawStartM, reachedEndM), cellEndM = Math.min(rawEndM, reachedEndM);
     const eta0 = options.startMs + flightMs(cumulative, cellStartM, options.speedMps, options.legSpeedMps, options.speedSpans);
     const eta1 = options.startMs + flightMs(cumulative, cellEndM, options.speedMps, options.legSpeedMps, options.speedSpans);
     if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return false;
@@ -304,7 +305,7 @@ export function traverseRouteHazardCells(
     const subCount = Math.max(1, Math.ceil((legEnd - legStart) / SUBSEG_M));
     for (let s = 0; s < subCount; s++) {
       const aM = legStart + (legEnd - legStart) * (s / subCount);
-      const bM = legStart + (legEnd - legStart) * ((s + 1) / subCount);
+      const bM = s === subCount - 1 ? legEnd : legStart + (legEnd - legStart) * ((s + 1) / subCount);
       const p0 = pointAlong(points, cumulative, aM), p1 = pointAlong(points, cumulative, bM);
       const g0 = geometry.geographicToGrid(p0.lat, p0.lon), g1 = geometry.geographicToGrid(p1.lat, p1.lon);
       const ok = g0 && g1

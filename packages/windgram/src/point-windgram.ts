@@ -256,10 +256,15 @@ function createPointWindgram(
       ?? null;
   };
 
+  const dayIncomplete = (dayKey: string) => (manifestCalendar.days.get(dayKey) ?? []).some(hour => !data.loaded.has(hour.id));
+
   const selectDay = (targetDayKey: string) => {
-    const dayHours = data.days.get(targetDayKey) ?? manifestCalendar.days.get(targetDayKey);
+    const incomplete = dayIncomplete(targetDayKey);
+    const dayHours = incomplete
+      ? (manifestCalendar.days.get(targetDayKey) ?? data.days.get(targetDayKey))
+      : (data.days.get(targetDayKey) ?? manifestCalendar.days.get(targetDayKey));
     if (!dayHours?.length) return;
-    if (!data.days.has(targetDayKey)) {
+    if (incomplete) {
       onRequestFullHorizon?.();
     }
     const targetFrameId = pickRepresentativeFrameInDay(dayHours, currentPointValidTime(), initialProbeSite.timeZone);
@@ -433,8 +438,9 @@ function createPointWindgram(
 
     const selectedValidAt = pointFrame?.validTime ?? null;
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    // A day picked on the map that the loaded series lacks: load the rest, and show the nearest loaded day meanwhile.
-    if (!heightOnly && !loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
+    const missingSelected = frameId !== null && !loadedFrame && manifestFrameById.has(frameId);
+    // A day picked on the map that the loaded series lacks (or only holds partially across the map cutoff): load the rest.
+    if (!heightOnly && !loading && (missingSelected || (selectedDay !== undefined && dayIncomplete(selectedDay)))) {
       // After this update returns, so the host's own end-of-load status doesn't overwrite the new load's.
       queueMicrotask(() => { if (!disposed) onRequestFullHorizon?.(); });
     }
@@ -612,6 +618,7 @@ function createPointWindgram(
         hours: present, index, width, height, system: units, southern, theme, label,
         daylight: daylightForDate(data.forecast, dayKey, timeZone),
         capeFactor: data.forecast.semantics.capeFactor,
+        idPrefix: `${idPrefix}-sd`,
       });
       soundingDom.chart.innerHTML = drawn.svg;
       soundingRead = drawn.readAt;
@@ -652,6 +659,7 @@ function createPointWindgram(
           timeZone, width, height, system: units, theme, southernHemisphere,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''), build,
           idPrefix,
+          capeFactor: data.forecast.semantics.capeFactor,
         });
         meteogramDom.host.innerHTML = drawn.svg;
         const drawnHours = new Set(drawn.hours);

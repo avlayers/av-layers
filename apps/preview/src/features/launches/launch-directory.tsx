@@ -1,4 +1,4 @@
-import type { UnitSystem } from '@av/client';
+import { formatAltitude, formatNumber, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MapTheme } from '../../themes/registry';
@@ -32,12 +32,6 @@ const REGION_NAMES = (() => {
 
 function countryLabel(code: string): string {
   try { return REGION_NAMES?.of(code) ?? code; } catch { return code; }
-}
-
-function formatElevation(metres: number, units: UnitSystem): string {
-  return units === 'imperial'
-    ? `${Math.round(metres * 3.28084).toLocaleString()} ft`
-    : `${Math.round(metres).toLocaleString()} m`;
 }
 
 function mapHomeHref(theme: MapTheme): string {
@@ -97,7 +91,7 @@ export function LaunchDirectory({
   // Focus search on `/`
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       event.preventDefault();
@@ -259,7 +253,7 @@ export function LaunchDirectory({
     const title = site.english || site.name || formatSpotSlug(site);
     const isSaved = savedKeySet.has(spotKey(site));
     const location = showLocation ? [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ') : '';
-    const alt = site.altitude ? formatElevation(site.altitude, units) : null;
+    const alt = site.altitude ? formatAltitude(site.altitude, units) : null;
     return (
       <article key={`${site.lat},${site.lon}`} class="launch-card">
         <a class="launch-card-link" href={href} onClick={event => openLaunch(event, href)}>
@@ -288,7 +282,7 @@ export function LaunchDirectory({
   };
 
   const countrySummary = activeCountryMeta
-    ? `${activeCountryMeta.count.toLocaleString()} ${activeCountryMeta.count === 1 ? 'launch' : 'launches'}${regionGroups.length > 1 ? ` · ${regionGroups.length} regions` : ''}`
+    ? `${formatNumber(activeCountryMeta.count)} ${activeCountryMeta.count === 1 ? 'launch' : 'launches'}${regionGroups.length > 1 ? ` · ${regionGroups.length} regions` : ''}`
     : null;
 
   return (
@@ -298,7 +292,7 @@ export function LaunchDirectory({
           <div class="launch-sticky-left">
             <Glyph id="launch" width={18} height={18} />
             <span class="launch-sticky-name">Launches</span>
-            {allSites.length > 0 ? <span class="launches-count">{allSites.length.toLocaleString()}</span> : null}
+            {allSites.length > 0 ? <span class="launches-count">{formatNumber(allSites.length)}</span> : null}
           </div>
 
           <div class="launch-sticky-right">
@@ -432,7 +426,7 @@ export function LaunchDirectory({
               <div class="launches-more-row">
                 <button type="button" class="launch-chip launches-more-btn" onClick={onShowMore}>
                   <span>Show more</span>
-                  <span class="launches-count">{`+${remainingCount.toLocaleString()}`}</span>
+                  <span class="launches-count">{`+${formatNumber(remainingCount)}`}</span>
                 </button>
               </div>
             ) : null}

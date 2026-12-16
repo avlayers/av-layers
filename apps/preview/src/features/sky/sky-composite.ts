@@ -212,7 +212,21 @@ export class SkyComposite implements MapChannel {
     if (!loadClouds) this.releaseCover();
     if (enteredPeek || hidSynoptic || hidRain) this.cancelWarmTimer();
     if (enteredPeek || hidSynoptic) this.sampler.pauseWarming();
-    if (enteredPeek || hidRain) { this.rain.pauseWarming(); this.ahead = false; }
+    if (prevClouds && !this.cloudsVisible) {
+      this.painted.clouds = null;
+      this.covered.clouds = false;
+      this.clouds.clear();
+    }
+    if (enteredPeek || hidRain) {
+      this.rain.pauseWarming();
+      this.ahead = false;
+    }
+    if (prevRain && !this.rainVisible) {
+      this.rainSeq++;
+      this.painted.rain = null;
+      this.covered.rain = false;
+      this.rain.clear(true);
+    }
 
     this.syncShown();
 
@@ -583,7 +597,7 @@ export class SkyComposite implements MapChannel {
     if (!this.loadable('rain')) return;
     const selected = `${build.manifest.buildId}:${frame}`, seq = ++this.rainSeq;
     const readLive = (): LiveRainRenderState | null => {
-      if (this.disposed || this.build !== build || this.frame !== frame) return null;
+      if (this.disposed || seq !== this.rainSeq || !this.loadable('rain') || this.build !== build || this.frame !== frame) return null;
       return {
         styles: this.styles,
         opacity: SKY_OPACITY,

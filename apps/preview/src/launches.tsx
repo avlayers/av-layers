@@ -1,7 +1,7 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import { createForecastFetch, type UnitSystem } from '@av/client';
+import { createForecastFetch, setNumberLanguage, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
@@ -11,6 +11,7 @@ import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
 import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
 import { LaunchCatalog } from './features/sites/site-slug';
+import { reloadOnDeploy } from './platform/deploy-reload';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, UNITS_STORAGE_KEY } from './platform/units';
 import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
@@ -26,6 +27,21 @@ function readRoute(): LaunchRoute {
   return parseLaunchRoute(window.location.pathname, window.location.search, offlineFixture);
 }
 
+function resolveRouteTheme(routeTheme: MapTheme | null): MapTheme {
+  return routeTheme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
+}
+
+function resolveRouteWgTheme(routeWgTheme: WindgramTheme | null): WindgramTheme {
+  return routeWgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
+}
+
+function resolveRouteUnits(routeUnits: UnitSystem | null): UnitSystem {
+  const language = typeof navigator === 'object' ? navigator.language ?? '' : '';
+  let zone = 'UTC';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* default UTC */ }
+  return resolveUnits(routeUnits, safeStorage(), language, zone);
+}
+
 const fetchJson = async (url: string): Promise<unknown> => {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -34,14 +50,9 @@ const fetchJson = async (url: string): Promise<unknown> => {
 
 function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const [route, setRoute] = useState<LaunchRoute>(() => readRoute());
-  const [theme, setThemeState] = useState<MapTheme>(() => route.theme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME);
-  const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => route.wgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME);
-  const [units, setUnitsState] = useState<UnitSystem>(() => {
-    const language = typeof navigator === 'object' ? navigator.language ?? '' : '';
-    let zone = 'UTC';
-    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* default UTC */ }
-    return resolveUnits(route.units, safeStorage(), language, zone);
-  });
+  const [theme, setThemeState] = useState<MapTheme>(() => resolveRouteTheme(route.theme));
+  const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
+  const [units, setUnitsState] = useState<UnitSystem>(() => resolveRouteUnits(route.units));
 
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
@@ -60,6 +71,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   // Mount the shared popover dismiss stack (Escape returns focus to summary, outside press swallows click)
   useEffect(() => {
     const ac = new AbortController();
+    reloadOnDeploy(ac.signal, () => false);
     const popovers = createDismissStack(document, ac.signal);
     document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
     document.addEventListener('keydown', event => {
@@ -90,7 +102,13 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   }, [root, wgTheme]);
 
   useEffect(() => {
-    const onPop = () => setRoute(readRoute());
+    const onPop = () => {
+      const next = readRoute();
+      setRoute(next);
+      setThemeState(resolveRouteTheme(next.theme));
+      setWgThemeState(resolveRouteWgTheme(next.wgTheme));
+      setUnitsState(resolveRouteUnits(next.units));
+    };
     const onStorage = () => savedPlaces.reload();
     window.addEventListener('popstate', onPop);
     window.addEventListener('storage', onStorage);
@@ -192,11 +210,11 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
 
 const root = document.getElementById('app');
 if (root) {
+  if (typeof navigator === 'object' && navigator.language) setNumberLanguage(navigator.language);
   root.classList.add('launches-shell');
   const initialRoute = readRoute();
-  const initialTheme = initialRoute.theme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
+  const initialTheme = resolveRouteTheme(initialRoute.theme);
   if (themeOption(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
-  const initialWg = initialRoute.wgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
-  root.setAttribute('data-wg-theme', initialWg);
+  root.setAttribute('data-wg-theme', resolveRouteWgTheme(initialRoute.wgTheme));
   render(<LaunchesApp root={root} />, root);
 }
