@@ -64,3 +64,81 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
     await win.happyDOM.close();
   }
 });
+
+it('reuses one WindDataSource per priority and disposes each once on dispose()', async () => {
+  const makeSource = () => ({
+    load: vi.fn().mockResolvedValue('ready'),
+    loadHeights: vi.fn().mockResolvedValue(undefined),
+    sample: vi.fn(() => ({ u: 2, v: 0, status: 'valid' })),
+    dispose: vi.fn()
+  }) as unknown as WindDataSource;
+  const fg = makeSource(), bg = makeSource();
+  const sourceFor = vi.fn((priority: 'foreground' | 'background') => priority === 'foreground' ? fg : bg);
+  const build = {
+    manifest: { frames: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }] }
+  } as unknown as PinnedBuild;
+  const hours = launchHours(sourceFor, build, { lat: 46, lon: 6 });
+  const { signal: active } = new AbortController();
+
+  expect(await hours.read('a', active, 'foreground')).not.toBeNull();
+  expect(await hours.read('b', active, 'foreground')).not.toBeNull();
+  expect(await hours.read('c', active, 'background')).not.toBeNull();
+  expect(await hours.read('d', active, 'background')).not.toBeNull();
+  expect(sourceFor).toHaveBeenCalledTimes(2);
+  expect(fg.dispose).not.toHaveBeenCalled();
+  expect(bg.dispose).not.toHaveBeenCalled();
+
+  hours.dispose();
+  hours.dispose();
+  expect(fg.dispose).toHaveBeenCalledOnce();
+  expect(bg.dispose).toHaveBeenCalledOnce();
+  expect(await hours.read('e', active, 'foreground')).toBeNull();
+  expect(sourceFor).toHaveBeenCalledTimes(2);
+});
+
+it('ignores stale worker messages across hour transitions and after worker errors', async () => {
+  const win = new Window();
+  vi.useFakeTimers();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('MutationObserver', win.MutationObserver);
+  const worker = { postMessage: vi.fn(), terminate: vi.fn() } as unknown as Worker;
+  vi.stubGlobal('Worker', class { constructor() { return worker; } });
+  const root = document.createElement('div');
+  root.innerHTML = '<div class="ct-cells"><div class="ct-cell" data-index="0"></div><div class="ct-cell" data-index="1"></div><div class="ct-cell" data-index="2"></div></div>';
+  const build = { manifest: { frames: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } } as unknown as PinnedBuild;
+  const grid: GlideTerrain = {
+    ground: new Float32Array(9), size: 3, stepM: 40, index: () => 5,
+    at: i => ({ lat: 0, lon: (i - 4) / 3000 }), corners: [[0, 1], [1, 1], [1, 0], [0, 0]]
+  };
+  const hours = launchHours(() => ({ load: vi.fn(), dispose: vi.fn() }) as unknown as WindDataSource, build, grid.at(4));
+  const field = { size: 3, stepM: 1500, east: new Float32Array(9), north: new Float32Array(9), levels: [100], maxWindMs: 0 };
+  hours.winds.set('b', field);
+  hours.winds.set('c', field);
+  const at = grid.at(5), settings = { extraM: 100, ratio: 8, speedKmh: 36 };
+  const surface = { grid, height: () => 0, preview: () => null };
+  const stop = markHours(root, hours, { at, surface, settings }, signal('a'), signal(0), signal('metric'), () => null);
+  try {
+    await vi.advanceTimersByTimeAsync(250);
+    // Worker is now solving 'b'. Capture its handler before completing 'b'.
+    const handlerB = worker.onmessage!;
+    handlerB.call(worker, { data: null } as MessageEvent);
+    await Promise.resolve();
+    expect(hours.arrivals.get('b')).toBeNull();
+    // Worker is now solving 'c'. A stale message for 'b' must not corrupt 'c'.
+    expect(hours.arrivals.has('c')).toBe(false);
+    handlerB.call(worker, { data: new Float32Array([4, 5]) } as MessageEvent);
+    expect(hours.arrivals.has('c')).toBe(false);
+
+    // An error while 'c' is in flight terminates the worker and ignores any late message for 'c'.
+    const handlerC = worker.onmessage!;
+    worker.onerror!(new Event('error') as ErrorEvent);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    handlerC.call(worker, { data: null } as MessageEvent);
+    expect(hours.arrivals.has('c')).toBe(false);
+  } finally {
+    stop?.();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    await win.happyDOM.close();
+  }
+});
