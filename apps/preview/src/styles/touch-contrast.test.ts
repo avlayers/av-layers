@@ -3,6 +3,38 @@ import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
+function extractBlock(css: string, header: RegExp): { body: string; start: number; end: number } {
+  const match = header.exec(css);
+  expect(match, `missing block matching ${header}`).not.toBeNull();
+  const open = css.indexOf('{', match!.index);
+  expect(open).toBeGreaterThanOrEqual(0);
+  let depth = 0;
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === '{') depth++;
+    else if (css[i] === '}') {
+      depth--;
+      if (depth === 0) return { body: css.slice(open + 1, i), start: match!.index, end: i + 1 };
+    }
+  }
+  throw new Error(`unclosed block for ${header}`);
+}
+
+function parsePx(raw: string): number {
+  const value = raw.trim();
+  if (value === '0') return 0;
+  const match = value.match(/^(-?\d+(?:\.\d+)?)px$/);
+  expect(match, `expected px length, got "${raw}"`).not.toBeNull();
+  return Number(match![1]);
+}
+
+function parseInset(raw: string): { top: number; right: number; bottom: number; left: number } {
+  const parts = raw.trim().split(/\s+/).map(parsePx);
+  expect(parts.length).toBeGreaterThanOrEqual(1);
+  expect(parts.length).toBeLessThanOrEqual(4);
+  const [t, r = t, b = t, l = r] = parts as [number, number?, number?, number?];
+  return { top: t, right: r, bottom: b, left: l };
+}
+
 function parseHex(hex: string): [number, number, number] {
   const clean = hex.trim();
   expect(clean).toMatch(/^#[0-9a-f]{6}$/i);
@@ -23,75 +55,102 @@ function contrastRatio(a: string, b: string): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-function tokenValue(block: string, name: string): string {
-  const match = block.match(new RegExp(`${name}:\\s*([^;]+);`));
-  expect(match, `missing token ${name}`).not.toBeNull();
-  return match![1]!.trim();
+function declarationValue(block: string, prop: string): string | undefined {
+  let value: string | undefined;
+  const pattern = new RegExp(`(?:^|[;{\\s])${prop}\\s*:\\s*([^;]+);`, 'g');
+  for (const match of block.matchAll(pattern)) value = match[1]!.trim();
+  return value;
+}
+
+function requiredDeclaration(block: string, prop: string): string {
+  const value = declarationValue(block, prop);
+  expect(value, `missing declaration ${prop}`).toBeDefined();
+  return value!;
 }
 
 describe('mobile touch targets and sunlight contrast', () => {
   it('gives coarse-pointer right-rail buttons a 48×42 px box and 46 px exclusive vertical pitch', () => {
     const css = read('../features/controls/right-rail.css');
-    const baseMatch = css.match(/\.rail-button,\s*\.north-compass\s*\{([^}]+)\}/);
-    expect(baseMatch).not.toBeNull();
-    expect(baseMatch![1]).toMatch(/width:\s*48px/);
+    const base = extractBlock(css, /\.rail-button,\s*\.north-compass\s*\{/);
+    expect(parsePx(requiredDeclaration(base.body, 'width'))).toBe(48);
 
-    const mobileMatch = css.match(/@media\s*\(max-width:\s*760px\),\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?)\n\s*\}/);
-    expect(mobileMatch).not.toBeNull();
-    const block = mobileMatch![1]!;
-    const gap = Number(block.match(/\.right-rail\s*\{[^}]*gap:\s*(\d+)px/)?.[1]);
-    const height = Number(block.match(/\.rail-button\s*\{[^}]*height:\s*(\d+)px/)?.[1]);
+    const mobile = extractBlock(css, /@media\s*\(max-width:\s*760px\),\s*\(pointer:\s*coarse\)\s*\{/);
+    const rail = extractBlock(mobile.body, /\.right-rail\s*\{/);
+    const button = extractBlock(mobile.body, /\.rail-button\s*\{/);
+    const gap = parsePx(requiredDeclaration(rail.body, 'gap'));
+    const height = parsePx(requiredDeclaration(button.body, 'height'));
     expect(height).toBe(42);
     expect(gap).toBe(4);
     expect(height + gap).toBeGreaterThanOrEqual(44);
-    expect(css.indexOf(mobileMatch![0])).toBeLessThan(css.indexOf('.wind-chip {'));
+
+    const windChip = extractBlock(css, /\.wind-chip\s*\{/);
+    expect(mobile.end).toBeLessThan(windChip.start);
   });
 
-  it('gives coarse-pointer route Undo/Close a 36×36 px box padded to 44 px while keeping route-head at 44 px', () => {
+  it('gives coarse-pointer route Undo/Close a 36×36 px box padded to 44 px without bleeding into route-head', () => {
     const css = read('../features/route/route.css');
-    expect(css).toMatch(/\.route-head\s*\{[^}]*height:\s*44px/);
+    const head = extractBlock(css, /\.route-head\s*\{/);
+    expect(parsePx(requiredDeclaration(head.body, 'height'))).toBe(44);
 
-    const mobileMatch = css.match(/@media\s*\(max-width:\s*760px\),\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?)\n\}/);
-    expect(mobileMatch).not.toBeNull();
-    const block = mobileMatch![1]!;
-    expect(block).toMatch(/\.route-top\s*\{[^}]*height:\s*36px/);
-    const closeWidth = Number(block.match(/\.route-close\s*\{[^}]*width:\s*(\d+)px/)?.[1]);
-    const closeHeight = Number(block.match(/\.route-close\s*\{[^}]*height:\s*(\d+)px/)?.[1]);
-    const closePad = Number(block.match(/\.route-close::before\s*\{[^}]*inset:\s*-(\d+)px/)?.[1]);
-    expect(closeWidth).toBe(36);
-    expect(closeHeight).toBe(36);
-    expect(closeWidth + 2 * closePad).toBe(44);
-    expect(closeHeight + 2 * closePad).toBe(44);
+    const mobile = extractBlock(css, /@media\s*\(max-width:\s*760px\),\s*\(pointer:\s*coarse\)\s*\{/);
+    const top = extractBlock(mobile.body, /\.route-top\s*\{/);
+    const close = extractBlock(mobile.body, /\.route-close\s*\{/);
+    const closePad = extractBlock(mobile.body, /\.route-close::before\s*\{/);
+    expect(parsePx(requiredDeclaration(top.body, 'height'))).toBe(36);
+
+    const width = parsePx(requiredDeclaration(close.body, 'width'));
+    const height = parsePx(requiredDeclaration(close.body, 'height'));
+    const inset = parseInset(requiredDeclaration(closePad.body, 'inset'));
+    expect(width).toBe(36);
+    expect(height).toBe(36);
+    expect(inset.bottom).toBe(0);
+    expect(width - inset.left - inset.right).toBeGreaterThanOrEqual(44);
+    expect(height - inset.top - inset.bottom).toBeGreaterThanOrEqual(44);
+
+    const landscape = extractBlock(css, /@media\s*\(max-height:\s*560px\)\s*and\s*\(orientation:\s*landscape\)\s*\{/);
+    const landscapeProfile = extractBlock(landscape.body, /\[data-route\]\s*\.route-profile,\s*\[data-route\]\s*\.route-strip\[data-sheet="full"\]\s*\.route-profile\s*\{/);
+    expect(parsePx(requiredDeclaration(landscapeProfile.body, 'height'))).toBe(190);
+
+    const coarse = extractBlock(css, /@media\s*\(pointer:\s*coarse\)\s*\{\s*\.route-strip\[data-sheet="full"\]/);
+    expect(coarse.body).toMatch(/calc\(100dvh\s*-\s*240px\)/);
   });
 
   it('uses opaque light-mode backing, crisp borders, and high-contrast prefers-contrast overrides', () => {
     const css = read('./tokens.css');
-    const [baseSection, contrastSection] = css.split(/@media\s*\(prefers-contrast:\s*more\)/);
-    expect(contrastSection).toBeDefined();
+    const contrast = extractBlock(css, /@media\s*\(prefers-contrast:\s*more\)\s*\{/);
+    const baseCss = css.slice(0, contrast.start) + css.slice(contrast.end);
 
-    const lightBlock = baseSection!.match(/:root,\s*#app\s*\{([^}]+)\}/)?.[1] ?? '';
-    const lightGlass = tokenValue(lightBlock, '--av-surface-glass');
-    const lightSubtle = tokenValue(lightBlock, '--av-surface-subtle');
-    const lightBorder = tokenValue(lightBlock, '--av-border');
-    const lightText = tokenValue(lightBlock, '--av-text');
-    const lightControl = tokenValue(lightBlock, '--av-text-control');
+    const light = extractBlock(baseCss, /:root,\s*#app\s*\{/);
+    const lightGlass = requiredDeclaration(light.body, '--av-surface-glass');
+    const lightSubtle = requiredDeclaration(light.body, '--av-surface-subtle');
+    const lightBorder = requiredDeclaration(light.body, '--av-border');
+    const lightText = requiredDeclaration(light.body, '--av-text');
+    const lightMuted = requiredDeclaration(light.body, '--av-text-muted');
+    const lightControl = requiredDeclaration(light.body, '--av-text-control');
 
     expect(lightGlass.toLowerCase()).toBe('#ffffff');
     expect(lightSubtle).toMatch(/^#[0-9a-f]{6}$/i);
     expect(contrastRatio(lightBorder, lightGlass)).toBeGreaterThanOrEqual(2.5);
     expect(contrastRatio(lightText, lightGlass)).toBeGreaterThanOrEqual(12);
+    expect(contrastRatio(lightMuted, lightGlass)).toBeGreaterThanOrEqual(7);
     expect(contrastRatio(lightControl, lightGlass)).toBeGreaterThanOrEqual(10);
 
-    const highLight = contrastSection!.match(/:root,\s*#app\s*\{([^}]+)\}/)?.[1] ?? '';
-    const highDark = contrastSection!.match(/#app\[data-chrome="dark"\]\s*\{([^}]+)\}/)?.[1] ?? '';
+    const highLight = extractBlock(contrast.body, /:root,\s*#app\s*\{/);
+    const highDark = extractBlock(contrast.body, /#app\[data-chrome="dark"\]\s*\{/);
+    const effective = (fallback: string, override: string, prop: string) =>
+      declarationValue(override, prop) ?? requiredDeclaration(fallback, prop);
 
-    expect(tokenValue(highLight, '--av-surface-glass').toLowerCase()).toBe('#ffffff');
-    expect(tokenValue(highLight, '--av-surface-inverse')).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(contrastRatio(tokenValue(highLight, '--av-border'), '#ffffff')).toBeGreaterThan(contrastRatio(lightBorder, lightGlass));
+    expect(effective(light.body, highLight.body, '--av-surface-glass').toLowerCase()).toBe('#ffffff');
+    expect(effective(light.body, highLight.body, '--av-surface-inverse')).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(contrastRatio(effective(light.body, highLight.body, '--av-border'), '#ffffff'))
+      .toBeGreaterThan(contrastRatio(lightBorder, lightGlass));
 
-    const highDarkGlass = tokenValue(highDark, '--av-surface-glass');
+    const highDarkGlass = requiredDeclaration(highDark.body, '--av-surface-glass');
     expect(highDarkGlass).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(tokenValue(highDark, '--av-surface-inverse')).toMatch(/^#[0-9a-f]{6}$/i);
-    expect(contrastRatio(tokenValue(highDark, '--av-border'), highDarkGlass)).toBeGreaterThanOrEqual(5);
+    expect(effective(highLight.body, highDark.body, '--av-surface-inverse')).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(contrastRatio(requiredDeclaration(highDark.body, '--av-border'), highDarkGlass)).toBeGreaterThanOrEqual(5);
+    expect(contrastRatio(requiredDeclaration(highDark.body, '--av-text'), highDarkGlass)).toBeGreaterThanOrEqual(14);
+    expect(contrastRatio(requiredDeclaration(highDark.body, '--av-text-muted'), highDarkGlass)).toBeGreaterThanOrEqual(10);
+    expect(contrastRatio(requiredDeclaration(highDark.body, '--av-text-control'), highDarkGlass)).toBeGreaterThanOrEqual(14);
   });
 });

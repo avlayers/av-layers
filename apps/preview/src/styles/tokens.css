@@ -153,7 +153,6 @@
 @media (prefers-contrast: more) {
   :root,
   #app {
-    --av-surface-glass: #ffffff;
     --av-surface-subtle: #e8eef5;
     --av-surface-inverse: #0f172a;
     --av-border: #334155;
@@ -167,7 +166,6 @@
 
   #app[data-chrome="dark"] {
     --av-surface-glass: #111b27;
-    --av-surface-inverse: #0f172a;
     --av-border: #94a3b8;
     --av-border-subtle: #64748b;
     --av-text: #f8fafc;

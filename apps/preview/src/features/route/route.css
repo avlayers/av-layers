@@ -154,7 +154,7 @@
   .route-peek { margin: 0 23px; }
   .route-peek::before { inset: -11px 0; }
   .route-close { width: 36px; height: 36px; }
-  .route-close::before { inset: -4px; }
+  .route-close::before { inset: -8px -4px 0; }
 }
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
@@ -173,7 +173,7 @@
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
     right: auto; width: 380px;
   }
-  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: 200px; }
+  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: 190px; }
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
   /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
@@ -231,6 +231,9 @@
 /* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
 .route-profile { position: relative; height: 200px; margin-top: 2px; touch-action: none; user-select: none; outline: none; }
 .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px)); }
+@media (pointer: coarse) {
+  .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 240px)); }
+}
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
 .route-out-of-horizon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
