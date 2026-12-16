@@ -57,12 +57,12 @@ export function departure(frames: readonly Frame[], askedMs: number, timeZone = 
 }
 
 /** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
-export function startHours(frames: readonly Frame[], selected: string, timeZone: string, daylight: (ms: number) => boolean): {
+export function startHours(frames: readonly Frame[], selected: string, timeZone: string, daylight: (ms: number) => boolean, anchorMs?: number | null): {
   day: string | null; days: { key: string; weekday: number; frame: string }[]; hours: { frame: string; hour: number; minute: number }[];
 } {
-  const at = frames.find(frame => frame.id === selected);
-  if (!at) return { day: null, days: [], hours: [] };
-  const chosen = zoneClock(at.validMs, timeZone)!;
+  const at = anchorMs != null ? anchorMs : frames.find(frame => frame.id === selected)?.validMs;
+  if (at == null) return { day: null, days: [], hours: [] };
+  const chosen = zoneClock(at, timeZone)!;
   const byDay = new Map<string, { frame: string; minute: number }[]>();
   for (const frame of frames) {
     if (!daylight(frame.validMs)) continue;

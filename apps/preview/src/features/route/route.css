@@ -99,7 +99,7 @@
 .route-speed-head { display: flex; align-items: center; gap: 6px; }
 .route-speed-head > .route-pop-label { flex: 1; }
 .route-speed-mode { display: inline-flex; flex: 1; padding: 2px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); }
-.route-speed-mode > button { flex: 1; height: 26px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--av-text-muted); font: 700 0.72rem/1 var(--av-font-sans); cursor: pointer; }
+.route-speed-mode > button { position: relative; flex: 1; height: 26px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--av-text-muted); font: 700 0.72rem/1 var(--av-font-sans); cursor: pointer; }
 .route-speed-mode > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-speed-head > output { min-width: 72px; font: 800 1.06rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
 .route-speed-head > button { width: 36px; height: 32px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 1rem/1 var(--av-font-sans); cursor: pointer; }
@@ -117,9 +117,9 @@
 .route-xctrack { display: flex; flex-direction: column; align-items: stretch; padding: 2px 0 4px; }
 .route-qr { display: block; margin: 2px auto 0; background: var(--av-halo); border-radius: 6px; }
 .route-pop-note { margin: 4px 6px; color: var(--av-text-muted); font-size: 0.75rem; text-align: center; }
-/* Draw sits in the head on a wide screen and in ⋯ on a narrow one; a mouse adds by right-click, so Add is for fingers (and first-run highlight). */
+/* Draw sits in the head on a wide screen and in ⋯ on a narrow one; a mouse adds by right-click, so Add is for fingers (and first-run highlight / active add mode). */
 .route-tool.route-touch { display: none; }
-.route-tool.route-touch[data-highlight] { display: grid; }
+.route-tool.route-touch:is([data-highlight], [aria-pressed="true"]) { display: grid; }
 @media (pointer: coarse) { .route-tool.route-touch { display: grid; } }
 .route-grid > .route-narrow { display: none; }
 /* Recent routes: the launch it starts on, its length and turnpoints, and when. */
@@ -201,20 +201,21 @@
 }
 .route-body { position: relative; }
 /* Expanded-sheet sensitivity strip: ±15m stepping and 3 compact scenario pills. */
-.route-sensitivity { display: grid; gap: 4px; padding-top: 6px; }
+.route-sensitivity { display: grid; gap: 4px; padding-top: 4px; }
 .route-sens-row, .route-sens-pills { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .route-step-group { display: inline-flex; flex: none; gap: 3px; }
-.route-sens-pills { flex: 1; overflow-x: auto; scrollbar-width: none; }
+.route-sens-pills { flex: 1; overflow-x: auto; scrollbar-width: none; padding: 4px 3px; }
 .route-step-btn, .route-sens-pill {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; padding: 0 7px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; padding: 0 7px;
   border: 1px solid var(--av-border); border-radius: 6px; background: var(--av-surface-subtle); color: inherit;
   font: 700 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
 }
-.route-sens-pill { flex: 1 1 0; min-width: 0; }
+.route-sens-pill { flex: 0 0 auto; }
+:is(.route-step-btn, .route-sens-pill, .route-speed-mode > button)::before { content: ""; position: absolute; inset: -9px 0; }
 .route-step-btn:disabled, .route-sens-pill[data-unavailable] { opacity: 0.5; cursor: default; }
 .route-sens-pill[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3px var(--av-accent); }
 .route-sens-val { display: inline-flex; align-items: center; gap: 3px; }
-.route-sens-preview { display: flex; gap: 8px; padding: 4px 8px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text-muted); font: 650 0.72rem/1.2 var(--av-font-sans); font-variant-numeric: tabular-nums; }
+.route-sens-preview { display: flex; flex-wrap: wrap; min-width: 0; gap: 6px; padding: 4px 8px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text-muted); font: 650 0.72rem/1.2 var(--av-font-sans); font-variant-numeric: tabular-nums; }
 .route-sens-preview-eta { margin-left: auto; font-weight: 750; color: var(--av-text); }
 /* The start hour: a day picker, then hour chips that scroll sideways. */
 .route-hours { display: flex; align-items: center; gap: 6px; height: 44px; }

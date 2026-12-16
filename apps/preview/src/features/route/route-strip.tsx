@@ -138,7 +138,7 @@ function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone
     const [earlyMs, lateMs] = groundArrivalRangeMs(startAt, durMs);
     const early = fmt(earlyMs), late = fmt(lateMs);
     if (early === late) return `${pre}${early}`;
-    return `${pre}${early}–${coarse && late.startsWith('≈') ? late.slice(1) : late}`;
+    return `${pre}${early}–${coarse ? late.replace('≈', '') : late}`;
   }
   return `${pre}${fmt(startAt + durMs)}`;
 }
@@ -254,7 +254,7 @@ export function RouteStrip(props: StripProps) {
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         {fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater) ? (
           <SensitivityRow
-            profile={fresh} scenarios={props.sensitivity ?? null} units={units} timeZone={props.timeZone} coarse={coarse}
+            profile={fresh} open={sheet !== 'peek'} scenarios={props.sensitivity ?? null} units={units} timeZone={props.timeZone} coarse={coarse}
             canStepEarlier={props.canStepEarlier ?? false} canStepLater={props.canStepLater ?? false}
             onStep={actions.stepStart} onPreview={actions.scrub}
           />
@@ -263,7 +263,7 @@ export function RouteStrip(props: StripProps) {
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replaceAll('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}{tzAbbr ? <span class="route-tz" data-fallback={props.timeZoneFallback ? '' : undefined} title={tzTitle}>{tzAbbr}</span> : null}</span> : null}
@@ -570,8 +570,9 @@ const scenarioTag = (id: SensitivityId, units: UnitSystem): string =>
   id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : units === 'imperial' ? '−3 mph' : '−5 km/h';
 
 /** Compact 1-row ±15m start-time stepping and 3-pill sensitivity strip inside `#route-profile`. */
-function SensitivityRow({ profile, scenarios, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
+function SensitivityRow({ profile, open, scenarios, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
   profile: RouteProfile;
+  open: boolean;
   scenarios: readonly SensitivityScenario[] | null;
   units: UnitSystem;
   timeZone: string;
@@ -582,15 +583,26 @@ function SensitivityRow({ profile, scenarios, units, timeZone, coarse, canStepEa
   onPreview(atM: number | null): void;
 }) {
   const [activeId, setActiveId] = useState<SensitivityId | null>(null);
-  useEffect(() => { setActiveId(null); }, [profile]);
+  const hadPreview = useRef(false), previewCb = useRef(onPreview);
+  previewCb.current = onPreview;
+  // Reset preview & map cursor on route/start/speed change or sheet collapse, while preserving it across async wind/parent updates.
+  useEffect(() => {
+    setActiveId(null);
+    if (hadPreview.current) { hadPreview.current = false; previewCb.current(null); }
+  }, [profile.samples, open]);
+  useEffect(() => () => { if (hadPreview.current) { hadPreview.current = false; previewCb.current(null); } }, []);
   const list: readonly SensitivityScenario[] = scenarios ?? SCENARIO_IDS.map(id => ({ id, available: false }));
-  const active = activeId ? list.find((item): item is Extract<SensitivityScenario, { available: true }> => item.id === activeId && item.available) ?? null : null;
+  const active = open && activeId ? list.find((item): item is Extract<SensitivityScenario, { available: true }> => item.id === activeId && item.available) ?? null : null;
   const toggle = (item: Extract<SensitivityScenario, { available: true }>) => {
     const next = activeId === item.id ? null : item.id;
     setActiveId(next);
+    hadPreview.current = next !== null;
     onPreview(next ? item.focusAtM : null);
   };
   const activeBadge = active ? verdictBadge(active.verdict, units) : null;
+  const length = profile.cumulative.at(-1) ?? 0;
+  const activeUnknown = !!active && (active.stalled || active.unforecastM > length / 2);
+  const activeRough = !!active && !activeUnknown && roughArrival(active.unforecastM, length);
   return (
     <div class="route-sensitivity" role="group" aria-label="Start sensitivity">
       <div class="route-sens-row">
@@ -621,8 +633,8 @@ function SensitivityRow({ profile, scenarios, units, timeZone, coarse, canStepEa
           <span>{scenarioTag(active.id, units)}</span>
           {active.limitingLeg !== null ? <span>{`Leg ${active.limitingLeg + 1}`}</span> : null}
           {active.focusAtM !== null ? <span>{distanceText(active.focusAtM, units)}</span> : null}
-          <span>{activeBadge.label}</span>
-          <span class="route-sens-preview-eta">{active.stalled ? '—' : formatArrival(active.startMs, active.arrivalMs - active.startMs, active.speedMode, timeZone, false, coarse || (active.stepHours ?? 1) > 1)}</span>
+          <span class="route-sens-val"><Glyph id={activeBadge.glyph} width={12} height={12} />{activeBadge.figure ?? activeBadge.label}</span>
+          <span class="route-sens-preview-eta">{activeUnknown ? '—' : formatArrival(active.startMs, active.arrivalMs - active.startMs, active.speedMode, timeZone, activeRough, coarse || (active.stepHours ?? 1) > 1)}</span>
         </div>
       ) : null}
     </div>

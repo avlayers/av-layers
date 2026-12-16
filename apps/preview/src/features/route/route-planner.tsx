@@ -29,7 +29,7 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
-const SPEED_KEY = 'av.route.speed', SPEED_MODE_KEY = 'av.route.speedMode', SHEET_KEY = 'av.route.sheet', SAVED_KEY = ROUTE_KEY, RECENT_KEY = 'av.route.recent', STEPS = 50;
+const SPEED_KEY = 'av.route.speed', SPEED_MODE_KEY = 'av.route.speedMode', EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', SAVED_KEY = ROUTE_KEY, RECENT_KEY = 'av.route.recent', STEPS = 50;
 const GROUND_SAMPLES = 200;
 /** The opening line and the point card's first leg stay this short however far out the map is. */
 const FIRST_LEG_MAX_M = 100_000;
@@ -67,7 +67,7 @@ interface Edits {
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits): RoutePlanner & { edits(): Edits; seed(points: readonly Turnpoint[], asEdit?: boolean): void } {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(readSpeedMode()), selected = signal<number | null>(null);
-  const firstRun = signal(edits?.firstRun ?? fresh);
+  const firstRun = signal(edits?.firstRun ?? (fresh && readStored(EDITED_KEY) !== '1'));
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
   const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
@@ -124,7 +124,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const origin = computed(() => { const first = points.value[0]; return first ? `${first.lat},${first.lon}` : ''; });
   const hours = computed(() => {
     const [lat = 0, lon = 0] = origin.value.split(',').map(Number);
-    return startHours(runFrames.value, start.value ?? '', timeZone.value, ms => solarPosition(lat, lon, ms).isDaylight);
+    return startHours(runFrames.value, start.value ?? '', timeZone.value, ms => solarPosition(lat, lon, ms).isDaylight, departureMs.value);
   });
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   // A different selection on the same row can reuse finished flights.
@@ -194,7 +194,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const kept = next.slice(0, MAX_TURNPOINTS);
     if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint('Routes stop at 500 km'); editor.setPoints(points.value); return; }
     undo.push(points.value); if (undo.length > STEPS) undo.shift(); canUndo.value = true;
-    if (!seed) firstRun.value = false;
+    if (!seed) {
+      if (firstRun.peek()) writeStored(EDITED_KEY, '1');
+      firstRun.value = false;
+    }
     points.value = kept;
     host.changed(edited);
   }

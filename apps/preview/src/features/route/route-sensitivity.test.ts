@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { routeSampleValues } from '@av/client';
+import { routePackHazardValues, routeSampleValues } from '@av/client';
+import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
 import { RouteForecast } from './route-forecast';
+import { startHours } from './route-hours';
 import { cumulativeM, type RouteFrame, type RouteSample } from './route-model';
 import type { RouteProfile } from './route-profile';
 import { groundArrivalRangeMs, integrateRoute, verdict as routeVerdict } from './route-reading';
@@ -140,5 +142,79 @@ describe('route sensitivity & ground-average speed', () => {
     const [earlyMs, lateMs] = groundArrivalRangeMs(startMs, 2 * HOUR);
     expect(earlyMs).toBeCloseTo(startMs + 100 * MINUTE, -1);
     expect(lateMs).toBeCloseTo(startMs + 150 * MINUTE, -1);
+  });
+
+  it('focuses on shown.factor (storm on leg 2 rather than earlier rain on leg 1) and propagates unforecastM', () => {
+    const points = [{ lat: 40.3, lon: 44.7 }, { lat: 40.45, lon: 44.7 }, { lat: 40.6, lon: 44.7 }];
+    const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
+    const frames: RouteFrame[] = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const profile = makeProfile({
+      points, cumulative, speedMps: 36 / 3.6,
+      groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500, 500]
+    });
+    const forecast = new RouteForecast({ routePack: vi.fn() });
+    const base = { ...routeSampleValues({ layers: {} }), covered: true, liftMslM: 2500, climbMps: 2, windMps: 0, windFromDeg: 0 };
+    vi.spyOn(forecast, 'readIfLoaded').mockImplementation((_build, sample) => {
+      // Leg 1 has rain; Leg 2 (past turnpoint) has stronger storm + missing wind.
+      const onLeg2 = sample.atM > cumulative[1]! + 1000;
+      return { hit: true, value: { ...base, hazard: onLeg2 ? 'storm' : 'rain', windMps: onLeg2 ? null : 0 } };
+    });
+
+    const [d30] = evaluateSensitivity(forecast, departureBuild, profile, frames);
+    expect(d30!.available).toBe(true);
+    if (d30!.available) {
+      expect(d30.verdict).toEqual({ kind: 'hazard', factor: 'storm' });
+      expect(d30.limitingLeg).toBe(1);
+      expect(d30.focusAtM).toBeGreaterThanOrEqual(cumulative[1]!);
+      expect(d30.unforecastM).toBeGreaterThan(0);
+    }
+  });
+
+  it('reads real loaded route packs synchronously via readIfLoaded (including hazard reducer) with zero extra fetches', async () => {
+    const fine = routePackSurface(departureBuild.manifest.surfaces)!.grid;
+    const days = routePackDays(departureBuild.manifest.frames, fine);
+    const routePack = vi.fn(async (_b: unknown, block: readonly [number, number], day: number) => {
+      const [first, count] = days[day]!;
+      const frameIds = departureBuild.manifest.frames.slice(first, first + count).map(f => f.id);
+      const [cols, rows] = routePackCells(fine, block), size = cols * rows;
+      const layers = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const;
+      const values = new Int16Array(layers.length * frameIds.length * size);
+      const flags = new Uint8Array(values.length);
+      for (let f = 0; f < frameIds.length; f++) {
+        for (let i = 0; i < size; i++) {
+          values[(0 * frameIds.length + f) * size + i] = 2400;
+          values[(1 * frameIds.length + f) * size + i] = 250;
+        }
+      }
+      return decodeRoutePack(encodeRoutePack({
+        version: 1, buildId: departureBuild.manifest.buildId, block, columns: cols, rows,
+        frames: frameIds, layers: [...layers], scales: [1, 100, 100, 100], values, flags
+      }));
+    });
+    const forecast = new RouteForecast({ routePack });
+    const frames: RouteFrame[] = departureBuild.manifest.frames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const profile = makeProfile({ speedMps: 36 / 3.6 });
+    const seedSample: RouteSample = { atM: 0, lat: northbound[0]!.lat, lon: northbound[0]!.lon, leg: 0, etaMs: frames[0]!.validMs, frame: 'f0' };
+    const endSample: RouteSample = { atM: profile.cumulative[1]!, lat: northbound[1]!.lat, lon: northbound[1]!.lon, leg: 0, etaMs: frames[1]!.validMs, frame: 'f1' };
+
+    // Populate packs once, then assert readIfLoaded & evaluateSensitivity issue zero additional routePack calls.
+    await forecast.read(departureBuild, [seedSample, endSample], new AbortController().signal);
+    const callsAfterLoad = routePack.mock.calls.length;
+    expect(callsAfterLoad).toBeGreaterThan(0);
+
+    const hazardHit = forecast.readIfLoaded(departureBuild, seedSample, undefined, routePackHazardValues);
+    expect(hazardHit.hit).toBe(true);
+    const result = evaluateSensitivity(forecast, departureBuild, profile, frames);
+    expect(routePack).toHaveBeenCalledTimes(callsAfterLoad);
+    expect(result.every(s => s.available)).toBe(true);
+  });
+
+  it('keeps startHours anchored to departureMs local day at 23:45 instead of flipping to next day', () => {
+    const base = Date.parse('2026-03-30T00:00:00Z');
+    const frames: RouteFrame[] = Array.from({ length: 48 }, (_, h) => ({ id: `f${h}`, validMs: base + h * HOUR }));
+    const at2345 = base + 23 * HOUR + 45 * MINUTE;
+    // Nearest frame to 23:45 is f24 (next day 00:00), but anchorMs keeps HourRow on 2026-03-30.
+    const anchored = startHours(frames, 'f24', 'UTC', () => true, at2345);
+    expect(anchored.day).toBe('2026-03-30');
   });
 });

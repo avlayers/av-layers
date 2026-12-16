@@ -18,6 +18,7 @@ export type SensitivityScenario =
     readonly arrivalMs: number;
     readonly focusAtM: number | null;
     readonly limitingLeg: number | null;
+    readonly unforecastM: number;
     readonly stalled: boolean;
     readonly stepHours?: number;
     readonly speedMode: SpeedMode;
@@ -72,7 +73,7 @@ export function evaluateSensitivity(
       : atM === null ? null : pointAlong(profile.points, profile.cumulative, atM).leg;
 
     return {
-      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, limitingLeg, stalled, speedMode,
+      id, available: true, verdict: shown, startMs, arrivalMs, focusAtM: atM, limitingLeg, unforecastM: flight.unforecastM, stalled, speedMode,
       ...(maxStep > HOUR_MS ? { stepHours: Math.round(maxStep / HOUR_MS) } : {})
     };
   });
@@ -96,10 +97,12 @@ function focusAtM(
   const stalledLeg = legSpeedMps.indexOf(null);
   if (stalledLeg >= 0) return profile.cumulative[stalledLeg] ?? 0;
   if (shown.kind === 'hazard') {
-    const span = hazardSpans.find(h => h.hazard !== 'hazard-data-missing');
-    if (span) return span.startM;
-    const hit = samples.find((s, i) => Number.isFinite(s.etaMs) && isHazard(values[i]));
-    if (hit) return hit.atM;
+    const matchSpan = hazardSpans.find(h => h.hazard === shown.factor)?.startM;
+    const matchSample = samples.find((s, i) => Number.isFinite(s.etaMs) && values[i]?.hazard === shown.factor)?.atM;
+    if (matchSpan !== undefined || matchSample !== undefined) return Math.min(matchSpan ?? Infinity, matchSample ?? Infinity);
+    const anySpan = hazardSpans.find(h => h.hazard !== 'hazard-data-missing')?.startM;
+    const anySample = samples.find((s, i) => Number.isFinite(s.etaMs) && isHazard(values[i]))?.atM;
+    if (anySpan !== undefined || anySample !== undefined) return Math.min(anySpan ?? Infinity, anySample ?? Infinity);
   }
   if (shown.kind === 'nolift') {
     const hit = samples.find((s, i) => Number.isFinite(s.etaMs) && (values[i]?.noLift || values[i]?.night));

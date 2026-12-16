@@ -856,30 +856,33 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     legSpeedMps: [25 / 3.6], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples: [], values: [],
     groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500]
   };
+  const delay30: Extract<SensitivityScenario, { available: true }> = {
+    id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
+    startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000 + 17 * 60_000,
+    focusAtM: 25_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+  };
   const scenarios: SensitivityScenario[] = [
-    {
-      id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
-      startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000 + 17 * 60_000,
-      focusAtM: 25_000, limitingLeg: 0, stalled: false, speedMode: 'air'
-    },
+    delay30,
     { id: 'delay60', available: false },
     {
       id: 'slower', available: true, verdict: { kind: 'low', clearanceM: 120 },
       startMs, arrivalMs: startMs + 150 * 60_000,
-      focusAtM: 18_000, limitingLeg: 0, stalled: false, speedMode: 'air'
+      focusAtM: 18_000, limitingLeg: 0, unforecastM: length * 0.6, stalled: false, stepHours: 3, speedMode: 'air'
     }
   ];
   const actions = { stepStart: vi.fn(), scrub: vi.fn(), speedMode: vi.fn() } as unknown as RouteActions;
+  const drawStrip = (overrides: Partial<Parameters<typeof RouteStrip>[0]> = {}) => act(() => {
+    render(<RouteStrip
+      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="UTC" drawing={false} adding={false} firstRun canUndo={false} sheet="half" selectedFrame="f12"
+      hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f12', hour: 12, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]}
+      hoursStale={false} sensitivity={scenarios} canStepEarlier canStepLater actions={actions}
+      {...overrides}
+    />, host);
+  });
   try {
-    act(() => {
-      render(<RouteStrip
-        points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
-        speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
-        timeZone="UTC" drawing={false} adding={false} firstRun canUndo={false} sheet="half" selectedFrame="f12"
-        hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f12', hour: 12, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]}
-        hoursStale={false} sensitivity={scenarios} canStepEarlier canStepLater actions={actions}
-      />, host);
-    });
+    drawStrip();
 
     // Sensitivity strip lives inside #route-profile, never in .route-summary.
     expect(host.querySelector('.route-summary .route-sensitivity')).toBeNull();
@@ -900,7 +903,7 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     expect(d60.hasAttribute('data-unavailable')).toBe(true);
     expect(d60.textContent).toContain('—');
 
-    // Tapping an available pill previews its crux/limiting leg and scrubs map cursor; tapping again clears it.
+    // Tapping an available pill previews terse cockpit tokens (no "Headwind ... on leg 1" prose) and scrubs map cursor.
     const d30 = host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')!;
     act(() => { d30.click(); });
     expect(d30.getAttribute('aria-pressed')).toBe('true');
@@ -908,24 +911,48 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     const preview = host.querySelector('.route-sens-preview')!;
     expect(preview.textContent).toContain('+30m');
     expect(preview.textContent).toContain('Leg 1');
+    expect(preview.textContent).toContain('−22');
+    expect(preview.textContent).not.toContain('on leg');
     expect(preview.textContent).toContain('14:47');
 
-    act(() => { d30.click(); });
-    expect(d30.getAttribute('aria-pressed')).toBe('false');
+    // Async wind/parent updates (new profile object with same samples ref) preserve active preview.
+    drawStrip({ profile: { ...profile, winds: [] } });
+    expect(host.querySelector('.route-sens-preview')).not.toBeNull();
+
+    // Collapsing to peek clears active preview and map cursor.
+    drawStrip({ sheet: 'peek' });
     expect(actions.scrub).toHaveBeenLastCalledWith(null);
     expect(host.querySelector('.route-sens-preview')).toBeNull();
 
-    // stepHours > 1 suppresses minute-precise ETAs in both summary head and scenario preview.
+    // Unforecast > half route withholds ETA (—) in scenario preview, while stepHours > 1 suppresses minutes (≈HHh).
+    drawStrip({ sheet: 'half' });
+    const slowerBtn = host.querySelector<HTMLButtonElement>('[data-scenario="slower"]')!;
+    act(() => { slowerBtn.click(); });
+    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('—');
+    drawStrip({
+      sheet: 'half',
+      sensitivity: [{ ...delay30, stepHours: 3 }, scenarios[1]!, scenarios[2]!]
+    });
+    act(() => { host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')!.click(); });
+    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('≈15h');
+
+    // Changing profile.samples (route edit / departure / Air|Ground switch) clears preview and map cursor.
+    drawStrip({ sheet: 'half', profile: { ...profile, samples: [] } });
+    expect(actions.scrub).toHaveBeenLastCalledWith(null);
+    expect(host.querySelector('.route-sens-preview')).toBeNull();
+
+    // stepHours > 1 suppresses minute-precise ETAs in summary head and avoids duplicate ≈ across midnight in Ground mode.
     expect(coarseClockText(startMs + 2 * 3_600_000 + 16 * 60_000, 'UTC', startMs)).toBe('≈14h');
-    const coarseHtml = renderToString(<RouteStrip
-      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
-      speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
-      timeZone="UTC" drawing={false} adding={false} firstRun={false} canUndo={false} sheet="half" selectedFrame="f12"
+    const lateStart = Date.parse('2026-12-08T22:00:00Z');
+    const midnightGroundHtml = renderToString(<RouteStrip
+      points={points} profile={{ ...profile, startMs: lateStart, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      speedKmh={25} speedMode="ground" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="UTC" drawing={false} adding={false} firstRun={false} canUndo={false} sheet="half" selectedFrame="f22"
       hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} stepHours={3} actions={actions}
     />);
-    expect(coarseHtml).toContain('≈14h');
-    expect(coarseHtml).not.toContain('14:00');
-    expect(coarseHtml).not.toContain('data-highlight');
+    expect(midnightGroundHtml).toContain('≈00h–Wed 01h');
+    expect(midnightGroundHtml).not.toContain('Wed ≈01h');
+    expect(midnightGroundHtml).not.toContain('data-highlight');
 
     // Ground-average speed mode displays early/late arrival range and [Air | Ground] toggle.
     const groundHtml = renderToString(<RouteStrip

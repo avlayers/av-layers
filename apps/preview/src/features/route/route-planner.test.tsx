@@ -743,6 +743,7 @@ describe('route planner parent warnings and known hazards across pack failures (
     vi.stubGlobal('window', win);
     vi.stubGlobal('document', win.document);
     vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('localStorage', win.localStorage);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     const root = document.createElement('div');
@@ -788,9 +789,13 @@ describe('route planner parent warnings and known hazards across pack failures (
       expect(Date.parse(session.briefing().routeAt!)).toBe(beforeAt + 15 * 60_000);
       expect(routePack).not.toHaveBeenCalled();
 
-      // First edit clears the + highlight.
+      // First edit clears the + highlight and persists av.route.edited so a subsequent fresh route doesn't re-highlight.
       session.fromPoint({ lat: 0.1, lon: 0.1 });
       await vi.waitFor(() => expect(addBtn().hasAttribute('data-highlight')).toBe(false));
+      session.toggle();
+      win.localStorage.removeItem('av.route.saved');
+      session.toggle();
+      expect(addBtn().hasAttribute('data-highlight')).toBe(false);
     } finally {
       session.restore(null, false);
       readSpy.mockRestore();
