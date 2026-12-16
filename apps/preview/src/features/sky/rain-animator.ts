@@ -13,6 +13,8 @@ import { getRainSpriteAtlas, SLANT_TAN, SPRITE_CELL_H, SPRITE_CELL_W } from './r
 
 const MAX_DROPS = 2_500;
 const MAX_SPLASHES = 100;
+/** Caps drawing near 60 fps: skips a 120 Hz frame (8.3 ms) but never a jittered 60 Hz one (16.7 ms). */
+const MIN_FRAME_MS = 12;
 
 interface RainDrop {
   lon: number;
@@ -316,12 +318,17 @@ export class RainAnimator {
     }
     if (this.rafId !== null || typeof requestAnimationFrame !== 'function') return;
     this.lastTickMs = performance.now();
+    // The first frame always draws: its rAF timestamp can precede `lastTickMs`.
+    let drawn = false;
     const tick = (now: number): void => {
       this.rafId = null;
       if (this.disposed || !this.hasActiveRain() || (typeof document !== 'undefined' && document.hidden)) return;
-      const dt = Math.min(0.055, Math.max(0.004, (now - this.lastTickMs) * 0.001));
-      this.lastTickMs = now;
-      this.drawFrame(dt);
+      if (!drawn || now - this.lastTickMs >= MIN_FRAME_MS) {
+        drawn = true;
+        const dt = Math.min(0.055, Math.max(0.004, (now - this.lastTickMs) * 0.001));
+        this.lastTickMs = now;
+        this.drawFrame(dt);
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);

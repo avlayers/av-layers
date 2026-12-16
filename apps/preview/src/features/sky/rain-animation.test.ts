@@ -169,6 +169,44 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
     }
   });
 
+  it('caps RainAnimator drawing near 60 fps at 120 Hz without dropping jittered 60 Hz frames', () => {
+    const run = (periodMs: number, jitterMs: number, frames: number) => {
+      const callbacks: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb));
+      vi.stubGlobal('cancelAnimationFrame', vi.fn());
+      vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+      vi.stubGlobal('document', {
+        hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+        createElement: () => ({ setAttribute: vi.fn(), getBoundingClientRect: () => ({ width: 800, height: 600 }), getContext: () => ({}), remove: vi.fn() })
+      });
+      vi.spyOn(performance, 'now').mockReturnValue(1_000);
+      const dts: number[] = [];
+      const draw = vi.spyOn(RainAnimator.prototype as unknown as { drawFrame(dt: number): void }, 'drawFrame').mockImplementation(dt => void dts.push(dt));
+      try {
+        const map = {
+          getCanvasContainer: () => ({ appendChild: vi.fn() }), getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }), on: vi.fn(), off: vi.fn(),
+          getBounds: () => ({ getWest: () => 44.1, getEast: () => 44.9, getSouth: () => 40.1, getNorth: () => 40.9 })
+        };
+        const animator = new RainAnimator(map as never, { darkChrome: false, opacity: 0.8, visible: true });
+        animator.setField(precipFieldFromRates(new Float32Array(16 * 16).fill(5), 16, 16, { west: 44, south: 40, east: 45, north: 41 }, 'wet'));
+        // Vsync timestamps with a deterministic ±jitter; the first one lands just before `performance.now()`.
+        for (let i = 0; i < frames; i++) callbacks.shift()!(999 + i * periodMs + jitterMs * Math.sin(i * 2.3));
+        animator.destroy();
+        return { draws: draw.mock.calls.length, dts };
+      } finally {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+    };
+    const at60 = run(1000 / 60, 2, 120);
+    expect(at60.draws).toBe(120);
+    const at120 = run(1000 / 120, 1, 240);
+    expect(at120.draws).toBeGreaterThanOrEqual(119);
+    expect(at120.draws).toBeLessThanOrEqual(121);
+    // Skipped frames still advance the simulation: dt spans the whole gap.
+    expect(at120.dts.slice(1).every(dt => dt >= 0.012 && dt <= 0.022)).toBe(true);
+  });
+
   it('deconflicts isobar low centers from crimson thermal lift and separates Chart Topo isobars from purple borders', () => {
     const chart = THEME_OPTIONS.find(t => t.id === 'chart')!;
     expect(chart.isobar.majorColor).toContain('11, 56, 68');
