@@ -107,7 +107,7 @@ export function chartFloorM(scale: AirspaceScaleId, units: UnitSystem, lowestM: 
 }
 
 /** Altitude grid ticks from `floorM` (from `chartFloorM`) up to the scale top in the active unit system. */
-export function altitudeTicks(scale: AirspaceScaleId, units: UnitSystem, floorM = 0): readonly { readonly m: number; readonly label: string }[] {
+export function altitudeTicks(scale: AirspaceScaleId, units: UnitSystem, floorM: number): readonly { readonly m: number; readonly label: string }[] {
   const ceilingM = scaleCeilingM(scale), { step, unitM } = tickStep(scale, units);
   const label = (v: number) => (v === 0 ? '0' : units === 'imperial' ? `${v / 1000}k` : `${v / 1000} km`);
   const lowest = Math.round(floorM / unitM), top = ceilingM / unitM, margin = units === 'imperial' ? 500 : 400;

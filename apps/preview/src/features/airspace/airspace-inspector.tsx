@@ -94,7 +94,6 @@ export function AirspaceInspector({
 
   const ceilingM = scaleCeilingM(scale), radiusM = slice?.radiusM ?? DEFAULT_SLICE_RADIUS_M;
   const { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
-  // Until the ground loads, the launch elevation sets the floor.
   const floorM = useMemo(() => chartFloorM(scale, units, terrainMinM(ground, elevationM)), [scale, units, ground, elevationM]);
   const ticks = useMemo(() => altitudeTicks(scale, units, floorM), [scale, units, floorM]);
   const axis = azimuthAxisLabels(azimuth);
@@ -157,7 +156,7 @@ export function AirspaceInspector({
       </header>
 
       <div class="as-row as-stage">
-        <svg class="as-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
+        <svg class="as-svg" data-loading={ground ? undefined : ''} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
           <defs>
             <pattern id="as-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="var(--av-text-muted)" stroke-width="1.5" opacity="0.55" />
