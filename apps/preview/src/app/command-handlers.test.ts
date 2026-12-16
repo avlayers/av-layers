@@ -274,6 +274,27 @@ it('stages focusRegion on regional model switches so a failed load keeps camera 
   expect(test.ctx.state.arriving).toBe(false);
 });
 
+it('opens the next model on the hour Auto shows when no hour was asked (#985)', async () => {
+  const test = setupFieldSwitch();
+  const frames = test.store.view.forecast.value.build!.manifest.frames, shown = frames[2]!;
+  // Auto following the clock: no hour asked, the hour it opened on still on screen.
+  test.store.writer.intent({ model: 'auto', requestedTime: null });
+  test.store.writer.forecast({ selectedFrame: shown.id });
+  const asked: (string | null)[] = [];
+  const load = vi.spyOn(test.ctx.forecastSession, 'load').mockImplementation(async () => { asked.push(test.store.view.intent.value.requestedTime); return true; });
+
+  await test.commands.selectModel('icon-eu');
+  expect(load).toHaveBeenCalledWith('icon-eu', undefined, true);
+  expect(asked).toEqual([shown.validTime]);
+
+  // An hour already asked stays, and picking Auto keeps it following the clock.
+  test.store.writer.intent({ requestedTime: frames[0]!.validTime });
+  await test.commands.selectModel('gfs');
+  test.store.writer.intent({ requestedTime: null });
+  await test.commands.selectModel('auto');
+  expect(asked).toEqual([shown.validTime, frames[0]!.validTime, null]);
+});
+
 it('openSite frames broad places without opening PointCard, while coordinates jump and open PointCard (respecting packsOpen)', async () => {
   const test = setupFieldSwitch();
   const openPending = vi.spyOn(test.ops, 'openPendingSite');

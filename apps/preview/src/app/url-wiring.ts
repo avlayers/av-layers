@@ -4,7 +4,7 @@ import { keptRequest, restoredCustomLayer, visibleCustomLayer } from '../feature
 import { committedFrame } from '../features/timeline/timeline-model';
 import type { PreviewViewState } from '../features/navigation/history-controller';
 import type { PreviewContext } from './context';
-import type { PreviewOps } from './display-ops';
+import { pinShownHour, type PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 import { convergenceLayer, fieldOf } from '../features/controls/field-overlays';
@@ -44,10 +44,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     const push = state.arriving;
     if (state.arriving) {
       state.arriving = false;
-      if (!ctx.intent().requestedTime) {
-        const validTime = ctx.build()!.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
-        if (validTime) writer.intent({ requestedTime: validTime });
-      }
+      pinShownHour(ctx);
     }
     await new Promise<void>(resolve => {
       void live.point!.open(site, view?.mode ?? 'card', () => {
