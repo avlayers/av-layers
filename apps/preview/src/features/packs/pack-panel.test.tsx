@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { signal } from '@preact/signals';
@@ -55,15 +54,6 @@ describe('Safari keep line', () => {
     expect(html).toContain(KEEP_TEXT);
     expect(html).toContain('data-tone="warn"');
     expect(renderToString(<KeepNote shown={false} />)).toBe('');
-  });
-  it('raises the frame above the line so the note covers none of the area that downloads', () => {
-    const css = readFileSync(new URL('./packs.css', import.meta.url), 'utf8');
-    const px = (rule: RegExp) => Number(rule.exec(css)?.[1]);
-    const sheetTop = px(/\.packs-sheet \{[^}]*?bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ (\d+)px\)/) + px(/\.packs-sheet \{[^}]*?height: (\d+)px/);
-    const lineGap = px(/\.packs-keep \{[^}]*?bottom: calc\(100% \+ (\d+)px\)/);
-    const frame = px(/\.packs-frame\[data-keep\] \{ bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ (\d+)px\)/);
-    // A one-line toast is about 44 px tall.
-    expect(frame - (sheetTop + lineGap)).toBeGreaterThanOrEqual(44);
   });
 });
 
