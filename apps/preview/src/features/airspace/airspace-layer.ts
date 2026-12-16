@@ -21,7 +21,10 @@ const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpeci
 /** Floors at the surface (`isSurface`), as the floor's `limitKey`. */
 const surfaces = (['ft', 'm'] as const).flatMap(u => (['GND', 'MSL'] as const).map(d => limitKey({ v: 0, u, d })));
 const fromGround = ['in', ['get', 'f'], ['literal', surfaces]] as ExpressionSpecification;
-const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], filter] as FilterSpecification;
+const legacyNz = (c: 'A' | 'B', p: 'NZB' | 'NZC', t: 'MBZ' | 'CFZ') =>
+  ['all', ['==', kind, 'ctl'], ['==', ['get', 'c'], c], ['==', ['slice', ['get', 'n'], 0, 3], p], ['in', t, ['get', 'n']]] as ExpressionSpecification;
+const legacyNzCfz = legacyNz('B', 'NZC', 'CFZ'), legacyNzMbz = legacyNz('A', 'NZB', 'MBZ');
+const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], ['!', legacyNzCfz], filter] as FilterSpecification;
 
 /**
  * `scale` times the band width at each zoom, the width capped at half the area's inscribed radius so the band stays inside
@@ -149,11 +152,11 @@ export class AirspaceLayer {
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
     }, before);
     map.addLayer({
-      id: EDGE, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['match', kind, ['ctl', 'nogo'], true, false]),
+      id: EDGE, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', ['match', kind, ['ctl', 'nogo'], true, false], ['!', legacyNzMbz]]),
       layout: { visibility, 'line-join': 'round' }, paint: { 'line-color': hue, 'line-width': edgeWidth, 'line-opacity': edgeOpacity }
     }, before);
     map.addLayer({
-      id: DASH, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['match', kind, ['radio', 'danger', 'notice'], true, false]),
+      id: DASH, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['any', ['match', kind, ['radio', 'danger', 'notice'], true, false], legacyNzMbz]),
       layout: { visibility }, paint: { 'line-color': hue, 'line-width': edgeWidth, 'line-opacity': edgeOpacity, 'line-dasharray': [3, 2] }
     }, before);
     const text: SymbolLayerSpecification['layout'] = {

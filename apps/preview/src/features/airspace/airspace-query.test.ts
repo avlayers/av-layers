@@ -43,6 +43,24 @@ describe('airspace query', () => {
     expect(here.every(zone => zone.cls === 'G')).toBe(true);
   });
 
+  it('reconciles legacy NZ CFZ and MBZ features in already-published tiles', async () => {
+    // Non-NZ country bypasses build-time reconciliation to produce legacy tile features (`k: 'ctl'`, `c: 'B'`/`'A'`).
+    const legacy = build([
+      { record: record({ _id: 'nz-cfz', country: 'XX', type: 0, icaoClass: 1, name: 'NZC776 QUEENSTOWN CFZ', lowerLimit: FT(0, 0), upperLimit: FT(6500) }), geometry: square(168.439, -44.721, 20) },
+      { record: record({ _id: 'nz-cta', country: 'XX', type: 0, icaoClass: 2, name: 'NZA742 QUEENSTOWN CTA', lowerLimit: FT(6500), upperLimit: FT(9500) }), geometry: square(168.439, -44.721, 20) },
+      { record: record({ _id: 'nz-mbz', country: 'XX', type: 0, icaoClass: 0, name: 'NZB978 WANAKA MBZ', lowerLimit: FT(0, 0), upperLimit: FT(4500) }), geometry: square(169.25, -44.72, 20) }
+    ]);
+    for (const [key, bytes] of tiles(legacy.areas, legacy.labels)) served.set(key, bytes);
+    // Lovers Leap: legacy NZC776 CFZ is dropped, leaving only NZA742 CTA C.
+    expect(await airspaceAt(-44.721, 168.439)).toEqual([
+      { tag: 'NZA742 QUEENSTOWN CTA C 6500ft', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1981.2, 3), text: '6500' }, ceiling: { m: expect.closeTo(2895.6, 3), text: '9500' } }
+    ]);
+    // Legacy NZB978 MBZ is reclassified to Class G RMZ.
+    expect(await airspaceAt(-44.72, 169.25)).toEqual([
+      { tag: 'RMZ NZB978 WANAKA MBZ G SFC–4500ft', kind: 'radio', cls: 'G', equipment: 'RMZ', floor: null, ceiling: { m: expect.closeTo(1371.6, 3), text: '4500' } }
+    ]);
+  });
+
   it('lists the airspace over a point lowest first, flight levels on pressure, holes left out', async () => {
     expect(await airspaceAt(45.93, 6.1)).toEqual([
       { tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1219.2, text: '4000' } },
