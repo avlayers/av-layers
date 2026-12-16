@@ -27,8 +27,6 @@ export function calculateLift(frame: NormalizedFrame, mask: CoverageMask) {
   sampling.
 - [`@av/forecast/intervals`](src/intervals.ts): `recoverTrailingWindow` for
   cumulative and run-averaged model fields.
-- [`@av/forecast/sample-pack`](src/sample-pack.ts): sparse block-shard layouts
-  and bounded point-query range plans.
 
 ## Frame derivation
 

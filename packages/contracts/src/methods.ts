@@ -1,6 +1,6 @@
 import { THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics/constants';
 import { CONVERGENCE_PARAMETERS, DEFAULT_SOARING_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS, STORM_BOLT_PARAMETERS } from '@av/soaring/parameters';
-import { DEFAULT_HORIZON_DEG } from '@av/solar/parameters';
+import { DEFAULT_HORIZON_DEG } from '@av/solar';
 import { ALL_HOURS_PRECIP_METHOD_ID, LIFT_METHOD_ID, LAYER_IDS, nativeLayerMethodGroup, nativeMethodId, type LayerId, type NativeMethodGroup } from './layers.js';
 import type { ProductDefinition } from './product.js';
 
