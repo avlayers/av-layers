@@ -26,6 +26,14 @@ function apiPreconnect(base: string | undefined) {
   };
 }
 
+/** Preconnect to the basemap host (features/map/basemap.ts) so its first TileJSON request skips the connect. */
+function basemapPreconnect(): Plugin {
+  return {
+    name: 'basemap-preconnect',
+    transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'preconnect', href: 'https://tiles.openfreemap.org', crossorigin: true }, injectTo: 'head' }]
+  };
+}
+
 /**
  * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages) and served by `vite preview`,
  * so the smoke run reads the app under it. It names the API origin the build reads (`AV_API_BASE`, the app's same
@@ -260,7 +268,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 785_000, lazy: 253_000,
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 785_000, lazy: 253_000,
     features: [
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_500, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
