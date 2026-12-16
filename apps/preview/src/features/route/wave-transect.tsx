@@ -1,5 +1,5 @@
 /** Lazy-loaded fixed-hour mountain-wave cross-section for Route Planner Wave mode. */
-import { formatAltitude, type PinnedBuild, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, type PinnedBuild, type UnitSystem } from '@av/client';
 import { fetchTransect } from '@av/client/transect';
 import type { TransectColumn, TransectResponse } from '@av/contracts/transect';
 import type { WindgramTheme } from '@av/windgram';
@@ -139,9 +139,17 @@ export function extractCloudCells(transect: TransectResponse, thresholdRh = CLOU
   return cells;
 }
 
-/** Lee-rotor hazard bands, gated strictly on waveCapable (gridKm <= 3.5). */
+/** True when the model resolves waves and column spacing stays within 3× the native grid. */
+export function isRouteWaveCapable(transect: TransectResponse): boolean {
+  if (!transect.waveCapable) return false;
+  const cols = transect.columns.length;
+  if (cols < 2 || !(transect.gridKm > 0)) return false;
+  return transect.lengthM / (cols - 1) <= 3 * transect.gridKm * 1000;
+}
+
+/** Lee-rotor hazard bands, gated strictly on route wave capability (gridKm <= 3.5 and spacing <= 3× gridKm). */
 export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
-  if (!transect.waveCapable) return [];
+  if (!isRouteWaveCapable(transect)) return [];
   const cols = transect.columns, bands: RectCell[] = [];
   for (let i = 0; i < cols.length; i++) {
     const col = cols[i]!;
@@ -249,10 +257,12 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
   const dark = theme === 'navy' || theme === 'window';
   const bg = dark ? '#0d1522' : '#f4f7fb';
   const fg = dark ? '#cbd5e1' : '#334155';
+  const mutedFg = dark ? '#94a3b8' : '#475569';
   const gridCol = dark ? 'rgba(148,163,184,0.18)' : 'rgba(51,65,85,0.14)';
   const thetaCol = dark ? 'rgba(226,232,240,0.45)' : 'rgba(30,41,59,0.42)';
   const cloudFill = dark ? 'rgba(226,232,240,0.24)' : 'rgba(148,163,184,0.34)';
   const terrainFill = dark ? '#1e293b' : '#64748b';
+  const waveCapable = isRouteWaveCapable(data);
 
   const onPointerMove = (e: PointerEvent) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -273,7 +283,7 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
   const hoverRh = hovered ? interpolateAtZ(hovered, 'rh', hover!.zM) : null;
 
   return (
-    <div class="route-profile wave-profile" data-wave-capable={data.waveCapable ? 'true' : 'false'}>
+    <div class="route-profile wave-profile" data-wave-capable={waveCapable ? 'true' : 'false'}>
       {loading ? <span class="route-progress" data-run /> : null}
       <svg ref={svgRef} class="wave-svg" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} role="img" aria-label="Wave cross-section"
         onPointerMove={onPointerMove} onPointerLeave={() => { setHover(null); onScrub(null); }}>
@@ -301,10 +311,10 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
         <text x={PAD_L} y={VIEW_H - 6} font-size="9" fill={fg}>0</text>
         <text x={PAD_L + PLOT_W / 2} y={VIEW_H - 6} text-anchor="middle" font-size="9" fill={fg}>{distanceText(data.lengthM / 2, units)}</text>
         <text x={PAD_L + PLOT_W} y={VIEW_H - 6} text-anchor="end" font-size="9" fill={fg}>{distanceText(data.lengthM, units)}</text>
-        <text x={PAD_L} y="13" font-size="9.5" fill={fg}>
+        <text x={PAD_L} y="13" font-size="9.5" fill={!hovered && !waveCapable ? mutedFg : fg}>
           {hovered
-            ? `${distanceText(hovered.distanceM, units)} · ${formatAltitude(Math.round(hover!.zM), units)}${hoverW !== null ? ` · ${hoverW >= 0 ? '+' : ''}${hoverW.toFixed(1)} m/s` : ''}${hoverTheta !== null ? ` · ${Math.round(hoverTheta)} K` : ''}${hoverRh !== null ? ` · ${Math.round(hoverRh)}%` : ''}`
-            : `w ±0.5 m/s · 2K θ · RH≥90%${data.waveCapable ? ' · Rotor' : ` · ${data.gridKm >= 10 ? Math.round(data.gridKm) : data.gridKm.toFixed(1)} km`}`}
+            ? `${distanceText(hovered.distanceM, units)} · ${formatAltitude(Math.round(hover!.zM), units)}${hoverW !== null ? ` · ${hoverW > 0 ? '+' : ''}${formatClimbRate(hoverW, units)}` : ''}${hoverTheta !== null ? ` · ${Math.round(hoverTheta)} K` : ''}${hoverRh !== null ? ` · ${Math.round(hoverRh)}%` : ''}`
+            : waveCapable ? 'Rotor' : `${data.gridKm >= 10 ? Math.round(data.gridKm) : data.gridKm.toFixed(1)} km`}
         </text>
       </svg>
     </div>

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
 import type { TransectResponse } from '@av/contracts/transect';
 import { RouteStrip, type RouteActions } from './route-strip';
-import { detectLeeRotorBands, extractCloudCells, extractIsentropes, WaveTransect, wFillColor } from './wave-transect';
+import { detectLeeRotorBands, extractCloudCells, extractIsentropes, isRouteWaveCapable, WaveTransect, wFillColor } from './wave-transect';
 
 const EXPIRES = new Date(Date.now() + 86_400_000).toISOString();
 
@@ -124,6 +124,18 @@ describe('wave transect physics helpers', () => {
     };
     expect(detectLeeRotorBands(reversalOnly)).toHaveLength(1);
   });
+
+  it('treats aliased routes (lengthM / (columns - 1) > 3 * gridKm) as not wave-capable (RT-06)', () => {
+    const base = waveTransectFixture(true, 48);
+    // Exact boundary: 47 * 3 * 2.5 km = 352.5 km -> still wave-capable.
+    expect(isRouteWaveCapable({ ...base, gridKm: 2.5, lengthM: 352_500 })).toBe(true);
+    expect(isRouteWaveCapable({ ...base, gridKm: 2.5, lengthM: 352_501 })).toBe(false);
+
+    // 150 km vol-biv corridor on a 1 km grid with 48 columns: 150000 / 47 ≈ 3.19 km > 3 km -> aliased.
+    const aliased: TransectResponse = { ...base, gridKm: 1.0, lengthM: 150_000, waveCapable: true };
+    expect(isRouteWaveCapable(aliased)).toBe(false);
+    expect(detectLeeRotorBands(aliased)).toEqual([]);
+  });
 });
 
 describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
@@ -149,8 +161,11 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     expect(host.querySelectorAll('[data-wave-cloud]').length).toBeGreaterThan(0);
     expect(host.querySelectorAll('[data-wave-rotor]').length).toBeGreaterThan(0);
     expect(host.querySelector('[data-wave-terrain]')).not.toBeNull();
+    // RT-09: no legend prose, only Rotor tag when wave-capable.
+    const waveHeader = host.querySelector('svg.wave-svg > text[y="13"]')!;
+    expect(waveHeader.textContent).toBe('Rotor');
 
-    // Coarse grid: waveCapable = false => zero hatched rotor rects
+    // Coarse grid: waveCapable = false => zero hatched rotor rects and grid-km tag only.
     const coarseHost = mount();
     const coarsePayload = waveTransectFixture(false);
     const fetchCoarse = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(coarsePayload), { status: 200 }));
@@ -170,6 +185,75 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     await vi.waitFor(() => expect(coarseHost.querySelector('svg.wave-svg')).not.toBeNull());
     expect(coarseHost.querySelectorAll('[data-wave-rotor]').length).toBe(0);
     expect(coarseHost.querySelector('[data-wave-capable="false"]')).not.toBeNull();
+    expect(coarseHost.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('13 km');
+  });
+
+  it('renders aliased long route as not wave-capable with gridKm tag and no Rotor (RT-06)', async () => {
+    const host = mount();
+    const base = waveTransectFixture(true, 48);
+    const aliased: TransectResponse = {
+      ...base,
+      gridKm: 1.0,
+      lengthM: 150_000,
+      waveCapable: true,
+      columns: base.columns.map((c, i) => ({ ...c, distanceM: (150_000 * i) / 47 }))
+    };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(aliased), { status: 200 }));
+    render(
+      <WaveTransect
+        build={pinnedBuild(true)}
+        points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 9.7 }]}
+        frameId="h001"
+        baseUrl="https://api.example.com"
+        units="metric"
+        theme="paper"
+        onScrub={vi.fn()}
+        fetchImpl={fetchImpl}
+      />,
+      host
+    );
+    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+    expect(host.querySelector('[data-wave-capable="false"]')).not.toBeNull();
+    expect(host.querySelectorAll('[data-wave-rotor]').length).toBe(0);
+    expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('1.0 km');
+  });
+
+  it('formats Wave hover vertical velocity with formatClimbRate in metric and imperial (RT-09)', async () => {
+    const payload = waveTransectFixture(true, 48);
+    const checkHover = async (units: 'metric' | 'imperial') => {
+      const host = mount();
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(payload), { status: 200 }));
+      render(
+        <WaveTransect
+          build={pinnedBuild(true)}
+          points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.05 }]}
+          frameId="h001"
+          baseUrl="https://api.example.com"
+          units={units}
+          theme="paper"
+          onScrub={vi.fn()}
+          fetchImpl={fetchImpl}
+        />,
+        host
+      );
+      await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+      const svg = host.querySelector('svg.wave-svg') as SVGSVGElement;
+      vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+        left: 0, top: 0, width: 640, height: 216, right: 640, bottom: 216, x: 0, y: 0, toJSON: () => ({})
+      });
+      // Hover near col 2 (w = 2.1 at z = 2200)
+      svg.dispatchEvent(new PointerEvent('pointermove', { clientX: 44 + (2 / 47) * 586, clientY: 140, bubbles: true }));
+      await vi.waitFor(() => expect(host.querySelector('svg.wave-svg > text[y="13"]')!.textContent).not.toBe('Rotor'));
+      return host.querySelector('svg.wave-svg > text[y="13"]')!.textContent ?? '';
+    };
+
+    const metric = await checkHover('metric');
+    expect(metric).toContain('m/s');
+    expect(metric).not.toContain('ft/min');
+
+    const imperial = await checkHover('imperial');
+    expect(imperial).toContain('ft/min');
+    expect(imperial).not.toContain('m/s');
   });
 
   it('shows [XC | Wave] toggle when waveAvailable and invokes mode action', () => {

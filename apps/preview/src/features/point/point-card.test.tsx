@@ -393,11 +393,17 @@ it('shows the airspace box and <5 km nearby badge that open the inspector, unles
     expect(pointAction).not.toHaveBeenCalled();
     expect(hint).not.toHaveBeenCalled();
     expect(box({ airspace: { ...airspace, kind: 'ctl', cls: 'D', inside: false, tags: ['CTR'] } })!.textContent).toBe('DFL100SFC');
-    // Muted hollow <5 km badge when no airspace is overhead but a ctl/nogo/danger zone lies within 5 km.
+    // Muted hollow nearby badge when no airspace is overhead but a ctl/nogo/danger zone lies within 5 km.
     const nearby = box({ airspace: null, airspaceNearby: true })!;
     expect(nearby.classList.contains('point-airspace-nearby')).toBe(true);
-    expect(nearby.textContent).toBe('<5 km');
-    expect(nearby.getAttribute('aria-label')).toBe('Airspace within 5 km');
+    expect(nearby.textContent).toBe('<5.0 km');
+    expect(nearby.getAttribute('aria-label')).toBe('Airspace within 5.0 km');
+    // Imperial units format the 5 km radius via formatLateralDist.
+    store.writer.intent({ units: 'imperial' });
+    const nearbyImperial = box({ airspace: null, airspaceNearby: true })!;
+    expect(nearbyImperial.textContent).toBe('<3.1 mi');
+    expect(nearbyImperial.getAttribute('aria-label')).toBe('Airspace within 3.1 mi');
+    store.writer.intent({ units: 'metric' });
     // An expired run: the box stays, the tap does nothing.
     store.writer.forecast({ expired: true });
     const off = box({ airspace })!;
