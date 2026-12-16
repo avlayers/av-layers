@@ -45,7 +45,8 @@ export function cacheStorage() {
       const store = stores.get(name) ?? stores.set(name, new Map()).get(name)!;
       return {
         match: async (url: string) => store.get(url)?.clone(),
-        put: async (url: string, response: Response) => { store.set(url, response); },
+        // Reads the body, as a browser's cache does.
+        put: async (url: string, response: Response) => { store.set(url, Object.defineProperty(new Response(await response.arrayBuffer(), response), 'url', { value: response.url })); },
         keys: async () => [...store.keys()].map(url => ({ url })),
         delete: async (url: string) => store.delete(url)
       } as unknown as Cache;
@@ -66,6 +67,14 @@ export const routePackBytes = (buildId: string, block: string, day: string): Uin
     columns: 1, rows: 1, frames: [`day-${day}`], layers: [], scales: [], values: new Int16Array(0), flags: new Uint8Array(0)
   }) as Uint8Array<ArrayBuffer>;
 
+/** `parts` end to end. */
+const join = (parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> => {
+  const body = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) { body.set(part, at); at += part.length; }
+  return body;
+};
+
 interface PackNetworkState {
   buildId: string;
   packs?: boolean;
@@ -83,6 +92,8 @@ interface PackNetworkState {
 export function createPackNetwork(tileJsonUrl: string) {
   return function network(state: PackNetworkState) {
     const seen: string[] = [], past: string[] = [];
+    // The chunks of each run over the network's area, planned once.
+    const plans = new WeakMap<object, ReturnType<typeof packTiles>>();
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const url = String(input);
       seen.push(url);
@@ -98,9 +109,8 @@ export function createPackNetwork(tileJsonUrl: string) {
       }
       if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
       const frames = manifest.frames.map(frame => frame.id);
-      let planned: ReturnType<typeof packTiles> | undefined;
-      const tiles = () => planned ??= packTiles(layoutOf(manifest), gridsOf(manifest), state.area?.bounds ?? BOUNDS, { detail: state.area?.detail });
-      const span = (frame: string, kind: string, first: number, last: number): Uint8Array => {
+      const tiles = () => plans.get(manifest) ?? plans.set(manifest, packTiles(layoutOf(manifest), gridsOf(manifest), state.area?.bounds ?? BOUNDS, { detail: state.area?.detail })).get(manifest)!;
+      const span = (frame: string, kind: string, first: number, last: number): Uint8Array<ArrayBuffer> => {
         const bytes = tiles().find(tile => tile.kind === kind)!.bytes, body = new Uint8Array((last - first + 1) * bytes);
         for (let tile = first; tile <= last; tile++) body.fill(chunkFill(frames.indexOf(frame), tile), (tile - first) * bytes, (tile - first + 1) * bytes);
         return body;
@@ -110,14 +120,14 @@ export function createPackNetwork(tileJsonUrl: string) {
       if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].filter(kind => kind !== 'wind').map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, window: size(kind) })) });
       const windowed = /\/series\/pack\?runs=(.+)$/.exec(url);
       if (state.series && url.startsWith(root) && windowed) {
-        const body = windowed[1]!.split(',').flatMap(run => {
+        const runs = windowed[1]!.split(',').map(run => {
           const [kind, window, chunks] = run.split(':') as [string, string, string], [first, last = first] = chunks.split('-').map(Number) as [number, number?];
           const within = frames.slice(Number(window) * size(kind), (Number(window) + 1) * size(kind));
-          return kind === 'wind' || !within.length ? [NaN] : Array.from({ length: last - first + 1 }, (_, i) => within.flatMap(frame => [...span(frame, kind, first + i, first + i)])).flat();
+          return kind === 'wind' || !within.length ? null : join(Array.from({ length: last - first + 1 }, (_, i) => within.map(frame => span(frame, kind, first + i, first + i))).flat());
         });
         // The API's limits: 32 runs, a 2,048-character query, 512 KiB; and no native wind or window past the last.
-        if (windowed[1]!.length > 2048 || windowed[1]!.split(',').length > 32 || body.length > 512 * 1024) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
-        return body.some(Number.isNaN) ? Response.json({ title: 'unknown-resource' }, { status: 404 }) : new Response(Uint8Array.from(body));
+        if (windowed[1]!.length > 2048 || windowed[1]!.split(',').length > 32 || runs.reduce((sum, run) => sum + (run?.length ?? 1), 0) > 512 * 1024) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
+        return runs.includes(null) ? Response.json({ title: 'unknown-resource' }, { status: 404 }) : new Response(join(runs as Uint8Array[]));
       }
       const pack = /\/data\/([^/]+)\/pack\?spans=(.+)$/.exec(url);
       if (url.startsWith(root) && pack) {
@@ -128,7 +138,7 @@ export function createPackNetwork(tileJsonUrl: string) {
         const refused = urls.map(item => state.status?.(item)).find(Boolean);
         if (state.packs === false) return Response.json({ title: 'not-found' }, { status: 404 });
         if (refused) return Response.json({ title: 'unknown-resource' }, { status: refused });
-        return new Response(Uint8Array.from(spans.flatMap(item => [...span(pack[1]!, item[1]!, Number(item[2]), Number(item[3] ?? item[2]))])));
+        return new Response(join(spans.map(item => span(pack[1]!, item[1]!, Number(item[2]), Number(item[3] ?? item[2])))));
       }
       const chunk = /\/data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
       if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])) as Uint8Array<ArrayBuffer>);
