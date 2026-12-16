@@ -6,50 +6,12 @@ import {
   MAX_POINTER_BYTES, parseBoundedJson, storedModelPointerSchema, type ActivationConfirmation, type StoredModelPointer
 } from '@av/contracts';
 import { workflowAuthority } from '../../batch/src/authority.js';
-import type { ObjectStorage } from '../../batch/src/storage.js';
 import { cleanup } from '../../batch/src/publication.js';
 import { confirmActivation } from '../../../scripts/activation-confirm.js';
 import { ServingSlow } from '../../../scripts/smoke-api.js';
+import { MemoryStorage } from '../../../tests/memory-storage.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
 import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveWriteStore } from './storage.js';
-
-function createMemoryStore(): ObjectStorage & ArchiveWriteStore & { raw: Map<string, { bytes: Uint8Array; etag: string; lastModified: Date }> } {
-  const raw = new Map<string, { bytes: Uint8Array; etag: string; lastModified: Date }>();
-  let version = 1;
-  return {
-    raw,
-    async get(key, range) {
-      const entry = raw.get(key);
-      if (!entry) return null;
-      const bytes = range ? entry.bytes.subarray(range.offset, range.offset + range.length) : entry.bytes;
-      return { bytes: new Uint8Array(bytes), etag: entry.etag };
-    },
-    async head(key) {
-      const entry = raw.get(key);
-      return entry ? { size: entry.bytes.byteLength, etag: entry.etag, metadata: { sha256: sha256Hex(entry.bytes) } } : null;
-    },
-    async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*'; signal?: AbortSignal }) {
-      const existing = raw.get(key);
-      if (condition.ifNoneMatch === '*' && existing) {
-        const err = Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed', $metadata: { httpStatusCode: 412 } });
-        throw err;
-      }
-      if (condition.ifMatch && (!existing || existing.etag !== condition.ifMatch)) {
-        const err = Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed', $metadata: { httpStatusCode: 412 } });
-        throw err;
-      }
-      raw.set(key, { bytes: new Uint8Array(bytes), etag: `etag-${version++}`, lastModified: new Date('2026-12-14T10:00:00.000Z') });
-    },
-    async list(prefix) {
-      return [...raw.entries()]
-        .filter(([k]) => k.startsWith(prefix))
-        .map(([key, v]) => ({ key, size: v.bytes.byteLength, lastModified: v.lastModified }));
-    },
-    async delete(keys) {
-      for (const k of keys) raw.delete(k);
-    }
-  };
-}
 
 const BUILD_A = '20261214T060000Z-11111111-1111-1111-1111-111111111111';
 const BUILD_B = '20261214T080000Z-22222222-2222-2222-2222-222222222222';
@@ -59,11 +21,11 @@ const EXPIRES_FUTURE = '2026-12-16T06:00:00.000Z';
 
 describe('activation ledger & rollback confirmation', () => {
   it('A(seq=1) -> B(seq=2) -> A(seq=3) with failed second A probe stays unconfirmed and rejects late B probe', async () => {
-    const live = createMemoryStore();
+    const live = new MemoryStorage();
     const archive = createMemoryArchiveStore();
 
     const writePointer = async (pointer: StoredModelPointer) => {
-      live.raw.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_POINTER_BYTES), etag: `e-${pointer.nextSeq}`, lastModified: new Date() });
+      live.objects.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_POINTER_BYTES), etag: `e-${pointer.nextSeq}`, lastModified: new Date() });
     };
 
     const act1 = { seq: 1, kind: 'publish' as const, buildId: BUILD_A, cycle: CYCLE_A, intentAt: '2026-12-14T07:00:00.000Z' };
@@ -85,7 +47,7 @@ describe('activation ledger & rollback confirmation', () => {
     });
     expect(c1Retry.status).toBe('verified');
     expect(c1Retry.receiptWritten).toBe(false);
-    const storedC1 = activationConfirmationSchema.parse(parseBoundedJson(live.raw.get(activationConfirmationKey('production', 'gfs', 1, 1, BUILD_A))!.bytes));
+    const storedC1 = activationConfirmationSchema.parse(parseBoundedJson(live.objects.get(activationConfirmationKey('production', 'gfs', 1, 1, BUILD_A))!.bytes));
     expect(storedC1.confirmedAt).toBe('2026-12-14T07:01:00.000Z');
 
     const act2 = { seq: 2, kind: 'publish' as const, buildId: BUILD_B, cycle: CYCLE_B, intentAt: '2026-12-14T09:00:00.000Z', previousBuildId: BUILD_A };
@@ -123,9 +85,9 @@ describe('activation ledger & rollback confirmation', () => {
       apiBaseUrl: 'https://api.example.com', probe: async () => {}, now: () => Date.parse('2026-12-14T10:00:45.000Z')
     });
     expect(lateB.status).toBe('superseded');
-    expect(live.raw.has(activationConfirmationKey('production', 'gfs', 1, 3, BUILD_A))).toBe(false);
+    expect(live.objects.has(activationConfirmationKey('production', 'gfs', 1, 3, BUILD_A))).toBe(false);
 
-    live.raw.set(`builds/gfs/${BUILD_A}/manifest.json`, { bytes: Buffer.from('{}'), etag: 'ma', lastModified: new Date() });
+    live.objects.set(`builds/gfs/${BUILD_A}/manifest.json`, { bytes: Buffer.from('{}'), etag: 'ma', lastModified: new Date() });
     const drained = await drainLedger({ liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', now: Date.parse('2026-12-14T10:05:00.000Z') });
     expect(drained.highestContiguousSeq).toBe(3);
     expect(drained.gaps).toEqual([]);
@@ -156,10 +118,10 @@ describe('activation ledger & rollback confirmation', () => {
   });
 
   it('rejects mid-probe supersession and handles ServingSlow without writing a verified receipt', async () => {
-    const live = createMemoryStore();
+    const live = new MemoryStorage();
     const act1 = { seq: 1, kind: 'publish' as const, buildId: BUILD_A, cycle: CYCLE_A, intentAt: '2026-12-14T07:00:00.000Z' };
     const act2 = { seq: 2, kind: 'publish' as const, buildId: BUILD_B, cycle: CYCLE_B, intentAt: '2026-12-14T07:00:10.000Z', previousBuildId: BUILD_A };
-    live.raw.set('catalog/gfs/latest.json', {
+    live.objects.set('catalog/gfs/latest.json', {
       bytes: encodeBoundedJson({
         version: 1, model: 'gfs', latestBuildId: BUILD_A, epoch: 1, nextSeq: 2, activations: [act1],
         retained: [{ buildId: BUILD_A, manifestKey: `builds/gfs/${BUILD_A}/manifest.json`, cycle: CYCLE_A, expiresAt: EXPIRES_FUTURE }]
@@ -181,7 +143,7 @@ describe('activation ledger & rollback confirmation', () => {
       store: live, environment: 'production', model: 'gfs', recorded: { epoch: 1, activation: act1 },
       apiBaseUrl: 'https://api.example.com',
       probe: async () => {
-        live.raw.set('catalog/gfs/latest.json', {
+        live.objects.set('catalog/gfs/latest.json', {
           bytes: encodeBoundedJson({
             version: 1, model: 'gfs', latestBuildId: BUILD_B, epoch: 1, nextSeq: 3, activations: [act2, act1],
             retained: [
@@ -196,7 +158,7 @@ describe('activation ledger & rollback confirmation', () => {
     });
     expect(midSuperseded.status).toBe('superseded');
     expect(midSuperseded.receiptWritten).toBe(false);
-    expect(live.raw.has(activationConfirmationKey('production', 'gfs', 1, 1, BUILD_A))).toBe(false);
+    expect(live.objects.has(activationConfirmationKey('production', 'gfs', 1, 1, BUILD_A))).toBe(false);
   });
 
   it('surfaces interior sequence gaps and clamps runner clock skew in resolveAsOf', () => {
@@ -227,7 +189,7 @@ describe('activation ledger & rollback confirmation', () => {
   });
 
   it('detects sequence ring wrap after 33 rapid transitions and classifies expired-but-present live builds as recoverable', async () => {
-    const live = createMemoryStore();
+    const live = new MemoryStorage();
     const archive = createMemoryArchiveStore();
     const activations = Array.from({ length: MAX_POINTER_ACTIVATIONS }, (_, i) => ({
       seq: 33 - i, kind: 'publish' as const, buildId: BUILD_A, cycle: CYCLE_A,
@@ -237,8 +199,8 @@ describe('activation ledger & rollback confirmation', () => {
       version: 1, model: 'gfs', latestBuildId: BUILD_A, epoch: 1, nextSeq: 34, activations,
       retained: [{ buildId: BUILD_A, manifestKey: `builds/gfs/${BUILD_A}/manifest.json`, cycle: CYCLE_A, expiresAt: '2026-12-14T00:30:00.000Z' }]
     };
-    live.raw.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_POINTER_BYTES), etag: 'e34', lastModified: new Date() });
-    live.raw.set(`builds/gfs/${BUILD_A}/manifest.json`, { bytes: Buffer.from('{}'), etag: 'm1', lastModified: new Date() });
+    live.objects.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_POINTER_BYTES), etag: 'e34', lastModified: new Date() });
+    live.objects.set(`builds/gfs/${BUILD_A}/manifest.json`, { bytes: Buffer.from('{}'), etag: 'm1', lastModified: new Date() });
 
     const drained = await drainLedger({ liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', now: Date.parse('2026-12-14T01:00:00.000Z') });
     expect(drained.gaps).toEqual([{ epoch: 1, firstMissingSeq: 1, lastMissingSeq: 1 }]);
@@ -252,7 +214,7 @@ describe('activation ledger & rollback confirmation', () => {
   });
 
   it('putImmutableVerified handles identical 412 idempotently and rejects differing 412 payloads; key builder rejects path traversal', async () => {
-    const store = createMemoryStore();
+    const store = createMemoryArchiveStore();
     const first = await putImmutableVerified(store, 'ledger/test.json', Buffer.from('{"a":1}'), 'application/json');
     expect(first.written).toBe(true);
     const same = await putImmutableVerified(store, 'ledger/test.json', Buffer.from('{"a":1}'), 'application/json');
@@ -263,7 +225,7 @@ describe('activation ledger & rollback confirmation', () => {
   });
 
   it('cleanup() preserves epoch, nextSeq, and activations when pruning expired retained builds', async () => {
-    const store = createMemoryStore();
+    const store = new MemoryStorage();
     const expiredId = '20261210T060000Z-33333333-3333-3333-3333-333333333333';
     const act = { seq: 5, kind: 'publish' as const, buildId: BUILD_A, cycle: CYCLE_A, intentAt: '2026-12-14T07:00:00.000Z' };
     const pointer: StoredModelPointer = {
@@ -273,8 +235,8 @@ describe('activation ledger & rollback confirmation', () => {
         { buildId: expiredId, manifestKey: `builds/gfs/${expiredId}/manifest.json`, cycle: '2026-12-10T06:00:00.000Z', expiresAt: '2026-12-12T06:00:00.000Z' }
       ]
     };
-    store.raw.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_POINTER_BYTES), etag: 'e1', lastModified: new Date() });
-    store.raw.set(`builds/gfs/${BUILD_A}/manifest.json`, { bytes: Buffer.from('{}'), etag: 'm1', lastModified: new Date() });
+    store.objects.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_POINTER_BYTES), etag: 'e1', lastModified: new Date() });
+    store.objects.set(`builds/gfs/${BUILD_A}/manifest.json`, { bytes: Buffer.from('{}'), etag: 'm1', lastModified: new Date() });
 
     const authority = workflowAuthority({
       GITHUB_ACTIONS: 'true', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'avlayers/av-layers',
@@ -282,7 +244,7 @@ describe('activation ledger & rollback confirmation', () => {
       GITHUB_RUN_ID: '1', TARGET_ENV: 'production', MODEL: 'gfs'
     });
     await cleanup(store, 'gfs', authority, Date.parse('2026-12-14T12:00:00.000Z'));
-    const after = storedModelPointerSchema.parse(parseBoundedJson(store.raw.get('catalog/gfs/latest.json')!.bytes));
+    const after = storedModelPointerSchema.parse(parseBoundedJson(store.objects.get('catalog/gfs/latest.json')!.bytes));
     expect(after.retained).toHaveLength(1);
     expect(after.epoch).toBe(2);
     expect(after.nextSeq).toBe(6);

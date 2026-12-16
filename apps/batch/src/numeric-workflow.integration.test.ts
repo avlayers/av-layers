@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { storedModelPointerSchema, type CoverageMask, type ProductDefinition } from '@av/contracts';
 import type { ForecastProvider } from './provider.js';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
-import { fixtureProvider, mask, product, PublicationStore } from '../parallel-fixtures.js';
+import { fixtureProvider, mask, product, publicationStore } from '../parallel-fixtures.js';
 import { workflowAuthority } from './authority.js';
 import { buildShard, createBuildPlan, finalizeBuild, parseForecastShardReceipt, verifyBuildReceipts } from './parallel.js';
 import { publish, rollback } from './publication.js';
@@ -25,7 +25,7 @@ vi.mock('./whole-domain/coverage.js', async importOriginal => ({ ...await import
 vi.mock('./ts-worker.js', async importOriginal => ({ ...await importOriginal<typeof import('./ts-worker.js')>(), deriveWorkerCount: () => 0 }));
 
 it('publishes opted-in sharded numeric data and serves its retained HTTP chunk', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'av-numeric-workflow-')), store = new PublicationStore();
+  const root = await mkdtemp(join(tmpdir(), 'av-numeric-workflow-')), store = publicationStore();
   try {
     const configured = { ...product, modelId: 'gfs', frameHours: [12, 24] }, source = fixtureProvider().provider;
     const provider: ForecastProvider = { ...source, async open(options) {
@@ -234,7 +234,7 @@ it.each([
   { name: 'an even split', frameHours: [12, 24], shards: 2 as number | undefined, tail: {} },
   { name: 'tail shards', frameHours: [12, 24, 36], shards: undefined, tail: { tailFramesPerShard: 2, execution: { ...product.execution, shards: 2 } } }
 ])('finalizes opted-in numeric wind when a trailing shard lies past mapEndHour ($name)', async ({ frameHours, shards, tail }) => {
-  const root = await mkdtemp(join(tmpdir(), 'av-numeric-short-map-')), store = new PublicationStore();
+  const root = await mkdtemp(join(tmpdir(), 'av-numeric-short-map-')), store = publicationStore();
   try {
     const configured = { ...product, modelId: 'gfs', frameHours, mapEndHour: 12, ...tail }, source = fixtureProvider().provider;
     const provider: ForecastProvider = { ...source, async open(options) {
@@ -266,7 +266,7 @@ it.each([
 }, 120_000);
 
 it('preserves fine coverage zoom in numeric shards', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'av-numeric-coarse-')), store = new PublicationStore();
+  const root = await mkdtemp(join(tmpdir(), 'av-numeric-coarse-')), store = publicationStore();
   try {
     const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], maxNativeZoom: 2 }, source = fixtureProvider().provider;
     const provider: ForecastProvider = { ...source, async open(options) {

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dataIdentity } from './contract.js';
 import { sha256 } from '../local-file.js';
 import { openTerrainSourceCache, type TerrainSourceCache } from './source-cache.js';
-import { TerrainTestStorage, terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
+import { terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../../tests/memory-storage.js';
 
 let directory: string;
 const caches: TerrainSourceCache[] = [];
@@ -14,7 +15,7 @@ beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'terrain-sourc
 afterEach(async () => { await Promise.all(caches.splice(0).map(cache => cache.close())); await rm(directory, { recursive: true, force: true }); });
 
 function fixture(count = 6) {
-  const storage = new TerrainTestStorage(), catalog = terrainCatalogFixture();
+  const storage = new MemoryStorage(), catalog = terrainCatalogFixture();
   const bytes = Array.from({ length: count }, (_, index) => Buffer.alloc(16, index + 1));
   catalog.tiles = bytes.map((data, index) => ({ ...catalog.tiles[0],
     id: `Copernicus_DSM_COG_30_N00_00_E${String(index).padStart(3, '0')}_00_DEM`, west: index,
@@ -22,7 +23,7 @@ function fixture(count = 6) {
     asset: { key: `terrain/assets/${sha256(data)}.tif`, sha256: sha256(data), bytes: data.length }
   }));
   catalog.dataId = dataIdentity(catalog);
-  for (let index = 0; index < bytes.length; index++) storage.objects.set(catalog.tiles[index].asset.key, bytes[index]);
+  for (let index = 0; index < bytes.length; index++) storage.set(catalog.tiles[index].asset.key, bytes[index]);
   const keys = catalog.tiles.map(tile => tile.asset.key);
   return { storage, catalog, bytes, keys };
 }

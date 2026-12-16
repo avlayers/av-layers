@@ -6,7 +6,8 @@ import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, s
 import { describeSparseCoverage } from '../coverage.js';
 import { sha256 } from '../local-file.js';
 import { createTerrainReader } from '../terrain/reader.js';
-import { seedTerrainCatalog, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
+import { seedTerrainCatalog } from '../../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../../tests/memory-storage.js';
 import { prepareWholeDomain } from './prepare.js';
 import { ensureWholeDomainTerrain } from './terrain.js';
 import { loadSparsePreparedTerrain } from '../terrain/staging.js';
@@ -43,7 +44,7 @@ async function fixture() {
   const fineMask = { grid, bounds: product.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
     coverage: sparseCoverageFromDense({ ...grid, gridHash: sha256(canonicalGridJson(grid)), ...dense(grid.width * grid.height) }) };
   const fine = { mask: fineMask, ...describeSparseCoverage(fineMask, product) };
-  const storage = new TerrainTestStorage(), catalogRef = seedTerrainCatalog(storage);
+  const storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage);
   return { out, product, mask, fine, storage, catalogRef, grid, coverage: fineMask.coverage, coverageDescriptor: fine.bytes };
 }
 
@@ -65,7 +66,7 @@ describe('whole-domain terrain cache integration', () => {
     expect(prepared.terrain).toEqual(ref);
     expect(createTerrainReader).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
-    for (const [key, bytes] of input.storage.objects) if (key.startsWith('terrain/prepared/')) {
+    for (const [key, { bytes }] of input.storage.objects) if (key.startsWith('terrain/prepared/')) {
       expect(await readFile(join(input.out, key))).toEqual(Buffer.from(bytes));
     }
     const loaded = await loadSparsePreparedTerrain({ ...input, ref });
@@ -80,7 +81,7 @@ describe('whole-domain terrain cache integration', () => {
     const input = await fixture(), ref = await ensureWholeDomainTerrain(input);
     const key = ref.key.replace('manifest.json', 'elevation-0.f32');
     if (defect === 'missing') input.storage.objects.delete(key);
-    else input.storage.objects.get(key)![0] ^= 1;
+    else input.storage.bytes(key)![0] ^= 1;
     vi.mocked(createTerrainReader).mockClear();
     const writes = vi.spyOn(input.storage, 'put');
     await expect(prepareWholeDomain({ ...input, maxLevels: 3,
@@ -93,8 +94,8 @@ describe('whole-domain terrain cache integration', () => {
 
   it('reuses published arrays for a higher tile zoom and stages them through unchanged cache-only planning', async () => {
     const input = await fixture(), source = await ensureWholeDomainTerrain(input);
-    input.storage.objects.set(`coverage/${input.fine.hash}/manifest.json`, input.fine.bytes);
-    input.storage.objects.set(`coverage/${input.fine.hash}/sparse.bin`, encodeSparseCoverage(input.coverage));
+    input.storage.set(`coverage/${input.fine.hash}/manifest.json`, input.fine.bytes);
+    input.storage.set(`coverage/${input.fine.hash}/sparse.bin`, encodeSparseCoverage(input.coverage));
     const product = { ...input.product, maxNativeZoom: 1 }, mask = { ...input.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     const fineMask = { ...input.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     const fine = { mask: fineMask, ...describeSparseCoverage(fineMask, product) };

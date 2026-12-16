@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ASSET_MAX_BYTES } from './contract.js';
 import * as localFile from '../local-file.js';
 import { fetchSourceInventory, fetchSourceTile, INVENTORY_MAX_BYTES, parseSourceInventory, TERRAIN_INVENTORY_BYTES, TERRAIN_INVENTORY_SHA256, verifyTerrainCatalogInventory } from './source.js';
-import { terrainCatalogFixture, TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
+import { terrainCatalogFixture } from '../../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../../tests/memory-storage.js';
 
 const north = 'Copernicus_DSM_COG_30_N40_00_E044_00_DEM';
 const south = 'Copernicus_DSM_COG_30_S90_00_W180_00_DEM';
@@ -10,13 +11,13 @@ const encode = (value: string) => new TextEncoder().encode(value);
 
 describe('terrain source inventory', () => {
   it('requires the trusted snapshot and exact catalog membership', async () => {
-    const catalog = terrainCatalogFixture(), storage = new TerrainTestStorage();
+    const catalog = terrainCatalogFixture(), storage = new MemoryStorage();
     await expect(verifyTerrainCatalogInventory(catalog, storage)).rejects.toThrow('not the trusted provider inventory');
     catalog.inventorySha256 = TERRAIN_INVENTORY_SHA256;
     await expect(verifyTerrainCatalogInventory(catalog, storage)).rejects.toThrow('snapshot missing or corrupt');
     const bytes = new Uint8Array(TERRAIN_INVENTORY_BYTES).fill(32);
     bytes.set(encode(`${catalog.tiles[0].id}\n`));
-    storage.objects.set(`terrain/inventories/${TERRAIN_INVENTORY_SHA256}.txt`, bytes);
+    storage.set(`terrain/inventories/${TERRAIN_INVENTORY_SHA256}.txt`, bytes);
     await expect(verifyTerrainCatalogInventory(catalog, storage)).rejects.toThrow('snapshot missing or corrupt');
     const hash = vi.spyOn(localFile, 'sha256').mockReturnValue(TERRAIN_INVENTORY_SHA256);
     try {

@@ -6,7 +6,7 @@ import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { RegularLatLonGrid } from '@av/contracts';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 import { laneBarrier } from '../../../tests/lane-barrier.js';
-import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../tests/memory-storage.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { servingGroupResources, writeServingGroups, writeServingSurfaces, type HourSamplePart } from './serving-groups.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES } from './capacity.js';
@@ -30,7 +30,7 @@ const blocks = Uint32Array.of(0, 1, 2, 3, 4, 5), layers = 2;
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const tempRoot = temporaryRoots();
 afterEach(() => { disk.available = undefined; disk.beforeCheck = undefined; disk.shardBytes = undefined; vi.mocked(link).mockClear(); });
-class Store extends TerrainTestStorage {
+class Store extends MemoryStorage {
   metadata = new Map<string, Record<string, string>>();
   buffers: ArrayBufferLike[] = [];
   override async head(key: string) { const item = await super.head(key); return item ? { ...item, metadata: this.metadata.get(key) } : null; }
@@ -60,7 +60,7 @@ async function fixture(partFrames = 10, surfaceId = 'fine', shared?: { root: str
     const { layout, bytes } = packed(firstFrame, partFrames), group = firstFrame / partFrames;
     const shards = layout.shards.map((shard, index) => {
       const key = sampleShardKey('gfs', 'build', surfaceId, index, group, 'samples', 'hour'), data = bytes[index]!;
-      store.objects.set(key, data);
+      store.set(key, data);
       return { key, bytes: data.length, sha256: digest(data), firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.byteLength / (partFrames * layers * 5) };
     });
     parts.push({ firstFrame, frameCount: partFrames, shards });
@@ -72,7 +72,7 @@ async function localInputs(input: Awaited<ReturnType<typeof fixture>>, parts = i
   const keys = new Set<string>();
   for (const part of parts) for (const shard of part.shards) {
     const path = join(input.root, shard.key);
-    await mkdir(dirname(path), { recursive: true }); await writeFile(path, input.store.objects.get(shard.key)!);
+    await mkdir(dirname(path), { recursive: true }); await writeFile(path, input.store.bytes(shard.key)!);
     keys.add(shard.key);
   }
   return keys;
@@ -87,7 +87,7 @@ function expected(shard: { firstFrame: number; frameCount: number; blockShard: n
   if (!value) expectedDigests.set(key, value = digest(packed(shard.firstFrame, shard.frameCount).bytes[shard.blockShard]!));
   return value;
 }
-const stored = (input: Awaited<ReturnType<typeof fixture>>, key: string) => digest(input.store.objects.get(key)!);
+const stored = (input: Awaited<ReturnType<typeof fixture>>, key: string) => digest(input.store.bytes(key)!);
 /**
  * Wraps `store[method]` so each call waits `ms` and returns the peak number in flight; `active()` reads the current
  * count. With `fill`, the first calls wait at a `laneBarrier` until `fill` are in flight; a cap above `fill` still shows
@@ -191,12 +191,12 @@ it('streams40 frames across a source-part boundary with exact values/flags and o
   expect(resources.workingBytes - 4 * MAX_V5_SHARD_BYTES * 4).toBeLessThan(20 * 1024 ** 2);
 });
 it('cleans staged files after a later failure and retries immutable completed outputs', async () => {
-  const input = await fixture(), key = input.parts[3]!.shards[0]!.key, original = input.store.objects.get(key)!;
-  input.store.objects.set(key, new Uint8Array(original.length));
+  const input = await fixture(), key = input.parts[3]!.shards[0]!.key, original = input.store.bytes(key)!;
+  input.store.set(key, new Uint8Array(original.length));
   await expect(writeServingGroups(input)).rejects.toThrow('hash mismatch');
   expect(input.store.objects.has(sampleShardKey('gfs', 'build', 'fine', 0, 0))).toBe(true);
   expect(await staged(input.root)).toEqual([]);
-  input.store.objects.set(key, original);
+  input.store.set(key, original);
   const before = input.store.buffers.length;
   await expect(writeServingGroups(input)).resolves.toMatchObject({ shards: expect.arrayContaining([expect.objectContaining({ firstFrame: 24, frameCount: 16 })]) });
   expect(input.store.buffers.length - before).toBe(1);
@@ -414,7 +414,7 @@ describe('writeServingSurfaces', () => {
   });
   it('throws the first failure after both surfaces drain and clean their staging', async () => {
     const inputs = await surfaces(), key = inputs[1].parts[3]!.shards[0]!.key;
-    inputs[0].store.objects.set(key, new Uint8Array(inputs[0].store.objects.get(key)!.length));
+    inputs[0].store.set(key, new Uint8Array(inputs[0].store.bytes(key)!.length));
     await expect(writeServingSurfaces(inputs)).rejects.toThrow('hash mismatch');
     expect(await staged(inputs[0].root)).toEqual([]);
   });

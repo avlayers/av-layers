@@ -1,6 +1,5 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, createRecipeIdentity, type ManifestV5, type ModelPointer } from '@av/contracts';
@@ -34,47 +33,16 @@ import { assertUsefulHorizon, buildIdTime, cleanup, MAX_UPLOAD_ARTIFACT_BYTES, p
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localPath, sha256 } from './local-file.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { md5Etag, MemoryStorage } from '../../../tests/memory-storage.js';
 
-class MemoryStore implements ObjectStorage {
-  objects = new Map<string, { bytes: Uint8Array; etag: string; lastModified: Date; metadata?: Record<string, string> }>();
-  failKey = '';
-  beforePut?: (key: string) => void | Promise<void>;
-  headOverride?: (key: string, result: { size: number; etag: string } | null) => { size: number; etag: string } | null;
-  gets: Array<{ key: string; range?: { offset: number; length: number } }> = [];
-  checksums: string[] = [];
-  async get(key: string, range?: { offset: number; length: number }) {
-    this.gets.push({ key, range });
-    const object = this.objects.get(key);
-    return object ? { bytes: range ? object.bytes.slice(range.offset, range.offset + range.length) : object.bytes.slice(), etag: object.etag } : null;
-  }
-  async head(key: string) {
-    const object = this.objects.get(key);
-    const result = object ? { size: object.bytes.length, etag: object.etag, ...(object.metadata ? { metadata: object.metadata } : {}) } : null;
-    return this.headOverride ? this.headOverride(key, result) : result;
-  }
-  async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, _contentType?: string, contentMd5?: string, metadata?: Record<string, string>) {
-    if (key === this.failKey) throw new Error('injected failure');
-    await this.beforePut?.(key);
-    const md5 = createHash('md5').update(bytes).digest();
-    if (contentMd5) {
-      this.checksums.push(contentMd5);
-      if (contentMd5 !== md5.toString('base64')) throw new Error('bad Content-MD5');
-    }
-    const existing = this.objects.get(key);
-    if ((condition.ifNoneMatch && existing) || (condition.ifMatch && existing?.etag !== condition.ifMatch)) throw new Error('precondition failed');
-    this.objects.set(key, { bytes: bytes.slice(), etag: `"${md5.toString('hex')}"`, lastModified: new Date(), ...(metadata ? { metadata: { ...metadata } } : {}) });
-  }
-  async list(prefix: string): ReturnType<ObjectStorage['list']> { return [...this.objects].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, lastModified: value.lastModified, size: value.bytes.length })); }
-  async delete(keys: string[]) { for (const key of keys) this.objects.delete(key); }
-}
 
 const authority = testAuthority();
 const now = Date.parse('2026-10-30T06:01:00.000Z'), at = { authority, now: () => now };
 const POINTER = 'catalog/gfs/latest.json';
 const id = '20261030T060000Z-12345678-1234-4234-8234-123456789abc', MANIFEST = `builds/gfs/${id}/manifest.json`;
-const committed = (store: MemoryStore) => [MANIFEST, POINTER].map(key => store.objects.has(key));
-const readPointer = async (store: MemoryStore) => JSON.parse(Buffer.from((await store.get(POINTER))!.bytes).toString());
-const storedPointer = (store: MemoryStore) => JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString());
+const committed = (store: MemoryStorage) => [MANIFEST, POINTER].map(key => store.objects.has(key));
+const readPointer = async (store: MemoryStorage) => JSON.parse(Buffer.from((await store.get(POINTER))!.bytes).toString());
+const storedPointer = (store: MemoryStorage) => JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString());
 const tempRoot = temporaryRoots();
 
 async function fixture(): Promise<{ root: string; manifest: ManifestV5 }> {
@@ -126,14 +94,14 @@ async function fixture(): Promise<{ root: string; manifest: ManifestV5 }> {
 
 /** A fixture build already published to a fresh store at `now`. */
 async function published() {
-  const { root, manifest } = await fixture(), store = new MemoryStore();
+  const { root, manifest } = await fixture(), store = new MemoryStorage();
   await publish(store, root, manifest, at);
   return { root, manifest, store };
 }
 
 describe('immutable publication', () => {
   it.each(['error', 'cancel', 'deadline'])('keeps the first pointer absent after candidate %s', async reason => {
-    const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController();
+    const { root, manifest } = await fixture(), store = new MemoryStorage(), controller = new AbortController();
     let clock = now;
     const publishCandidate = publish(store, root, manifest, {
       authority, now: () => clock, signal: controller.signal,
@@ -161,7 +129,7 @@ describe('immutable publication', () => {
     const pointer = { ...previous, epoch: 1, nextSeq: 3, activations: [activation], latestBuildId: 'failed',
       retained: [{ ...previous.retained[0], buildId: 'failed', manifestKey: 'builds/gfs/failed/manifest.json' }, ...previous.retained] };
     await store.put(POINTER, Buffer.from(JSON.stringify(pointer)), {});
-    const guard = { activation, epoch: 1, etag: store.objects.get(POINTER)!.etag };
+    const guard = { activation, epoch: 1, etag: store.etag(POINTER)! };
     await expect(rollback(store, 'gfs', id, authority, now, { guard: { ...guard, epoch: 2 } })).rejects.toThrow('activation changed');
     const preflight = vi.fn(async () => { store.objects.get(POINTER)!.etag = 'concurrent'; });
     await expect(rollback(store, 'gfs', id, authority, now, { guard, preflight })).rejects.toThrow('precondition failed');
@@ -170,7 +138,7 @@ describe('immutable publication', () => {
   });
 
   it('rejects a legacy manifest before accessing storage', async () => {
-    const store = new MemoryStore();
+    const store = new MemoryStorage();
     await expect(publish(store, '.', { ...fixtureManifestV5(), version: 4 }, at)).rejects.toThrow(/version/);
     expect(store.gets).toEqual([]);
     expect(store.objects.size).toBe(0);
@@ -187,7 +155,7 @@ describe('immutable publication', () => {
   });
 
   it('pins the fully computed digest as required immutable metadata', async () => {
-    const store = new MemoryStore(), bytes = Uint8Array.of(1, 2, 3);
+    const store = new MemoryStorage(), bytes = Uint8Array.of(1, 2, 3);
     await writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true });
     expect(store.objects.get('shard')?.metadata).toEqual({ sha256: sha256(bytes) });
     await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).resolves.toMatchObject({ bytes: bytes.byteLength });
@@ -196,14 +164,14 @@ describe('immutable publication', () => {
   });
 
   it.each([undefined, { sha256: 'f'.repeat(64) }])('rejects missing or mismatched required digest metadata', async metadata => {
-    const store = new MemoryStore(), bytes = Uint8Array.of(1, 2, 3);
+    const store = new MemoryStorage(), bytes = Uint8Array.of(1, 2, 3);
     await store.put('shard', bytes, { ifNoneMatch: '*' }, undefined, undefined, metadata);
     await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('digest metadata mismatch');
     await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
   });
 
   it('publishes sparse coverage and sample shards before committing the pointer and verifies them during rollback', async () => {
-    const { root, manifest } = await fixture(), surface = manifest.surfaces[0], store = new MemoryStore();
+    const { root, manifest } = await fixture(), surface = manifest.surfaces[0], store = new MemoryStorage();
     store.beforePut = key => {
       if (key === POINTER) {
         expect(store.objects.has(surface.samples.shards[0]!.key)).toBe(true);
@@ -219,7 +187,7 @@ describe('immutable publication', () => {
   });
 
   it('binds the paged root to its manifest and rejects a different pin before commit', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const hash = manifest.surfaces[0]!.coverage.hash, key = `coverage/${hash}/paged-v1/root.json`;
     const bytes = await readFile(localPath(root, key));
     manifest.tool.pagedCoverage = { [hash]: { bytes: bytes.length, sha256: 'f'.repeat(64) } };
@@ -232,7 +200,7 @@ describe('immutable publication', () => {
   });
 
   it.each(['samples', 'coverage'] as const)('keeps the pointer uncommitted after a surface %s upload failure', async kind => {
-    const { root, manifest } = await fixture(), surface = manifest.surfaces[0], store = new MemoryStore();
+    const { root, manifest } = await fixture(), surface = manifest.surfaces[0], store = new MemoryStorage();
     store.failKey = kind === 'samples' ? surface.samples.shards[0]!.key : surface.coverage.maskKey;
     await expect(publish(store, root, manifest, at)).rejects.toThrow('injected failure');
     expect(store.objects.has(POINTER)).toBe(false);
@@ -240,7 +208,7 @@ describe('immutable publication', () => {
   });
 
   it('stops existing-object verification between bounded ranges when cancelled', async () => {
-    const store = new MemoryStore(), bytes = new Uint8Array(8 * 1024 * 1024), signal = new AbortController();
+    const store = new MemoryStorage(), bytes = new Uint8Array(8 * 1024 * 1024), signal = new AbortController();
     await store.put('existing', bytes, { ifNoneMatch: '*' });
     const get = store.get.bind(store);
     store.get = async (...args) => { const result = await get(...args); signal.abort(new Error('cancelled proof')); return result; };
@@ -249,7 +217,7 @@ describe('immutable publication', () => {
   });
 
   it('stops an ambiguous immutable upload on cancellation and proves it on resume', async () => {
-    const store = new MemoryStore(), bytes = Buffer.from('an immutable artifact'), controller = new AbortController();
+    const store = new MemoryStorage(), bytes = Buffer.from('an immutable artifact'), controller = new AbortController();
     const put = store.put.bind(store);
     store.put = async (...args) => {
       await put(...args);
@@ -273,7 +241,7 @@ describe('immutable publication', () => {
   });
 
   it('rejects local growth after upload reservations before allocating or publishing it', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const path = localPath(root, manifest.artifacts[0].tilesKey);
     let changed = false;
     store.beforePut = async key => {
@@ -285,7 +253,7 @@ describe('immutable publication', () => {
   });
 
   it('resumes a partial upload and proves existing objects without rewriting them', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     store.failKey = manifest.artifacts[2].tilesKey;
     await expect(publish(store, root, manifest, at)).rejects.toThrow('injected');
     const existing = new Set(store.objects.keys()), writes: string[] = [];
@@ -295,7 +263,7 @@ describe('immutable publication', () => {
     expect(store.objects.has(POINTER)).toBe(true);
   });
   it.each(['artifact', 'pointer'])('reconciles an ambiguous successful %s write', async target => {
-    const { root, manifest } = await fixture(), store = new MemoryStore(), put = store.put.bind(store);
+    const { root, manifest } = await fixture(), store = new MemoryStorage(), put = store.put.bind(store);
     const key = target === 'pointer' ? POINTER : manifest.artifacts[0].tilesKey;
     let once = true;
     store.put = async (...args) => { await put(...args); if (args[0] === key && once) { once = false; throw new Error('connection lost after commit'); } };
@@ -303,7 +271,7 @@ describe('immutable publication', () => {
     expect(store.objects.has(POINTER)).toBe(true);
   });
   it('cancels before pointer commit and resumes the same immutable build', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController();
+    const { root, manifest } = await fixture(), store = new MemoryStorage(), controller = new AbortController();
     store.beforePut = key => { if (key === MANIFEST) controller.abort(new Error('cancelled')); };
     await expect(publish(store, root, manifest, { ...at, signal: controller.signal })).rejects.toThrow('cancelled');
     expect(store.objects.has(POINTER)).toBe(false);
@@ -355,7 +323,7 @@ it('admits a Virginia publication up to 3 hours before its cycle origin', () => 
 });
 
 it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before writes', async defect => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     if (defect === 'old cycle') manifest.cycle = '2026-10-29T00:00:00.000Z';
     else {
       manifest.mapFrameCount = 2;
@@ -365,7 +333,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(store.objects.size).toBe(0);
   });
   it.each([0, MAX_UPLOAD_ARTIFACT_BYTES + 1])('rejects a %i-byte artifact before reading it for upload', async size => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const path = localPath(root, manifest.artifacts[0].tilesKey);
     await truncate(path, size);
     await expect(publish(store, root, manifest, at)).rejects.toThrow('per-file upload limit');
@@ -373,24 +341,24 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(store.objects.has(POINTER)).toBe(false);
   });
   it('rejects a persisted validation result before accessing storage', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const validated = JSON.parse(JSON.stringify({ root, manifest, hash: sha256(Buffer.from(JSON.stringify(manifest))) }));
     await expect(publish(store, root, manifest, { ...at, validated })).rejects.toThrow('validation result');
     expect(store.gets).toHaveLength(0);
     expect(store.objects.size).toBe(0);
   });
   it('publishes verified external provenance before the manifest and latest pointer', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage(), get = vi.spyOn(store, 'get');
     const writes: string[] = [];
     store.beforePut = key => { writes.push(key); };
     await publish(store, root, manifest, at);
     const key = manifest.source.provenanceKey as string;
     expect(sha256(store.objects.get(key)!.bytes)).toBe(manifest.source.provenanceSha256);
-    expect(store.gets).toContainEqual({ key, range: undefined });
+    expect(get.mock.calls.some(([read, range]) => read === key && !range)).toBe(true);
     expect(writes.slice(-3)).toEqual([key, MANIFEST, POINTER]);
   });
   it.each(['missing', 'corrupt'])('rejects %s provenance readback before committing a publication', async defect => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const get = store.get.bind(store);
     store.get = async (key, range) => {
       const result = await get(key, range);
@@ -401,13 +369,13 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(committed(store)).toEqual([false, false]);
   });
   it('rejects a partial provenance reference before uploading any objects', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     Reflect.deleteProperty(manifest.source, 'provenanceSha256');
     await expect(publish(store, root, manifest, at)).rejects.toThrow(/provenance/i);
     expect(store.objects.size).toBe(0);
   });
   it.each(['wrong cycle', 'wrong schema'])('does not commit a hash-matching %s provenance receipt', async defect => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const existing = JSON.parse(await readFile(localPath(root, manifest.source.provenanceKey as string), 'utf8'));
     const receipt = Buffer.from(JSON.stringify({ ...existing, version: defect === 'wrong schema' ? 99 : 2, cycle: defect === 'wrong cycle' ? '2026-10-29T00:00:00.000Z' : manifest.cycle }));
     manifest.source.provenanceSha256 = sha256(receipt);
@@ -416,19 +384,19 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(committed(store)).toEqual([false, false]);
   });
   it('publishes only after artifact and manifest verification', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage(), get = vi.spyOn(store, 'get');
     const expectedFiles = forecastObjects(manifest).length + manifest.frames.length;
     await publish(store, root, manifest, at);
     expect((await readPointer(store)).latestBuildId).toBe(id);
     expect(store.objects.size).toBe(expectedFiles + 8);
     expect(store.checksums).toHaveLength(expectedFiles + 7);
-    const artifactGets = store.gets.filter(call => call.key.startsWith(`builds/gfs/${id}/`) && !call.key.endsWith('/manifest.json') && !call.key.endsWith('/provenance.json'));
+    const artifactGets = get.mock.calls.filter(([key]) => key.startsWith(`builds/gfs/${id}/`) && !key.endsWith('/manifest.json') && !key.endsWith('/provenance.json'));
     expect(artifactGets).toHaveLength(expectedFiles);
-    expect(artifactGets.every(call => call.range?.length === 32)).toBe(true);
+    expect(artifactGets.every(([, range]) => range?.length === 32)).toBe(true);
     await expect(publish(store, root, manifest, at)).resolves.toBeUndefined();
   });
   it.each(['missing', 'size', 'hash', 'opaque', 'multipart'])('rejects %s artifact metadata without committing', async defect => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     store.headOverride = (_key, result) => {
       if (defect === 'missing') return null;
       if (!result) return null;
@@ -441,7 +409,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(committed(store)).toEqual([false, false]);
   });
   it('bounds concurrent files to four and validates byte bodies', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     let active = 0, maximum = 0, started = 0;
     let release!: () => void, ready!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -462,7 +430,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(store.checksums).toHaveLength(forecastObjects(manifest).length + manifest.frames.length + 7);
   });
   it('drains active uploads after failure without admitting more files or committing', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const prior: ModelPointer = { version: 1, model: 'gfs', latestBuildId: 'previous', retained: [{ buildId: 'previous', manifestKey: 'previous', cycle: '2026-10-29T18:00:00.000Z', expiresAt: manifest.expiresAt }] };
     await store.put(POINTER, Buffer.from(JSON.stringify(prior)), { ifNoneMatch: '*' });
     let started = 0, settled = 0, release!: () => void, fail!: () => void, ready!: () => void;
@@ -494,15 +462,14 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(await readPointer(store)).toEqual(prior);
   });
   it('rejects a locally corrupted body before uploading it', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const key = manifest.artifacts[0].tilesKey;
     await writeFile(localPath(root, key), Buffer.from('corrupted bytes'));
     await expect(publish(store, root, manifest, at)).rejects.toThrow('Local hash mismatch');
     expect(store.objects.has(key)).toBe(false);
     expect(store.objects.has(MANIFEST)).toBe(false);
   });
-  const md5Etag = (bytes: Uint8Array) => `"${createHash('md5').update(bytes).digest('hex')}"`;
-  const transferDefects: Array<{ name: string; error: string; arrange: (store: MemoryStore, target: string) => void }> = [
+  const transferDefects: Array<{ name: string; error: string; arrange: (store: MemoryStorage, target: string) => void }> = [
     { name: 'rejects a body corrupted in transit using Content-MD5', error: 'bad Content-MD5', arrange: store => {
       const put = store.put.bind(store);
       store.put = async (key, bytes, condition, contentType, contentMd5) => {
@@ -546,13 +513,13 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     } }
   ];
   for (const { name, error, arrange } of transferDefects) it(name, async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     arrange(store, manifest.artifacts[0].tilesKey);
     await expect(publish(store, root, manifest, at)).rejects.toThrow(error);
     expect(committed(store)).toEqual([false, false]);
   });
   it('cannot detect interior corruption when a dishonest backend returns a stale MD5 ETag', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const put = store.put.bind(store), target = manifest.artifacts[0].tilesKey;
     store.put = async (key, bytes, condition, contentType, contentMd5, metadata) => {
       await put(key, bytes, condition, contentType, contentMd5, metadata);
@@ -564,7 +531,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(store.objects.has(POINTER)).toBe(true);
   });
   it('does not publish after uploads exceed the lifetime', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     let clock = now, started = 0;
     store.beforePut = key => {
       if (key.endsWith('.bin') || key.endsWith('.pmtiles')) {
@@ -577,7 +544,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(committed(store)).toEqual([false, false]);
   });
   it('leaves pointer untouched after interrupted upload and rejects expired IDs', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     store.failKey = manifest.artifacts[2].tilesKey;
     await expect(publish(store, root, manifest, at)).rejects.toThrow('injected');
     expect(await store.get(POINTER)).toBeNull();
@@ -620,7 +587,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     await expect(publish(store, root, manifest, options)).rejects.toThrow('Recovery requires');
   });
   it('does not admit a losing create-only CAS after a competing first publication', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const winner: ModelPointer = { version: 1, model: 'gfs', latestBuildId: 'winner', retained: [{ buildId: 'winner', manifestKey: 'winner', cycle: manifest.cycle, expiresAt: manifest.expiresAt }] };
     store.beforePut = key => { if (key === POINTER) store.objects.set(key, { bytes: Buffer.from(JSON.stringify(winner)), etag: 'winner-etag', lastModified: new Date(now) }); };
     await expect(publish(store, root, manifest, at)).rejects.toThrow('precondition failed');
@@ -628,7 +595,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect((await readPointer(store)).latestBuildId).toBe('winner');
   });
   it('does not overwrite a concurrent pointer update with stale If-Match', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const entry = { buildId: 'previous', manifestKey: 'previous', cycle: '2026-10-29T18:00:00.000Z', expiresAt: manifest.expiresAt };
     await store.put(POINTER, Buffer.from(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: 'previous', retained: [entry] })), { ifNoneMatch: '*' });
     store.beforePut = key => { if (key === POINTER) store.objects.set(key, { bytes: Buffer.from(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: 'winner', retained: [{ ...entry, buildId: 'winner' }] })), etag: 'new-etag', lastModified: new Date(now) }); };
@@ -673,11 +640,11 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     pointer.retained.push({ ...pointer.retained[0], buildId: 'current', manifestKey: 'current' });
     pointer.latestBuildId = 'current';
     pointerObject.bytes = Buffer.from(JSON.stringify(pointer));
-    store.gets = [];
+    const get = vi.spyOn(store, 'get');
     await rollback(store, 'gfs', id, authority, now);
     expect(storedPointer(store).latestBuildId).toBe(id);
-    expect(store.gets.some(call => call.key.endsWith('/provenance.json'))).toBe(true);
-    expect(store.gets.some(call => call.key.endsWith('/tiles.bin') && !!call.range)).toBe(true);
+    expect(get.mock.calls.some(([key]) => key.endsWith('/provenance.json'))).toBe(true);
+    expect(get.mock.calls.some(([key, range]) => key.endsWith('/tiles.bin') && !!range)).toBe(true);
   });
   it.each(['missing descriptor', 'corrupt descriptor', 'missing sparse', 'corrupt sparse', 'missing tiles', 'corrupt tiles'])('preserves latest when rollback coverage has %s', async defect => {
     const { manifest, store } = await published();
@@ -752,7 +719,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     const finalPointer = storedPointer(store) as ModelPointer;
     expect(finalPointer.latestBuildId).toBe(id);
     expect(finalPointer.retained.map(item => item.buildId)).toEqual([nextId, id]);
-    const pointerGets = store.gets.filter(call => call.key === POINTER);
+    const pointerGets = store.gets.filter(key => key === POINTER);
     expect(pointerGets.length).toBeGreaterThanOrEqual(3);
   });
   it('bounds rollback CAS retries to three attempts under persistent ETag contention', async () => {
@@ -832,7 +799,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(store.objects.get(POINTER)!.bytes).toEqual(before);
   });
   it('rejects older and same-cycle replacement without intent', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const pointer: ModelPointer = { version: 1, model: 'gfs', latestBuildId: 'existing', retained: [{ buildId: 'existing', manifestKey: 'existing', cycle: manifest.cycle, expiresAt: manifest.expiresAt }] };
     await store.put(POINTER, Buffer.from(JSON.stringify(pointer)), { ifNoneMatch: '*' });
     await expect(publish(store, root, manifest, at)).rejects.toThrow('Same-cycle');
@@ -842,7 +809,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     await expect(publish(store, root, manifest, { ...at, allowSameCycle: true })).rejects.toThrow('Older cycle');
   });
   it('admits a same-cycle replacement only with explicit intent', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const pointer: ModelPointer = { version: 1, model: 'gfs', latestBuildId: 'existing', retained: [{ buildId: 'existing', manifestKey: 'existing', cycle: manifest.cycle, expiresAt: manifest.expiresAt }] };
     await store.put(POINTER, Buffer.from(JSON.stringify(pointer)), { ifNoneMatch: '*' });
     await publish(store, root, manifest, { ...at, allowSameCycle: true });
@@ -851,26 +818,26 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     expect(result.retained).toHaveLength(2);
   });
   it('does not allow a rollback to bypass the highest retained cycle', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const pointer: ModelPointer = { version: 1, model: 'gfs', latestBuildId: 'older', retained: [{ buildId: 'older', manifestKey: 'older', cycle: '2026-10-29T18:00:00.000Z', expiresAt: manifest.expiresAt }, { buildId: 'newer', manifestKey: 'newer', cycle: '2026-10-30T06:00:00.000Z', expiresAt: manifest.expiresAt }] };
     await store.put(POINTER, Buffer.from(JSON.stringify(pointer)), { ifNoneMatch: '*' });
     await expect(publish(store, root, manifest, at)).rejects.toThrow('Older cycle');
   });
   it('refuses a missing local artifact and does not commit', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     await rm(localPath(root, manifest.surfaces[0].samples.shards[0]!.key));
     await expect(publish(store, root, manifest, at)).rejects.toThrow();
     expect(await store.get(POINTER)).toBeNull();
   });
   it('checks the six-hour deadline again before committing the pointer', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     let clock = now;
     store.beforePut = key => { if (key.endsWith('/manifest.json')) clock = buildIdTime(id) + 6 * 3600000 + 1; };
     await expect(publish(store, root, manifest, { authority, now: () => clock })).rejects.toThrow('lifetime');
     expect(await store.get(POINTER)).toBeNull();
   });
   it('refuses to evict an unexpired retained build when full', async () => {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const retained = Array.from({ length: 256 }, (_, i) => ({ buildId: `existing-${i}`, manifestKey: `existing-${i}`, cycle: '2026-10-29T18:00:00.000Z', expiresAt: manifest.expiresAt }));
     await store.put(POINTER, Buffer.from(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: retained[0].buildId, retained })), { ifNoneMatch: '*' });
     await expect(publish(store, root, manifest, at)).rejects.toThrow('limit');
@@ -898,7 +865,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     const last = store.objects.get(`${prefix}/last`)!;
     const remove = store.delete.bind(store);
     store.delete = vi.fn(async (keys: string[]) => {
-      if (keys.some(key => store.objects.get(key)!.lastModified.getTime() > now - retention)) throw new Error('ObjectLockedByBucketPolicy');
+      if (keys.some(key => store.objects.get(key)!.lastModified!.getTime() > now - retention)) throw new Error('ObjectLockedByBucketPolicy');
       await remove(keys);
     });
     for (const age of [86400000 + 1, retention - 1]) {
@@ -919,7 +886,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
 
 it('refuses unservable provenance bytes or structure before committing a manifest or pointer', async () => {
   for (const receipt of [{ padding: 'x'.repeat(MAX_PROVENANCE_BYTES) }, { fields: Array(257).fill(0) }]) {
-    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const { root, manifest } = await fixture(), store = new MemoryStorage();
     const bytes = Buffer.from(JSON.stringify({ version: 2, model: manifest.model, buildId: manifest.buildId, cycle: manifest.cycle, frames: [receipt] }));
     await writeFile(localPath(root, manifest.source.provenanceKey), bytes);
     manifest.source.provenanceSha256 = sha256(bytes);
@@ -969,7 +936,7 @@ it('reports unknown deletion progress after partial provider failure and unknown
 });
 
 it('cancels rollback verification before any pointer write', async () => {
-  const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController();
+  const { root, manifest } = await fixture(), store = new MemoryStorage(), controller = new AbortController();
   await publish(store, root, manifest, at);
   const before = store.objects.get(POINTER)!.bytes.slice(), get = store.get.bind(store), outcomes: string[] = [];
   store.get = async (...args) => { const result = await get(...args); if (args[0].endsWith('/tiles.bin')) controller.abort(new Error('cancel verification')); return result; };
@@ -979,7 +946,7 @@ it('cancels rollback verification before any pointer write', async () => {
   expect(store.objects.get(POINTER)!.bytes).toEqual(before);
 });
 it.each([false, true])('confirms rollback committed during cancellation, including lost response=%s', async lostResponse => {
-  const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController(), outcomes: string[] = [];
+  const { root, manifest } = await fixture(), store = new MemoryStorage(), controller = new AbortController(), outcomes: string[] = [];
   await publish(store, root, manifest, at);
   const put = store.put.bind(store);
   store.put = async (...args) => { await put(...args); controller.abort(new Error('cancel after CAS')); if (lostResponse) throw new Error('lost CAS response'); };
@@ -987,7 +954,7 @@ it.each([false, true])('confirms rollback committed during cancellation, includi
   expect(outcomes).toEqual(['unconfirmed', 'confirmed']);
 });
 it('keeps rollback unconfirmed when CAS response and authoritative reconciliation both fail', async () => {
-  const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController(), outcomes: string[] = [];
+  const { root, manifest } = await fixture(), store = new MemoryStorage(), controller = new AbortController(), outcomes: string[] = [];
   await publish(store, root, manifest, at);
   const put = store.put.bind(store), get = store.get.bind(store); let attempted = false;
   store.put = async (...args) => { await put(...args); attempted = true; controller.abort(); throw new Error('lost CAS response'); };
@@ -996,7 +963,7 @@ it('keeps rollback unconfirmed when CAS response and authoritative reconciliatio
   expect(outcomes).toEqual(['unconfirmed']);
 });
 it('cancels cleanup after listing without deleting objects', async () => {
-  const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController();
+  const { root, manifest } = await fixture(), store = new MemoryStorage(), controller = new AbortController();
   await publish(store, root, manifest, at);
   const list = store.list.bind(store), deleted = vi.spyOn(store, 'delete'); let summary: CleanupSummary | undefined;
   store.list = async (...args) => { const result = await list(...args); controller.abort(new Error('cancel listing')); return result; };
@@ -1131,7 +1098,7 @@ it('records displaced previousBuildId on rollback and supersedes it on the next 
 
   // A subsequent publish over a rolled-back pointer records kind: 'publish' at the head of activations.
   const olderId = '20261030T050000Z-12345678-1234-4234-8234-12345678900a';
-  const freshStore = new MemoryStore();
+  const freshStore = new MemoryStorage();
   const rolledBackPointer = {
     version: 1, model: 'gfs', latestBuildId: olderId,
     retained: [{ buildId: olderId, manifestKey: `builds/gfs/${olderId}/manifest.json`, cycle: manifest.cycle, expiresAt: manifest.expiresAt }],

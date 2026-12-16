@@ -13,7 +13,7 @@ import type { ForecastSourceStore } from '../provider.js';
 import { createWrfZarrProvider } from './provider.js';
 import { readRun } from './ready.js';
 import { useTempDirs } from '../../../../tests/sources-temp.js';
-import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../../tests/memory-storage.js';
 
 const temp = useTempDirs();
 
@@ -167,7 +167,7 @@ it('propagates accepted forcingModel and forcingCycle from the admitted receipt 
         ? { bytes: Buffer.from(JSON.stringify({ ...ready, forcing_profile_id: 'dwd-icon-eu-v1', forcing_cycle_utc: forcingCycle })), etag: '' }
         : original.get(key, ...args);
     } };
-  const store = new TerrainTestStorage(), meta = new Map<string, Record<string, string>>();
+  const store = new MemoryStorage(), meta = new Map<string, Record<string, string>>();
   const baseGet = store.get.bind(store), baseHead = store.head.bind(store), basePut = store.put.bind(store);
   store.get = async (key, range, maxBytes, signal) => key.startsWith('upstream/') ? wrfStore.get(key, range, maxBytes, signal) : baseGet(key, range, maxBytes, signal);
   store.head = async key => { const found = await baseHead(key); return found ? { ...found, metadata: meta.get(key) } : null; };

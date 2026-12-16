@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
 import { dataIdentity, encodeJson, TERRAIN_PACKING, TERRAIN_SOURCE, type TerrainAsset, type TerrainCatalog } from '../apps/batch/src/terrain/contract.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
-import type { ObjectStorage } from '../apps/batch/src/storage.js';
+import type { MemoryStorage } from './memory-storage.js';
 
 export function terrainCatalogFixture(): TerrainCatalog {
   const catalog = {
@@ -16,30 +15,8 @@ export function terrainCatalogFixture(): TerrainCatalog {
   return catalog;
 }
 
-export function seedTerrainCatalog(storage: TerrainTestStorage, catalog = terrainCatalogFixture()): TerrainAsset {
+export function seedTerrainCatalog(storage: MemoryStorage, catalog = terrainCatalogFixture()): TerrainAsset {
   const bytes = encodeJson(catalog), hash = sha256(bytes), key = `terrain/catalogs/${hash}.json`;
-  storage.objects.set(key, bytes);
+  storage.set(key, bytes);
   return { key, sha256: hash, bytes: bytes.byteLength };
-}
-
-/** Immutable single-PUT storage used by preparation and staging fixtures. */
-export class TerrainTestStorage implements ObjectStorage {
-  objects = new Map<string, Uint8Array>();
-  gets: string[] = [];
-  private etag(bytes: Uint8Array) { return `"${createHash('md5').update(bytes).digest('hex')}"`; }
-  async get(key: string, range?: { offset: number; length: number }, maxBytes = Infinity, signal?: AbortSignal) {
-    signal?.throwIfAborted(); this.gets.push(key);
-    const bytes = this.objects.get(key);
-    if (!bytes) return null;
-    const selected = range ? bytes.slice(range.offset, range.offset + range.length) : bytes;
-    if (selected.byteLength > maxBytes) throw new Error('Read byte budget exceeded');
-    return { bytes: selected, etag: this.etag(bytes) };
-  }
-  async head(key: string) { const bytes = this.objects.get(key); return bytes ? { size: bytes.length, etag: this.etag(bytes) } : null; }
-  async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }) {
-    if (condition.ifNoneMatch === '*' && this.objects.has(key)) throw new Error('Precondition failed');
-    this.objects.set(key, new Uint8Array(bytes));
-  }
-  async list(prefix: string) { return [...this.objects].filter(([key]) => key.startsWith(prefix)).map(([key, bytes]) => ({ key, size: bytes.length, lastModified: new Date() })); }
-  async delete(keys: string[]) { for (const key of keys) this.objects.delete(key); }
 }

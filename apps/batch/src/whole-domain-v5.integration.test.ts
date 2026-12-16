@@ -15,13 +15,14 @@ import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
 import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan, type WholeDomainReceipt } from './parallel.js';
-import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
+import { seedTerrainCatalog } from '../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../tests/memory-storage.js';
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { admitWholeDomain, wholeDomainCapacityInput, wholeDomainSampleGroupLayouts } from './whole-domain/capacity.js';
 import { samplePackWriterBufferBytes } from './sample-pack-v5.js';
 import { deriveWorkerCount } from './ts-worker.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, checkPerformance } from './capacity.js';
-import { fixtureProvider, PublicationStore } from '../parallel-fixtures.js';
+import { fixtureProvider, publicationStore } from '../parallel-fixtures.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import type { ForecastProvider } from './provider.js';
@@ -85,7 +86,7 @@ const root = temporaryRoots(), sharedRoots: string[] = [];
 afterAll(async () => { await Promise.all(sharedRoots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 async function sharedRoot(name: string): Promise<string> { const path = await mkdtemp(join(tmpdir(), `av-${name}-`)); sharedRoots.push(path); return path; }
 
-async function sampleReader(store: PublicationStore, manifest: Awaited<ReturnType<typeof readV5>>, configured: ProductDefinition) {
+async function sampleReader(store: MemoryStorage, manifest: Awaited<ReturnType<typeof readV5>>, configured: ProductDefinition) {
   const bucket = { async get(key: string, options?: { range?: { offset: number; length: number } }) {
     const object = store.objects.get(key);
     if (!object) return null;
@@ -108,7 +109,7 @@ async function sampleReader(store: PublicationStore, manifest: Awaited<ReturnTyp
   };
 }
 
-async function verifySampleServing(store: PublicationStore, manifest: Awaited<ReturnType<typeof readV5>>, configured: ProductDefinition) {
+async function verifySampleServing(store: MemoryStorage, manifest: Awaited<ReturnType<typeof readV5>>, configured: ProductDefinition) {
   const sample = await sampleReader(store, manifest, configured);
   for (const frame of [manifest.frames[0].id, 'all']) {
     const body = await sample(new URLSearchParams({ lat: '71', lon: '10', frame, layers: 'usable-lift-msl' }));
@@ -145,7 +146,7 @@ function fineCoverage(configured = product): SparseCoverageMask {
 }
 
 async function fixture(configured = product) {
-  const storage = new TerrainTestStorage(), catalogRef = seedTerrainCatalog(storage), mask = fineCoverage(configured);
+  const storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), mask = fineCoverage(configured);
   const description = describeSparseCoverage(mask, configured);
   return { storage, catalogRef, fine: { mask, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } };
 }
@@ -198,7 +199,7 @@ it('serves separate 1 km Lambert lift and native surfaces with serial and shard 
   const cycle = '2026-06-21T12:00:00.000Z';
   const provider = syntheticProvider(grid, { cycle });
   const options = { cycle, product: configured, provider, mask: denseFixtureMask(configured, grid) };
-  const serialRoot = await root('wd-lambert-k1-serial'), out = await root('wd-lambert-k1-shards'), store = new PublicationStore();
+  const serialRoot = await root('wd-lambert-k1-serial'), out = await root('wd-lambert-k1-shards'), store = publicationStore();
   const elevationM = 175;
   const [serial, manifest] = await Promise.all([
     (async () => readV5(await buildForecast({ ...options, out: serialRoot, wholeDomain: await syntheticWholeDomain(serialRoot, configured, elevationM), numericWind: true })))(),
@@ -300,7 +301,7 @@ describe('whole-domain v5 production', () => {
     }
     const fineMask: SparseCoverageMask = { grid: fineGrid, bounds: configured.bounds, maxZoom: 0, tiles: Uint8Array.of(1),
       coverage: sparseCoverageFromDense({ width: fineGrid.width, height: fineGrid.height, wrapLongitude: true, gridHash: sha256(Buffer.from(canonicalGridJson(fineGrid))), output, halo }) };
-    const storage = new TerrainTestStorage(), catalogRef = seedTerrainCatalog(storage), description = describeSparseCoverage(fineMask, configured);
+    const storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), description = describeSparseCoverage(fineMask, configured);
     const provider = syntheticProvider(grid, { id: configured.source.configurationId, intervalHours: configured.intervalHours });
     const out = await root('wd-diagonal'), path = await buildForecast({ out, cycle: CYCLE, product: configured, mask, provider,
       wholeDomain: { storage, catalogRef, fine: { mask: fineMask, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } } });
@@ -337,7 +338,7 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('publishes, retains, verifies, rolls back and cleans numeric wind with its build', async () => {
-    const setup = await fixture(), out = await root('wd-numeric-publication'), store = new PublicationStore();
+    const setup = await fixture(), out = await root('wd-numeric-publication'), store = publicationStore();
     const configured = { ...product, modelId: 'gfs', frameHours: [12, 24] };
     const mask = { ...nativeMask, maxZoom: 1, tiles: Uint8Array.of(31) }, fine = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     setup.fine = { mask: fine, ...describeSparseCoverage(fine, configured) };
@@ -379,7 +380,7 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('publishes a sealed build and refuses rollback to corrupted dependencies', async () => {
-    const setup = await fixture(), out = await root('wd-publication'), store = new PublicationStore();
+    const setup = await fixture(), out = await root('wd-publication'), store = publicationStore();
     const publishedProduct = { ...product, modelId: 'gfs', frameHours: [12, 24] };
     const masterMask = { ...nativeMask, maxZoom: 1, tiles: Uint8Array.of(31) };
     const masterFine = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
@@ -472,21 +473,23 @@ describe('whole-domain v5 production', () => {
     old.retained[0] = { ...old.retained[0], buildId: oldId, manifestKey: `builds/gfs/${oldId}/manifest.json` };
     const oldPointer = Buffer.from(JSON.stringify(old));
     for (const metadata of [undefined, { sha256: 'f'.repeat(64) }]) {
-      const attempt = new PublicationStore();
+      const attempt = publicationStore();
       await attempt.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
       attempt.objects.set(shard, { ...original, metadata });
       await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow(/metadata/);
       expect(attempt.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
     }
-    const ambiguous = new PublicationStore();
+    const ambiguous = publicationStore();
+    // The pointer PUT lands but its response is lost, once.
+    const loseResponse = (key: string) => { if (key === pointerKey) { ambiguous.afterPut = undefined; throw new Error('lost pointer response'); } };
     await ambiguous.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-    ambiguous.failAfterPointer = true;
+    ambiguous.afterPut = loseResponse;
     await expect(publish(ambiguous, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).resolves.toBeUndefined();
     expect(modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString())).latestBuildId).toBe(manifest.buildId);
     const both = JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString()) as { latestBuildId: string };
     both.latestBuildId = oldId;
     await ambiguous.put(pointerKey, Buffer.from(JSON.stringify(both)), { ifMatch: ambiguous.objects.get(pointerKey)!.etag });
-    ambiguous.failAfterPointer = true;
+    ambiguous.afterPut = loseResponse;
     await expect(rollback(ambiguous, 'gfs', manifest.buildId, authority)).resolves.toBeUndefined();
     expect(modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString())).latestBuildId).toBe(manifest.buildId);
     for (const key of [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), terrain.key, terrainManifest.files.elevationM[0].key, shard, `builds/gfs/${manifest.buildId}/map-data.json`, manifest.source.provenanceKey]) {
@@ -495,7 +498,7 @@ describe('whole-domain v5 production', () => {
         for (const missing of [false, true]) {
           if (missing) await rm(local);
           else await writeFile(local, Uint8Array.from(contents, (value, index) => index === 0 ? value ^ 1 : value));
-          const attempt = new PublicationStore();
+          const attempt = publicationStore();
           await attempt.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
           await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow();
           expect(attempt.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
@@ -504,14 +507,14 @@ describe('whole-domain v5 production', () => {
       } finally { await writeFile(local, contents); }
     }
     for (const failKey of [fine.coverage.maskKey, terrain.key, terrainManifest.files.elevationM[0].key, shard, manifest.source.provenanceKey, `builds/gfs/${manifest.buildId}/manifest.json`]) {
-      const partial = new PublicationStore();
+      const partial = publicationStore();
       await partial.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
       partial.failKey = failKey;
-      await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow('injected upload failure');
+      await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow('injected failure');
       expect(partial.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
       expect(partial.objects.has(`builds/gfs/${manifest.buildId}/manifest.json`)).toBe(false);
     }
-    const partial = new PublicationStore();
+    const partial = publicationStore();
     await partial.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
     partial.failKey = shard;
     await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow();
@@ -606,7 +609,7 @@ describe('whole-domain v5 production', () => {
   }, 60_000);
 
   it('reuses a finalized remote seal only for its validated store without repeating object HEADs', async () => {
-    const setup = await fixture(), out = await root('wd-remote-seal'), store = new PublicationStore(), source = fixtureProvider();
+    const setup = await fixture(), out = await root('wd-remote-seal'), store = publicationStore(), source = fixtureProvider();
     const configured: ProductDefinition = { ...product, modelId: 'gfs', frameHours: [12, 24], layers: [...product.layers, 'sfc-temp-c'] };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
     const plan = await createBuildPlan({ out, cycle, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2, store, numericWind: true });
@@ -615,7 +618,7 @@ describe('whole-domain v5 production', () => {
     const path = await finalizeBuild({ plan, out, product: configured, mask: nativeMask, provider: source.provider, store, onValidated: async result => { sealed = result; } });
     if (!sealed) throw new Error('Missing remote validation seal');
     const manifest = await readV5(path), authority = testAuthority();
-    const other = new PublicationStore(), foreignRead = vi.spyOn(other, 'get');
+    const other = publicationStore(), foreignRead = vi.spyOn(other, 'get');
     await expect(publish(other, out, manifest, { authority, validated: sealed, receiptsOnly: true, publishNumericWind: true })).rejects.toThrow('does not cover this remote store');
     expect(foreignRead).not.toHaveBeenCalled();
     const head = vi.spyOn(store, 'head');
@@ -627,15 +630,15 @@ describe('whole-domain v5 production', () => {
 
   // Both rows build shard 0 from one read-only plan; each copies its directory and store first.
   const rssProduct: ProductDefinition = { ...product, modelId: 'gfs', frameHours: [2], layers: [...product.layers, 'sfc-temp-c'] };
-  let rssPlan: Promise<{ out: string; plan: BuildPlan; objects: PublicationStore['objects'] }> | undefined;
+  let rssPlan: Promise<{ out: string; plan: BuildPlan; objects: MemoryStorage['objects'] }> | undefined;
   const plannedRss = () => rssPlan ??= (async () => {
-    const out = await sharedRoot('wd-upload-rss-plan'), store = new PublicationStore();
+    const out = await sharedRoot('wd-upload-rss-plan'), store = publicationStore();
     const plan = await createBuildPlan({ out, cycle: CYCLE, product: rssProduct, mask: nativeMask, provider: fixtureProvider().provider,
       wholeDomain: await fixture(), shards: 1, store, numericWind: true });
     return { out, plan, objects: store.objects };
   })();
   it.each([false, true])('seals the full post-upload shard RSS peak and rejects excess=%s', async excess => {
-    const planned = await plannedRss(), out = await root('wd-upload-rss'), store = new PublicationStore(), source = fixtureProvider();
+    const planned = await plannedRss(), out = await root('wd-upload-rss'), store = publicationStore(), source = fixtureProvider();
     await cp(planned.out, out, { recursive: true });
     for (const [key, value] of planned.objects) store.objects.set(key, { ...value, bytes: Buffer.from(value.bytes) });
     const configured = rssProduct, plan = structuredClone(planned.plan);
@@ -686,7 +689,7 @@ describe('whole-domain v5 production', () => {
     { receiptsOnly: true, hours: [2, 4, 6] },
     { receiptsOnly: false, hours: [12, 24] }
   ])('finalizes $hours.length frame groups and serves samples with receipt-only mode $receiptsOnly', async ({ receiptsOnly, hours }) => {
-    const setup = await fixture(), out = await root('wd-remote'), store = new PublicationStore(), source = fixtureProvider();
+    const setup = await fixture(), out = await root('wd-remote'), store = publicationStore(), source = fixtureProvider();
     const configured = { ...product, modelId: 'gfs', frameHours: hours };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
     const plan = await createBuildPlan({ out, cycle, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: hours.length, store, numericWind: true });
@@ -810,7 +813,7 @@ describe('whole-domain v5 production', () => {
     const master = { ...nativeMask, maxZoom: 1, tiles: Uint8Array.of(31) };
     const setup = await fixture(configured), fineMask = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     setup.fine = { mask: fineMask, ...describeSparseCoverage(fineMask, configured) };
-    const out = await root('wd-frozen-execution'), source = fixtureProvider(), store = new PublicationStore();
+    const out = await root('wd-frozen-execution'), source = fixtureProvider(), store = publicationStore();
     const plan = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask: master, provider: source.provider, wholeDomain: setup, store, numericWind: true });
     expect(plan.execution).toEqual({ zoom: 0, workers: 0 });
     expect(plan.wholeDomain!.fineCoverage.maxZoom).toBe(1);
@@ -1287,7 +1290,7 @@ it('emits all native channels and profiles with serial/parallel parity and close
   const configured: ProductDefinition = { ...product, layers: LAYER_IDS, frameHours: [2, 4, 8],
     capabilities: { ...product.capabilities, maxVerticalLevels: 3 } };
   const setup = await fixture(configured), source = fixtureProvider(), serialRoot = await root('wd-profiles-serial'), parallelRoot = await root('wd-profiles-parallel');
-  const store = new PublicationStore(), inputs = { product: configured, mask: nativeMask, provider: source.provider };
+  const store = publicationStore(), inputs = { product: configured, mask: nativeMask, provider: source.provider };
   const [serial, parallel] = await Promise.all([
     (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, numericWind: true })))(),
     (async () => {
@@ -1358,7 +1361,7 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   } };
   const serialRoot = await root('wd-horizon-serial'), referenceRoot = await root('wd-horizon-map'), parallelRoot = await root('wd-horizon-parallel');
   const inputs = { product: configured, mask: nativeMask, provider };
-  const store = new PublicationStore();
+  const store = publicationStore();
   const [serial, reference, { later, parallel }] = await Promise.all([
     (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, numericWind: true })))(),
     (async () => readV5(await buildForecast({ out: referenceRoot, cycle: CYCLE, ...inputs, product: { ...configured, frameHours: [24] }, wholeDomain: setup, numericWind: true })))(),
@@ -1411,7 +1414,7 @@ it('builds maps that end before frames in map and tail shards with serial parity
   const configured: ProductDefinition = { ...product, layers: LAYER_IDS, frameHours: [2, 4, 8, 12, 16, 20], mapEndHour: 4, tailFramesPerShard: 2,
     execution: { ...product.execution, shards: 4 }, capabilities: { ...product.capabilities, maxVerticalLevels: 3 } };
   const setup = await fixture(configured), source = fixtureProvider();
-  const serialRoot = await root('wd-tail-serial'), parallelRoot = await root('wd-tail-parallel'), store = new PublicationStore();
+  const serialRoot = await root('wd-tail-serial'), parallelRoot = await root('wd-tail-parallel'), store = publicationStore();
   const inputs = { product: configured, mask: nativeMask, provider: source.provider };
   const [serial, { plan, receipts, parallel }] = await Promise.all([
     (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, numericWind: true })))(),
