@@ -197,3 +197,19 @@ it('rejects repeated tokens, XML errors and incomplete list replies', async () =
   await expect(store.list('incomplete/')).rejects.toThrow('Incomplete R2 listing');
   expect(calls).toBe(6);
 });
+
+it('bounds checkpoint discovery and sends exclusive cursors only on the initial page', async () => {
+  const queries: URLSearchParams[] = [];
+  const store = createR2ReadOnlyStore(await localR2((req, res) => {
+    queries.push(new URL(req.url!, 'http://localhost').searchParams);
+    const content = queries.length === 1 ? '<IsTruncated>true</IsTruncated><Contents><Key>a/first</Key></Contents>'
+      : queries.length === 2 ? '<IsTruncated>true</IsTruncated><NextContinuationToken>continued</NextContinuationToken><CommonPrefixes><Prefix>a/1-</Prefix></CommonPrefixes>'
+      : '<IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>a/2-</Prefix></CommonPrefixes>';
+    res.end(`<ListBucketResult>${content}</ListBucketResult>`);
+  }));
+  expect((await store.list('a/', undefined, { limit: 1 }))[0]?.key).toBe('a/first');
+  expect(queries[0]?.get('max-keys')).toBe('1');
+  expect(await store.list('a/', undefined, { delimiter: '-', startAfter: 'a/0-' })).toEqual([{ key: 'a/1-' }, { key: 'a/2-' }]);
+  expect(queries.map(q => [q.get('delimiter'), q.get('start-after'), q.get('continuation-token')]))
+    .toEqual([[null, null, null], ['-', 'a/0-', null], ['-', null, 'continued']]);
+});

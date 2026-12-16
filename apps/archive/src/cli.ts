@@ -14,7 +14,7 @@ import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEach
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
 import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type GenerateHoldoutSplitsOptions } from './splits.js';
-import { sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+import { listedObjects, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 function createLocalDirStore(rootDir: string): ArchiveWriteStore {
   const root = resolve(rootDir);
@@ -57,9 +57,10 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
         throw error;
       }
     },
-    async list(prefix) {
-      const results: { key: string; size: number; lastModified: Date }[] = [];
+    async list(prefix, signal, window) {
+      const results: { key: string }[] = [];
       const walk = async (dir: string): Promise<void> => {
+        signal?.throwIfAborted();
         let entries;
         try { entries = await readdir(dir, { withFileTypes: true }); }
         catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
@@ -68,15 +69,18 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
           if (entry.isDirectory()) await walk(full);
           else if (entry.isFile()) {
             const key = relative(root, full).split(sep).join('/');
-            if (key.startsWith(prefix)) {
-              const s = await stat(full);
-              results.push({ key, size: s.size, lastModified: s.mtime });
-            }
+            if (key.startsWith(prefix) && key > (window?.startAfter ?? '')) results.push({ key });
           }
         }
       };
-      await walk(root);
-      return results;
+      await walk(safePath(prefix.slice(0, prefix.lastIndexOf('/') + 1)));
+      const listed = listedObjects(results, prefix, window);
+      if (window?.delimiter) return listed;
+      for (const item of listed) {
+        const s = await stat(safePath(item.key));
+        Object.assign(item, { size: s.size, lastModified: s.mtime });
+      }
+      return listed;
     },
     async put(key, bytes, condition) {
       const full = safePath(key);

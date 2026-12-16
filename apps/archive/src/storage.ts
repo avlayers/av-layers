@@ -6,11 +6,17 @@ interface ArchiveListedObject {
   readonly lastModified?: Date;
 }
 
+interface ListWindow {
+  readonly startAfter?: string;
+  readonly limit?: number;
+  readonly delimiter?: '-' | '/';
+}
+
 /** Read-only view of the live serving bucket. */
 export interface ArchiveReadStore {
   get(key: string, range?: { offset: number; length: number }, maxBytes?: number, signal?: AbortSignal): Promise<{ bytes: Uint8Array; etag: string } | null>;
   head(key: string, signal?: AbortSignal): Promise<{ size: number; etag: string; metadata?: Record<string, string> } | null>;
-  list(prefix: string, signal?: AbortSignal): Promise<ArchiveListedObject[]>;
+  list(prefix: string, signal?: AbortSignal, window?: ListWindow): Promise<ArchiveListedObject[]>;
 }
 
 /** Append-only view of the archive bucket (no `delete` method). */
@@ -58,6 +64,19 @@ export async function putImmutableVerified(
   }
 }
 
+/* Match the S3 prefix, delimiter, exclusive cursor and byte order on local ASCII object keys. */
+export function listedObjects(rows: Iterable<ArchiveListedObject>, prefix: string, window: ListWindow = {}): ArchiveListedObject[] {
+  const found = new Map<string, ArchiveListedObject>();
+  for (const row of rows) {
+    if (!row.key.startsWith(prefix)) continue;
+    const end = window.delimiter ? row.key.indexOf(window.delimiter, prefix.length) : -1;
+    const key = end < 0 ? row.key : row.key.slice(0, end + 1);
+    if (key > (window.startAfter ?? '')) found.set(key, end < 0 ? row : { key });
+  }
+  const keys = [...found.keys()].sort();
+  return (window.limit ? keys.slice(0, window.limit) : keys).map(key => found.get(key)!);
+}
+
 interface MemoryArchiveStore extends ArchiveWriteStore {
   readonly raw: Map<string, { bytes: Uint8Array; etag: string; metadata?: Record<string, string> }>;
 }
@@ -81,11 +100,9 @@ export function createMemoryArchiveStore(): MemoryArchiveStore {
       if (!entry) return null;
       return { size: entry.bytes.byteLength, etag: entry.etag, metadata: entry.metadata };
     },
-    async list(prefix) {
-      return [...raw.entries()]
-        .filter(([k]) => k.startsWith(prefix))
-        .map(([key, v]) => ({ key, size: v.bytes.byteLength }))
-        .sort((a, b) => a.key.localeCompare(b.key));
+    async list(prefix, signal, window) {
+      signal?.throwIfAborted();
+      return listedObjects([...raw].map(([key, v]) => ({ key, size: v.bytes.byteLength })), prefix, window);
     },
     async put(key, bytes, condition, _contentType, metadata) {
       if (condition.ifNoneMatch === '*' && raw.has(key)) {

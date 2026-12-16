@@ -13,3 +13,11 @@ Isolated historical forecast archival, verification join, and dataset preparatio
 - [`compact.ts`](src/compact.ts): O(N) Morton-sorted immutable Zstd compactor with sequential `If-None-Match: "*"` catalog pointers (`catalog/seq-{seq}.json`) and late-arrival merging.
 - [`matchup.ts`](src/matchup.ts) & [`splits.ts`](src/splits.ts): leakage-free as-issued station-forecast join, manifest-driven verification eligibility matrix, and union-find `0.25°` GFS footprint + embargoed temporal holdout split generator.
 - [`cycle.ts`](src/cycle.ts) & [`cli.ts`](src/cli.ts): end-to-end `run-cycle` orchestrator and CLI entry point (`pnpm --filter @av/archive run archive -- --help`).
+
+## Ledger replay
+
+Each changed drain appends a [checkpoint](src/ledger-checkpoint.ts). Revisions sort newest first for a single-key lookup. Each epoch seeks past its last segment and probes open gaps. Missing receipts and recoverable builds stay active across epochs. The first drain replays all segments. New activations each own one segment so a delayed writer can fill a hole independently.
+
+A committed archive wins over a missing live manifest. The [archive workflow](../../.github/workflows/forecast-archive.yml) serializes extraction and drains per environment. Keep manual extractions serialized too. Once both manifests are absent, loss is terminal for that immutable build ID.
+
+The complete build report keeps snapshot CPU and bytes proportional to history. One confirmed hourly activation per revision with UTC + UUID build IDs costs about 0.94 GiB of retained Zstd snapshots in year one per model. Receipt-only and status-only changes add revisions. At that cadence the decoded size cap fits about 5.5 years. Larger histories replay the tail from the last checkpoint that fit.

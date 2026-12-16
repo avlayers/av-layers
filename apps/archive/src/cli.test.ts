@@ -86,7 +86,7 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
       expect(summary1.permanentlyLostBuilds).toBe(0);
       expect(summary1.newlyPermanentlyLostBuilds).toBe(0);
       expect(summary1.models['gfs']).toMatchObject({
-        segmentsWritten: 1,
+        segmentsWritten: 2,
         recoverableBuilds: 2,
         expiringSoonBuilds: 1,
         deferredBuilds: 0,
@@ -98,7 +98,7 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
       expect(stepSummary1).toContain('Recoverable: 2 (expiring soon: 1)');
       expect(stepSummary1).toContain('Deferred: 0');
       expect(stepSummary1).toContain('Permanently lost: 0 (newly lost: 0)');
-      expect(stepSummary1).toContain('| gfs | 1 | 0 | 0 | 0 | 0 | 0 | 2 | 1 | 0 | 0 |');
+      expect(stepSummary1).toContain('| gfs | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 1 | 0 | 0 |');
 
       // Run 2: buildA expires from live storage before being archived -> newly enters permanently_lost -> exits non-zero!
       await rm(join(liveDir, `builds/gfs/${buildA}/manifest.json`));

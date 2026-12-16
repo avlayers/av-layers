@@ -153,13 +153,16 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
       }).catch(missing);
     },
 
-    async list(prefix, signal) {
+    async list(prefix, signal, window) {
       const items: Awaited<ReturnType<ArchiveReadStore['list']>> = [];
       const seen = new Set<string>();
       let token: string | undefined;
       for (let page = 0; page < MAX_LIST_PAGES; page++) {
         const result = await retry(signal, async abortSignal => {
-          const data = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }), { abortSignal });
+          const data = await client.send(new ListObjectsV2Command({
+            Bucket: bucket, Prefix: prefix, ContinuationToken: token, StartAfter: token ? undefined : window?.startAfter,
+            MaxKeys: window?.limit, Delimiter: window?.delimiter
+          }), { abortSignal });
           if (data.$metadata.httpStatusCode !== 200 || data.IsTruncated === undefined) throw new ShortRead(`Incomplete R2 listing: ${prefix}`);
           return data;
         });
@@ -167,6 +170,11 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
           if (!Key) throw new Error(`Missing R2 key: ${prefix}`);
           items.push({ key: Key, size: Size, lastModified: LastModified });
         }
+        for (const { Prefix } of result.CommonPrefixes ?? []) {
+          if (!Prefix) throw new Error(`Missing R2 prefix: ${prefix}`);
+          items.push({ key: Prefix });
+        }
+        if (window?.limit && items.length >= window.limit) return items.slice(0, window.limit);
         if (!result.IsTruncated) return items;
         token = result.NextContinuationToken;
         if (!token || seen.has(token)) throw new Error(`R2 LIST ${prefix} returned empty or repeated NextContinuationToken`);
