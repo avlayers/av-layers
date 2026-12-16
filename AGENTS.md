@@ -7,8 +7,8 @@ execution and low compute cost are a priority on that same surface: move fewer
 bytes, use less CPU, and hold less memory. Apply this to code, types, docs,
 tests, commands, comments, config, and UI.
 
-- Read the nearest README and public types before implementation files.
-  [Architecture](docs/architecture.md) owns the workspace map.
+- Start from the nearest README and public types when entering an unfamiliar
+  package. [Architecture](docs/architecture.md) owns the workspace map.
 - Keep entry points small. State purpose, inputs, outputs, and ownership.
   Keep helpers private.
 - Keep required units, absence, errors, and lifecycle at the boundary. Put
@@ -24,8 +24,10 @@ tests, commands, comments, config, and UI.
   and [serving budgets](docs/serving-budgets.md). A path that keeps the forecast
   result and does less work replaces the heavier one. Raise a limit only with
   a measurement.
-- GFS, ICON-EU, ICON, RRFS, HRDPS, av-wrf, and the current layers are the implemented scope. A new model or product waits
-  for a real caller and follows [extensions](docs/extensions.md).
+- The [configured models](docs/reference.md#configured-models) and
+  [scalar quantities](docs/reference.md#scalar-quantities-and-units) are the
+  implemented scope. A new model or product waits for a real caller and follows
+  [extensions](docs/extensions.md).
 - Use a maintained library or the platform for generic infrastructure (caches,
   retries, queues, HTTP, storage clients). New in-repo infrastructure needs a
   [decision record](docs/decisions/README.md) naming the library it beats.
@@ -65,11 +67,11 @@ cockpit instrument and cut anything that sounds like an AI explaining itself.
 This applies to every surface: map, legends, hover cards, the point card, the
 Windgram, the route planner, toasts, tooltips and titles.
 
-- **Show it; do not say it.** This is absolute. Represent state with colour,
+- **Show it; do not say it.** Represent state with colour,
   icons, glyphs, arrows, position and size. Use words only when no visual form
   can carry the meaning. A text line such as `Headwind leg 2` is wrong: colour
   or arrow the leg instead.
-- **No disclaimers. None.** Never write "not a flight plan," "guidance only,"
+- **No disclaimers.** Never write "not a flight plan," "guidance only,"
   "not for navigation," "check official briefings," "agreement is not
   accuracy," "model estimate," or any other hedge. Pilots know what a forecast
   is. `pnpm lint` rejects the common patterns.

@@ -1,7 +1,7 @@
 # Preview design system
 
 Chrome is tokens, primitive classes and per-view CSS in cascade layers.
-Compare every change with `pnpm preview:screens`. User roles, decision gates and
+Compare chrome changes with `pnpm preview:screens`. User roles, decision gates and
 review seams live in [pilot workflows](../../docs/pilots.md).
 
 ## Layers and files
@@ -115,7 +115,8 @@ with `:has([open])`. Chrome keeps clear of the right column with
   stack.
 - Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
   `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`, `north-compass.ts`) stay imperative where
-  per-frame cost matters. Only they set `innerHTML`.
+  per-frame cost matters. Only the first five set `innerHTML`
+  ([ESLint](../../eslint.config.mjs)).
 
 ## Rules
 
@@ -157,5 +158,5 @@ owns the rule and `pnpm lint` enforces its common patterns.
 ## Targets
 
 - Selector specificity at most `0,2,0`.
-- `font-size` (87 declarations), `border-radius` (76), `z-index` (48) and
-  transition durations (14) through `var(`; most values have one reader.
+- `font-size`, `border-radius`, `z-index` and transition durations through
+  `var(`; most values have one reader.
