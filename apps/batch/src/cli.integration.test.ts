@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
 import configuration from '../../../packages/contracts/config/models.json' with { type: 'json' };
 import { defineProduct, getProduct, MODEL_IDS, type ModelDefinition } from '@av/contracts/models';
-import { planWholeDomainGrid, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
+import { planWholeDomainGrid, renderedLayers, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
 import { BUILD_BUDGETS } from './capacity.js';
 
 const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), sweep: vi.fn(), product: undefined as ModelDefinition | undefined }));
@@ -151,6 +151,7 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
   const product = getProduct(model)!, plan = planWholeDomainGrid(product.grid as RegularLatLonGrid, product.terrainSubdivisionFactor!);
   expect(report).toMatchObject({ mode: 'whole-domain', model, k: product.terrainSubdivisionFactor });
+  expect(renderedLayers(product.layers)).toEqual([]);
   expect(report.fineGrid).toEqual(plan.fine);
   expect(report.capacity.workingSet.terrain).toBeGreaterThan(0);
   expect(report.capacity.workingSet.nativeFields).toBeGreaterThan(0);
@@ -162,12 +163,9 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
     retentionBasis: 'expected-runs', retainedNumericBytes: retained * (report.capacity.numericBytes + report.wind.encodedBytes) });
   expect(report.capacity.tiles).toBe(0);
-  expect(report.capacity.rasterWorkers).toBe(0);
   expect(report.capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);
-  for (const count of [report.capacity.rasterWorkers, report.capacity.deriveWorkers]) {
-    expect(count).toBeGreaterThanOrEqual(0);
-    expect(count).toBeLessThanOrEqual(product.execution.workers);
-  }
+  expect(report.capacity.deriveWorkers).toBeGreaterThanOrEqual(0);
+  expect(report.capacity.deriveWorkers).toBeLessThanOrEqual(product.execution.workers);
   expect(fake.storage).not.toHaveBeenCalled();
 });
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../contracts/src/fixtures/lambert.json';
 import { gridSchema, isCovered, setBit, sparseCoverageFromDense, STATUS_UNAVAILABLE, type LambertConformalGrid } from '@av/contracts';
 import { cellMask } from '../../../tests/science-fixtures.js';
-import { planSample, prepareGridSampling, sampleGrid, type Sample } from './sampler.js';
+import { planSample, sampleGrid, type Sample } from './sampler.js';
+import { prepareGridSampling } from '../../../tests/prepared-grid.js';
 import { packedCellsFromRange, planShardedPackedSample, prepareShardedSamplePackLayout } from './sample-pack.js';
 
 const grid = gridSchema.parse(fixture.grid) as LambertConformalGrid;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, SUPPORT_PARCEL_CROSSING, SUPPORT_PBL_CLOSURE, SUPPORT_PROFILE_TOP, type CoverageMask } from '@av/contracts';
-import { prepareGridSampling, sampleGrid, type PackedGridField, type SparseSamplingMask } from './sampler.js';
+import { sampleGrid, type PackedGridField, type SparseSamplingMask } from './sampler.js';
+import { prepareGridSampling } from '../../../tests/prepared-grid.js';
 import { denseCoverage, emptySample } from '../../../tests/science-fixtures.js';
 
 function fixture() {

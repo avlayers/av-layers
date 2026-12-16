@@ -1,5 +1,4 @@
-import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, paletteBinIndex, type PaletteInterpolation } from './layers.js';
-import type { LayerId } from './layers.js';
+import type { PaletteInterpolation } from './layers.js';
 
 export type PaletteColorMode = PaletteInterpolation;
 
@@ -49,32 +48,6 @@ export function compilePaletteColor(palette: PaletteColorSource, mode: PaletteCo
   const noLift = noLiftColor === undefined ? null : new Uint8Array(4);
   if (noLift && noLiftColor !== undefined) parseColor(noLiftColor, noLift, 0);
   return { mode, colorCount, edges: knots, colors: compiled, noLift };
-}
-
-export function samplePaletteColorInto(
-  palette: PaletteColorTable,
-  layer: LayerId,
-  value: number | null,
-  status: number,
-  out: Uint8Array,
-  offset = 0
-): void {
-  if (paletteBinIndex(layer, value, status, palette.colorCount) < 0) {
-    const noLift = palette.noLift;
-    if (noLift && (status & STATUS_MASK) === STATUS_NO_LIFT && LAYERS[layer].supportsNoLift) {
-      out[offset] = noLift[0];
-      out[offset + 1] = noLift[1];
-      out[offset + 2] = noLift[2];
-      out[offset + 3] = noLift[3];
-    } else {
-      out[offset] = 0;
-      out[offset + 1] = 0;
-      out[offset + 2] = 0;
-      out[offset + 3] = 0;
-    }
-    return;
-  }
-  samplePaletteValueInto(palette, value as number, out, offset);
 }
 
 export function samplePaletteValueInto(palette: PaletteColorTable, value: number, out: Uint8Array, offset = 0): void {

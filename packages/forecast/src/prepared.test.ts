@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAYERS, LAYER_IDS, setBit, type CoverageMask, type Grid, type LayerId } from '@av/contracts';
-import { planSample, prepareGridSampling, sampleCells, sampleGrid, samplingCovered, type GridField, type Sample } from './sampler.js';
+import { planSample, sampleCells, sampleGrid, samplingCovered, type GridField, type Sample } from './sampler.js';
+import { prepareGridSampling } from '../../../tests/prepared-grid.js';
 
 const representativeLayers = new Map<string, LayerId>();
 for (const layer of LAYER_IDS) {

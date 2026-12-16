@@ -196,19 +196,19 @@ it('uses all retained cycles after rollback, including expired entries', async (
   await expect(planFresh()).rejects.toThrow('Older cycle cannot be published');
   none(fake.plan, fake.publish);
 });
-it('requires numeric map-data and reuses a single healthz check without enabling coarse raster when no raster layers are rendered', async () => {
+it('requires numeric map-data and reuses a single health check', async () => {
   vi.stubEnv('AV_NUMERIC_WIND', 'true');
   fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY, 'artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } });
   await planFresh();
   const options = fake.plan.mock.calls.at(-1)![1];
-  expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: true, coarseRaster: undefined });
+  expect(options.numericWind).toBe(true);
   expect(fake.health).toHaveBeenCalledOnce();
   expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 0 });
 
   fake.plan.mockClear();
   fake.health.mockClear();
   vi.stubEnv('AV_NUMERIC_WIND', 'false');
-  await expect(planFresh()).rejects.toThrow('Numeric map-data is required when no raster layers are rendered');
+  await expect(planFresh()).rejects.toThrow('Forecast publication requires numeric map-data');
   expect(fake.plan).not.toHaveBeenCalled();
   expect(fake.health).not.toHaveBeenCalled();
 });

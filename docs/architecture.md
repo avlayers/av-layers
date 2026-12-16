@@ -154,7 +154,7 @@ DEMs. Same-frame terrain clearance supplies unsupported-valley fallback.
 [Method descriptors](../packages/contracts/src/methods.ts) bind each model's
 pressure coordinate and shared parameters; [science](science.md#terrain-columns)
 owns the equations. [Build admission](../apps/batch/src/capacity.ts) includes
-every pack, terrain array, mapping and raster input.
+every pack, terrain array, mapping and derive worker.
 
 ## Serving and clients
 

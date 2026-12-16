@@ -10,12 +10,12 @@ import { BUILD_BUDGETS } from './capacity.js';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';
-import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, readManifest, temporaryRoot, tilePixels } from '../parallel-fixtures.js';
+import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, readManifest, temporaryRoot } from '../parallel-fixtures.js';
 
-// Keep real rasterization, encoding and archive validation, without starting workers for one tile.
-vi.mock('./raster-pool.js', async importOriginal => ({
-  ...await importOriginal<typeof import('./raster-pool.js')>(),
-  rasterWorkerCount: () => 0
+// Run the small fixture inline.
+vi.mock('./ts-worker.js', async importOriginal => ({
+  ...await importOriginal<typeof import('./ts-worker.js')>(),
+  deriveWorkerCount: () => 0
 }));
 vi.mock('./terrain/reader.js', () => ({ createTerrainReader: async () => ({
   close() {},
@@ -86,8 +86,7 @@ describe('forecast hour-group builds', () => {
   const finalize = (out: string, onValidated?: Parameters<typeof finalizeBuild>[0]['onValidated']) =>
     finalizeBuild({ plan, out, product, mask, provider: source.provider, onValidated });
 
-  it('reproduces serial sample bytes and tile pixels after isolated workers transfer their artifacts', async () => {
-    vi.stubEnv('PMTILES_BIN', '/unused/finalizer-must-not-run-the-archive-builder');
+  it('reproduces serial sample bytes after isolated workers transfer their shards', async () => {
     const out = await copyCompleted(), onValidated = vi.fn();
     const path = await finalize(out, onValidated), manifest = await readManifest(path);
     expect(plan.groups).toEqual([[2, 4], [6, 8]]);
@@ -103,10 +102,6 @@ describe('forecast hour-group builds', () => {
     expect(manifest.mapData).toBeDefined();
     for (const [index, surface] of manifest.surfaces.entries()) {
       expect(surface.samples.shards.map(shard => shard.sha256)).toEqual(serial.surfaces[index].samples.shards.map(shard => shard.sha256));
-    }
-    expect(manifest.artifacts.map(({ layer, frame }) => ({ layer, frame }))).toEqual(serial.artifacts.map(({ layer, frame }) => ({ layer, frame })));
-    for (let index = 0; index < manifest.artifacts.length; index++) {
-      expect(await tilePixels(out, manifest.artifacts[index])).toEqual(await tilePixels(serialRoot, serial.artifacts[index]));
     }
     const provenance = JSON.parse(await readFile(localPath(out, manifest.source.provenanceKey), 'utf8'));
     expect(provenance.frames.map((frame: { hour: number }) => frame.hour)).toEqual(product.frameHours);

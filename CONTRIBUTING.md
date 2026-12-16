@@ -11,7 +11,7 @@ Use the Node and pnpm versions pinned in [package.json](package.json).
 
 | You are working on | You need | Commands |
 |---|---|---|
-| Map, Windgram, client packages | Node, pnpm | `pnpm install`, `pnpm tools:pmtiles`, `pnpm dev` |
+| Map, Windgram, client packages | Node, pnpm | `pnpm install`, `pnpm dev` |
 | API Worker | the above | `pnpm test:integration` runs local workerd |
 | Batch builds, masks, terrain | the above plus `uv` (Python 3.12) | see [development](docs/development.md) |
 

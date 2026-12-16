@@ -99,9 +99,7 @@ const surfaceV5Schema = z.strictObject({
   }))
 });
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
-/** Zoom levels a build with numeric map-data drops from its raster lift fallback; each level dropped removes about three quarters of the tiles. */
-export const RASTER_FALLBACK_ZOOM_DROP = 2;
-/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; planners read it to choose a coarse raster, and deploy ships only current main, which serves it. */
+/** The API bounds retained raster tiles by artifact `maxZoom`. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /**
  * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast publishes when the deployed API
@@ -112,11 +110,6 @@ export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-3';
 /** Prior `/healthz` capability names a deployed API still lists while older publishers and clients catch up. */
 export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', 'manifest-format-2', MANIFEST_FORMAT_CAPABILITY] as const;
-/** `/healthz`. Publishers parse it loosely: builds on either side of a deploy read the other revision's API. */
-/** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
-export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
-  return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;
-}
 /** The highest zoom of a layer's raster archives: the coverage zoom, or the coarse zoom every archive of the layer records. */
 export function layerRasterMaxZoom(manifest: Pick<ManifestV5, 'surfaces' | 'artifacts'>, layer: LayerId): number {
   const surface = manifest.surfaces.find(item => item.layers.includes(layer));

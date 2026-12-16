@@ -23,7 +23,7 @@ Version-1 route packs remain readable and carry incomplete hazard support.
 
 To recapture a revision, create a detached checkout, install its locked
 dependencies and pinned PMTiles tool, then copy
-[`capture-retained.ts`](../../../apps/api/test/capture-retained.ts) into that
+[`capture-retained.ts.template`](capture-retained.ts.template) into that
 checkout as `apps/api/test/capture-retained.test.ts`. Run there:
 
 ```sh

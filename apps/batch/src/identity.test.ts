@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
-import { MODEL_CONFIG_PATH, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, liftRenderStyle } from '@av/contracts';
+import { MODEL_CONFIG_PATH } from '@av/contracts';
 import { sha256 } from './local-file.js';
 import { buildIdentity, PRODUCER_GROUPS, PRODUCER_SOURCE_PATHS, readProducerSourceState } from './identity.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
@@ -56,7 +56,6 @@ async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<stri
   await writeFile(join(root, 'packages/contracts/src/layers.ts'), `export const liftInterpolation = '${interpolation}';\n`);
   await writeFile(join(root, MODEL_CONFIG_PATH), '{}\n');
   await writeFile(join(root, 'packages/contracts/schemas/wrf-zarr-v3.schema.json'), '{}\n');
-  await writeFile(join(root, 'apps/batch/pmtiles.json'), '{}\n');
   await writeFile(join(root, 'pnpm-lock.yaml'), 'lock\n');
   await writeFile(join(root, 'package.json'), '{}\n');
   await writeFile(join(root, 'tsconfig.json'), '{}\n');
@@ -75,9 +74,6 @@ it('changes the render recipe for a lift interpolation source change while scien
   expect(stepIdentity.components.science).toBe(linearIdentity.components.science);
   expect(stepIdentity.recipe.hash).not.toBe(linearIdentity.recipe.hash);
   expect(stepIdentity.scienceHash).toBe(linearIdentity.scienceHash);
-  expect(liftRenderStyle('step')).toBe(LIFT_STEP_RENDER_STYLE);
-  expect(liftRenderStyle('linear-rgb')).toBe(LIFT_RENDER_STYLE);
-  expect(liftRenderStyle('step')).not.toBe(liftRenderStyle('linear-rgb'));
 });
 
 it('keeps client commits out of the content recipe and pins the full workspace lockfile', async () => {

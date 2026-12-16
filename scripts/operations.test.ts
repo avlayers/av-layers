@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL, MODEL_IDS } from '@av/contracts/models';
 import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
-import { MAX_FORECAST_SHARDS, renderedLayers } from '@av/contracts';
+import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import * as maintenance from '../apps/batch/src/maintenance.js';
 import * as publication from '../apps/batch/src/publication.js';
 import * as storage from '../apps/batch/src/storage.js';
@@ -21,10 +21,6 @@ import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
 import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
-vi.mock('@av/contracts', async importOriginal => {
-  const original = await importOriginal<typeof import('@av/contracts')>();
-  return { ...original, renderedLayers: vi.fn(original.renderedLayers) };
-});
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
@@ -259,38 +255,6 @@ it('opens frozen shard storage after main advances using the validated plan and 
     await expect(runOperation('forecast-shard')).rejects.toThrow('differs from the workflow model');
     expect(runForecastShard).toHaveBeenCalledOnce();
   } finally { vi.unstubAllEnvs(); vi.mocked(readLocalFile).mockReset(); vi.mocked(runForecastShard).mockReset(); vi.mocked(readBuildPlan).mockReset(); vi.mocked(r2ShardStorage).mockClear(); vi.mocked(assertCurrentMain).mockReset(); }
-});
-
-it('skips pnpm tools:pmtiles on forecast-shard when renderedLayers is empty and runs it when rasters are configured', async () => {
-  const plan = shardPlan();
-  const shardEnv = { CLOUDFLARE_ACCOUNT_ID: account, R2_BUCKET: config.staging.bucket, FORECAST_SHARD_CREDENTIAL_KEY: 'ab'.repeat(32) };
-  const envelope = Buffer.from(sealShardCredentials({ ...shardEnv, R2_ACCESS_KEY_ID: 'publisher', R2_SECRET_ACCESS_KEY: 'publisher-secret' }, plan as Parameters<typeof sealShardCredentials>[1]));
-  vi.mocked(readBuildPlan).mockResolvedValue(plan as Awaited<ReturnType<typeof readBuildPlan>>);
-  vi.mocked(readLocalFile).mockResolvedValue(envelope);
-  stubEnv({ ...base, ...workflow, SHARD_ID: '0', RESUME_RUN_ID: undefined, FORECAST_SHARD_CREDENTIAL_KEY: shardEnv.FORECAST_SHARD_CREDENTIAL_KEY, PMTILES_BIN: '/nonexistent/.tools/pmtiles' });
-  for (const key of [...parentCredentials, ...namedKeys]) vi.stubEnv(key, undefined);
-  vi.mocked(spawn).mockClear();
-  vi.mocked(runForecastShard).mockReset();
-  try {
-    await runOperation('forecast-shard');
-    expect(spawn).not.toHaveBeenCalled();
-    expect(runForecastShard).toHaveBeenCalledOnce();
-
-    vi.stubEnv('FORECAST_SHARD_CREDENTIAL_KEY', shardEnv.FORECAST_SHARD_CREDENTIAL_KEY);
-    vi.mocked(renderedLayers).mockReturnValueOnce(['usable-lift-msl']);
-    await runOperation('forecast-shard');
-    expect(spawn).toHaveBeenCalledOnce();
-    expect(vi.mocked(spawn).mock.calls[0]?.slice(0, 2)).toEqual(['pnpm', ['tools:pmtiles']]);
-    expect(runForecastShard).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(spawn).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(runForecastShard).mock.invocationCallOrder[1]!);
-  } finally {
-    vi.unstubAllEnvs();
-    vi.mocked(readLocalFile).mockReset();
-    vi.mocked(runForecastShard).mockReset();
-    vi.mocked(readBuildPlan).mockReset();
-    vi.mocked(r2ShardStorage).mockClear();
-    vi.mocked(spawn).mockClear();
-  }
 });
 
 it('seals the plan with the environment key only after the bucket lock and control upload', async () => {

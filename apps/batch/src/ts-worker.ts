@@ -1,12 +1,23 @@
+import { availableParallelism } from 'node:os';
+import { MAX_MODEL_WORKERS } from '@av/contracts';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
-export const RASTER_WORKER_RESOURCE_LIMITS = Object.freeze({
+const WORKER_RESOURCE_LIMITS = Object.freeze({
   maxOldGenerationSizeMb: 64,
   maxYoungGenerationSizeMb: 16,
   stackSizeMb: 4
 } as const);
+
+// Reserve native/off-heap memory alongside the worker's V8 heap and stack.
+export const DERIVE_WORKER_BYTES = (Object.values(WORKER_RESOURCE_LIMITS).reduce((sum, mb) => sum + mb, 0) + 44) * 1024 * 1024;
+
+export function deriveWorkerCount(ceiling: number): number {
+  if (!Number.isSafeInteger(ceiling) || ceiling < 0 || ceiling > MAX_MODEL_WORKERS) throw new RangeError('Invalid worker ceiling');
+  const cpus = availableParallelism();
+  return cpus === 1 ? 0 : Math.min(ceiling, cpus);
+}
 
 const BOOTSTRAP = 'import("node:worker_threads").then(async ({workerData}) => { const {tsImport} = await import(workerData.loader); await tsImport(workerData.entry, workerData.entry); })';
 const LOADER = pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm/api')).href;
@@ -19,7 +30,7 @@ interface WorkerGroup {
 }
 
 /**
- * Starts `count` TypeScript workers through tsx under the raster worker memory limits and resolves once each posts
+ * Starts `count` TypeScript workers through tsx under the derive worker memory limits and resolves once each posts
  * `{ ready: true }`. Worker errors, unexpected exits, `signal` and `initTimeoutMs` fail the group.
  */
 export async function startWorkers<M extends object>(entry: URL, count: number, dataFor: (index: number) => object, options: {
@@ -47,7 +58,7 @@ export async function startWorkers<M extends object>(entry: URL, count: number, 
   try {
     await Promise.all(Array.from({ length: count }, (_, index) => new Promise<void>((resolve, reject) => {
       starting.add(reject);
-      const worker = new Worker(BOOTSTRAP, { eval: true, resourceLimits: { ...RASTER_WORKER_RESOURCE_LIMITS }, workerData: { ...dataFor(index), loader: LOADER, entry: entry.href } });
+      const worker = new Worker(BOOTSTRAP, { eval: true, resourceLimits: { ...WORKER_RESOURCE_LIMITS }, workerData: { ...dataFor(index), loader: LOADER, entry: entry.href } });
       workers.push(worker);
       worker.on('error', fail);
       worker.on('exit', code => { if (!closing) void fail(new Error(`${name} worker unexpectedly exited ${code}`)); });

@@ -52,7 +52,7 @@ it.each([
   { model: 'gfs', grid: wrapping, bounds: [-180, 70, 180, 72], lat: 71.5, lon: 179 },
   { model: 'icon-eu', grid: regional, bounds: [10, 70, 12, 72], lat: 71.5, lon: 10.5 },
   { model: 'rrfs', grid: gridSchema.parse(lambert.grid), bounds: [-180, -85, 180, 85], lat: 45, lon: -90 }
-] satisfies { model: keyof typeof golden.models; grid: Grid; bounds: ProductDefinition['bounds']; lat: number; lon: number }[])('preserves $model scalar records, profiles and pixels from the baseline through sharded assembly', async ({ model, grid, bounds, lat, lon }) => {
+] satisfies { model: keyof typeof golden.models; grid: Grid; bounds: ProductDefinition['bounds']; lat: number; lon: number }[])('preserves $model scalar records and profiles from the baseline through sharded assembly', async ({ model, grid, bounds, lat, lon }) => {
   const serial = await tempRoot('whole-domain-parity'), parallel = await tempRoot('whole-domain-parity');
   const product = configured(model, grid, bounds), mask = denseFixtureMask(product, grid);
   const close = vi.fn(async () => {});
