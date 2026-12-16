@@ -1,0 +1,189 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { GeographicBounds } from '@av/contracts/geometry';
+import { packSpans, packTiles } from '@av/client/pack-plan';
+import { A, API, BOUNDS, cacheStorage, chunkFill, createPackNetwork, gridsOf, layoutOf, live, manifestOf, NOW } from '../../../../../tests/pack-download-fixture';
+import { VECTOR_TILEJSON_URL } from '../map/basemap';
+import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { openPackStore, readTiles, type PackStore } from './pack-store';
+
+vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
+vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
+
+const network = createPackNetwork(VECTOR_TILEJSON_URL);
+let db: PackStore;
+beforeEach(async () => { db = await openPackStore(); });
+afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
+
+
+it('reads a frame in one request, and span by span from an API without frame packs', async () => {
+  const net = network({ buildId: A }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), spans = (seen: string[]) => seen.filter(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url));
+  const progress: number[] = [];
+  await syncPack(deps(net.fetchImpl), pack.id, live, value => progress.push(value.done / value.total));
+  const packs = net.seen.filter(url => url.includes('/pack?')).length;
+  expect(spans(net.seen)).toEqual([]);
+  expect(progress.at(-1)).toBe(1);
+  // A run without a series copy is asked about it once, and for nothing of it.
+  expect(net.seen.filter(url => url.includes('/series'))).toEqual([`${API}/v1/models/gfs/runs/${A}/series`]);
+  await deletePack(deps(net.fetchImpl), pack.id);
+  // The old API: the first pack is refused, its spans arrive one by one, and no later frame asks for a pack.
+  const old = network({ buildId: A, packs: false }), again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), tiles = packTiles(layoutOf(manifestOf(A)), gridsOf(manifestOf(A)), BOUNDS);
+  expect((await syncPack(deps(old.fetchImpl), again.id, live)).whole).toBe(true);
+  // Only the lanes already asking when the first refusal lands ask for a pack.
+  expect(old.seen.filter(url => url.includes('/pack?')).length).toBeLessThanOrEqual(12);
+  // A pack carries many spans.
+  expect(spans(old.seen).length).toBeGreaterThan(packs * 4);
+  for (const frame of manifestOf(A).frames) for (const tile of tiles) expect((await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+});
+
+it('reads a run with a series copy window by window, each chunk stored under its own frame', async () => {
+  const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frames = manifest.frames.map(frame => frame.id);
+  const stored = async (from = 0) => { for (const [index, frame] of frames.entries()) for (const tile of index < from ? [] : tiles) expect([...new Set(await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))], `${frame} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]); };
+  /** The series requests among `seen`, each as the first frame its runs hold. */
+  const windows = (seen: string[]) => seen.filter(url => url.includes('/series/pack')).map(url => { const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':')); return { url, runs, at: Math.min(...runs.map(run => Number(run[1]) * (run[0] === 'fine' ? 3 : 6))) }; });
+  const net = network({ buildId: A, series: 3 }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), progress: number[] = [];
+  expect((await syncPack(deps(net.fetchImpl), pack.id, live, value => progress.push(value.done / value.total))).whole).toBe(true);
+  // Eight frames: fine in windows of three, three and two, the rest in six and two.
+  expect(frames).toHaveLength(8);
+  const asked = windows(net.seen);
+  expect(net.seen.some(url => /\/data\/[^/]+\/(pack\?|[a-z0-9-]+\/\d)/.test(url))).toBe(false);
+  expect(progress.at(-1)).toBe(1);
+  expect(progress).toEqual([...progress].sort((a, b) => a - b));
+  await stored();
+  // A request holds runs of several kinds, all of windows that begin at one frame, and forecast hours are asked for in order.
+  expect(asked.some(({ runs }) => new Set(runs.map(run => run[0])).size > 1)).toBe(true);
+  for (const { runs, at } of asked) expect(runs.map(run => Number(run[1]) * (run[0] === 'fine' ? 3 : 6))).toEqual(runs.map(() => at));
+  expect(asked.map(request => request.at)).toEqual(asked.map(request => request.at).sort((a, b) => a - b));
+  expect(new Set(asked.map(request => request.at))).toEqual(new Set([0, 3, 6]));
+  // Every chunk of every kind is asked for once a window.
+  const cells = asked.flatMap(({ runs }) => runs.flatMap(([kind, window, chunks]) => { const [first, last = first] = chunks!.split('-').map(Number) as [number, number?]; return Array.from({ length: last - first + 1 }, (_, i) => `${kind}:${window}:${first + i}`); }));
+  expect(cells.sort()).toEqual(tiles.flatMap(tile => Array.from({ length: tile.kind === 'fine' ? 3 : 2 }, (_, window) => `${tile.kind}:${window}:${tile.tile}`)).sort());
+  await deletePack(deps(net.fetchImpl), pack.id);
+
+  // A download that stops keeps what it stored: the next asks only for the windows it lacks.
+  const cut = network({ buildId: A, series: 3, fail: url => windows([url]).some(request => request.at === 6) });
+  const again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), cache = cacheStorage();
+  await expect(syncPack(deps(cut.fetchImpl, cache), again.id, live)).rejects.toThrow('Failed to fetch');
+  const rest = network({ buildId: A, series: 3 });
+  expect((await syncPack(deps(rest.fetchImpl, cache), again.id, live)).whole).toBe(true);
+  expect(new Set(windows(rest.seen).map(request => request.url))).toEqual(new Set(asked.filter(request => request.at === 6).map(request => request.url)));
+  await stored();
+  await deletePack(deps(rest.fetchImpl), again.id);
+
+  // A copy that went between the question and the read: one request learns it, and every chunk arrives frame by frame.
+  const went = network({ buildId: A, series: 3, status: url => url.includes('/series/pack') ? 404 : undefined }), third = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), steps: number[] = [];
+  expect((await syncPack(deps(went.fetchImpl), third.id, live, value => steps.push(value.done / value.total))).whole).toBe(true);
+  expect(windows(went.seen).length).toBeLessThanOrEqual(12);
+  expect(went.seen.some(url => url.includes('/pack?spans='))).toBe(true);
+  expect(Math.max(...steps)).toBe(1);
+  expect(steps.at(-1)).toBe(1);
+  await stored();
+  await deletePack(deps(went.fetchImpl), third.id);
+
+  // Hours already past are not stored, though the window that holds them is read; windows wholly past are not asked for.
+  const later = Date.parse(manifest.frames[7]!.validTime) + 1_800_000, fourth = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), late = network({ buildId: A, series: 3 });
+  await syncPack({ ...deps(late.fetchImpl), now: () => later }, fourth.id, live);
+  expect(new Set(windows(late.seen).map(request => request.at))).toEqual(new Set([6]));
+  for (const tile of tiles) expect(await readTiles(db, A, frames[6]!, tile.kind, tile.tile, tile.tile)).toBeNull();
+  await stored(7);
+});
+
+it('reads neighbouring chunks as one run, and native wind for a detail area frame by frame beside the copy', async () => {
+  const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [BOUNDS] }, manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), area.bounds, { detail: area.detail });
+  const net = network({ buildId: A, series: 3, area }), pack = await createPack(db, { id: 'wide', name: 'Wide', ...area }, NOW), progress: number[] = [];
+  expect((await syncPack(deps(net.fetchImpl), pack.id, live, value => progress.push(value.done / value.total))).whole).toBe(true);
+  expect(packSpans(tiles).some(span => span.last > span.first && span.kind !== 'wind')).toBe(true);
+  const series = net.seen.filter(url => url.includes('/series/pack')), framed = net.seen.filter(url => /\/data\/[^/]+\/(pack\?|[a-z0-9-]+\/\d)/.test(url));
+  // Runs of several chunks, within what the API takes: none was refused, so only native wind came by frame.
+  expect(series.some(url => /:\d+-\d+/.test(url))).toBe(true);
+  expect(framed.length).toBeGreaterThan(0);
+  for (const url of framed) expect(url).toMatch(/wind[:/]/);
+  expect(framed.join()).not.toMatch(/fine|lift|overview|field/);
+  // A request asks for no more than the API allows, some for more than a frame pack's half of it, and a run never crosses a page of chunks.
+  let largest = 0;
+  for (const url of series) {
+    const runs = url.split('runs=')[1]!.split(',').map(run => run.split(':') as [string, string, string]);
+    const bytes = runs.reduce((sum, [kind, window, chunks]) => { const [first, last = first] = chunks.split('-').map(Number) as [number, number?]; expect(Math.floor(first / 512)).toBe(Math.floor(last / 512));
+      return sum + (last - first + 1) * tiles.find(tile => tile.kind === kind)!.bytes * Math.min(kind === 'fine' ? 3 : 6, 8 - Number(window) * (kind === 'fine' ? 3 : 6)); }, 0);
+    expect(bytes).toBeLessThanOrEqual(512 * 1024);
+    largest = Math.max(largest, bytes);
+  }
+  expect(largest).toBeGreaterThan(256 * 1024);
+  expect(Math.max(...progress)).toBe(1);
+  expect(progress.at(-1)).toBe(1);
+  for (const [index, frame] of manifest.frames.entries()) for (const tile of tiles) expect([...new Set(await readTiles(db, A, frame.id, tile.kind, tile.tile, tile.tile))], `${frame.id} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]);
+}, 30_000);
+
+it('reads frame by frame the kinds a copy lacks, and all of a run whose copy is not of its frames', async () => {
+  const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frames = manifest.frames.map(frame => frame.id);
+  const stored = async () => { for (const [index, frame] of frames.entries()) for (const tile of tiles) expect([...new Set(await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))], `${frame} ${tile.kind} ${tile.tile}`).toEqual([chunkFill(index, tile.tile)]); };
+  /** `net` whose `/series` answer passes through `change`. */
+  const answering = (change: (layout: { frames: string[]; kinds: Array<{ kind: string; chunkBytes: number; window: number }> }) => unknown) => {
+    const net = network({ buildId: A, series: 3 });
+    return { ...net, fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await net.fetchImpl(input, init);
+      return String(input).endsWith('/series') ? Response.json(change(await response.json() as Parameters<typeof change>[0])) : response;
+    }) as typeof fetch };
+  };
+  // A copy without fine, and with lift chunks of another size: those two kinds come by frame pack, the rest from the copy.
+  const part = answering(layout => ({ ...layout, kinds: layout.kinds.filter(kind => kind.kind !== 'fine').map(kind => kind.kind.startsWith('lift') ? { ...kind, chunkBytes: kind.chunkBytes + 1 } : kind) }));
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW), progress: number[] = [];
+  expect((await syncPack(deps(part.fetchImpl), pack.id, live, value => progress.push(value.done / value.total))).whole).toBe(true);
+  const series = part.seen.filter(url => url.includes('/series/pack')).join(), framed = part.seen.filter(url => url.includes('/pack?spans=')).join();
+  expect(series).toMatch(/overview-\d+:/);
+  expect(series).not.toMatch(/fine:|lift-/);
+  expect(framed).toMatch(/fine:/);
+  expect(framed).toMatch(/lift-\d+:/);
+  expect(framed).not.toMatch(/overview-/);
+  expect(Math.max(...progress)).toBe(1);
+  expect(progress.at(-1)).toBe(1);
+  await stored();
+  await deletePack(deps(part.fetchImpl), pack.id);
+  for (const change of [
+    (layout: { frames: string[] }) => ({ ...layout, frames: layout.frames.slice(1) }),
+    (layout: { kinds: Array<{ window: number }> }) => ({ ...layout, kinds: layout.kinds.map(kind => ({ ...kind, window: 0 })) }),
+    () => ({ frames: 'none' }), () => 'copy', () => null
+  ]) {
+    const odd = answering(change as never), next = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+    expect((await syncPack(deps(odd.fetchImpl), next.id, live)).whole).toBe(true);
+    expect(odd.seen.some(url => url.includes('/series/pack'))).toBe(false);
+    await stored();
+    await deletePack(deps(odd.fetchImpl), next.id);
+  }
+}, 20_000);
+
+it('asks a busy API again, and gives up on one that stays busy', async () => {
+  let busy = 2;
+  const net = network({ buildId: A, status: url => url.includes('/fine/') && busy-- > 0 ? 503 : undefined }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  expect((await syncPack(deps(net.fetchImpl), pack.id, live)).whole).toBe(true);
+  await deletePack(deps(net.fetchImpl), pack.id);
+  const down = network({ buildId: A, status: url => url.includes('/fine/') ? 429 : undefined }), again = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(down.fetchImpl), again.id, live).then(() => 'stored', (error: Error) => error.message);
+    for (let turn = 0; turn < 200; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect(await result).toContain('429');
+  } finally { vi.useRealTimers(); }
+}, 20_000);
+
+it('reads the requests a busy series copy refused frame by frame, and keeps the copy for the rest', async () => {
+  // Every series request is refused until the first has used all its tries; the copy answers from then on.
+  let first = '', tries = 0;
+  const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [BOUNDS] };
+  const net = network({ buildId: A, series: 1, area, status: url => {
+    if (!url.includes('/series/pack') || tries >= 4) return undefined;
+    if ((first ||= url) === url) tries++;
+    return 503;
+  } }), pack = await createPack(db, { id: 'wide', name: 'Wide', ...area }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(net.fetchImpl), pack.id, live);
+    for (let turn = 0; turn < 60; turn++) await vi.advanceTimersByTimeAsync(1_000);
+    expect((await result).whole).toBe(true);
+  } finally { vi.useRealTimers(); }
+  const gaveUp = net.seen.map((url, index) => url === first ? index : -1).filter(index => index >= 0)[3]!;
+  // The refused request's chunks came by frame pack, and requests first made after it gave up still read the copy.
+  expect(net.seen.some(url => /\/data\/[^/]+\/pack\?spans=[^w]/.test(url))).toBe(true);
+  expect(net.seen.filter((url, index) => index > gaveUp && url.includes('/series/pack') && net.seen.indexOf(url) === index).length).toBeGreaterThan(0);
+}, 20_000);

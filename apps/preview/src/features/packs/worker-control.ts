@@ -1,4 +1,4 @@
-import { flagPacks, SHELL_CACHE } from './pack-flag';
+import { flagPacks, SHELL_CACHE } from './pack-shell';
 
 /** How long after the page is shown a new worker's takeover still reloads it. */
 const SHOWN_MS = 3_000;

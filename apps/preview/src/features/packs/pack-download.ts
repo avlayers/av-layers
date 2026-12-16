@@ -1,21 +1,20 @@
-import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
+import { boundsOverlap, type GeographicBounds } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
-import { routePackHeader, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { selectHostFrame } from '@av/client';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
+import { boxRoutePackUrls, routePackUrls, routePackWork, type RoutePackPlanner, type RoutePackRead } from './pack-route';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import { airspaceIndexUrl, packAssets, packAssetUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, hasPoint, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackPoint, type PackStore } from './pack-store';
-import { lonNear } from '../map/mercator';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packMap, PackQuotaError, pointKey, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, trimPacks, withdrawn, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -28,11 +27,8 @@ const PACK_MODELS = 3;
 const API_LANES = { min: 6, start: 12, max: 16 }, EXTRA_LANES = 3, ASSET_LANES = 4, ASSET_TRIES = 3;
 /** Frames this long past still draw: the timeline opens on the current hour. */
 const PAST_FRAME_MS = 3_600_000;
-/** Stored bytes per raw chunk byte, and mean stored bytes per frame of a point forecast (docs/preview-performance.md). */
-const STORED_RATIO = 0.3;
-export const POINT_FRAME_BYTES = 5_600;
 
-interface CatalogEntry { readonly model: string; readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds; readonly latestBuildId?: string; readonly rolledBackFrom?: readonly string[] }
+export interface CatalogEntry { readonly model: string; readonly available: boolean; readonly nominalDxMeters?: number; readonly bounds?: GeographicBounds; readonly latestBuildId?: string; readonly rolledBackFrom?: readonly string[] }
 
 interface PackProgress { readonly done: number; readonly total: number }
 
@@ -49,7 +45,7 @@ export interface PackDownloadDeps {
 const isGlobal = (bounds: GeographicBounds | undefined): boolean => !bounds || bounds[2] - bounds[0] >= 359;
 
 /** The models a pack of `bounds` holds, finest first: the `PACK_MODELS` finest that reach it, and the finest global model when none of those is global. */
-function packModels(catalog: readonly CatalogEntry[], bounds: GeographicBounds): CatalogEntry[] {
+export function packModels(catalog: readonly CatalogEntry[], bounds: GeographicBounds): CatalogEntry[] {
   const reach = catalog.filter(entry => entry.available && entry.latestBuildId && (isGlobal(entry.bounds) || boundsOverlap(entry.bounds, bounds)))
     .sort((a, b) => (a.nominalDxMeters ?? Infinity) - (b.nominalDxMeters ?? Infinity));
   const picked = reach.slice(0, PACK_MODELS), fallback = reach.find(entry => isGlobal(entry.bounds));
@@ -61,7 +57,7 @@ class PackAssetError extends Error {}
 const quota = (error: unknown): never => { throw error instanceof DOMException && error.name === 'QuotaExceededError' ? new PackQuotaError('Storage is full') : error; };
 
 /** One model's current run as the API describes it: what a plan for any area starts from. */
-interface Run {
+export interface Run {
   readonly entry: CatalogEntry;
   readonly root: string;
   readonly latestUrl: string;
@@ -71,7 +67,7 @@ interface Run {
   readonly layout: FrameLayout | null;
 }
 
-interface BuildPlan {
+export interface BuildPlan {
   readonly build: PackBuild;
   readonly root: string;
   readonly latestUrl: string;
@@ -107,7 +103,7 @@ async function storedManifest(response: Response | undefined, buildId: string | 
   } catch { /* refetch */ }
 }
 
-async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
+export async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: AbortSignal): Promise<Run> {
   const latestUrl = `${deps.api}/v1/models/${encodeURIComponent(entry.model)}/latest?expand=manifest`;
   const cached = deps.caches && entry.latestBuildId ? await deps.caches.open(buildCache(entry.latestBuildId)) : null;
   let latest = await cached?.match(latestUrl);
@@ -131,101 +127,6 @@ async function loadRun(deps: EstimateDeps, entry: CatalogEntry, signal: AbortSig
   // A run without a shared layout holds no map data to pack; any other failure is the network's.
   if (response.status !== 404 && !response.ok) throw new Error(`layout ${response.status}`);
   return { entry, root, latestUrl, latest, manifest, layout: response.ok ? parseFrameLayout(new Uint8Array(await response.arrayBuffer())) : null };
-}
-
-/** The most route packs one run stores (a pack is at most 1 MiB, and tens of kilobytes over land): days past the limit are left to the network. */
-const MAX_ROUTE_PACKS = 240;
-/** Steps a box side and a grid cell of route are sampled at to find the grid blocks under them. */
-const BOX_STEPS = 8, LINE_STEPS_PER_CELL = 2;
-
-/** A route pack the planner reads: the URL it is stored under, its block and day, and its value and flag bytes. */
-interface RoutePackRead { readonly url: string; readonly block: string; readonly day: number; readonly bytes: number }
-interface RoutePackPlan { readonly reads: RoutePackRead[]; readonly omitted: string[] }
-const routeBlockKey = (block: string, day: number): string => `${block}@${day}`;
-/**
- * The route packs the planner reads inside the pack, for each local day of the run that has not ended:
- * the grid blocks along the pack's route, or every block its area touches. Days past `MAX_ROUTE_PACKS`
- * are recorded in `omitted` so the pack is never marked whole without them.
- */
-function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack, 'bounds' | 'line'>, now: number): RoutePackPlan {
-  const grid: Grid | undefined = routePackSurface(manifest.surfaces)?.grid;
-  if (!grid) return { reads: [], omitted: [] };
-  try {
-    const geometry = prepareGridGeometry(grid), [west, south, east, north] = pack.bounds, columns = Math.ceil(grid.width / ROUTE_PACK_SIDE), rows = Math.ceil(grid.height / ROUTE_PACK_SIDE);
-    const blocks = new Set<string>();
-    /** The blocks of the four cells around a point: the planner interpolates between them. */
-    const cell = (lat: number, lon: number): [number, number] | null => {
-      const at = geometry.geographicToGrid(lat, lon);
-      if (!at) return null; // Off the projection.
-      const x = grid.wrapLongitude ? ((at.x % grid.width) + grid.width) % grid.width : at.x;
-      return Number.isFinite(x) && Number.isFinite(at.y) ? [x, at.y] : null;
-    };
-    const add = (x0: number, x1: number, y0: number, y1: number) => {
-      const block = (value: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(value / ROUTE_PACK_SIDE)));
-      for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) for (let x = block(x0, columns); x <= block(x1 + 1, columns); x++) blocks.add(`${x},${y}`);
-      // On a grid that wraps, the cell east of the last column is the first: the planner reads it.
-      if (grid.wrapLongitude && x1 + 1 >= grid.width) for (let y = block(y0, rows); y <= block(y1 + 1, rows); y++) blocks.add(`0,${y}`);
-    };
-    if (pack.line?.length) {
-      pack.line.forEach((from, index) => {
-        const to = pack.line![index + 1] ?? from, start = geometry.geographicToGrid(from.lat, from.lon), end = geometry.geographicToGrid(to.lat, to.lon);
-        // Across the seam of a grid that wraps, the columns between the two ends are the few the short way, not the grid's width.
-        const across = start && end ? (grid.wrapLongitude ? ((end.x - start.x + 1.5 * grid.width) % grid.width) - grid.width / 2 : end.x - start.x) : 0;
-        const steps = start && end ? Math.max(1, Math.ceil(Math.hypot(across, end.y - start.y) * LINE_STEPS_PER_CELL) || 1) : 1;
-        // The rectangle between consecutive samples: a leg that passes a block corner reads the block diagonal to both.
-        // A leg across 180° goes the short way.
-        let last: [number, number] | null = null;
-        const east = lonNear(to.lon - from.lon, 0);
-        for (let step = 0; step <= steps; step++) {
-          const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + east * step / steps);
-          if (last && at && Math.abs(at[0] - last[0]) > grid.width / 2) {
-            // Either side of the seam: the rows between the two samples, up to the last column and from the first.
-            const y0 = Math.min(at[1], last[1]), y1 = Math.max(at[1], last[1]);
-            add(Math.max(at[0], last[0]), grid.width - 1, y0, y1); add(0, Math.min(at[0], last[0]), y0, y1);
-            last = null;
-          }
-          if (at) add(Math.min(at[0], last?.[0] ?? at[0]), Math.max(at[0], last?.[0] ?? at[0]), Math.min(at[1], last?.[1] ?? at[1]), Math.max(at[1], last?.[1] ?? at[1]));
-          last = at;
-        }
-      });
-    } else {
-      const span = west <= east ? east - west : east + 360 - west;
-      const cells: Array<[number, number]> = [];
-      for (let i = 0; i <= BOX_STEPS; i++) for (let j = 0; j <= BOX_STEPS; j++) {
-        const at = cell(south + (north - south) * j / BOX_STEPS, lonNear(west + span * i / BOX_STEPS, 0));
-        if (at) cells.push(at);
-      }
-      if (!cells.length) return { reads: [], omitted: [] };
-      const xs = cells.map(at => at[0]), ys = cells.map(at => at[1]);
-      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-      if (span <= 180 && grid.wrapLongitude && maxX - minX > grid.width / 2) {
-        add(0, Math.max(...xs.filter(x => x < grid.width / 2)), minY, maxY);
-        add(Math.min(...xs.filter(x => x >= grid.width / 2)), grid.width - 1, minY, maxY);
-      } else {
-        add(minX, maxX, minY, maxY);
-      }
-    }
-    const reads: RoutePackRead[] = [], omitted: string[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
-    const native = routePackSurface(manifest.surfaces)?.kind === 'fine' ? manifest.surfaces.find(surface => surface.kind === 'native') : undefined;
-    const categorical = native ? ROUTE_NATIVE_LAYERS.filter(layer => manifest.layers.includes(layer)).length : 0;
-    const bytesPerFrame = new Map([...blocks].map(block => {
-      const at = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, at);
-      return [block, routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, at).length) : 0)];
-    }));
-    const frames = renderedFrames(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
-    routePackDays(frames, grid).forEach(([first, count], day) => {
-      const hasHost = hostIndex >= first && hostIndex < first + count;
-      if (!hasHost && Date.parse(frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS) return;
-      if (reads.length + blocks.size > MAX_ROUTE_PACKS) {
-        for (const block of blocks) omitted.push(routeBlockKey(block, day));
-        return;
-      }
-      for (const block of blocks) {
-        reads.push({ url: `${root}/route-pack?block=${block}&day=${day}&version=2`, block, day, bytes: bytesPerFrame.get(block)! * count });
-      }
-    });
-    return { reads, omitted };
-  } catch { return { reads: [], omitted: [] }; }
 }
 
 function plannedFrames(manifest: Run['manifest'], at: number): ReturnType<typeof renderedFrames> {
@@ -275,9 +176,8 @@ function missingTileClasses(frames: readonly string[], spans: readonly PackSpan[
   }
   return result;
 }
-
 /** What holding `run` for the pack takes, or null when the run has no map data inside it. */
-function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number): BuildPlan | null {
+export function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number, planRoute: RoutePackPlanner): BuildPlan | null {
   const { manifest, root, layout } = run;
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   if (!native || !fine || !layout) return null;
@@ -285,7 +185,7 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   const shown = plannedFrames(manifest, now);
   if (!tiles.length || !shown.length) return null;
   const frames = shown.map(frame => frame.id);
-  const route = routePackUrls(root, manifest, pack, now);
+  const route = planRoute(root, manifest, pack, now);
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
     root, frames, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
@@ -303,7 +203,7 @@ async function recordWithdrawals(deps: EstimateDeps, ids?: readonly string[]) {
   announce();
 }
 
-async function catalogOf(deps: EstimateDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
+export async function catalogOf(deps: EstimateDeps, signal: AbortSignal): Promise<{ text: string; models: CatalogEntry[] }> {
   const response = await ask(deps, `${deps.api}/v1/catalog`, signal);
   if (!response.ok) throw new Error(`catalog ${response.status}`);
   const text = await response.text();
@@ -312,99 +212,10 @@ async function catalogOf(deps: EstimateDeps, signal: AbortSignal): Promise<{ tex
   return { text, models };
 }
 
-/** How long an estimator trusts the catalog it read. */
-const ESTIMATE_CATALOG_MS = 60_000;
-
-/** Incremental forecast storage estimate for one pack: uncached tiles, route packs, points, and overlapping-run headroom. */
-interface WeatherEstimate {
-  /** Incremental forecast bytes to store now: `tiles + route + points`. */
-  readonly weather: number;
-  /** Overlapping-run headroom reserved while a refresh holds old and new runs side by side. */
-  readonly headroom: number;
-  readonly tiles: number;
-  readonly route: number;
-  readonly points: number;
-}
-
-type EstimateDeps = ApiDeps & {
+export type EstimateDeps = ApiDeps & {
   readonly caches?: CacheStorage;
   readonly store?: PackStore | (() => Promise<PackStore>);
 };
-
-type EstimatePack = Pick<Pack, 'bounds' | 'detail'> & Partial<Pick<Pack, 'line' | 'points'>>;
-
-/**
- * Estimates the incremental bytes the forecasts of an area would store, deduping tiles, route packs,
- * and point forecasts already held locally. It reads the catalog once a minute and each run once,
- * so dragging the frame costs no network request.
- */
-export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal: AbortSignal) => Promise<WeatherEstimate> {
-  const now = deps.now ?? Date.now, never = new AbortController().signal, runs = new Map<string, Promise<Run>>();
-  let catalog: { at: number; models: Promise<CatalogEntry[]> } | undefined;
-  return async (pack, signal) => {
-    if (!catalog || now() - catalog.at > ESTIMATE_CATALOG_MS) {
-      const read = catalog = { at: now(), models: catalogOf(deps, never).then(body => body.models) };
-      read.models.catch(() => { if (catalog === read) catalog = undefined; });
-    }
-    const plans = (await Promise.all(packModels(await catalog.models, pack.bounds).map(async entry => {
-      const key = `${entry.model} ${entry.latestBuildId}`;
-      let run = runs.get(key);
-      if (!run) { runs.set(key, run = loadRun(deps, entry, never)); run.catch(() => runs.delete(key)); }
-      return planRun(await run, pack, now());
-    }))).filter((plan): plan is BuildPlan => plan !== null);
-    signal.throwIfAborted();
-    const db = typeof deps.store === 'function' ? await deps.store().catch(() => null) : (deps.store ?? null);
-    const cacheNames = deps.caches ? new Set(await deps.caches.keys().catch(() => [] as string[])) : new Set<string>();
-    const uniquePoints: PackPoint[] = [];
-    if (pack.points?.length) {
-      const seen = new Set<string>();
-      for (const point of pack.points) {
-        const key = pointKey(point);
-        if (!seen.has(key)) { seen.add(key); uniquePoints.push(point); }
-      }
-    }
-    let tiles = 0, route = 0, points = 0;
-    for (const plan of plans) {
-      const { buildId } = plan.build;
-      let missingRawBytes = plan.rawBytes;
-      if (db) {
-        const held = await storedTiles(db, buildId);
-        if (held.size > 0) {
-          missingRawBytes = 0;
-          for (const frame of plan.frames) {
-            for (const span of plan.spans) {
-              for (let tile = span.first; tile <= span.last; tile++) {
-                if (!held.has(tileKey(frame, span.kind, tile))) missingRawBytes += span.bytes;
-              }
-            }
-          }
-        }
-      }
-      tiles += missingRawBytes * STORED_RATIO;
-      if (plan.extras.length) {
-        const cacheName = buildCache(buildId);
-        let cachedUrls: Set<string> | undefined;
-        if (deps.caches && cacheNames.has(cacheName)) {
-          const cache = await deps.caches.open(cacheName);
-          cachedUrls = new Set((await cache.keys()).map(({ url }) => url));
-        }
-        for (const extra of plan.extras) {
-          if (!cachedUrls || (!cachedUrls.has(extra.url) && !cachedUrls.has(extra.url.replace('&version=2', '')))) {
-            route += extra.bytes;
-          }
-        }
-      }
-      if (uniquePoints.length) {
-        for (const point of uniquePoints) {
-          if (!db || !(await hasPoint(db, buildId, point))) points += plan.pointFrames * POINT_FRAME_BYTES;
-        }
-      }
-    }
-    signal.throwIfAborted();
-    const weather = tiles + route + points;
-    return { weather, headroom: weather, tiles, route, points };
-  };
-}
 
 const spanBytes = (span: PackSpan): number => (span.last - span.first + 1) * span.bytes;
 /**
@@ -469,58 +280,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   } }));
   // The planner's data: small stored objects, so it downloads beside the forecast hours, not ahead of them. A request
   // waits on its storage reads however many packs it names, so the packs of a day go as many together as the API takes.
-  const beside: typeof work = [], missingRoute = new Set<string>(plan.omittedRouteBlocks);
-  let legacyPacks = false;
-  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(url.replace('&version=2', '')));
-  const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
-    if (legacyPacks) return { response: await ask(deps, url.replace('&version=2', ''), lane), legacy: true };
-    const response = await ask(deps, url, lane);
-    if (response.status !== 400) return { response, legacy: false };
-    const problem = await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null;
-    if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
-    void response.body?.cancel().catch(() => {});
-    legacyPacks = true;
-    return { response: await ask(deps, url.replace('&version=2', ''), lane), legacy: true };
-  };
-  const alone = async (pack: RoutePackRead, lane: AbortSignal) => {
-    if (await hasPack(pack.url)) return;
-    const { response, legacy } = await routeRequest(pack.url, lane);
-    if (response.ok) await cache.put(legacy ? pack.url.replace('&version=2', '') : pack.url, response).catch(quota);
-    else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${pack.url}`);
-    else {
-      void response.body?.cancel().catch(() => {});
-      missingRoute.add(routeBlockKey(pack.block, pack.day));
-    }
-  };
-  let together = true;
-  for (let from = 0; from < plan.extras.length;) {
-    let to = from, bytes = 0;
-    while (to < plan.extras.length && to - from < ROUTE_PACKS_MAX && plan.extras[to]!.day === plan.extras[from]!.day && (to === from || bytes + plan.extras[to]!.bytes <= ROUTE_PACKS_MAX_BYTES)) bytes += plan.extras[to++]!.bytes;
-    const group = plan.extras.slice(from, to);
-    from = to;
-    beside.push({ steps: group.length, run: async lane => {
-      const missing: RoutePackRead[] = [];
-      for (const pack of group) if (!await hasPack(pack.url)) missing.push(pack);
-      if (missing.length > 1 && together) {
-        const { response, legacy } = await routeRequest(`${plan.root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}&version=2`, lane);
-        if (response.ok) {
-          const packs = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), missing.length);
-          // Each pack is stored under the URL the planner asks for it by: it must be that block's, of this run.
-          for (const [index, pack] of missing.entries()) {
-            const { buildId: of, block } = routePackHeader(packs[index]!);
-            if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await cache.put(legacy ? pack.url.replace('&version=2', '') : pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
-          }
-          return;
-        }
-        void response.body?.cancel().catch(() => {});
-        // An API without the route, or one that will not take these together: one pack a request from here on. A busy
-        // one says nothing of the route: these packs are asked for alone, each with its own tries.
-        if (response.status < 500 && response.status !== 429) together = false;
-      }
-      for (const pack of missing) await alone(pack, lane);
-    } });
-  }
+  const { items: beside, missing: missingRoute } = routePackWork(cache, plan.root, buildId, plan.extras, plan.omittedRouteBlocks, (url, lane) => ask(deps, url, lane));
   /** Whether the API answered a chunk absent, and whether any chunk was stored: a run with chunks absent and none on the device is gone. */
   let absent = false, wrote = false;
   const held = await storedTiles(deps.store, buildId);
@@ -812,7 +572,7 @@ class PackChangedError extends Error { override name = 'PackChangedError'; }
  * forecasts and the basemap files. A first download, a resumed one and a refresh are the same call.
  * Chunks already stored are kept, so an interrupted call costs only the requests in flight.
  */
-export async function syncPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
+async function syncPackWith(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void, planRoute: RoutePackPlanner): Promise<Pack> {
   const now = deps.now ?? Date.now;
   const first = await deps.store.get('packs', id);
   if (!first) throw new PackChangedError(`No pack ${id}`);
@@ -861,7 +621,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
         }
       }
     }
-    const route = routePackUrls(root, resolved, pack, now());
+    const route = planRoute(root, resolved, pack, now());
     if (route.omitted.length) return false;
     for (const item of route.reads) {
       if (!cachedUrls.has(item.url) && !cachedUrls.has(item.url.replace('&version=2', ''))) return false;
@@ -871,7 +631,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const missing = (await Promise.all(wanted.map(async entry => await holds(entry.model, entry.latestBuildId) ? null : entry))).filter((entry): entry is CatalogEntry => entry !== null);
   const runs = await Promise.all(missing.map(entry => loadRun(deps, entry, signal)));
   const plans = (await Promise.all(runs.map(async run => {
-    const plan = planRun(run, pack, now());
+    const plan = planRun(run, pack, now(), planRoute);
     // A lagging catalog may have sent us to a different run, already complete on this device.
     return plan && (run.entry.latestBuildId === plan.build.buildId || !await holds(run.entry.model, plan.build.buildId)) ? plan : null;
   }))).filter((plan): plan is BuildPlan => plan !== null);
@@ -984,6 +744,21 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     const all = await sweepPackStore(deps.store, deps.caches, now());
     return all.find(item => item.id === id) ?? pack;
   } finally { announce(); }
+}
+
+/**
+ * Brings the pack `id` up to date: downloads the current run of each of its models that it does
+ * not hold, beside the runs it holds; marks each held once complete; then stores the launches'
+ * forecasts and the basemap files. A first download, a resumed one and a refresh are the same call.
+ * Chunks already stored are kept, so an interrupted call costs only the requests in flight.
+ */
+export function syncPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
+  return syncPackWith(deps, id, signal, onProgress, routePackUrls);
+}
+
+/** Standalone launch sync: uses box-only route planning so `launches.html` drops route polyline sampling. */
+export function syncLaunchPack(deps: PackDownloadDeps, id: string, signal: AbortSignal, onProgress: (progress: PackProgress) => void = () => {}): Promise<Pack> {
+  return syncPackWith(deps, id, signal, onProgress, boxRoutePackUrls);
 }
 
 /** Save launch details on the latest stored row. A new pack starts empty until sync fills it. */

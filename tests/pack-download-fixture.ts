@@ -1,0 +1,157 @@
+import { vi } from 'vitest';
+import type { GeographicBounds } from '@av/contracts/geometry';
+import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
+import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
+import { packTiles } from '@av/client/pack-plan';
+import { renderedFrames } from '@av/contracts/publication';
+import { fixturePointSample, fixtureProfileResponse } from './client-point-fixture';
+import { fixtureLatest, fixtureManifestV5 } from './forecast-fixture';
+
+export const API = 'https://api.test';
+export const BOUNDS: GeographicBounds = [6, 45, 7, 46];
+export const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000';
+export const B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
+export const NOW = Date.parse('2026-10-30T00:30:00.000Z');
+export const sha = 'a'.repeat(64);
+export const live = new AbortController().signal;
+
+const shards = [{ bytes: 1, count: 1 }];
+export const manifests = new Map<string, ReturnType<typeof fixtureManifestV5>>();
+
+export const manifestOf = (buildId: string, cycle = '2026-10-30T00:00:00.000Z') =>
+  manifests.get(buildId) ?? manifests.set(buildId, fixtureManifestV5({ buildId, cycle, mapData: { sha256: sha, bytes: 100 } })).get(buildId)!;
+
+export const gridsOf = (manifest: ReturnType<typeof manifestOf>) => ({
+  native: manifest.surfaces.find(surface => surface.kind === 'native')!.grid,
+  fine: manifest.surfaces.find(surface => surface.kind === 'fine')!.grid
+});
+
+export const layoutOf = (manifest: ReturnType<typeof manifestOf>): FrameLayout => {
+  const { native, fine } = gridsOf(manifest);
+  return {
+    version: 5, levels: 4, tileSize: 16, fineTileSize: 64, wind: shards, fine: shards,
+    overview: overviewStrides(native).map(stride => ({ stride, shards })),
+    lift: liftOverviewStrides(fine).map(stride => ({ stride, shards })),
+    fields: [{ layer: 'precip-rate', scale: 100, offset: 0, levels: fieldStrides(native).map(stride => ({ stride })), shards }]
+  };
+};
+
+/** `caches` held in memory. */
+export function cacheStorage() {
+  const stores = new Map<string, Map<string, Response>>();
+  const storage = {
+    stores,
+    open: async (name: string) => {
+      const store = stores.get(name) ?? stores.set(name, new Map()).get(name)!;
+      return {
+        match: async (url: string) => store.get(url)?.clone(),
+        put: async (url: string, response: Response) => { store.set(url, response); },
+        keys: async () => [...store.keys()].map(url => ({ url })),
+        delete: async (url: string) => store.delete(url)
+      } as unknown as Cache;
+    },
+    keys: async () => [...stores.keys()],
+    delete: async (name: string) => stores.delete(name)
+  };
+  return storage as typeof storage & CacheStorage;
+}
+
+/** The byte a chunk of a frame is filled with. */
+export const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) % 251;
+
+/** A route pack of no layers that names its run, block and day. */
+export const routePackBytes = (buildId: string, block: string, day: string): Uint8Array<ArrayBuffer> =>
+  encodeRoutePack({
+    version: 1, buildId, block: block.split(',').map(Number) as [number, number],
+    columns: 1, rows: 1, frames: [`day-${day}`], layers: [], scales: [], values: new Int16Array(0), flags: new Uint8Array(0)
+  }) as Uint8Array<ArrayBuffer>;
+
+interface PackNetworkState {
+  buildId: string;
+  packs?: boolean;
+  series?: number;
+  routePacks?: boolean | 'swapped' | 'none';
+  area?: { bounds: GeographicBounds; detail: GeographicBounds[] };
+  cycle?: string;
+  catalog?: unknown[];
+  rolledBackFrom?: string[];
+  fail?: (url: string) => boolean;
+  status?: (url: string) => number | undefined;
+}
+
+/** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
+export function createPackNetwork(tileJsonUrl: string) {
+  return function network(state: PackNetworkState) {
+    const seen: string[] = [], past: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      seen.push(url);
+      if (init?.cache === 'no-store') past.push(url);
+      if (state.fail?.(url)) throw new TypeError('Failed to fetch');
+      const status = state.status?.(url);
+      if (status) return new Response(null, { status });
+      const manifest = manifestOf(state.buildId, state.cycle), root = `${API}/v1/models/gfs/runs/${state.buildId}`;
+      if (url === `${API}/v1/catalog`) return Response.json({ models: state.catalog ?? [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: state.buildId }] });
+      if (url === `${API}/v1/models/gfs/latest?expand=manifest`) {
+        const latest = fixtureLatest(manifest, API);
+        return Response.json({ ...latest, pointer: { ...latest.pointer, rolledBackFrom: state.rolledBackFrom } });
+      }
+      if (url === `${root}/data-layout`) return Response.json(layoutOf(manifest));
+      const frames = manifest.frames.map(frame => frame.id);
+      let planned: ReturnType<typeof packTiles> | undefined;
+      const tiles = () => planned ??= packTiles(layoutOf(manifest), gridsOf(manifest), state.area?.bounds ?? BOUNDS, { detail: state.area?.detail });
+      const span = (frame: string, kind: string, first: number, last: number): Uint8Array => {
+        const bytes = tiles().find(tile => tile.kind === kind)!.bytes, body = new Uint8Array((last - first + 1) * bytes);
+        for (let tile = first; tile <= last; tile++) body.fill(chunkFill(frames.indexOf(frame), tile), (tile - first) * bytes, (tile - first + 1) * bytes);
+        return body;
+      };
+      // A run with a series copy, which never holds native wind: fine in windows of `state.series` frames and the other kinds in twice as many, each chunk as its frames in order.
+      const size = (kind: string) => state.series! * (kind === 'fine' ? 1 : 2);
+      if (state.series && url === `${root}/series`) return Response.json({ frames, kinds: [...new Set(tiles().map(tile => tile.kind))].filter(kind => kind !== 'wind').map(kind => ({ kind, chunkBytes: tiles().find(tile => tile.kind === kind)!.bytes, window: size(kind) })) });
+      const windowed = /\/series\/pack\?runs=(.+)$/.exec(url);
+      if (state.series && url.startsWith(root) && windowed) {
+        const body = windowed[1]!.split(',').flatMap(run => {
+          const [kind, window, chunks] = run.split(':') as [string, string, string], [first, last = first] = chunks.split('-').map(Number) as [number, number?];
+          const within = frames.slice(Number(window) * size(kind), (Number(window) + 1) * size(kind));
+          return kind === 'wind' || !within.length ? [NaN] : Array.from({ length: last - first + 1 }, (_, i) => within.flatMap(frame => [...span(frame, kind, first + i, first + i)])).flat();
+        });
+        // The API's limits: 32 runs, a 2,048-character query, 512 KiB; and no native wind or window past the last.
+        if (windowed[1]!.length > 2048 || windowed[1]!.split(',').length > 32 || body.length > 512 * 1024) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
+        return body.some(Number.isNaN) ? Response.json({ title: 'unknown-resource' }, { status: 404 }) : new Response(Uint8Array.from(body));
+      }
+      const pack = /\/data\/([^/]+)\/pack\?spans=(.+)$/.exec(url);
+      if (url.startsWith(root) && pack) {
+        // A frame pack is 404 when the API has no such route, or lacks any span it names.
+        const spans = pack[2]!.split(',').map(item => /^([a-z0-9-]+):(\d+)(?:-(\d+))?$/.exec(item)!), urls = spans.map(item => `${root}/data/${pack[1]}/${item[1]}/${item[2]}${item[3] ? `-${item[3]}` : ''}`);
+        // What a test says of a span holds for the pack that names it.
+        if (urls.some(item => state.fail?.(item))) throw new TypeError('Failed to fetch');
+        const refused = urls.map(item => state.status?.(item)).find(Boolean);
+        if (state.packs === false) return Response.json({ title: 'not-found' }, { status: 404 });
+        if (refused) return Response.json({ title: 'unknown-resource' }, { status: refused });
+        return new Response(Uint8Array.from(spans.flatMap(item => [...span(pack[1]!, item[1]!, Number(item[2]), Number(item[3] ?? item[2]))])));
+      }
+      const chunk = /\/data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/.exec(url);
+      if (url.startsWith(root) && chunk) return new Response(span(chunk[1]!, chunk[2]!, Number(chunk[3]), Number(chunk[4] ?? chunk[3])) as Uint8Array<ArrayBuffer>);
+      if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
+      // Route packs, alone and (`state.routePacks`) several of a day together, at most 8, each as its length and its bytes.
+      const routePack = (block: string, day: string) => routePackBytes(state.buildId, block, day);
+      const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)(?:&version=2)?$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url);
+      if (state.routePacks !== 'none' && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!));
+      if (state.routePacks && state.routePacks !== 'none' && url.startsWith(root) && together) {
+        const blocks = together[1]!.split(';');
+        // The API's limits: 8 different blocks, of 512 KiB of values together.
+        const grid = routePackSurface(manifest.surfaces)!.grid, count = routePackDays(renderedFrames(manifest), grid)[Number(together[2])]![1], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
+        const bytes = blocks.reduce((sum, block) => { const [across, down] = routePackCells(grid, block.split(',').map(Number) as [number, number]); return sum + routePackDataBytes(layers, count, across * down); }, 0);
+        if (blocks.length > 8 || new Set(blocks).size !== blocks.length || bytes > ROUTE_PACKS_MAX_BYTES) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
+        if (state.routePacks === 'swapped') blocks.reverse();
+        return new Response(joinRoutePacks(blocks.map(block => routePack(block, together[2]!))));
+      }
+      if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
+      if (url.startsWith(`${root}/profile?`)) return Response.json(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
+      if (url === tileJsonUrl) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
+      if (url.startsWith(API)) return new Response(null, { status: 404 });
+      return new Response('asset');
+    });
+    return { fetchImpl, seen, past };
+  };
+}
