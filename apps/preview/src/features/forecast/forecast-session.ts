@@ -147,56 +147,74 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const handed = handedLatest;
     handed.result.then(fetched => { if (handedLatest === handed) { handedLatest = null; cacheBuild(fetched); } }, () => { if (handedLatest === handed) handedLatest = null; });
   }
+  function buildCacheKey(model: ModelId, buildId: string): string { return `${model}\0${buildId}`; }
+  function matchesCatalogEntry(candidate: PinnedBuild, entry: CatalogModelEntry | undefined): boolean {
+    if (!entry) return true;
+    if (entry.latestBuildId !== undefined) return candidate.manifest.buildId === entry.latestBuildId;
+    if (entry.cycle !== undefined) return candidate.manifest.cycle === entry.cycle || Date.parse(candidate.manifest.cycle) === Date.parse(entry.cycle);
+    return true;
+  }
   /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
   function cacheBuild(fetched: PinnedBuild): void {
     const now = options.now();
-    if (!expired && !destroyed && fetched.expiresAtMs > now) cachedBuilds.set(fetched.manifest.model, { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
-  }
-
-  const autoApi: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
-    async catalog(reqOptions) {
-      const now = options.now();
-      if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
-      if (!sharedCatalog) {
-        // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
-        // A stalled request holds the attempts until its own timeout and retry.
-        catalogAbort?.abort(); catalogAbort = new AbortController();
-        const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
-        const pending: Promise<CatalogModelEntry[]> = source.then(models => {
-          if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
-          return models;
-        }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
-        pending.catch(() => undefined);
-        sharedCatalog = pending;
-      }
-      return untilAborted(sharedCatalog, reqOptions?.signal);
-    },
-    async latest(model, reqOptions) {
-      const now = options.now();
-      if (!expired && build?.manifest.model === model && build.expiresAtMs > now) return build;
-      const entry = cachedBuilds.get(model);
-      if (entry && entry.cacheExpiresAtMs > now && entry.build.expiresAtMs > now) return entry.build;
-      if (handedLatest?.model === model) {
-        try { return await untilAborted(handedLatest.result, reqOptions?.signal); }
-        catch (error) { if (reqOptions?.signal?.aborted) throw error; }
-      }
-      const fetched = await api.latest(model, reqOptions);
-      if (!reqOptions?.signal?.aborted) cacheBuild(fetched);
-      return fetched;
-    },
-    sample(targetBuild, reqOptions) {
-      return api.sample(targetBuild, reqOptions);
+    if (!expired && !destroyed && fetched.expiresAtMs > now) {
+      cachedBuilds.set(buildCacheKey(fetched.manifest.model, fetched.manifest.buildId), { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
     }
-  };
+  }
+  function cachedBuildFor(model: ModelId, catalogEntry: CatalogModelEntry | undefined, now: number): PinnedBuild | null {
+    if (!expired && build?.manifest.model === model && build.expiresAtMs > now && matchesCatalogEntry(build, catalogEntry)) return build;
+    if (catalogEntry?.latestBuildId !== undefined) {
+      const entry = cachedBuilds.get(buildCacheKey(model, catalogEntry.latestBuildId));
+      return entry && entry.cacheExpiresAtMs > now && entry.build.expiresAtMs > now ? entry.build : null;
+    }
+    let best: { build: PinnedBuild; cacheExpiresAtMs: number } | null = null;
+    for (const entry of cachedBuilds.values()) {
+      if (entry.build.manifest.model !== model || entry.cacheExpiresAtMs <= now || entry.build.expiresAtMs <= now) continue;
+      if (!matchesCatalogEntry(entry.build, catalogEntry)) continue;
+      if (!best || entry.cacheExpiresAtMs > best.cacheExpiresAtMs) best = entry;
+    }
+    return best?.build ?? null;
+  }
+  async function autoCatalog(reqOptions?: { signal?: AbortSignal }): Promise<CatalogModelEntry[]> {
+    const now = options.now();
+    if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
+    if (!sharedCatalog) {
+      // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
+      // A stalled request holds the attempts until its own timeout and retry.
+      catalogAbort?.abort(); catalogAbort = new AbortController();
+      const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
+      const pending: Promise<CatalogModelEntry[]> = source.then(models => {
+        if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+        return models;
+      }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
+      pending.catch(() => undefined);
+      sharedCatalog = pending;
+    }
+    return untilAborted(sharedCatalog, reqOptions?.signal);
+  }
+  async function latestForAuto(model: ModelId, resolvedCatalog: readonly CatalogModelEntry[] | null, reqOptions?: { signal?: AbortSignal }): Promise<PinnedBuild> {
+    const now = options.now();
+    const models = resolvedCatalog ?? (cachedCatalog && cachedCatalog.expiresAtMs > now ? cachedCatalog.models : null);
+    const catalogEntry = models?.find(entry => entry.model === model);
+    const cached = cachedBuildFor(model, catalogEntry, now);
+    if (cached) return cached;
+    if (handedLatest?.model === model) {
+      try {
+        const handed = await untilAborted(handedLatest.result, reqOptions?.signal);
+        if (handed.expiresAtMs > options.now() && matchesCatalogEntry(handed, catalogEntry)) return handed;
+      } catch (error) { if (reqOptions?.signal?.aborted) throw error; }
+    }
+    const fetched = await api.latest(model, reqOptions);
+    if (!reqOptions?.signal?.aborted) cacheBuild(fetched);
+    return fetched;
+  }
 
   function setPending(pending: ModelId | null): void { pendingModel = pending; writer.forecast({ pendingModel: pending }); }
   function commitBuild(next: PinnedBuild, frame: string | null, fromAuto: boolean): void {
     cancelPoll();
     build = next; selectedFrame = frame; expired = false; buildFromAuto = fromAuto; failed = false;
     const now = options.now();
-    if (next.expiresAtMs > now) {
-      cachedBuilds.set(next.manifest.model, { build: next, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
-    }
+    cacheBuild(next);
     writer.forecast({ build: next, selectedFrame: frame, expired: false });
     traceMark('av:metadata-ready', { frame, layer: null, buildId: next.manifest.buildId });
     offered = null; writer.notices({ newRun: '', newRunState: 'offered' });
@@ -253,11 +271,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     // No run answered and one failed in transit: that reads as no network, not as no coverage here.
     let reached = false, lost = false, requestError: unknown;
     const failedRequest = (error: unknown): never => { requestError = error; throw error; };
-    const tracked: typeof autoApi = {
-      ...autoApi,
-      catalog: reqOptions => autoApi.catalog(reqOptions).catch(failedRequest),
-      latest: (model, reqOptions) => (fresh ? api : autoApi).latest(model, reqOptions)
-        .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); })
+    let resolvedCatalog: readonly CatalogModelEntry[] | null = null;
+    const tracked: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
+      catalog: reqOptions => autoCatalog(reqOptions).then(models => { resolvedCatalog = models; return models; }, failedRequest),
+      latest: (model, reqOptions) => (fresh ? api.latest(model, reqOptions) : latestForAuto(model, resolvedCatalog, reqOptions))
+        .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); }),
+      sample: (targetBuild, reqOptions) => api.sample(targetBuild, reqOptions)
     };
     try {
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
