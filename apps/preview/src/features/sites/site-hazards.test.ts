@@ -165,6 +165,93 @@ it('prioritizes selected and saved launches ahead of nearer sites before batch s
   hazards.cancel();
 });
 
+it('notifies changed() with samplesPending false on /samples rejection and schedules a re-entrant key change', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn()
+    .mockRejectedValueOnce(new Error('network'))
+    .mockResolvedValueOnce(result(frame('f2')));
+  const pendingDuringNotify: boolean[] = [];
+  let swapped = false;
+  const hazards: SiteHazards = new SiteHazards({ samples } as never, () => {
+    pendingDuringNotify.push(hazards.samplesPending);
+    if (!swapped) {
+      swapped = true;
+      // Re-entrant key change during notify must not be suppressed.
+      hazards.update(build, 'f2', [site]);
+    }
+  });
+  hazards.update(build, 'f1', [site]);
+  expect(hazards.samplesPending).toBe(true);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(pendingDuringNotify).toEqual([false]);
+  expect(hazards.samplesPending).toBe(true);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(2);
+  expect(hazards.mark(site)).toBe('clear');
+  expect(hazards.samplesPending).toBe(false);
+  hazards.cancel();
+});
+
+it('caps candidate scanning at 512 unique visible sites so large views do not thrash the LRU cache', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, request: { points: GeoPoint[] }) => ({
+    points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1')] } }))
+  }));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 600 }, (_, i) => ({ lat: 46 + i / 10_000, lon: 7 }));
+
+  // 10 batches of 51 (= 510) + 1 batch of 2 (= 512).
+  for (let pass = 0; pass < 11; pass++) {
+    hazards.update(build, 'f1', sites);
+    await vi.advanceTimersByTimeAsync(600);
+  }
+  expect(samples).toHaveBeenCalledTimes(11);
+  expect((samples.mock.calls[10]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(510, 512));
+  expect(hazards.evaluated(sites[0]!)).toBe(true);
+  expect(hazards.evaluated(sites[511]!)).toBe(true);
+  expect(hazards.evaluated(sites[512]!)).toBe(false);
+
+  // Additional passes do not fetch sites[512..] or evict any of the top 512 cached sites.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(11);
+  expect(hazards.evaluated(sites[0]!)).toBe(true);
+  expect(hazards.evaluated(sites[511]!)).toBe(true);
+  hazards.cancel();
+});
+
+it('cancels an in-flight /samples batch when panning to a fully-cached viewport', async () => {
+  vi.useFakeTimers();
+  const viewA = [{ lat: 46.5, lon: 7.5 }];
+  const viewB = [{ lat: 46.0, lon: 7.0 }];
+  let viewASignal: AbortSignal | undefined;
+  const samples = vi.fn((_build: unknown, request: { points: GeoPoint[]; signal: AbortSignal }) => {
+    if (request.points[0] === viewA[0]) {
+      viewASignal = request.signal;
+      return new Promise(() => {});
+    }
+    return Promise.resolve(result(frame('f1')));
+  });
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+
+  // Populate cache with viewB.
+  hazards.update(build, 'f1', viewB);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.evaluated(viewB[0]!)).toBe(true);
+
+  // Start an in-flight batch for uncached viewA.
+  hazards.update(build, 'f1', viewA);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(viewASignal?.aborted).toBe(false);
+  expect(hazards.samplesPending).toBe(true);
+
+  // Pan back to fully-cached viewB: viewA's in-flight request must be aborted.
+  hazards.update(build, 'f1', viewB);
+  expect(viewASignal?.aborted).toBe(true);
+  expect(hazards.samplesPending).toBe(false);
+  hazards.cancel();
+});
+
 it('rejects late old-build results and cancels requests on disposal', async () => {
   vi.useFakeTimers();
   let finish!: (value: ReturnType<typeof result>) => void;

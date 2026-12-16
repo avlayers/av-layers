@@ -93,7 +93,7 @@ export class SiteHazards {
   private failed = '';
   private failedUntil = 0;
   private readable = false;
-  private notifying = false;
+  private notifyingKey: string | null = null;
   /** The map gust reader, once its chunk has loaded. */
   reader: GustReader | null = null;
   private loader: Promise<GustReader> | null = null;
@@ -142,27 +142,29 @@ export class SiteHazards {
   /** `gust` reads the map's gust for `reader` while it is given (wind on at z6+, not peeking). */
   update(build: PinnedBuild | null, frame: string | null, sites: readonly GeoPoint[], reader: GustRead | null = null, priority?: SitePriority): void {
     const key = build && frame ? `${build.manifest.buildId}|${frame}` : '';
-    if (key !== this.key) {
+    const changedKey = key !== this.key;
+    if (changedKey) {
       this.cancel(); this.key = key; this.values.clear(); this.failed = ''; this.failedUntil = 0;
       this.reader?.clear(); this.lone = this.now() - this.since > GUST_SETTLE_MS; this.since = this.now();
     }
     this.readable = !!build && !!frame && layersOf(build).every(layer => build.manifest.layers.includes(layer));
     if (!build || !frame || !this.readable) { this.stopGust(); return; }
     this.readGust(build, frame, reader);
-    if (this.notifying) return;
+    if (!changedKey && this.notifyingKey === key) return;
     const layers = layersOf(build);
     const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
     const ordered = prioritize(sites, priority);
     const points: GeoPoint[] = [], seen = new Set<string>();
     for (const point of ordered) {
-      if (points.length >= limit) break;
+      if (points.length >= limit || seen.size >= MAX_CACHED_SITES) break;
       const id = spotKey(point);
-      if (this.values.has(id) || seen.has(id)) continue;
+      if (seen.has(id)) continue;
       seen.add(id);
-      points.push(point);
+      if (!this.values.has(id)) points.push(point);
     }
     const wanted = points.map(spotKey).join('|');
-    if (!points.length || wanted === this.asked || (wanted === this.failed && this.now() < this.failedUntil)) return;
+    if (wanted && wanted === this.asked) return;
+    if (!points.length || (wanted === this.failed && this.now() < this.failedUntil)) { this.cancelSamples(); return; }
     this.cancelSamples();
     this.asked = wanted;
     this.timer = setTimeout(() => {
@@ -190,8 +192,14 @@ export class SiteHazards {
         }
         if (this.failed === wanted) { this.failed = ''; this.failedUntil = 0; }
         if (this.request === request) { this.request = null; this.asked = ''; }
-        this.notify();
-      }, () => { if (!request.signal.aborted && this.key === key) { this.failed = wanted; this.failedUntil = this.now() + RETRY_COOLDOWN_MS; } }).finally(() => {
+        this.notify(key);
+      }, () => {
+        if (!request.signal.aborted && this.key === key) {
+          this.failed = wanted; this.failedUntil = this.now() + RETRY_COOLDOWN_MS;
+          if (this.request === request) { this.request = null; this.asked = ''; }
+          this.notify(key);
+        }
+      }).finally(() => {
         if (this.request === request) { this.request = null; this.asked = ''; }
       });
     }, SETTLE_MS);
@@ -226,7 +234,7 @@ export class SiteHazards {
       if (request.signal.aborted) return;
       this.gustRequest = null;
       if (import.meta.env.DEV) for (const site of read.visible) if (demoted(this.values, this.reader, spotKey(site))) this.demotions = (this.demotions ?? 0) + 1;
-      if (this.pending) this.settle(); else this.notify();
+      if (this.pending) this.settle(); else this.notify(key);
     };
     this.gustTimer = setTimeout(() => {
       this.loader ??= this.loadGust!().catch(error => { this.loader = null; this.chunkless = key; throw error; });
@@ -244,12 +252,12 @@ export class SiteHazards {
   private settle(): void {
     if (!this.pending) return;
     this.endWait();
-    this.notify();
+    this.notify(this.key);
   }
 
-  private notify(): void {
-    this.notifying = true;
-    try { this.changed(); } finally { this.notifying = false; }
+  private notify(key: string): void {
+    this.notifyingKey = key;
+    try { this.changed(); } finally { this.notifyingKey = null; }
   }
 
   private endWait(): void {
