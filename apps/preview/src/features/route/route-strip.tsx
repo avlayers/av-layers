@@ -1,4 +1,4 @@
-import { formatAltitude, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type UnitSystem } from '@av/client';
+import { formatAltitude, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PinnedBuild, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -13,6 +13,10 @@ import { CONDITION_COLOUR, groundArrivalRangeMs, hazardRuns, roughArrival, unfor
 import type { SensitivityId, SensitivityScenario } from './route-sensitivity';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
+import type { WaveTransectProps } from './wave-transect';
+
+/** Route cross-section mode: XC thermal/flight profile or fixed-hour Wave transect. */
+export type RouteMode = 'xc' | 'wave';
 
 /** How much of the strip shows: the head, the head and the profile, or a taller profile. */
 export type Sheet = 'peek' | 'half' | 'full';
@@ -35,13 +39,15 @@ export interface RouteActions {
   /** Sets the cruise speed, km/h. */
   speed(kmh: number): void;
   /** Switches between still-air (`'air'`) and achieved ground-average (`'ground'`) speed modes. */
-  speedMode(mode: SpeedMode): void;
+  speedMode?(mode: SpeedMode): void;
   scrub(atM: number | null): void;
   sheet(next: Sheet): void;
+  /** Switches between XC and Wave cross-section modes. */
+  mode?(next: RouteMode): void;
   /** Starts the route at frame `id`. */
   startAt(id: string): void;
   /** Steps departure time by `deltaMin` minutes (e.g. `±15`). */
-  stepStart(deltaMin: number): void;
+  stepStart?(deltaMin: number): void;
   /** Shifts an out-of-horizon departure to `ms` on `frame` after explicit pilot confirmation. */
   shiftDeparture(ms: number, frame: string): void;
   close(): void;
@@ -100,6 +106,9 @@ interface StripProps {
   readonly stepHours?: number;
   /** Set when the asked departure lies outside the selected model's forecast horizon. */
   readonly outOfHorizon?: { readonly askedMs: number; readonly suggested: { readonly frame: string; readonly ms: number } } | null;
+  readonly mode?: RouteMode;
+  readonly waveAvailable?: boolean;
+  readonly wave?: { readonly build: PinnedBuild | null; readonly frameId: string | null; readonly baseUrl: string };
   readonly actions: RouteActions;
 }
 
@@ -230,6 +239,19 @@ export function RouteStrip(props: StripProps) {
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   // Recent routes are read and named only while ⋯ is open.
   const [menuOpen, setMenuOpen] = useState(false);
+  const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
+  const [WaveComp, setWaveComp] = useState<((p: WaveTransectProps) => ReturnType<typeof RouteProfileChart>) | null>(null);
+  const [waveLoadFailed, setWaveLoadFailed] = useState(false);
+  const [waveRetry, setWaveRetry] = useState(0);
+  useEffect(() => {
+    if (mode !== 'wave' || WaveComp) return;
+    let active = true;
+    setWaveLoadFailed(false);
+    void import('./wave-transect')
+      .then(mod => { if (active) setWaveComp(() => mod.WaveTransect); })
+      .catch(() => { if (active) setWaveLoadFailed(true); });
+    return () => { active = false; };
+  }, [mode, WaveComp, waveRetry]);
   if (sheet !== 'peek') opened.current = sheet;
   const clear = <button type="button" class="route-tool route-wide" aria-label="Clear the route" title="Clear" onClick={actions.clear}><Glyph id="trash" width={18} height={18} /></button>;
   return (
@@ -241,7 +263,15 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} coarse={coarse} onScrub={actions.scrub} />
+        {mode === 'wave' && props.wave ? (
+          WaveComp ? <WaveComp build={props.wave.build} points={props.points} frameId={props.wave.frameId} baseUrl={props.wave.baseUrl} units={units} theme={props.theme} onScrub={actions.scrub} />
+            : waveLoadFailed ? (
+              <div class="route-profile wave-empty" data-empty role="status">
+                <button type="button" class="route-ooh-action" aria-label="Retry wave view" onClick={() => setWaveRetry(r => r + 1)}>↻</button>
+              </div>
+            )
+            : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>
+        ) : profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} coarse={coarse} onScrub={actions.scrub} />
           : ooh ? (
             <div class="route-profile route-out-of-horizon" data-empty role="status">
               <span class="route-ooh-label">{`${askedLabel} · Outside coverage`}</span>
@@ -252,11 +282,11 @@ export function RouteStrip(props: StripProps) {
           )
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
-        {fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater) ? (
+        {mode !== 'wave' && fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater) ? (
           <SensitivityRow
             profile={fresh} open={sheet !== 'peek'} scenarios={props.sensitivity ?? null} units={units} timeZone={props.timeZone} coarse={coarse}
             canStepEarlier={props.canStepEarlier ?? false} canStepLater={props.canStepLater ?? false}
-            onStep={actions.stepStart} onPreview={actions.scrub}
+            onStep={delta => actions.stepStart?.(delta)} onPreview={actions.scrub}
           />
         ) : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
@@ -277,6 +307,12 @@ export function RouteStrip(props: StripProps) {
         {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedDate} ${suggestedClock}`}</button> : null}
         {fresh && props.failed ? <button type="button" class="route-tool route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={18} height={18} /></button> : null}
         <span class="route-tools">
+          {props.waveAvailable ? (
+            <span class="route-mode" role="group" aria-label="Route mode">
+              <button type="button" aria-pressed={mode === 'xc'} onClick={() => actions.mode?.('xc')}>XC</button>
+              <button type="button" aria-pressed={mode === 'wave'} onClick={() => actions.mode?.('wave')}>Wave</button>
+            </span>
+          ) : null}
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           {clear}
@@ -285,7 +321,7 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} onSpeed={actions.speed} onMode={actions.speedMode} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} onSpeed={actions.speed} onMode={m => actions.speedMode?.(m)} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
