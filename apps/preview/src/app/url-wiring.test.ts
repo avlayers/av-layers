@@ -456,3 +456,65 @@ it('steps cleanly through structured view states on Browser Back (Full -> Windgr
   await ops.applyHistory();
   expect(togglePacks).toHaveBeenCalledOnce();
 });
+
+it('keeps current requestedTime, model, layer and reference when popping to an avView entry, and restores them for entries without a view (UX-04)', async () => {
+  const build = fixtureBuild();
+  const t0 = build.manifest.frames[0]!.validTime;
+  const t1 = build.manifest.frames[1]!.validTime;
+  const location = { search: `?model=gfs&t=${t0}&ref=agl` };
+  let historyState: unknown = { avView: { kind: 'map' } };
+  vi.stubGlobal('window', { location, history: { get state() { return historyState; } } });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[1]!.id, mapReady: true });
+  store.writer.intent({ model: 'icon-eu', requestedTime: t1, requestedLayer: 'star-rating', customLayer: 'star-rating', reference: 'msl' });
+
+  const history = createHistoryController({
+    pathname: () => '/', search: () => location.search, state: () => historyState,
+    push: (url, data) => { location.search = new URL(url, 'https://preview.test').search; historyState = data; },
+    replace: (url, data) => { location.search = new URL(url, 'https://preview.test').search; historyState = data; }
+  }, false);
+
+  const load = vi.fn(async (model: ModelId) => { store.writer.intent({ model }); });
+  const point = {
+    site: () => null, at: () => null, close: vi.fn(), hold: () => () => {}, settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const ctx = {
+    store, startup, history,
+    live: { point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load, commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  const ops = {} as PreviewOps;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  // Popping to an entry WITH avView keeps current time, model, layer and reference and writes them back to the URL.
+  await ops.applyHistory();
+  expect(load).not.toHaveBeenCalled();
+  expect(store.view.intent.value).toMatchObject({
+    model: 'icon-eu',
+    requestedTime: t1,
+    requestedLayer: 'star-rating',
+    reference: 'msl'
+  });
+  const kept = new URLSearchParams(location.search);
+  expect(kept.get('model')).toBe('icon-eu');
+  expect(kept.get('t')).toBe(t1);
+  expect(kept.get('layer')).toBe('star-rating');
+  expect(kept.get('ref')).toBe('msl');
+
+  // Popping to an entry WITHOUT avView (cold / external entry) restores time, model, layer and reference from the URL.
+  historyState = null;
+  location.search = `?model=gfs&t=${t0}&ref=agl`;
+  await ops.applyHistory();
+  expect(load).toHaveBeenCalledWith('gfs');
+  expect(store.view.intent.value).toMatchObject({
+    model: 'gfs',
+    requestedTime: t0,
+    requestedLayer: null,
+    reference: 'agl'
+  });
+});

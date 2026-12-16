@@ -453,8 +453,21 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     toggleRoute() { if (!live.glide?.plan()) live.route?.toggle(); },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
-    closePoint() { live.point?.close(); },
-    collapsePoint() { live.point?.collapse(); },
+    closePoint() {
+      const point = live.point;
+      if (!point) return;
+      const card = point.cardPushed?.() ?? false;
+      const expanded = point.expandedPushed?.() ?? false;
+      if (card && expanded) { window.history.go(-2); return; }
+      if (card && !ctx.store.view.point.value.expanded) { window.history.back(); return; }
+      point.close();
+    },
+    collapsePoint() {
+      const point = live.point;
+      if (!point) return;
+      if (point.expandedPushed?.()) { window.history.back(); return; }
+      point.collapse();
+    },
     togglePointFull() {
       const next = !ctx.store.view.point.value.full;
       writer.point({ full: next });

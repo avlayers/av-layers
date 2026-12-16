@@ -914,4 +914,89 @@ describe('route planner parent warnings and known hazards across pack failures (
       void win.happyDOM.close();
     }
   });
+
+  it('pushes exactly one history entry on first toggle() with no saved route (UX-01)', () => {
+    const win = new Window();
+    const stack: { search: string; state: unknown }[] = [
+      { search: '?model=gfs', state: { avView: { kind: 'map' } } }
+    ];
+    let index = 0;
+    let pushCount = 0;
+    const location = {
+      pathname: '/',
+      get search() { return stack[index]!.search; },
+      set search(value: string) { stack[index]!.search = value; }
+    };
+    vi.stubGlobal('window', { location, history: { get state() { return stack[index]!.state; } } });
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('localStorage', win.localStorage);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const build = makeBuild('gfs', '2026-03-30T08:00:00Z', 12, '20260330T080000Z-00000000-0000-4000-8000-000000000933');
+    const startup = createStartup(location.search, null, false);
+    const store = createPreviewStore(startup.initial);
+    store.writer.forecast({ build, selectedFrame: 'h4', timeZone: 'UTC', mapReady: true });
+
+    const history = createHistoryController({
+      pathname: () => '/',
+      search: () => stack[index]!.search,
+      state: () => stack[index]!.state,
+      push: (url, data) => {
+        pushCount++;
+        stack.splice(index + 1);
+        stack.push({ search: new URL(url, 'https://preview.test').search, state: data });
+        index = stack.length - 1;
+      },
+      replace: (url, data) => {
+        stack[index] = { search: new URL(url, 'https://preview.test').search, state: data };
+      }
+    }, false);
+
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(() => new Promise(() => {}));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(() => new Promise(() => {}));
+
+    const map = { ...mockMap(root), getCenter: () => ({ lat: 45, lng: 8 }) };
+    const live: Record<string, unknown> = {
+      map, channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) }
+    };
+    const ctx = {
+      store, startup, history, live,
+      aborted: () => false,
+      build: () => store.view.forecast.peek().build,
+      forecast: () => store.view.forecast.peek(),
+      intent: () => store.view.intent.peek(),
+      selectedFrame: () => store.view.forecast.peek().selectedFrame,
+      state: { routeRun: false, urlReady: true, pendingSite: null, arriving: false, outlook: null },
+      services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } }
+    } as unknown as PreviewContext;
+    const ops = {} as PreviewOps;
+    Object.assign(ops, createUrlWiring(ctx, ops));
+
+    const session = createRouteSession(ctx, ops, {
+      root, hint: vi.fn(), snap: () => null, launch: () => ({ lat: 45, lon: 8, name: 'Seed Launch' }),
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    live.route = session;
+
+    try {
+      session.toggle();
+      expect(pushCount).toBe(1);
+      expect(stack).toHaveLength(2);
+      expect(stack[0]!.state).toEqual({ avView: { kind: 'map' } });
+      expect(new URLSearchParams(stack[0]!.search).has('route')).toBe(false);
+      expect(stack[1]!.state).toEqual({ avView: { kind: 'route', encoded: session.encoded() } });
+      expect(new URLSearchParams(stack[1]!.search).get('route')).toBe(session.encoded());
+    } finally {
+      session.restore(null, false);
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
 });

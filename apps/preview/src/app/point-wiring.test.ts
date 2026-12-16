@@ -13,6 +13,7 @@ vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView: () =>
 
 import { createHistoryController } from '../features/navigation/history-controller';
 import { createPreviewStore } from '../stores/app-store';
+import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { createPointWiring } from './point-wiring';
@@ -98,5 +99,162 @@ describe('point wiring history', () => {
     expect(new URLSearchParams(stack[0]!.search).has('site')).toBe(false);
     expect(stack[1]!.state).toEqual({ avView: { kind: 'point', at: { lat: LAUNCH.lat, lon: LAUNCH.lon }, mode: 'card' } });
     expect(new URLSearchParams(stack[1]!.search).get('site')).toBe('45.80650,6.24560');
+  });
+
+  it('steps back through session-pushed card/Windgram entries on in-app ← and ✕, and replaces otherwise (UX-03)', async () => {
+    const build = fixtureBuild();
+    const OTHER = { lat: 45.85, lon: 6.29 };
+    const stack: { search: string; state: unknown }[] = [
+      { search: '?model=gfs&lat=45.8&lon=6.2&z=10', state: { avView: { kind: 'map' } } }
+    ];
+    let index = 0;
+    const back = vi.fn();
+    const go = vi.fn();
+    const location = {
+      get search() { return stack[index]!.search; },
+      set search(value: string) { stack[index]!.search = value; }
+    };
+    vi.stubGlobal('window', {
+      location,
+      history: { get state() { return stack[index]!.state; }, get length() { return stack.length; }, back, go }
+    });
+    vi.stubGlobal('document', { querySelectorAll: () => [], querySelector: () => null, activeElement: null, body: null });
+
+    const history = createHistoryController({
+      pathname: () => '/',
+      search: () => stack[index]!.search,
+      state: () => stack[index]!.state,
+      push: (url, data) => {
+        stack.splice(index + 1);
+        stack.push({ search: new URL(url, 'https://preview.test').search, state: data });
+        index = stack.length - 1;
+      },
+      replace: (url, data) => {
+        stack[index] = { search: new URL(url, 'https://preview.test').search, state: data };
+      }
+    }, false);
+
+    const startup = createStartup(location.search, null, false);
+    const store = createPreviewStore(startup.initial);
+    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+
+    const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+      load: () => Promise.resolve({ layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries),
+      dispose() {}
+    });
+    const series = new PointSeriesController({ pointSeries: loader });
+    const ops = {} as PreviewOps;
+    const live = {
+      point: null as unknown as ReturnType<typeof createPointWiring>,
+      map: { getCenter: () => ({ lat: 45.8, lng: 6.2 }), getZoom: () => 10, jumpTo() {} },
+      camera: { zoneReady: Promise.resolve() }
+    };
+    const ctx = {
+      store, startup, history, live,
+      state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null as PreviewContext['state']['outlook'] },
+      aborted: () => false, mapFailed: () => false,
+      build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+      intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+      forecastSession: { load: vi.fn(), commitFrame() {} }
+    } as unknown as PreviewContext;
+    Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {} }, createUrlWiring(ctx, ops));
+
+    const body = { replaceChildren() {}, tabIndex: 0, focus() {} };
+    const root = { ownerDocument: {}, querySelector: (selector: string) => selector === '#point-body' ? body : null, querySelectorAll: () => [] } as unknown as HTMLElement;
+    const point = live.point = createPointWiring({
+      root, map: {} as never, store, series, build: ctx.build, selectedFrame: ctx.selectedFrame,
+      mapOffsetMinutes: () => 60, displayedFrame: ctx.selectedFrame, wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: at => ({ site: Math.abs(at.lat - LAUNCH.lat) < 1e-6 ? LAUNCH : null, saved: false }),
+      siteChanged: () => ops.writeUrl('replace'),
+      viewChanged: mode => ops.writeUrl(mode),
+      pointMoved: () => {}
+    });
+    const commands = createCommands(ctx, ops);
+    onTestFinished(() => point.feature.dispose());
+
+    // 1. Open (pushed) -> expand (pushed) -> ← calls history.back(); ✕ on expanded calls history.go(-2).
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    expect(point.cardPushed()).toBe(true);
+    expect(point.expandedPushed()).toBe(false);
+    point.expand();
+    expect(point.expandedPushed()).toBe(true);
+
+    commands.collapsePoint!();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(go).not.toHaveBeenCalled();
+
+    commands.closePoint();
+    expect(go).toHaveBeenCalledWith(-2);
+
+    // 2. Programmatic close() (e.g. Glide opening) never calls history.back() or history.go(), and clears both flags.
+    back.mockClear(); go.mockClear();
+    point.close();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(point.cardPushed()).toBe(false);
+    expect(point.expandedPushed()).toBe(false);
+
+    // 3. ✕ on an unexpanded pushed card calls history.back().
+    stack.splice(1); index = 0;
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    expect(point.cardPushed()).toBe(true);
+    commands.closePoint();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(go).not.toHaveBeenCalled();
+    point.close();
+
+    // 4. Deep-linked card (push: false) -> ✕ replaces, never calls history.back() or go().
+    back.mockClear(); go.mockClear();
+    stack.splice(1); index = 0;
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card', undefined, { push: false });
+    expect(point.cardPushed()).toBe(false);
+    commands.closePoint();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(store.view.point.value.open).toBe(false);
+
+    // 5. Skipped push (controller restoring) -> ✕ replaces.
+    back.mockClear(); go.mockClear();
+    stack.splice(1); index = 0;
+    const gen = history.beginRestore();
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    history.endRestore(gen);
+    expect(point.cardPushed()).toBe(false);
+    commands.closePoint();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(store.view.point.value.open).toBe(false);
+
+    // 6. Second point tapped over an open card -> ✕ replaces so it doesn't bring the first card back.
+    back.mockClear(); go.mockClear();
+    stack.splice(1); index = 0;
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    expect(point.cardPushed()).toBe(true);
+    await point.open(OTHER, 'card');
+    expect(point.cardPushed()).toBe(false);
+    commands.closePoint();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(store.view.point.value.open).toBe(false);
+
+    // 7. Point opened and expanded in a GFS outlook view -> ← and ✕ both replace.
+    back.mockClear(); go.mockClear();
+    stack.splice(1); index = 0;
+    ctx.state.outlook = { from: 'icon-eu', requestedTime: null, cancel() {} };
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    point.expand();
+    expect(point.cardPushed()).toBe(false);
+    expect(point.expandedPushed()).toBe(false);
+    commands.collapsePoint!();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(store.view.point.value.expanded).toBe(false);
+    commands.closePoint();
+    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+    expect(store.view.point.value.open).toBe(false);
+    ctx.state.outlook = null;
   });
 });

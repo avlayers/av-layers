@@ -714,7 +714,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     ctx.live.channels.push(planner);
     planner.update(ctx.intent());
     deps.opened(true);
-    // The strip exists now: place the default line clear of it, before the caller writes the URL.
+    // Push before seeding or fitBounds, whose changed/moveend callbacks replace the current history entry.
+    if (push) ops.writeUrl('push');
     if (!given) {
       // Zoomed in on a hill, there's no room for a cross-country line: the map steps out, and the line is placed
       // where it lands once the ease ends, so it grows with the map rather than moving.
@@ -726,8 +727,6 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const launched = atLaunch(map, line, deps.launch, scale);
       if (launched) planner.seed(launched, true);
     }
-    // fitBounds fires moveend synchronously and replaces the current history entry.
-    if (push) ops.writeUrl('push');
     if (given && fit) settling = fitSettled(map, points, host);
     return planner;
   }

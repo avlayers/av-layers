@@ -52,8 +52,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
-  /** The open point's view changed (opened, expanded, collapsed, full-screen exited, or closed). */
-  readonly viewChanged?: (mode: 'push' | 'replace') => void;
+  /** The open point's view changed (opened, expanded, collapsed, full-screen exited, or closed); returns whether a history entry was pushed. */
+  readonly viewChanged?: (mode: 'push' | 'replace') => boolean | void;
   /** The open point moved, opened or closed (null): the map clock follows its zone. */
   readonly pointMoved: (at: Coords | null) => void;
   /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
@@ -85,6 +85,10 @@ export interface PointWiring {
   shownAs(): PointOpenView;
   /** Shows the Windgram for the open point, in its Models, Sounding or Meteogram view when asked. */
   expand(show?: PointPanelView): void;
+  /** Whether opening the current card pushed a history entry over a closed view. */
+  cardPushed(): boolean;
+  /** Whether expanding the current card to the Windgram pushed a history entry. */
+  expandedPushed(): boolean;
   /** Back from the Windgram to the card. */
   collapse(): void;
   /** One level back: a full-screen Windgram to its card size, the Windgram to the card, the card (or a Windgram opened directly) to closed. */
@@ -159,6 +163,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let direct = false;
   /** Whether the next `publish.open` pushes a history entry (false for deep-link / reload). */
   let nextPush = true;
+  /** Whether opening the card / expanding to the Windgram pushed history entries this session owns. */
+  let cardPushed = false, expandedPushed = false;
   /** The last reopen of a held point on a new build. */
   let reopening = Promise.resolve();
 
@@ -289,6 +295,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         reopen = null;
         const push = !again && nextPush;
         nextPush = true;
+        const hadCard = view.point.value.open;
         if (!again && !samePoint(coords, point)) session++;
         ease = again ? null : { point, settled: false };
         coords = point;
@@ -301,11 +308,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         held = null;
         writer.point({ open: true, at: point, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         pinClock();
-        options.viewChanged?.(push ? 'push' : 'replace');
+        const pushed = Boolean(options.viewChanged?.(push ? 'push' : 'replace'));
+        if (!again) {
+          cardPushed = !hadCard && pushed;
+          expandedPushed = false;
+        }
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(false); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
+      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
       card: ({ values, validMs, failed, hours, airspace, levels }) => writer.point({ card: values, validMs, failed, hours, airspace, levels }),
       status: text => writer.point({ status: text }),
       busy: busy => {
@@ -352,7 +363,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
     const wasExpanded = view.point.value.expanded ?? false;
     writer.point({ expanded: true });
-    if (!wasExpanded) options.viewChanged?.('push');
+    if (!wasExpanded) expandedPushed = Boolean(options.viewChanged?.('push'));
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
@@ -365,7 +376,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const collapse = (): void => {
     if (!view.point.value.expanded) return;
-    direct = false; wanted = null;
+    direct = false; wanted = null; expandedPushed = false;
     // The Windgram's bar and day switch sit in the dock and hide with it.
     const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
@@ -394,6 +405,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
 
   const wiring: PointWiring = {
     feature, marker, relabel, syncAirspace, site: () => linked, clockPoint: () => clockAt, openSession: () => session, expand, collapse,
+    cardPushed: () => cardPushed,
+    expandedPushed: () => expandedPushed,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
@@ -404,7 +417,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
-      ease = null; held = null;
+      ease = null; held = null; cardPushed = false; expandedPushed = false;
       options.timeline()?.setHighlightedDays?.(null);
       const doc = typeof document === 'undefined' ? null : document, active = doc?.activeElement;
       marker.clear(); anchor.clear();
