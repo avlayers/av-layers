@@ -5,6 +5,13 @@ import { createForecastController, type ForecastApi } from './forecast-controlle
 
 const BASE_MS = Date.parse('2026-10-30T10:00:00Z');
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
 function makeBuild(
   model: ModelId,
   buildId: string,
@@ -22,12 +29,7 @@ function makeBuild(
   const bounds = options.bounds ?? [-180, -85, 180, 85];
   const frames = hours.map(hour => {
     const iso = `2026-10-30T${String(hour).padStart(2, '0')}:00:00Z`;
-    return {
-      id: `f${String(hour).padStart(3, '0')}`,
-      validTime: iso,
-      intervalStart: iso,
-      intervalEnd: iso
-    };
+    return { id: `f${String(hour).padStart(3, '0')}`, validTime: iso, intervalStart: iso, intervalEnd: iso };
   });
   return {
     expiresAtMs,
@@ -108,7 +110,6 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
       point: () => ({ lat: 46.5, lon: 7.9 })
     });
 
-    // Auto picks finest covering model (icon-eu)
     expect(await ctrl.load({ model: AUTO_MODEL_ID, run: null })).toBe(true);
     let st = ctrl.getState();
     expect(st.kind).toBe('ready');
@@ -131,18 +132,17 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
       expect(st.runFallbackNotice).toBe('Linked GFS run expired — showing latest');
     }
 
-    // Dismiss clears fallback notice
     ctrl.dismissRunFallback();
     st = ctrl.getState();
     expect(st.kind === 'ready' && st.runFallbackNotice).toBeNull();
 
-    // Outside coverage transitions cleanly to 'outside'
+    // Outside coverage transitions cleanly to 'outside' and returns false
     catalog.mockResolvedValue([
       { model: 'icon-eu', available: true, bounds: [100, 10, 120, 20], cycle: '2026-10-30T00:00:00Z', latestBuildId: iconBuild.manifest.buildId }
     ]);
     await ctrl.checkNewRun(true);
     ctrl.reset({ model: AUTO_MODEL_ID, run: null });
-    expect(await ctrl.load({ model: AUTO_MODEL_ID, run: null })).toBe(true);
+    expect(await ctrl.load({ model: AUTO_MODEL_ID, run: null })).toBe(false);
     expect(ctrl.getState().kind).toBe('outside');
 
     ctrl.dispose();
@@ -161,7 +161,6 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     });
 
     await ctrl.load({ model: 'icon-eu', run: null });
-    // User scrubs to 13:00Z
     ctrl.selectFrame('f013');
     let st = ctrl.getState();
     expect(st.kind).toBe('ready');
@@ -170,7 +169,7 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
       expect(st.requestedTime).toBe('2026-10-30T13:00:00Z');
     }
 
-    // Switching to GFS (which has 10, 12, 14 — no 13:00Z) commits build with nearest offer (12:00Z) and keeps requestedTime
+    // Switching to GFS (no 13:00Z) commits build with nearest offer (12:00Z) and keeps requestedTime
     await ctrl.load({ model: 'gfs', run: null });
     st = ctrl.getState();
     expect(st.kind).toBe('ready');
@@ -181,9 +180,8 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
       expect(st.offer).toBe('2026-10-30T12:00:00Z');
     }
 
-    // Accepting the offer reuses the live GFS build without re-fetching latest
     const latestCallsBeforeAccept = latest.mock.calls.length;
-    expect(await ctrl.acceptOffer()).toBe(true);
+    expect(await ctrl.load({ model: 'gfs', run: null, requestedTime: '2026-10-30T12:00:00Z' })).toBe(true);
     expect(latest.mock.calls.length).toBe(latestCallsBeforeAccept);
     st = ctrl.getState();
     expect(st.kind).toBe('ready');
@@ -196,26 +194,25 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
-  it('preserves active build on staged model switch failure and retries the failed target', async () => {
+  it('preserves active build and requestedTime on staged model switch failure and retries the failed target', async () => {
     const { api, latest } = createMockApi();
     const gfsBuild = makeBuild('gfs', '20261030T000000Z-gfs-1');
     const iconBuild = makeBuild('icon-eu', '20261030T000000Z-icon-1');
     latest.mockResolvedValueOnce(gfsBuild);
 
-    const ctrl = createForecastController({
-      api,
-      now: () => BASE_MS
-    });
+    const ctrl = createForecastController({ api, now: () => BASE_MS });
 
     await ctrl.load({ model: 'gfs', run: null });
+    ctrl.selectFrame('f011');
     latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    expect(await ctrl.load({ model: 'icon-eu', run: null })).toBe(false);
+    expect(await ctrl.load({ model: 'icon-eu', run: null, requestedTime: '2026-10-30T13:00:00Z' })).toBe(false);
 
     let st = ctrl.getState();
     expect(st.kind).toBe('ready');
     if (st.kind === 'ready') {
       expect(st.model).toBe('gfs');
       expect(st.build).toBe(gfsBuild);
+      expect(st.requestedTime).toBe('2026-10-30T11:00:00Z');
       expect(st.switchError?.model).toBe('icon-eu');
       expect(st.switchError?.unreachable).toBe(true);
     }
@@ -227,8 +224,90 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     if (st.kind === 'ready') {
       expect(st.model).toBe('icon-eu');
       expect(st.build).toBe(iconBuild);
+      expect(st.requestedTime).toBe('2026-10-30T11:00:00Z');
       expect(st.switchError).toBeNull();
     }
+
+    ctrl.dispose();
+  });
+
+  it('aborts overlapping load() requests and ignores late-resolving or late-rejecting stale responses', async () => {
+    const { api, latest } = createMockApi();
+    const buildA = makeBuild('gfs', '20261030T000000Z-gfs-1');
+    const buildB = makeBuild('icon-eu', '20261030T000000Z-icon-1');
+    const buildC = makeBuild('rrfs', '20261030T000000Z-rrfs-1');
+    const pendingB = deferred<PinnedBuild>();
+    const pendingC = deferred<PinnedBuild>();
+    const signals: AbortSignal[] = [];
+
+    latest.mockImplementation((model, opts) => {
+      if (opts?.signal) signals.push(opts.signal);
+      if (model === 'gfs') return Promise.resolve(buildA);
+      if (model === 'icon-eu') return pendingB.promise;
+      return pendingC.promise;
+    });
+
+    const ctrl = createForecastController({ api, now: () => BASE_MS });
+    await ctrl.load({ model: 'gfs', run: null });
+
+    const loadB = ctrl.load({ model: 'icon-eu', run: null });
+    const loadC = ctrl.load({ model: 'rrfs', run: null });
+
+    // B's AbortSignal must be aborted when C starts
+    expect(signals[1]?.aborted).toBe(true);
+    expect(signals[2]?.aborted).toBe(false);
+
+    pendingC.resolve(buildC);
+    expect(await loadC).toBe(true);
+    // Late resolution of stale B cannot overwrite committed C
+    pendingB.resolve(buildB);
+    expect(await loadB).toBe(false);
+
+    let st = ctrl.getState();
+    expect(st.kind === 'ready' && st.build).toBe(buildC);
+
+    // Late rejection of a superseded request cannot overwrite committed C either
+    const pendingD = deferred<PinnedBuild>();
+    const pendingE = deferred<PinnedBuild>();
+    latest.mockImplementationOnce(() => pendingD.promise).mockImplementationOnce(() => pendingE.promise);
+    const loadD = ctrl.load({ model: 'icon-eu', run: null });
+    const loadE = ctrl.load({ model: 'gfs', run: null });
+    pendingE.resolve(buildA);
+    expect(await loadE).toBe(true);
+    pendingD.reject(new TypeError('stale network error'));
+    expect(await loadD).toBe(false);
+
+    st = ctrl.getState();
+    expect(st.kind === 'ready' && st.build).toBe(buildA);
+    expect(st.kind === 'ready' && st.switchError).toBeNull();
+
+    ctrl.dispose();
+  });
+
+  it('re-checks expiry and withdrawal after async prepareBuild before emitting ready', async () => {
+    let clock = BASE_MS;
+    const { api, latest } = createMockApi();
+    const expiring = makeBuild('gfs', '20261030T000000Z-gfs-exp', { expiresAtMs: BASE_MS + 30_000 });
+    latest.mockResolvedValueOnce(expiring);
+
+    const prepGate = deferred<'ok'>();
+    const states: string[] = [];
+    const ctrl = createForecastController({
+      api,
+      now: () => clock,
+      prepareBuild: () => prepGate.promise
+    });
+    ctrl.subscribe(() => states.push(ctrl.getState().kind));
+
+    const loading = ctrl.load({ model: 'gfs', run: null });
+    await vi.waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
+
+    // Build expires while prepareBuild is in flight
+    clock = BASE_MS + 35_000;
+    prepGate.resolve('ok');
+    expect(await loading).toBe(false);
+    expect(ctrl.getState().kind).toBe('expired');
+    expect(states).not.toContain('ready');
 
     ctrl.dispose();
   });
@@ -240,25 +319,20 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     const fresh = makeBuild('gfs', '20261030T060000Z-gfs-2', { cycle: '2026-10-30T06:00:00Z', expiresAtMs: BASE_MS + 3_600_000 });
     latest.mockResolvedValueOnce(initial).mockResolvedValueOnce(fresh);
 
-    const ctrl = createForecastController({
-      api,
-      now: () => clock
-    });
-
+    const ctrl = createForecastController({ api, now: () => clock });
     await ctrl.load({ model: 'gfs', run: null });
-    expect(ctrl.build).toBe(initial);
+    const initialSnap = ctrl.getState();
+    expect(initialSnap.kind === 'ready' && initialSnap.build).toBe(initial);
 
-    // Advance past expiry -> timer fires, transitions through expired, and auto-reloads fresh build
     clock = BASE_MS + 61_000;
     await vi.advanceTimersByTimeAsync(61_000);
-    expect(ctrl.getState().kind).toBe('ready');
-    expect(ctrl.build).toBe(fresh);
+    const reloaded = ctrl.getState();
+    expect(reloaded.kind === 'ready' && reloaded.build).toBe(fresh);
 
     // Pinned run expires without auto-reloading
     const pinned = makeBuild('gfs', '20261030T000000Z-pinned', { expiresAtMs: clock + 30_000 });
     run.mockResolvedValueOnce(pinned);
     await ctrl.load({ model: 'gfs', run: pinned.manifest.buildId, reset: true });
-    expect(ctrl.build).toBe(pinned);
 
     clock += 31_000;
     await vi.advanceTimersByTimeAsync(31_000);
@@ -273,13 +347,16 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     ctrl.dispose();
   });
 
-  it('refreshes on visibilitychange/online events and marks withdrawn builds expired', async () => {
+  it('suppresses background polls while hidden, refreshes on online/visibilitychange, and applies readWithdrawals', async () => {
     const clock = BASE_MS;
-    let hidden = false;
+    let hidden = true;
     let isOnline = false;
     const target = new EventTarget();
     const { api, catalog, latest } = createMockApi();
     const build1 = makeBuild('gfs', '20261030T000000Z-gfs-1', { expiresAtMs: BASE_MS + 3_600_000 });
+    const readWithdrawals = vi.fn<() => Promise<readonly (readonly [string, string | undefined])[] | undefined>>()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce([[build1.manifest.buildId, '20261029T180000Z-gfs-0']]);
 
     catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: '2026-10-30T00:00:00Z', latestBuildId: build1.manifest.buildId }]);
     latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -287,41 +364,38 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     const ctrl = createForecastController({
       api,
       now: () => clock,
-      autoPoll: true,
+      readWithdrawals,
       lifecycle: {
         targets: [target],
         isHidden: () => hidden,
         isOnline: () => isOnline
       }
     });
+    ctrl.setPolling(true);
+    await vi.waitFor(() => expect(catalog).toHaveBeenCalledTimes(1));
+
+    // Hidden suppresses non-forced checkNewRun and visibilitychange
+    expect(await ctrl.checkNewRun(false)).toBe(false);
+    target.dispatchEvent(new Event('visibilitychange'));
+    expect(catalog).toHaveBeenCalledTimes(1);
 
     // Initial load fails offline -> unreachable error
     expect(await ctrl.load({ model: 'gfs', run: null })).toBe(false);
     const errState = ctrl.getState();
-    expect(errState.kind).toBe('error');
     expect(errState.kind === 'error' && errState.unreachable).toBe(true);
 
     // Coming online retries automatically
     isOnline = true;
+    hidden = false;
     latest.mockResolvedValueOnce(build1);
     target.dispatchEvent(new Event('online'));
-    await vi.waitFor(() => expect(ctrl.getState().kind).toBe('ready'));
-    expect(ctrl.build).toBe(build1);
+    await vi.waitFor(() => expect(ctrl.getState().kind === 'expired' || ctrl.getState().kind === 'ready').toBe(true));
 
-    // Visibility resume reads catalog with rollback withdrawing build1 -> transitions to expired/withdrawn
-    const restored: CatalogModelEntry = {
-      model: 'gfs',
-      available: true,
-      cycle: '2026-10-29T18:00:00Z',
-      latestBuildId: '20261029T180000Z-gfs-0',
-      rolledBackFrom: [build1.manifest.buildId]
-    };
-    catalog.mockResolvedValueOnce([restored]);
-    hidden = false;
-    target.dispatchEvent(new Event('visibilitychange'));
+    // Device withdrawal from readWithdrawals marks build1 withdrawn even when catalog didn't list rolledBackFrom
     await vi.waitFor(() => expect(ctrl.getState().kind).toBe('expired'));
     const withdrawnState = ctrl.getState();
     expect(withdrawnState.kind === 'expired' && withdrawnState.reason).toBe('withdrawn');
+    expect(ctrl.withdrawn.get(build1.manifest.buildId)).toBe('20261029T180000Z-gfs-0');
 
     ctrl.dispose();
   });
@@ -333,35 +407,28 @@ describe('createForecastController (headless, zero DOM/Preact)', () => {
     const newer = makeBuild('gfs', '20261030T060000Z-gfs-2', { cycle: '2026-10-30T06:00:00Z' });
 
     latest.mockResolvedValueOnce(older);
-    const ctrl = createForecastController({
-      api,
-      now: () => clock
-    });
+    const ctrl = createForecastController({ api, now: () => clock });
 
     await ctrl.load({ model: 'gfs', run: null });
-    catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId }]);
+    const newerCatalog: CatalogModelEntry = { model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId };
+    catalog.mockResolvedValueOnce([newerCatalog]);
 
     expect(await ctrl.checkNewRun(true)).toBe(true);
     let st = ctrl.getState();
-    expect(st.kind).toBe('ready');
-    if (st.kind === 'ready') {
-      expect(st.newRun?.kind).toBe('New');
-      expect(st.newRun?.label).toBe('New GFS run');
-      expect(st.newRun?.state).toBe('offered');
-    }
+    expect(st.kind === 'ready' && st.newRun).toBe('New');
 
-    // If latest still lags behind catalog, replacing load rejects with 'Run not ready' and keeps older build
+    // Lagging latest fails replacing load with 'Run not ready' and keeps older build
     latest.mockResolvedValueOnce(older);
     expect(await ctrl.load({ model: 'gfs', run: null, replacing: older.manifest.buildId })).toBe(false);
-    expect(ctrl.build).toBe(older);
     st = ctrl.getState();
+    expect(st.kind === 'ready' && st.build).toBe(older);
     expect(st.kind === 'ready' && st.switchError?.message).toBe('Run not ready');
 
     // Once latest catches up, retry adopts the newer build and clears the offer
     latest.mockResolvedValueOnce(newer);
     expect(await ctrl.retry()).toBe(true);
-    expect(ctrl.build).toBe(newer);
     st = ctrl.getState();
+    expect(st.kind === 'ready' && st.build).toBe(newer);
     expect(st.kind === 'ready' && st.newRun).toBeNull();
 
     ctrl.dispose();

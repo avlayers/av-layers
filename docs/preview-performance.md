@@ -45,7 +45,7 @@ requires a dedicated PR explaining why and updating the table below.
 | Worker | #651, 15 Dec 2026 | MapLibre GL worker |
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #884, 16 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, `?region=` sync, and `history.back()` navigation (Linux CI: 65,041 B / 66,000 B cap) |
-| Launches Lazy JS (`launches.html`) | #894, 16 Dec 2026 | Chart deck, daylight comparison, parent warnings, bottom time bar, NZ CFZ/MBZ legacy tile reconciliation, plus #895-#900 point-card features (Linux CI: 146,989 B / 147,500 B cap) |
+| Launches Lazy JS (`launches.html`) | #605, 16 Dec 2026 | Chart deck, daylight comparison, parent warnings, bottom time bar, NZ CFZ/MBZ legacy tile reconciliation, #895-#900 point-card features, and headless `forecast-controller.ts` extraction (+2.0 KB gzip for discriminated state machine + hook boundary; local: 148,791 B / 149,500 B cap) |
 | Launch downloads | #894, 16 Dec 2026 | On-demand launch pack operations, plus the #897 iOS tab warning (Linux CI: 18,162 B / 18,500 B cap) |
 | Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
 | Launches Lazy CSS (`launches.html`) | #894, 16 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles, plus #895-#900 touch targets, contrast and comparison styles (Linux CI: 12,776 B / 13,000 B cap) |
