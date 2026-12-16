@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftMapSource, LiftMosaic, MosaicBox, PinnedBuild } from '@av/client';
+import { FieldMapSource, WindDataCache, type FieldMosaic, type FieldViewRequest, type LiftMapSource, type LiftMosaic, type MosaicBox, type PinnedBuild } from '@av/client';
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { OverlayState } from '../../channels/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { encodeLift } from '@av/contracts/wind-data';
+import { encodeLift, FIELD_CHUNK_BYTES, fieldLevelOffsets, fieldStrides, liftOverviewLayout, liftOverviewStrides, WIND_FINE_CELL_BYTES, windLayout } from '@av/contracts/wind-data';
+import type { Grid } from '@av/contracts/geometry';
 import { liftRamp } from './lift-colour';
 import { formatReadout } from './map-readout';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
@@ -992,4 +993,103 @@ it('resolves a native 1071 m lift depth after a no-lift overview', async () => {
   expect(f.overlay.readAt(point.lat, point.lon)).toMatchObject({ status: 'valid', value: 1071 });
   f.overlay.select(build, 'usable-lift-msl', frame); await f.draw();
   expect(f.overlay.readAt(point.lat, point.lon)).toMatchObject({ status: 'valid', value: 3101 });
+});
+
+it('warms the drawn hour of the other Fields once per view, at both levels a switch loads', async () => {
+  const f = fixture({ otherLayers: () => ['thermal-velocity', 'star-rating'] });
+  const others = () => f.warms.filter(request => request.layer !== 'usable-lift-msl').map(request => [request.layer, request.frame, request.coarsen, request.priority]);
+  await f.start();
+  expect(others()).toEqual([
+    ['thermal-velocity', frames[0], 1, 'background'], ['thermal-velocity', frames[0], 4, 'background'],
+    ['star-rating', frames[0], 1, 'background'], ['star-rating', frames[0], 4, 'background']
+  ]);
+  // Hour steps and a repeat select in the same view warm nothing more.
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle(); await f.draw();
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!); await f.draw();
+  expect(others()).toHaveLength(4);
+  // A new view warms its drawn hour once.
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle(); await f.draw();
+  expect(others().slice(4).map(([layer, frame]) => `${layer}|${frame}`)).toEqual([`thermal-velocity|${frames[1]}`, `thermal-velocity|${frames[1]}`, `star-rating|${frames[1]}`, `star-rating|${frames[1]}`]);
+});
+
+it('warms no other Field while hidden or on a constrained network, nor while the wind horizon needs the budget', async () => {
+  const otherLayers = () => ['star-rating' as const];
+  const hidden = fixture({ otherLayers });
+  hidden.overlay.update({ liftVisible: false, peeking: false, opacity: 1, theme: 'classic' } as never);
+  await hidden.start();
+  expect(hidden.warms).toEqual([]);
+  // Showing the Field again warms the drawn hour.
+  hidden.overlay.update({ liftVisible: true, peeking: false, opacity: 1, theme: 'classic' } as never);
+  expect(hidden.warms.map(request => request.layer)).toEqual(['star-rating', 'star-rating']);
+  const budget = { canReserve: vi.fn((bytes: number) => bytes < 1000) } as unknown as LiftMapOverlayOptions['budget'];
+  const busy = fixture({ otherLayers, budget, protectedBytes: () => 1000 });
+  await busy.start();
+  expect(busy.warms).toEqual([]);
+  vi.stubGlobal('navigator', { connection: { effectiveType: '2g' } });
+  try {
+    const slow = fixture({ otherLayers });
+    await slow.start();
+    expect(slow.warms).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('switches to a warmed Field with no new request for the hour, and hour steps fetch only the Field on screen', async () => {
+  // Real field source and chunk cache over a 128 × 64 one-degree grid, with thermal and star fields.
+  const native: Grid = { kind: 'regular-latlon', width: 128, height: 64, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  const fine: Grid = { ...native, width: 512, height: 256, dx: 0.25, dy: 0.25 };
+  build.expiresAtMs = Date.now() + 60_000; build.manifest.expiresAt = new Date(build.expiresAtMs).toISOString();
+  for (const surface of build.manifest.surfaces) surface.grid = surface.kind === 'native' ? native : fine;
+  build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 512 };
+  const shards = (count: number, bytes: number) => Array.from({ length: Math.ceil(count / 512) }, (_, page) => {
+    const n = Math.min(512, count - page * 512);
+    return { sha256: 'b'.repeat(64), indexSha256: 'c'.repeat(64), count: n, bytes: n * bytes };
+  });
+  const levels = fieldStrides(native).map(stride => ({ stride })), fieldShards = shards(fieldLevelOffsets(native, levels).at(-1)!, FIELD_CHUNK_BYTES);
+  const wind = windLayout(native.width, native.height, 16, 1);
+  const descriptor = (frame: string) => ({ version: 5, frame, levels: 1, tileSize: 16, fineTileSize: 64,
+    wind: shards(wind.count, wind.chunkBytes), fine: shards(windLayout(fine.width, fine.height, 64).count, 64 * 64 * WIND_FINE_CELL_BYTES),
+    lift: liftOverviewStrides(fine).map(stride => ({ stride, shards: shards(liftOverviewLayout(fine, stride).total, 6144) })),
+    fields: ['thermal-velocity', 'star-rating'].map(layer => ({ layer, scale: 100, offset: 0, levels, shards: fieldShards })) });
+  const requests: string[] = [];
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    const url = new URL(String(input)), path = url.pathname;
+    requests.push(path + url.search);
+    const asked = build.manifest.frames.find(item => path.endsWith(`/data/${item.id}`));
+    if (asked) return new Response(JSON.stringify(descriptor(asked.id)), { headers: { 'content-type': 'application/json' } });
+    // Spans and packs: zeroed chunks, one per tile asked for.
+    const spans = path.endsWith('/pack') ? url.searchParams.get('spans')!.split(',').map(span => span.split(':')[1]!) : [path.split('/').at(-1)!];
+    const tiles = spans.reduce((sum, span) => { const [start, end = start] = span.split('-').map(Number) as [number, number?]; return sum + end! - start + 1; }, 0);
+    return new Response(new Uint8Array(tiles * FIELD_CHUNK_BYTES), { headers: { 'content-type': 'application/octet-stream' } });
+  });
+  const handlers = new globalThis.Map<string, () => void>();
+  const map = {
+    on: (name: string, listener: () => void) => handlers.set(name, listener), off: vi.fn(),
+    getBounds: () => ({ getWest: () => 20, getEast: () => 50, getSouth: () => 20, getNorth: () => 40 }),
+    getZoom: () => 4, getCenter: () => ({ lng: 35, lat: 30 }), isMoving: () => false
+  };
+  const shown: Parameters<LiftLayerHost['show']>[0][] = [];
+  const host = { show: (props: Parameters<LiftLayerHost['show']>[0]) => { shown.push(props); return true; }, destroy: vi.fn() } satisfies LiftLayerHost;
+  const source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl, coalesceSpans: true });
+  const states: OverlayState[] = [];
+  const overlay = new LiftMapOverlay(map as unknown as Map, [fieldKind(source)], state => states.push(state), { host, otherLayers: () => ['thermal-velocity', 'star-rating'].filter(layer => layer !== states.at(-1)?.requested?.layer) as never });
+  const idle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+  const draw = async () => { await idle(); const props = shown.at(-1); if (props?.mosaic) props.onDrawn?.(props.mosaicSerial); await idle(); };
+  const chunks = (layer: string, frame: string) => requests.filter(path => path.includes(`/data/${frame}/`) && path.includes(`field-${layer}`));
+
+  overlay.select(build, 'thermal-velocity', frames[0]!); await draw();
+  expect(states.at(-1)).toMatchObject({ displayed: { layer: 'thermal-velocity', frame: frames[0] }, quality: 'detail' });
+  // The detail and coarse levels of star-rating's drawn hour, fetched in the background.
+  expect(chunks('star-rating', frames[0]!).length).toBeGreaterThanOrEqual(2);
+  const before = requests.length;
+  overlay.select(build, 'star-rating', frames[0]!); await draw();
+  expect(states.at(-1)).toMatchObject({ displayed: { layer: 'star-rating', frame: frames[0] }, quality: 'detail' });
+  expect(requests.slice(before)).toEqual([]);
+  // An hour step fetches only the Field on screen.
+  overlay.select(build, 'star-rating', frames[1]!); await draw();
+  expect(states.at(-1)).toMatchObject({ displayed: { layer: 'star-rating', frame: frames[1] } });
+  expect(chunks('star-rating', frames[1]!).length).toBeGreaterThan(0);
+  expect(chunks('thermal-velocity', frames[1]!)).toEqual([]);
+  overlay.destroy();
 });

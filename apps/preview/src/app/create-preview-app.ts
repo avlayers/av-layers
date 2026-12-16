@@ -37,7 +37,8 @@ import type { FirstVisitArea } from './first-visit';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
-import { markFieldless, markFieldMissing, markLiftUnsupported, markNumericUnavailable } from '../features/forecast/forecast-model';
+import { markFieldless, markFieldMissing, markLiftUnsupported, markNumericUnavailable, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { fieldOf, otherRowLayers } from '../features/controls/field-overlays';
 import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
@@ -258,6 +259,9 @@ export function createPreviewApp(options: {
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, {
       budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged,
       relieveExternal: bytes => live.sky?.relievePressure(bytes) ?? false,
+      // The other row Fields as the row would draw them on this build, so a switch draws from cache.
+      otherLayers: () => otherRowLayers(fieldOf(ctx.intent().customLayer), ctx.intent().terrainWave).flatMap(layer => validatedCustomLayer(ctx.build(), layer) ?? []),
+      protectedBytes: wind.protectedBytes,
       // The GPU failed the numeric map shader: counted as a `device` fallback, then coloured on the CPU.
       cpuHost: () => {
         const build = ctx.build(), layer = ctx.layer();

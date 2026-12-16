@@ -170,7 +170,7 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
     }
   });
 
-  it('caps RainAnimator drawing near 60 fps at 120 Hz without dropping jittered 60 Hz frames', () => {
+  it('caps RainAnimator drawing near 60 fps at 90/120/144 Hz without dropping jittered 60 Hz frames', () => {
     const run = (periodMs: number, jitterMs: number, frames: number) => {
       const callbacks: FrameRequestCallback[] = [];
       vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => callbacks.push(cb));
@@ -199,13 +199,14 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
         vi.unstubAllGlobals();
       }
     };
-    const at60 = run(1000 / 60, 2, 120);
-    expect(at60.draws).toBe(120);
-    const at120 = run(1000 / 120, 1, 240);
-    expect(at120.draws).toBeGreaterThanOrEqual(119);
-    expect(at120.draws).toBeLessThanOrEqual(121);
-    // Skipped frames still advance the simulation: dt spans the whole gap.
-    expect(at120.dts.slice(1).every(dt => dt >= 0.012 && dt <= 0.022)).toBe(true);
+    // 2 s at each refresh rate: every frame at 60 Hz, 120 ± 1 draws above it.
+    for (const [hz, jitterMs] of [[60, 2], [90, 1], [120, 1], [144, 0.5]]) {
+      const res = run(1000 / hz, jitterMs, 2 * hz);
+      expect(res.draws, `${hz} Hz`).toBeGreaterThanOrEqual(hz === 60 ? 120 : 119);
+      expect(res.draws, `${hz} Hz`).toBeLessThanOrEqual(121);
+      // Skipped frames still advance the simulation: dt spans the whole gap.
+      expect(res.dts.slice(1).every(dt => dt >= 0.004 && dt <= 0.03), `${hz} Hz`).toBe(true);
+    }
   });
 
   it('deconflicts isobar low centers from crimson thermal lift and separates Chart Topo isobars from purple borders', () => {

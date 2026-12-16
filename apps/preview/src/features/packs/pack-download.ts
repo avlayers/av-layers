@@ -255,9 +255,11 @@ async function reach(deps: ApiDeps, url: string, init: RequestInit, signal: Abor
   try {
     const response = await deps.fetch(url, { ...init, signal: stop.signal });
     if (!response.body) { done(); return response; }
-    // Each chunk of the body puts the stall off; its end, or the reader giving it up, ends the watch.
-    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) { clearTimeout(timer); timer = setTimeout(stalled, STALL_MS); controller.enqueue(chunk); }, flush: done }));
-    return Object.defineProperty(new Response(body, response), 'url', { value: response.url });
+    // Each chunk of the body puts the stall off. The pipe settles when the body ends, fails or is cancelled, which ends
+    // the watch; the floor's browsers lack a transformer `cancel` hook.
+    const watch = new TransformStream<Uint8Array, Uint8Array>({ transform(chunk, controller) { clearTimeout(timer); timer = setTimeout(stalled, STALL_MS); controller.enqueue(chunk); } });
+    response.body.pipeTo(watch.writable).then(done, done);
+    return Object.defineProperty(new Response(watch.readable, response), 'url', { value: response.url });
   } catch (error) { done(); throw error; }
 }
 

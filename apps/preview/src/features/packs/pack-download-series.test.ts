@@ -168,6 +168,26 @@ it('asks a busy API again, and gives up on one that stays busy', async () => {
   } finally { vi.useRealTimers(); }
 }, 20_000);
 
+it('ends the stall watch of a body given up unread', async () => {
+  // A busy answer with a body: the download cancels it and asks again.
+  let busy = true;
+  const net = network({ buildId: A }), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  const fetchImpl = ((input, init) => String(input).includes('/pack?') && busy ? (busy = false, Promise.resolve(new Response('busy', { status: 503 }))) : net.fetchImpl(input, init)) as typeof fetch;
+  const held = new Set<unknown>(), add = AbortSignal.prototype.addEventListener, remove = AbortSignal.prototype.removeEventListener;
+  vi.spyOn(AbortSignal.prototype, 'addEventListener').mockImplementation(function (this: AbortSignal, type, listener, options) { if (type === 'abort') held.add(listener); add.call(this, type, listener, options); });
+  vi.spyOn(AbortSignal.prototype, 'removeEventListener').mockImplementation(function (this: AbortSignal, type, listener, options) { held.delete(listener); remove.call(this, type, listener, options); });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(fetchImpl), pack.id, live);
+    // Well inside the 30 s stall watch, so only its end clears a stall timer.
+    for (let turn = 0; turn < 100; turn++) await vi.advanceTimersByTimeAsync(10);
+    expect((await result).whole).toBe(true);
+    expect(busy).toBe(false);
+    expect(held.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
+});
+
 it('reads the requests a busy series copy refused frame by frame, and keeps the copy for the rest', async () => {
   // Every series request is refused until the first has used all its tries; the copy answers from then on.
   let first = '', tries = 0;
