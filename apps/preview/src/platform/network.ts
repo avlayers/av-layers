@@ -24,6 +24,11 @@ export function constrainedNetwork(nav: Navigator | undefined = globalThis.navig
   return connection?.saveData === true || connection?.effectiveType === '2g' || connection?.effectiveType === 'slow-2g';
 }
 
+/** True when Save-Data, 2G, or a cellular link is reported. An unreported link type counts as unmetered. */
+export function meteredNetwork(nav: Navigator | undefined = globalThis.navigator): boolean {
+  return constrainedNetwork(nav) || (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type === 'cellular';
+}
+
 export type SyncPolicy = 'manual' | 'wifi' | 'any';
 
 /** Automatic downloads require a positive match. A fast connection can still be cellular. */

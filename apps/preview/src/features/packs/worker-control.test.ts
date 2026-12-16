@@ -1,15 +1,16 @@
 import { expect, it, vi } from 'vitest';
 import { registerWorkerWhenPresented } from './worker-registration';
 
-function page() {
+function page(packs = true) {
   vi.resetModules();
   vi.stubEnv('PROD', true);
+  vi.stubGlobal('localStorage', { getItem: (key: string) => packs && key === 'av.packs' ? '1' : null });
   const worker = Object.assign(new EventTarget(), { postMessage: vi.fn() });
   const registration = Object.assign(new EventTarget(), {
     installing: null as EventTarget | null, waiting: null as typeof worker | null, update: vi.fn(async () => {})
   });
   const service = Object.assign(new EventTarget(), {
-    controller: {}, getRegistration: async () => registration,
+    controller: {} as object | null, getRegistration: async () => registration,
     register: vi.fn(async () => registration), getRegistrations: async () => []
   });
   const doc = Object.assign(new EventTarget(), { hidden: false });
@@ -29,15 +30,16 @@ function page() {
   return { service, registration, worker, reload, show, finish };
 }
 
-it('picks up a waiting release in a controlled tab without packs or a new registration', async () => {
+it('picks up a waiting release in a pack holder\'s controlled tab before the first forecast', async () => {
   const { registration, service, worker, reload } = page();
   const now = vi.spyOn(performance, 'now').mockReturnValue(2_990);
   registration.waiting = worker;
-  const ready = vi.fn(async () => {});
-  await registerWorkerWhenPresented(ready);
-  expect(ready).not.toHaveBeenCalled();
-  expect(service.register).not.toHaveBeenCalled();
-  expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting');
+  let presented = false;
+  await registerWorkerWhenPresented(async () => {
+    expect(worker.postMessage).toHaveBeenCalledWith('skip-waiting');
+    presented = true;
+  });
+  expect(presented).toBe(true);
   now.mockReturnValue(3_010);
   service.dispatchEvent(new Event('controllerchange'));
   expect(reload).toHaveBeenCalledOnce();
@@ -74,7 +76,7 @@ it('keeps a foreground map on its current release when an update finishes', asyn
   expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting');
 });
 
-it('stops observing new installs when the last pack is removed', async () => {
+it('stops observing new installs when packs are switched off', async () => {
   const { registration, worker, show, finish } = page();
   vi.stubGlobal('caches', { delete: async () => true });
   const { watchController, removeWorker } = await import('./worker-control');
@@ -87,4 +89,46 @@ it('stops observing new installs when the last pack is removed', async () => {
   show(true);
   expect(worker.postMessage).not.toHaveBeenCalled();
   expect(registration.update).not.toHaveBeenCalled();
+});
+
+it('registers a browser tab without packs only after its first forecast, and leaves its updates waiting', async () => {
+  const { service } = page(false);
+  service.controller = null;
+  const off = vi.fn(async () => Response.json({ off: false }));
+  vi.stubGlobal('fetch', off);
+  let presented = false;
+  await registerWorkerWhenPresented(async () => {
+    expect(service.register).not.toHaveBeenCalled();
+    presented = true;
+  });
+  expect(presented).toBe(true);
+  expect(off).toHaveBeenCalledOnce();
+  expect(service.register).toHaveBeenCalledExactlyOnceWith('/sw.js');
+  // The next open, controlled, with an update waiting and another landing while hidden.
+  const next = page(false);
+  vi.spyOn(performance, 'now').mockReturnValue(100);
+  next.registration.waiting = next.worker;
+  await registerWorkerWhenPresented(async () => {});
+  expect(next.registration.update).toHaveBeenCalledOnce();
+  next.show(false);
+  next.registration.installing = next.worker;
+  next.registration.dispatchEvent(new Event('updatefound'));
+  next.finish();
+  next.service.dispatchEvent(new Event('controllerchange'));
+  next.show(true);
+  expect(next.service.register).not.toHaveBeenCalled();
+  expect(next.worker.postMessage).not.toHaveBeenCalled();
+  expect(next.reload).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['on a cellular link', { connection: { type: 'cellular' } }, false],
+  ['while switched off', {}, true]
+])('registers no worker for a browser tab %s', async (_case, connection, switched) => {
+  const { service } = page(false);
+  service.controller = null;
+  vi.stubGlobal('navigator', { serviceWorker: service, ...connection });
+  vi.stubGlobal('fetch', async () => Response.json({ off: switched }));
+  await registerWorkerWhenPresented(async () => {});
+  expect(service.register).not.toHaveBeenCalled();
 });

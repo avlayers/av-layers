@@ -42,7 +42,7 @@ export async function watchController(): Promise<void> {
   if (registration && !removed && !watched) keepCurrent(registration);
 }
 
-/** Removes the worker and its shell once the last pack is deleted. */
+/** Removes the worker and its shell once packs are switched off. */
 export async function removeWorker(): Promise<void> {
   // The page keeps its controller until it reloads, so the next worker registered here replaces nothing.
   watch?.abort(); watch = watched = null; removed = true;

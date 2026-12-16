@@ -11,10 +11,10 @@ import { PACK_CHANNEL } from '../../platform/discovery';
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
 /** A device whose API is unreachable: packs are recorded, nothing downloads. */
-function device(off = false, keepWorker?: () => boolean) {
+function device(off = false) {
   const worker = vi.fn(async (_wanted: boolean) => {});
   const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, keepWorker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
   return { packs, worker };
 }
 const launch = { lat: 46.2, lon: 7.1, name: 'Verbier' }, other = { lat: 45.9, lon: 6.9, name: 'Planpraz' };
@@ -130,7 +130,7 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
   expect(packs.state.value.packs.map(pack => pack.name)).toEqual(['Verbier']);
   await packs.sync({ launches: [], recent: [], route: null });
   expect(packs.state.value.packs).toEqual([]);
-  expect(worker).toHaveBeenLastCalledWith(false);
+  expect(worker).not.toHaveBeenCalledWith(false);
   packs.dispose();
 });
 
@@ -154,15 +154,15 @@ it('keeps the packs and reports the failure when the worker cannot register', as
   packs.dispose();
 });
 
-it('keeps the installed app\'s worker when its last pack goes, and removes it when packs are switched off', async () => {
-  const { packs, worker } = device(false, () => true);
+it('keeps the worker when the last pack goes, and removes it when packs are switched off', async () => {
+  const { packs, worker } = device();
   await packs.sync({ launches: [launch], recent: [], route: null });
   await packs.sync({ launches: [], recent: [], route: null });
   const id = (await packs.add({ name: 'Area', bounds: [6, 45, 7, 46] }), packs.state.value.packs[0]!.id);
   await packs.remove(id);
   expect(worker.mock.calls.map(([wanted]) => wanted)).not.toContain(false);
   packs.dispose();
-  const off = device(true, () => true);
+  const off = device(true);
   await off.packs.sync();
   expect(off.worker).toHaveBeenLastCalledWith(false);
   off.packs.dispose();
@@ -582,7 +582,7 @@ it('sweeps points, tiles, build caches, and assets on retitle when the final sav
     expect(await db.getAllKeys('tiles')).toEqual([]);
     expect([...held]).toEqual([]);
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(worker).toHaveBeenLastCalledWith(false);
+    expect(worker).not.toHaveBeenCalled();
     expect(bc.messages.some(msg => msg.name === PACK_CHANNEL && msg.data === 'changed')).toBe(true);
   } finally {
     db.close();

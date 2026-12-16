@@ -8,5 +8,5 @@ export function flagPacks(held: boolean): void {
   writeStored('av.packs', held ? '1' : null);
 }
 
-/** Whether the app runs installed (home screen or desktop app), outside a browser tab: it keeps its worker to start offline. */
+/** Whether the app runs installed (home screen or desktop app), outside a browser tab: it adopts each update as it lands. */
 export const installedApp = (): boolean => typeof matchMedia === 'function' && !matchMedia('(display-mode: browser)').matches;

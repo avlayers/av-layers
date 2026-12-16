@@ -1,9 +1,11 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
-// Checks: the route planner opens; a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut;
+// Checks: the route planner opens; a browser tab without a pack registers the worker after its first forecast, opens on its
+// shell across a deploy without a reload, and runs the deploy on the next fresh open; a framed area downloads, basemap included, and draws with the network cut;
 // offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
-// answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack are printed, not judged.
+// answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack, and a
+// browser tab's open times before and after a deploy, are printed, not judged.
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,6 +21,7 @@ const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
+const waiting = (page: Page) => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting);
 const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
 
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -61,15 +64,20 @@ async function xctskHeights(page: Page, url: string): Promise<number[]> {
   return task.turnpoints.map(point => point.waypoint.altSmoothed);
 }
 
+const median = (times: number[]) => Math.round(times.sort((a, b) => a - b)[Math.floor(times.length / 2)]!);
+const presentedAt = (page: Page) => page.evaluate(() => performance.getEntriesByName('av:presented')[0]!.startTime);
+/** The shell's sha256 prefix, as the worker's precache list revisions it (vite.config.ts). */
+const revision = (html: string) => createHash('sha256').update(html).digest('hex').slice(0, 16);
+
 /** Median `av:presented` time of three warm reloads, in ms from navigation start. */
 async function warmPresented(page: Page): Promise<number> {
   const times: number[] = [];
   for (let run = 0; run < 3; run++) {
     await page.reload();
     await presented(page);
-    times.push(await page.evaluate(() => performance.getEntriesByName('av:presented')[0]!.startTime));
+    times.push(await presentedAt(page));
   }
-  return Math.round(times.sort((a, b) => a - b)[1]!);
+  return median(times);
 }
 
 try {
@@ -133,6 +141,58 @@ try {
   check('evicting a launch stylesheet clears Offline', removed);
   await launches.close();
 
+  // A browser tab without a pack. Each open is a new page after the last one closed, as a pilot's morning open is.
+  const index = join(stack.outDir!, 'index.html'), sw = join(stack.outDir!, 'sw.js');
+  const shipped = { index: await readFile(index, 'utf8'), sw: await readFile(sw, 'utf8') };
+  const tab = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await stubHosts(tab, [stack.baseUrl, stack.apiUrl]);
+  await tab.addInitScript(() => {
+    const container = navigator.serviceWorker, register = container.register.bind(container);
+    container.register = (...args) => { performance.mark('smoke:register'); return register(...args); };
+  });
+  let loads = 0, tabPage = await tab.newPage();
+  const open = async (between?: () => Promise<void>) => {
+    await tabPage.close();
+    await between?.();
+    tabPage = await tab.newPage();
+    tabPage.on('load', () => { loads++; });
+    await tabPage.goto(stack.baseUrl);
+    await presented(tabPage);
+    return presentedAt(tabPage);
+  };
+  await open();
+  check('a browser tab without a pack registers the worker after its first forecast', await controlled(tabPage).then(() => tabPage.evaluate(() =>
+    performance.getEntriesByName('smoke:register')[0]!.startTime >= performance.getEntriesByName('av:presented')[0]!.startTime), () => false));
+  // Chrome holds the registration's next update check until its first install settles (about 50 s here).
+  const checked = () => Promise.race([tabPage.evaluate(() => navigator.serviceWorker.ready.then(registration => registration.update()).then(() => true)),
+    new Promise<false>(resolve => setTimeout(() => resolve(false), 10_000))]);
+  for (const deadline = Date.now() + 120_000; Date.now() < deadline && !await checked(););
+  const warm: number[] = [], deployed: number[] = [];
+  let shell = shipped.index, kept = true, fresh = true;
+  for (let deploy = 1; deploy <= 3; deploy++) {
+    // Publish a new shell; the open after it runs the old one from the worker while the new worker installs beside it.
+    const next = shipped.index.replace('<body>', `<body data-deploy="${deploy}">`);
+    warm.push(await open());
+    loads = 0;
+    deployed.push(await open(async () => {
+      await writeFile(index, next);
+      await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(shell), revision(next)));
+    }));
+    for (const deadline = Date.now() + 30_000; Date.now() < deadline && !await waiting(tabPage); await tabPage.waitForTimeout(250));
+    // Past the 3 s in which a pack holder's open adopts a waiting update.
+    await tabPage.waitForTimeout(4_000);
+    kept &&= loads === 1 && await waiting(tabPage) && await tabPage.evaluate(previous => (document.body.dataset.deploy ?? '0') === String(previous), deploy - 1);
+    await open();
+    fresh &&= await tabPage.evaluate(current => document.body.dataset.deploy === String(current), deploy);
+    shell = next;
+  }
+  check('an open after a deploy keeps the old shell without a reload', kept);
+  check('the next fresh open runs the deploy', fresh);
+  console.log(`browser tab open to first forecast: ${median(warm)} ms warm, ${median(deployed)} ms after a deploy (${deployed.map(Math.round).join(', ')} after ${warm.map(Math.round).join(', ')})`);
+  await tab.close();
+  await writeFile(index, shipped.index);
+  await writeFile(sw, shipped.sw);
+
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
   const page = await context.newPage();
@@ -146,7 +206,7 @@ try {
   await page.goto(stack.baseUrl);
   await presented(page);
   await page.waitForTimeout(1_000);
-  check('a visit without packs has no worker', await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && !document.querySelector('link[href*="pack-panel"]')));
+  check('a visit without packs loads no pack code', await page.evaluate(() => !document.querySelector('link[href*="pack-panel"]')));
 
   // Download the area in view, then draw a forecast from the device with the network cut.
   await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=9.5`);
@@ -180,8 +240,6 @@ try {
   check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
   // Publish a new shell while this map stays open. One reload must reach its HTML with the area still held.
-  const index = join(stack.outDir!, 'index.html'), sw = join(stack.outDir!, 'sw.js');
-  const revision = (html: string) => createHash('sha256').update(html).digest('hex').slice(0, 16);
   const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');
   await writeFile(index, next);
   await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(old), revision(next)));
