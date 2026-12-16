@@ -114,12 +114,12 @@ export class WindDataCache {
   /**
    * Scans the cache once for `root`'s run. The returned function gives the bytes `resources` still need
    * for `horizon` frames and the budget they would exceed. Scan again after any await: the snapshot keeps
-   * the entries, references and time of the scan.
+   * each entry's references and the time of the scan.
    */
   horizonScan(root: string): (resources: readonly { kind: string; tile: number; bytes: number }[], horizon: number, responseBytes?: number) => { remaining: number; fits: boolean; resource: 'numeric' | 'preparation' | null } {
     const split = root.lastIndexOf('/'), prefix = root.slice(0, split + 1), frame = root.slice(split + 1);
     // Per frame id, each URL's first entry per capacity in cache order; `order` ranks frames by their first admitted entry.
-    const frames = new Map<string, { paths: string[]; capacities: number[]; bytes: number[]; idle: number[]; orders: number[] }>();
+    const frames = new Map<string, { paths: string[]; capacities: number[]; bytes: number[]; free: number[]; orders: number[] }>();
     const seen = new Set<string>(), now = Date.now();
     let idle = 0, order = 0;
     for (const entry of this.entries) {
@@ -134,25 +134,25 @@ export class WindDataCache {
       const suffix = entry.url.slice(prefix.length), slash = suffix.indexOf('/');
       const id = slash < 0 ? suffix : suffix.slice(0, slash);
       let group = frames.get(id);
-      if (!group) frames.set(id, group = { paths: [], capacities: [], bytes: [], idle: [], orders: [] });
+      if (!group) frames.set(id, group = { paths: [], capacities: [], bytes: [], free: [], orders: [] });
       group.paths.push(slash < 0 ? '' : suffix.slice(slash)); group.capacities.push(entry.capacity);
-      group.bytes.push(entry.bytes.length); group.idle.push(free); group.orders.push(order++);
+      group.bytes.push(entry.bytes.length); group.free.push(free); group.orders.push(order++);
     }
     return (resources, horizon, responseBytes = 0) => {
       const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
       for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
-      const groups: Array<{ current: boolean; first: number; backed: number; idle: number }> = [];
-      for (const [id, { paths, capacities, bytes, idle, orders }] of frames) {
+      const groups: Array<{ current: boolean; first: number; backed: number; free: number }> = [];
+      for (const [id, group] of frames) {
         let first = -1, backed = 0, free = 0;
-        for (let i = 0; i < paths.length; i++) if (expected.get(paths[i]!) === capacities[i]) {
-          if (first < 0) first = orders[i]!;
-          backed += bytes[i]!; free += idle[i]!;
+        for (let i = 0; i < group.paths.length; i++) if (expected.get(group.paths[i]!) === group.capacities[i]) {
+          if (first < 0) first = group.orders[i]!;
+          backed += group.bytes[i]!; free += group.free[i]!;
         }
-        if (first >= 0) groups.push({ current: id === frame, first, backed, idle: free });
+        if (first >= 0) groups.push({ current: id === frame, first, backed, free });
       }
       groups.sort((a, b) => Number(b.current) - Number(a.current) || a.first - b.first);
       let backed = 0, reclaimable = idle;
-      for (const group of groups.slice(0, horizon)) { backed += group.backed; reclaimable -= group.idle; }
+      for (const group of groups.slice(0, horizon)) { backed += group.backed; reclaimable -= group.free; }
       const required = horizon * [...expected.values()].reduce((sum, bytes) => sum + bytes, 0) - backed;
       const numericAvailable = this.budgetBytes - this.bytes + reclaimable;
       const sharedAvailable = this.budget ? this.budget.limit - this.budget.used + reclaimable : Infinity;
