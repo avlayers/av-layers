@@ -416,14 +416,14 @@ export function LaunchPage({
   }, [build, controller]);
 
   const selectModel = useMemo(() => (model: ModelId, replacing?: string) => {
-    if (live.current.seriesState?.loading) {
-      loadGenRef.current += 1;
-      seriesCtrlRef.current?.dispose();
-      seriesCtrlRef.current = null;
+    const s = live.current.seriesState;
+    if (s?.loading) {
+      disposeSeries();
+      setSeriesBusy(s.buildId, false);
     }
     setSeriesError(null);
     void controller.load({ model, run: null, replacing });
-  }, [controller]);
+  }, [controller, disposeSeries]);
 
   const retryForecast = () => {
     if (seriesError !== null) {

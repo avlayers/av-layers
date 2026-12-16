@@ -117,7 +117,6 @@ export interface ForecastController {
   readonly withdrawn: ReadonlyMap<string, string | undefined>;
 }
 
-export const UNREACHABLE_MESSAGE = "Can't reach the forecast server";
 const LIFT_LAYERS: readonly LayerId[] = ['usable-lift-agl', 'usable-lift-msl'];
 
 export function modelDisplayName(id: ModelId): string {
@@ -127,23 +126,6 @@ export function modelDisplayName(id: ModelId): string {
 export function expiryMs(build: PinnedBuild): number {
   const published = Date.parse(build.manifest.expiresAt);
   return Number.isFinite(published) ? published : build.expiresAtMs;
-}
-
-/** A request's failure in plain words; `fetched` false means the error came from the app's own code, which keeps its message. */
-export function failureText(error: unknown, fetched = true): string {
-  const kind = fetched ? failureKind(error) : null;
-  if (kind) return { unreachable: UNREACHABLE_MESSAGE, missing: 'Run unavailable', expired: 'Forecast expired' }[kind];
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** Brief reason shown when a staged switch fails while preserving the active forecast. */
-export function switchFailureText(model: ModelId, error: unknown, fetched = true): string {
-  const name = modelDisplayName(model), kind = fetched ? failureKind(error) : null;
-  if (kind === 'unreachable') return `${name} unavailable — server unreachable`;
-  if (kind === 'missing') return `${name} unavailable`;
-  if (kind === 'expired') return `${name} forecast expired`;
-  const detail = error instanceof Error ? error.message : String(error);
-  return detail ? `${name} unavailable — ${detail}` : `${name} unavailable`;
 }
 
 export const isUnreachable = (error: unknown): boolean => failureKind(error) === 'unreachable';
@@ -309,7 +291,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
         const raw = options.point?.() ?? null, located = raw !== null && Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
         let failed = false, netLost = false, passCat: Promise<CatalogModelEntry[]> | undefined;
         const passLatest = new Map<string, Promise<PinnedBuild>>();
-        const lost = (e: unknown): never => { failed = true; netLost ||= e instanceof TypeError; throw e; };
+        const lost = (e: unknown): never => { failed = true; netLost ||= isUnreachable(e); throw e; };
         const probes: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'> = {
           catalog: () => passCat ??= discover.catalog().then(rows => { failed ||= !rows.some(r => r.available); return rows; }, lost),
           latest(m, o) { let p = passLatest.get(m); if (!p) passLatest.set(m, p = api.latest(m, o).catch(lost)); return p; },
@@ -369,7 +351,7 @@ export function createForecastController(options: ForecastControllerOptions): Fo
       if (run && isOnline() && isGoneRun(error)) { fallbackModel = model; return await load({ model, run: null, requestedTime: reqTime, reset: true }); }
       const id = activeId();
       if (id && withdrawn.has(id)) { syncWithdrawal(); return false; }
-      return failLoad(null, error instanceof TypeError);
+      return failLoad(null, isUnreachable(error));
     } finally {
       if (loadAbort === request) { loadAbort = null; activeReplacing = undefined; }
     }
