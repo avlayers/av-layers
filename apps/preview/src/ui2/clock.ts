@@ -308,10 +308,10 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
    */
   function settle(index: number, history: 'push' | 'replace' | null = 'push'): void {
     stop();
-    // Whatever ends a gesture ends a wheel's wait too.
-    view.clearTimeout(wheelRest);
     const target = win.framesMs[index];
     if (target === undefined) { gestureStart = null; return; }
+    // Whatever ends a gesture ends a wheel's wait too.
+    view.clearTimeout(wheelRest);
     const from = needleMs, distance = Math.abs(x(target) - x(from));
     if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; place(); if (history) commit(index, history); warm(); return; }
     const duration = Math.min(700, 200 + distance * 0.8), started = view.performance.now();
@@ -397,11 +397,11 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
    * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram, as on the
    * compact rail. A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
    */
-  function pressChip(button: HTMLElement | null): void {
+  function pressChip(button: HTMLElement | null, history: 'push' | 'replace' = 'push'): void {
     const chip = button && win.chips.find(candidate => candidate.day === button.dataset.day);
-    if (!chip || !button) { settle(win.sceneIndex); return; }
+    if (!chip || !button) { settle(win.sceneIndex, history); return; }
     if (chip.link || chip.outlook) {
-      settle(win.sceneIndex);
+      settle(win.sceneIndex, history);
       if (chip.link) options.onLinkDay?.(chip.day); else options.onOutlookDay?.(chip.day, 'marked' in button.dataset);
       return;
     }
@@ -409,7 +409,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     const index = nearestFrameIndexForDay(win.frames, chip.indices, win.timeZone, local?.hour ?? 13, local?.minute ?? 0);
     gestureStart ??= win.sceneIndex;
     if (index >= 0) options.onIntent?.(index);
-    settle(index >= 0 ? index : win.sceneIndex);
+    settle(index >= 0 ? index : win.sceneIndex, history);
   }
   const tapeDown = (event: PointerEvent) => down(event, false), weekDown = (event: PointerEvent) => down(event, true);
   const wheel = (event: WheelEvent) => {
@@ -442,7 +442,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     event.stopPropagation();
     chips[at + by]?.focus();
   };
-  const chipClick = (event: MouseEvent) => { if (event.detail === 0) pressChip((event.target as HTMLElement).closest<HTMLElement>('.ck-chip')); };
+  const chipClick = (event: MouseEvent) => { if (event.detail === 0) pressChip((event.target as HTMLElement).closest<HTMLElement>('.ck-chip'), 'replace'); };
   const toNow = () => {
     const index = win.off() ? -1 : nowIndex();
     if (index < 0) return;

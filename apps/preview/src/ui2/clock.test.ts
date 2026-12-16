@@ -16,7 +16,7 @@ afterEach(() => { vi.useRealTimers(); });
  */
 function world(options: { link?: boolean } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
-  let clock = 1000, ids = 0, selected = 30, link = !!options.link;
+  let clock = 1000, ids = 0, selected = 30, link = !!options.link, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
   Object.assign(window, {
     requestAnimationFrame: (run: (time: number) => void) => { frames.set(++ids, run); return ids; },
@@ -34,12 +34,13 @@ function world(options: { link?: boolean } = {}) {
     offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : 0; } }
   });
   element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 50 }) as DOMRect;
-  element.setPointerCapture = () => {};
+  element.setPointerCapture = () => { if (refuse) { refuse = false; throw new Error('NotFoundError'); } };
   const host = doc.createElement('div');
   doc.body.append(host);
   const list = Array.from({ length: 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date(DAY0 + index * HOUR).toISOString() }));
   const calls: string[] = [], warmed: number[][] = [], opened: string[] = [];
-  const show = (index: number) => { selected = index; timeline.update(list, list[index]!.id, false, [], link); };
+  let shown: readonly { id: string; validTime: string }[] = list;
+  const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, [], link); };
   const timeline = createTapeTimeline(host, {
     timeZone: 'UTC',
     onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
@@ -74,6 +75,12 @@ function world(options: { link?: boolean } = {}) {
     doc, timeline, calls, warmed, opened, tape, week, tick, run, pointer, drag, show,
     /** The app redraws the hour it holds with the rail's link changed, as it does when the device goes offline. */
     redraw: () => { link = !link; show(selected); },
+    /** The app disables the rail on the hour it holds, as when the forecast expires. */
+    disable: () => show(selected, true),
+    /** Another run's frames arrive: the same ids a day later. */
+    nextRun: () => { shown = list.map(frame => ({ id: frame.id, validTime: new Date(Date.parse(frame.validTime) + 24 * HOUR).toISOString() })); show(selected); },
+    /** The browser refuses the next pointer capture. */
+    refuseCapture: () => { refuse = true; },
     key: (name: string) => tape.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }) as unknown as Event),
     wheel: (deltaY: number) => tape.dispatchEvent(Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaX: 0, deltaY }) as unknown as Event),
     /** Hours from the first frame to the needle. */
@@ -201,13 +208,15 @@ it('reports a coast as a gesture to cancel, and a finished one as none', () => {
 });
 
 it('keeps a drag through a redraw of its own hour, and commits it', () => {
-  const clock = world();
+  const clock = world(), before = clock.chips()[0]!;
   clock.pointer(clock.tape, 'pointerdown', CENTRE);
   for (let step = 1; step <= 8; step++) {
     clock.tick();
     clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR);
     if (step === 4) { clock.tick(); clock.redraw(); }
   }
+  // The tape was drawn again under the finger.
+  expect(before.isConnected).toBe(false);
   clock.run(120);
   clock.pointer(clock.tape, 'pointerup', CENTRE - 8 * PX_PER_HOUR);
   clock.run(1200);
@@ -228,6 +237,32 @@ it('ends a held drag when another control takes the hour', () => {
   clock.run(700);
   expect(clock.calls.slice(mark)).toEqual([]);
   expect([clock.selected(), clock.needle()]).toEqual([60, 60]);
+});
+
+it.each(['disable', 'nextRun'] as const)('ends a held drag on %s, with nothing committed', change => {
+  const clock = world();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 4; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR); }
+  clock.tick();
+  clock[change]();
+  const mark = clock.calls.length;
+  clock.pointer(clock.tape, 'pointermove', 0);
+  clock.run(300);
+  clock.pointer(clock.tape, 'pointerup', 0);
+  clock.run(700);
+  expect(clock.calls.slice(mark)).toEqual([]);
+});
+
+it('starts no drag on a press the browser will not capture', () => {
+  const clock = world();
+  clock.refuseCapture();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 4; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR); }
+  clock.run(300);
+  expect([clock.calls, clock.needle()]).toEqual([[], 30]);
+  clock.drag(CENTRE, CENTRE - 2 * PX_PER_HOUR);
+  clock.run(1200);
+  expect(clock.calls.at(-1)).toBe('32:push');
 });
 
 it('holds its place when the app redraws the map\'s hour during a wheel', () => {

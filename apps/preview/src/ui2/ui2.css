@@ -45,6 +45,8 @@
     .u2-float { bottom: var(--u2-clock); }
     .app[data-ui="2"] .u2-bottom[data-place] .distance-scale { visibility: hidden; }
   }
+  /* A small phone on its side has the dock where the scale would lie. */
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .app[data-ui="2"] .distance-scale { display: none; } }
   /* The charts take the screen: the map's own controls step aside and return with the glance. */
   @media (max-width: 760px) {
     .u2-bottom[data-place="detail"] :is(.u2-float, .u2-dock) { opacity: 0; visibility: hidden; transition: opacity var(--u2-fast) var(--u2-ease), visibility 0s var(--u2-fast); }
