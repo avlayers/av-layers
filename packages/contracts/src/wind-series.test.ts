@@ -35,7 +35,7 @@ it('round-trips plane order and gzip of fine, lift and field windows shrinks', (
   for (const [kind, frames] of [['fine', 6], ['lift-2', 12], ['field-cloud', 12]] as const) {
     const planeBytes = seriesPlaneBytes(kind), stored = planarWindow(frames, cells, planeBytes);
     const plane = transposeSeriesWindow(stored, frames, planeBytes);
-    expect(untransposeSeriesWindow(plane, frames, planeBytes)).toEqual(stored);
+    expect(Buffer.compare(untransposeSeriesWindow(plane, frames, planeBytes), stored)).toBe(0);
     expect(gzipSync(plane).length).toBeLessThan(gzipSync(stored).length * 0.7);
   }
   const one = planarWindow(1, 32, 10);

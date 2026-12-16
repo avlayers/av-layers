@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { preview } from 'vite';
-import { ApiClient } from '@av/client/api';
+import { ApiClient } from '@av/client';
 import { coveredPoint } from './smoke-api.js';
 
 /** Boot the built shell against the previous Worker or the still-live shell against its replacement. */

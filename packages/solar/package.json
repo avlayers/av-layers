@@ -7,7 +7,6 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./parameters": "./src/parameters.ts",
     "./grid": "./src/grid.ts"
   }
 }

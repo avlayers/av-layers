@@ -8,8 +8,7 @@ import { readWindgram } from './windgram-inspector.ts';
 import { localDateKey, type SiteForecast } from './internal-meteo.ts';
 import { findBestSoaringDayKey, resolveStitchedDayWindow } from './point-view-mode.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
-import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dateView, dayView, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, fixture, forecastOf, level, merged, point, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 
 describe('Stitched windgram', () => {

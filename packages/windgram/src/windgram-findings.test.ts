@@ -9,8 +9,7 @@ import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { mpsToKnots } from './windgram-format.ts';
-import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dayView, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { add, dayView, fixture, forecastOf, level, merged, point, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram review findings', () => {
   it('Finding 1: converts liquid-vapor-pressure builds and preserves 2 m and positive-control clouds', () => {

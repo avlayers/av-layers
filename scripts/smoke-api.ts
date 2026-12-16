@@ -1,7 +1,7 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
   renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame, validateOverviewMode } from '@av/contracts/wind-data';
-import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
+import { ApiClient, ApiError, InvalidApiResponseError, type ApiClientMetric, type PinnedBuild } from '@av/client';
 import { decodePackedWindChunk } from '@av/forecast/wind';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';

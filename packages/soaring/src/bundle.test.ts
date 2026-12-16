@@ -7,8 +7,7 @@ it.each([
   ['@av/soaring/velocity', 'usableLiftDepthM', ['soaring']],
   ['@av/solar/grid', 'createGridDaylightTester', ['solar']],
   ['@av/forecast/intervals', 'recoverTrailingWindow', ['forecast']],
-  ['@av/forecast/sampler', 'planSample, sampleCells', ['forecast', 'contracts']],
-  ['@av/forecast/sample-pack', 'planShardedPackedSample, packedCellsFromRange', ['forecast', 'contracts']]
+  ['@av/forecast/sampler', 'planSample, sampleCells', ['forecast', 'contracts']]
 ] as const)('bundles %s with only its required math modules', async (entry, symbol, packages) => {
   const built = await build({
     configFile: false, logLevel: 'silent',

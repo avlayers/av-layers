@@ -3,8 +3,7 @@ import { airspaceLinesMarkup, airspaceRows, pointZonesAt, routeAirspaceMarkup, r
 import { flightLevelM } from './airspace-limit.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
-import { fixture } from './windgram-test-fixture.ts';
-import { dayView, merged } from '../../../tests/windgram-harness.ts';
+import { dayView, fixture, merged } from '../../../tests/windgram-harness.ts';
 
 const scale = { top: 10, bottom: 210, floorM: 0, topM: 4000 };
 const level = (pressureHpa: number, heightM: number) => ({ pressureHpa, heightM }) as never;

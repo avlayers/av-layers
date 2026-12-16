@@ -10,7 +10,6 @@ import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } f
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
-import starV13Fixture from '../../../packages/contracts/src/fixtures/star-v13-descriptors.json' with { type: 'json' };
 import starV14Fixture from '../../../packages/contracts/src/fixtures/star-v14-descriptors.json' with { type: 'json' };
 import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
@@ -252,7 +251,7 @@ describe('read-only worker', () => {
     };
     const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
     const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
-    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV14Fixture.gfs), 200], [published(starV13Fixture.gfs), 200],
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV14Fixture.gfs), 200], [published(JSON.parse(JSON.stringify(starV14Fixture.gfs).replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"'))), 200],
       [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);

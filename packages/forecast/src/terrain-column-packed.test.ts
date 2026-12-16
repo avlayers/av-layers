@@ -265,7 +265,7 @@ it('groups native edges without requiring a missing diagonal donor', () => {
 
 it('delivers next-macrotask cancellation before a fine frame completes', async () => {
   const native = latlon({ width: 11, height: 11, lat0: 10 });
-  const plan = planWholeDomainGrid(native, 10), target = cellMask(plan.fine, () => 1);
+  const plan = planWholeDomainGrid(native, 4), target = cellMask(plan.fine, () => 1);
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const active = Uint32Array.from({ length: 121 }, (_, i) => i);
   const frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);

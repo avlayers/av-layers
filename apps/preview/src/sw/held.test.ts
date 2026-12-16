@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiClient } from '@av/client/api';
+import { ApiClient } from '@av/client';
 import { fixturePointSample } from '../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';

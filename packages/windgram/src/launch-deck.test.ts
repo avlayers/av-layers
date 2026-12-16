@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { mountLaunchDeck } from './launch-deck.ts';
-import { fixture, point } from './windgram-test-fixture.ts';
-import { level, merged, set } from '../../../tests/windgram-harness.ts';
+import { fixture, level, merged, point, set } from '../../../tests/windgram-harness.ts';
 
 function createHosts() {
   const root = document.createElement('div');

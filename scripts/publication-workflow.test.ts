@@ -1,4 +1,4 @@
-import { ApiClient, ApiError } from '@av/client/api';
+import { ApiClient, ApiError } from '@av/client';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';

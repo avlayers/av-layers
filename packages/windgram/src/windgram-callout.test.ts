@@ -12,8 +12,7 @@ import { analyzeHourCloudLayers, buildSkyCoverSpans, skyCoverageCode } from './w
 import { cloudOktasSegments } from './windgram-callout-tile-cells.ts';
 import { mpsToKnots } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
-import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dateView, dayView, forecastOf, level, merged, noLift, set, tile } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, fixture, forecastOf, level, merged, noLift, point, set, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram callout', () => {
   it('renders the hover tile with WMO 2.5+5n kt wind tiers, surface-only gusts, sky code + Clear vs Whiteout disambiguation, dewpoint and dual-halo crosshairs', () => {
