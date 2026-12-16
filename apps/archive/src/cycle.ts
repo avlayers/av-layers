@@ -801,6 +801,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   const gridsArchived: { model: ModelId; buildId: string }[] = [];
   const pointsExtracted: { model: ModelId; buildId: string; rowCount: number; readMode: string }[] = [];
   const profilesExtracted: { model: ModelId; buildId: string; donorCount: number; readMode: string }[] = [];
+  const pointExtractionFailedModels = new Set<ModelId>();
   let deferredBuilds = 0;
   const deferredByModel = new Map<ModelId, number>();
   const markDeferred = (model: ModelId): void => {
@@ -831,6 +832,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
       manifest = manifestV5Schema.parse(parseBoundedJson(liveManObj.bytes, MAX_MANIFEST_JSON_TOKENS));
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      pointExtractionFailedModels.add(model);
       failures.push(`manifest(${model}/${buildId}): ${msg}`);
       continue;
     }
@@ -892,6 +894,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
         }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
+        pointExtractionFailedModels.add(model);
         failures.push(`points(${model}/${buildId}): ${msg}`);
       }
     }
@@ -943,6 +946,11 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     : undefined;
 
   if (compactDate !== undefined || autoCompactYesterdayDate !== undefined) {
+    const isPointExtractionIncomplete = (model: ModelId): boolean =>
+      ledgerErrors.has(model)
+      || (extractPoints && rosterSnapshot === null)
+      || pointExtractionFailedModels.has(model)
+      || (deferredByModel.get(model) ?? 0) > 0;
     const rosterCoordinatesCache = new Map<string, ArchivedRosterCoordinatesSnapshot>();
     if (rosterSnapshot) {
       rosterCoordinatesCache.set(rosterSnapshot.rosterHash, rosterSnapshot);
@@ -1002,7 +1010,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
           if (result.compaction) {
             compactions.push(result.compaction);
           }
-          if (autoCompactYesterdayDate !== undefined) {
+          if (autoCompactYesterdayDate !== undefined && !isPointExtractionIncomplete(model)) {
             checkpoint = await advanceCompactionCheckpoint(
               archiveStore,
               environment,

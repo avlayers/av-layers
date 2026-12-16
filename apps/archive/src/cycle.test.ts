@@ -686,4 +686,96 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
       status: 'compacted'
     });
   });
+
+  it('does not advance compaction checkpoint when Phase 1, 2, or 3 extraction fails for a model', async () => {
+    const live = createMemoryArchiveStore();
+    const archive = createMemoryArchiveStore();
+    const gfsGrid = { lon0: -1.0, lat0: 6.0, dx: 1.0, dy: -1.0 };
+
+    const validStations = Buffer.from(JSON.stringify([{
+      sourceNetwork: 'madis',
+      stationId: 'st-1',
+      epochId: 'st-1-e1',
+      lat: 5.2,
+      lon: -0.2,
+      elevationM: 120,
+      sensorHeightM: 10,
+      effectiveFrom: '2025-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      isPrivate: false,
+      gustWindowSeconds: 180,
+      license: { allowRetention: true, allowEvaluation: true, allowMlTraining: true, allowRedistribution: true }
+    }]));
+    archive.raw.set('rosters/v1/production/stations-active.json', { bytes: validStations, etag: 'st-ok' });
+
+    const build14 = '20261214T060000Z-14141414-1111-4111-8111-111111111111';
+    seedSyntheticLiveModelBuild(live, 'gfs', build14, '2026-12-14T06:00:00.000Z', '2026-12-16T06:00:00.000Z', gfsGrid);
+
+    // Phase 1 ledger failure (corrupt live pointer) must not advance checkpoint.
+    const origPtr = live.raw.get('catalog/gfs/latest.json')!;
+    live.raw.set('catalog/gfs/latest.json', { bytes: Buffer.from('{bad'), etag: 'ptr-bad' });
+    const p1Fail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:35:00.000Z')
+    });
+    expect(p1Fail.failures).toEqual([expect.stringContaining('ledger(gfs)')]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toBeNull();
+    live.raw.set('catalog/gfs/latest.json', origPtr);
+
+    // Phase 2 roster failure (invalid stations-active.json) while extractPoints=true must not advance checkpoint.
+    archive.raw.set('rosters/v1/production/stations-active.json', { bytes: Buffer.from('{bad'), etag: 'st-bad' });
+    const p2Fail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:36:00.000Z')
+    });
+    expect(p2Fail.failures).toEqual([expect.stringContaining('roster:')]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toBeNull();
+    archive.raw.set('rosters/v1/production/stations-active.json', { bytes: validStations, etag: 'st-ok' });
+
+    // Phase 3 point extraction failure (missing live sample shard) must not advance checkpoint.
+    const fineShardKey = `builds/gfs/${build14}/surfaces/fine/samples/g0-b0.bin`;
+    const origShard = live.raw.get(fineShardKey)!;
+    live.raw.delete(fineShardKey);
+    const p3Fail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:37:00.000Z')
+    });
+    expect(p3Fail.failures).toEqual([expect.stringContaining(`points(gfs/${build14})`)]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toBeNull();
+
+    // Once the live shard is restored, the next cycle extracts, compacts 2026-12-14, and advances the checkpoint.
+    live.raw.set(fineShardKey, origShard);
+    const recovered = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:38:00.000Z')
+    });
+    expect(recovered.failures).toEqual([]);
+    expect(recovered.pointsExtracted).toHaveLength(1);
+    expect(recovered.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-14', seq: 1 })]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toMatchObject({
+      lastCompactedDate: '2026-12-14',
+      status: 'compacted',
+      revision: 1
+    });
+  });
 });
