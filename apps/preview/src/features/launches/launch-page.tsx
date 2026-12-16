@@ -259,10 +259,11 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
   // The page owns discovery. Switching hours or cancelling comparison leaves the shared request alive.
   const discover = useMemo(() => {
     let shared: Promise<CatalogModelEntry[]> | undefined;
-    let pending: AbortController | null = null;
+    let pending: AbortController | null = null, inUse = false;
     const cancel = () => { pending?.abort(); pending = null; shared = undefined; };
     const read = () => {
       if (pending && shared) return shared;
+      inUse = false;
       pending = new AbortController();
       const { signal } = pending;
       const stored = deviceWithdrawals().then(ids => {
@@ -287,7 +288,13 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
       return shared;
     };
     return {
-      catalog: () => shared ?? read(),
+      catalog: () => {
+        const result = shared ?? read();
+        inUse = true;
+        return result;
+      },
+      // A cached page can return with Auto or comparison still waiting on this read.
+      hide: () => { if (!pending || !inUse) cancel(); },
       latest: api.latest.bind(api),
       sample: api.sample.bind(api),
       check: () => { if (!document.hidden) void read(); },
@@ -296,14 +303,14 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
   }, [api, latest, withdrawn]);
   useEffect(() => {
     if (!enabled) return;
-    const { check, cancel } = discover;
+    const { check, hide, cancel } = discover;
     const timer = setInterval(check, NEW_RUN_CHECK_MS);
     const stop = onResume(check);
-    window.addEventListener('pagehide', cancel);
+    window.addEventListener('pagehide', hide);
     check();
     return () => {
       clearInterval(timer);
-      window.removeEventListener('pagehide', cancel);
+      window.removeEventListener('pagehide', hide);
       cancel();
       stop();
     };

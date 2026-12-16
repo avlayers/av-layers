@@ -477,7 +477,7 @@ describe('LaunchPage build expiry', () => {
     }
   });
 
-  it('keeps discovery alive when a tab hides during Auto', async () => {
+  it.each(['visibilitychange', 'pagehide'])('keeps discovery alive on %s during Auto', async event => {
     const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
     mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
     const pending = deferred<{ model: string; available: boolean }[]>();
@@ -488,7 +488,10 @@ describe('LaunchPage build expiry', () => {
     mountPage({ route: makeRoute({ model: 'auto' }) });
     await flushEffects();
     Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
-    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    (event === 'pagehide' ? win : win.document).dispatchEvent(new win.Event(event));
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: false });
+    win.dispatchEvent(new win.Event('pageshow'));
+    expect(mocks.catalog).toHaveBeenCalledOnce();
     expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(false);
     pending.resolve([{ model: 'gfs', available: false }]);
     await flushEffects();
