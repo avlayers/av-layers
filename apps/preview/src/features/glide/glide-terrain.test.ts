@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { DEM_PACK_ZOOM, DEM_TILE_SIZE as TILE } from '../map/dem';
 import { distanceM } from '../map/mercator';
-import { loadTerrain } from './glide-terrain';
+import { loadTerrain, maxRadiusM } from './glide-terrain';
 
 const tile = (height: number) => new Int16Array(TILE ** 2).fill(height);
 
@@ -74,5 +74,20 @@ it('returns NaN for out-of-range terrain rows and columns', async () => {
   ]) {
     expect(height(outside)).toBeNaN();
     expect(preview(outside)).toBeNull();
+  }
+});
+
+it('scales stepM proportionally when expanding radiusM so grid size stays at 601 and tiles stay <= 8', async () => {
+  const origin = { lat: 39.7, lon: 44.3 };
+  for (const spanM of [24000, maxRadiusM]) {
+    const load = vi.fn(async () => tile(1000));
+    const { grid, preview } = await loadTerrain(origin, new AbortController().signal, load, spanM);
+    expect(grid.size).toBe(601);
+    expect(grid.stepM).toBe(40 * spanM / 12000);
+    expect((grid.size >> 1) * grid.stepM).toBe(spanM);
+    const drag = preview(origin)!;
+    expect(drag.size).toBe(301);
+    expect(drag.stepM).toBe(80 * spanM / 12000);
+    expect(load.mock.calls.length).toBeLessThanOrEqual(8);
   }
 });

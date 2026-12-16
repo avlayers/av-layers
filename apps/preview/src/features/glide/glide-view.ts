@@ -1,7 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
 import { arrivalPixel, lowM } from './glide-scale';
-import { distanceM, lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
+import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
 import type { GlideTerrain } from './glide-terrain';
 
@@ -27,7 +27,8 @@ export function footprint(terrain: GlideTerrain, reach: Reach, minArrival: numbe
   const { size, stepM } = terrain;
   const image = new ImageData(size, size), pixels = new Uint32Array(image.data.buffer);
   const counts = [0, 0, 0];
-  let left = size >> 1, right = left, top = left, bottom = left;
+  const half = size >> 1;
+  let left = half, right = left, top = left, bottom = left;
   for (let i = 0; i < reach.arrival.length; i++) {
     const height = reach.arrival[i]!, current = height >= minArrival, still = baseline && baseline.arrival[i]! >= minArrival;
     if (!current && !still) continue;
@@ -41,7 +42,8 @@ export function footprint(terrain: GlideTerrain, reach: Reach, minArrival: numbe
     pixels[i] = baseline ? changePixels[group]! : arrivalPixel(height);
   }
   const clipped = !left || !top || right === size - 1 || bottom === size - 1;
-  return { image, limit: clipped ? (size >> 1) * stepM : null, areas: counts.map(n => n * stepM ** 2),
+  const extentM = Math.max(half - left, right - half, half - top, bottom - half) * stepM;
+  return { image, limit: clipped ? half * stepM : null, extentM, areas: counts.map(n => n * stepM ** 2),
     sw: terrain.at(bottom * size + left), ne: terrain.at(top * size + right) };
 }
 
@@ -76,13 +78,19 @@ export function lowPoint(path: Sample[]) {
 // A Mercator round trip can put an exact wind node nanometres beyond a valid row or edge.
 const metres = (m: number) => Math.round(m * 1e6) / 1e6;
 
+const finite = Number.isFinite;
+
+function sampleLocal(field: WindField, origin: GeoPoint, lon: number, lat: number, aglM: number, out: Wind, offset?: Pick<Wind, 'windX' | 'windY'>) {
+  const scale = Math.cos(origin.lat * Math.PI / 180);
+  out.windX = metres((offset?.windX ?? 0) + (lonNear(lon, origin.lon) - origin.lon) * METRES_PER_DEGREE * scale);
+  out.windY = metres((offset?.windY ?? 0) + (mercY(origin.lat) - mercY(lat)) * EARTH_RADIUS_M * scale);
+  return sampleWind(field, out.windX, out.windY, aglM, out);
+}
+
 /** The same local metric axes as the terrain grid, east and south from the loaded launch. */
 export function windAt(field: WindField, origin: GeoPoint, at: GeoPoint, aglM: number, offset?: Pick<Wind, 'windX' | 'windY'>): Wind | null {
-  const scale = Math.cos(origin.lat * Math.PI / 180);
-  const windX = metres((offset?.windX ?? 0) + (lonNear(at.lon, origin.lon) - origin.lon) * METRES_PER_DEGREE * scale);
-  const windY = metres((offset?.windY ?? 0) + (mercY(origin.lat) - mercY(at.lat)) * EARTH_RADIUS_M * scale);
-  const wind = { field, windX, windY, eastMs: 0, northMs: 0 };
-  return sampleWind(field, windX, windY, aglM, wind) ? wind : null;
+  const wind: Wind = { field, eastMs: 0, northMs: 0 };
+  return sampleLocal(field, origin, at.lon, at.lat, aglM, wind, offset) ? wind : null;
 }
 
 /** Interpolate at distance along the drawn track. Segment loss gives elapsed time at the wing's sink rate. */
@@ -104,75 +112,133 @@ export function profilePoint(flight: NonNullable<ReturnType<typeof trace>>, frac
   return { ...sample, at, agl, wind, groundSpeed };
 }
 
-function crossing(start: Sample, end: Sample, fraction: number): Sample {
-  const mix = (x: number, y: number) => x + fraction * (y - x);
+const mix = (x: number, y: number, f: number) => x + f * (y - x);
+
+function crossing(start: Sample, end: Sample, f: number): Sample {
   return {
-    xy: [mix(start.xy[0]!, end.xy[0]!), mix(start.xy[1]!, end.xy[1]!)],
-    distance: mix(start.distance, end.distance), altitude: mix(start.altitude, end.altitude), ground: mix(start.ground, end.ground)
+    xy: [mix(start.xy[0]!, end.xy[0]!, f), mix(start.xy[1]!, end.xy[1]!, f)],
+    distance: mix(start.distance, end.distance, f), altitude: mix(start.altitude, end.altitude, f), ground: mix(start.ground, end.ground, f)
   };
 }
 
-function lossPerM(from: GeoPoint, to: GeoPoint, air: FlightAir, wind: Wind) {
-  const dx = (lonNear(to.lon, from.lon) - from.lon) * METRES_PER_DEGREE;
-  const dy = (mercY(to.lat) - mercY(from.lat)) * EARTH_RADIUS_M;
-  const d = Math.hypot(dx, dy);
-  return moveLoss({ east: dx / d, north: dy / d, distanceM: 1 }, air.speedKmh / 3.6, sinkMs(air), wind);
+type Vertex = [lon: number, lat: number, x: number, y: number, alt: number];
+
+const departureM = 80;
+
+/** Check the cached DEM every 20 m or closer and smooth with terrain-safe string-pulling. Null means blocked, undefined means missing terrain. */
+export function trace(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number) {
+  const result = tracePin(terrain, cells, at, height);
+  return result === 'Wind gap' ? null : result;
 }
 
-/** Correct the final bearing to the exact pin and check the wind at each terrain sample. */
-export function tracePin(grid: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir) {
-  if (!air || cells.length < 4) return trace(grid, cells, at, height);
-  const from = cells[cells.length - 4]!, prev = grid.at(from);
-  const { size, stepM } = grid;
-  const x = (air.windX ?? 0) + (from % size - (size >> 1)) * stepM;
-  const y = (air.windY ?? 0) + (Math.floor(from / size) - (size >> 1)) * stepM;
-  const wind = { eastMs: 0, northMs: 0 };
-  if (!sampleWind(air.field, x, y, cells[cells.length - 3]!, wind)) return 'Wind gap';
-  const loss = lossPerM(prev, at, air, wind);
-  if (!Number.isFinite(loss)) return null;
-  const flight = trace(grid, cells, at, height, loss);
-  if (!flight) return flight;
-  const origin = grid.at(cells[0]!);
-  let previous = origin;
-  for (let i = 1; i < flight.path.length; i++) {
-    const { xy, altitude, ground } = flight.path[i]!;
-    const point = { lon: xy[0]!, lat: xy[1]! };
-    const flow = windAt(air.field, origin, point, altitude - ground, air);
-    if (!flow) return 'Wind gap';
-    if (!Number.isFinite(lossPerM(previous, point, air, flow))) return null;
-    previous = point;
+/** Correct the final bearing to the exact pin, smooth with terrain- and wind-safe string-pulling, and check wind at each sample. */
+export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir) {
+  const m = cells.length >> 1;
+  if (m < 2) return null;
+  const { size, stepM, ground } = terrain, half = size >> 1;
+  const cx = (c: number) => (c % size - half) * stepM;
+  const cy = (c: number) => (Math.floor(c / size) - half) * stepM;
+  const dist = (a: Vertex, b: Vertex) => Math.hypot(b[2] - a[2], b[3] - a[3]);
+  const origin = terrain.at(cells[0]!), a0 = terrain.at(0);
+  const lonStep = lonNear(terrain.at(1).lon, a0.lon) - a0.lon;
+  const mercStep = mercY(a0.lat) - mercY(terrain.at(size).lat);
+  const speed = air ? air.speedKmh / 3.6 : 0, sink = air ? sinkMs(air) : 0;
+  const windOut: Wind = { eastMs: 0, northMs: 0 }, step = { east: 0, north: 0, distanceM: 1 }, probe = { lon: 0, lat: 0 };
+  const groundAt = (lon: number, lat: number) => { probe.lon = lon; probe.lat = lat; return height(probe); };
+  const readWind = (lon: number, lat: number, aglM: number) => sampleLocal(air!.field, origin, lon, lat, aglM, windOut, air);
+
+  const vertices: Vertex[] = [];
+  for (let k = 0; k < m - 1; k++) {
+    const cell = cells[2 * k]!, pt = terrain.at(cell);
+    vertices.push([k ? lonNear(pt.lon, vertices[k - 1]![0]) : pt.lon, pt.lat, cx(cell), cy(cell), ground[cell]! + cells[2 * k + 1]!]);
   }
-  return flight;
-}
+  const prev = vertices[m - 2]!, lastCell = cells[2 * (m - 1)]!, cellPt = terrain.at(lastCell);
+  const cellX = cx(lastCell), cellY = cy(lastCell);
+  const offset = (d: number, s: number) => d && s ? d / s * stepM : 0;
+  const endX = cellX + offset(lonNear(at.lon, cellPt.lon) - cellPt.lon, lonStep);
+  const endY = cellY + offset(mercY(cellPt.lat) - mercY(at.lat), mercStep);
+  const cellLen = Math.hypot(cellX - prev[2], cellY - prev[3]);
+  const lastAlt = prev[4] + (cellLen ? Math.hypot(endX - prev[2], endY - prev[3]) / cellLen : 1) * (ground[lastCell]! + cells[2 * (m - 1) + 1]! - prev[4]);
+  vertices.push([lonNear(at.lon, prev[0]), at.lat, endX, endY, lastAlt]);
 
-/** Check the cached DEM every 20 m or closer. Null means blocked, undefined means missing terrain. */
-export function trace(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, lastLossPerM?: number) {
-  if (cells.length < 4) return null;
-  const { size, stepM, ground } = terrain;
-  let prev = terrain.at(cells[0]!);
-  const base = ground[cells[0]!]!;
-  const path: Sample[] = [{ xy: [prev.lon, prev.lat], distance: 0, ground: base, altitude: base + cells[1]! }];
-  for (let i = 2; i < cells.length; i += 2) {
-    const from = cells[i - 2]!, to = cells[i]!, start = path.at(-1)!;
-    const cell = terrain.at(to), last = i + 2 === cells.length;
-    const scale = last ? distanceM(prev, at) / distanceM(prev, cell) : 1;
-    const length = stepM * scale * Math.hypot(to % size - from % size, Math.floor(to / size) - Math.floor(from / size));
-    const end = {
-      xy: last ? [lonNear(at.lon, prev.lon), at.lat] : [cell.lon, cell.lat],
-      distance: start.distance + length, ground: ground[to]!,
-      altitude: last && lastLossPerM !== undefined ? start.altitude - length * lastLossPerM
-        : start.altitude + scale * (ground[to]! + cells[i + 1]! - start.altitude)
-    };
-    const count = 2 * Math.ceil(length / 40);
-    for (let k = 1; k <= count; k++) {
-      const sample = k === count ? end : crossing(start, end, k / count);
-      sample.ground = height({ lon: sample.xy[0]!, lat: sample.xy[1]! });
-      if (!Number.isFinite(sample.ground)) return undefined;
-      if (sample.altitude <= sample.ground) return null;
-      path.push(sample);
+  const v0 = vertices[0]!, d01 = dist(v0, vertices[1]!);
+  const stillLpm = d01 ? (v0[4] - vertices[1]![4]) / d01 : 0;
+
+  // Preserve mandatory downhill launch departure on sloped terrain (matching glide-model.ts).
+  let depIdx = 1;
+  while (depIdx < m - 1 && dist(v0, vertices[depIdx]!) < departureM) depIdx++;
+  const launchGround = height(origin), depV = vertices[depIdx]!, depDist = dist(v0, depV);
+  const depGround = groundAt(depV[0], depV[1]);
+  const slopeGrade = depDist && finite(launchGround) && finite(depGround) ? (launchGround - depGround) / depDist : 0;
+  const minGrade = slopeGrade >= 2 / departureM ? slopeGrade * 0.8 : 0, depBaseline = Math.min(departureM, depDist);
+
+  let aIdx = 0, curAlt = v0[4], curDist = 0, curGround = ground[cells[0]!]!, segEndAlt = 0, segEndGround = 0;
+  const path: Sample[] = [{ xy: [v0[0], v0[1]], distance: 0, ground: curGround, altitude: curAlt }];
+
+  // 0 = ok, 1 = missing, 2 = wind-gap, 3 = blocked
+  function walkSegment(bIdx: number, out: Sample[] | null) {
+    const a = vertices[aIdx]!, b = vertices[bIdx]!;
+    const dx = b[2] - a[2], dy = b[3] - a[3], length = Math.hypot(dx, dy);
+    if (!length) { segEndAlt = curAlt; segEndGround = curGround; return 0; }
+    const shortcut = bIdx > aIdx + 1;
+    if (!out && !aIdx && minGrade) {
+      const probeDist = Math.min(depBaseline, length), f = probeDist / length;
+      const g = groundAt(mix(a[0], b[0], f), mix(a[1], b[1], f));
+      if (!finite(g) || (launchGround - g) / probeDist < minGrade) return 3;
     }
-    prev = cell;
+    const maxLoss = a[4] - b[4] + 1e-4;
+    const count = 2 * Math.ceil(length / (out ? 40 : Math.max(40, stepM)));
+    const ds = length / count;
+    let lpm = 0, prevLon = a[0], prevLat = a[1], prevAgl = curAlt - curGround;
+    const stepLoss = (lon: number, lat: number, agl: number) =>
+      !readWind(lon, lat, agl) ? 2 : finite(lpm = moveLoss(step, speed, sink, windOut)) ? 0 : 3;
+    if (air) {
+      step.east = dx / length; step.north = -dy / length;
+      const err = stepLoss(prevLon, prevLat, prevAgl);
+      if (err) return err;
+    } else lpm = shortcut ? stillLpm : (a[4] - b[4]) / length;
+    let alt = curAlt, g = curGround;
+    for (let k = 1; k <= count; k++) {
+      alt = air ? alt - ds * lpm : curAlt - k * ds * lpm;
+      if (shortcut && curAlt - alt > maxLoss) return 3;
+      const t = k / count, lon = mix(a[0], b[0], t), lat = mix(a[1], b[1], t);
+      g = groundAt(lon, lat);
+      if (!finite(g)) return 1;
+      if (alt <= g) return 3;
+      if (air) {
+        const agl = alt - g, lo = Math.min(prevAgl, agl), hi = Math.max(prevAgl, agl);
+        for (const lvl of air.field.levels) {
+          if (lvl <= lo) continue;
+          if (lvl >= hi) break;
+          const f = (lvl - prevAgl) / (agl - prevAgl);
+          if (!readWind(mix(prevLon, lon, f), mix(prevLat, lat, f), lvl)) return 2;
+        }
+        const err = stepLoss(lon, lat, agl);
+        if (err) return err;
+        prevLon = lon; prevLat = lat; prevAgl = agl;
+      }
+      if (out) out.push({ xy: [lon, lat], distance: curDist + k * ds, altitude: alt, ground: g });
+    }
+    segEndAlt = alt; segEndGround = g;
+    return 0;
   }
-  const end = path.at(-1)!;
-  return { path, distance: end.distance, loss: path[0]!.altitude - end.altitude, arrival: end.altitude - end.ground };
+
+  while (aIdx < m - 1) {
+    let bestIdx = aIdx + 1, lo = bestIdx, hi = m - 1;
+    if (hi > lo && !walkSegment(hi, null)) bestIdx = hi;
+    else while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (!walkSegment(mid, null)) lo = bestIdx = mid;
+      else hi = mid;
+    }
+    const savedLen = path.length;
+    let status = walkSegment(bestIdx, path);
+    if (status && bestIdx > aIdx + 1) {
+      path.length = savedLen;
+      status = walkSegment(bestIdx = aIdx + 1, path);
+    }
+    if (status) return status === 1 ? undefined : status === 2 ? 'Wind gap' : null;
+    aIdx = bestIdx; curAlt = segEndAlt; curDist = path.at(-1)!.distance; curGround = segEndGround;
+  }
+  return { path, distance: curDist, loss: v0[4] - curAlt, arrival: curAlt - curGround };
 }

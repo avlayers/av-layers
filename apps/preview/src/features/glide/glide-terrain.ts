@@ -3,6 +3,7 @@ import { DEM_PACK_ZOOM, DEM_TILE_SIZE as TILE } from '../map/dem';
 import { lonNear, MAX_LAT, metresPerPixel, tileLat, worldY } from '../map/mercator';
 
 export const radiusM = 12000;
+export const maxRadiusM = 48000;
 type Sample = (x: number, y: number) => number;
 type GroundTile = (key: string, signal: AbortSignal) => Promise<Int16Array | null>;
 
@@ -19,11 +20,11 @@ export interface GlideTerrain {
 }
 
 /** The full reach and the central half at double resolution each span at most two tiles per axis. */
-export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundTile: GroundTile) {
+export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundTile: GroundTile, spanM = radiusM) {
   signal.throwIfAborted();
   if (!Number.isFinite(origin.lon) || !(Math.abs(origin.lat) <= MAX_LAT)) throw new Error('Terrain unavailable');
-  const radius = radiusM / (512 * metresPerPixel(origin.lat, 0));
-  const zoom = Math.min(DEM_PACK_ZOOM, Math.floor(Math.log2((1 - 2 / TILE) / (2 * radius))));
+  const radius = spanM / (512 * metresPerPixel(origin.lat, 0));
+  const zoom = Math.max(0, Math.min(DEM_PACK_ZOOM, Math.floor(Math.log2((1 - 2 / TILE) / (2 * radius)))));
   const [base, fine] = await Promise.all([
     patch(origin, zoom, radius, signal, groundTile),
     patch(origin, zoom + 1, radius / 2, signal, groundTile)
@@ -35,17 +36,18 @@ export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundT
   };
   const height = ({ lat, lon }: GeoPoint) => sample((lonNear(lon, origin.lon) + 180) / 360, worldY(lat, 1));
   if (!Number.isFinite(height(origin))) throw new Error('Terrain unavailable');
+  const stepM = 40 * spanM / radiusM;
   return {
-    grid: grid(origin, 40, sample), height,
+    grid: grid(origin, spanM, stepM, sample), height,
     preview(at: GeoPoint) {
       if (!Number.isFinite(height(at))) return null;
-      return grid({ ...at, lon: lonNear(at.lon, origin.lon) }, 80, sample);
+      return grid({ ...at, lon: lonNear(at.lon, origin.lon) }, spanM, stepM * 2, sample);
     }
   };
 }
 
-function grid(origin: GeoPoint, stepM: number, sample: Sample): GlideTerrain {
-  const size = 2 * radiusM / stepM + 1;
+function grid(origin: GeoPoint, spanM: number, stepM: number, sample: Sample): GlideTerrain {
+  const size = Math.round(2 * spanM / stepM) + 1;
   const world = 512 * metresPerPixel(origin.lat, 0) / stepM;
   const left = (origin.lon + 180) / 360 * world - size / 2, top = worldY(origin.lat, world) - size / 2;
   const ground = new Float32Array(size * size);

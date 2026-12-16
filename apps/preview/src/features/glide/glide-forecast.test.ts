@@ -40,3 +40,16 @@ it('reads one stack of overview heights across the dateline', async () => {
   expect(sampleWind(wind!, -radiusM, radiusM, 500, out)).toBe(true);
   expect(out).toEqual({ eastMs: -3, northMs: -0.5 });
 });
+
+it('scales wind lattice stepM to cover an expanded terrain radius', async () => {
+  const { signal } = new AbortController();
+  const windSource = source(() => ({ status: 'valid', u: 4, v: -2 }));
+  const spanM = 48000;
+  const wind = await windField(windSource, {} as PinnedBuild, 'f001', { lat: 40, lon: 44 }, signal, spanM);
+  expect(wind?.size).toBe(17);
+  expect(wind?.stepM).toBe(6000);
+  const out = { eastMs: 0, northMs: 0 };
+  expect(sampleWind(wind!, spanM, -spanM, 500, out)).toBe(true);
+  expect(out).toEqual({ eastMs: 4, northMs: -2 });
+  expect(sampleWind(wind!, spanM + 100, 0, 500, out)).toBe(false);
+});

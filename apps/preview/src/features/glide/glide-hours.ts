@@ -7,14 +7,14 @@ import { lruSet } from '../../platform/lru';
 import type { WindField } from './glide-wind';
 import { windField } from './glide-forecast';
 import { arrivalColour, formatClearance } from './glide-scale';
-import type { loadTerrain } from './glide-terrain';
+import { radiusM, type loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
 import type { HourTerrain } from './glide-hours.worker';
 
 type Priority = 'foreground' | 'background';
 
 /** Keep the visible day's wind fields. The shared cache owns tile bytes. */
-export function launchHours(sourceFor: (priority: Priority) => WindDataSource, build: PinnedBuild, at: GeoPoint) {
+export function launchHours(sourceFor: (priority: Priority) => WindDataSource, build: PinnedBuild, at: GeoPoint, spanM = radiusM) {
   const frames = renderedFrames(build.manifest);
   const winds = new Map<string, WindField>();
   const active = new Set<WindDataSource>();
@@ -26,7 +26,7 @@ export function launchHours(sourceFor: (priority: Priority) => WindDataSource, b
     const source = sourceFor(priority);
     active.add(source);
     try {
-      const field = await windField(source, build, frame, at, signal);
+      const field = await windField(source, build, frame, at, signal, spanM);
       if (!field || disposed || signal.aborted) return null;
       lruSet(winds, frame, field, 32);
       return field;
