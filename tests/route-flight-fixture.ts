@@ -13,5 +13,5 @@ export const departureBuild = fixtureBuild({
 const clear = { ...routeSampleValues({ layers: {} }), covered: true, liftMslM: 2500, climbMps: 2, windFromDeg: 0 };
 export function delayedStorm({ atM, frame }: { atM: number; frame: string | null }): RouteSampleValues | null {
   if (!frame) return null;
-  return { ...clear, windMps: frame === 'f0' ? 10 / 3.6 : 0, hazard: frame === 'f1' && atM >= 6500 && atM <= 7500 ? 'storm' : null };
+  return { ...clear, windMps: frame === 'f0' ? 10 / 3.6 : 0, hazard: frame === 'f1' && atM >= 6500 && atM <= 8000 ? 'storm' : null };
 }

@@ -54,12 +54,10 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
   }
   const local = localTimeFromMs(selectedMs, timeZone), at = local ? local.hour - STRIP_FIRST_HOUR : -1;
   const windows: [number, number][] = [];
-  let gap = false;
   cells.forEach((cell, i) => {
-    if (!inStarWindow(cell)) { if (cell.id) gap = true; return; }
+    if (!inStarWindow(cell)) return;
     const last = windows.at(-1);
-    if (last && !gap && i - last[1] <= steps[i]!) last[1] = i; else windows.push([i, i]);
-    gap = false;
+    if (last && i - last[1] === 1) last[1] = i; else windows.push([i, i]);
   });
   const picks = cells.map((cell, i) => {
     if (cell.id) return cell.id;
