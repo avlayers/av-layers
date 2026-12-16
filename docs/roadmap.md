@@ -62,11 +62,28 @@ Live queue:
   ([#867](https://github.com/avlayers/av-layers/issues/867)), and withhold green
   fit on discipline-excluded launches
   ([#868](https://github.com/avlayers/av-layers/issues/868)).
-- **Airspace & health alerting** (`apps/preview`, `scripts/airspace`,
-  `av-clock`): reconcile NZC776 Fiordland CFZ Class B classification
-  ([#580](https://github.com/avlayers/av-layers/issues/580)), and add dead-man
-  heartbeat and independent health alerting
-  ([#615](https://github.com/avlayers/av-layers/issues/615)).
+- **Glide, map UI & view navigation** (`apps/preview`): stop glide scrub jump
+  and compact mobile glide layout
+  ([#849](https://github.com/avlayers/av-layers/issues/849)), lock point card
+  height and compact vertical layout
+  ([#850](https://github.com/avlayers/av-layers/issues/850)), dock desktop
+  windgram above the timeline and hide the layer bar
+  ([#851](https://github.com/avlayers/av-layers/issues/851)), expand the glide
+  grid dynamically for long glides
+  ([#852](https://github.com/avlayers/av-layers/issues/852)), smooth glide paths
+  with terrain-safe string-pulling
+  ([#853](https://github.com/avlayers/av-layers/issues/853)), unify view
+  navigation, back button, and browser history
+  ([#854](https://github.com/avlayers/av-layers/issues/854)), and guard missing
+  controls, terrain row bounds, and worker lifecycle in glide
+  ([#855](https://github.com/avlayers/av-layers/issues/855)).
+- **Airspace, archive & health alerting** (`apps/preview`, `scripts/airspace`,
+  `apps/archive`, `av-clock`): reconcile NZC776 Fiordland CFZ Class B
+  classification ([#580](https://github.com/avlayers/av-layers/issues/580)), add
+  dead-man heartbeat and independent health alerting
+  ([#615](https://github.com/avlayers/av-layers/issues/615)), and stop masking
+  non-transient archive errors and surface checkpoint limits
+  ([#856](https://github.com/avlayers/av-layers/issues/856)).
 
 ## Next
 
