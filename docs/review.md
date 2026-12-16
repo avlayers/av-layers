@@ -8,15 +8,15 @@ owner decisions.
 
 ## Depth
 
-Pick the first row that matches. Lines are changed source lines, excluding
-tests, lockfiles, snapshots, and generated files.
+Pick the first row that matches. Depth follows what the change can break,
+whatever its size.
 
 | Depth | When | Review |
 |---|---|---|
 | **Redesign** | A view's layout is replaced, or more than one job it serves moves or goes | The [redesign](#redesign) steps, once per umbrella. |
-| **Small** | The issue's whole change is one source file plus its tests, under 50 lines, with no forecast value, hazard, default, or meaning of a colour or state changed, no element gained, lost, or reordered on a Gate 0–1 surface, and no [plan trigger](#stages); or a patch or minor bump of an existing dependency | The author checks the closest lens's block list, attaches the stage 3 screens when pixels change on a Gate 0–1 surface, and writes one intent line and the balance line. No reviewer. |
+| **Small** | The issue's whole change stays behind one module's public surface: no exported type, contract, stored or URL format, state ownership, or async path changes; no forecast value, hazard, default, or meaning of a colour or state changes; no element is gained, lost, or reordered on a Gate 0–1 surface; and no [plan trigger](#stages) fires. Also a patch or minor bump of an existing dependency | The author checks the closest lens's block list, attaches the stage 3 screens when pixels change on a Gate 0–1 surface, and writes one intent line and the balance line. No reviewer. |
 | **Standard** | No plan trigger | One fresh reviewer wears the Steward and the [routed](#routing) lenses and records the balance verdict. A `block` or `fix` gets one fix check by the same reviewer. |
-| **Deep** | Any plan trigger | Plan: one fresh reviewer for each lens whose trigger fired (Forecaster for a forecast method, rating, or hazard calibration; Platform architect for cross-repo, API, URLs, pack format, dependency, or infrastructure; Pilot panel and Interaction designer for a route or view) and one wearing the Steward and the other routed lenses, which also checks the revised plan once. Change: as Standard. |
+| **Deep** | Any plan trigger | Plan: one fresh reviewer for each lens whose trigger fired (Forecaster for a forecast method, rating, or hazard calibration; Platform architect for cross-repo, API, URLs, pack format, dependency, or infrastructure; Pilot panel and Interaction designer for a route or view; TypeScript engineer for state ownership or a package boundary) and one wearing the Steward and the other routed lenses, which also checks the revised plan once. Change: as Standard. |
 
 - A pull request under a reviewed umbrella plan, a redesign included, is Small
   or Standard by its own diff. A trigger the plan did not cover reopens the
@@ -196,9 +196,9 @@ comments need no review.
    required when the change spans repositories; changes a forecast method,
    rating, or hazard calibration, an API, URLs, or the pack format; adds or
    removes a route or view; adds a dependency or infrastructure; needs more
-   than one pull request; or exceeds about 500 lines. These are the plan
-   triggers. The Steward blocks here on fit with the whole app and the
-   roadmap. Multi-PR work gets one umbrella plan; each pull request keeps
+   than one pull request; or moves state ownership or a boundary between
+   packages. These are the plan triggers. The Steward blocks here on fit with
+   the whole app and the roadmap. Multi-PR work gets one umbrella plan; each pull request keeps
    `main` shippable and cites the umbrella intent.
 3. **Change review.** Run the repository's verify command (`pnpm verify` here)
    and attach what the routed lenses need: the `pnpm preview:screens` diffs as
