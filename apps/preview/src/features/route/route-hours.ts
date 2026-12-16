@@ -1,5 +1,5 @@
 import { routePackHazardValues, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
-import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
+import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type SpeedMode, type Turnpoint } from './route-model';
 import { collectHazardSpans, stripTrailingSnapshotHazards, traverseRouteHazardCells } from './route-hazards';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import type { RouteProfile } from './route-profile';
@@ -81,8 +81,8 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
 }
 
 /** The selected profile and every other departure start with the same sample spacing. */
-export function planFlight(build: PinnedBuild, points: readonly Turnpoint[], frames: readonly Frame[], startMs: number, speedMps: number) {
-  const plan = { startMs, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
+export function planFlight(build: PinnedBuild, points: readonly Turnpoint[], frames: readonly Frame[], startMs: number, speedMps: number, speedMode: SpeedMode = 'air') {
+  const plan = { startMs, speedMps, speedMode, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
   return { ...plan, samples: planSamples(points, plan) };
 }
 
@@ -114,9 +114,9 @@ export const profileStart = (frames: readonly Frame[], starts: readonly string[]
 type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans' | 'parent'>;
 
 /** One verdict and chip for a departure, including its crossed hazards, parent warnings, and any mid-leg stall. */
-export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, parent }: Flight, speedMps: number) {
+export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
   const along = samples.map(s => s.atM), ground = clearedGround(line, along);
-  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent);
+  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent, speedMode);
   const stalled = stallAtM != null || legSpeedMps.includes(null);
   const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
   return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled, incompleteChecks) };

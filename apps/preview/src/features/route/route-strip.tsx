@@ -7,9 +7,10 @@ import { cardHour } from '../point/point-card';
 import { HAZARD_GLYPH, HAZARD_WORD } from '../point/hazard-items';
 import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
-import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
-import { clockText, roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
-import { CONDITION_COLOUR, hazardRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
+import { cumulativeM, distanceText, flightMs, type SpeedMode, type Turnpoint } from './route-model';
+import { clockText, coarseClockText, roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
+import { CONDITION_COLOUR, groundArrivalRangeMs, hazardRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
+import type { SensitivityId, SensitivityScenario } from './route-sensitivity';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 
@@ -33,10 +34,14 @@ export interface RouteActions {
   fit(): void;
   /** Sets the cruise speed, km/h. */
   speed(kmh: number): void;
+  /** Switches between still-air (`'air'`) and achieved ground-average (`'ground'`) speed modes. */
+  speedMode(mode: SpeedMode): void;
   scrub(atM: number | null): void;
   sheet(next: Sheet): void;
   /** Starts the route at frame `id`. */
   startAt(id: string): void;
+  /** Steps departure time by `deltaMin` minutes (e.g. `±15`). */
+  stepStart(deltaMin: number): void;
   /** Shifts an out-of-horizon departure to `ms` on `frame` after explicit pilot confirmation. */
   shiftDeparture(ms: number, frame: string): void;
   close(): void;
@@ -59,6 +64,7 @@ interface StripProps {
   readonly taskBlocked: boolean;
   readonly loading: boolean;
   readonly speedKmh: number;
+  readonly speedMode?: SpeedMode;
   readonly units: UnitSystem;
   readonly theme: WindgramTheme;
   /** Airspace along the route on the chart: the map's airspace switch. */
@@ -69,10 +75,16 @@ interface StripProps {
   readonly drawing: boolean;
   /** Add mode: the aim is over the map. */
   readonly adding: boolean;
+  /** Unedited first-run seed line: highlights the `+` Add tool until first edit. */
+  readonly firstRun?: boolean;
   readonly canUndo: boolean;
   readonly sheet: Sheet;
   readonly hours: Hours;
   readonly selectedFrame: string | null;
+  /** Synchronous in-memory sensitivity scenarios (`+30m`, `+60m`, `−5 km/h`) for the expanded sheet. */
+  readonly sensitivity?: readonly SensitivityScenario[] | null;
+  readonly canStepEarlier?: boolean;
+  readonly canStepLater?: boolean;
   /** The worst condition from each start hour, or null while it loads. */
   readonly hourConditions: readonly { condition: Condition; hazard: boolean }[] | null;
   /** The hour colours are for the route before the last edit; a new read is under way. */
@@ -117,6 +129,19 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
 }
 const MPH = 1.609344;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
+
+function formatArrival(startAt: number, durMs: number, mode: SpeedMode, timeZone: string, roughMark: boolean, coarse: boolean): string {
+  if (!Number.isFinite(durMs)) return '—';
+  const fmt = (ms: number) => (coarse ? coarseClockText : clockText)(ms, timeZone, startAt);
+  const pre = !coarse && roughMark ? '≈' : '';
+  if (mode === 'ground') {
+    const [earlyMs, lateMs] = groundArrivalRangeMs(startAt, durMs);
+    const early = fmt(earlyMs), late = fmt(lateMs);
+    if (early === late) return `${pre}${early}`;
+    return `${pre}${early}–${coarse && late.startsWith('≈') ? late.slice(1) : late}`;
+  }
+  return `${pre}${fmt(startAt + durMs)}`;
+}
 
 type GlyphId = Parameters<typeof Glyph>[0]['id'];
 /** The head's badge for a verdict: a glyph, a figure where one helps, a tone, and the words for a screen reader. */
@@ -180,8 +205,11 @@ export function RouteStrip(props: StripProps) {
   const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2;
   const stalled = !!fresh && !fresh.pending && (fresh.stallAtM != null || fresh.legSpeedMps.includes(null));
   const rough = !unknownEnd && !stalled && roughArrival(unforecast, length ?? 0);
+  const coarse = (props.stepHours ?? 1) > 1;
+  const speedMode: SpeedMode = fresh?.speedMode ?? props.speedMode ?? 'air';
+  const durationMs = fresh ? flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps, fresh.speedSpans) : NaN;
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || stalled ? '—'
-    : `${rough ? '≈' : ''}${clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)}`] : ['', ''];
+    : formatArrival(fresh.startMs, durationMs, speedMode, props.timeZone, rough, coarse)] : ['', ''];
   const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
   const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
   const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
@@ -213,7 +241,7 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} onScrub={actions.scrub} />
+        {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} coarse={coarse} onScrub={actions.scrub} />
           : ooh ? (
             <div class="route-profile route-out-of-horizon" data-empty role="status">
               <span class="route-ooh-label">{`${askedLabel} · Outside coverage`}</span>
@@ -224,6 +252,13 @@ export function RouteStrip(props: StripProps) {
           )
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
+        {fresh && !fresh.pending && (props.sensitivity || props.canStepEarlier || props.canStepLater) ? (
+          <SensitivityRow
+            profile={fresh} scenarios={props.sensitivity ?? null} units={units} timeZone={props.timeZone} coarse={coarse}
+            canStepEarlier={props.canStepEarlier ?? false} canStepLater={props.canStepLater ?? false}
+            onStep={actions.stepStart} onPreview={actions.scrub}
+          />
+        ) : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
       <header class="route-head">
@@ -242,7 +277,7 @@ export function RouteStrip(props: StripProps) {
         {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedDate} ${suggestedClock}`}</button> : null}
         {fresh && props.failed ? <button type="button" class="route-tool route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={18} height={18} /></button> : null}
         <span class="route-tools">
-          <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
+          <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           {clear}
           <Download actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
@@ -250,7 +285,7 @@ export function RouteStrip(props: StripProps) {
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
-              <Speed kmh={props.speedKmh} units={units} onSpeed={actions.speed} />
+              <Speed kmh={props.speedKmh} mode={props.speedMode ?? 'air'} units={units} onSpeed={actions.speed} onMode={actions.speedMode} />
               <div class="route-grid" role="group" aria-label="Route tools">
                 <Tool glyph="fit" label="Fit" onClick={actions.fit} />
                 <Tool glyph="loop" label="Loop" title="Close the loop" disabled={props.points.length < 2 || closed(props.points)} onClick={actions.closeLoop} />
@@ -509,13 +544,16 @@ function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean
 /** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
 const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40], imperial: [10, 12, 15, 20, 25] };
 
-/** Cruise speed: presets in a row, and − / + a shown unit for the rest. */
-function Speed({ kmh, units, onSpeed }: { kmh: number; units: UnitSystem; onSpeed(kmh: number): void }) {
+/** Cruise speed: Air|Ground mode toggle, − / + a shown unit, and 5–80 km/h presets. */
+function Speed({ kmh, mode, units, onSpeed, onMode }: { kmh: number; mode: SpeedMode; units: UnitSystem; onSpeed(kmh: number): void; onMode(mode: SpeedMode): void }) {
   const unit = units === 'imperial' ? MPH : 1, shown = Math.round(kmh / unit);
   return (
-    <div class="route-speed" role="group" aria-label="Still-air average speed">
+    <div class="route-speed" role="group" aria-label={mode === 'ground' ? 'Ground average speed' : 'Still-air average speed'}>
       <div class="route-speed-head">
-        <span class="route-pop-label">Still-air avg</span>
+        <span class="route-speed-mode" role="group" aria-label="Speed mode">
+          <button type="button" aria-pressed={mode === 'air'} onClick={() => onMode('air')}>Air</button>
+          <button type="button" aria-pressed={mode === 'ground'} onClick={() => onMode('ground')}>Ground</button>
+        </span>
         <button type="button" aria-label="Slower" onClick={() => onSpeed((shown - 1) * unit)}>−</button>
         <output>{speedText(kmh, units)}</output>
         <button type="button" aria-label="Faster" onClick={() => onSpeed((shown + 1) * unit)}>+</button>
@@ -523,6 +561,70 @@ function Speed({ kmh, units, onSpeed }: { kmh: number; units: UnitSystem; onSpee
       <div class="route-chips">
         {SPEED_PRESETS[units].map(value => <button key={value} type="button" aria-pressed={shown === value} onClick={() => onSpeed(value * unit)}>{value}</button>)}
       </div>
+    </div>
+  );
+}
+
+const SCENARIO_IDS: readonly SensitivityId[] = ['delay30', 'delay60', 'slower'];
+const scenarioTag = (id: SensitivityId, units: UnitSystem): string =>
+  id === 'delay30' ? '+30m' : id === 'delay60' ? '+60m' : units === 'imperial' ? '−3 mph' : '−5 km/h';
+
+/** Compact 1-row ±15m start-time stepping and 3-pill sensitivity strip inside `#route-profile`. */
+function SensitivityRow({ profile, scenarios, units, timeZone, coarse, canStepEarlier, canStepLater, onStep, onPreview }: {
+  profile: RouteProfile;
+  scenarios: readonly SensitivityScenario[] | null;
+  units: UnitSystem;
+  timeZone: string;
+  coarse: boolean;
+  canStepEarlier: boolean;
+  canStepLater: boolean;
+  onStep(deltaMin: number): void;
+  onPreview(atM: number | null): void;
+}) {
+  const [activeId, setActiveId] = useState<SensitivityId | null>(null);
+  useEffect(() => { setActiveId(null); }, [profile]);
+  const list: readonly SensitivityScenario[] = scenarios ?? SCENARIO_IDS.map(id => ({ id, available: false }));
+  const active = activeId ? list.find((item): item is Extract<SensitivityScenario, { available: true }> => item.id === activeId && item.available) ?? null : null;
+  const toggle = (item: Extract<SensitivityScenario, { available: true }>) => {
+    const next = activeId === item.id ? null : item.id;
+    setActiveId(next);
+    onPreview(next ? item.focusAtM : null);
+  };
+  const activeBadge = active ? verdictBadge(active.verdict, units) : null;
+  return (
+    <div class="route-sensitivity" role="group" aria-label="Start sensitivity">
+      <div class="route-sens-row">
+        <div class="route-step-group">
+          <button type="button" class="route-step-btn" aria-label="15 minutes earlier" disabled={!canStepEarlier} onClick={() => onStep(-15)}>−15m</button>
+          <button type="button" class="route-step-btn" aria-label="15 minutes later" disabled={!canStepLater} onClick={() => onStep(15)}>+15m</button>
+        </div>
+        <div class="route-sens-pills">
+          {list.map(item => {
+            const tag = scenarioTag(item.id, units);
+            if (!item.available) {
+              return <button key={item.id} type="button" class="route-sens-pill" data-scenario={item.id} data-unavailable="" disabled aria-label={`${tag}: unavailable`}><span>{tag}</span><span>—</span></button>;
+            }
+            const badge = verdictBadge(item.verdict, units);
+            return (
+              <button key={item.id} type="button" class="route-sens-pill" data-scenario={item.id} data-tone={badge.tone}
+                aria-pressed={activeId === item.id} aria-label={`${tag}: ${badge.label}`} title={`${tag} · ${badge.label}`}
+                style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined} onClick={() => toggle(item)}>
+                <span>{tag}</span>
+                <span class="route-sens-val"><Glyph id={badge.glyph} width={12} height={12} />{badge.figure}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {active && activeBadge ? (
+        <div class="route-sens-preview" data-tone={activeBadge.tone} role="status">
+          <span>{scenarioTag(active.id, units)}</span>
+          {active.limitingLeg !== null ? <span>{`Leg ${active.limitingLeg + 1}`}</span> : null}
+          {active.focusAtM !== null ? <span>{distanceText(active.focusAtM, units)}</span> : null}
+          <span>{activeBadge.label}</span>
+          <span class="route-sens-preview-eta">{active.stalled ? '—' : formatArrival(active.startMs, active.arrivalMs - active.startMs, active.speedMode, timeZone, false, coarse || (active.stepHours ?? 1) > 1)}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
