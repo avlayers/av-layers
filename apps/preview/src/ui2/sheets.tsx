@@ -119,7 +119,7 @@ export function KeySheet({ store, commands, onClose }: Props) {
 }
 
 /** What is on the screen, group by group, and the keys that reach it. */
-export function HelpSheet({ store, onClose }: Pick<Props, 'store' | 'onClose'>) {
+export function HelpSheet({ onClose }: Pick<Props, 'onClose'>) {
   return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help /></Sheet>;
 }
 

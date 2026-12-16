@@ -35,6 +35,22 @@
   /* A wide screen's Field dock stands in the top row, beside the model. */
   .app[data-ui="2"] .topbar-row { gap: 8px; }
   .topbar .u2-dock { margin: 0; }
+  /* The model chip and its list, and the search box and its results, in the sheets' language: a glass pill, a rounded card, 44 px rows, the accent on the choice. */
+  .app[data-ui="2"] .model-selected { width: 224px; min-height: 44px; padding: 0 10px 0 12px; gap: 8px; border-radius: var(--av-radius-pill); background: var(--av-surface-glass); color: var(--av-text); box-shadow: var(--av-shadow-card); font-size: var(--u2-t2); }
+  .app[data-ui="2"] .model-selected .model-emblem { width: 18px; height: 18px; color: var(--model-color); opacity: 1; }
+  .app[data-ui="2"] .model-selected .model-run { font-size: var(--u2-t1); color: var(--av-text-muted); }
+  .app[data-ui="2"] .model-selected .model-res-badge { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font-size: var(--u2-t1); }
+  .app[data-ui="2"] :is(.models, .site-search-panel) { border: 0; border-radius: 18px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); }
+  .app[data-ui="2"] .models { top: calc(100% + 8px); min-width: 264px; padding: 6px; }
+  .app[data-ui="2"] .model-run-meta, .app[data-ui="2"] .site-search-title { padding: 8px 10px 4px; font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .app[data-ui="2"] .model-button { min-height: 44px; border-radius: 12px; font-size: var(--u2-t2); }
+  .app[data-ui="2"] .model-choice-sub { font-size: var(--u2-t1); }
+  .app[data-ui="2"] .model-choice-km { border: 0; border-radius: 6px; font-size: var(--u2-t1); }
+  .app[data-ui="2"] .site-search-panel { right: 52px; }
+  .app[data-ui="2"] .site-search-panel input { height: 44px; padding: 0 16px; font-size: var(--u2-t3); }
+  .app[data-ui="2"] .site-search-results { padding: 0 6px 6px; }
+  .app[data-ui="2"] .site-result { min-height: 44px; border-radius: 12px; font-size: var(--u2-t2); }
+  .app[data-ui="2"] .site-result-name small, .app[data-ui="2"] .site-result-away { font-size: var(--u2-t1); }
 
   /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
   .app[data-ui="2"] .u2-bottom { inset: auto 0 0; }
@@ -286,7 +302,12 @@
   .app[data-ui="2"] .point-card .point-card-full { grid-column: 6; }
   .app[data-ui="2"] .point-card .point-card-close { grid-column: 7; }
   .app[data-ui="2"] .point-card :is(.ceiling-levels, .point-settings-body) { top: 36px; right: 0; left: auto; bottom: auto; }
-  .u2-place-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
+  /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
+  .app[data-ui="2"] .u2-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); border-radius: 14px; }
+  /* The key's way to the sample Windgrams: a button, so it is found. */
+  .app[data-ui="2"] .wg-key-head .wg-key-examples { margin-left: auto; padding: 4px 10px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font-size: var(--u2-t1); font-weight: 700; text-decoration: none; }
+  .app[data-ui="2"] .wg-key-head .wg-key-examples::after { content: " ↗"; }
+  .u2-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
   .u2-place-bar[hidden] { display: none; }
   .app[data-ui="2"] .u2-place-bar .windgram-bar { order: 2; }
   .u2-place-bar:has(.av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }

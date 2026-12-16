@@ -159,7 +159,7 @@ export function App2({ store, commands }: { store: PreviewStore; commands: Previ
       {sheet === 'layers' ? <LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
       {sheet === 'key' ? <KeySheet store={store} commands={commands} onClose={close} /> : null}
       {sheet === 'settings' ? <SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
-      {sheet === 'help' ? <HelpSheet store={store} onClose={close} /> : null}
+      {sheet === 'help' ? <HelpSheet onClose={close} /> : null}
       <Toasts store={store} commands={commands} />
       <Freshness store={store} />
       <div id="route-host" />
