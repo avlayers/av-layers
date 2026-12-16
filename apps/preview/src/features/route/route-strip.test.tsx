@@ -8,6 +8,7 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
+import { verdictBadge } from './route-verdict';
 import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
 import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from './route-reading';
@@ -87,64 +88,7 @@ it('holds the arrival back while the profile still reads its ground speeds', () 
   expect(html).not.toContain('13:16');
 });
 
-it('shows the least clearance rounded down, red and signed where the ground stands above the ceiling', () => {
-  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
-  const profile: RouteProfile = {
-    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
-  };
-  const badge = (clearanceM: number, units: 'metric' | 'imperial') => {
-    const verdict: Verdict = { kind: 'low', clearanceM };
-    const html = renderToString(<RouteStrip
-      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
-    />);
-    const [, tone, figure] = html.match(/class="route-verdict" data-tone="(\w+)"[^>]*>.*?<\/svg>([^<]*)</)!;
-    return [tone, figure, html.match(/Ceiling [^"<.·,]*(?:,\d{3})?[^"<.·,]*ground/)?.[0]];
-  };
-  expect(badge(-40, 'metric')).toEqual(['below', '−50 m', 'Ceiling 50 m below ground']);
-  expect(badge(40, 'metric')).toEqual(['warn', '0 m', 'Ceiling 0 m above ground']);
-  expect(badge(-210, 'metric')).toEqual(['below', '−250 m', 'Ceiling 250 m below ground']);
-  expect(badge(140, 'metric')).toEqual(['warn', '100 m', 'Ceiling 100 m above ground']);
-  expect(badge(-40, 'imperial')).toEqual(['below', '−200 ft', 'Ceiling 200 ft below ground']);
-  expect(badge(40, 'imperial')).toEqual(['warn', '100 ft', 'Ceiling 100 ft above ground']);
-  expect(badge(-210, 'imperial')).toEqual(['below', '−700 ft', 'Ceiling 700 ft below ground']);
-  expect(badge(140, 'imperial')).toEqual(['warn', '400 ft', 'Ceiling 400 ft above ground']);
-  // Only a stretch's own ceiling came close: the warning shows without a figure the chart's crux would contradict.
-  const html = renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'low', clearanceM: null }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
-    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions}
-  />);
-  expect(html).toMatch(/class="route-verdict" data-tone="warn" title="Low ceiling"[^>]*>.*?<\/svg><\/span>/);
-});
-
-it('draws a crosswind as the wind and its speed, and a headwind with a minus', () => {
-  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
-  const profile: RouteProfile = {
-    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [null], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
-  };
-  const badge = (verdict: Verdict) => {
-    const html = renderToString(<RouteStrip
-      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
-    />);
-    const [, figure] = html.match(/class="route-verdict" data-tone="warn"[^>]*>.*?<\/svg>([^<]*)</)!;
-    return [figure, html.match(/(?:Head|Cross)wind [^"<]*leg \d/)?.[0]];
-  };
-  expect(badge({ kind: 'crosswind', leg: 0, mps: 25 / 3.6 })).toEqual(['25', 'Crosswind 25 km/h on leg 1']);
-  expect(badge({ kind: 'headwind', leg: 0, mps: -25 / 3.6 })).toEqual(['−25', 'Headwind 25 km/h on leg 1']);
-  // A mouse reads the words in the badge's title.
-  expect(renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'crosswind', leg: 0, mps: 25 / 3.6 }} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
-    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
-  />)).toMatch(/class="route-verdict" data-tone="warn" title="Crosswind 25 km\/h on leg 1"/);
-});
-
+// route-verdict.test owns each verdict's tone, figure and words.
 it('shows the verdict\'s words as a hint on a tap of its badge, without toggling the sheet', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
@@ -192,17 +136,13 @@ it.each([undefined, { atM: 39_855, m: 2320 }])('draws the least clearance from t
     ? { atM: approach.atM, groundM: approach.m, clearanceM: -20, drawn: true }
     : { atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
   for (const units of ['metric', 'imperial'] as const) {
-    const html = renderToString(<RouteStrip
-      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
-    />);
     const svg = routeSectionSvg({
       width: 390, height: 300, lengthM: 40_000, system: units, southern: false, crux: least,
       columns: samples.map((item, i) => ({ ...values[i]!, atM: item.atM, groundM: ground[item.atM / 500]! })),
       ground: chartGround(profile), turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:06' }]
     });
-    const figure = html.match(/class="route-verdict" data-tone="below"[^>]*>.*?<\/svg>([^<]*)</)![1];
+    // The head's figure and the chart's crux label agree.
+    const figure = verdictBadge(verdict!, units).figure;
     expect(figure).toBe(units === 'metric' ? '−50 m' : '−100 ft');
     expect(svg.match(/class="route-section-crux-label">([^<]*)</)![1]).toBe(figure);
     // The mark runs from the drawn ground to the drawn ceiling line at its place.
@@ -596,30 +536,12 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
     selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
     hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
   />);
-  expect(html).toContain('class="route-verdict" data-tone="warn" title="Storm risk"');
   expect(html).not.toContain('data-tone="good"');
   expect(html).not.toContain('data-tone="hazard"');
   expect(html).toContain('data-condition="unstable"');
   expect(html).not.toContain('data-condition="good"');
   expect(html).not.toContain('data-hazard=""');
   expect(html).toContain('Start 13:00, unstable air');
-
-  // Unstable-only advisory and direct storm hazard remain distinct in the verdict badge.
-  const unstableHtml = renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'unstable', advisory: 'unstable' }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
-    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
-    hourConditions={[{ condition: 'unstable', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
-  />);
-  expect(unstableHtml).toContain('class="route-verdict" data-tone="warn" title="Unstable air"');
-
-  const hazardHtml = renderToString(<RouteStrip
-    points={points} profile={profile} verdict={{ kind: 'hazard', factor: 'storm' }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
-    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
-    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
-    hourConditions={[{ condition: 'hazard', hazard: true }]} hoursStale={false} actions={{} as RouteActions}
-  />);
-  expect(hazardHtml).toContain('class="route-verdict" data-tone="hazard" title="Storm"');
 });
 
 it('withholds the green offline check when route blocks are missing and shows it once complete', () => {
@@ -713,7 +635,6 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
   const lowCloud = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0, 0), 1254, 0));
   expect(lowCloud.v).toEqual({ kind: 'advisory', factor: 'low-cloud' });
   expect(lowCloud.own).toEqual({ condition: 'advisory', hazard: false });
-  expect(lowCloud.html).toContain('class="route-verdict" data-tone="warn" title="Low cloud"');
 
   for (const rainRating of [
     finishStarRating(rateStarColumn(baseColumn, instantModel), 0.8, 0),
@@ -722,7 +643,6 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
     const out = renderCase(toSample(rainRating, 1254, 0.8));
     expect(out.v).toEqual({ kind: 'advisory', factor: 'rain' });
     expect(out.own).toEqual({ condition: 'advisory', hazard: false });
-    expect(out.html).toContain('class="route-verdict" data-tone="warn" title="Precip"');
     expect(out.html).not.toContain('data-tone="good"');
     expect(out.html).not.toContain('Top of lift');
     expect(out.html).toContain('data-condition="advisory"');
@@ -737,31 +657,25 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
     const out = renderCase(toSample(gustRating, 2000, 0));
     expect(out.v).toEqual({ kind: 'advisory', factor: 'gusts' });
     expect(out.own).toEqual({ condition: 'advisory', hazard: false });
-    expect(out.html).toContain('class="route-verdict" data-tone="warn" title="Gusts"');
     expect(out.html).not.toContain('data-tone="good"');
   }
 
   const gust45 = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 45 / 3.6 }, instantModel), 0, 0), 2000, 0));
   expect(gust45.v).toEqual({ kind: 'hazard', factor: 'gusts' });
-  expect(gust45.html).toContain('class="route-verdict" data-tone="hazard" title="Gusts"');
 
   const rain11 = renderCase(toSample(finishStarRating(rateStarColumn(baseColumn, instantModel), 1.1, 0), 2000, 1.1));
   expect(rain11.v).toEqual({ kind: 'hazard', factor: 'rain' });
-  expect(rain11.html).toContain('class="route-verdict" data-tone="hazard" title="Precip"');
 
   // 3. Sub-hazard wind-low / wind-aloft (<= 2★) render Low-level wind / Wind aloft with tone: 'warn'; spreading-out surfaces 'weak'.
   const windLow = renderCase(toSample({ status: 'valid', stars: 2, factor: 'wind-low', flags: 0, checks: 0 }, 2000, 0));
   expect(windLow.v).toEqual({ kind: 'advisory', factor: 'wind-low' });
-  expect(windLow.html).toContain('class="route-verdict" data-tone="warn" title="Low-level wind"');
 
   const windAloft = renderCase(toSample({ status: 'valid', stars: 2, factor: 'wind-aloft', flags: 0, checks: 0 }, 2000, 0));
   expect(windAloft.v).toEqual({ kind: 'advisory', factor: 'wind-aloft' });
-  expect(windAloft.html).toContain('class="route-verdict" data-tone="warn" title="Wind aloft"');
 
   const spreadingOut = renderCase(toSample({ status: 'valid', stars: 2, factor: 'spreading-out', flags: 0, checks: 0 }, 2000, 0));
   expect(spreadingOut.v).toEqual({ kind: 'weak' });
   expect(spreadingOut.own).toEqual({ condition: 'weak', hazard: false });
-  expect(spreadingOut.html).toContain('class="route-verdict" data-tone="weak" title="Weak lift"');
 });
 
 it('surfaces parent conflict, keeps known child hazards across pack failures, and avoids clear badges on unchecked inputs (#862)', () => {
@@ -785,7 +699,6 @@ it('surfaces parent conflict, keeps known child hazards across pack failures, an
   // 1. Parent gust warning suppresses affirmative good badge and "workable lift" chip.
   const parent = renderStrip({ kind: 'parent-hazard', model: 'RRFS', factor: 'gusts' });
   expect(parent.chip).toEqual({ condition: 'hazard', hazard: true });
-  expect(parent.html).toContain('class="route-verdict" data-tone="hazard" title="RRFS Gusts"');
   expect(parent.html).toContain('>RRFS</span>');
   expect(parent.html).not.toContain('data-tone="good"');
   expect(parent.html).not.toContain('workable lift');
@@ -804,7 +717,6 @@ it('surfaces parent conflict, keeps known child hazards across pack failures, an
   // 3. Partial/unchecked hazard checks render a muted Incomplete badge and never claim good / "workable lift".
   const unchecked = renderStrip({ kind: 'unchecked', m: 2000 });
   expect(unchecked.chip).toEqual({ condition: 'none', hazard: false });
-  expect(unchecked.html).toContain('class="route-verdict" data-tone="muted" title="Incomplete · 2,000 m"');
   expect(unchecked.html).not.toContain('data-tone="good"');
   expect(unchecked.html).not.toContain('workable lift');
   expect(unchecked.html).not.toContain('data-condition="good"');
