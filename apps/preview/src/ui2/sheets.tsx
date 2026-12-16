@@ -21,20 +21,21 @@ import { Glyph, type GlyphId } from '../ui/glyphs';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
-/** A sheet over the foot of the map: Escape, its ✕, or a press outside closes it. */
+/** A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it. */
 function Sheet({ id, title, onClose, children }: { id: string; title: string; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
-    const el = sheet.current;
+    const el = sheet.current, opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
-    return register(el, onClose);
+    const off = register(el, onClose);
+    return () => { off(); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
   }, [onClose]);
   return (
     <>
       {/* The press that closes the sheet lands here, so it neither moves the map nor opens a point. */}
       <div class="u2-scrim" onClick={onClose} />
-      <section ref={sheet} id={id} class="u2-sheet" role="dialog" aria-label={title} tabIndex={-1}>
+      <section ref={sheet} id={id} class="u2-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <header class="u2-sheet-head">
           <h2>{title}</h2>
           <button type="button" class="u2-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
@@ -52,7 +53,7 @@ const switchRow = (id: string, label: string, glyph: GlyphId, on: boolean, idle:
 );
 
 /** What draws over the map beside the Field: the expert Fields, the line overlays and the wind's drawing style. */
-export function LayersSheet({ store, commands, onClose }: Props) {
+export function LayersSheet({ store, commands, onClose, onKey }: Props & { readonly onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
   const shown = fieldOf(intent.requestedLayer ?? null), available = (field: LayerId) => forecast.layers.some(option => option.id === field);
@@ -68,7 +69,7 @@ export function LayersSheet({ store, commands, onClose }: Props) {
           <button key={field} type="button" class="more-row more-field" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
             aria-description={selected && !has ? notes.field : undefined} title={record.detail(forecast.build)} disabled={disabled}
             onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
-            onClick={() => { if (!selected) commands.selectLayer(field); onClose(); }}>
+            onClick={() => { if (selected) onKey(); else { commands.selectLayer(field); onClose(); } }}>
             <Glyph id={record.glyph!} width={20} height={20} /><span class="more-row-label">{record.title}</span>
             {legend ? <span class="more-field-ramp" style={{ '--swatch-bg': spectrumGradientCss(legend.stops) }} aria-hidden="true" /> : null}
           </button>

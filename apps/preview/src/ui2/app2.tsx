@@ -71,7 +71,7 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
   const grip = useRef<{ y: number; id: number } | null>(null);
   const toggle = () => { if (point.expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
   return (
-    <section class="u2-place" aria-label="Place" hidden={!point.open} data-detail={point.expanded ? '' : undefined} data-full={point.full ? '' : undefined}>
+    <section class="u2-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
       <button type="button" class="u2-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
         onPointerDown={event => { grip.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture(event.pointerId); }}
         onPointerUp={event => {
@@ -127,7 +127,7 @@ export function App2({ store, commands }: { store: PreviewStore; commands: Previ
       </div>
       {/* The wind controller's own slider host; the wind column drives the same commands. */}
       <div hidden><div id="wind-controls" /></div>
-      {sheet === 'layers' ? <LayersSheet store={store} commands={commands} onClose={close} /> : null}
+      {sheet === 'layers' ? <LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
       {sheet === 'key' ? <KeySheet store={store} commands={commands} onClose={close} /> : null}
       {sheet === 'settings' ? <SettingsSheet store={store} commands={commands} onClose={close} /> : null}
       <Toasts store={store} commands={commands} />

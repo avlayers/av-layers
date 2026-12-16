@@ -410,13 +410,13 @@ export function LayerKey({ store, commands }: { store: PreviewStore; commands: P
 
 /** The map scale, the layer key, AGL/MSL, the timeline host and, while the Windgram is open, its bar and day switch. */
 export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, resolved = dockProps(store, commands), props = resolved;
+  const intent = store.view.intent.value, resolved = dockProps(store, commands);
   const expanded = store.view.point.value.expanded;
 
   return (
     <div id="map-controls" class="map-controls">
       <div id="map-dock" class="map-dock">
-        <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${props.scaleWidth}px` }}>{props.scaleText}</p>
+        <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${resolved.scaleWidth}px` }}>{resolved.scaleText}</p>
         <CapsuleLegendChrome {...resolved} />
         {/* The Windgram fills this with its bar (Models, back to Top of Lift, key). */}
         <div id="windgram-bar" class="windgram-bar" hidden={!expanded} />
@@ -424,7 +424,7 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
         <footer class="timebar">
           <div id="compact-timeline" class="compact-timeline-host" />
         </footer>
-        <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={props.quality}>{props.frameStatus}</p>
+        <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={resolved.quality}>{resolved.frameStatus}</p>
       </div>
     </div>
   );

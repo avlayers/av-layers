@@ -2,7 +2,7 @@ import { useRef } from 'preact/hooks';
 import type { PreviewCommands } from '../app/preview-commands';
 import { NO_WIND } from '../features/controls/field-overlays';
 import { controlsDisabled } from '../features/forecast/forecast-model';
-import { compactWindHeight, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, type WindHeight } from '../features/wind/wind-model';
+import { compactWindHeight, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, windStopValue, type WindHeight } from '../features/wind/wind-model';
 import { WEATHER_CHANNELS } from '../layers/channels';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
@@ -33,6 +33,8 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const ladder: readonly WindHeight[] = ['surface', ...stops, 'lift'];
   const step = (by: number) => { const next = ladder[ladder.indexOf(height) + by]; if (next !== undefined) set(next); };
   const unit = units === 'imperial' ? 'ft' : 'm', refLabel = reference.toUpperCase();
+  // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
+  const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
   const name = height === 'surface' ? 'Ground' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
   const status = on ? WIND_STATUS_LABELS[wind.status] : '';
   const channel = WEATHER_CHANNELS.wind;
@@ -59,7 +61,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           <i class="u2-wind-rail" aria-hidden="true" />
           {stops.map((stop, rung) => (
             <i key={stop} class="u2-wind-rung" data-major={ticks.includes(rung) ? '' : undefined} style={{ '--at': at(rung) }} aria-hidden="true">
-              {ticks.includes(rung) ? <span>{compactWindHeight(stop, units)}</span> : null}
+              {ticks.includes(rung) ? <span>{tick(stop)}</span> : null}
             </i>
           ))}
           {index >= 0 ? <i class="u2-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}

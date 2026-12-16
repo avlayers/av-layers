@@ -17,7 +17,7 @@ const PRESS_MS = 400;
 
 /**
  * The Field dock, in thumb reach above the Clock: the four Fields (one draws at a time), Clouds, Rain, Layers and
- * AGL | MSL. A Field or overlay the model in view lacks stays chosen, hatched. The chosen Field's button opens its key.
+ * AGL | MSL. A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key.
  */
 export function FieldDock({ store, commands, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void; onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value, sky = store.view.notices.value.skyStatus;
