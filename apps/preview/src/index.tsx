@@ -14,7 +14,7 @@ import './features/controls/model-picker.css';
 import './features/controls/right-rail.css';
 import './features/sites/site-search.css';
 import './features/location/location.css';
-import './features/controls/dock.css';
+import './features/controls/map-controls.css';
 import './features/point/point-card.css';
 import './features/lift-map/reticle.css';
 

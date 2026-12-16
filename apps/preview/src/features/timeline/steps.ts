@@ -1,7 +1,7 @@
 import { localTimeFromMs, nearestFrameIndexForDay } from './day-scale';
 import type { TimelineFrame } from './timeline-model';
 
-/** Keyboard time steps shared by the global shortcuts and the focused rail, so a key means the same either way. */
+/** Keyboard time steps shared by the global shortcuts and the focused Clock, so a key means the same either way. */
 
 /** The frame `step` frames from `index`, clamped to the run. */
 export function stepFrameIndex(frames: readonly { validTime: string }[], index: number, step: number): number {

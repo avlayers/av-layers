@@ -65,7 +65,7 @@ export function installShortcuts(options: ShortcutOptions): void {
     const popover = root.querySelector<HTMLDetailsElement>(selector);
     if (!popover) return;
     popover.open = !popover.open;
-    // The help list takes focus itself, so a stray Space cannot flip its switch.
+    // The list takes focus on its choice, so the arrow keys start there.
     if (popover.open) (popover.querySelector<HTMLElement>('[aria-pressed="true"], button, input') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
   };
   /** Single-character shortcuts; true when the key was one. */
@@ -76,7 +76,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       if (input) input.focus(); else root.querySelector<HTMLElement>('#site-search-open')?.click();
       return true;
     }
-    if (key === '?') { togglePopover('#shortcut-help'); return true; }
+    if (key === '?') { root.querySelector<HTMLElement>('#help-open')?.click(); return true; }
     // The map canvas handles + and - itself while it has focus.
     if ((key === '+' || key === '=' || key === '-') && !(event.target instanceof Node && options.zoom?.owns(event.target))) {
       if (key === '-') options.zoom?.out(); else options.zoom?.in();

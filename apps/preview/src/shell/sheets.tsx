@@ -19,7 +19,7 @@ import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
 import { Help } from './help';
 import '../features/controls/key.css';
-import '../features/controls/more.css';
+import '../features/controls/sheet-rows.css';
 import './sheets.css';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
@@ -102,8 +102,8 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
 }
 
 /**
- * The drawn Field's key: what it is, its ramp with numbers, then its own switches as rows (opacity, Ascent only, and
- * Convergence's Terrain and wave), and the keys of the overlays in view. The key body is `LayerKey`, laid out by sheets.css.
+ * The drawn Field's key: what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
+ * in view, then Convergence's Terrain and wave. The key body is `LayerKey`, laid out by key.css.
  */
 export function KeySheet({ store, commands, onClose }: Props) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
@@ -166,7 +166,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
             : held ? <span class="packs-row-state"><Glyph id="check" width={16} height={16} /></span> : null}
         </button>
       ) : null}
-      <button id="help-open" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
+      <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
       <details class="sh-fold more-about" onToggle={event => {
         if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('../features/controls/about').then(module => setAbout(() => module.About), () => {});
       }}>

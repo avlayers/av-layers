@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import type { PinnedBuild, PointSeries } from '@av/client';
+import type { PointSeries } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
-import { dayStrip, mapHours, pointHoursFor } from './day-strip';
+import { dayStrip, pointHoursFor } from './day-strip';
 
 // Zurich in summer is UTC+2: 04:00Z is 06:00 local, the strip's first cell.
 const at = (iso: string) => Date.parse(iso);
@@ -34,13 +34,6 @@ it('marks no cell for an hour off the strip, and leaves hours without a frame em
   expect(dayStrip([], at('2026-07-12T02:00:00Z'), 'Europe/Zurich').from).toBe(-1);
   expect(strip.cells.every(cell => cell.id === null)).toBe(true);
   expect(strip.windows).toEqual([]);
-});
-
-it('keeps only the hours the map can select', () => {
-  const hours = [hour('2026-07-12T10:00:00Z', 3), hour('2026-07-12T13:00:00Z', 4)];
-  const build = { manifest: { frames: [{ id: '2026-07-12T10:00:00Z' }, { id: '2026-07-12T13:00:00Z' }], mapFrameCount: 1 } } as unknown as PinnedBuild;
-  expect(mapHours(hours, build).map(item => item.id)).toEqual(['2026-07-12T10:00:00Z']);
-  expect(mapHours(hours, null)).toBe(hours);
 });
 
 it('retains individual hour marks without bridging 3-hourly cadence gaps, keeps intermediate cells pickable, and breaks on genuine gaps', () => {

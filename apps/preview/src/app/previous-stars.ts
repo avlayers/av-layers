@@ -8,7 +8,7 @@ type Stars = ReadonlyMap<string, PointHourStars>;
 
 interface PreviousStarsOptions {
   readonly api: Pick<ApiClient, 'run' | 'fieldSeries'>;
-  /** The rail's own star series by `buildId|lat|lon`: after Update the outgoing build's are there already. */
+  /** the Clock's own star series by `buildId|lat|lon`: after Update the outgoing build's are there already. */
   readonly series: ReadonlyMap<string, Stars>;
   /** A read finished: paint again. */
   readonly changed: () => void;
@@ -16,7 +16,7 @@ interface PreviousStarsOptions {
   readonly online?: () => boolean;
 }
 
-/** What the open point's Windgram reads: the stars the rail read for its build and place, and when a read finishes. */
+/** What the open point's Windgram reads: the stars the Clock read for its build and place, and when a read finishes. */
 export interface PreviousStarsSource {
   at(build: PinnedBuild, at: GeoPoint): PreviousStars | null;
   /** Calls `listener` after each finished read; returns the unsubscribe. */
@@ -30,7 +30,7 @@ const span = (frame: PinnedBuild['manifest']['frames'][number]) => `${Date.parse
 /**
  * Reads the previous run's stars for GFS outlook marks (`outlookShifts`), one place at a time, at background priority.
  * The previous run is `previousRun`'s pick, or a later-listed build of the same cycle when only that one rates stars
- * alike (`comparableRuns`: a hand re-run after a science merge). Its manifest is read once, a build the rail showed (the
+ * alike (`comparableRuns`: a hand re-run after a science merge). Its manifest is read once, a build the Clock showed (the
  * outgoing one after Update) is reused. Offline nothing is read; a failed read (a 5xx, or a pack's build) marks nothing
  * at that place and is tried again a minute later, at the next paint. Its chunk (with `outlookShifts`) loads only for
  * GFS: keep other models from importing it.

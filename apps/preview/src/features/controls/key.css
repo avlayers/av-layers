@@ -1,19 +1,19 @@
 @layer features {
-  /* The Field's key, in the Key sheet: notes, the captioned ramp, opacity and switches as rows, then the overlay keys. */
+  /* The Field's key, in the Key sheet: notes, the captioned ramp, opacity and Ascent only as rows, the overlay keys, then Convergence's Terrain and wave. */
   .key-body, .key-rows { display: contents; }
   .key-body > p { order: -3; margin: 0 0 6px; font-size: var(--av-type-2); line-height: 1.4; color: var(--av-text-soft); }
   .key-body > p:has(strong) { order: 0; margin: 14px 0 0; }
   .key-scale { order: -2; margin: 6px 0 4px; }
-  .ribbon-title, .mini-scale-block .mini-scale-label { margin: 0 0 6px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
-  .ribbon-scale { display: flex; height: 36px; }
-  .ribbon-stop { flex: 1 1 0; position: relative; min-width: 0; }
-  .ribbon-stop span:first-child { display: block; height: 14px; background: var(--swatch-bg); }
-  .ribbon-stop:first-child span:first-child { border-radius: 7px 0 0 7px; }
-  .ribbon-stop:last-child span:first-child { border-radius: 0 7px 7px 0; }
-  .ribbon-stop span:last-child { position: absolute; top: 20px; left: 0; font-size: var(--av-type-1); line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
-  .ribbon-stop:last-child span:last-child { left: auto; right: 0; }
-  .ribbon-scale[data-banded] .ribbon-stop:last-child span:last-child { left: 0; right: auto; }
-  .ribbon-veil { margin: 2px 0 0; }
+  .key-title, .mini-scale-block .mini-scale-label { margin: 0 0 6px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .key-ramp { display: flex; height: 36px; }
+  .key-stop { flex: 1 1 0; position: relative; min-width: 0; }
+  .key-stop span:first-child { display: block; height: 14px; background: var(--swatch-bg); }
+  .key-stop:first-child span:first-child { border-radius: 7px 0 0 7px; }
+  .key-stop:last-child span:first-child { border-radius: 0 7px 7px 0; }
+  .key-stop span:last-child { position: absolute; top: 20px; left: 0; font-size: var(--av-type-1); line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .key-stop:last-child span:last-child { left: auto; right: 0; }
+  .key-ramp[data-banded] .key-stop:last-child span:last-child { left: 0; right: auto; }
+  .key-veil { margin: 2px 0 0; }
   .mini-scale-block { margin: 14px 0 0; }
   .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--av-type-2); color: var(--av-text-soft); }
   .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px 12px; }

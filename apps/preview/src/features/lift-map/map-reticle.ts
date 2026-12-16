@@ -15,7 +15,7 @@ const CHIP_GAP_PX = 30;
 
 interface ReticleOptions {
   read(lat: number, lon: number): NumericReadout | null;
-  /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
+  /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
   wind(lat: number, lon: number): { u: number | null; v: number | null; surface?: true } | null;
   height(): WindHeight;
   reference?(): 'agl' | 'msl';
@@ -76,7 +76,7 @@ export function visibleCentre(map: Map, bounds: { top: number; bottom: number })
 
 /**
  * On touch, a reticle at the centre of the visible map while it pans, zooms or scrubs the hour, and for
- * two seconds after: the Field's value there and the wind at the rail height, read from what the map already
+ * two seconds after: the Field's value there and the wind at the wind column's height, read from what the map already
  * draws, so it costs no request. North is always up; the arrow flies with the wind, like the trails.
  * Neither ring nor chip takes input, so a finger pans straight through; a map tap on the chip reads the reticle's point.
  */

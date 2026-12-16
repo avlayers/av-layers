@@ -61,7 +61,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     if (!open) return;
     input.current?.focus();
     input.current?.select();
-    return box.current ? register(box.current, () => close(false)) : undefined;
+    // Modal: the press that closes the search does nothing else, as with a sheet.
+    return box.current ? register(box.current, () => close(false), true) : undefined;
   }, [open]);
 
   // Searched again per keystroke and when more launches have loaded; other renders reuse the results.

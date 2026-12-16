@@ -41,7 +41,7 @@ interface FrameWindow {
   /** Regroups days and chips; returns whether either changed. */
   syncDays(): boolean;
   /**
-   * Sets the point-only frames past the map, and whether a regional rail ends in a link to the GFS outlook; call
+   * Sets the point-only frames past the map, and whether a regional model's Clock ends in a link to the GFS outlook; call
    * `syncDays` after. The first tail or link loads the outlook code, then calls `loaded`, after which a `syncDays` adds
    * the outlook chips.
    */
@@ -57,14 +57,14 @@ interface FrameWindow {
 export interface Chip extends DayGroup {
   readonly outlook: boolean;
   readonly tail: readonly { readonly id: string; readonly ms: number }[];
-  /** A regional rail's last chip: a button that opens this day in a temporary GFS view. */
+  /** A regional model's last chip: a button that opens this day in a temporary GFS view. */
   readonly link?: boolean;
 }
 
 interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }
 
 const SOLAR_CACHE_DAYS = 24;
-/** The rail's outlook code, once a build with tail frames has loaded it. */
+/** The Clock's outlook code, once a build with tail frames has loaded it. */
 let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlookChipLabel'> | null = null;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {

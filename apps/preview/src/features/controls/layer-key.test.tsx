@@ -34,7 +34,7 @@ describe('LayerKey', () => {
 
   it('holds the ramp, opacity and no ascent switch for Lift, and no AGL | MSL of its own', () => {
     const html = dock(fixtureBuild(), 'usable-lift-agl');
-    expect(html).toContain('class="ribbon-scale"');
+    expect(html).toContain('class="key-ramp"');
     expect(html).toContain('id="opacity"');
     expect(html).not.toContain('ascent-only');
     expect(html).not.toMatch(/id="reference"|<kbd/);

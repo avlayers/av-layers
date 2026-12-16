@@ -20,26 +20,59 @@ the running build, and asked for a full swap with no flag.
   on first open.
 - The old shell was deleted in the same change: the compact timeline, the
   Field row, the `⋯` menu, the wind slider and their tests.
-- Controllers keep finding their hosts by id (`#map`, `#compact-timeline`,
-  `#point-summary`, `#point-card`, `#route-host`, `#packs-host`, …), so
-  features did not change with the shell.
+- Controllers keep finding their hosts by id (`#map`, `#clock`,
+  `#point-summary`, `#point-card`, `#route-host`, `#packs-host`, …), so the
+  forecast, map and point code under the views did not change. The views that
+  the new layout reshapes did: the point card's head, the route strip, the
+  Field key, the hover readout, and the wave transect's height.
 - Shell styles sit in their own cascade layer, `shell`, after `features`
-  ([DESIGN.md](../../apps/preview/DESIGN.md#layers)): the shell places and
-  restyles feature views without specificity fights. Shell classes carry
-  `sh-`, the Clock's `ck-`.
+  ([DESIGN.md](../../apps/preview/DESIGN.md#layers-and-files)). `shell.css`
+  says where each view sits and styles the shell's own controls (`sh-`, the
+  Clock's `ck-`); a view's look stays in the sheet beside it.
 - The sheets have their own bundle budget row
-  ([preview-performance.md](../preview-performance.md)).
+  ([vite.config.ts](../../apps/preview/vite.config.ts)).
+
+## Where each control went
+
+| Before | Now |
+|---|---|
+| Compact timeline: hour cells, day chips | Clock: tape, read row with Now, week bar |
+| Held-press day preview, hover ghost, 3★+ bracket, afternoon link | dropped |
+| Field row and its legend | Field dock; the chosen Field opens its Key sheet |
+| Clouds and Rain switches | Field dock |
+| `⋯` menu: expert Fields, isobars, convergence lines, wind style, airspace | Layers sheet |
+| `⋯` menu: opacity, Ascent only, Terrain and wave | Key sheet |
+| `⋯` menu: units, theme, offline areas, About | Settings sheet |
+| Shortcut list | Help sheet |
+| Wind slider and switch | Wind column: TOL, ladder, SFC, switch |
+| AGL \| MSL in the dock | beside the wind column |
+| Right rail: search, zoom, locate, peek, route, downloads | top right: Search, Settings, and with a mouse zoom and Help; bottom left: Locate, Peek, Route |
+| Point card's day strip and hour | dropped: the Clock under the card shows both |
+| Windgram card | Place sheet: grip, one-row head, charts, 1 day \| 3 days |
+| Route strip's size button | grip with three heights |
+| Hover readout: the Field | the wind, then the Field |
+| Map credits, bottom right | under the model chip |
+
+The inventory this table condenses, the four render rounds and their reviews
+were made in the owner's project thread, outside this repository.
 
 ## Consequences
 
 - Dropped with the old timeline, by the owner's call: the held-press day
   preview, the hover ghost, the 3★+ bracket and the afternoon link. The code
-  that drew day previews from the overlays went with them.
+  that drew day previews from the overlays went with them. Escape no longer
+  abandons a scrub.
+- The Clock's read row names the weekday and day of the month, not the month.
 - A phone on its side is tight: under about 370 px of height the wind ladder
   folds to its ends and switch, and an open card covers the map tools.
 - On a wide screen the Clock's left half is empty at the start of the range.
-- One pull request replaced the shell, so a regression is a revert of that
-  one change.
+- The Place sheet's grip is 24 px tall across the sheet's width, and the chart
+  head's buttons 40 px: the Field dock above and the chart below keep their
+  room.
+- One pull request replaced the shell, against the redesign track's small
+  pull requests ([review.md](../review.md)). A regression is a revert of that
+  one change only until `main` moves on under it; after that it is a fix
+  forward.
 
 ## Revisit triggers
 

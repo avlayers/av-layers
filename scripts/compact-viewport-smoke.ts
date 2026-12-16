@@ -148,7 +148,7 @@ async function readSnapshot(page: Page): Promise<CompactViewportSnapshot> {
     // Named functions inside page.evaluate are rewritten by tsx/esbuild to call __name, which the page does not define.
     const targets = [
       ['rightRail', '#right-rail'],
-      ['timeline', '#compact-timeline'],
+      ['timeline', '#clock'],
       ['dock', '#map-dock'],
       ['pointSummary', '#point-summary'],
       ['siteSearchPanel', '#site-search-panel'],
@@ -249,7 +249,7 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     const pointOpen = await readSnapshot(page);
     assertNoHorizontalOverflow(pointOpen, `${tag} PointCard open`);
     assert(await page.locator('#point-summary .point-day').count() === 0, `${tag} duplicate hour selector`);
-    assert(await page.locator('#compact-timeline [role="slider"]').count() === 1, `${tag} missing hour selector`);
+    assert(await page.locator('#clock [role="slider"]').count() === 1, `${tag} missing hour selector`);
     assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
     assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
     await page.locator('#point-close').tap();

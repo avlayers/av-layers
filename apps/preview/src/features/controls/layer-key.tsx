@@ -45,21 +45,21 @@ interface ResolvedKeyProps extends KeyProps {
 
 function ScaleStops(props: { model: LegendModel }) {
   return (
-    <div class="ribbon-main">
-      <p class="ribbon-title">{props.model.title}</p>
-      <div class="ribbon-scale" data-banded={props.model.banded ? '' : undefined}>
+    <div class="key-main">
+      <p class="key-title">{props.model.title}</p>
+      <div class="key-ramp" data-banded={props.model.banded ? '' : undefined}>
         {props.model.stops.map((stop, index) => (
-          <div key={index} class="ribbon-stop">
+          <div key={index} class="key-stop">
             <span style={{ '--swatch-bg': stop.color }} />
             <span>{stop.label}</span>
           </div>
         ))}
       </div>
       {props.model.veil ? (
-        <p class="ribbon-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
+        <p class="key-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
       ) : null}
       {props.model.marks ? (
-        <p class="ribbon-veil">{props.model.marks.map(mark => <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{mark.label}</span>)}</p>
+        <p class="key-veil">{props.model.marks.map(mark => <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{mark.label}</span>)}</p>
       ) : null}
     </div>
   );
@@ -249,7 +249,7 @@ function cachedLegendModel(
 }
 
 /** What the key shows for the store's picture: the drawn layer, its ramp, notes and the overlay keys. */
-function dockProps(store: PreviewStore, commands: PreviewCommands): ResolvedKeyProps {
+function keyProps(store: PreviewStore, commands: PreviewCommands): ResolvedKeyProps {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
@@ -269,5 +269,5 @@ function dockProps(store: PreviewStore, commands: PreviewCommands): ResolvedKeyP
 
 /** The layer key alone (ramp stops, opacity, notes, the overlay keys), for a host with its own trigger. */
 export function LayerKey({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  return <LayerKeyBody {...dockProps(store, commands)} />;
+  return <LayerKeyBody {...keyProps(store, commands)} />;
 }

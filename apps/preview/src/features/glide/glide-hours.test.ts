@@ -21,7 +21,7 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
     }
   });
   const root = document.createElement('div');
-  root.innerHTML = '<div class="ct-cells"><div class="ct-cell" data-index="0"></div><div class="ct-cell" data-index="1"></div></div>';
+  root.innerHTML = '<div class="ck-cells"><div class="ck-cell" data-index="0"></div><div class="ck-cell" data-index="1"></div></div>';
   const cell = root.querySelector<HTMLElement>('[data-index="1"]')!;
   const load = vi.fn().mockRejectedValue(new Error('Offline'));
   const source = { load, dispose: vi.fn() } as unknown as WindDataSource;
@@ -118,7 +118,7 @@ it('ignores stale worker messages across hour transitions and after worker error
   const worker = { postMessage: vi.fn(), terminate: vi.fn() } as unknown as Worker;
   vi.stubGlobal('Worker', class { constructor() { return worker; } });
   const root = document.createElement('div');
-  root.innerHTML = '<div class="ct-cells"><div class="ct-cell" data-index="0"></div><div class="ct-cell" data-index="1"></div><div class="ct-cell" data-index="2"></div></div>';
+  root.innerHTML = '<div class="ck-cells"><div class="ck-cell" data-index="0"></div><div class="ck-cell" data-index="1"></div><div class="ck-cell" data-index="2"></div></div>';
   const build = { manifest: { frames: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } } as unknown as PinnedBuild;
   const grid: GlideTerrain = {
     ground: new Float32Array(9), size: 3, stepM: 40, index: () => 5,

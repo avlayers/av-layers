@@ -49,14 +49,14 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
   pin: { surface: Awaited<ReturnType<typeof loadTerrain>>; at: GeoPoint; settings: Settings },
   selected: ReadonlySignal<string | null>, minimum: ReadonlySignal<number>, units: ReadonlySignal<UnitSystem>,
   settled: () => ReturnType<typeof inspectGlide> | null) {
-  const row = root.querySelector('.ct-cells');
+  const row = root.querySelector('.ck-cells');
   if (!row) return;
   const { surface: { grid, height }, at, settings } = pin;
   const { ground, size, stepM } = grid, index = grid.index(at);
   if (index < 0 || index === ground.length >> 1 || !Number.isFinite(height(at))) return;
   const controller = new AbortController();
   const results = hours.arrivals;
-  const cells = () => [...row.querySelectorAll<HTMLElement>('.ct-cell[data-index]')];
+  const cells = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')];
   const clear = (cell: HTMLElement) => {
     cell.style.removeProperty('--glide-hour');
     cell.removeAttribute('data-short');

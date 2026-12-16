@@ -2,13 +2,13 @@
   [data-glide] :is(.map-readout, .map-reticle) { display: none; }
   [data-glide] .maplibregl-canvas { cursor: crosshair; }
   .app[data-glide] { --row-clearance: var(--dock-clearance, 128px); }
-  [data-glide] .ct-cells[data-stale] .ct-cell { opacity: 1; }
-  [data-glide] .ct-cell { background: var(--av-surface-hover); color: var(--av-text); }
-  [data-glide] .ct-cell::after {
+  [data-glide] .ck-cells[data-stale] .ck-cell { opacity: 1; }
+  [data-glide] .ck-cell { background: var(--av-surface-hover); color: var(--av-text); }
+  [data-glide] .ck-cell::after {
     content: ''; position: absolute; inset: auto 1px 1px; height: 5px;
     background: var(--glide-hour); border-radius: 2px;
   }
-  [data-glide] .ct-cell[data-short]::after {
+  [data-glide] .ck-cell[data-short]::after {
     background: repeating-linear-gradient(120deg, var(--glide-hour) 0 3px, transparent 3px 6px);
   }
   .glide-panel[aria-busy="true"] :is(.glide-reading > *, .glide-key .glide-row span, .glide-ramp i, .glide-changes b) { visibility: hidden; }

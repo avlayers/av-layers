@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import { createTapeTimeline } from './clock';
+import { createClock } from './clock';
 
 const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 13, CENTRE = 195;
 /** A week chip's press point: chips sit 50 px apart from 16 px in. */
@@ -40,7 +40,7 @@ function world(options: { link?: boolean; hours?: number } = {}) {
   const calls: string[] = [], warmed: number[][] = [], opened: string[] = [];
   let shown: readonly { id: string; validTime: string }[] = list;
   const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, [], link); };
-  const timeline = createTapeTimeline(host, {
+  const timeline = createClock(host, {
     timeZone: 'UTC',
     onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
     onLinkDay(day) { opened.push(day); },
@@ -73,9 +73,9 @@ function world(options: { link?: boolean; hours?: number } = {}) {
   return {
     host,
     doc, window, timeline, calls, warmed, opened, tape, week, tick, run, pointer, drag, show,
-    /** The app redraws the hour it holds with the rail's link changed, as it does when the device goes offline. */
+    /** The app redraws the hour it holds with the Clock's link changed, as it does when the device goes offline. */
     redraw: () => { link = !link; show(selected); },
-    /** The app disables the rail on the hour it holds, as when the forecast expires. */
+    /** The app disables the Clock on the hour it holds, as when the forecast expires. */
     disable: () => show(selected, true),
     /** Another run's frames arrive: the same ids a day later. */
     nextRun: () => { shown = list.map(frame => ({ id: frame.id, validTime: new Date(Date.parse(frame.validTime) + 24 * HOUR).toISOString() })); show(selected); },
@@ -199,7 +199,7 @@ it('reports a coast as a gesture to cancel, and a finished one as none', () => {
   const clock = world();
   clock.drag(CENTRE, 120, 5, 0);
   clock.run(64);
-  expect(clock.timeline.cancelGesture()).toEqual({ changed: true, delivered: true });
+  expect(clock.timeline.cancelGesture()).toEqual({ changed: true });
   const mark = clock.calls.length;
   clock.run(1500);
   expect(clock.calls.slice(mark)).toEqual([]);
@@ -321,13 +321,13 @@ it('warms each day at the selected clock time once the tape rests', () => {
 
 it('keeps the chosen day\'s hours as the cells glide marks, one row that outlives a redraw', () => {
   const clock = world();
-  const row = clock.host.querySelector('.ct-cells')!, indices = () => [...row.querySelectorAll<HTMLElement>('.ct-cell[data-index]')].map(cell => Number(cell.dataset.index));
+  const row = clock.host.querySelector('.ck-cells')!, indices = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')].map(cell => Number(cell.dataset.index));
   expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => 24 + hour));
   clock.show(6);
   clock.run(2000);
   expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
   clock.redraw();
-  expect(clock.host.querySelector('.ct-cells')).toBe(row);
+  expect(clock.host.querySelector('.ck-cells')).toBe(row);
   expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
 });
 
@@ -372,9 +372,12 @@ it('opens GFS from the link chip of a day the map only half covers, by pointer a
   chips[link]!.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
   expect(clock.opened).toHaveLength(2);
   expect(clock.calls.filter(call => !call.endsWith(':none'))).toEqual([]);
-  // One tab stop, and the day's own chip is the current one.
-  expect(chips.filter(chip => chip.tabIndex === 0)).toHaveLength(1);
-  expect(chips[link]!.hasAttribute('aria-current')).toBe(false);
+  // On the day the link shares with its own chip: one tab stop, and the day's own chip is the current one.
+  clock.show(100); clock.run(700);
+  const shared = clock.chips();
+  expect(shared[link - 1]!.getAttribute('aria-current')).toBe('date');
+  expect(shared.filter(chip => chip.tabIndex === 0)).toHaveLength(1);
+  expect(shared[link]!.hasAttribute('aria-current')).toBe(false);
 });
 
 it('steps a key pressed mid-glide from the hour already chosen', () => {
@@ -422,4 +425,25 @@ it('speaks the hour with its stars or hazard, and an empty run as no time', () =
 it('names a weekday that comes round again by its date', () => {
   const clock = world({ hours: 9 * 24 });
   expect(clock.chips().map(chip => chip.querySelector('.ck-chip-name')!.textContent)).toEqual(['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su', '8', '9']);
+});
+
+it('marks stars that could not be read, so a blank ribbon is not a poor day', () => {
+  const clock = world();
+  clock.timeline.setStars({ stars: new Map(), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'unavailable' });
+  expect(clock.host.dataset.stars).toBe('unavailable');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00, stars unavailable');
+});
+
+it('keeps Now and the now mark current on a page left open', () => {
+  const clock = world();
+  clock.show(10); clock.run(700);
+  const mark = clock.host.querySelector<HTMLElement>('.ck-nowmark')!, before = mark.style.left;
+  expect(clock.now.disabled).toBe(true);
+  vi.setSystemTime(DAY0 + 12.5 * HOUR);
+  clock.tick(61_000);
+  expect(clock.now.disabled).toBe(false);
+  expect(mark.style.left).not.toBe(before);
+  clock.now.click();
+  clock.run(700);
+  expect(clock.selected()).toBe(12);
 });

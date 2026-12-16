@@ -18,7 +18,7 @@ let latest = 0;
 /**
  * Opens the Windgram on local `day` (an outlook chip) at its frame nearest 13:00, past the
  * map's hours where the day has any, without moving the map's hour. The Windgram shows before the hour moves, so the
- * card never shows an outlook hour. An open point expands; otherwise a direct Windgram opens at `sampled`, where the rail
+ * card never shows an outlook hour. An open point expands; otherwise a direct Windgram opens at `sampled`, where the Clock
  * read a marked chip's change (so the Windgram shows that change), else at the place `placeNear` picks.
  */
 export async function openDay(ctx: PreviewContext, commands: PreviewCommands, day: string, sampled?: GeoPoint): Promise<void> {
@@ -47,7 +47,7 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
 }
 
 /**
- * A regional rail's link chip: opens `day` in a temporary GFS view. The model switches to GFS with no history entry (the
+ * A regional model's link chip: opens `day` in a temporary GFS view. The model switches to GFS with no history entry (the
  * URL keeps the model shown), the Windgram opens on the day as `openDay` does, and the model returns when that Windgram
  * closes or collapses. A failed GFS load, nothing opened (the zoom hint), or a point GFS leaves out ("No GFS outlook
  * here") returns at once, as does the end of the view, to the model and hour it left: a GFS hour picked in the view stays

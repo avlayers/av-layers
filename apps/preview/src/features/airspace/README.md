@@ -24,7 +24,7 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
 ## Runtime
 
 - [airspace-channel.ts](airspace-channel.ts) lazy-loads
-  [airspace-layer.ts](airspace-layer.ts) when `⋯ → Airspace` (`Z`) is enabled.
+  [airspace-layer.ts](airspace-layer.ts) when `Layers → Airspace` (`Z`) is enabled.
   Tiles load from `/airspace/<AIRSPACE_TAG>/7/<x>/<y>.pbf` via the `av-airspace`
   protocol (missing tiles resolve empty).
 - Rendering: z7 shows strong edges and ground-up tints (floor <= 3,500 m); z8

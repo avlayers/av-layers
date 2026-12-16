@@ -7,7 +7,7 @@ interface FramePreference {
 }
 
 /** What the app asks of its timeline (the Clock, `shell/clock.ts`) and what the timeline tells the app. */
-export interface CompactTimelineOptions {
+export interface ClockOptions {
   onSelect(index: number, history: 'push' | 'replace' | 'none'): void;
   onIntent?(index: number): void;
   timeZone?: string;
@@ -16,13 +16,14 @@ export interface CompactTimelineOptions {
   preview?: FramePreference;
   /** A tap, Enter or Space on an outlook chip: the local day `YYYY-MM-DD`, and whether it is marked. */
   onOutlookDay?(day: string, marked: boolean): void;
-  /** The same on a regional rail's link chip (`link` in `update`): the day to open in a temporary GFS view. */
+  /** The same on A regional model's link chip (`link` in `update`): the day to open in a temporary GFS view. */
   onLinkDay?(day: string): void;
 }
-export interface CompactTimeline {
-  /** `tail`: the point-only frames past the map, which become outlook chips; `link` ends the rail in a link to GFS's. */
+export interface Clock {
+  /** `tail`: the point-only frames past the map, which become outlook chips; `link` ends the Clock in a link to GFS's. */
   update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: boolean): void;
-  cancelGesture(): { changed: boolean; delivered: boolean } | null;
+  /** Ends a gesture in progress; `changed` when it had moved the map to an hour not yet committed. */
+  cancelGesture(): { changed: boolean } | null;
   setTimeZone(timeZone: string): void;
   setMapCenter(latitude: number, longitude: number): void;
   setReadiness(ready: number, total: number, loading?: boolean): void;

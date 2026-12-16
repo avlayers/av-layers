@@ -51,7 +51,7 @@ it('reads the previous run once, in the background, over the frames past the map
   expect(heard).toHaveBeenCalledTimes(1);
 });
 
-it('reuses a build the rail showed and its stars there: no read after Update', async () => {
+it('reuses a build the Clock showed and its stars there: no read after Update', async () => {
   const old = build('p06', '2026-12-10T06:00:00Z'), now = current(), at = { lat: 10, lon: 10 };
   const t = setup({}, new Map([[`p06|${at.lat}|${at.lon}`, new Map([['f081', 3]])]]));
   t.previous.get(old, at);

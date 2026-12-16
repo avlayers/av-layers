@@ -1,8 +1,9 @@
 /**
- * Publishes `--dock-clearance` on `app`, the pixels from the last shown dock's top edge to the bottom of the app (safe
- * area included), `--rail-clearance`, the pixels from the top of the app to the right column's bottom edge, and
- * `--topbar-clearance`, the same to the top bar's bottom edge. The point card, sheets, map attribution and
- * shortcut list keep clear of them in CSS; `point-camera.ts` measures the dock itself. Stops when `signal` aborts.
+ * Publishes `--dock-clearance` on `app`, the pixels from the bottom stack's top edge (`#map-controls`: Field dock, Place
+ * sheet, Clock) to the bottom of the app (safe area included), `--rail-clearance`, the pixels from the top of the app
+ * to the right column's bottom edge, `--topbar-clearance`, the same to the top bar's bottom edge, and
+ * `--summary-clearance`, the card's height. The sheets, the route strip, the toasts and the map's credits keep clear of
+ * them in CSS; `point-camera.ts` measures the stack itself. Stops when `signal` aborts.
  */
 export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
   const dock = app.querySelector<HTMLElement>('#map-controls'), rail = app.querySelector<HTMLElement>('#right-rail');

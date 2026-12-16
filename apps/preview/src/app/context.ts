@@ -11,7 +11,7 @@ import type { LiftSurface } from '../channels/lift-surface';
 import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SitesChannel } from '../features/sites/sites-layer';
 import type { SkyComposite } from '../features/sky/sky-composite';
-import type { CompactTimeline } from '../features/timeline/timeline-types';
+import type { Clock } from '../features/timeline/timeline-types';
 import { createPreviewStore } from '../stores/app-store';
 import type { PackWiring } from './pack-wiring';
 import type { PointWiring } from './point-wiring';
@@ -24,11 +24,11 @@ import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
 import type { FirstVisitArea } from './first-visit';
 
-/** The model whose point frames past its map make the 7-day outlook: the regional rail's link opens it. */
+/** The model whose point frames past its map make the 7-day outlook: the regional model's link chip opens it. */
 export const OUTLOOK_MODEL: ModelId = 'gfs';
 
 /**
- * The temporary GFS view a regional rail's link opened: `from` and `requestedTime` are the model and hour the URL keeps
+ * The temporary GFS view a regional model's Clock link opened: `from` and `requestedTime` are the model and hour the URL keeps
  * and the view returns to. `exit` (set once its Windgram shows) restores them when that Windgram closes; `cancel` ends
  * the view with no load.
  */
@@ -46,7 +46,7 @@ interface LiveParts {
   sitesLayer: SitesChannel | null;
   wind: WindWiring | null;
   point: PointWiring | null;
-  timeline: CompactTimeline | null;
+  timeline: Clock | null;
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
   glide?: ReturnType<typeof import('./glide-wiring').createGlideWiring>;

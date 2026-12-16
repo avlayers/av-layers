@@ -5,7 +5,7 @@ import type { StarPaint } from '../features/timeline/timeline-types';
 import { lruSet } from '../platform/lru';
 
 /** The open point's hours, otherwise one background sample at the settled map centre. */
-interface RailStarsOptions {
+interface ClockStarsOptions {
   readonly api: Pick<ApiClient, 'fieldSeries' | 'run'> | undefined;
   readonly build: () => PinnedBuild | null;
   readonly centre: () => GeoPoint | null;
@@ -24,11 +24,11 @@ type Previous = ReturnType<typeof import('./previous-stars').createPreviousStars
 const SETTLE_MS = 600, CACHE_POINTS = 12;
 const EMPTY: ReadonlyMap<string, PointHourStars> = new Map();
 
-export function createRailStars(options: RailStarsOptions): {
+export function createClockStars(options: ClockStarsOptions): {
   refresh(): void; moved(): void; settled(): void;
   /** The previous run's stars for the open point's Windgram; none (and nothing loaded) off GFS with outlook days. */
   previous(): Promise<PreviousStarsSource | undefined> | undefined;
-  /** Where the painted marks were read, if the rail shows any: a marked chip opens its Windgram there. */
+  /** Where the painted marks were read, if the Clock shows any: a marked chip opens its Windgram there. */
   sampled(): GeoPoint | undefined;
 } {
   const cache = new Map<string, ReadonlyMap<string, PointHourStars>>();

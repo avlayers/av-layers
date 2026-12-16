@@ -3,7 +3,7 @@ import { h, render } from 'preact';
 import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
-import type { CompactTimelineOptions } from '../features/timeline/timeline-types';
+import type { ClockOptions } from '../features/timeline/timeline-types';
 import type { PointSessionOptions } from '../features/point/point-session';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
@@ -95,7 +95,7 @@ vi.mock('../features/packs/pack-flag', async original => ({ ...await original<ty
 vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../shell/clock', () => ({
-  createTapeTimeline(_host: unknown, options: CompactTimelineOptions) {
+  createClock(_host: unknown, options: ClockOptions) {
     timelineOptions = options;
     return { update() {}, setMapCenter() {}, setTimeZone() {}, setReadiness() {}, setHighlightedDays() {}, setShowing() {}, setStars() {}, rewarm() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
   }
@@ -105,8 +105,8 @@ import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
 import { packsProgress } from './pack-wiring';
 
-let timelineOptions: CompactTimelineOptions;
-let cancelled: { changed: boolean; delivered: boolean } | null;
+let timelineOptions: ClockOptions;
+let cancelled: { changed: boolean } | null;
 let map: {
   on(type: string, handler: (...args: never[]) => void): void;
   off(): void;
@@ -173,7 +173,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     },
     setInterval: () => 1, clearInterval() {}
   });
-  const hosts = new Map<string, object>(['#map', '#compact-timeline', ...(startup?.installHost ? ['#install-host'] : [])].map(id => [id, { hidden: false }]));
+  const hosts = new Map<string, object>(['#map', '#clock', ...(startup?.installHost ? ['#install-host'] : [])].map(id => [id, { hidden: false }]));
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', querySelector: (selector: string) => hosts.get(selector) ?? null });
   vi.stubGlobal('window', win);
   vi.stubGlobal('localStorage', localStorage);
@@ -470,7 +470,7 @@ it.each([1, 0])('preserves a point-only selection when same-build Auto resolves 
   const test = await harness();
   timelineOptions.onIntent?.(1);
   timelineOptions.onSelect(1, 'none');
-  cancelled = { changed: true, delivered: true };
+  cancelled = { changed: true };
   const previousRequests = test.requests.length;
   pointSelect(test.frames[2]!.id);
   expect(test.requests).toHaveLength(previousRequests + 1);
@@ -493,7 +493,7 @@ it('repairs the current URL after an intervening camera write and a drag returne
   timelineOptions.onIntent?.(0);
   expect(stale.signal.aborted).toBe(true);
   timelineOptions.onSelect(0, 'none');
-  cancelled = { changed: true, delivered: false };
+  cancelled = { changed: true };
   pointSelect(test.frames[2]!.id);
   const params = new URLSearchParams(test.location.search);
   expect(params.get('t')).toBe(test.frames[0]!.validTime);
@@ -1083,7 +1083,7 @@ it('keeps a Field the model in view lacks chosen: Lift draws, the link and the o
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
 });
 
-it('chooses CAPE from ⋯ with its own overlays, leaves it by V or a row Field, and never reopens on it', async () => {
+it('chooses CAPE from Layers with its own overlays, leaves it by V or a dock Field, and never reopens on it', async () => {
   const test = await harness(true);
   const intent = () => test.app.store.view.intent.value, stored = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}');
   test.app.commands.selectLayer('star-rating');
@@ -1102,7 +1102,7 @@ it('chooses CAPE from ⋯ with its own overlays, leaves it by V or a row Field, 
   expect(stored().last).toBe('lift');
 });
 
-it('keeps the ⋯ switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
+it('keeps the Layers switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
   const test = await harness(true, '?model=auto&wind=0&clouds=1&rain=1&isobars=0&convlines=1&ascent=1&lat=40&lon=-100&z=6');
   const intent = () => test.app.store.view.intent.value, more = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}').more;
   const switches = () => [intent().isobarsVisible, intent().convergenceLinesVisible, intent().ascentOnly, intent().terrainWave];

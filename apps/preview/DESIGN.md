@@ -17,12 +17,18 @@ both pages:
 | `base` | focus ring, element defaults, reduced motion | `styles/base.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
 | `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
-| `shell` | where the views sit on screen and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/shell.css`, `shell/sheets.css` (loaded with the sheets) |
+| `shell` | where each view sits on screen, and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/shell.css`, `shell/sheets.css` (loaded with the sheets) |
 | `utilities` | single-purpose classes (`.glass`, `.sr-only`) | `styles/utilities.css` |
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
 `@layer features { … }`; `@av/windgram` wraps its adopted sheets the same way.
 `!important` appears only in `base.css`.
+
+One sheet owns each fact. A view's look (its sizes, type, colours, the rows of
+its menu) lives in the sheet beside it; `shell.css` sets only where the view
+sits and how much room it gets, so no rule there repeats a property its view
+sheet sets. `features/controls/sheet-rows.css` and `key.css` hold the rows of
+the sheets and the Field's key, and load with the sheets.
 
 ## Tokens
 

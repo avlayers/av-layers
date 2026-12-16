@@ -105,11 +105,9 @@ function formatValue(value: number, unit: string, units: UnitSystem, digits: num
 
 interface MapReadoutOptions {
   read(lat: number, lon: number): NumericReadout | null;
-  units(): UnitSystem;
   enabled(): boolean;
-  hazards?: HazardLookup;
-  /** The readout's markup where a shell draws its own; the Field's value alone by default. */
-  html?(readout: NumericReadout, lat: number, lon: number): string;
+  /** The readout's markup. */
+  html(readout: NumericReadout, lat: number, lon: number): string;
 }
 
 /** The readout as a map channel: display changes repaint it, and `refresh` repaints it when the picture under a still pointer changes. */
@@ -134,7 +132,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
     const readout = options.read(pointer.lat, pointer.lon);
     if (!readout) { element.hidden = true; return; }
-    element.innerHTML = options.html?.(readout, pointer.lat, pointer.lon) ?? readoutHtml(readout, options.units(), options.hazards);
+    element.innerHTML = options.html(readout, pointer.lat, pointer.lon);
     element.hidden = false;
     const width = element.offsetWidth, height = element.offsetHeight;
     // Flip to the pointer's other side near the right and bottom edges, which clip.

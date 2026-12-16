@@ -8,7 +8,7 @@ import type { StarPaint } from './timeline-types';
 const COVERED_MINUTE = 16 * 60;
 
 /**
- * The regional rail's link day: the day after the last one whose map holds a frame at or after local 16:00. A day the
+ * The regional model's link chip day: the day after the last one whose map holds a frame at or after local 16:00. A day the
  * map leaves at 13:00 keeps its own chip, and the link to GFS follows it. Null with no covered afternoon.
  */
 export function linkDay(frames: readonly TimelineFrame[], timeZone: string): string | null {
@@ -21,7 +21,7 @@ export function linkDay(frames: readonly TimelineFrame[], timeZone: string): str
 }
 
 /**
- * The rail's GFS outlook, loaded once a build has frames past the map (`tail`) or a regional rail asks for its `link`.
+ * The Clock's GFS outlook, loaded once a build has frames past the map (`tail`) or a regional model's Clock asks for its `link`.
  * Chips follow the Windgram's best-day rule (`classifyForecastDays`): each of `days`, then the outlook days past the map,
  * then the link chip.
  */
@@ -37,14 +37,14 @@ export function outlookChips(days: readonly DayGroup[], frames: readonly Timelin
     ...more ? [{ day: more, indices: [], outlook: true, link: true, tail: [] }] : []];
 }
 
-/** An outlook chip's accessible name, its `title`, and its change mark (`data-shift`) on a day that changed. */
+/** An outlook chip's accessible name, its `title`, and its change mark (`data-marked`) on a day that changed. */
 export interface OutlookLabel { readonly name: string; readonly title: string; readonly mark?: string; readonly description?: string }
 
 const TITLE = 'Outlook: less certain';
 /** The chip's mark for a changed day: up or down. A dot would be `'•'`. */
 const mark = (kit: OutlookShiftKit, shift: OutlookShift): string => kit.shiftUp(shift) ? '↑' : '↓';
 
-/** Each ready paint's changed days, by rail time zone (`outlookShifts`); one paint serves every chip. */
+/** Each ready paint's changed days, by the Clock's time zone (`outlookShifts`); one paint serves every chip. */
 const shifts = new WeakMap<StarPaint, { timeZone: string; days: ReadonlyMap<string, OutlookShift> }>();
 function shiftOf(paint: StarPaint, day: string, timeZone: string): OutlookShift | undefined {
   const previous = paint.previous;
@@ -62,8 +62,6 @@ function shiftOf(paint: StarPaint, day: string, timeZone: string): OutlookShift 
  * ready, and on a day whose stars changed since the previous run, `was 4 stars at 06Z` and `4★ → 2★ since 06Z`.
  */
 export function outlookChipLabel(chip: Chip, frames: readonly TimelineFrame[], framesMs: readonly number[], paint: StarPaint | null, timeZone: string): OutlookLabel {
-  // The link starts with its visible label and says it switches the model: the tap is an action, not a look at this build.
-  if (chip.link) { const name = `GFS: more days from ${outlookDayName(chip.day, '').split(',')[0]}, switches the map to GFS`; return { name, title: name }; }
   const stars = paint?.state === 'ready' ? paint.stars : null;
   const name = outlookDayName(chip.day, stars ? outlookDayFigure([...chip.indices.map(index => ({ validMs: framesMs[index]!, stars: stars.get(frames[index]!.id) })),
     ...chip.tail.map(frame => ({ validMs: frame.ms, stars: stars.get(frame.id) }))], timeZone) : '');

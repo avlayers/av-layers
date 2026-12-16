@@ -4,8 +4,8 @@
 /* A popover's body: one surface, above the chrome that holds it, scrolling inside the room its view leaves it. */
 .pop-body {
   position: absolute; z-index: var(--av-z-pop); overflow-y: auto; overscroll-behavior: contain;
-  border: 1px solid var(--av-border); border-radius: 10px;
-  box-shadow: var(--av-shadow-popover); color: var(--av-text);
+  border: 0; border-radius: 14px;
+  box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
   /* A shade at an edge with more to scroll to: the covers scroll with the rows and hide it at either end. */
   background:
     linear-gradient(var(--av-surface-popover) 40%, transparent) top / 100% 36px no-repeat local,

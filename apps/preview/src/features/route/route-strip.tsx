@@ -317,21 +317,28 @@ const GRIP_PX = 24, GRIP_FAR_PX = 160;
  * or down steps one height (a long one two), and the up and down arrow keys step it.
  */
 function Grip({ sheet, opened, onSheet }: { sheet: Sheet; opened: Sheet; onSheet(next: Sheet): void }) {
-  const from = useRef<{ y: number; id: number } | null>(null);
+  const from = useRef<{ y: number; id: number } | null>(null), dragged = useRef(false);
   const step = (by: number) => { const next = HEIGHTS[Math.max(0, Math.min(2, HEIGHTS.indexOf(sheet) + by))]!; if (next !== sheet) onSheet(next); };
   const tap = () => onSheet(sheet === 'peek' ? opened : 'peek');
   return (
     <button type="button" class="route-grip" aria-label={`Profile height: ${SHEET_WORD[sheet]}`}
-      onPointerDown={event => { from.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture?.(event.pointerId); }}
+      onPointerDown={event => {
+        dragged.current = false;
+        if (event.button !== 0) return;
+        from.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture?.(event.pointerId);
+      }}
       onPointerUp={event => {
         const start = from.current; from.current = null;
         if (!start || start.id !== event.pointerId) return;
         const dy = event.clientY - start.y, far = Math.abs(dy) >= GRIP_FAR_PX ? 2 : 1;
-        if (Math.abs(dy) < GRIP_PX) tap(); else step(dy < 0 ? far : -far);
+        if (Math.abs(dy) < GRIP_PX) return;
+        // The click that ends a drag is not a tap.
+        dragged.current = true;
+        step(dy < 0 ? far : -far);
       }}
       onPointerCancel={() => { from.current = null; }}
       onKeyDown={event => { if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); } }}
-      onClick={event => { if (event.detail === 0) tap(); }}>
+      onClick={() => { if (dragged.current) dragged.current = false; else tap(); }}>
       <i aria-hidden="true" />
     </button>
   );

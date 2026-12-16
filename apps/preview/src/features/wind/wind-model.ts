@@ -18,7 +18,7 @@ export interface WindControlState {
 const WIND_STYLES: readonly WindStyle[] = ['trails', 'barbs', 'hybrid'];
 export const windStopsFor = (reference: WindReference = 'agl'): readonly number[] =>
   reference === 'msl' ? WIND_MSL_HEIGHTS : WIND_HEIGHTS;
-/** Labelled major tick indices for each ladder; every imperial label stays <= 4 characters inside the 24 px tick gutter. */
+/** Labelled major tick indices for each ladder; every imperial label stays <= 4 characters beside the wind column's ladder. */
 export const windLabelledTicks = (reference: WindReference = 'agl'): readonly number[] =>
   reference === 'msl' ? [0, 4, 8, 11] : [0, 2, 5, 9];
 export const WIND_STYLE_LABELS: Record<WindStyle, string> = {

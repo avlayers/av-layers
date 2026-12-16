@@ -1,5 +1,4 @@
 import { assessHour, checkedHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
 import { localTimeFromMs } from '../timeline/day-scale';
 import type { PointHour } from './point-session';
 
@@ -99,11 +98,4 @@ export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly
       ...(check === 'warning' ? { warning: true } : {})
     };
   });
-}
-
-/** The hours the map can select: a point's outlook hours past the map's last frame leave the strip. */
-export function mapHours(hours: readonly PointHour[], build: PinnedBuild | null): readonly PointHour[] {
-  if (!build || !hours.length) return hours;
-  const ids = new Set(renderedFrames(build.manifest).map(frame => frame.id));
-  return hours.every(hour => ids.has(hour.id)) ? hours : hours.filter(hour => ids.has(hour.id));
 }

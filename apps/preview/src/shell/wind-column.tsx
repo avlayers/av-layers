@@ -41,8 +41,11 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const { windHeight: height, reference, units } = intent, stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
   const disabled = controlsDisabled(forecast), on = intent.windVisible && !intent.peeking && wind.supported && !disabled;
   const track = useRef<HTMLDivElement>(null);
+  const status = on ? WIND_STATUS_LABELS[wind.status] : '', failing = status && wind.status !== 'loading' ? status : '';
   const set = (next: WindHeight) => {
     if (!wind.supported) { commands.hint(NO_WIND); return; }
+    // The height already chosen, hatched: a tap says why nothing draws.
+    if (failing && next === height) { commands.hint(failing); return; }
     if (next !== height || !on) commands.setWind({ style: intent.windStyle, visible: true, paused: intent.windPaused, height: next });
     commands.showReticle?.();
   };
@@ -60,12 +63,12 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
   const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
-  const status = on ? WIND_STATUS_LABELS[wind.status] : '';
   const channel = WEATHER_CHANNELS.wind;
   return (
     <div class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''} data-status={wind.status}>
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
       <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
+        onClick={() => { if (failing) commands.hint(failing); }}
         title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>
         {typeof height === 'number' ? <><b>{windStopLabel(height, units)}</b><span>{unit} {refLabel}</span></> : null}
       </output>
@@ -91,7 +94,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
         </div>
         <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
         <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
-          data-status={status && wind.status !== 'loading' ? wind.status : undefined}
+          data-status={failing ? wind.status : undefined}
           aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
           title={!wind.supported ? NO_WIND : status || `${channel.title} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
           onPointerEnter={event => { if (event.pointerType !== 'touch' && !intent.windVisible) commands.prepareWeatherChannel('wind'); }}

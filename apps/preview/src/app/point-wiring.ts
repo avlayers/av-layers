@@ -56,7 +56,7 @@ interface PointWiringOptions {
   readonly viewChanged?: (mode: 'push' | 'replace') => boolean | void;
   /** The open point moved, opened or closed (null): the map clock follows its zone. */
   readonly pointMoved: (at: Coords | null) => void;
-  /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
+  /** The previous run's stars the Clock reads (`createClockStars`), for the Windgram's outlook marks. */
   readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
   readonly onWindgramExit?: () => void;

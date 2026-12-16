@@ -28,27 +28,25 @@ type SheetId = 'layers' | 'key' | 'settings' | 'help';
 const GRIP_PX = 24;
 
 /**
- * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key opens
- * `#shortcut-help` (shortcuts.ts), and that opens the Help sheet.
+ * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key presses
+ * `#help-open` (shortcuts.ts). `loading` names the sheet whose code is still on its way.
  */
-function TopRight({ store, commands, help, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; onSettings: () => void; onHelp: (open: boolean) => void }) {
+function TopRight({ store, commands, help, loading, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; loading: SheetId | null; onSettings: () => void; onHelp: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
   const alert = packsFailed.value && packsProgress.value === null;
   return (
-    <aside id="right-rail" class="right-rail sh-rail" aria-label="Search and settings">
+    <aside id="right-rail" class="right-rail" aria-label="Search and settings">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
       <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <div class="map-zoom glass" role="group" aria-label="Map zoom">
         <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={forecast.mapFailed || forecast.atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
         <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
       </div>
-      <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-label="Settings" title="Settings" onClick={onSettings}>
+      <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-busy={loading === 'settings' || undefined} aria-label="Settings" title="Settings" onClick={onSettings}>
         <Glyph id="settings" width={21} height={21} />
         {alert ? <span class="packs-badge" /> : null}
       </button>
-      <details id="shortcut-help" class="shortcut-help" open={help} onToggle={event => onHelp(event.currentTarget.open)}>
-        <summary class="shortcut-help-toggle rail-button glass" aria-haspopup="dialog" aria-label="Help" aria-keyshortcuts="?" title="Help (?)">?</summary>
-      </details>
+      <button id="help-open" type="button" class="help-button rail-button glass" aria-haspopup="dialog" aria-expanded={help} aria-busy={loading === 'help' || undefined} aria-label="Help" aria-keyshortcuts="?" title="Help (?)" onClick={onHelp}>?</button>
     </aside>
   );
 }
@@ -73,23 +71,28 @@ function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewC
 /** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
 function PlaceSheet({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, intent = store.view.intent.value;
-  const grip = useRef<{ y: number; id: number } | null>(null);
+  const grip = useRef<{ y: number; id: number } | null>(null), dragged = useRef(false);
   const toggle = () => { if (point.expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
   return (
     <section class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
       <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
-        onPointerDown={event => { grip.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture(event.pointerId); }}
+        onPointerDown={event => {
+          dragged.current = false;
+          if (event.button !== 0) return;
+          grip.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture(event.pointerId);
+        }}
         onPointerUp={event => {
           const start = grip.current; grip.current = null;
           if (!start || start.id !== event.pointerId) return;
           const dy = event.clientY - start.y;
-          // A drag up opens the charts; a drag down returns to the glance, and from the glance closes the place; a tap switches.
-          if (dy <= -GRIP_PX) { if (!point.expanded) commands.pointAction('windgram'); }
-          else if (dy >= GRIP_PX) { if (point.expanded) commands.collapsePoint?.(); else commands.closePoint(); }
-          else toggle();
+          if (Math.abs(dy) < GRIP_PX) return;
+          // A drag up opens the charts; a drag down returns to the glance, and from the glance closes the place. The click that ends a drag is not a tap.
+          dragged.current = true;
+          if (dy < 0) { if (!point.expanded) commands.pointAction('windgram'); }
+          else if (point.expanded) commands.collapsePoint?.(); else commands.closePoint();
         }}
         onPointerCancel={() => { grip.current = null; }}
-        onClick={event => { if (event.detail === 0) toggle(); }}>
+        onClick={() => { if (dragged.current) dragged.current = false; else toggle(); }}>
         <i aria-hidden="true" />
       </button>
       <PointCard store={store} commands={commands} />
@@ -127,15 +130,20 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
   const close = useCallback(() => setSheet(null), []);
   // The sheets and their styles load on the first open.
   const [sheets, setSheets] = useState<Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'LayersSheet' | 'SettingsSheet'> | null>(null);
-  useEffect(() => { if (sheet && !sheets) void import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }), close); }, [sheet, sheets, close]);
+  useEffect(() => {
+    if (!sheet || sheets) return;
+    // Out of reach of the network and the cache, the tap still gets an answer.
+    void import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }), () => { close(); commands.hint('Offline: try again'); });
+  }, [sheet, sheets, close, commands]);
+  const loading = sheets ? null : sheet;
   const notices = store.view.notices.value, point = store.view.point.value, wide = useWide();
-  const dock = <FieldDock store={store} commands={commands} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
+  const dock = <FieldDock store={store} commands={commands} loading={loading === 'layers' || loading === 'key'} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
   return (
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} />{wide ? dock : null}</div></header>
-      <TopRight store={store} commands={commands} help={sheet === 'help'} onSettings={() => setSheet('settings')} onHelp={open => setSheet(now => open ? 'help' : now === 'help' ? null : now)} />
+      <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
       <div id="map-controls" class="map-controls sh-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>
         <div class="sh-float">
           <MapTools store={store} commands={commands} />
@@ -145,7 +153,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
         <div id="map-dock" class="sh-stack">
           {wide ? null : dock}
           <PlaceSheet store={store} commands={commands} />
-          <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="compact-timeline" class="compact-timeline-host" /></footer>
+          <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="clock" /></footer>
           <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>
         </div>
       </div>

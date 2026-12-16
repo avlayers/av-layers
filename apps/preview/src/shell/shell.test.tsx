@@ -162,6 +162,25 @@ describe('WindColumn', () => {
   });
 });
 
+describe('WindColumn with none to draw', () => {
+  it('says which on a tap at the hatched pill or the height already chosen', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 1000, reference: 'msl' });
+    w.store.writer.wind({ supported: true, status: 'below-terrain' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    host.querySelector<HTMLElement>('.sh-wind-pill')!.click();
+    expect(w.commands.hint).toHaveBeenLastCalledWith('Below terrain');
+    w.store.writer.intent({ windHeight: 'surface' });
+    w.store.writer.wind({ supported: true, status: 'unavailable' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')[1]!.click();
+    expect(w.commands.hint).toHaveBeenLastCalledWith('Wind unavailable');
+    expect(w.commands.setWind).not.toHaveBeenCalled();
+    // Another height is still a choice.
+    host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')[0]!.click();
+    expect(w.commands.setWind).toHaveBeenCalledOnce();
+  });
+});
+
 describe('sheets', () => {
   it('closes on Escape and on a press outside, swallows that press, and returns focus to its opener', async () => {
     const controller = new AbortController(), stack = createDismissStack(document, controller.signal);
@@ -226,8 +245,34 @@ describe('App', () => {
 
   it('gives every controller the host it looks up by id', () => {
     const html = page();
-    for (const id of ['map', 'topbar', 'right-rail', 'map-controls', 'map-dock', 'field-row', 'compact-timeline', 'clock-foot', 'frame-status', 'route-host', 'packs-host', 'settings-open', 'forecast-here'])
+    for (const id of ['map', 'topbar', 'right-rail', 'map-controls', 'map-dock', 'field-dock', 'clock', 'clock-foot', 'frame-status', 'route-host', 'packs-host', 'settings-open', 'forecast-here'])
       expect(html, id).toContain(`id="${id}"`);
+  });
+
+  it('switches the Place sheet on a tap of its grip, and takes a drag as a drag', () => {
+    const w = world(), commands = { ...w.commands, pointAction: vi.fn(), collapsePoint: vi.fn(), closePoint: vi.fn(), pointElsewhere: () => null };
+    w.store.writer.point({ open: true });
+    render(<App store={w.store} commands={commands as unknown as PreviewCommands} />, host);
+    const grip = host.querySelector<HTMLButtonElement>('.sh-grip')!;
+    grip.setPointerCapture = () => {};
+    // A tap, and a key press, are the click alone.
+    pointer(grip, 'pointerdown', { clientY: 500 }); pointer(grip, 'pointerup', { clientY: 502 }); grip.click();
+    expect(commands.pointAction).toHaveBeenCalledWith('windgram');
+    grip.click();
+    expect(commands.pointAction).toHaveBeenCalledTimes(2);
+    // A drag down closes the place, and the click a browser sends after it does nothing more.
+    pointer(grip, 'pointerdown', { clientY: 500 }); pointer(grip, 'pointerup', { clientY: 560 }); grip.click();
+    expect(commands.closePoint).toHaveBeenCalledOnce();
+    expect(commands.pointAction).toHaveBeenCalledTimes(2);
+    // Another button's press is not a grab.
+    pointer(grip, 'pointerdown', { clientY: 500, button: 2 }); pointer(grip, 'pointerup', { clientY: 560, button: 2 });
+    expect(commands.closePoint).toHaveBeenCalledOnce();
+  });
+
+  it('opens Help from a real button, which the ? key presses', () => {
+    const html = page();
+    expect(html).toMatch(/<button id="help-open"[^>]*aria-haspopup="dialog"[^>]*aria-expanded="false"/);
+    expect(html).not.toContain('<details id="shortcut-help"');
   });
 
   it('disables zoom at its limits and when the map has failed', () => {

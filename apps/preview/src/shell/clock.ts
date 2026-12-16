@@ -2,7 +2,7 @@ import { localMs, nextDay } from '@av/client';
 import { starFigure, starSwatch } from '../layers/bands';
 import { localTimeFromMs, nearestFrameIndexForDay } from '../features/timeline/day-scale';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
-import type { CompactTimeline, CompactTimelineOptions, StarPaint } from '../features/timeline/timeline-types';
+import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeline-types';
 import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
 import { prefersReducedMotion } from '../platform/layout';
 
@@ -27,18 +27,18 @@ const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 };
 
 /**
- * The Clock (`CompactTimeline`), drawn as one continuous time tape under a
+ * The Clock (`Clock`), drawn as one continuous time tape under a
  * fixed needle. The tape scrolls through every map frame of the run without paging; a ribbon carries each hour's stars
  * (hazard hours hatched), nights dim, and the week bar under it is a coarser handle on the same time. The selected
  * frame is the one nearest the needle.
  */
-export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOptions): CompactTimeline {
+export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const doc = host.ownerDocument, view = doc.defaultView!;
   const win = createFrameWindow(options);
   let paint: StarPaint | null = null, highlighted: readonly string[] | null = null, destroyed = false;
   /** The time under the needle; the selected frame's own time at rest. */
   let needleMs = 0, originMs = 0, endMs = 0;
-  let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0, wheelRest = 0;
+  let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0, wheelRest = 0, nowTimer = 0;
   /** The scene's hour when the gesture in progress began; null at rest. */
   let gestureStart: number | null = null;
   /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
@@ -65,16 +65,16 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   week.setAttribute('aria-label', 'Forecast days');
   const bracket = el(doc, 'i', 'ck-bracket');
   /**
-   * The chosen day's daylight hours as cells (`.ct-cells > .ct-cell[data-index]`): the glide
+   * The chosen day's daylight hours as cells (`.ck-cells > .ck-cell[data-index]`): the glide
    * view marks each with its reach and warms that hour's wind, so a scrub across them redraws at once.
    */
-  const hourCells = el(doc, 'div', 'ck-cells ct-cells');
+  const hourCells = el(doc, 'div', 'ck-cells');
   function cells(day: string): void {
     const group = win.days.find(item => item.day === day), light = group && win.dayLight(day);
     hourCells.replaceChildren(...(group?.indices ?? []).flatMap(index => {
       const ms = win.framesMs[index]!, step = (win.framesMs[index + 1] ?? ms + HOUR_MS) - ms;
       if (light && (ms < light.sunrise - HOUR_MS || ms > light.sunset + HOUR_MS)) return [];
-      const cell = el(doc, 'i', 'ct-cell');
+      const cell = el(doc, 'i', 'ck-cell');
       cell.dataset.index = String(index);
       cell.style.left = `${x(ms - step / 2) + 1}px`;
       cell.style.width = `${Math.max(2, x(originMs + step) - 2)}px`;
@@ -92,6 +92,18 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid]! < ms) lo = mid + 1; else hi = mid; }
     return lo > 0 && ms - all[lo - 1]! <= all[lo]! - ms ? lo - 1 : lo;
   }
+  const nowMark = el(doc, 'i', 'ck-nowmark');
+  /** The mark at the present moment, and whether Now has somewhere to go: an open page keeps both current as the hours pass. */
+  function markNow(): void {
+    const nowMs = Date.now(), index = win.selectedIndex, current = nowIndex();
+    nowMark.hidden = !(nowMs > originMs && nowMs < endMs);
+    nowMark.style.left = `${x(nowMs)}px`;
+    now.disabled = !win.frames[index] || current < 0 || current === index;
+    view.clearTimeout(nowTimer);
+    nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
+  }
+  const seen = () => { if (!destroyed && !doc.hidden) markNow(); };
+  doc.addEventListener('visibilitychange', seen);
   /** The hour in progress: the last frame at or before now, as the app opens on; -1 once the run has passed. */
   function nowIndex(): number {
     const all = win.framesMs, nowMs = Date.now();
@@ -185,13 +197,14 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       }
       track.append(block);
     }
+    host.dataset.stars = paint?.state ?? 'loading';
     const band = el(doc, 'div', 'ck-ribbon'), stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), [], width, false);
     band.style.background = stars.background;
     band.toggleAttribute('data-loading', paint?.state === 'loading');
     hazardMarks(band, stars.hazards);
     track.append(band, hourCells);
-    const nowMs = Date.now();
-    if (nowMs > originMs && nowMs < endMs) { const mark = el(doc, 'i', 'ck-nowmark'); mark.style.left = `${x(nowMs)}px`; track.append(mark); }
+    track.append(nowMark);
+    markNow();
 
     // A weekday that comes round again on a long outlook is named by its date.
     const named = new Set<string>();
@@ -248,6 +261,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
       const current = nowIndex();
       now.disabled = current < 0 || current === index;
+      if (paint?.state === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
     } else {
       dayText.textContent = timeText.textContent = utcText.textContent = '';
       tape.setAttribute('aria-valuetext', 'No forecast time');
@@ -528,7 +542,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     cancelGesture() {
       // A coast or a wheel still coming to rest is a gesture too: its hour is on the map and not yet committed.
       if (destroyed || !drag && !owed) return null;
-      const state = { changed: owed, delivered: win.sceneIndex !== (gestureStart ?? win.sceneIndex) };
+      const state = { changed: owed };
       drop();
       // Back to the hour the map shows.
       settle(win.sceneIndex, null);
@@ -557,6 +571,8 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       if (pending) view.cancelAnimationFrame(pending);
       view.clearTimeout(wheelRest);
       view.clearTimeout(warmTimer);
+      view.clearTimeout(nowTimer);
+      doc.removeEventListener('visibilitychange', seen);
       resized.disconnect();
       host.replaceChildren();
     }

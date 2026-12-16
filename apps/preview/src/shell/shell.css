@@ -4,41 +4,14 @@
  */
 @layer shell {
   .app {
-    --rail-inset: calc(max(var(--av-edge), env(safe-area-inset-right)) + 52px);
     --row-clearance: var(--dock-clearance, 150px);
     font-size: var(--av-type-3);
   }
 
   /* Top: the model chip left; Search over Settings right. */
-  .topbar { top: max(12px, env(safe-area-inset-top)); left: max(var(--av-edge), env(safe-area-inset-left)); }
-  .right-rail { top: max(12px, env(safe-area-inset-top)); right: max(var(--av-edge), env(safe-area-inset-right)); width: 44px; gap: 8px; }
-  .rail-button { border: 0; border-radius: 14px; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
   /* The search host stands as tall as its button, so Settings clears it. */
-  .site-search { height: 44px; }
-  .north-compass { top: 5px; }
-  /* A phone on its side has no height for a column of buttons above the wind's: Search and Settings stand side by side. */
-  @media (max-height: 560px) and (orientation: landscape) { .right-rail { flex-direction: row-reverse; width: auto; } }
-  .rail-button .packs-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--av-hazard); }
-  .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); }
   /* A wide screen's Field dock stands in the top row, beside the model. */
-  .topbar-row { gap: 8px; }
   .topbar .sh-dock { margin: 0; }
-  /* The model chip and its list, and the search box and its results, in the sheets' language: a glass pill, a rounded card, 44 px rows, the accent on the choice. */
-  .model-selected { width: 224px; min-height: 44px; padding: 0 10px 0 12px; gap: 8px; border-radius: var(--av-radius-pill); background: var(--av-surface-glass); color: var(--av-text); box-shadow: var(--av-shadow-card); font-size: var(--av-type-2); }
-  .model-selected .model-emblem { width: 18px; height: 18px; color: var(--model-color); opacity: 1; }
-  .model-selected .model-run { font-size: var(--av-type-1); color: var(--av-text-muted); }
-  .model-selected .model-res-badge { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font-size: var(--av-type-1); }
-  :is(.models, .site-search-panel) { border: 0; border-radius: 18px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); }
-  .models { top: calc(100% + 8px); min-width: 264px; padding: 6px; }
-  .model-run-meta, .site-search-title { padding: 8px 10px 4px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
-  .model-button { min-height: 44px; border-radius: 12px; font-size: var(--av-type-2); }
-  .model-choice-sub { font-size: var(--av-type-1); }
-  .model-choice-km { border: 0; border-radius: 6px; font-size: var(--av-type-1); }
-  .site-search-panel { right: 52px; }
-  .site-search-panel input { height: 44px; padding: 0 16px; font-size: var(--av-type-3); }
-  .site-search-results { padding: 0 6px 6px; }
-  .site-result { min-height: 44px; border-radius: 12px; font-size: var(--av-type-2); }
-  .site-result-name small, .site-result-away { font-size: var(--av-type-1); }
 
   /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
   .sh-bottom { inset: auto 0 0; }
@@ -70,7 +43,7 @@
     .app[data-route] .sh-bottom { display: flex; }
     .app[data-route] .sh-stack { display: none; }
     /* Clear of the sheet and of its grip's target above it. */
-    .app[data-route] .sh-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 26px); }
+    .app[data-route] .sh-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 10px); }
     .app[data-route] .distance-scale { visibility: hidden; }
   }
   @media (max-width: 760px) {
@@ -84,8 +57,8 @@
   @media (max-height: 560px) and (orientation: landscape) {
     .app[data-route] .sh-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
     .app[data-route] .distance-scale { display: none; }
-    /* A short window's shortcut button makes room for the wind column; `?` still opens the list. */
-    .shortcut-help:not([open]) { display: none; }
+    /* A short window's Help button makes room for the wind column; `?` still opens Help. */
+    .help-button { display: none; }
   }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
   @media (max-width: 760px) { .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; } }
@@ -118,10 +91,10 @@
   @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } }
   @keyframes sh-pulse { to { opacity: .35; } }
 
-  /* Wind column: Top of lift, the ladder, Ground, the switch. The pill names a rung between the ends. */
+  /* Wind column: Top of lift, the ladder, SFC, the switch. The pill names a rung between the ends. */
   /* The ladder takes the height the screen has. Its width follows the text size, so a rung's label always fits. */
   .sh-wind { --wind-track: clamp(84px, 100dvh - 580px, 150px); --wind-width: calc(22px + 1.875rem); position: relative; }
-  /* A phone's glance leaves less room: the ladder folds away and Top of lift, Ground and the pill remain. */
+  /* A phone's glance leaves less room: the ladder folds away and TOL, SFC and the pill remain. */
   @media (max-width: 760px) { .sh-bottom[data-place="glance"] .sh-wind { --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 730px, 150px)); } }
   .sh-wind-col {
     display: flex; flex-direction: column; align-items: center; width: var(--wind-width); border-radius: 24px;
@@ -170,13 +143,15 @@
    * window is 760 px tall, so the stack clears the rail.
    */
   @media (min-width: 761px) {
+    /* Full screen may take all the width there is: the same stack. */
+    .sh-bottom[data-place="detail"]:has(.sh-place[data-full]) .sh-wind { --narrow: 100000px; --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 580px, 150px)); }
     .sh-bottom[data-place="detail"] .sh-wind {
       --narrow: max(0px, (1168px - 100vw) * 1000);
       --wind-track: clamp(0px, max((100dvh - 760px) * 1000, (100vw - 1168px) * 1000), clamp(84px, 100dvh - 580px, 150px));
     }
     .sh-bottom[data-place="detail"] .sh-ref { right: max(0px, calc(100% + 6px) - var(--narrow)); bottom: max(2px, min(calc(100% + 6px), var(--narrow))); }
-    /* Under 600 px of height that stack reaches the shortcut button, which steps aside; `?` still opens the list. */
-    .app:has(.sh-bottom[data-place="detail"]) .shortcut-help:not([open]) { max-height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
+    /* Under 600 px of height that stack reaches the Help button, which steps aside; `?` still opens Help. */
+    .app:has(.sh-bottom[data-place="detail"]) .help-button { max-height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
     .sh-bottom[data-place="detail"] .sh-wind-pill {
       right: max(0px, calc(100% + 6px) - var(--narrow));
       bottom: max(calc(82px + var(--at) * (var(--wind-track) - 16px)), min(calc(100% + 52px), var(--narrow)));
@@ -208,34 +183,29 @@
     animation: sh-rise var(--av-mid) var(--av-ease);
   }
   .sh-place[hidden] { display: none; }
-  /* A wide screen's sheet, or a phone's on its side, clears the tools and the wind column with its switch on the Clock beside it; full screen takes that width whole. */
+  /* A wide screen's sheet, or a phone's on its side, clears the tools and the wind column with its switch on the Clock beside it. */
   @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
     .sh-place { width: min(840px, 100% - 220px); }
-    .sh-place[data-full] { width: calc(100% - 220px); }
+    /* As wide as the chart at its own shape. */
+    .sh-place[data-full] { width: fit-content; min-width: min(520px, 100% - 220px); max-width: calc(100% - 220px); }
   }
   /* A phone on its side has no height for charts above the Clock: they take its room and the top row's, and both return with the glance. */
   @media (max-height: 560px) and (orientation: landscape) {
     .sh-bottom[data-place="detail"] :is(.sh-clock, .sh-dock, .sh-float) { display: none; }
     .app:has(.sh-bottom[data-place="detail"]) .topbar:not(:has([open])) { visibility: hidden; }
-    .sh-bottom[data-place="detail"] .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 124px); }
   }
   @keyframes sh-rise { from { transform: translateY(24px); opacity: 0; } }
   @keyframes sh-fade { from { opacity: 0; } }
-  .sh-grip { position: relative; z-index: calc(var(--av-z-card) + 1); display: grid; place-items: center; width: 100%; height: 18px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
-  /* A 44 px target that reaches up over the map; the grip's own strip stands over the card, whose head buttons' pads reach under it. */
-  .sh-grip::before { content: ""; position: absolute; inset: -24px 0 -2px; }
+  .sh-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+  /* Its target is its strip and the gap above it, the sheet's full width: the dock above and the head's buttons below keep theirs. */
+  .sh-grip::before { content: ""; position: absolute; inset: -8px 0 0; }
   .sh-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
   .point-summary {
-    position: relative; inset: auto; width: auto; height: auto; min-height: 104px; padding: 0 4px 4px; transform: none;
-    border-radius: 0; background: none; box-shadow: none;
+    position: relative; min-height: 104px; padding: 0 4px 4px;
   }
   .point-summary .point-summary-tail { display: none; }
   .point-summary-place { font-size: var(--av-type-4); }
-  /* The Clock under the sheet says the hour. */
-  .point-summary-time { display: none; }
   .point-head-tools { margin-left: auto; }
-  /* The Clock's ribbon is the day strip. */
-  .point-summary .point-day { display: none; }
   .point-summary-head { height: 36px; }
   /* At the screen's foot the card's popovers open upwards. */
   @media (max-width: 760px) {
@@ -256,56 +226,24 @@
     .sh-place { animation-name: sh-fade; }
     .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
-    /* The card no longer covers the map's foot, so the value under the mouse stays while a place is open. */
-    .app:has(.point-summary:not([hidden])) .map-readout:not([hidden]) { display: flex; }
   }
   .point-card {
-    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 150px);
+    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 154px);
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
-    position: relative; inset: auto; width: auto; max-height: none; margin: -6px 0 0; padding: 0;
-    border: 0; border-radius: 0; background: none; box-shadow: none;
+    position: relative;
   }
+  /* A phone on its side gives the charts the Clock's room too; the height holds before they open, as they are drawn then. */
+  @media (max-height: 560px) and (orientation: landscape) { .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 128px); } }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */
   .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
-  .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 96px); --av-wg-chart-max-height: max(140px, var(--card-height)); top: auto; }
-  /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
-  .point-summary .point-line > .ceiling-terrain { order: -1; }
-  .point-summary .point-line > :is(.tol-badge, .point-line-lead) { order: -2; }
-  .point-summary .point-line:has(.point-sheared) { gap: 5px; }
-  .point-summary .point-line:has(.point-sheared) .point-line-lead { width: 36px; }
-  .point-summary .point-stars { min-width: 36px; }
-  .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
-  /* The charts' head is one row: back and the hour's lift top, then the place's facts (ground heights, details) and the card's actions. */
-  .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
-  .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
-  .point-card > .point-body { margin-top: 6px; }
-  .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; inset: auto; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; box-shadow: none; }
-  .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
-  .point-card .point-card-back { grid-column: 1; margin-left: 0; }
-  .point-chart-ceiling { display: contents; }
-  .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--av-type-3); font-weight: 700; line-height: 1.1; text-align: left; white-space: nowrap; }
-  /* The lift top over its caption, named as on the wind column: two short lines fit any phone, a long one does not. */
-  .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
-  .point-chart-ceiling .point-ref, .point-chart-ceiling > span::after { font-size: var(--av-type-1); font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
-  .point-chart-ceiling .point-ref::before { content: "TOL "; }
-  .point-chart-ceiling > span::after { content: "TOL"; display: block; color: var(--av-text-muted); }
-  /* Their popovers hang from the card's right edge, so neither leaves a narrow screen. */
-  .point-card :is(.ceiling-terrain, .point-settings.point-info-tip) { position: static; grid-row: 1; }
-  .point-card .ceiling-terrain { grid-column: 3; }
-  .point-card .ceiling-terrain > summary { width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
-  .point-card .ceiling-terrain[open] > summary { background: var(--av-accent); }
-  .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
-  .point-card .point-settings.point-info-tip { grid-column: 4; margin-left: 8px; }
-  .point-card .point-info-trigger { position: relative; min-width: 30px; height: 30px; background: var(--av-surface-hover); box-shadow: none; line-height: 30px; }
-  .point-card .point-card-save { grid-column: 5; }
-  .point-card .point-card-full { grid-column: 6; }
-  .point-card .point-card-close { grid-column: 7; }
-  .point-card :is(.ceiling-levels, .point-settings-body) { top: 36px; right: 0; left: auto; bottom: auto; }
+  .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 100px); --av-wg-chart-max-height: max(140px, var(--card-height)); }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
   .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); border-radius: 14px; }
   /* The key's way to the sample Windgrams: a button, so it is found. */
   .wg-key-head .wg-key-examples { margin-left: auto; padding: 4px 10px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font-size: var(--av-type-1); font-weight: 700; text-decoration: none; }
   .wg-key-head .wg-key-examples::after { content: " ↗"; }
+  /* The Clock under the sheet says the hour: the chart's own note of it would move the sheet as it came and went. */
+  @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
   .sh-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
   .sh-place-bar[hidden] { display: none; }
   .sh-place-bar .windgram-bar { order: 2; }
@@ -313,14 +251,12 @@
   /* While the charts are open the top chrome keeps only the model: Search and Settings return with the map. */
   @media (max-width: 760px) { .app:has(.sh-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; } }
 
-  /* The value under the mouse: the Field, then the wind as the reticle says it. */
-  .map-readout { gap: 8px; padding: 5px 10px; border-radius: var(--av-radius-pill); font-size: var(--av-type-2); }
+  /* The value under the mouse: the wind as the reticle says it, then the Field. */
   .sh-hover-wind, .sh-hover-field { display: inline-flex; align-items: center; gap: 6px; }
   .sh-hover-field { padding-left: 8px; border-left: 1px solid var(--av-border-inverse); }
   .sh-hover-arrow { flex: none; fill: none; stroke: var(--swatch-bg, currentColor); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
   .sh-hover-wind > .tier-pill { box-sizing: border-box; min-width: 62px; text-align: center; }
   .sh-hover-wind > .tier-pill + span { min-width: 30px; }
-  .map-readout .reticle-tag { font-size: var(--av-type-1); font-weight: 650; opacity: .75; }
 
   /* Clock: one continuous tape under a fixed needle, the read row above it, the week below. */
   .sh-clock { position: relative; width: 100%; background: var(--av-surface); color: var(--av-text); box-shadow: 0 -1px 0 var(--av-border-subtle); }
@@ -328,7 +264,6 @@
   .sh-clock-ramp { position: absolute; z-index: 1; inset: 0 24px auto; height: 3px; border-radius: 0 0 3px 3px; background: var(--swatch-bg, none); pointer-events: none; transition: opacity var(--av-fast) var(--av-ease); }
   .sh-clock-ramp[data-muted] { opacity: .25; }
   .sh-bottom:not([data-place]) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
-  .compact-timeline-host { display: block; }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
   .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); box-sizing: border-box; }
@@ -358,10 +293,13 @@
   .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
   /* Glide's reach by hour: a bar under the ribbon for each hour of the chosen day, hatched where the glide falls short. */
   .ck-cells { position: absolute; inset: 32px 0 auto; height: 4px; pointer-events: none; }
-  .ck-cells > .ct-cell { position: absolute; top: 0; height: 100%; padding: 0; background: none; }
-  .ck-cells > .ct-cell::after { inset: 0; height: auto; }
+  .ck-cells > .ck-cell { position: absolute; top: 0; height: 100%; padding: 0; background: none; }
+  .ck-cells > .ck-cell::after { inset: 0; height: auto; }
   .ck-ribbon[data-loading] { animation: sh-pulse 1s ease-in-out infinite alternate; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
+  .ck-nowmark[hidden] { display: none; }
+  /* Stars that could not be read: a dashed ribbon and dashed lanes, so a blank day never reads as a poor one. */
+  .ck[data-stars="unavailable"] :is(.ck-ribbon, .ck-lane) { background: none; box-shadow: none; outline: 1px dashed var(--av-text-faint); outline-offset: -1px; }
   .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }
   .ck-needle { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--av-playhead); pointer-events: none; }
   .ck-needle::before { content: ""; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid var(--av-playhead); border-bottom: 0; }
@@ -380,18 +318,11 @@
   .ck-lane > .ck-hazard { top: -2px; height: 10px; border-radius: 1px; background: var(--av-hazard); }
   .ck-chip[data-outlook] .ck-lane { background-color: transparent; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
   /* The seam to the global model: its name, no lane. */
-  .ck-chip[data-link] { flex: 0 0 auto; justify-content: flex-end; padding: 0 2px; color: var(--av-link); white-space: nowrap; }
+  .ck-chip[data-link] { flex: 0 0 auto; justify-content: flex-end; align-items: center; min-width: 40px; padding: 0 2px; color: var(--av-link); white-space: nowrap; }
   .ck-chip[data-link] .ck-lane { display: none; }
   .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
   .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
   .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--av-type-1); }
   .ck-bracket { position: absolute; top: 3px; height: 12px; box-sizing: border-box; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
   @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }
-
-  /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls. */
-  .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--av-edge), env(safe-area-inset-left)); visibility: visible; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact { margin: 0; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { right: auto; left: 0; padding: 2px 8px 2px 28px; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { right: auto; left: 0; }
-  .map .maplibregl-ctrl-bottom-left { bottom: calc(var(--dock-clearance, 0px) + 150px); }
 }

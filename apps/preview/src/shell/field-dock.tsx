@@ -37,7 +37,7 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
  * The Field dock, in thumb reach above the Clock: the four Fields (one draws at a time), Clouds, Rain and Layers.
  * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key.
  */
-export function FieldDock({ store, commands, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void; onKey: () => void }) {
+export function FieldDock({ store, commands, loading = false, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: boolean; onLayers: () => void; onKey: () => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, sky = store.view.notices.value.skyStatus;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
   const chosen: Choice = intent.requestedLayer ?? 'lift', shown = fieldOf(chosen === 'lift' ? null : chosen);
@@ -62,7 +62,7 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
   };
 
   return (
-    <div id="field-row" class="sh-dock" role="group" aria-label="Forecast field and overlays">
+    <div id="field-dock" class="sh-dock" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shown, record = fieldButton(field), fill = ramp(field);
@@ -97,7 +97,7 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
       <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && (!available(expert) || nothing) ? '' : undefined}
-        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert ? true : undefined} onClick={onLayers}>
+        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert ? true : undefined} aria-busy={loading || undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="sh-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
       </button>

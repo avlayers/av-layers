@@ -112,4 +112,34 @@ describe('point-camera', () => {
     expect(project).toHaveBeenCalledWith([188, 40]);
     expect(easeTo.mock.calls[0]![0].center).toEqual([188, 40]);
   });
+
+  /** A page of boxes by selector, and the y the camera would put the point at. */
+  function frame(size: { width: number; height: number }, pointY: number, boxes: Record<string, [top: number, bottom: number, left?: number, right?: number]>) {
+    const easeTo = vi.fn();
+    const map = { project: () => ({ x: size.width / 2, y: pointY }), getCenter: () => ({ lng: 8 }), easeTo, getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: size.width, bottom: size.height, ...size }) }) };
+    const root = {
+      ownerDocument: { defaultView: { matchMedia: () => ({ matches: true }) } },
+      querySelector: (selector: string) => {
+        const box = boxes[selector];
+        return box ? { hidden: false, getBoundingClientRect: () => ({ left: box[2] ?? 0, right: box[3] ?? size.width, top: box[0], bottom: box[1], width: (box[3] ?? size.width) - (box[2] ?? 0), height: box[1] - box[0] }) } : null;
+      }
+    } as unknown as ParentNode;
+    const moved = easePointIntoClearView(map, root, { lat: 46, lon: 8 });
+    return moved ? size.height / 2 + easeTo.mock.calls[0]![0].offset[1] : null;
+  }
+
+  it('frames a phone\'s point above the whole bottom stack, which holds the Field dock over the card', () => {
+        const boxes = { '#point-summary': [620, 724], '#clock-foot': [718, 844] } satisfies Record<string, [number, number]>;
+    const y = frame({ width: 390, height: 844 }, 590, { ...boxes, '#map-dock': [556, 844] }), cardOnly = frame({ width: 390, height: 844 }, 590, boxes);
+    // In the map left clear above the stack, near its middle; measured from the card alone the point lands a hand higher.
+    expect(y).toBeGreaterThan(250);
+    expect(y!).toBeLessThan(556);
+    expect(y!).toBeGreaterThan(cardOnly!);
+  });
+
+  it('keeps a wide screen\'s point above the Clock, whose top is the map\'s foot', () => {
+    const y = frame({ width: 1280, height: 720 }, 660, { '#point-summary': [300, 408, 700, 1050], '#clock-foot': [594, 720] });
+    expect(y).not.toBeNull();
+    expect(y!).toBeLessThan(594);
+  });
 });

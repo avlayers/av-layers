@@ -30,7 +30,6 @@
   --av-model-wrf: #1f7668;
   --av-model-icon: #624d89;
   --av-model-rrfs: #965e39;
-  --av-model-shade: #162c3f;
   /* A <kbd> keycap stays light in both themes. */
   --av-keycap: #f8fafc;
   --av-keycap-edge: #cbd5e1;
@@ -48,7 +47,7 @@
   --av-link: #1c6b8a;
   --av-location: #287bd2;
   --av-marker: #f97316;
-  /* The timeline playhead: the same orange in both themes. */
+  /* The Clock's needle: the same orange in both themes. */
   --av-playhead: #f97316;
   --av-alt: #60a5fa;
   --av-focus-inset: -2px;

@@ -415,13 +415,13 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         height: Math.round(mapBox.height * 0.5)
       };
       const beforePixels = await page.screenshot({ clip });
-      const tape = page.locator('#compact-timeline [role="slider"]');
+      const tape = page.locator('#clock [role="slider"]');
       const selected = await tape.getAttribute('aria-valuenow');
       const max = Number(await tape.getAttribute('aria-valuemax'));
       // Step one frame, then check the map redrew.
       await tape.focus();
       await page.keyboard.press(Number(selected) >= max ? 'ArrowLeft' : 'ArrowRight');
-      await page.waitForFunction(before => document.querySelector('#compact-timeline [role="slider"]')?.getAttribute('aria-valuenow') !== before, selected, { timeout: timeoutMs });
+      await page.waitForFunction(before => document.querySelector('#clock [role="slider"]')?.getAttribute('aria-valuenow') !== before, selected, { timeout: timeoutMs });
       await windReady(page, timeoutMs);
       await settleFrames(page);
       const afterPixels = await page.screenshot({ clip });
@@ -438,9 +438,9 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             ['column', '.sh-wind-col'],
             ['trigger', '#toggle-wind'],
             ['rail', '#right-rail'],
-            ['dock', '#field-row'],
-            ['clock', '#compact-timeline'],
-            ['tape', '#compact-timeline [role="slider"]']
+            ['dock', '#field-dock'],
+            ['clock', '#clock'],
+            ['tape', '#clock [role="slider"]']
           ] as const;
           const boxes = { column: null, trigger: null, rail: null, dock: null, clock: null, tape: null } as Record<(typeof targets)[number][0], Rect | null>;
           for (const [name, selector] of targets) {

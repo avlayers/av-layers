@@ -22,11 +22,11 @@ import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
 import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
-import { createTapeTimeline } from '../shell/clock';
+import { createClock } from '../shell/clock';
 import { hoverHtml } from '../shell/hover';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
-import { createRailStars } from './rail-stars';
+import { createClockStars } from './clock-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork } from '../platform/connection';
 import { onNetworkChange, online } from '../platform/network';
@@ -135,7 +135,7 @@ export function createPreviewApp(options: {
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
-    if (!root.querySelector('#compact-timeline')) throw new Error('Missing element #compact-timeline');
+    if (!root.querySelector('#clock')) throw new Error('Missing element #clock');
     let map: maplibregl.Map;
     try { map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true }); }
     catch (error) {
@@ -294,10 +294,10 @@ export function createPreviewApp(options: {
       return storm ? { ...reading, storm } : reading;
     };
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
-    /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
+    /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
     readout = installMapReadout(map, {
-      read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards,
+      read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking,
       html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units)
     });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
@@ -339,7 +339,7 @@ export function createPreviewApp(options: {
       live.sky?.preferFrames(intent.frames);
       convergence.preferFrames(intent.frames);
     };
-    live.timeline = createTapeTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
+    live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
       onSelect: (index, mode = 'replace') => {
@@ -352,7 +352,7 @@ export function createPreviewApp(options: {
         live.glide?.previewHour(index);
         ops.prepareFrameIndex(index);
       },
-      // A marked chip opens where the rail read its mark, so its Windgram shows the same change.
+      // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
       onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? railStars.sampled() : undefined)).catch(() => {}); },
       onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
       // The hours the Clock shows, so their pictures are prepared first.
@@ -362,7 +362,7 @@ export function createPreviewApp(options: {
     });
     // The frames to prepare follow the view once it settles.
     map.on('moveend', () => live.timeline?.rewarm());
-    // The regional rail's link to the GFS outlook shows only online.
+    // The regional model's link chip to the GFS outlook shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
     ctx.lifecycle.signal.addEventListener('abort', onNetworkChange(() => applyPreferred(preferredIndices)), { once: true });
 
@@ -595,7 +595,7 @@ export function createPreviewApp(options: {
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
       const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
-      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-row', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
+      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-dock', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
       return { top, bottom: Math.min(box.height, ...lows) - 8 };
     };
     reticle = installMapReticle(map, {
@@ -609,7 +609,7 @@ export function createPreviewApp(options: {
     });
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
-    const railStars = createRailStars({
+    const railStars = createClockStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
       centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,

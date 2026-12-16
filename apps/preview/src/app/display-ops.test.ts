@@ -9,7 +9,7 @@ vi.mock('../platform/network', async () => ({ online: network.online = (await im
 import type { PreviewContext } from './context';
 import { createDisplayOps, type PreviewOps } from './display-ops';
 
-/** The link flag `updateTimeUi` hands the rail for `model`'s build seen at `lat`. */
+/** The link flag `updateTimeUi` hands the Clock for `model`'s build seen at `lat`. */
 function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null, run = null as string | null } = {}): boolean {
   const base = fixtureBuild(), build = { ...base, manifest: { ...base.manifest, model } };
   const update = vi.fn();
@@ -23,7 +23,7 @@ function link(model: string, lat: number, { outlook = true, point = null as { la
   return update.mock.calls[0]![4] as boolean;
 }
 
-it('ends a regional rail in the GFS link only online, inside GFS\'s latitude band, once GFS publishes its outlook', () => {
+it('ends a regional model Clock in the GFS link only online, inside GFS\'s latitude band, once GFS publishes its outlook', () => {
   expect(link('icon-eu', 47)).toBe(true);
   expect(link(DEFAULT_MODEL, 47)).toBe(false);
   expect(link('icon-eu', 68)).toBe(false);

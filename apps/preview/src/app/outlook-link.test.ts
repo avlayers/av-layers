@@ -187,7 +187,7 @@ describe('the regional link to the GFS outlook', () => {
     expect(t.writes).not.toContain('push');
   });
 
-  it('expands a card on the link day and, on Back, shows the card on the chosen ICON-EU at the rail\'s map hour', async () => {
+  it('expands a card on the link day and, on Back, shows the card on the chosen ICON-EU at the Clock\'s map hour', async () => {
     const t = setup({ from: 'icon-eu' });
     await t.start('card');
     const mapHour = t.ctx.selectedFrame();

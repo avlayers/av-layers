@@ -1,6 +1,6 @@
 @layer features {
-  /* The right column: the north compass beside its top, search, zoom, Settings and Help (shell.css places and sizes it). `--rail-inset` is the room it takes from the right edge. */
-  .app { --rail-inset: calc(max(12px, env(safe-area-inset-right)) + 56px); }
+  /* The right column: the north compass beside its top, search, zoom, Settings and Help `--rail-inset` is the room it takes from the right edge. */
+  .app { --rail-inset: calc(max(var(--av-edge), env(safe-area-inset-right)) + 52px); }
   .right-rail {
     position: absolute;
     z-index: var(--av-z-chrome);
@@ -8,22 +8,30 @@
     flex-direction: column;
     align-items: stretch;
     pointer-events: none;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(var(--av-edge), env(safe-area-inset-right));
+    width: 44px;
+    gap: 8px;
   }
   .right-rail > * { pointer-events: auto; }
+  /* A phone on its side has no height for a column of buttons above the wind's: Search and Settings stand side by side. */
+  @media (max-height: 560px) and (orientation: landscape) { .right-rail { flex-direction: row-reverse; width: auto; } }
 
   /* The column's buttons share one size. */
   .rail-button, .north-compass {
     position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; list-style: none;
-    border: 1px solid var(--av-border); border-radius: 8px;
+    border: 1px solid var(--av-border);
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text); cursor: pointer;
   }
+  .rail-button { border: 0; border-radius: 14px; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
   .rail-button::-webkit-details-marker { display: none; }
+  .rail-button[aria-busy="true"] { opacity: .6; }
   @media (hover: hover) { :is(.rail-button, .north-compass, .map-zoom-btn):hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
-  .rail-button[aria-pressed="true"], [open] > .rail-button { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
+  .rail-button[aria-pressed="true"], [open] > .rail-button { background: var(--av-accent); color: var(--av-accent-on); }
   /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */
   .north-compass {
-    position: absolute; top: 0; right: calc(100% + 6px); width: 34px; height: 34px; border-radius: 50%; color: var(--av-text-muted);
+    position: absolute; top: 5px; right: calc(100% + 6px); width: 34px; height: 34px; border-radius: 50%; color: var(--av-text-muted);
     opacity: 0; visibility: hidden; transition: opacity 250ms 300ms, visibility 0s 550ms;
   }
   .north-compass[data-shown] { opacity: 1; visibility: inherit; transition: opacity 150ms; }
@@ -50,9 +58,8 @@
   @media (max-width: 760px), (hover: none) and (pointer: coarse) { .map-zoom { display: none; } }
 
   /* Help at the foot of the column. Touch-only screens have no keys. */
-  .shortcut-help { position: relative; }
-  .shortcut-help-toggle { font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); }
-  @media (hover: none) and (pointer: coarse) { .shortcut-help { display: none; } }
+  .help-button { font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); }
+  @media (hover: none) and (pointer: coarse) { .help-button { display: none; } }
   /* A download that stopped short marks Settings until it is retried. */
-  .packs-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border: 2px solid var(--av-surface-popover); border-radius: 50%; background: var(--av-text-warn); }
+  .rail-button .packs-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--av-hazard); }
 }

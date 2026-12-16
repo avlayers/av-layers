@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
 import type { StarPaint } from '../features/timeline/timeline-types';
-import { createRailStars } from './rail-stars';
+import { createClockStars } from './clock-stars';
 
 const prior = vi.hoisted(() => ({ get: vi.fn(), cancel: vi.fn(), create: vi.fn() }));
 vi.mock('./previous-stars', () => ({ createPreviousStars: (options: unknown) => { prior.create(options); return prior; } }));
@@ -13,7 +13,7 @@ const payload = { frames: [{ id: 'h1', layers: { 'star-rating': { status: 'valid
 function setup(start: { build?: PinnedBuild | null; hours?: readonly PointHour[] | null; point?: GeoPoint } = {}) {
   const state = { build: start.build === undefined ? build() : start.build, centre: { lat: 46.512, lon: 7.988 } as GeoPoint | null, hours: start.hours ?? null };
   const fieldSeries = vi.fn(async (_build: PinnedBuild, _request: object) => payload), apply = vi.fn<(paint: StarPaint | null) => void>(), controller = new AbortController();
-  const stars = createRailStars({
+  const stars = createClockStars({
     api: { fieldSeries } as never, build: () => state.build, centre: () => state.centre, pointHours: () => state.hours, point: () => start.point,
     // A new array each call, as bandSwatches makes.
     palette: () => ({ colors: ['a', 'b'], hatch: 'h' }), apply, signal: controller.signal
@@ -117,7 +117,7 @@ it('samples adjacent points inside the former rounded cell independently', async
   expect(t.fieldSeries.mock.lastCall![1]).toMatchObject(t.state.centre);
 });
 
-it('drops a delayed old-build response and clears the rail while a point loads or a request fails', async () => {
+it('drops a delayed old-build response and clears the Clock stars while a point loads or a request fails', async () => {
   const t = setup();
   let finish!: (value: typeof payload) => void;
   t.fieldSeries.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
