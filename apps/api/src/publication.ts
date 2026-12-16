@@ -2,7 +2,7 @@ import { getProduct } from '@av/contracts/models';
 import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
-import { publishedVariant, readsCoverage } from './published-variant';
+import { publishedVariant } from './published-variant';
 import { Problem, fail } from './problem';
 import { binaryRead, getR2Object, countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
@@ -203,7 +203,7 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     const expected = surface.kind === 'native' ? plan.native : plan.fine;
     const gridHash = await sha256Hex(new TextEncoder().encode(canonicalGridJson(expected)));
     if (!sameGrid(surface.grid, expected) || surface.gridHash !== gridHash || surface.coverage.gridHash !== gridHash
-        || !readsCoverage(product, surface.coverage.id) || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
+        || surface.coverage.id !== product.coverageId || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
   }
 }
 
