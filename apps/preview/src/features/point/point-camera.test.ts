@@ -40,23 +40,36 @@ describe('point-camera', () => {
     expect(at(160)).toBeLessThan(at(68));
   });
 
-  it('keeps the desktop camera stationary when the point is already in clear view', () => {
+  it('keeps the desktop camera stationary when the point is already in the upper band above #point-card', () => {
     const offset = computePointRevealTarget({
-      pointPx: { x: 920, y: 360 },
+      pointPx: { x: 640, y: 220 },
       viewport: { width: 1280, height: 800 },
-      cardRect: { left: 12, top: 58, right: 662, bottom: 520 },
+      cardRect: { left: 230, top: 380, right: 1050, bottom: 700 },
     });
     expect(offset).toBeNull();
   });
 
-  it('pans horizontally on desktop when the tapped point falls underneath #point-card', () => {
+  it('frames the point in the unobscured upper map band above the bottom-docked #point-card on desktop', () => {
     const target = computePointRevealTarget({
-      pointPx: { x: 240, y: 310 },
+      pointPx: { x: 640, y: 540 },
       viewport: { width: 1280, height: 800 },
-      cardRect: { left: 12, top: 58, right: 662, bottom: 520 },
+      cardRect: { left: 230, top: 380, right: 1050, bottom: 700 },
     });
     expect(target).not.toBeNull();
-    expect(target![0]).toBeGreaterThan(700);
+    expect(target![0]).toBe(640);
+    // Usable upper band is between topbar (96px) and card top (360px) -> ~228px.
+    expect(target![1]).toBeGreaterThan(150);
+    expect(target![1]).toBeLessThan(340);
+  });
+
+  it('anticipates the bottom-docked desktop #point-card height during the initial loading state', () => {
+    const target = computePointRevealTarget({
+      pointPx: { x: 640, y: 560 },
+      viewport: { width: 1280, height: 800 },
+      cardRect: { left: 230, top: 672, right: 1050, bottom: 700 },
+    });
+    expect(target).not.toBeNull();
+    expect(target![1]).toBeLessThan(320);
   });
 
   it('prefers map.easeTo with exact centerOffset + pointCamera eventData and respects reduced motion', () => {

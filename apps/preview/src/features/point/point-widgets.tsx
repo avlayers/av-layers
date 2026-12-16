@@ -302,7 +302,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
   const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail;
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   return (
-    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
+    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
       </defs>
