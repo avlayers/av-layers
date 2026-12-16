@@ -40,8 +40,8 @@
   .u2-float > * { pointer-events: auto; }
   .u2-tools { display: flex; flex-direction: column; gap: 8px; }
   .app[data-ui="2"] .distance-scale { position: static; flex: none; align-self: flex-end; margin: 0 auto 2px 0; visibility: visible; }
-  /* A wide screen's sheet is a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
-  @media (min-width: 761px) {
+  /* A wide screen's sheet, or a phone's on its side, is a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
+  @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
     .u2-float { bottom: var(--u2-clock); }
     .app[data-ui="2"] .u2-bottom[data-place] .distance-scale { visibility: hidden; }
   }
@@ -60,11 +60,12 @@
     .app[data-ui="2"][data-route] .u2-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 8px); }
     .app[data-ui="2"][data-route] .distance-scale { visibility: hidden; }
   }
-  /* On its side the planner is a 380 px panel down the left: the tools lie along the foot beside it, and the keyboard's help makes room for the wind. */
+  /* On its side the planner is a 380 px panel down the left: the tools stand at the foot beside it. The scale leaves the row, so the wind column fits a 568 px screen. */
   @media (max-height: 560px) and (orientation: landscape) {
     .app[data-ui="2"][data-route] .u2-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
-    .app[data-ui="2"][data-route] .u2-tools { flex-direction: row; }
-    .app[data-ui="2"] .shortcut-help { display: none; }
+    .app[data-ui="2"][data-route] .distance-scale { display: none; }
+    /* A short window's shortcut button makes room for the wind column; `?` still opens the list. */
+    .app[data-ui="2"] .shortcut-help:not([open]) { display: none; }
   }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
   @media (max-width: 760px) { .app[data-ui="2"][data-glide] .u2-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--u2-edge), env(safe-area-inset-right)); --u2-track: 110px; } }
@@ -155,8 +156,8 @@
     animation: u2-rise var(--u2-mid) var(--u2-ease);
   }
   .u2-place[hidden] { display: none; }
-  /* A wide screen's sheet clears the tools and the wind column on the Clock beside it; full screen takes that width whole. */
-  @media (min-width: 761px) {
+  /* A wide screen's sheet, or a phone's on its side, clears the tools and the wind column on the Clock beside it; full screen takes that width whole. */
+  @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
     .u2-place { width: min(840px, 100% - 168px); }
     .u2-place[data-full] { width: calc(100% - 168px); }
   }
