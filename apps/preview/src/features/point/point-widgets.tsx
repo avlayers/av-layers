@@ -221,6 +221,21 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
   );
 }
 
+/** Muted hollow `<5 km` badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
+export function AirspaceNearbyBadge({ onOpen }: { onOpen: (() => void) | null }) {
+  const badge = <span class="point-airspace-badge">&lt;5 km</span>;
+  const label = 'Airspace within 5 km';
+  if (!onOpen) {
+    return <span class="point-airspace point-airspace-nearby" title={label} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => event.stopPropagation()}>{badge}</span>;
+  }
+  return (
+    <button type="button" class="point-airspace point-airspace-nearby" title={label} aria-label={label}
+      style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen(); }}>
+      {badge}
+    </button>
+  );
+}
+
 /** The selected hour's local day, 06 to 21: a cell per hour in the map's star colours. */
 export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: (id: string, history: 'push' | 'replace') => void }) {
   const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches(theme), { colors } = swatches;
