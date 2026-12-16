@@ -20,7 +20,7 @@ export default {
       entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'src/features/raster/tile-remap.worker.ts!', 'lift-map-check.ts!'],
       project: ['src/**/*.{ts,tsx}!', '*.ts!']
     },
-    'packages/*': { project: ['src/**/*.ts!', '!src/windgram-test-fixture.ts!'] }
+    'packages/*': { project: ['src/**/*.ts!'] }
   },
   ignoreBinaries: ['uv'],
   includeEntryExports: true,

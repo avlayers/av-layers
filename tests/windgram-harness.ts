@@ -10,6 +10,7 @@ import { type SiteForecast } from '../packages/windgram/src/internal-meteo.ts';
 import type { StitchedWindgramOptions } from '../packages/windgram/src/windgram-stitched.ts';
 import type { WindgramOptions } from '../packages/windgram/src/scene-types.ts';
 import { tile2x2Renderer } from '../packages/windgram/src/windgram-callout-tile.ts';
+import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from './client-point-fixture.ts';
 import type { UnitSystem } from '../packages/windgram/src/windgram-format.ts';
 
 type Reading = ReturnType<typeof readWindgram>;
@@ -55,6 +56,22 @@ type ForecastOptions = Parameters<typeof createPointForecast>[2];
 type Loaded = Parameters<ReturnType<typeof createPointForecast>>[1];
 export function forecastOf(build: PinnedBuild, at: { lat: number; lon: number }, frames: readonly { id: string }[], options?: ForecastOptions) {
   return createPointForecast(build, at, options)(build.manifest.frames, new Map(frames.map(frame => [frame.id, frame])) as unknown as Loaded);
+}
+
+export const point = { lat: 37.65, lon: -79.8 };
+
+/** A profile build over `hours` with its sample and profile responses at `point`, and that point's forecast and metric view. */
+export function fixture(hours: readonly number[], mapFrameCount = hours.length) {
+  const build = fixtureProfileBuild({ frameHours: hours, mapFrameCount });
+  const url = `https://api.test/point?lat=${point.lat}&lon=${point.lon}&frame=${build.manifest.frames.map(frame => frame.id).join(',')}&layers=`;
+  const sample = fixturePointSample(build, url + 'usable-lift-msl,usable-lift-agl');
+  const profile = fixtureProfileResponse(build, url + 'thermal-top-msl,pbl-height-agl,thermal-velocity,sfc-temp-c,wind-gust-10m,cloud-cover-total,cloud-cover-low');
+  const forecast = (frames: readonly PointFrame[]) => forecastOf(build, point, frames);
+  const view = (frames: readonly PointFrame[]) => {
+    const site = forecast(frames);
+    return buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, hours: site.hours });
+  };
+  return { build, sample, profile, forecast, view };
 }
 
 /** Metric day view of every site hour in the site's zone. */
