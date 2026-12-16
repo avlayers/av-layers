@@ -1,7 +1,8 @@
 # Roadmap
 
 Proposed work grouped by priority from the [issue convention](issues.md)
-(`Now`: `P0`/`P1`, `Next`: `P2`, `Later`: `P3`). GitHub issues own detailed
+(`Now`: `P0`/`P1`, `Next`: `P2`, `Later`: `P3`) and judged against the roles
+and review seams in [pilot workflows](pilots.md). GitHub issues own detailed
 plans and checklists; shipped behaviour lives in [science](science.md),
 [data](data.md), and [operations](operations.md).
 
