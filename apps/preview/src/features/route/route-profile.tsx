@@ -6,7 +6,7 @@ import { online } from '../../platform/network';
 import type { ParentReading } from '../point/parent-forecast';
 import { hazardItems } from '../point/hazard-items';
 import { cardHour, cardWeekday } from '../point/point-card';
-import { etaAt, flightMs, pointAlong, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import { etaAt, flightMs, pointAlong, type RouteSample, type SpeedMode, type SpeedSpan, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
 import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
@@ -17,6 +17,7 @@ export interface RouteProfile extends GroundLine {
   readonly points: readonly Turnpoint[];
   readonly startMs: number;
   readonly speedMps: number;
+  readonly speedMode?: SpeedMode;
   /** Reached distance timed without wind data, in metres. */
   readonly unforecastM?: number;
   /** The build read. */
@@ -61,11 +62,15 @@ type Section = typeof import('@av/windgram/route-section');
 type Mounted = ReturnType<Section['mountRouteSection']>;
 type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
 /** A route time, `—` when never reached; one on a later local day than `fromMs` leads with its weekday: `Wed 07:14`. */
-export function clockText(ms: number, timeZone: string, fromMs?: number): string {
+export function clockText(ms: number, timeZone: string, fromMs?: number, coarse = false): string {
   if (!Number.isFinite(ms)) return '—';
-  const time = cardHour(ms, timeZone), day = cardWeekday(ms, timeZone);
+  const shown = coarse ? Math.round(ms / 3_600_000) * 3_600_000 : ms;
+  const time = coarse ? `≈${cardHour(shown, timeZone).slice(0, 2)}h` : cardHour(ms, timeZone), day = cardWeekday(shown, timeZone);
   return fromMs !== undefined && day !== cardWeekday(fromMs, timeZone) ? `${day} ${time}` : time;
 }
+
+/** Hour-rounded ETA (`≈14h` or `Wed ≈14h`) used when forecast frame cadence exceeds 1 h (`stepHours > 1`). */
+export const coarseClockText = (ms: number, timeZone: string, fromMs?: number): string => clockText(ms, timeZone, fromMs, true);
 
 /** A column whose hour has no values: no data. */
 const NO_VALUES = routeSampleValues({ layers: {} });
@@ -90,10 +95,13 @@ function useTerrain({ points, cumulative, groundAt, ground, groundLow }: Terrain
  * The Windgram's cursor steps column to column and snaps to the ground, top of lift and cloud base; a drag on touch
  * or a click leaves it pinned. The scrubbed point shows on the map.
  */
-export function RouteProfileChart({ profile, units, timeZone, theme, airspace, loading, noArrival = false, onScrub }: {
+export function RouteProfileChart({ profile, units, timeZone, theme, airspace, loading, noArrival = false, coarse = false, onScrub }: {
   profile: RouteProfile; units: UnitSystem; timeZone: string; theme: WindgramTheme; airspace: boolean; loading: boolean;
   /** The head shows no arrival (the read failed, or most of the route has no forecast): times past the start are `—`. */
-  noArrival?: boolean; onScrub(atM: number | null): void;
+  noArrival?: boolean;
+  /** Suppresses minute-precise ETAs when the route spans multi-hour (`stepHours > 1`) frames. */
+  coarse?: boolean;
+  onScrub(atM: number | null): void;
 }) {
   const host = useRef<HTMLDivElement>(null), chart = useRef<HTMLDivElement>(null), said = useRef<HTMLSpanElement>(null);
   const mounted = useRef<Mounted | null>(null), cursor = useRef<{ pick: RoutePick; pinned: boolean; touch: boolean } | null>(null);
@@ -168,7 +176,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
           ...parentAt(i), ...col, ...(suppressEdge && col.boundaryIncomplete ? { boundaryIncomplete: false } : {}),
           atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
           // Times wait for the ground-speed read: until then they are still-air guesses.
-          ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
+          ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : coarse && i > 0 ? coarseClockText(sample.etaMs, timeZone) : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
         };
       }),
       ...(profile.winds ? { winds: profile.winds } : {}),
@@ -183,14 +191,14 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({
         atM: cumulative[i]!,
-        time: profile.pending || (noArrival && i > 0) ? '' : clockText(turnpointEtaMs(profile, i), timeZone, profile.startMs)
+        time: profile.pending || (noArrival && i > 0) ? '' : (coarse && i > 0 ? coarseClockText : clockText)(turnpointEtaMs(profile, i), timeZone, profile.startMs)
       }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
     if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); onScrub(again.atM); }
     else if (held) { cursor.current = null; onScrub(null); }
-  }, [section, profile, width, height, units, timeZone, theme, shownZones, noArrival]);
+  }, [section, profile, width, height, units, timeZone, theme, shownZones, noArrival, coarse]);
   useEffect(() => () => { if (cursor.current) scrub.current(null); }, []);
 
   const show = (pick: RoutePick | null, touch: boolean, pinned: boolean, announce = false) => {

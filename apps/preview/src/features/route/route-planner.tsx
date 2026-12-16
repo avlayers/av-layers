@@ -12,8 +12,9 @@ import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_KEY } from './route-key';
-import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type Turnpoint } from './route-model';
+import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type SpeedMode, type Turnpoint } from './route-model';
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from './route-hours';
+import { evaluateSensitivity } from './route-sensitivity';
 import { applyHazardSpans } from './route-hazards';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
@@ -28,7 +29,7 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
-const SPEED_KEY = 'av.route.speed', SHEET_KEY = 'av.route.sheet', SAVED_KEY = ROUTE_KEY, RECENT_KEY = 'av.route.recent', STEPS = 50;
+const SPEED_KEY = 'av.route.speed', SPEED_MODE_KEY = 'av.route.speedMode', EDITED_KEY = 'av.route.edited', SHEET_KEY = 'av.route.sheet', SAVED_KEY = ROUTE_KEY, RECENT_KEY = 'av.route.recent', STEPS = 50;
 const GROUND_SAMPLES = 200;
 /** The opening line and the point card's first leg stay this short however far out the map is. */
 const FIRST_LEG_MAX_M = 100_000;
@@ -42,6 +43,7 @@ const mark = (name: 'av:route-profile' | 'av:route-hours' | 'av:route-winds') =>
 
 
 const readSpeed = (): number => { const value = Number(readStored(SPEED_KEY)); return value >= 5 && value <= 80 ? value : DEFAULT_SPEED_KMH; };
+const readSpeedMode = (): SpeedMode => readStored(SPEED_MODE_KEY) === 'ground' ? 'ground' : 'air';
 
 const readRecent = (): string[] => {
   try { const value: unknown = JSON.parse(readStored(RECENT_KEY) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []; } catch { return []; }
@@ -59,11 +61,13 @@ const GROUND_WAIT_MS = 1500, TASK_GROUND_WAIT_MS = 8000;
 interface Edits {
   undo: (readonly Turnpoint[])[];
   sheet: Sheet;
+  firstRun?: boolean;
 }
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
-function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits): RoutePlanner & { edits(): Edits } {
-  const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), selected = signal<number | null>(null);
+function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}, edits?: Edits): RoutePlanner & { edits(): Edits; seed(points: readonly Turnpoint[], asEdit?: boolean): void } {
+  const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), speedMode = signal<SpeedMode>(readSpeedMode()), selected = signal<number | null>(null);
+  const firstRun = signal(edits?.firstRun ?? (fresh && readStored(EDITED_KEY) !== '1'));
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
   const mode = signal<RouteMode>('xc');
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
@@ -122,16 +126,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const origin = computed(() => { const first = points.value[0]; return first ? `${first.lat},${first.lon}` : ''; });
   const hours = computed(() => {
     const [lat = 0, lon = 0] = origin.value.split(',').map(Number);
-    return startHours(runFrames.value, start.value ?? '', timeZone.value, ms => solarPosition(lat, lon, ms).isDaylight);
+    return startHours(runFrames.value, start.value ?? '', timeZone.value, ms => solarPosition(lat, lon, ms).isDaylight, departureMs.value);
   });
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   // A different selection on the same row can reuse finished flights.
-  const hourRun = computed(() => ({ key: startKey.value, points: points.value, speed: speedKmh.value, build: build.value, retry: retries.value }));
+  const hourRun = computed(() => ({ key: startKey.value, points: points.value, speed: speedKmh.value, speedMode: speedMode.value, build: build.value, retry: retries.value }));
   const retryHours = signal(0);
   const hourScores = signal<{ failed: boolean; run: ReturnType<typeof hourRun.peek>; conditions: ReturnType<typeof flightScore>['chip'][] } | null>(null);
   const score = computed(() => {
     const p = profile.value;
-    return p && !p.pending ? flightScore(p, p, p.speedMps) : null;
+    return p && !p.pending ? flightScore(p, p, p.speedMps, p.speedMode ?? 'air') : null;
   });
   const shownHourConditions = computed(() => {
     const hs = hourScores.value;
@@ -146,15 +150,28 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     next[own] = s.chip;
     return next;
   });
-  // The profile answers the route, start, speed and build on screen; until a new read lands the head clears.
+  // The profile answers the route, start, speed, speed mode and build on screen; until a new read lands the head clears.
   const current = computed(() => {
     const p = profile.value, startAt = departureMs.value, pinned = build.value;
-    return !!p && startAt !== null && !!pinned && answers(p, { points: points.value, startMs: startAt, speedMps: speedKmh.value / 3.6, buildId: pinned.manifest.buildId });
+    return !!p && startAt !== null && !!pinned && answers(p, { points: points.value, startMs: startAt, speedMps: speedKmh.value / 3.6, speedMode: speedMode.value, buildId: pinned.manifest.buildId });
   });
   const stepHours = computed(() => {
     const p = profile.value, frames = runFrames.value;
     const max = p && current.value ? Math.max(3_600_000, ...p.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0)) : 3_600_000;
     return max > 3_600_000 ? Math.round(max / 3_600_000) : undefined;
+  });
+  const canStep = (deltaMin: number) => {
+    const at = departureMs.value;
+    return at !== null && !!departure(runFrames.value, at + deltaMin * 60_000, timeZone.value)?.covered;
+  };
+  const canStepEarlier = computed(() => canStep(-15));
+  const canStepLater = computed(() => canStep(15));
+  const sensitivity = computed(() => {
+    // Re-evaluate synchronously as background hour packs settle, without issuing any network requests.
+    void hourScores.value;
+    const p = profile.value, pinned = build.value;
+    if (sheet.value === 'peek' || !pinned || !p || p.pending || !current.value) return null;
+    return evaluateSensitivity(forecast, pinned, p, runFrames.value);
   });
   // Send must work on a weak connection: the export code loads with the planner.
   // It loads once the first profile is under way, so it never competes with it.
@@ -174,11 +191,15 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   /** The sheet height add mode stepped down from; null once the pilot sets a height. */
   let stepped: Sheet | null = null;
 
-  function commit(next: readonly Turnpoint[], edited = true): void {
+  function commit(next: readonly Turnpoint[], edited = true, seed = false): void {
     if (next.length < 2) return;
     const kept = next.slice(0, MAX_TURNPOINTS);
     if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint('Routes stop at 500 km'); editor.setPoints(points.value); return; }
     undo.push(points.value); if (undo.length > STEPS) undo.shift(); canUndo.value = true;
+    if (!seed) {
+      if (firstRun.peek()) writeStored(EDITED_KEY, '1');
+      firstRun.value = false;
+    }
     points.value = kept;
     host.changed(edited);
   }
@@ -219,6 +240,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       writeStored(SPEED_KEY, String(speedKmh.value));
       host.changed();
     },
+    speedMode(mode: SpeedMode) {
+      if (mode === speedMode.peek()) return;
+      speedMode.value = mode;
+      writeStored(SPEED_MODE_KEY, mode);
+    },
     scrub(atM: number | null) {
       // One map update per frame however fast the finger moves.
       scrubAt = atM;
@@ -243,6 +269,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const ms = msOf(id);
       if (ms === startMs.peek()) retryMissing(); else startMs.value = ms;
       host.selectFrame(id); host.changed();
+    },
+    stepStart(deltaMin: number) {
+      const currentMs = departureMs.peek() ?? startMs.peek();
+      if (currentMs === null) return;
+      const next = departure(runFrames.peek(), currentMs + deltaMin * 60_000, timeZone.peek());
+      if (!next?.covered) return;
+      startMs.value = next.ms;
+      followedMs = msOf(next.frame);
+      host.selectFrame(next.frame);
+      host.changed();
     },
     // Explicit pilot confirmation of a date shift when the asked start is outside the selected model's horizon.
     shiftDeparture(ms: number, id: string) { startMs.value = ms; followedMs = msOf(id); host.selectFrame(id); host.changed(); },
@@ -321,7 +357,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     editor.setCursor(pointAlong(p!.points, p!.cumulative, along));
   });
   const stopProfile = effect(() => {
-    const p = points.value, speed = speedKmh.value, pinned = build.value, at = start.value, departure = departureMs.value, slowed = speed !== speedFor;
+    const p = points.value, speed = speedKmh.value, mode = speedMode.value, pinned = build.value, at = start.value, departure = departureMs.value, slowed = speed !== speedFor;
     void retries.value;
     speedFor = speed;
     failed.value = null;
@@ -329,7 +365,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     controller?.abort();
     if (!pinned || !at || departure === null) { profile.value = null; loading.value = false; return; }
     loading.value = true;
-    const run = () => { controller = new AbortController(); void load(p, speed, pinned, departure, controller.signal); };
+    const run = () => { controller = new AbortController(); void load(p, speed, mode, pinned, departure, controller.signal); };
     if (slowed) timer = setTimeout(run, 250); else run();
   });
 
@@ -361,10 +397,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         await new Promise(requestAnimationFrame);
         if (signal.aborted) return;
         try {
-          const plan = planFlight(pinned, p.points, frames, msOf(id)!, p.speedMps);
+          const mode = p.speedMode ?? 'air';
+          const plan = planFlight(pinned, p.points, frames, msOf(id)!, p.speedMps, mode);
           const flight = await readFlight(forecast, pinned, p.points, plan, signal, lost, undefined, held);
           if (signal.aborted) return;
-          conditions[i] = flightScore(p, flight, p.speedMps).chip;
+          conditions[i] = flightScore(p, flight, p.speedMps, mode).chip;
         } catch {
           if (signal.aborted) return;
           incomplete = true;
@@ -380,13 +417,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     return () => { hourController.abort(); release(); };
   });
 
-  async function load(p: readonly Turnpoint[], speed: number, build: PinnedBuild, departure: number, signal: AbortSignal): Promise<void> {
+  async function load(p: readonly Turnpoint[], speed: number, mode: SpeedMode, build: PinnedBuild, departure: number, signal: AbortSignal): Promise<void> {
     const frames = runFrames.peek();
     const speedMps = speed / 3.6;
-    const plan = planFlight(build, p, frames, departure, speedMps);
+    const plan = planFlight(build, p, frames, departure, speedMps, mode);
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * (i / (GROUND_SAMPLES - 1)));
-    const base = { points: p, cumulative, startMs: departure, speedMps, buildId: build.manifest.buildId, groundAt };
+    const base = { points: p, cumulative, startMs: departure, speedMps, speedMode: mode, buildId: build.manifest.buildId, groundAt };
     const still = plan.samples, lost = new Set<string>();
     let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
@@ -434,7 +471,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       if (hs && hs.run === run) {
         const own = profileStart(runFrames.peek(), run.key.split(','), updated.startMs);
         if (own >= 0) {
-          const chip = flightScore(updated, updated, updated.speedMps).chip;
+          const chip = flightScore(updated, updated, updated.speedMps, updated.speedMode ?? 'air').chip;
           const prev = hs.conditions[own];
           if (!prev || prev.condition !== chip.condition || prev.hazard !== chip.hazard) {
             const conditions = hs.conditions.slice();
@@ -467,10 +504,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const offline = routeOffline.value;
     return (
       <RouteStrip
-        points={points.value} profile={profile.value} verdict={score.value?.shown ?? null} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
+        points={points.value} profile={profile.value} verdict={score.value?.shown ?? null} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} speedMode={speedMode.value} sheet={sheet.value}
         units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
-        drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
+        drawing={drawing.value} adding={adding.value} firstRun={firstRun.value} canUndo={canUndo.value} actions={actions}
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
+        sensitivity={sensitivity.value} canStepEarlier={canStepEarlier.value} canStepLater={canStepLater.value}
         hoursStale={!current.value || loading.value}
         outOfHorizon={outOfHorizon.value}
         mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
@@ -494,7 +532,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   return {
     points: () => points.value,
-    edits: () => ({ undo, sheet: stepped ?? sheet.peek() }),
+    edits: () => ({ undo, sheet: stepped ?? sheet.peek(), firstRun: firstRun.peek() }),
+    seed(next, asEdit = false) {
+      if (asEdit) { commit(next, true, true); return; }
+      if (next.length < 2) return;
+      undo.length = 0; canUndo.value = false;
+      editor.select(null);
+      points.value = next;
+    },
     briefing: () => {
       const at = startMs.peek();
       return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
@@ -512,6 +557,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       if (next.length < 2) return;
       // A link or Back: undo never reaches into another history entry.
       undo.length = 0; canUndo.value = false;
+      firstRun.value = false;
       editor.select(null);
       points.value = next;
     },
@@ -647,10 +693,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       const [left, right] = [0, map.getContainer().clientWidth].map(x => map.unproject([x, 0])), widthM = distanceM({ lat: left!.lat, lon: left!.lng }, { lat: right!.lat, lon: right!.lng });
       const scale = widthM > 0 && widthM < MIN_VIEW_M ? OPEN_VIEW_M / widthM : 1;
       if (scale > 1) map.easeTo({ zoom: map.getZoom() - Math.log2(scale), bearing: 0, pitch: 0, duration: 450 });
-      const line = defaultLine(map, scale); planner.replace(line); remember(line);
+      const line = defaultLine(map, scale); planner.seed(line); remember(line);
       // On a launch where one is in view: one Undo puts the plain line back.
       const launched = atLaunch(map, line, deps.launch, scale);
-      if (launched) planner.edit(launched);
+      if (launched) planner.seed(launched, true);
     }
     // fitBounds fires moveend synchronously and replaces the current history entry.
     if (push) ops.writeUrl('push');

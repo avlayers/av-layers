@@ -13,6 +13,9 @@ export const MAX_TURNPOINTS = 30;
 export const MAX_ROUTE_M = 500_000;
 export const DEFAULT_SPEED_KMH = 20;
 
+/** How the route speed is interpreted: still-air average (wind triangle applied) or achieved ground average. */
+export type SpeedMode = 'air' | 'ground';
+
 const RAD = Math.PI / 180;
 
 /** Initial course from `a` to `b`, degrees clockwise from north. */
@@ -212,17 +215,19 @@ export function distanceAt(
   return a.atM + (b.atM - a.atM) * t;
 }
 
-/** What a profile is read for: the route, start time, cruise speed (m/s) and build. */
+/** What a profile is read for: the route, start time, cruise speed (m/s), speed mode and build. */
 interface RouteRequest {
   readonly points: readonly Turnpoint[];
   readonly startMs: number;
   readonly speedMps: number;
+  readonly speedMode?: SpeedMode;
   readonly buildId: string;
 }
 
 /** Whether a read for `read` answers `shown`: until it does, the planner's head fades. */
 export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
-  read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps && read.buildId === shown.buildId;
+  read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps
+  && (read.speedMode ?? 'air') === (shown.speedMode ?? 'air') && read.buildId === shown.buildId;
 
 const HOUR_MS = 3_600_000;
 
