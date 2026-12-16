@@ -70,7 +70,8 @@ GETs with all native layers. Quantiles are linear p50.
 
 ## Revisit when
 
-- Profile pages show `admit` above 100 ms in `Server-Timing`, meaning isolate
+- Warm-manifest profile pages show `worker - admit - r2` above 100 ms in
+  `Server-Timing`, or `binaryReads` queue timeouts (`503`), meaning isolate
   queueing.
 - R2 per-read latency falls below about 50 ms.
 
