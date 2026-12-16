@@ -55,7 +55,7 @@ try {
   }
   const failed = await eventually(async () => (await page.locator('#tile-error').innerText()).includes('Couldn\'t load this time'));
   const held = await readout(page);
-  check('a failed hour keeps the hour before on screen, marked unavailable', failed && held.text.includes('unavailable') && linkUtc(page) === secondUtc, held.text);
+  check('a failed hour keeps the hour before on screen, marked unavailable', failed && held.text.includes('unavailable') && !held.text.includes('No forecast') && linkUtc(page) === secondUtc, held.text);
   offline = false;
   await context.setOffline(true); await context.setOffline(false); // The browser's `online` event.
   const resumed = await eventually(async () => (await readout(page)).utc === secondUtc && !(await page.locator('#tile-error').innerText()));
