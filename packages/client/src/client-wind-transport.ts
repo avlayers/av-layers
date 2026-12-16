@@ -145,9 +145,10 @@ export class WindTransport implements WindOwner {
    * when the server supports them. Returns every task's decoded chunk once all fills settle.
    * With `allowMissing`, chunks the server does not have (404) are left out of the result
    * while at least one chunk loads: a view at the edge of what a device holds draws the rest.
+   * `cost` is a `horizonScan` of `root` taken in the caller's current synchronous pass.
    */
-  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false, pack = false): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
-    const admission = this.cache.horizonCost(root, rawTasks, 1);
+  async fetchChunks(root: string, expiresAtMs: number, rawTasks: WindChunkTask[], signal: AbortSignal, decode: (kind: string, bytes: Uint8Array) => PackedWindChunk | DataView, allowMissing = false, pack = false, cost = this.cache.horizonScan(root)): Promise<Array<WindChunkTask & { decoded: PackedWindChunk | DataView }>> {
+    const admission = cost(rawTasks, 1);
     if (admission.resource) throw new WindCapacityError(undefined, admission.resource);
     const coalesce = (this.options.coalesceSpans ?? !this.options.fetchImpl) && !this.cache.spansUnsupported;
     const tasks: Array<WindChunkTask & { entry: CachedBytes }> = [];

@@ -1,5 +1,7 @@
+import { WIND_FRAME_LIMIT } from '@av/contracts/wind-data';
 import { expect, it } from 'vitest';
-import { WindDataCache } from './client-wind-cache.ts';
+import { createPreparationBudget, type PreparationBudget } from './client-preparation-budget.ts';
+import { WIND_WINDOW_ENTRIES, WindDataCache, type CachedBytes } from './client-wind-cache.ts';
 
 const url = 'https://api.test/v1/models/m/runs/b/data/f001/field-star-rating/7', bytes = 4096, later = () => Date.now() + 60_000;
 
@@ -32,4 +34,70 @@ it('finds ready chunks by URL and forgets removed ones', () => {
   expect(cache.evictUnreferenced()).toBe(bytes);
   expect(cache.hasReady(url, bytes)).toBe(false);
   expect(cache.allocatedBytes).toBe(0);
+});
+
+/** The per-call scan `horizonScan` replaced, kept as the oracle for identical admission. */
+function scanPerCall(cache: WindDataCache, root: string, resources: readonly { kind: string; tile: number; bytes: number }[], horizon: number, responseBytes = 0) {
+  const { entries, budgetBytes, bytes: allocated, budget } = cache as unknown as { entries: Set<CachedBytes>; budgetBytes: number; bytes: number; budget?: PreparationBudget };
+  const split = root.lastIndexOf('/'), prefix = root.slice(0, split + 1), frame = root.slice(split + 1);
+  const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
+  for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
+  const frames = new Map<string, Map<string, CachedBytes>>(), now = Date.now();
+  let idle = 0;
+  for (const entry of entries) {
+    if (!entry.references && !entry.pending) idle += entry.bytes.length;
+    if (!entry.url.startsWith(prefix) || entry.expiresAt <= now || entry.pending?.controller.signal.aborted) continue;
+    const suffix = entry.url.slice(prefix.length), slash = suffix.indexOf('/');
+    const id = slash < 0 ? suffix : suffix.slice(0, slash), path = slash < 0 ? '' : suffix.slice(slash);
+    if (expected.get(path) !== entry.capacity) continue;
+    let group = frames.get(id);
+    if (!group) frames.set(id, group = new Map());
+    if (!group.has(entry.url)) group.set(entry.url, entry);
+  }
+  const groups = [...frames.entries()].sort(([a], [b]) => Number(b === frame) - Number(a === frame));
+  let backed = 0, reclaimable = idle;
+  for (const [, group] of groups.slice(0, horizon)) for (const entry of group.values()) {
+    backed += entry.bytes.length;
+    if (!entry.references && !entry.pending) reclaimable -= entry.bytes.length;
+  }
+  const required = horizon * [...expected.values()].reduce((sum, value) => sum + value, 0) - backed;
+  const numericAvailable = budgetBytes - allocated + reclaimable;
+  const sharedAvailable = budget ? budget.limit - budget.used + reclaimable : Infinity;
+  const resource = required > numericAvailable ? 'numeric' : required + responseBytes > sharedAvailable ? 'preparation' : null;
+  return { remaining: required, fits: resource === null, resource };
+}
+
+it.each([64, 1024, WIND_WINDOW_ENTRIES])('admits exactly as a per-call scan over %i populated entries', size => {
+  let seed = size;
+  const random = (n: number) => { seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x6d2b79f5 | 0; return (seed >>> 0) % n; };
+  const budget = createPreparationBudget(32 * 1024 * 1024);
+  const cache = new WindDataCache(16 * 1024 * 1024, WIND_WINDOW_ENTRIES, budget);
+  const runs = ['https://api.test/v1/models/m/runs/b/data/', 'https://api.test/v1/models/m/runs/c/data/'];
+  // Two live entries for one URL and capacity: the first in cache order backs the plan.
+  const twin = `${runs[0]}f007/wind/99`, stale = cache.take(twin, 1024, Date.now() - 1, true, true);
+  cache.take(twin, 1024, later()); stale.expiresAt = later();
+  for (let i = 0; i < size * 2; i++) {
+    const frame = `${runs[random(4) ? 0 : 1]}f${String(random(48)).padStart(3, '0')}`;
+    const kind = random(6), url = kind ? `${frame}/${kind % 2 ? 'wind' : 'fine'}/${random(64)}` : frame;
+    const capacity = random(8) ? (kind ? (kind % 2 ? 1024 : 2048) : WIND_FRAME_LIMIT) : 512;
+    try {
+      const state = random(6);
+      if (state < 2) cache.seedReady(url, new Uint8Array(capacity), later());
+      else if (state === 2) cache.take(url, capacity, later());
+      else if (state === 3) cache.take(url, capacity, Date.now() - 1, true, true);
+      else {
+        const pending = cache.start([cache.take(url, capacity, later(), true, true)], () => new Promise(() => {}));
+        if (state === 5) pending.controller.abort();
+      }
+    } catch { /* A full cache refuses the entry. */ }
+  }
+  budget.reserve('raster', random(budget.limit - budget.used));
+  const roots = [`${runs[0]}f007`, `${runs[0]}f999`, `${runs[1]}f003`];
+  const scans = roots.map(root => cache.horizonScan(root));
+  for (let plan = 0; plan < 200; plan++) {
+    const tiles = Array.from({ length: 1 + random(24) }, () => random(64));
+    const resources = [...tiles.map((tile, index) => index % 2 ? { kind: 'wind', tile, bytes: 1024 } : { kind: 'fine', tile, bytes: 2048 }), { kind: 'wind', tile: 99, bytes: 1024 }];
+    const horizon = [1, 2, 10, 48, 400][random(5)]!, response = random(3) ? 0 : random(8 * 1024 * 1024), index = random(roots.length);
+    expect(scans[index]!(resources, horizon, response)).toEqual(scanPerCall(cache, roots[index]!, resources, horizon, response));
+  }
 });

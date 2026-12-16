@@ -111,33 +111,54 @@ export class WindDataCache {
     return lease;
   }
 
-  horizonCost(root: string, resources: readonly { kind: string; tile: number; bytes: number }[], horizon: number, responseBytes = 0): { remaining: number; fits: boolean; resource: 'numeric' | 'preparation' | null } {
+  /**
+   * Scans the cache once for `root`'s run. The returned function gives the bytes `resources` still need
+   * for `horizon` frames and the budget they would exceed. Scan again after any await: the snapshot keeps
+   * the entries, references and time of the scan.
+   */
+  horizonScan(root: string): (resources: readonly { kind: string; tile: number; bytes: number }[], horizon: number, responseBytes?: number) => { remaining: number; fits: boolean; resource: 'numeric' | 'preparation' | null } {
     const split = root.lastIndexOf('/'), prefix = root.slice(0, split + 1), frame = root.slice(split + 1);
-    const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
-    for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
-    const frames = new Map<string, Map<string, CachedBytes>>(), now = Date.now();
-    let idle = 0;
+    // Per frame id, each URL's first entry per capacity in cache order; `order` ranks frames by their first admitted entry.
+    const frames = new Map<string, { paths: string[]; capacities: number[]; bytes: number[]; idle: number[]; orders: number[] }>();
+    const seen = new Set<string>(), now = Date.now();
+    let idle = 0, order = 0;
     for (const entry of this.entries) {
-      if (!entry.references && !entry.pending) idle += entry.bytes.length;
+      const free = !entry.references && !entry.pending ? entry.bytes.length : 0;
+      idle += free;
       if (!entry.url.startsWith(prefix) || entry.expiresAt <= now || entry.pending?.controller.signal.aborted) continue;
+      if (this.byUrl.get(entry.url)!.length > 1) {
+        const key = `${entry.capacity} ${entry.url}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
       const suffix = entry.url.slice(prefix.length), slash = suffix.indexOf('/');
-      const id = slash < 0 ? suffix : suffix.slice(0, slash), path = slash < 0 ? '' : suffix.slice(slash);
-      if (expected.get(path) !== entry.capacity) continue;
+      const id = slash < 0 ? suffix : suffix.slice(0, slash);
       let group = frames.get(id);
-      if (!group) frames.set(id, group = new Map());
-      if (!group.has(entry.url)) group.set(entry.url, entry);
+      if (!group) frames.set(id, group = { paths: [], capacities: [], bytes: [], idle: [], orders: [] });
+      group.paths.push(slash < 0 ? '' : suffix.slice(slash)); group.capacities.push(entry.capacity);
+      group.bytes.push(entry.bytes.length); group.idle.push(free); group.orders.push(order++);
     }
-    const groups = [...frames.entries()].sort(([a], [b]) => Number(b === frame) - Number(a === frame));
-    let backed = 0, reclaimable = idle;
-    for (const [, entries] of groups.slice(0, horizon)) for (const entry of entries.values()) {
-      backed += entry.bytes.length;
-      if (!entry.references && !entry.pending) reclaimable -= entry.bytes.length;
-    }
-    const required = horizon * [...expected.values()].reduce((sum, bytes) => sum + bytes, 0) - backed;
-    const numericAvailable = this.budgetBytes - this.bytes + reclaimable;
-    const sharedAvailable = this.budget ? this.budget.limit - this.budget.used + reclaimable : Infinity;
-    const resource = required > numericAvailable ? 'numeric' : required + responseBytes > sharedAvailable ? 'preparation' : null;
-    return { remaining: required, fits: resource === null, resource };
+    return (resources, horizon, responseBytes = 0) => {
+      const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
+      for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
+      const groups: Array<{ current: boolean; first: number; backed: number; idle: number }> = [];
+      for (const [id, { paths, capacities, bytes, idle, orders }] of frames) {
+        let first = -1, backed = 0, free = 0;
+        for (let i = 0; i < paths.length; i++) if (expected.get(paths[i]!) === capacities[i]) {
+          if (first < 0) first = orders[i]!;
+          backed += bytes[i]!; free += idle[i]!;
+        }
+        if (first >= 0) groups.push({ current: id === frame, first, backed, idle: free });
+      }
+      groups.sort((a, b) => Number(b.current) - Number(a.current) || a.first - b.first);
+      let backed = 0, reclaimable = idle;
+      for (const group of groups.slice(0, horizon)) { backed += group.backed; reclaimable -= group.idle; }
+      const required = horizon * [...expected.values()].reduce((sum, bytes) => sum + bytes, 0) - backed;
+      const numericAvailable = this.budgetBytes - this.bytes + reclaimable;
+      const sharedAvailable = this.budget ? this.budget.limit - this.budget.used + reclaimable : Infinity;
+      const resource = required > numericAvailable ? 'numeric' : required + responseBytes > sharedAvailable ? 'preparation' : null;
+      return { remaining: required, fits: resource === null, resource };
+    };
   }
 
   get spansUnsupported(): boolean {

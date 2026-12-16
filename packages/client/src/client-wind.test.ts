@@ -1565,6 +1565,26 @@ it.each(['numeric', 'shared'] as const)('loads a usable selected overview when t
   expect(budget.used).toBe(0);
 });
 
+it('scans the wind cache once per preparation pass', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = [2, 4].map(stubLevel);
+  const overview = new Uint8Array(SCRATCH_TILE);
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
+    ? jsonResponse(layoutDescriptor(pinned, metadata))
+    : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => overview));
+  const cache = new WindDataCache(512 * 1024, WIND_WINDOW_ENTRIES, createPreparationBudget(WIND_WINDOW_BYTES));
+  const source = src({ fetchImpl: fetcher, cache, horizon: 40, overviewForHorizon: true });
+  const scans = vi.spyOn(cache, 'horizonScan');
+  try {
+    // Detail admission, core admission, and each overview level and extent read one scan.
+    expect(await source.load({ build: pinned, frame, bounds: [-128, 0, 127, 1], core: [-64, 0, 63, 1] })).toBe('ready');
+    expect(source.isOverview).toBe(true);
+    expect(scans).toHaveBeenCalledTimes(1);
+  } finally { source.dispose(); cache.clear(); }
+});
+
 it('counts shared pending horizon backing once even with several source leases', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, other = `${frame}-other`;
   pinned.manifest.frames.push({ ...pinned.manifest.frames[0], id: other });
