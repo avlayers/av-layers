@@ -2814,6 +2814,58 @@ describe('LaunchPage Peak shortcut', () => {
     const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href');
     expect(new URL(mapHref!, win.location.origin).searchParams.get('t')).toBe(checkedAfternoon.validTime);
   });
+
+  it('excludes 1★ storm-ring hours from uncheckedPeak and Peak while keeping the 1★ DayStrip swatch (#935)', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
+    const ringFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const hazardFrame = build.manifest.frames.find(f => f.id === 'f015')!;
+    const completeRaw = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+    const frames = build.manifest.frames.map(f => {
+      const base = f.id === ringFrame.id
+        ? starHour(1, 'storm-nearby', STAR_FLAG_STORM, completeRaw)
+        : f.id === hazardFrame.id
+          ? starHour('hazard', 'storm', 0, { ...completeRaw, 'storm-level': 3 })
+          : starHour(0, 'climb', 0, completeRaw);
+      return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd };
+    });
+    const series: PointSeries = { model: 'gfs', buildId: build.manifest.buildId, point: { lat: SITE.lat, lon: SITE.lon }, siteTerrain: 1200, frames } as unknown as PointSeries;
+
+    mountWithSeries(build, series, morningFrame.validTime);
+    await flushEffects();
+
+    // Day chip shows no `1★?` and Peak does not appear to jump to the storm-ring hour.
+    const activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]');
+    expect(activeDayBtn).not.toBeNull();
+    expect(activeDayBtn?.querySelector('.launch-day-stars')).toBeNull();
+    expect(activeDayBtn?.hasAttribute('data-unchecked')).toBe(false);
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+
+    // DayStrip still draws the 1★ swatch at the storm-ring hour (12Z = 13:00 CET -> cell index 13 - 6 = 7).
+    const cells = host.querySelectorAll<HTMLElement>('.point-day-cell');
+    expect(cells[7]?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch(1, bandSwatches('stone')));
+  });
+
+  it('reads a day with only storm-ring and hazard hours as hazard without 1★? or Peak (#935)', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const completeRaw = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+    const frames = build.manifest.frames.map(f => {
+      const base = f.id === middayFrame.id
+        ? starHour(1, 'storm-nearby', STAR_FLAG_STORM, completeRaw)
+        : starHour('hazard', 'storm', 0, { ...completeRaw, 'storm-level': 3 });
+      return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd };
+    });
+    const series: PointSeries = { model: 'gfs', buildId: build.manifest.buildId, point: { lat: SITE.lat, lon: SITE.lon }, siteTerrain: 1200, frames } as unknown as PointSeries;
+
+    mountWithSeries(build, series, middayFrame.validTime);
+    await flushEffects();
+
+    const activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]');
+    expect(activeDayBtn?.querySelector('.launch-day-stars')).toBeNull();
+    expect(activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot')?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('stone')));
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
 });
 
 describe('LaunchPage selected hour', () => {

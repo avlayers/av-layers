@@ -23,7 +23,7 @@ export interface PointCardState {
   /** Pressure levels for the selected hour, for `flightLevelM` in the airspace inspector. */
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
 }
-export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean }
+export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean }
 const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [], airspace: null };
 
 export interface PointSessionOptions {
@@ -177,10 +177,12 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       const { build } = progress.context;
       const list = payload.frames.map((item): PointHour => {
         const hour = assessHour(item, build);
+        const check = checkedHour(hour);
         return {
           id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(build.manifest, item),
           stars: hour.status === 'hazard' ? 'hazard' : hour.stars,
-          unchecked: checkedHour(hour) !== 'clear'
+          unchecked: check !== 'clear',
+          ...(check === 'warning' ? { warning: true } : {})
         };
       });
       hours = { payload, list };
