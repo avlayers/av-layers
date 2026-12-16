@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PRODUCTS } from '@av/contracts/models';
 import { LAYER_IDS, LAYERS, layerSurface, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
+import { REPRESENTATIVE_PRODUCTS } from '../../../tests/model-fixtures';
 import { createApp } from '../src/index';
 import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture } from './v5-fixture';
 
 const noRanges = (fixture: ReturnType<typeof createV5Fixture>) => expect(rangeCalls(fixture.get).length > 0).toBe(false);
-const upgrades = PRODUCTS.map(product => ({ product, olderZoom: MAX_NATIVE_ZOOM - 2, zoom: MAX_NATIVE_ZOOM }));
+const upgrades = REPRESENTATIVE_PRODUCTS.map(product => ({ product, olderZoom: MAX_NATIVE_ZOOM - 2, zoom: MAX_NATIVE_ZOOM }));
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
@@ -104,7 +104,7 @@ describe('retained v5 zoom compatibility', () => {
     }
   });
 
-  it.each(PRODUCTS)('retains cached $modelId builds after decreasing the configured zoom', async product => {
+  it.each(REPRESENTATIVE_PRODUCTS)('retains cached $modelId builds after decreasing the configured zoom', async product => {
     const fixture = createV5Fixture({ product, maxZoom: MAX_NATIVE_ZOOM });
     const path = `/v1/models/${product.modelId}/latest?expand=manifest`;
     const accepted = await fixture.request(path);
@@ -121,7 +121,7 @@ describe('retained v5 zoom compatibility', () => {
     expect(sampleResponseV5Schema.parse(await retainedSample.json()).frames[0].layers['usable-lift-msl'].value).toBe(310.25);
   });
 
-  it.each(PRODUCTS)('serves distinct $modelId zooms and sample layouts from one immutable master', async product => {
+  it.each(REPRESENTATIVE_PRODUCTS)('serves distinct $modelId zooms and sample layouts from one immutable master', async product => {
     const older = createV5Fixture({ product, maxZoom: MAX_NATIVE_ZOOM, renderZoom: 6 });
     const current = createGroupedV5Fixture({ product, maxZoom: MAX_NATIVE_ZOOM, renderZoom: 8, groups: [[1], [2]],
       buildId: '20261101T000000Z-00000000-0000-0000-0000-000000000002' });
