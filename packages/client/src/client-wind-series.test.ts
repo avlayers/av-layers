@@ -229,3 +229,23 @@ it('aborts the shared layout read and frees scheduler and budget when all caller
     expect(budget.used).toBe(0);
   } finally { scheduler.dispose(); }
 });
+
+it('starts a fresh layout read for a warm that follows the last caller aborting', async () => {
+  resetSeriesWarmCache();
+  const layout = { frames: ['f0', 'f1'], kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] };
+  let reads = 0;
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    if (!String(input).endsWith('/series')) return new Response(null, { status: 404 });
+    if (++reads > 1) return jsonResponse(layout);
+    return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => setTimeout(() => reject(init.signal!.reason), 5)));
+  });
+  const source = target(fetchImpl), pinned = build(), first = new AbortController();
+  const a = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: first.signal });
+  await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+  first.abort();
+  await a;
+  await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  const urls = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname);
+  expect(urls.filter(path => path.endsWith('/series'))).toHaveLength(2);
+  expect(urls.at(-1)).toMatch(/\/series\/pack$/);
+});
