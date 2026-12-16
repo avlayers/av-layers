@@ -64,6 +64,7 @@ export function helpGroups(build: PinnedBuild | null): readonly { readonly title
       { glyph: 'sounding', name: 'Sounding', note: 'The air at one hour' },
       { glyph: 'meteogram', name: 'Meteogram', note: 'The week at the ground' },
       { glyph: 'models', name: 'Models', note: 'Forecasts side by side' },
+      { glyph: 'terrain', name: 'Ground heights', note: 'Launch, ground and the model\'s ground' },
       { glyph: 'close', name: 'Close or step back', keys: 'Esc', keyed: true }
     ] },
     { title: 'Route', rows: [

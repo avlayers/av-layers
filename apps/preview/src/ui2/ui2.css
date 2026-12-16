@@ -247,15 +247,38 @@
   .app[data-ui="2"] .point-card {
     --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 150px);
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
-    position: relative; inset: auto; width: auto; max-height: none; margin: 0; padding: 22px 0 0;
+    position: relative; inset: auto; width: auto; max-height: none; margin: -6px 0 0; padding: 0;
     border: 0; border-radius: 0; background: none; box-shadow: none;
   }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */
   .app[data-ui="2"] .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
   .app[data-ui="2"] .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 96px); --av-wg-chart-max-height: max(140px, var(--card-height)); top: auto; }
-  .app[data-ui="2"] :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save) { top: -6px; box-shadow: none; }
-  .app[data-ui="2"] .point-card-back { left: 0; }
-  .app[data-ui="2"] .point-card-close { right: 0; }
+  /* The charts' head is one row: back and the hour's lift top, then the place's facts (ground heights, details) and the card's actions. */
+  .app[data-ui="2"] .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
+  .app[data-ui="2"] .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
+  .app[data-ui="2"] .point-card > .point-body { margin-top: 6px; }
+  .app[data-ui="2"] .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; inset: auto; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; box-shadow: none; }
+  .app[data-ui="2"] .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
+  .app[data-ui="2"] .point-card .point-card-back { grid-column: 1; margin-left: 0; }
+  .app[data-ui="2"] .point-chart-ceiling { display: contents; }
+  .app[data-ui="2"] .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--u2-t3); font-weight: 700; line-height: 1.1; text-align: left; white-space: nowrap; }
+  /* The lift top over its caption, named as on the wind column: two short lines fit any phone, a long one does not. */
+  .app[data-ui="2"] .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .app[data-ui="2"] .point-chart-ceiling .point-ref, .app[data-ui="2"] .point-chart-ceiling > span::after { font-size: var(--u2-t1); font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
+  .app[data-ui="2"] .point-chart-ceiling .point-ref::before { content: "TOL "; }
+  .app[data-ui="2"] .point-chart-ceiling > span::after { content: "TOL"; display: block; color: var(--av-text-muted); }
+  /* Their popovers hang from the card's right edge, so neither leaves a narrow screen. */
+  .app[data-ui="2"] .point-card :is(.ceiling-terrain, .point-settings.point-info-tip) { position: static; grid-row: 1; }
+  .app[data-ui="2"] .point-card .ceiling-terrain { grid-column: 3; }
+  .app[data-ui="2"] .point-card .ceiling-terrain > summary { width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
+  .app[data-ui="2"] .point-card .ceiling-terrain[open] > summary { background: var(--av-accent); }
+  .app[data-ui="2"] .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
+  .app[data-ui="2"] .point-card .point-settings.point-info-tip { grid-column: 4; margin-left: 8px; }
+  .app[data-ui="2"] .point-card .point-info-trigger { position: relative; min-width: 30px; height: 30px; background: var(--av-surface-hover); box-shadow: none; line-height: 30px; }
+  .app[data-ui="2"] .point-card .point-card-save { grid-column: 5; }
+  .app[data-ui="2"] .point-card .point-card-full { grid-column: 6; }
+  .app[data-ui="2"] .point-card .point-card-close { grid-column: 7; }
+  .app[data-ui="2"] .point-card :is(.ceiling-levels, .point-settings-body) { top: 36px; right: 0; left: auto; bottom: auto; }
   .u2-place-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
   .u2-place-bar[hidden] { display: none; }
   .app[data-ui="2"] .u2-place-bar .windgram-bar { order: 2; }
