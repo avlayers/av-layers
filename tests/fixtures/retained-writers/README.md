@@ -7,13 +7,12 @@ pnpm exec vitest run --project unit apps/api/test/retained-writers.test.ts
 ```
 
 The corpus records GFS, ICON model-level and HRDPS instantaneous-flux variants
-from four source revisions: `ff58380d` (stars v6, native
-parcel v3, storm level), `8454aff4` (stars v7), `5772d945` (stars v8) and
+from two source revisions: `8454aff4` (stars v7) and
 `0dd512a2` (stars v9, cloud bands). Each gzip contains the prior writer's complete manifest, sparse coverage,
 scalar and profile shards, one PMTiles archive, and its manifest, point,
 profile, tile and version-1 route-pack responses. `index.json` binds each file
-to its source commit, SHA-256, byte count and method IDs. The 12 files total
-480,036 compressed bytes.
+to its source commit, SHA-256, byte count and method IDs. The 6 files total
+241,886 compressed bytes.
 
 The compact synthetic grids come from each revision's `createV5Fixture` and
 `attachNativeProfiles`; the prior batch encoder and pinned PMTiles tool write

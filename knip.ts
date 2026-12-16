@@ -1,5 +1,7 @@
 import type { KnipConfig } from 'knip';
 
+const production = process.argv.includes('--production');
+
 // `--production` (entries and files marked `!`) reports exports only tests reach; mark a deliberate test seam `@internal`.
 export default {
   workspaces: {
@@ -9,13 +11,13 @@ export default {
       ignoreDependencies: ['@av/solar']
     },
     'apps/api': { entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
-    'apps/archive': { entry: ['src/cli.ts!', 'src/**/*.test.ts'], project: ['src/**/*.ts!'] },
+    'apps/archive': { entry: [...(production ? ['src/cli.ts!'] : []), 'src/**/*.test.ts'], project: ['src/**/*.ts!'] },
     'apps/batch': {
-      entry: ['src/cli.ts!', 'src/*/cli.ts!', 'src/whole-domain/derive-worker.ts!', 'src/**/*.test.ts'],
+      entry: [...(production ? ['src/cli.ts!'] : []), 'src/*/cli.ts!', 'src/whole-domain/derive-worker.ts!', 'src/**/*.test.ts'],
       project: ['src/**/*.ts!']
     },
     'apps/preview': {
-      entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/env.d.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'src/features/raster/tile-remap.worker.ts!', 'lift-map-check.ts!'],
+      entry: ['src/index.tsx!', 'src/launches.tsx!', 'launch-worker.ts!', 'src/windgram-fixtures.ts!', 'src/sw/sw.ts!', 'src/features/raster/tile-remap.worker.ts!', 'lift-map-check.ts!'],
       project: ['src/**/*.{ts,tsx}!', '*.ts!']
     },
     'packages/*': { project: ['src/**/*.ts!', '!src/windgram-test-fixture.ts!'] }
@@ -25,5 +27,5 @@ export default {
   ignoreIssues: {
     'packages/forecast/src/column-input.ts': ['types']
   },
-  ignoreExportsUsedInFile: process.argv.includes('--production')
+  ignoreExportsUsedInFile: production
 } satisfies KnipConfig;
