@@ -36,7 +36,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
   for (const [command, options] of Object.entries(TERRAIN_COMMANDS)) lines.push(`- ${code(command)}: ${options.map(option => code(`--${option} <string>`)).join(', ')}.`);
   lines.push('', 'Terrain reader limits ([source](../apps/batch/src/terrain/reader.ts)):', '');
   for (const [name, value] of entries(TERRAIN_READ_LIMITS)) lines.push(`- ${code(name)}: ${code(value)}.`);
-  lines.push('', '## Configured models', '', 'Source: [model settings](../packages/contracts/config/models.json). See [deployments](status.md) for live applications and runs.', '',
+  lines.push('', '## Configured models', '', 'Source: [model settings](../packages/contracts/config/models.json). See [deployments](operations.md#deployments) for live applications and runs.', '',
     `Forecast trigger budget: ${FORECAST_PARALLELISM.jobs} shard jobs; default workers ${FORECAST_PARALLELISM.workers}.`, '');
   for (const model of [...MODEL_IDS].sort()) {
     const product = getProduct(model);

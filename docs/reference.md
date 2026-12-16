@@ -43,7 +43,7 @@ Terrain reader limits ([source](../apps/batch/src/terrain/reader.ts)):
 
 ## Configured models
 
-Source: [model settings](../packages/contracts/config/models.json). See [deployments](status.md) for live applications and runs.
+Source: [model settings](../packages/contracts/config/models.json). See [deployments](operations.md#deployments) for live applications and runs.
 
 Forecast trigger budget: 84 shard jobs; default workers 3.
 

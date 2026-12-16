@@ -7,7 +7,7 @@ accept it.
 
 ## Setup
 
-Use the Node and pnpm versions pinned in [package.json](package.json).
+Follow [development setup](docs/development.md#setup).
 
 | You are working on | You need | Commands |
 |---|---|---|
@@ -21,7 +21,7 @@ Engineering issues follow the [issue convention](docs/issues.md).
 
 ## Before you open a pull request
 
-- Run `pnpm verify` (lint, knip, typecheck, reference check, builds, all tests).
+- Run `pnpm verify` ([what it runs](docs/development.md#tests-and-builds)).
 - Keep one concern per pull request and write a title that says what changed.
 - Say whether the change alters forecast values and, if so, which method version
   it bumps (see [science](docs/science.md)).

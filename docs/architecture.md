@@ -15,7 +15,7 @@ flowchart LR
 
 [av-clock](https://github.com/avlayers/av-clock) dispatches each model's build
 once its upstream cycle publishes; manual runs can target one model. Live apps
-and workflow runs are listed in [deployments](status.md).
+and workflow runs are listed in [deployments](operations.md#deployments).
 
 ## Workspace map
 
