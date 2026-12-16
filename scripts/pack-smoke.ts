@@ -205,8 +205,9 @@ try {
 
   await page.goto(stack.baseUrl);
   await presented(page);
-  await page.waitForTimeout(1_000);
   check('a visit without packs loads no pack code', await page.evaluate(() => !document.querySelector('link[href*="pack-panel"]')));
+  // Its worker finishes installing before the next navigation, as on a pilot's first visit.
+  await controlled(page);
 
   // Download the area in view, then draw a forecast from the device with the network cut.
   await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=9.5`);

@@ -108,8 +108,9 @@ it('registers a browser tab without packs only after its first forecast, and lea
   const next = page(false);
   vi.spyOn(performance, 'now').mockReturnValue(100);
   next.registration.waiting = next.worker;
-  await registerWorkerWhenPresented(async () => {});
-  expect(next.registration.update).toHaveBeenCalledOnce();
+  const ready = vi.fn(async () => {});
+  await registerWorkerWhenPresented(ready);
+  expect(ready).not.toHaveBeenCalled();
   next.show(false);
   next.registration.installing = next.worker;
   next.registration.dispatchEvent(new Event('updatefound'));
@@ -118,6 +119,7 @@ it('registers a browser tab without packs only after its first forecast, and lea
   next.show(true);
   expect(next.service.register).not.toHaveBeenCalled();
   expect(next.worker.postMessage).not.toHaveBeenCalled();
+  expect(next.registration.update).not.toHaveBeenCalled();
   expect(next.reload).not.toHaveBeenCalled();
 });
 
