@@ -64,6 +64,12 @@ describe('createPreviewStore', () => {
     expect(before.opacity).toBe(0.5);
     expect(store.view.intent.value.opacity).toBe(0.4);
     expect(Object.isFrozen(store.view.intent.value)).toBe(true);
+    // A patch of identical values keeps the reference and notifies nothing.
+    const notices = store.view.notices.value, wind = store.view.wind.value;
+    store.writer.notices({ scaleText: notices.scaleText, error: '' });
+    store.writer.wind({ status: wind.status, displayed: wind.displayed });
+    expect(store.view.notices.value).toBe(notices);
+    expect(store.view.wind.value).toBe(wind);
   });
 
   it('derives opacity from the theme and field: the pilot\'s choice, else the theme default', () => {

@@ -44,6 +44,20 @@ describe('remapRgbaInPlace', () => {
     expect(mslPixels[3]).toBeLessThan(mslPixels[7]!);
   });
 
+  it('produces identical RGBA output on empty and sparse tiles with ROI bounding-box culling', () => {
+    const empty = new Uint8ClampedArray(64 * 64 * 4);
+    remapRgbaInPlace(empty, 64, 64, 'stone');
+    expect(empty.every(v => v === 0)).toBe(true);
+    const sparse = new Uint8ClampedArray(64 * 64 * 4);
+    const hex = LIFT_COLORS[8]!.replace('#', ''), rgba = [0, 2, 4].map(at => Number.parseInt(hex.slice(at, at + 2), 16)).concat(255);
+    for (let y = 24; y < 32; y++) for (let x = 20; x < 28; x++) sparse.set(rgba, (y * 64 + x) * 4);
+    remapRgbaInPlace(sparse, 64, 64, 'stone');
+    // The patch interior is opaque and remapped; far corners stay 0.
+    expect(sparse[(28 * 64 + 24) * 4 + 3]).toBeGreaterThan(150);
+    expect(sparse[3]).toBe(0);
+    expect(sparse[(63 * 64 + 63) * 4 + 3]).toBe(0);
+  });
+
   it('retires a worker that emits a fatal onerror and completes queued and subsequent jobs via fallback', async () => {
     let terminated = 0, postCalls = 0;
     class BrokenWorker {

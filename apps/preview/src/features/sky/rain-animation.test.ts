@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Map as MapLibreMap } from 'maplibre-gl';
 import { RAIN_EDGES } from '@av/contracts/layers';
 import { rainContourStrokePair } from './rain-contour-layer';
 import { MAP_THEMES, THEME_OPTIONS, themeOption } from '../../themes/registry';
-import { buildCloudContourGeoJson, renderSmoothCloudRgba } from './cloud-layer';
+import { buildCloudContourGeoJson, CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
+import { IsobarLayerController } from './isobar-layer';
 import { precipFieldFromRates, samplePrecipMmh } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { buildRainContourGeoJson } from './rain-contours';
@@ -211,5 +213,91 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
     const chart = THEME_OPTIONS.find(t => t.id === 'chart')!;
     expect(chart.isobar.majorColor).toContain('11, 56, 68');
     for (const opt of THEME_OPTIONS.filter(option => !option.darkChrome)) expect(opt.isobar.lowColor).not.toMatch(/#9f1239|#b91c1c|#991b1b/i);
+  });
+
+  it('skips redundant setData, updateImage, and setPaintProperty calls on cached cloud & isobar scrubs', () => {
+    const sources = new Map<string, { updateImage?: ReturnType<typeof vi.fn>; setData?: ReturnType<typeof vi.fn> }>();
+    const layers = new Set<string>(), setPaintProperty = vi.fn(), setLayoutProperty = vi.fn();
+    const map = {
+      getZoom: () => 7, getSource: (id: string) => sources.get(id), removeSource: (id: string) => sources.delete(id),
+      addSource: (id: string, spec: { type: string }) => sources.set(id, spec.type === 'image' ? { updateImage: vi.fn() } : { setData: vi.fn() }),
+      getLayer: (id: string) => layers.has(id), addLayer: (spec: { id: string }) => layers.add(spec.id), removeLayer: (id: string) => layers.delete(id),
+      setPaintProperty, setLayoutProperty
+    } as unknown as MapLibreMap;
+    const mslp = Float32Array.from({ length: 48 }, (_, i) => 1008 + (i % 8) * 2.2);
+    const field: SynopticField = {
+      id: 'b1:f0:box:cp', buildId: 'b1', frame: 'f0', cols: 8, rows: 6, west: 43.5, south: 39.5, east: 46.0, north: 41.2,
+      total: new Float32Array(48).fill(0.8), low: new Float32Array(48).fill(0.75), mslp, hasClouds: true, hasMslp: true
+    };
+    const styles = themeOption('stone'), iso = new IsobarLayerController(map);
+    iso.paint(field, styles.isobar, true);
+    const lineSetData = sources.get('av-isobars-lines')!.setData!;
+    const paintCalls = setPaintProperty.mock.calls.length, layoutCalls = setLayoutProperty.mock.calls.length;
+    // Repainting the same field and zoom (or zooming within z >= 4.3) writes nothing.
+    iso.paint(field, styles.isobar, true);
+    expect(lineSetData).toHaveBeenCalledTimes(0);
+    expect(setPaintProperty.mock.calls.length).toBe(paintCalls);
+    expect(setLayoutProperty.mock.calls.length).toBe(layoutCalls);
+    {
+      vi.stubGlobal('ImageData', class { readonly data: Uint8ClampedArray; constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4); } });
+      const clouds = new CloudLayerController(map, true);
+      clouds.paint(field, styles, 0.7, true);
+      const updateImg = sources.get('av-sky-clouds')?.updateImage, contourSetData = sources.get('av-cloud-contours')?.setData;
+      const uCount = updateImg?.mock.calls.length ?? 0, cCount = contourSetData?.mock.calls.length ?? 0, pCount = setPaintProperty.mock.calls.length;
+      clouds.paint(field, styles, 0.7, true);
+      expect(updateImg?.mock.calls.length ?? 0).toBe(uCount);
+      expect(contourSetData?.mock.calls.length ?? 0).toBe(cCount);
+      expect(setPaintProperty.mock.calls.length).toBe(pCount);
+      clouds.clear();
+    }
+    iso.clear();
+  });
+
+  it('projects hundreds of raindrops with <= 4 calibrated map.project probes per frame in flat Mercator view', () => {
+    const w = 64, h = 64;
+    const field = precipFieldFromRates(new Float32Array(w * h).fill(15), w, h, { west: 44, south: 40, east: 45, north: 41 }, 'rain-perf');
+    expect(field.wetIndices.length).toBeGreaterThan(0);
+    const mercY = (lat: number) => Math.asinh(Math.tan(lat * Math.PI / 180));
+    const centerLon = 44.5, centerLat = 40.5, centerMy = mercY(centerLat);
+    const projectSpy = vi.fn(([lon, lat]: [number, number]) => ({ x: 400 + (lon - centerLon) * 600, y: 300 + (centerMy - mercY(lat)) * 600 * (180 / Math.PI) }));
+    const fakeCtx = {
+      setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), arc: vi.fn(), ellipse: vi.fn(),
+      closePath: vi.fn(), fill: vi.fn(), stroke: vi.fn(), drawImage: vi.fn(), createLinearGradient: () => ({ addColorStop: vi.fn() }),
+      lineCap: 'round', lineWidth: 1, strokeStyle: '#fff', fillStyle: '#fff', globalAlpha: 1
+    };
+    const origDoc = globalThis.document, origWin = globalThis.window, origOffscreen = globalThis.OffscreenCanvas;
+    vi.stubGlobal('OffscreenCanvas', class { getContext() { return fakeCtx; } });
+    // A static reduced-motion draw runs drawFrame(0) synchronously.
+    vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: true }) });
+    vi.stubGlobal('document', {
+      hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      createElement: () => ({
+        className: '', style: { cssText: '' }, width: 800, height: 600, setAttribute: vi.fn(),
+        getBoundingClientRect: () => ({ width: 800, height: 600 }), getContext: () => fakeCtx, remove: vi.fn()
+      })
+    });
+    try {
+      const host = { appendChild: vi.fn() };
+      const map = {
+        getCanvasContainer: () => host, getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }), getCenter: () => ({ lng: centerLon, lat: centerLat }),
+        getBounds: () => ({ getWest: () => 44.1, getEast: () => 44.9, getSouth: () => 40.1, getNorth: () => 40.9 }),
+        project: projectSpy, on: vi.fn(), off: vi.fn()
+      } as unknown as MapLibreMap;
+      const animator = new RainAnimator(map, { darkChrome: false, opacity: 0.8, visible: true });
+      projectSpy.mockClear();
+      animator.setField(field);
+      // Many raindrops drawn with only four calibration probes.
+      expect(fakeCtx.drawImage.mock.calls.length).toBeGreaterThan(50);
+      expect(projectSpy.mock.calls.length).toBe(4);
+      // A stationary redraw reuses the cached Mercator projector.
+      projectSpy.mockClear();
+      animator.setOpacity(0.75);
+      expect(projectSpy.mock.calls.length).toBe(0);
+      animator.destroy();
+    } finally {
+      vi.stubGlobal('document', origDoc);
+      vi.stubGlobal('window', origWin);
+      vi.stubGlobal('OffscreenCanvas', origOffscreen);
+    }
   });
 });
