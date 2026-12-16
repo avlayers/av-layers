@@ -51,10 +51,22 @@ function evalExpr(expr: unknown, zoom: number, props: Record<string, unknown>): 
   const ev = (e: unknown) => evalExpr(e, zoom, props);
   switch (op) {
     case 'zoom': return zoom;
+    case 'geometry-type': return 'Polygon';
     case 'get': return props[rest[0] as string];
+    case 'literal': return rest[0];
+    case 'to-string': return String(ev(rest[0]) ?? '');
+    case 'upcase': return String(ev(rest[0])).toUpperCase();
+    case 'slice': return String(ev(rest[0])).slice(ev(rest[1]) as number, rest[2] === undefined ? undefined : ev(rest[2]) as number);
+    case 'in': {
+      const needle = ev(rest[0]), haystack = ev(rest[1]);
+      return Array.isArray(haystack) ? haystack.includes(needle) : String(haystack).includes(String(needle));
+    }
+    case '==': return ev(rest[0]) === ev(rest[1]);
     case '<=': return (ev(rest[0]) as number) <= (ev(rest[1]) as number);
     case '!=': return ev(rest[0]) !== ev(rest[1]);
+    case '!': return !ev(rest[0]);
     case 'all': return rest.every(e => Boolean(ev(e)));
+    case 'any': return rest.some(e => Boolean(ev(e)));
     case '*': return (ev(rest[0]) as number) * (ev(rest[1]) as number);
     case 'min': return Math.min(...rest.map(e => ev(e) as number));
     case 'case': {
@@ -138,6 +150,33 @@ describe('AirspaceChannel', () => {
       map.specs['av-airspace-line-label']!.minzoom,
       map.specs['av-airspace-point-label']!.minzoom
     ]).toEqual([7, 7, 7, 10, 10, 10]);
+  });
+
+  it('excludes legacy NZ CFZ polygons and routes legacy NZ MBZ polygons to dash', async () => {
+    const { map } = await shown();
+    const matches = (id: string, props: Record<string, unknown>) => Boolean(evalExpr(map.specs[id]!.filter, 10, props));
+    const cfz = { k: 'ctl', c: 'B', n: 'NZC776 QUEENSTOWN CFZ', f: '0 ft GND', lo: 0 };
+    const cfzLower = { k: 'ctl', c: 'B', n: 'nzc776 queenstown cfz', f: '0 ft GND', lo: 0 };
+    const mbz = { k: 'ctl', c: 'A', n: 'NZB978 WANAKA MBZ', f: '0 ft GND', lo: 0 };
+    const mbzLower = { k: 'ctl', c: 'A', n: 'nzb978 wanaka mbz', f: '0 ft GND', lo: 0 };
+    const missingName = { k: 'ctl', c: 'B', f: '0 ft GND', lo: 0 };
+    const nonStringName = { k: 'ctl', c: 'A', n: null, f: '0 ft GND', lo: 0 };
+    const cta = { k: 'ctl', c: 'C', n: 'NZA742 QUEENSTOWN CTA', f: '6500 ft MSL', lo: 1981 };
+    for (const id of ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edge', 'av-airspace-dash']) {
+      expect(matches(id, cfz)).toBe(false);
+      expect(matches(id, cfzLower)).toBe(false);
+    }
+    expect(matches('av-airspace-edge', mbz)).toBe(false);
+    expect(matches('av-airspace-dash', mbz)).toBe(true);
+    expect(matches('av-airspace-band', mbz)).toBe(true);
+    expect(matches('av-airspace-edge', mbzLower)).toBe(false);
+    expect(matches('av-airspace-dash', mbzLower)).toBe(true);
+    expect(matches('av-airspace-edge', missingName)).toBe(true);
+    expect(matches('av-airspace-dash', missingName)).toBe(false);
+    expect(matches('av-airspace-edge', nonStringName)).toBe(true);
+    expect(matches('av-airspace-dash', nonStringName)).toBe(false);
+    expect(matches('av-airspace-edge', cta)).toBe(true);
+    expect(matches('av-airspace-dash', cta)).toBe(false);
   });
 
   it('uses overview styling at z7 while preserving exact z8+ band widths, edge widths and opacities', async () => {

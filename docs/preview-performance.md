@@ -34,8 +34,8 @@ requires a dedicated PR explaining why and updating the table below.
 | Group | Cap set by | Why |
 | --- | --- | --- |
 | Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
-| First-forecast JS (`index.html`) | #802, 15 Dec 2026 | Launch checks, altitude reference, cell-aligned clouds, and flight windows |
-| Lazy JS (`index.html`) | #802, 15 Dec 2026 | Charts, equipment zones, parent warnings, and held point inventory |
+| First-forecast JS (`index.html`) | #880, 16 Dec 2026 | Launch checks, altitude reference, cell-aligned clouds, flight windows, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 780,069 B / 785,000 B cap) |
+| Lazy JS (`index.html`) | #880, 16 Dec 2026 | Charts, equipment zones, parent warnings, held point inventory, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 246,023 B / 250,000 B cap) |
 | [Glide](../apps/preview/src/features/glide/README.md) JS & CSS | #818, 15 Dec 2026 | On-demand calculator, map, and profile (initial: 13,877 B JS, 2,582 B CSS) |
 | Entry CSS (`index.html`) | #651, 15 Dec 2026 | Shared app tokens and startup chrome |
 | First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch header, 320 px narrow card, and rem font sizes |
@@ -43,7 +43,7 @@ requires a dedicated PR explaining why and updating the table below.
 | Worker | #651, 15 Dec 2026 | MapLibre GL worker |
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #494, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
-| Launches Lazy JS (`launches.html`) | #802, 15 Dec 2026 | Chart deck, daylight comparison, parent warnings, and bottom time bar |
+| Launches Lazy JS (`launches.html`) | #880, 16 Dec 2026 | Chart deck, daylight comparison, parent warnings, bottom time bar, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 145,077 B / 146,000 B cap, ~+80 B) |
 | Launch downloads | #622 | On-demand launch pack operations |
 | Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
 | Launches Lazy CSS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |

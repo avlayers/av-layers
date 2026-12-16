@@ -55,6 +55,11 @@ const ICAO_CLASS: Readonly<Record<number, string>> = { 0: 'A', 1: 'B', 2: 'C', 3
 /** OpenAIP `activity` reserved for hang gliding and paragliding: our pilots' own areas. */
 export const FREE_FLIGHT_ACTIVITY = 5;
 
+/** OpenAIP's NZ export files uncontrolled Class G CFZs as Class B and MBZs as Class A under type 0. */
+export const nzLegacy = (name: string, cls: string): 'cfz' | 'mbz' | null =>
+  cls === 'B' && /^NZC\d.*\bCFZ\b/i.test(name) ? 'cfz'
+    : cls === 'A' && /^NZB\d.*\bMBZ\b/i.test(name) ? 'mbz' : null;
+
 export function icaoClass(code: number): string {
   const letter = ICAO_CLASS[code];
   if (letter === undefined) throw new Error(`unknown OpenAIP icaoClass ${code}`);
