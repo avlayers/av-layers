@@ -40,9 +40,8 @@ type ReadyRow = Extract<ModelDaysRow, { state: 'ready' }>;
 const NO_VALUE = '—';
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
-/** The hour view's column labels, with what each holds. */
-const HOUR_COLUMNS = [['Stars', 'Stars and hazards, as on the card; CAPE not read'], ['Climb', 'Climb, over the top of lift or cloud base'],
-  ['BL wind / G10m', 'Boundary-layer mean wind, over the 10 m gust'], ['Rain', 'Rain over the frame\'s interval']] as const;
+/** The hour view's column labels; the first column's title says what it holds. */
+const HOUR_COLUMNS = ['Stars', 'Climb', 'BL wind / G10m', 'Rain'];
 
 /**
  * Compare models at one point. First at the selected hour: each model's stars and hazard glyphs (`assessHour`, as the
@@ -156,7 +155,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       return node;
     };
     first.append(...at === null ? ['Model'] : [view(time(at), true), view('Peaks', false)]);
-    head.append(first, ...byHour ? HOUR_COLUMNS.map(([text, title]) => Object.assign(element('th', text), { title })) : days.map(day => element('th', formatShortDayLabel(day))));
+    head.append(first, ...byHour ? HOUR_COLUMNS.map((text, i) => Object.assign(element('th', text), { title: i ? '' : 'Stars and hazards; CAPE not read' })) : days.map(day => element('th', formatShortDayLabel(day))));
     table.createTHead().append(head);
     const ready = shown.flatMap(row => row.state === 'ready' ? [row] : []);
     // Hazard hours never hold the strongest climb.
