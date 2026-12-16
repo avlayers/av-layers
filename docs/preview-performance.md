@@ -35,13 +35,13 @@ requires a dedicated PR explaining why and updating the table below.
 | --- | --- | --- |
 | Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
 | First-forecast JS (`index.html`) | #880, 16 Dec 2026 | Launch checks, altitude reference, cell-aligned clouds, flight windows, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 780,069 B / 785,000 B cap) |
-| Lazy JS (`index.html`) | #880, 16 Dec 2026 | Charts, equipment zones, parent warnings, held point inventory, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 246,023 B / 250,000 B cap) |
+| Lazy JS (`index.html`) | #904, 16 Dec 2026 | Charts, equipment zones, parent warnings, held point inventory, NZ CFZ/MBZ legacy tile reconciliation, model comparison (#896), Wave mode (#901) and delayed-launch strip (#902) (Linux CI: 251,247 B / 253,000 B cap) |
 | [Glide](../apps/preview/src/features/glide/README.md) JS & CSS | #900, 16 Dec 2026 | On-demand calculator, map, and profile, plus back-button history from #884 (Linux CI: 15,125 B / 15,500 B JS cap; CSS 2,705 B / 2,800 B) |
 | Airspace inspector JS & CSS | #722, 16 Dec 2026 | On-demand orthographic cross-section and top-down compass ring (12,000 B JS, 1,000 B CSS) |
 | Wave transect JS | #337, 16 Dec 2026 | On-demand fixed-hour mountain-wave cross-section and `/transect` reader in Route Planner Wave mode (6,500 B JS) |
 | Entry CSS (`index.html`) | #894, 16 Dec 2026 | Shared app tokens and startup chrome, plus larger mobile touch targets and sunlight contrast (#895), model comparison (#896), wind-height labels (#898) and star-rating v15 (#899) (Linux CI: 14,202 B / 14,500 B cap) |
 | First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch header, 320 px narrow card, and rem font sizes |
-| Lazy CSS (`index.html`) | #651, 15 Dec 2026 | Windgram, route, airspace, and offline pack styles |
+| Lazy CSS (`index.html`) | #904, 16 Dec 2026 | Windgram, route, airspace, and offline pack styles, plus #901 Wave mode and #902 delayed-launch strip (Linux CI: 16,930 B / 17,500 B cap) |
 | Worker | #651, 15 Dec 2026 | MapLibre GL worker |
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #884, 16 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, `?region=` sync, and `history.back()` navigation (Linux CI: 65,041 B / 66,000 B cap) |
