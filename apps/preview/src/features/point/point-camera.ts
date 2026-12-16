@@ -84,13 +84,17 @@ export function computePointRevealTarget(input: PointRevealGeometry): [number, n
     return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 10 ? null : [targetX, targetY];
   }
 
+  const estimatedCardWidth = Math.min(820, Math.max(240, viewport.width - rightClearance - 24));
+  const estimatedCardHeight = Math.min(440, Math.round(Math.min(viewport.height * 0.44, viewport.height - bottomClearance - 82)));
+  const estimatedLeft = Math.max(12, Math.round((viewport.width - estimatedCardWidth) / 2));
+  const estimatedBottom = viewport.height - bottomClearance - 8;
   const effectiveCard: ScreenBox = hasRenderedChart
     ? cardRect!
     : {
-        left: 12,
-        top: 74,
-        right: Math.min(662, viewport.width - 64),
-        bottom: Math.min(viewport.height - 84, 486),
+        left: estimatedLeft,
+        top: Math.max(minY + 60, estimatedBottom - estimatedCardHeight),
+        right: Math.min(viewport.width - 12, estimatedLeft + estimatedCardWidth),
+        bottom: estimatedBottom,
       };
 
   const cardPad = 20;
@@ -102,18 +106,11 @@ export function computePointRevealTarget(input: PointRevealGeometry): [number, n
   const nearEdge = pointPx.x < minX || pointPx.x > maxX || pointPx.y < minY || pointPx.y > maxY;
   if (!underCard && !nearEdge) return null;
 
-  let targetX = clamp(pointPx.x, minX + 16, maxX - 16);
-  let targetY = clamp(pointPx.y, minY + 16, maxY - 16);
-
-  if (underCard) {
-    const openLeft = effectiveCard.right + 36;
-    if (maxX - openLeft >= 80) {
-      targetX = Math.round(openLeft + (maxX - openLeft) * 0.42);
-      targetY = clamp(pointPx.y, minY + 20, maxY - 20);
-    } else if (maxY - (effectiveCard.bottom + 28) >= 60) {
-      targetY = Math.round((effectiveCard.bottom + 28 + maxY) / 2);
-    }
-  }
+  const usableBottom = Math.max(minY + 44, effectiveCard.top - cardPad);
+  const targetX = clamp(pointPx.x, minX + 16, maxX - 16);
+  const targetY = underCard
+    ? Math.round((minY + usableBottom) / 2)
+    : clamp(pointPx.y, minY + 16, maxY - 16);
 
   return Math.hypot(Math.round(pointPx.x - targetX), Math.round(pointPx.y - targetY)) < 10 ? null : [targetX, targetY];
 }

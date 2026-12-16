@@ -35,7 +35,7 @@ function Badge({ reading, stars, units }: { reading: ParentReading; stars?: Poin
     <button type="button" class="parent-check" data-warning={known || undefined} popovertarget="parent-run"
       aria-label={detail} onClick={event => event.stopPropagation()}>
       {model} {known ? hazards.filter(h => !childItems.some(c => c.glyph === h.glyph)).map(h =>
-        <Glyph key={h.glyph} id={h.glyph} width={14} height={14} />) : '?'}
+        <Glyph key={h.glyph} id={h.glyph} width={12} height={12} />) : '?'}
       {known && wind}
     </button>
     <span popover="auto" id="parent-run" class="parent-run">{detail}</span>
