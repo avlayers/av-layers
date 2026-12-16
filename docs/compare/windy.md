@@ -55,7 +55,7 @@ and [Windy](https://www.windy.com/-18.887/-41.915/airgram?-18.887,-41.915,9).
 |---|---|---|
 | Thermals | Climb (m/s), top MSL or above ground, stars | Top height with cloud icons |
 | Steps, free | Hourly for 24–48 h, then 3-hourly; hourly throughout on RRFS and WRF | 3-hourly; hourly with Premium |
-| Horizon | Maps 1–3½ days by model; GFS points 7 | Maps about 6 days free, 15 with Premium |
+| Horizon | Maps 1½–3½ days by model; GFS points 7 | Maps about 6 days free, 15 with Premium |
 | Launches | Wind sectors against the forecast wind | 12,100+ paragliding spots |
 | Route | Profile, arrival times, XCTrack, `.cup`, `.gpx`, `.kml` | VFR route planner, Premium |
 | Airspace | Map switch | Web plugin; absent from the apps |

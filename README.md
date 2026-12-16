@@ -1,86 +1,98 @@
 # AV Layers
 
-Maps, native weather samples and full atmospheric profiles for GFS, ICON-EU,
-ICON (New Zealand), RRFS, HRDPS and av-wrf. A batch job builds immutable
-forecast files; an API serves them to map clients and Windgrams.
+Forecast maps, point samples, and atmospheric profiles for GFS, ICON-EU, ICON
+(New Zealand), RRFS, HRDPS, and av-wrf. A batch pipeline builds immutable
+forecast files in R2; a Cloudflare Worker serves them to the web app
+([Windmark](https://www.windmark.app)) and API clients.
 
-The forecast workflow runs the [configured models](packages/contracts/config/models.json)
-in parallel; their source profiles select NOAA, DWD, ECCC or av-wrf inputs. Whole-domain
-terrain columns derive MSL and AGL lift; see [science](docs/science.md#terrain-columns).
-Coverage excludes Russia, China, Antarctica, Greenland and most of Africa; GFS
-covers South Africa, Namibia, Botswana, Lesotho, eSwatini, Zimbabwe, Kenya,
-Tanzania, Morocco, Western Sahara and Tunisia. See
-[deployments](docs/status.md) for live applications and runs.
+Configured models live in [models.json](packages/contracts/config/models.json).
+Whole-domain terrain columns derive MSL and AGL lift
+([science](docs/science.md#terrain-columns)). Live deployments and runs are
+listed in [deployments](docs/status.md).
+
+Coverage spans 55°S–65°N outside Russia, China, Antarctica, Greenland, and most
+of Africa (GFS includes South Africa, Namibia, Botswana, Lesotho, eSwatini,
+Zimbabwe, Kenya, Tanzania, Morocco, Western Sahara, and Tunisia).
 
 ## For pilots
 
-Open [www.windmark.app](https://www.windmark.app) on a phone or desktop; add it to the home screen to keep offline areas.
-Report a forecast that missed with the [forecast form](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml),
-or a fault with the [bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml). Both are linked from About in the app's ⋯ menu.
+Open [www.windmark.app](https://www.windmark.app) (the hosted AV Layers app) on
+phone or desktop; add it to the home screen to keep offline areas. Report
+forecast misses with the
+[forecast form](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
+and defects with the
+[bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
+(also linked from **About** in the app's `⋯` menu).
 
 ## Quick start
 
-Use the pnpm version in [package.json](package.json). Run from the repository root:
+Use the pnpm version pinned in [package.json](package.json):
 
 ```sh
 pnpm install
 pnpm dev
 ```
 
-This starts the local API and map with generated test data. Open the URL printed
-by the development server. To build a real forecast, follow
-[the forecast setup guide](docs/development.md#build-a-real-forecast).
-The [terrain example](docs/development.md#terrain-refinement) uses
-`--terrain-catalog-ref` and `--terrain-store-dir` for a local DEM store.
+`pnpm dev` builds a synthetic forecast, seeds local R2 state, and starts the
+local API and preview map. See
+[local development](docs/development.md#build-a-real-forecast) to build a real
+forecast.
 
 ## Development checks
 
-Complete [setup](docs/development.md#setup) in each new worktree.
-Run `pnpm test` while working. `pnpm test:integration` exercises local workerd
-and the slowest build scenarios (`*.integration.test.ts`). Run
-`pnpm verify` for lint, workflow lint (pinned `actionlint`), types, unused code
-(`knip`), both suites and app builds. CI runs verify, integration and the
-browser smokes as parallel jobs.
+Complete [setup](docs/development.md#setup) in each new worktree:
 
-For a structural change, compare against a checkout of `main`:
-`pnpm api-golden --baseline ../main` checks every API route and
-`pnpm visual-check --baseline ../main --out output/visual` compares map screenshots
-for every theme, and `pnpm preview:screens` compares preview chrome states
-against `origin/main` pixel for pixel.
+- `pnpm test`: unit tests.
+- `pnpm test:integration`: local `workerd` and slow build scenarios.
+- `pnpm verify`: lint, workflow lint (`actionlint`), typecheck, `knip`,
+  `docs:check`, builds, and both test suites.
 
-[Local development](docs/development.md) covers test data and server options.
+See [tests and builds](docs/development.md#tests-and-builds) for browser smokes
+and structural comparison checks (`api-golden`, `visual-check`,
+`preview:screens`).
 
 ## Project layout
 
-- [apps/batch](apps/batch/README.md): adapts weather sources and builds forecast files.
-- [apps/api](apps/api/README.md): serves forecast manifests, tiles, and point samples.
-- [apps/preview](apps/preview/README.md): standalone map.
-- [packages/contracts](packages/contracts/README.md): wire schemas and shared forecast definitions.
-- [packages/client](packages/client/README.md): pinned API requests and map transport.
-- [packages/forecast](packages/forecast/README.md): frame derivation, grid sampling, and sample-pack layout.
-- [packages/solar](packages/solar/README.md): solar position, sunrise/sunset, and grid daylight checks.
-- [packages/thermodynamics](packages/thermodynamics/README.md): dry-air thermodynamics and parcel equations.
-- [packages/soaring](packages/soaring/README.md): thermal lift depth and updraft calculations.
-- [packages/windgram](packages/windgram/README.md): point windgram chart, scene, and height inspector.
+[Architecture](docs/architecture.md#workspace-map) owns the workspace map:
 
-## More information
+- `apps/`: `batch` (source adapters and builds), `api` (Cloudflare Worker),
+  `preview` (MapLibre GL map and `/launches`), and `archive` (historical
+  extraction).
+- `packages/`: `contracts`, `client`, `forecast`, `solar`, `thermodynamics`,
+  `soaring`, and `windgram`.
 
-- [Compare](docs/compare/README.md): AV Layers beside Windy, meteoblue, SkySight and other soaring forecasts.
-- [Data guide](docs/data.md): units, coverage, forecast times, and missing values.
-- [Science](docs/science.md): how lift and precipitation are calculated.
-- [Development](docs/development.md): working on the code.
-- [Operations](docs/operations.md): publishing forecasts and deploying the apps.
-- [Runbook](docs/runbook.md): what to do when production breaks.
-- [Deployments](docs/status.md): live applications and build history.
-- [Decisions](docs/decisions/README.md): licence, libraries versus in-repo code, and map themes.
-- [Roadmap](docs/roadmap.md): planned work synced with open issues.
-- [Issues](docs/issues.md): titles, labels, priorities, and agent-ready issue specs.
-- [Contributing](CONTRIBUTING.md): the contributor licence agreement and pull requests.
+## Documentation
 
-Source data and third-party license notices are in
+- [Architecture](docs/architecture.md): workspace map, pipeline, and storage.
+- [Reference](docs/reference.md): generated CLI options, configured models,
+  layers, methods, and API routes.
+- [Data guide](docs/data.md): layers, units, coverage, time windows, and on-disk
+  formats.
+- [Science](docs/science.md): lift, terrain columns, convergence, stars, storms,
+  and clouds.
+- [Development](docs/development.md): local setup, builds, tests, and
+  troubleshooting.
+- [Operations](docs/operations.md): GitHub Actions builds, deploys, rollbacks,
+  and archival.
+- [Runbook](docs/runbook.md): production incident procedures.
+- [Serving budgets](docs/serving-budgets.md): API and browser cache, memory, and
+  request limits.
+- [Preview performance](docs/preview-performance.md): scrub/byte benchmarks,
+  offline packs, and bundle caps.
+- [Extensions](docs/extensions.md): adding models, protocols, layers, and format
+  versions.
+- [Deployments](docs/status.md): live URLs and workflow history.
+- [Decisions](docs/decisions/README.md): architecture decision records.
+- [Compare](docs/compare/README.md): AV Layers beside Windy, meteoblue,
+  SkySight, and other soaring tools.
+- [Roadmap](docs/roadmap.md) & [Issues](docs/issues.md): planned work and issue
+  conventions.
+- [Contributing](CONTRIBUTING.md): CLA, setup, and PR checklist.
+
+Source data and third-party notices live in
 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ## License
 
 [AGPL-3.0-only](LICENSE). Contributions are accepted under the
-[contributor licence agreement](CLA.md); see [contributing](CONTRIBUTING.md).
+[Contributor License Agreement](CLA.md); see [contributing](CONTRIBUTING.md).

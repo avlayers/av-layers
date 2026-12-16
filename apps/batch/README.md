@@ -1,36 +1,30 @@
-# Forecast builder
+# `@av/batch`
 
-Builds v5 forecast manifests, numeric `map-data` chunks, point samples, and atmospheric profiles.
+Builds v5 forecast manifests, numeric `map-data` chunks, point samples, and
+atmospheric profiles.
 
 ```sh
 AV_NUMERIC_WIND=true pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
   --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
+pnpm test apps/batch
+pnpm test:integration apps/batch
 ```
 
-The command prints the manifest path under `output/builds/gfs/`. Set `--cycle`
-to select a UTC run. Without a local terrain store the builder reads terrain
-from R2. [Local setup and preview](../../docs/development.md#build-a-real-forecast).
-
-## Check inputs and capacity
-
-```sh
-pnpm capacity --model icon-eu
-pnpm input:proof --model icon-eu --cache-dir .cache/icon-eu
-```
-
-The [capacity report](src/capacity.ts) estimates memory and
-retained bytes before downloading weather. Use `--cadence-hours` to model a
-different publishing interval. `performance.json` records observed grid sizes
-and resource use. `--help` prints every command and option. A bad flag, command
-or model prints one line and exits 2; `capacity` exits 1 over budget.
+Prints the manifest path under `output/builds/gfs/`. Pass `--cycle` for a
+specific UTC run; omit `--terrain-store-dir` to read terrain from R2. Full local
+workflow and `capacity` / `input:proof` examples live in
+[local development](../../docs/development.md#build-a-real-forecast) and the
 [CLI reference](../../docs/reference.md#batch-cli).
+
+`pnpm capacity` exits `1` over budget; bad flags, commands, or models exit `2`.
+`performance.json` records observed grid sizes and resource use.
 
 ## Parallel builds
 
-The [forecast workflow](../../.github/workflows/forecast.yml) prepares cached
-terrain, freezes the cycle and input hashes, and dispatches one job per frame
-group. Workers upload numeric map data and sample shards. Assembly verifies
-the complete set of receipts before updating the latest pointer.
+[forecast.yml](../../.github/workflows/forecast.yml) prepares cached terrain,
+freezes the cycle and input hashes, and dispatches one job per frame group.
+Workers upload numeric map data and sample shards; assembly verifies every
+receipt before updating the latest pointer.
 
 ```mermaid
 flowchart LR
@@ -40,19 +34,20 @@ flowchart LR
   publish --> api[Verify live API]
 ```
 
-The workflow retains the plan, coverage, and receipts. Use
-[operations](../../docs/operations.md) to resume, roll back, or clean up a build.
+See [operations](../../docs/operations.md) to resume, roll back, or clean up a
+build.
 
-## Ownership
+## Source layout
 
-- [Providers](src/providers.ts) select and normalize weather inputs.
-- [Whole-domain frames](src/whole-domain/frames.ts) derive and pack layers.
-- [Parallel builds](src/parallel.ts) plan and assemble shards. [Build receipts](src/build-receipts.ts) verify uploads.
-- [Publication](src/publication.ts) validates objects and commits the latest pointer.
-
-## Tests
-
-```sh
-pnpm test apps/batch
-pnpm test:integration apps/batch
-```
+- [src/providers.ts](src/providers.ts): selects and normalizes weather source
+  adapters ([indexed-grib](src/indexed-grib/README.md),
+  [split-grib](src/split-grib/README.md), [wrf-zarr](src/wrf-zarr/README.md)).
+- [src/terrain/](src/terrain/README.md): Copernicus GLO-90 import and sparse DEM
+  preparation.
+- [src/whole-domain/frames.ts](src/whole-domain/frames.ts): derives and packs
+  layers.
+- [src/parallel.ts](src/parallel.ts) & [src/build-receipts.ts](src/build-receipts.ts):
+  plans/assembles shards and verifies uploads.
+- [src/publication.ts](src/publication.ts): validates objects and commits the
+  latest pointer.
+- [src/capacity.ts](src/capacity.ts): build memory and storage budgets.
