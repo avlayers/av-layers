@@ -72,7 +72,7 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     const sources: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];
     const source = vi.fn(() => {
       const created = {
-        load: vi.fn().mockResolvedValue('empty'), loadHeights: vi.fn(), sample: vi.fn(), dispose: vi.fn()
+        load: vi.fn(() => new Promise(() => {})), loadHeights: vi.fn(), sample: vi.fn(), dispose: vi.fn()
       };
       sources.push(created);
       return created as unknown as WindDataSource;

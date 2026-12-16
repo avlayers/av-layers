@@ -65,34 +65,49 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
   }
 });
 
-it('reuses one WindDataSource per priority and disposes each once on dispose()', async () => {
-  const makeSource = () => ({
-    load: vi.fn().mockResolvedValue('ready'),
-    loadHeights: vi.fn().mockResolvedValue(undefined),
-    sample: vi.fn(() => ({ u: 2, v: 0, status: 'valid' })),
-    dispose: vi.fn()
-  }) as unknown as WindDataSource;
-  const fg = makeSource(), bg = makeSource();
-  const sourceFor = vi.fn((priority: 'foreground' | 'background') => priority === 'foreground' ? fg : bg);
+it('disposes completed WindDataSource claims immediately and cancels in-flight reads on dispose()', async () => {
+  const created: Array<{ dispose: ReturnType<typeof vi.fn> }> = [];
+  const makeSource = (load: ReturnType<typeof vi.fn>) => {
+    const source = {
+      load,
+      loadHeights: vi.fn().mockResolvedValue(undefined),
+      sample: vi.fn(() => ({ u: 2, v: 0, status: 'valid' })),
+      dispose: vi.fn()
+    };
+    created.push(source);
+    return source as unknown as WindDataSource;
+  };
+  let resolveLoad!: (value: 'ready') => void;
+  const sourceFor = vi.fn(() => makeSource(
+    created.length === 0 ? vi.fn().mockResolvedValue('ready') : vi.fn(() => new Promise<'ready'>(resolve => { resolveLoad = resolve; }))
+  ));
   const build = {
-    manifest: { frames: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }] }
+    manifest: { frames: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }
   } as unknown as PinnedBuild;
   const hours = launchHours(sourceFor, build, { lat: 46, lon: 6 });
   const { signal: active } = new AbortController();
 
+  // Completed reads dispose their WindDataSource immediately so cache claims are released.
   expect(await hours.read('a', active, 'foreground')).not.toBeNull();
-  expect(await hours.read('b', active, 'foreground')).not.toBeNull();
-  expect(await hours.read('c', active, 'background')).not.toBeNull();
-  expect(await hours.read('d', active, 'background')).not.toBeNull();
-  expect(sourceFor).toHaveBeenCalledTimes(2);
-  expect(fg.dispose).not.toHaveBeenCalled();
-  expect(bg.dispose).not.toHaveBeenCalled();
+  expect(created[0]!.dispose).toHaveBeenCalledOnce();
+  // Cached reads reuse hours.winds without creating a new WindDataSource.
+  expect(await hours.read('a', active, 'foreground')).not.toBeNull();
+  expect(sourceFor).toHaveBeenCalledTimes(1);
 
+  // Mid-flight dispose() immediately disposes the in-flight WindDataSource and resolves read() to null.
+  const pending = hours.read('b', active, 'background');
+  expect(created).toHaveLength(2);
+  expect(created[1]!.dispose).not.toHaveBeenCalled();
   hours.dispose();
   hours.dispose();
-  expect(fg.dispose).toHaveBeenCalledOnce();
-  expect(bg.dispose).toHaveBeenCalledOnce();
-  expect(await hours.read('e', active, 'foreground')).toBeNull();
+  expect(created[1]!.dispose).toHaveBeenCalledOnce();
+  resolveLoad('ready');
+  expect(await pending).toBeNull();
+  expect(created[1]!.dispose).toHaveBeenCalledOnce();
+  expect(hours.winds.has('b')).toBe(false);
+
+  // Post-dispose reads return null without creating a new WindDataSource.
+  expect(await hours.read('c', active, 'foreground')).toBeNull();
   expect(sourceFor).toHaveBeenCalledTimes(2);
 });
 

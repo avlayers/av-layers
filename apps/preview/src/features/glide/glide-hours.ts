@@ -17,29 +17,29 @@ type Priority = 'foreground' | 'background';
 export function launchHours(sourceFor: (priority: Priority) => WindDataSource, build: PinnedBuild, at: GeoPoint) {
   const frames = renderedFrames(build.manifest);
   const winds = new Map<string, WindField>();
-  const sources = new Map<Priority, WindDataSource>();
+  const active = new Set<WindDataSource>();
   let disposed = false;
   async function read(frame: string, signal: AbortSignal, priority: Priority) {
     if (disposed || signal.aborted) return null;
     const cached = winds.get(frame);
     if (cached) return cached;
-    let source = sources.get(priority);
-    if (!source) {
-      source = sourceFor(priority);
-      sources.set(priority, source);
-    }
+    const source = sourceFor(priority);
+    active.add(source);
     try {
       const field = await windField(source, build, frame, at, signal);
       if (!field || disposed || signal.aborted) return null;
       lruSet(winds, frame, field, 32);
       return field;
     } catch { return null; }
+    finally {
+      if (active.delete(source)) source.dispose();
+    }
   }
   function dispose() {
     if (disposed) return;
     disposed = true;
-    for (const source of sources.values()) source.dispose();
-    sources.clear();
+    for (const source of active) source.dispose();
+    active.clear();
   }
   return { frames, read, winds, arrivals: new Map<string, number | null>(), dispose };
 }
