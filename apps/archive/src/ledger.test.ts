@@ -474,21 +474,29 @@ describe('immutable ledger checkpoints', () => {
     expect((await archive.list(`${root}checkpoints/`))).toHaveLength(2);
   });
 
-  it('skips segment listing on closed gapless confirmed historical epochs', async () => {
+  it('drains trailing segments written before epoch rollover and then skips closed gapless confirmed historical epochs', async () => {
     const { archive, pointer, segment, receipt, drain, cold } = fixture();
     await segment(1, 1);
     await segment(1, 2);
     await receipt(1, 1);
     await receipt(1, 2);
     await drain();
+    // Write a trailing epoch-1 segment after the epoch-1 checkpoint and roll over to epoch 2.
+    await segment(1, 3);
+    await receipt(1, 3);
     pointer(2, [activation(1, BUILD_B)]);
-    await drain();
+    const rolled = await drain();
+    expect(rolled).toMatchObject({ epoch: 2, highestContiguousSeq: 1, confirmationsCopied: 1, gaps: [] });
+    const [latest] = await archive.list(`${root}checkpoints/seq-`, undefined, { limit: 1 });
+    const snapshot = JSON.parse(zstdDecompressSync(archive.raw.get(latest!.key)!.bytes).toString());
+    expect(snapshot.epochs[0]).toMatchObject({ epoch: 1, highestContiguousSeq: 3 });
+    expect(await drain()).toEqual(await cold());
+    // Now that epoch 2 is checkpointed, closed gapless confirmed epoch 1 requires zero segment list calls.
     const list = vi.spyOn(archive, 'list');
     expect(await drain()).toMatchObject({ epoch: 2, highestContiguousSeq: 1, gaps: [] });
     expect(list.mock.calls.map(([prefix]) => prefix)).not.toContain(`${root}segments/1-`);
     expect(list.mock.calls.map(([prefix]) => prefix)).toContain(`${root}segments/2-`);
     list.mockRestore();
-    expect(await drain()).toEqual(await cold());
   });
 
   it('rejects a checkpoint with a valid digest but an unrelated cursor', async () => {

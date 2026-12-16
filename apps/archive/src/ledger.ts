@@ -216,6 +216,7 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
   for (let attempt = 0; attempt < 4; attempt++) {
     signal?.throwIfAborted();
     const state = await readCheckpoint(archiveStore, environment, model, signal);
+    const checkpointedMaxEpoch = state.epochs.at(-1)?.epoch ?? 0;
     const pointer = await readLivePointer(liveStore, model, signal);
     const epochs = new Map(state.epochs.map(cursor => [cursor.epoch, cursor]));
     const prefix = segmentPrefix(environment, model);
@@ -241,7 +242,7 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
       return ids.get(id)!;
     };
     for (const cursor of state.epochs) {
-      if (cursor !== active && cursor.entries.length > 0
+      if (cursor !== active && cursor.epoch < checkpointedMaxEpoch && cursor.entries.length > 0
         && coverage(cursor).gaps.length === 0 && cursor.entries.every(([, , confirmed]) => confirmed)) {
         continue;
       }
