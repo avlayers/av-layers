@@ -297,7 +297,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const grid = terrain.value, flow = wind.value;
     const currentArea = scene.value?.area ?? preview.value ?? undefined;
     const currentHit = inspection.value;
-    if (!grid) { lastArea = undefined; lastHit = null; }
+    const status = preview.value ? null : !grid ? (grid === null ? 'No terrain' : 'Loading terrain')
+      : needsWind.value && !flow ? (flow === null && !options.resolving.value ? 'No wind data' : 'Loading wind') : null;
+    if (!grid || status?.startsWith('No ')) { lastArea = undefined; lastHit = null; }
     else {
       if (currentArea) lastArea = currentArea;
       if (!target.value) lastHit = null;
@@ -305,8 +307,6 @@ export function installGlide(options: GlideHost, initial: Launch) {
     }
     const area = currentArea ?? lastArea;
     const hit = currentHit ?? (target.value ? lastHit : null);
-    const status = preview.value ? null : !grid ? (grid === null ? 'No terrain' : 'Loading terrain')
-      : needsWind.value && !flow ? (flow === null && !options.resolving.value ? 'No wind data' : 'Loading wind') : null;
     const props = {
       mode: mode.value, units: units.value, settings: settings.value, minArrival: minArrival.value, at: dragging.value ?? launch.value,
       ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value || (!!area && !currentArea),

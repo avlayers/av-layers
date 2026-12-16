@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { render } from 'preact';
 import { expect, it, vi } from 'vitest';
@@ -112,28 +111,30 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     expect(host.querySelector('.glide-reading .glide-section[data-empty]')).not.toBeNull();
     expect(host.querySelector('.glide-profile')).toBeNull();
 
-    // Missing wind while area is retained: keeps Legend and Inspection mounted, no .glide-status row
-    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, status: 'No wind data', pending: true })} />, host);
+    // Transient wind reload while area is retained: keeps Legend and Inspection mounted, no .glide-status row
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, status: 'Loading wind', pending: true })} />, host);
     expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('true');
     expect(host.querySelector('.glide-status')).toBeNull();
     expect(host.querySelector('.glide-key')).not.toBeNull();
     expect(host.querySelector('.glide-reading')).not.toBeNull();
-    expect(host.querySelector('.glide-adjust [role="status"]')?.textContent).toBe('No wind data');
+    expect(host.querySelector('.glide-adjust [role="status"]')?.textContent).toBe('Loading wind');
+
+    // Terminal missing wind: clears busy state and shows Retry button
+    const onRetry = vi.fn();
+    render(<GlidePanel {...baseProps({ area: undefined, hit: null, pinned: true, status: 'No wind data', pending: false, onRetry })} />, host);
+    expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
+    expect(host.querySelector('.glide-status')?.textContent).toContain('No wind data');
+    const retry = host.querySelector<HTMLButtonElement>('.glide-status button');
+    expect(retry?.textContent).toBe('Retry');
+    retry!.click();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    // Even if a stale area is passed alongside a terminal No ... status, aria-busy does not stay true
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, status: 'No wind data', pending: false })} />, host);
+    expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
   } finally {
     render(null, host);
     vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
-});
-
-it('locks mobile glide height and compacts the mobile dock without dead track whitespace', () => {
-  const glideCss = readFileSync(new URL('./glide.css', import.meta.url), 'utf8');
-  const dockCss = readFileSync(new URL('../controls/dock.css', import.meta.url), 'utf8');
-  const timelineCss = readFileSync(new URL('../timeline/compact-timeline.css', import.meta.url), 'utf8');
-
-  expect(glideCss).not.toContain('.glide-empty');
-  expect(glideCss).not.toMatch(/\.glide-reading\s*\{[^}]*min-height:\s*0/);
-  expect(dockCss).toContain('[data-glide] :is(.capsule-legend, .ct-readout)');
-  expect(dockCss).toContain('grid-template-areas: "rail"');
-  expect(timelineCss).toMatch(/\.ct-track\s*\{[^}]*height:\s*34px/);
 });

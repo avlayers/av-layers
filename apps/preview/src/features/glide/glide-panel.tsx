@@ -150,7 +150,7 @@ export function GlidePanel(props: PanelProps) {
     </label>;
   const airspeed = speed(settings.speedKmh / 3.6, units);
   const windLabel = wind && windText(wind, units);
-  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending || (!!area && !!status)}>
+  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending || (!!area && !!status && !status.startsWith('No '))}>
     <div class="glide-row glide-head">
       <button type="button" aria-label="Launch forecast" title="Launch forecast" onClick={() => props.onForecast(at)}><Glyph id="launch" width={24} height={24} /></button>
       <strong>{at.name || (start !== null ? formatAltitude(start, units) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>

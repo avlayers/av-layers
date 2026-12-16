@@ -169,8 +169,6 @@
   /* Over the Field row where it sits above the dock. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .distance-scale { bottom: calc(100% + 56px); }
-    [data-glide] :is(.capsule-legend, .ct-readout) { display: none; }
-    [data-glide] .map-dock { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail"; }
   }
   @media (max-width: 760px) {
     .app:has(.point-summary:not([hidden])) .distance-scale { visibility: hidden; }

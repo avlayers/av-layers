@@ -137,6 +137,7 @@
     touch-action: none;
     -webkit-touch-callout: none;
   }
+  .ct-track::before { content: ''; position: absolute; inset: -5px 0; }
   .ct-track[aria-disabled="true"] { cursor: default; }
   .ct-cells { position: absolute; inset: 0 0 auto; z-index: 1; height: 34px; }
   .ct-band, .ct-cap, .ct-cell { position: absolute; top: 0; box-sizing: border-box; height: 34px; border: 1px solid transparent; border-radius: 6px; }
@@ -162,7 +163,7 @@
 
   .ct-playhead, .ct-progress, .ct-loupe, .ct-ghost { position: absolute; pointer-events: none; }
   .ct-playhead {
-    z-index: 3;
+    z-index: 5;
     bottom: -3px;
     width: 6px;
     height: 6px;
