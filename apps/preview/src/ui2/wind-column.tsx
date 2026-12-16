@@ -1,0 +1,80 @@
+import { useRef } from 'preact/hooks';
+import type { PreviewCommands } from '../app/preview-commands';
+import { NO_WIND } from '../features/controls/field-overlays';
+import { controlsDisabled } from '../features/forecast/forecast-model';
+import { compactWindHeight, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, type WindHeight } from '../features/wind/wind-model';
+import { WEATHER_CHANNELS } from '../layers/channels';
+import type { PreviewStore } from '../stores/app-store';
+import { Glyph } from '../ui/glyphs';
+
+/**
+ * The wind's own control, at the right thumb: Top of lift, the height ladder with the model's stops, Ground, and the
+ * wind switch at its foot. One tap reaches each of the three heights a pilot checks; a drag runs the ladder between.
+ * The pill names the height in use; the map's reticle reads the wind there.
+ */
+export function WindColumn({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value;
+  const { windHeight: height, reference, units } = intent, stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
+  const disabled = controlsDisabled(forecast), on = intent.windVisible && !intent.peeking && wind.supported && !disabled;
+  const track = useRef<HTMLDivElement>(null);
+  const set = (next: WindHeight) => {
+    if (!wind.supported) { commands.hint(NO_WIND); return; }
+    if (next !== height || !intent.windVisible) commands.setWind({ style: intent.windStyle, visible: true, paused: intent.windPaused, height: next });
+    commands.showReticle?.();
+  };
+  // The ladder's rungs are evenly spaced, as on the current slider: the low stops pilots use most get the room.
+  const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
+  const index = typeof height === 'number' ? Math.max(0, stops.indexOf(height)) : -1;
+  const fromPointer = (event: PointerEvent) => {
+    // The rungs sit 8 px inside the track's ends (ui2.css).
+    const box = track.current!.getBoundingClientRect(), share = 1 - (event.clientY - box.top - 8) / Math.max(1, box.height - 16);
+    set(stops[Math.max(0, Math.min(stops.length - 1, Math.round(share * (stops.length - 1))))]!);
+  };
+  const ladder: readonly WindHeight[] = ['surface', ...stops, 'lift'];
+  const step = (by: number) => { const next = ladder[ladder.indexOf(height) + by]; if (next !== undefined) set(next); };
+  const unit = units === 'imperial' ? 'ft' : 'm', refLabel = reference.toUpperCase();
+  const name = height === 'surface' ? 'Ground' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
+  const status = on ? WIND_STATUS_LABELS[wind.status] : '';
+  const channel = WEATHER_CHANNELS.wind;
+  return (
+    <div class="u2-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''}>
+      {/* The ends name themselves; a rung between them reads on the pill beside it. */}
+      <output class="u2-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
+        title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>
+        {typeof height === 'number' ? <><b>{windStopLabel(height, units)}</b><span>{unit} {refLabel}</span></> : null}
+      </output>
+      <div class="u2-wind-col">
+        <button type="button" class="u2-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}>
+          <Glyph id="tol" width={18} height={18} />
+        </button>
+        <div ref={track} class="u2-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
+          aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={ladder.indexOf(height)} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
+          onPointerDown={event => { if (disabled || event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event); }}
+          onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) fromPointer(event); }}
+          onKeyDown={event => {
+            const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : 0;
+            if (!by || disabled) return;
+            event.preventDefault(); event.stopPropagation(); step(by);
+          }}>
+          <i class="u2-wind-rail" aria-hidden="true" />
+          {stops.map((stop, rung) => (
+            <i key={stop} class="u2-wind-rung" data-major={ticks.includes(rung) ? '' : undefined} style={{ '--at': at(rung) }} aria-hidden="true">
+              {ticks.includes(rung) ? <span>{compactWindHeight(stop, units)}</span> : null}
+            </i>
+          ))}
+          {index >= 0 ? <i class="u2-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
+        </div>
+        <button type="button" class="u2-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the ground" title="Ground" disabled={disabled} onClick={() => set('surface')}>
+          <Glyph id="ground" width={18} height={17} />
+        </button>
+        <button id={channel.id} type="button" class="u2-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
+          aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
+          title={wind.supported ? `${channel.title} (${channel.shortcut})` : NO_WIND} aria-keyshortcuts={channel.shortcut} disabled={disabled}
+          onPointerEnter={event => { if (event.pointerType !== 'touch' && !intent.windVisible) commands.prepareWeatherChannel('wind'); }}
+          onClick={() => { if (!wind.supported) commands.hint(NO_WIND); else commands.toggleWeatherLayer('wind'); }}>
+          <Glyph id={channel.styleGlyphs?.[intent.windStyle] ?? channel.glyph} width={20} height={20} />
+        </button>
+      </div>
+    </div>
+  );
+}

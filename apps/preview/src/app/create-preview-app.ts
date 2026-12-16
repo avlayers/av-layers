@@ -86,6 +86,8 @@ export function createPreviewApp(options: {
   routePlanner?: () => Promise<RoutePlannerModule>;
   /** Where a bare first visit opens (`first-visit.ts`). */
   firstVisit?: FirstVisitArea | null;
+  /** Another timeline for `#compact-timeline`; the compact rail by default. */
+  timeline?: typeof createCompactTimeline;
 } = {}): PreviewApp {
   const ctx = createPreviewContext(options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
@@ -341,7 +343,7 @@ export function createPreviewApp(options: {
       live.sky?.preferFrames(intent.frames);
       convergence.preferFrames(intent.frames);
     };
-    live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
+    live.timeline = (options.timeline ?? createCompactTimeline)(root.querySelector<HTMLElement>('#compact-timeline')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
       onSelect: (index, mode = 'replace') => {
@@ -621,6 +623,7 @@ export function createPreviewApp(options: {
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
       bounds: visibleBounds
     });
+    commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const railStars = createRailStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,

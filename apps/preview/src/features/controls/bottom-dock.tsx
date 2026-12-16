@@ -364,7 +364,7 @@ const DAY_VIEWS: readonly { readonly mode: PointViewMode; readonly label: string
 ];
 
 /** The Windgram's 1 day | 3 days switch, on the day row's top edge; CSS shows it while the Windgram has day views. */
-function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (mode: PointViewMode) => void }) {
+export function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (mode: PointViewMode) => void }) {
   return (
     <div class="day-views" role="group" aria-label="Windgram days" hidden={props.hidden}>
       {DAY_VIEWS.map(view => (
@@ -376,8 +376,8 @@ function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (
   );
 }
 
-/** The map scale, the layer key, AGL/MSL, the timeline host and, while the Windgram is open, its bar and day switch. */
-export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+/** What the key shows for the store's picture: the drawn layer, its ramp, notes and the overlay keys. */
+function dockProps(store: PreviewStore, commands: PreviewCommands): ResolvedDockProps {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
@@ -400,7 +400,17 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible);
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
-  const resolved: ResolvedDockProps = { ...props, model, unitLabel };
+  return { ...props, model, unitLabel };
+}
+
+/** The layer key alone (ramp stops, opacity, notes, the overlay keys), for a host with its own trigger. */
+export function LayerKey({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  return <LayerKeyBody {...dockProps(store, commands)} />;
+}
+
+/** The map scale, the layer key, AGL/MSL, the timeline host and, while the Windgram is open, its bar and day switch. */
+export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const intent = store.view.intent.value, resolved = dockProps(store, commands), props = resolved;
   const expanded = store.view.point.value.expanded;
 
   return (

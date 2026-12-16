@@ -6,6 +6,7 @@ import './features/install/capture';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
+import { ui2Enabled } from './ui2/flag';
 import './styles/index.css';
 import './ui/toast.css';
 import './ui/switch.css';
@@ -57,10 +58,15 @@ try {
   const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
   const handoff = startDiscovery(services, model, autoHint, queryRun(params));
   // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
-  const [{ createPreviewApp }, { App }, firstVisit] = await Promise.all([import('./app/create-preview-app'), import('./app'),
-    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
+  // The redesigned shell (`?ui=2`) loads in place of the current one, with its Clock as the timeline.
+  const ui2 = ui2Enabled(params);
+  if (ui2) root.dataset.ui = '2';
+  const [{ createPreviewApp }, { App }, firstVisit, timeline] = await Promise.all([import('./app/create-preview-app'),
+    ui2 ? import('./ui2/app2').then(module => ({ App: module.App2 })) : import('./app'),
+    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null,
+    ui2 ? import('./ui2/clock').then(module => module.createTapeTimeline) : undefined]);
   const app = createPreviewApp({
-    services, handoff, firstVisit,
+    services, handoff, firstVisit, timeline,
     // The early import serves the first load only, so a failed one retries on the next press.
     routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });

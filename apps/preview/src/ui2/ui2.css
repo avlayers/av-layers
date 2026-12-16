@@ -1,0 +1,247 @@
+/*
+ * The redesigned shell (`?ui=2`), scoped to `.app[data-ui="2"]`. One scale: type 11/13/15/17/22 px (`--u2-t1`…`t5`), radii 24/14/8,
+ * one card shadow, 44 px targets, 16 px edge margin, one motion curve. Colours come from tokens.css.
+ */
+@layer features {
+  .app[data-ui="2"] {
+    --u2-edge: 16px;
+    --u2-ease: cubic-bezier(.22, 1, .36, 1);
+    --u2-fast: 180ms;
+    --u2-mid: 260ms;
+    --rail-inset: calc(max(var(--u2-edge), env(safe-area-inset-right)) + 52px);
+    --row-clearance: var(--dock-clearance, 150px);
+    /* The Clock's fixed height: read row, tape, week. */
+    --u2-clock: calc(126px + env(safe-area-inset-bottom));
+    --u2-t1: .6875rem;
+    --u2-t2: .8125rem;
+    --u2-t3: .9375rem;
+    --u2-t4: 1.0625rem;
+    --u2-t5: 1.375rem;
+    font-size: var(--u2-t3);
+  }
+
+  /* Top: the model chip left; Search over Settings right. */
+  .app[data-ui="2"] .topbar { top: max(12px, env(safe-area-inset-top)); left: max(var(--u2-edge), env(safe-area-inset-left)); }
+  .app[data-ui="2"] .right-rail { top: max(12px, env(safe-area-inset-top)); right: max(var(--u2-edge), env(safe-area-inset-right)); width: 44px; gap: 8px; }
+  .app[data-ui="2"] :is(.rail-button, .map-zoom) { width: 44px; border: 0; border-radius: 14px; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
+  .app[data-ui="2"] .rail-button { height: 44px; }
+  .app[data-ui="2"] .rail-button .packs-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--av-hazard); }
+  .app[data-ui="2"] .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); }
+
+  /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
+  .app[data-ui="2"] .u2-bottom { inset: auto 0 0; }
+  .u2-stack { display: flex; flex: 1 1 100%; flex-direction: column; align-items: center; min-width: 0; pointer-events: none; }
+  .u2-stack > * { pointer-events: auto; }
+  .u2-float {
+    position: absolute; inset: auto 0 100%; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+    padding: 0 max(var(--u2-edge), env(safe-area-inset-right)) 10px max(var(--u2-edge), env(safe-area-inset-left)); pointer-events: none;
+    transition: opacity var(--u2-fast) var(--u2-ease), visibility 0s;
+  }
+  .u2-float > * { pointer-events: auto; }
+  .u2-tools { display: flex; flex-direction: column; gap: 8px; }
+  .app[data-ui="2"] .distance-scale { position: static; flex: none; align-self: flex-end; margin: 0 auto 2px 0; visibility: visible; }
+  /* A wide screen's sheet is a centred card: the thumbs' controls stay on the Clock beside it. */
+  @media (min-width: 761px) { .u2-float { bottom: var(--u2-clock); } }
+  /* The charts take the screen: the map's own controls step aside and return with the glance. */
+  .u2-bottom[data-place="detail"] :is(.u2-float, .u2-dock) { opacity: 0; visibility: hidden; transition: opacity var(--u2-fast) var(--u2-ease), visibility 0s var(--u2-fast); }
+  .u2-bottom[data-place="detail"] .u2-dock { position: absolute; }
+  .app[data-ui="2"][data-glide] .u2-tools, .app[data-ui="2"]:is([data-route], [data-packs]) .u2-float { visibility: hidden; }
+  /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
+  @media (max-width: 760px) { .app[data-ui="2"][data-glide] .u2-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--u2-edge), env(safe-area-inset-right)); --u2-track: 110px; } }
+
+  /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
+  .u2-dock {
+    display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px; box-sizing: border-box;
+    border-radius: 24px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
+  }
+  .u2-fields { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
+  .u2-dock-btn {
+    position: relative; display: grid; place-items: center; flex: 0 1 auto; width: 44px; min-width: 28px; height: 44px; padding: 0;
+    border: 0; border-radius: 20px; background: none; color: var(--av-text-control); cursor: pointer;
+    transition: background var(--u2-fast) var(--u2-ease), color var(--u2-fast) var(--u2-ease);
+  }
+  @media (hover: hover) { .u2-dock-btn:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
+  .u2-dock-btn[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  /* An overlay that is on is tinted; only the one Field in view is filled. */
+  .u2-dock > .u2-dock-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--av-accent) 14%, transparent); color: var(--av-accent); }
+  .u2-dock-btn:disabled { opacity: var(--av-disabled); cursor: default; }
+  .u2-dock-btn[data-elsewhere] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-swatch-edge) 4px 6px); }
+  .u2-dock-btn[aria-busy="true"] .glyph { animation: u2-pulse 1s ease-in-out infinite alternate; }
+  .u2-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
+  .u2-dock-btn[aria-pressed="true"] .u2-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
+  .u2-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
+  .u2-ref { display: flex; flex: none; margin-left: 4px; padding: 2px; border-radius: 18px; background: var(--av-surface-subtle); }
+  .u2-ref button {
+    position: relative; height: 36px; padding: 0 9px; border: 0; border-radius: 16px; background: none; color: var(--av-text-muted);
+    font: inherit; font-size: var(--u2-t1); font-weight: 750; letter-spacing: .03em; cursor: pointer;
+  }
+  .u2-ref button[aria-pressed="true"] { background: var(--av-surface); color: var(--av-text); box-shadow: var(--av-shadow-raised); }
+  .u2-ref button[aria-disabled="true"] { opacity: var(--av-disabled); }
+  /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
+  @media (max-width: 400px) { .u2-ref button { padding: 0 6px; } .u2-dock-rule { margin: 0 1px; } }
+  @keyframes u2-pulse { to { opacity: .35; } }
+
+  /* Wind column: Top of lift, the ladder, Ground, the switch. The pill names the height in use. */
+  /* The ladder takes the height the screen has; where it would crowd Search, the three one-tap heights remain. */
+  .u2-wind { --u2-track: clamp(84px, 100dvh - 580px, 150px); position: relative; }
+  @media (max-width: 760px) { .u2-bottom[data-place="glance"] .u2-wind { --u2-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 730px, 150px)); } }
+  .u2-wind-col {
+    display: flex; flex-direction: column; align-items: center; width: 48px; border-radius: 24px;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
+  }
+  .u2-wind-end, .u2-wind-switch { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--av-text-control); cursor: pointer; }
+  .u2-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
+  .u2-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 5px; border-radius: 50%; background: var(--av-accent); }
+  .u2-wind-end { z-index: 0; }
+  .u2-wind-switch { width: 48px; border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
+  .u2-wind-switch[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .u2-wind-switch[aria-busy="true"] .glyph { animation: u2-pulse 1s ease-in-out infinite alternate; }
+  .u2-wind-track { position: relative; width: 48px; height: var(--u2-track); overflow: hidden; touch-action: none; cursor: ns-resize; }
+  .u2-wind-rail { position: absolute; left: 35px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
+  .u2-wind-rung { position: absolute; left: 30px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
+  .u2-wind-rung[data-major] { left: 27px; width: 8px; background: var(--av-text-muted); }
+  .u2-wind-rung > span { position: absolute; right: 11px; top: -6px; font-style: normal; font-size: var(--u2-t1); font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .u2-wind-thumb {
+    position: absolute; left: 28.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
+    border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);
+    transition: bottom var(--u2-fast) var(--u2-ease);
+  }
+  .u2-wind-pill {
+    position: absolute; right: calc(100% + 6px); bottom: calc(82px + var(--at) * (var(--u2-track) - 16px)); display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 14px; white-space: nowrap;
+    transition: bottom var(--u2-fast) var(--u2-ease);
+    background: var(--av-surface-inverse); color: var(--av-text-inverse); font-size: var(--u2-t2); font-variant-numeric: tabular-nums; box-shadow: var(--av-shadow-raised);
+  }
+  .u2-wind-pill[hidden] { display: none; }
+  .u2-wind-pill > span { font-size: var(--u2-t1); font-weight: 650; opacity: .75; }
+  .u2-wind-pill[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .u2-wind[data-off] :is(.u2-wind-track, .u2-wind-end, .u2-wind-pill) { opacity: .45; }
+  .u2-wind :is(button, .u2-wind-track):focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
+  @media (max-height: 560px) { .u2-wind-track, .u2-wind-pill { display: none; } .app[data-ui="2"] .map-zoom { display: none; } }
+
+  /* Place sheet: the glance, then the charts, one surface on the Clock. */
+  .u2-place {
+    position: relative; width: min(100%, 840px); box-sizing: border-box; padding: 0 8px 6px;
+    border-radius: 24px 24px 0 0; background: var(--av-surface); color: var(--av-text); box-shadow: 0 -6px 20px var(--av-swatch-edge), 0 0 0 1px var(--av-swatch-edge);
+    animation: u2-rise var(--u2-mid) var(--u2-ease);
+  }
+  .u2-place[hidden] { display: none; }
+  @keyframes u2-rise { from { transform: translateY(24px); opacity: 0; } }
+  .u2-grip { display: grid; place-items: center; width: 100%; height: 18px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+  .u2-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
+  .app[data-ui="2"] .point-summary {
+    position: relative; inset: auto; width: auto; height: auto; min-height: 104px; padding: 0 4px 4px; transform: none;
+    border-radius: 0; background: none; box-shadow: none;
+  }
+  .app[data-ui="2"] .point-summary .point-summary-tail { display: none; }
+  .app[data-ui="2"] .point-summary-place { font-size: var(--u2-t4); }
+  /* The Clock under the sheet says the hour. */
+  .app[data-ui="2"] .point-summary-time { display: none; }
+  .app[data-ui="2"] .point-head-tools { margin-left: auto; }
+  /* The Clock's ribbon is the day strip. */
+  .app[data-ui="2"] .point-summary .point-day { display: none; }
+  .app[data-ui="2"] .point-summary-head { height: 36px; }
+  .app[data-ui="2"] .point-more-body { top: auto; bottom: calc(100% + 4px); }
+  .app[data-ui="2"] .point-cue { top: auto; bottom: calc(100% + 4px); }
+  .app[data-ui="2"] .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
+  .app[data-ui="2"] .point-card {
+    --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 150px);
+    --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
+    position: relative; inset: auto; width: auto; max-height: none; margin: 0; padding: 22px 0 0;
+    border: 0; border-radius: 0; background: none; box-shadow: none;
+  }
+  /* Laid out unseen at its final width, so opening the charts only reveals them. */
+  .app[data-ui="2"] .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
+  .app[data-ui="2"] .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 96px); --av-wg-chart-max-height: max(140px, var(--card-height)); top: auto; }
+  .app[data-ui="2"] :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save) { top: -6px; box-shadow: none; }
+  .app[data-ui="2"] .point-card-back { left: 0; }
+  .app[data-ui="2"] .point-card-close { right: 0; }
+  .u2-place-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
+  .u2-place-bar[hidden] { display: none; }
+  .app[data-ui="2"] .u2-place-bar .windgram-bar { order: 2; }
+  .u2-place-bar:has(.av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
+  /* While the charts are open the top chrome keeps only the model: Search and Settings return with the map. */
+  .app[data-ui="2"]:has(.u2-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; }
+
+  /* Clock: one continuous tape under a fixed needle, the read row above it, the week below. */
+  .u2-clock { width: 100%; background: var(--av-surface); color: var(--av-text); box-shadow: 0 -1px 0 var(--av-border-subtle); }
+  .u2-bottom:not([data-place]) .u2-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
+  .app[data-ui="2"] .compact-timeline-host { display: block; }
+  .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+  .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
+  .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--u2-edge), env(safe-area-inset-right)) 0 max(var(--u2-edge), env(safe-area-inset-left)); box-sizing: border-box; }
+  .ck-date { font-size: var(--u2-t2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-time { font-size: var(--u2-t5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
+  .ck-utc, .ck-note { font-size: var(--u2-t1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ck-note[hidden] { display: none; }
+  .ck-now {
+    position: relative; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
+    background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--u2-t2); font-weight: 650; cursor: pointer;
+    transition: opacity var(--u2-fast) var(--u2-ease);
+  }
+  /* Its room is kept, so the row never shifts. */
+  .ck-now[data-idle] { opacity: 0; pointer-events: none; }
+  .ck-tape { position: relative; height: 50px; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -2px; }
+  .ck[data-scrubbing] .ck-tape { cursor: grabbing; }
+  .ck-track { position: absolute; left: 50%; top: 0; height: 100%; will-change: transform; }
+  .ck-day { position: absolute; top: 0; height: 100%; box-sizing: border-box; border-left: 1px solid var(--av-border-subtle); }
+  .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--u2-t1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
+  .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--u2-t1); line-height: 12px; color: var(--av-text-muted); }
+  .ck-hour::before { content: ""; position: absolute; left: 50%; bottom: 13px; width: 1px; height: 4px; background: var(--av-text-faint); }
+  .ck-night { position: absolute; top: 17px; height: 14px; background: color-mix(in srgb, var(--av-text) 9%, transparent); }
+  .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
+  .ck-ribbon[data-loading] { animation: u2-pulse 1s ease-in-out infinite alternate; }
+  .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
+  .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }
+  .ck-needle { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--av-playhead); pointer-events: none; }
+  .ck-needle::before { content: ""; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid var(--av-playhead); border-bottom: 0; }
+  .ck-week {
+    position: relative; display: flex; gap: 4px; touch-action: none;
+    padding: 6px max(var(--u2-edge), env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(var(--u2-edge), env(safe-area-inset-left));
+  }
+  .ck-chip {
+    position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
+    border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--u2-t1); font-weight: 650; cursor: pointer;
+  }
+  /* The whole bar is one 44 px target along the screen's foot. */
+  .ck-chip::before { content: ""; position: absolute; inset: -8px -2px -8px; }
+  .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
+  /* A hazard stands proud of the lane: read by shape as well as colour. */
+  .ck-lane > .ck-hazard { top: -2px; height: 10px; border-radius: 1px; background: var(--av-hazard); }
+  .ck-chip[data-outlook] .ck-lane { background-color: transparent; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
+  .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
+  .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
+  .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--u2-t1); }
+  .ck-bracket { position: absolute; top: 3px; height: 12px; box-sizing: border-box; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { .u2-place { animation: none; } .u2-wind-thumb, .u2-wind-pill { transition: none; } }
+
+  /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls. */
+  .app[data-ui="2"] .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--u2-edge), env(safe-area-inset-left)); visibility: visible; }
+  .app[data-ui="2"] .map .maplibregl-ctrl-attrib.maplibregl-compact { margin: 0; }
+  .app[data-ui="2"] .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { right: auto; left: 0; padding: 2px 8px 2px 28px; }
+  .app[data-ui="2"] .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { right: auto; left: 0; }
+  .app[data-ui="2"] .map .maplibregl-ctrl-bottom-left { bottom: calc(var(--dock-clearance, 0px) + 150px); }
+
+  /* Sheets: Layers, the Field key, Settings. */
+  .u2-sheet {
+    position: absolute; z-index: var(--av-z-open); inset: auto 0 0; margin-inline: auto; width: min(100%, 520px); max-height: min(78dvh, 640px); box-sizing: border-box;
+    display: flex; flex-direction: column; padding: 0 0 env(safe-area-inset-bottom); border-radius: 24px 24px 0 0; outline: 0;
+    background: var(--av-surface-popover); color: var(--av-text); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge);
+    animation: u2-rise var(--u2-mid) var(--u2-ease);
+  }
+  .u2-scrim { position: absolute; z-index: var(--av-z-open); inset: 0; background: color-mix(in srgb, var(--av-scrim) 35%, transparent); animation: u2-fade var(--u2-fast) var(--u2-ease); }
+  @keyframes u2-fade { from { opacity: 0; } }
+  .u2-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 52px; padding: 0 8px 0 20px; }
+  .u2-sheet-head h2 { margin: 0; font-size: var(--u2-t4); font-weight: 750; }
+  .u2-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }
+  .u2-sheet-body { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
+  .u2-sheet-note { margin: 0 8px 10px; font-size: var(--u2-t2); line-height: 1.4; color: var(--av-text-soft); }
+  .u2-sheet .more-row { min-height: 48px; padding-inline: 8px; font-size: var(--u2-t3); }
+  .u2-sheet .more-choices button { min-height: 32px; padding-inline: 12px; font-size: var(--u2-t2); }
+  .u2-sheet .more-swatch { width: 30px; height: 30px; }
+  .u2-sheet .u2-fold > summary { list-style: none; cursor: pointer; }
+  .u2-sheet .u2-fold > summary::-webkit-details-marker { display: none; }
+  .u2-key .ribbon-key-body { position: static; width: auto; max-height: none; padding: 0 8px; border: 0; background: none; box-shadow: none; }
+  .u2-key .legend-shortcuts { display: none; }
+  @media (prefers-reduced-motion: reduce) { .u2-sheet { animation: none; } }
+  @media (min-width: 761px) { .u2-sheet { inset: auto auto calc(var(--dock-clearance, 0px) + 12px) 50%; translate: -50% 0; border-radius: 24px; } }
+}

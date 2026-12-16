@@ -31,6 +31,8 @@ export interface PreviewCommands {
   selectLayer(layer: 'lift' | LayerId): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
   hint(text: string, tone?: 'info' | 'warn'): void;
+  /** Shows the map-centre reticle as a pan does, so a wind height change reads there at once; a no-op while a point is open. */
+  showReticle?(): void;
   /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
   copyPointCoords(): void;
   /** Links that open the open point's view on Windy, Meteoblue and Google Maps, or null without a point. */
