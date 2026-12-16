@@ -1,5 +1,6 @@
 import { render } from 'preact';
 import { hasPacks } from '../packs/pack-flag';
+import { homeScreenBrowser } from '../packs/ios-keep';
 import { readStored, writeStored } from '../../platform/storage';
 import { TOUCH_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
@@ -15,12 +16,6 @@ export function installState(stored: string | null): 'off' | { first: number; sh
   if (stored === 'off') return 'off';
   const [first, shows] = (stored ?? '').split(':').map(Number);
   return Number.isInteger(first) && Number.isInteger(shows) ? { first: first!, shows: shows! } : null;
-}
-
-/** iPhone and iPad browsers that have Add to Home Screen; in-app browsers (Facebook, Instagram, Google app) do not. */
-export function homeScreenBrowser(ua: string, touchPoints: number): boolean {
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
-  return ios && /Safari\/|CriOS\/|FxiOS\//.test(ua) && !/FBAN|FBAV|Instagram|Line\/|GSA\//.test(ua);
 }
 
 /**

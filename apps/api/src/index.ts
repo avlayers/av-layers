@@ -21,6 +21,7 @@ import {
 import { serveSample, serveSamples } from './sample';
 import { serveRoutePack, serveRoutePacks } from './route-pack';
 import { serveProfile } from './profile';
+import { serveTransect } from './transect';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
@@ -107,7 +108,7 @@ const rateLimit = (kind: 'Sample' | 'Numeric'): MiddlewareHandler<Env> => async 
   if (!allowed.success) fail(429, 'rate-limit-exceeded', `${kind} request rate exceeded`);
   await next();
 };
-for (const path of ['sample', 'samples', 'profile', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
+for (const path of ['sample', 'samples', 'profile', 'transect', 'route-pack', 'route-packs']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Sample'));
 for (const path of ['data-layout', 'data/:frame', 'data/:frame/pack', 'data/:frame/:kind/:tile', 'series', 'series/pack']) app.use(`/v1/models/:model/runs/:buildId/${path}`, rateLimit('Numeric'));
 
 function requiredParam(c: Context<Env>, name: string): string {
@@ -477,6 +478,11 @@ app.get(ROUTES.routePacks.path, async c => {
 get(
   ROUTES.profile,
   async (c, url) => serveProfile(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
+);
+
+get(
+  ROUTES.transect,
+  async (c, url) => serveTransect(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
 );
 
 const paletteAssets = new Map<string, { bytes: Uint8Array; etag: string }>();

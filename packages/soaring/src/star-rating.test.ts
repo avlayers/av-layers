@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -106,15 +106,18 @@ describe('star rating worked examples', () => {
     const day = { w: 3, h: 2200, cuPot: 300 };
     expect([rate({ ...day, climb: 30 }), rate({ ...day, climb: 50 })]).toMatchObject([{ stars: rate(day).stars }, { status: 'hazard', factor: 'wind-aloft' }]);
   });
-  it('tapers the convective gust out by the launch-off gust, so the cap never rises with the gust', () => {
+  it('tapers gust excess and convective allowance out linearly by 36 km/h raw gust across all supports (#870)', () => {
     for (const gustWindowH of [0, 1, 3]) {
-      const model = { ...PARAMETERISED, gustWindowH }, excess = gustWindowExcessKmh(gustWindowH);
-      const capped = (g10: number) => rate({ w: 3, h: 2500, cuPot: 400, wair: 5, g10: g10 + excess }, 0, model);
-      const stars = [24, 28, 30, 33, 35.9, 36, 38, 40, 43].map(gust => capped(gust).stars!);
+      const model = { ...PARAMETERISED, gustWindowH };
+      const capped = (g10: number) => rate({ w: 3, h: 2500, cuPot: 400, wair: 5, g10 }, 0, model);
+      const stars = [24, 28, 30, 33, 35.9, 36, 39, 40, 43].map(gust => capped(gust).stars!);
       for (let i = 1; i < stars.length; i++) expect(stars[i]).toBeLessThanOrEqual(stars[i - 1]!);
-      // From 36 km/h (the launch's off) the stars read the launch gust: 1★, then ½★ from 40 under the 44 km/h source hazard.
-      expect(capped(36)).toMatchObject({ stars: 1, factor: 'gusts' });
-      expect(capped(40)).toMatchObject(40 + excess < 44 ? { stars: 0.5, factor: 'gusts' } : { status: 'hazard', factor: 'gusts' });
+      // At 35.9 km/h, taper is tiny (> 1★); from 36 km/h raw, every support converges to raw launch gust.
+      expect(capped(35.9).stars!).toBeGreaterThan(1);
+      expect(capped(36)).toMatchObject({ status: 'valid', stars: 1, factor: 'gusts' });
+      expect(capped(39)).toMatchObject({ status: 'valid', stars: 0.6, factor: 'gusts' });
+      expect(capped(40)).toMatchObject({ status: 'valid', stars: 0.5, factor: 'gusts' });
+      expect(capped(44)).toMatchObject({ status: 'hazard', stars: 0, factor: 'gusts', checks: STAR_CHECK_GUSTS });
       expect(capped(24).stars).toBeGreaterThan(4);
     }
   });
@@ -209,9 +212,13 @@ describe('star rating states', () => {
     const calm = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
     expect(finishStarRating(calm, 0, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 });
   });
-  it('caps at 3 stars without rain or CAPE', () => {
-    expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])
-      .toMatchObject(Array(2).fill({ stars: 3, factor: 'hazard-data-missing' }));
+  it('caps at 3 stars without rain, CAPE or gust and sets STAR_CHECK_HAZARD_INPUT_MISSING (#577)', () => {
+    expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null }), rate({ w: 3.4, h: 2400, cuPot: 400, g10: null })])
+      .toMatchObject(Array(3).fill({ stars: 3, factor: 'hazard-data-missing', checks: STAR_CHECK_HAZARD_INPUT_MISSING }));
+    // Even below 3★ (where climb/height wins factor) or at night, missing CAPE/gust/rain still sets STAR_CHECK_HAZARD_INPUT_MISSING.
+    expect(rate({ w: 1.5, h: 700, cuPot: -200, cape: null }, 0)).toMatchObject({ status: 'valid', checks: STAR_CHECK_HAZARD_INPUT_MISSING });
+    expect(rate({ w: 0, h: 0, cuPot: -400, daylight: false, g10: null }, 0)).toMatchObject({ status: 'valid', factor: 'night', checks: STAR_CHECK_HAZARD_INPUT_MISSING });
+    expect(rate({ w: 0, h: 0, cuPot: -400, daylight: false }, null)).toMatchObject({ status: 'valid', factor: 'night', checks: STAR_CHECK_HAZARD_INPUT_MISSING });
     expect(rainHazard(rateStarColumn(input({ w: 3, h: 2000, cuPot: 400 }), PARAMETERISED), null)).toBeNull();
   });
   it('caps an unknown wind band at 3 stars with its check bit, and reads an empty band as calm', () => {
@@ -304,16 +311,15 @@ describe('star rating states', () => {
     let maxCode = 0;
     for (const factor of factors) {
       for (let flags = 0; flags <= 7; flags++) {
-        for (let checks = 0; checks <= 31; checks++) {
+        for (let checks = 0; checks <= (STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_LOW_CLOUD | STAR_CHECK_BOUNDARY_INCOMPLETE | STAR_CHECK_HAZARD_INPUT_MISSING); checks++) {
           const code = starReasonCode({ status: 'valid', stars: 1, factor, flags, checks })!;
-          expect(code).toBeLessThanOrEqual(8176);
           expect(code).toBeLessThanOrEqual(32767);
           expect(decodeStarReason(code)).toEqual({ factor, flags, checks });
           if (code > maxCode) maxCode = code;
         }
       }
     }
-    expect(maxCode).toBe(8176);
+    expect(maxCode).toBe(32752);
   });
   it('stores exact steps that never round above a cap', () => {
     expect([storedStars(3.49), shownStars(storedStars(3.49)), storedStars(1.9)]).toEqual([3.45, 3, 1.9]);
@@ -417,9 +423,18 @@ describe('strong thermals beneath a low deck', () => {
     expect(stars({ ...highTerrainDeck, surfacePressureHpa: 630 }, TERRAIN_FOLLOWING)).toMatchObject({ stars: 1, factor: 'low-cloud' });
   });
 
-  it('uses the weaker evidence continuously', () => {
+  it('uses the weaker evidence continuously and decouples STAR_CHECK_LOW_CLOUD from capF < 3 (#576)', () => {
     expect(stars({ ...deck, lowCloudPercent: 80 })).toMatchObject({ stars: 2, factor: 'low-cloud', checks: STAR_CHECK_LOW_CLOUD });
-    expect(stars({ ...deck, saturatedLayerM: GROUND + 650 })).toMatchObject({ stars: 3, factor: 'low-cloud', checks: 0 });
+    // 650 m saturated layer with 100% low cover sets STAR_CHECK_LOW_CLOUD even at capF === 3★.
+    expect(stars({ ...deck, saturatedLayerM: GROUND + 650 })).toMatchObject({ stars: 3, factor: 'low-cloud', checks: STAR_CHECK_LOW_CLOUD });
+    // 680 m saturated layer with 100% low cover also sets STAR_CHECK_LOW_CLOUD.
+    expect(stars({ ...deck, saturatedLayerM: GROUND + 680, lowCloudPercent: 100 }).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Elevated deck (>= 1500 m AGL) does not set STAR_CHECK_LOW_CLOUD.
+    expect(stars({ ...deck, saturatedLayerM: GROUND + 1500, lowCloudPercent: 100 }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    // HRDPS / unconfirmed low-cover fallback: total cover >= 85% + multi-level saturatedDeckM sets STAR_CHECK_LOW_CLOUD; isolated single wet level (saturatedDeckM: null) does not.
+    expect(stars({ ...deck, lowCloudPercent: null, cloudCoverTotalPercent: 90, saturatedLayerM: GROUND + 600, saturatedDeckM: GROUND + 600 }, TERRAIN_FOLLOWING).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    expect(stars({ ...deck, lowCloudPercent: null, cloudCoverTotalPercent: 90, saturatedLayerM: GROUND + 600, saturatedDeckM: null }, TERRAIN_FOLLOWING).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    expect(stars({ ...deck, lowCloudPercent: null, cloudCoverTotalPercent: 80, saturatedLayerM: GROUND + 600, saturatedDeckM: GROUND + 600 }, TERRAIN_FOLLOWING).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
   });
 
   it('retains STAR_CHECK_LOW_CLOUD when lower or tying caps or hazards beat a corroborated low-cloud deck (#689)', () => {

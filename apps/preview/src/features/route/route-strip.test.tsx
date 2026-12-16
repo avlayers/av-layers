@@ -16,7 +16,8 @@ import { ownHour, hourCondition } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import * as airspace from '../airspace/airspace-query';
-import { RouteProfileChart, chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+import { RouteProfileChart, chartGround, clockText, coarseClockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+import type { SensitivityScenario } from './route-sensitivity';
 
 it('reprojects airspace when one terrain gap fills and another remains', async () => {
   const win = new Window();
@@ -708,10 +709,11 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
     return { v, computed, own, html };
   };
 
-  // 1. 0.8 mm/h rain alone and beneath a 95% low-cloud deck: monotonic from 'weak' to warn-tier Precip (never green Top 1,254 m).
+  // 1. Low-cloud alone surfaces warn-tier Low cloud; adding 0.8 mm/h rain transitions monotonically to warn-tier Precip (never green Top 1,254 m).
   const lowCloud = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0, 0), 1254, 0));
-  expect(lowCloud.v).toEqual({ kind: 'weak' });
-  expect(lowCloud.own).toEqual({ condition: 'weak', hazard: false });
+  expect(lowCloud.v).toEqual({ kind: 'advisory', factor: 'low-cloud' });
+  expect(lowCloud.own).toEqual({ condition: 'advisory', hazard: false });
+  expect(lowCloud.html).toContain('class="route-verdict" data-tone="warn" title="Low cloud"');
 
   for (const rainRating of [
     finishStarRating(rateStarColumn(baseColumn, instantModel), 0.8, 0),
@@ -806,4 +808,165 @@ it('surfaces parent conflict, keeps known child hazards across pack failures, an
   expect(unchecked.html).not.toContain('data-tone="good"');
   expect(unchecked.html).not.toContain('workable lift');
   expect(unchecked.html).not.toContain('data-condition="good"');
+});
+
+it('draws dashed TOL, translucent stratus band and terse cursor tags for lowCloud (#576) and boundaryIncomplete (#869)', () => {
+  const baseCol = {
+    covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, wStarMps: 2.2, climbMps: 1.8,
+    cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: 2400, lclM: 2800,
+    windFromDeg: 270, windMps: 4, hazard: null, advisories: [], surfaceTempC: 22, dewPointC: 10,
+    cloudCoverPercent: 90, lowCloudPercent: 95, precipMmHr: 0, groundM: 500, time: '13:00'
+  };
+  const sectionInput = {
+    width: 400, height: 180, lengthM: 10_000, system: 'metric' as const, southern: false,
+    ground: [{ atM: 0, m: 500 }, { atM: 10_000, m: 500 }],
+    turnpoints: [{ atM: 0, time: '13:00' }, { atM: 10_000, time: '13:30' }],
+    columns: [
+      { ...baseCol, atM: 0, lowCloud: true, boundaryIncomplete: true },
+      { ...baseCol, atM: 5000, lowCloud: true },
+      { ...baseCol, atM: 10_000, lowCloud: false }
+    ]
+  };
+  const svg = routeSectionSvg(sectionInput);
+  expect(svg).toContain('class="route-section-low-cloud"');
+  expect(svg).toContain('class="route-section-tol-low-cloud"');
+
+  const win = new Window();
+  const host = win.document.createElement('div');
+  const cursor = mountRouteSection(host as unknown as HTMLElement, sectionInput);
+  const pick0 = cursor.near({ atM: 0, heightM: 1500, snap: null })!;
+  expect(cursor.describe(pick0)).toContain('Low cloud · Base ?');
+  expect(cursor.describe(pick0)).toContain('Grid edge · < 15 km');
+  const pick2 = cursor.near({ atM: 10_000, heightM: 1500, snap: null })!;
+  expect(cursor.describe(pick2)).not.toContain('Low cloud · Base ?');
+  expect(cursor.describe(pick2)).not.toContain('Grid edge · < 15 km');
+  win.close();
+});
+
+it('renders sensitivity strip and ±15m stepping inside #route-profile, suppresses minute ETAs on stepHours > 1, and previews crux on tap', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const startMs = Date.parse('2026-12-08T12:00:00Z');
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.45 }];
+  const length = cumulativeM(points).at(-1)!;
+  const profile: RouteProfile = {
+    points, cumulative: [0, length], startMs, speedMps: 25 / 3.6, speedMode: 'air', buildId: 'b',
+    legSpeedMps: [25 / 3.6], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples: [], values: [],
+    groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500]
+  };
+  const delay30: Extract<SensitivityScenario, { available: true }> = {
+    id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
+    startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000 + 17 * 60_000,
+    focusAtM: 25_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+  };
+  const scenarios: SensitivityScenario[] = [
+    delay30,
+    { id: 'delay60', available: false },
+    {
+      id: 'slower', available: true, verdict: { kind: 'low', clearanceM: 120 },
+      startMs, arrivalMs: startMs + 150 * 60_000,
+      focusAtM: 18_000, limitingLeg: 0, unforecastM: length * 0.6, stalled: false, stepHours: 3, speedMode: 'air'
+    }
+  ];
+  const actions = { stepStart: vi.fn(), scrub: vi.fn(), speedMode: vi.fn() } as unknown as RouteActions;
+  const drawStrip = (overrides: Partial<Parameters<typeof RouteStrip>[0]> = {}) => act(() => {
+    render(<RouteStrip
+      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="UTC" drawing={false} adding={false} firstRun canUndo={false} sheet="half" selectedFrame="f12"
+      hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f12', hour: 12, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]}
+      hoursStale={false} sensitivity={scenarios} canStepEarlier canStepLater actions={actions}
+      {...overrides}
+    />, host);
+  });
+  try {
+    drawStrip();
+
+    // Sensitivity strip lives inside #route-profile, never in .route-summary.
+    expect(host.querySelector('.route-summary .route-sensitivity')).toBeNull();
+    expect(host.querySelector('#route-profile .route-sensitivity')).not.toBeNull();
+
+    // First-run highlights + Add tool.
+    expect(host.querySelector('[aria-label="Add turnpoints"]')?.hasAttribute('data-highlight')).toBe(true);
+
+    // ±15m buttons step start time.
+    host.querySelector<HTMLButtonElement>('[aria-label="15 minutes earlier"]')!.click();
+    host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]')!.click();
+    expect(actions.stepStart).toHaveBeenNthCalledWith(1, -15);
+    expect(actions.stepStart).toHaveBeenNthCalledWith(2, 15);
+
+    // Unavailable scenario renders muted — pill, disabled.
+    const d60 = host.querySelector<HTMLButtonElement>('[data-scenario="delay60"]')!;
+    expect(d60.disabled).toBe(true);
+    expect(d60.hasAttribute('data-unavailable')).toBe(true);
+    expect(d60.textContent).toContain('—');
+
+    // Tapping an available pill previews terse cockpit tokens (no "Headwind ... on leg 1" prose) and scrubs map cursor.
+    const d30 = host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')!;
+    act(() => { d30.click(); });
+    expect(d30.getAttribute('aria-pressed')).toBe('true');
+    expect(actions.scrub).toHaveBeenLastCalledWith(25_000);
+    const preview = host.querySelector('.route-sens-preview')!;
+    expect(preview.textContent).toContain('+30m');
+    expect(preview.textContent).toContain('Leg 1');
+    expect(preview.textContent).toContain('−22');
+    expect(preview.textContent).not.toContain('on leg');
+    expect(preview.textContent).toContain('14:47');
+
+    // Async wind/parent updates (new profile object with same samples ref) preserve active preview.
+    drawStrip({ profile: { ...profile, winds: [] } });
+    expect(host.querySelector('.route-sens-preview')).not.toBeNull();
+
+    // Collapsing to peek clears active preview and map cursor.
+    drawStrip({ sheet: 'peek' });
+    expect(actions.scrub).toHaveBeenLastCalledWith(null);
+    expect(host.querySelector('.route-sens-preview')).toBeNull();
+
+    // Unforecast > half route withholds ETA (—) in scenario preview, while stepHours > 1 suppresses minutes (≈HHh).
+    drawStrip({ sheet: 'half' });
+    const slowerBtn = host.querySelector<HTMLButtonElement>('[data-scenario="slower"]')!;
+    act(() => { slowerBtn.click(); });
+    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('—');
+    drawStrip({
+      sheet: 'half',
+      sensitivity: [{ ...delay30, stepHours: 3 }, scenarios[1]!, scenarios[2]!]
+    });
+    act(() => { host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]')!.click(); });
+    expect(host.querySelector('.route-sens-preview-eta')?.textContent).toBe('≈15h');
+
+    // Changing profile.samples (route edit / departure / Air|Ground switch) clears preview and map cursor.
+    drawStrip({ sheet: 'half', profile: { ...profile, samples: [] } });
+    expect(actions.scrub).toHaveBeenLastCalledWith(null);
+    expect(host.querySelector('.route-sens-preview')).toBeNull();
+
+    // stepHours > 1 suppresses minute-precise ETAs in summary head and avoids duplicate ≈ across midnight in Ground mode.
+    expect(coarseClockText(startMs + 2 * 3_600_000 + 16 * 60_000, 'UTC', startMs)).toBe('≈14h');
+    const lateStart = Date.parse('2026-12-08T22:00:00Z');
+    const midnightGroundHtml = renderToString(<RouteStrip
+      points={points} profile={{ ...profile, startMs: lateStart, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      speedKmh={25} speedMode="ground" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="UTC" drawing={false} adding={false} firstRun={false} canUndo={false} sheet="half" selectedFrame="f22"
+      hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} stepHours={3} actions={actions}
+    />);
+    expect(midnightGroundHtml).toContain('≈00h–Wed 01h');
+    expect(midnightGroundHtml).not.toContain('Wed ≈01h');
+    expect(midnightGroundHtml).not.toContain('data-highlight');
+
+    // Ground-average speed mode displays early/late arrival range and [Air | Ground] toggle.
+    const groundHtml = renderToString(<RouteStrip
+      points={points} profile={{ ...profile, speedMode: 'ground' }} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      speedKmh={25} speedMode="ground" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame="f12"
+      hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={actions}
+    />);
+    expect(groundHtml).toContain('aria-label="Speed mode"');
+    expect(groundHtml).toContain('>Air</button><button type="button" aria-pressed="true">Ground</button>');
+    expect(groundHtml).toMatch(/13:40–14:30/);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
 });

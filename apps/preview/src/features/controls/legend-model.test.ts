@@ -82,8 +82,9 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
     expect(model.stops.map(stop => stop.label)).toEqual(['½', '1½', '2½', '3½', '4½']);
     expect(model.stops.every(stop => /^rgb\(\d+ \d+ \d+ \/ 1\.00\)$/.test(stop.color))).toBe(true);
     expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
-    expect(model).toMatchObject({ noLift: '', cutoff: '', banded: true });
+    expect(model).toMatchObject({ noLift: '', cutoff: 'Gust limit 36 km/h', banded: true });
   }
+  expect(legendModel(build, 'star-rating', 'imperial', 'stone')!.cutoff).toBe('Gust limit 22 mph');
 });
 
 it('keys CAPE by band in J/kg and names the model\'s parcel', () => {

@@ -763,3 +763,37 @@ it('computes lowBandWind and aloftBandWind peaks from valid profiles with ties a
   expect(unavailableProfile.lowBandWind).toBeUndefined();
   expect(unavailableProfile.aloftBandWind).toBeUndefined();
 });
+
+it('flags sheared thermals on dry climbing hours and keeps displayed gust >= sustained wind', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'precip-rate', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m'] });
+  const frame0 = build.manifest.frames[0]!;
+  const cell = (value: number | null, status: 'valid' | 'no-usable-lift' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const dryClimbing = {
+    ...frame0,
+    layers: {
+      'usable-lift-msl': cell(2200), 'usable-lift-agl': cell(1000), 'thermal-velocity': cell(2.4),
+      'precip-rate': cell(0), 'wind-10m-u': cell(0), 'wind-10m-v': cell(6), 'wind-gust-10m': cell(4.5),
+    },
+    derived: { buoyancyShearRatio: 0.35 } as never,
+  };
+  const card = pointCardValues(dryClimbing, build);
+  expect(card.sheared).toBe(true);
+  // Displayed gust never reads below sustained 10 m wind while launchGustKmh retains the raw published value.
+  expect(card.windMps).toBeCloseTo(6, 6);
+  expect(card.gustMps).toBeCloseTo(6, 6);
+  expect(card.launchGustKmh).toBeCloseTo(4.5 * 3.6, 6);
+
+  // Missing gust keeps gustMps and launchGustKmh null even when sustained wind is present.
+  const noGust = pointCardValues({ ...dryClimbing, layers: { ...dryClimbing.layers, 'wind-gust-10m': cell(null) } }, build);
+  expect(noGust.windMps).toBeCloseTo(6, 6);
+  expect(noGust.gustMps).toBeNull();
+  expect(noGust.launchGustKmh).toBeNull();
+
+  // Suppressed when B/S > 0.35, raining, or climb < 0.2 m/s.
+  expect(pointCardValues({ ...dryClimbing, derived: { buoyancyShearRatio: 0.36 } as never }, build).sheared).toBeUndefined();
+  expect(pointCardValues({ ...dryClimbing, layers: { ...dryClimbing.layers, 'precip-rate': cell(0.2) } }, build).sheared).toBeUndefined();
+  const weakClimb = pointCardValues({ ...dryClimbing, layers: { ...dryClimbing.layers, 'thermal-velocity': cell(0.65) } }, build);
+  expect(weakClimb.climbMps).toBeGreaterThan(0);
+  expect(weakClimb.climbMps).toBeLessThan(0.2);
+  expect(weakClimb.sheared).toBeUndefined();
+});

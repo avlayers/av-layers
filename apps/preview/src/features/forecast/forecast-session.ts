@@ -5,6 +5,7 @@ import {
 import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
+import { isUnreachable as unreachable, modelDisplayName } from './forecast-controller';
 import { committedFrame, keptRequest, LIFT_LAYERS, numericAvailable, resumeModelFor } from './forecast-model';
 import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
 import { traceMark } from '../../platform/trace';
@@ -14,6 +15,24 @@ import type { DiscoveryHandoff } from '../../app/discovery-handoff';
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
 /** A failed first catalog read retries once this soon, so one blip does not hide the outlook link for 5 min. */
 const FIRST_CATALOG_RETRY_MS = 30_000;
+const UNREACHABLE = "Can't reach the forecast server";
+
+/** A request's failure in plain words; `fetched` false means the error came from the app's own code, which keeps its message. */
+function failureText(error: unknown, fetched = true): string {
+  const kind = fetched ? failureKind(error) : null;
+  if (kind) return { unreachable: UNREACHABLE, missing: 'Run unavailable', expired: 'Forecast expired' }[kind];
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Brief reason shown when a staged switch fails while preserving the active forecast. */
+function switchFailureText(model: ModelId, error: unknown, fetched = true): string {
+  const name = modelDisplayName(model), kind = fetched ? failureKind(error) : null;
+  if (kind === 'unreachable') return `${name} unavailable — server unreachable`;
+  if (kind === 'missing') return `${name} unavailable`;
+  if (kind === 'expired') return `${name} forecast expired`;
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail ? `${name} unavailable — ${detail}` : `${name} unavailable`;
+}
 
 interface ForecastHooks {
   readonly onLoading: (model: ModelId) => void;
@@ -71,28 +90,6 @@ interface ForecastSession {
   readonly pendingModel: ModelId | null;
   readonly expired: boolean;
 }
-
-const UNREACHABLE = "Can't reach the forecast server";
-
-/** A request's failure in plain words; `fetched` false means the error came from the app's own code, which keeps its message. */
-function failureText(error: unknown, fetched = true): string {
-  const kind = fetched ? failureKind(error) : null;
-  if (kind) return { unreachable: UNREACHABLE, missing: 'Run unavailable', expired: 'Forecast expired' }[kind];
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** Brief reason shown when a staged switch fails while preserving the active forecast. */
-function switchFailureText(model: ModelId, error: unknown, fetched: boolean): string {
-  const name = model === AUTO_MODEL_ID ? 'Auto' : modelLabel(model);
-  const kind = fetched ? failureKind(error) : null;
-  if (kind === 'unreachable') return `${name} unavailable — server unreachable`;
-  if (kind === 'missing') return `${name} unavailable`;
-  if (kind === 'expired') return `${name} forecast expired`;
-  const detail = error instanceof Error ? error.message : String(error);
-  return detail ? `${name} unavailable — ${detail}` : `${name} unavailable`;
-}
-
-function unreachable(error: unknown): boolean { return failureKind(error) === 'unreachable'; }
 
 /** `promise`, or a rejection with the signal's reason once it aborts first. */
 function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {

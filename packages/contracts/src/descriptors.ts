@@ -30,11 +30,12 @@ function snapshotFluxInputs(raw: unknown): unknown {
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
 /** Earlier star descriptors retained builds may carry, newest first. */
-export const LEGACY_STARS = ['v13', 'v12', 'v10', 'v9', 'v7'] as const;
+export const LEGACY_STARS = ['v14', 'v13', 'v12', 'v10', 'v9', 'v7'] as const;
 export type LegacyStar = typeof LEGACY_STARS[number];
 interface DescriptorOptions {
   /**
-   * Earlier star ratings. `v13` omitted the lower wind-band endpoint, `v12` carried no low-cloud check bit in the reason code,
+   * Earlier star ratings. `v14` predates raw launch-gust convergence, boundary/input check bits, and decoupled low-cloud
+   * corroboration, `v13` omitted the lower wind-band endpoint, `v12` carried no low-cloud check bit in the reason code,
    * `v10` dropped pressure-bounded low-cloud cover abruptly
    * below 820 hPa, `v9` discarded observed lower-band winds whenever a band
    * was incomplete, `v7` had no check bits, read an unknown wind band as
@@ -49,7 +50,9 @@ interface DescriptorOptions {
    */
   readonly legacyLiftDelivery?: boolean;
 }
-// Each star generation undone, newest first: version 13's low-cloud check bit, version 12's night hazards and version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, then version 9's valid-time sun and version 8's wind holes.
+// Each star generation undone, newest first: version 15's gust taper/check bits/low-cloud deck, version 13's low-cloud check bit, version 12's night hazards and version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, then version 9's valid-time sun and version 8's wind holes.
+const V14_STAR_NEIGHBOURHOOD_CAVEAT = 'Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars. A cell with a storm bolt (storm-level method level 2 or 3) is itself a storm. The launch-gust convective allowance tapers out from gust0X to gust2X.';
+const V14_STAR_INCOMPLETE_BAND_CAVEAT = 'An incomplete wind band (a profile gap or truncated top) keeps the strongest observed in-column wind across its valid levels and bracket endpoints for wind caps and hazards while still setting the wind-profile-missing check and missing-data cap. Fixed-pressure low-cloud bands ramp out linearly over lowCloudPressureRampHpa to the provider band top; unconfirmed low-band cover with a low saturated layer caps strong thermals at missingHazardDataStars; caps below that set the low-cloud check bit.';
 const V12_STAR_INCOMPLETE_BAND_CAVEAT = 'An incomplete wind band (a profile gap or truncated top) keeps the strongest observed in-column wind across its valid levels and bracket endpoints for wind caps and hazards while still setting the wind-profile-missing check and missing-data cap. Fixed-pressure low-cloud bands ramp out linearly over lowCloudPressureRampHpa to the provider band top; unconfirmed low-band cover with a low saturated layer caps strong thermals at missingHazardDataStars.';
 const V11_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain raised, with relief, heightReferenceRidgeShare of the way to the terrain reference ridge, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
 const V11_STAR_SUN_CAVEAT = 'Stars also need the sun above minimumSolarElevationDeg at valid time: after sunset inside a daylight flux interval a cell keeps its hazards and weather flags and is otherwise night.';
@@ -60,9 +63,15 @@ const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.re
 /** Today's star rating method descriptor rewritten as an earlier generation published it. */
 function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const current = methodDescriptorSchema.parse(raw);
-  if (generation === 'v13') return { ...current, id: legacyStarMethodId(current.id, generation) };
-  const v12 = { ...current, id: legacyStarMethodId(current.id, 'v12'),
-    caveats: [...current.caveats.slice(0, -1), V12_STAR_INCOMPLETE_BAND_CAVEAT] };
+  const { cloudTotalPct: _cloudTotalPct, ...v14Inputs } = current.inputs;
+  const v14 = { ...current, id: legacyStarMethodId(current.id, 'v14'),
+    requiredInputs: current.requiredInputs.filter(input => input !== 'cloudTotalPct'),
+    inputs: v14Inputs,
+    caveats: current.caveats.map((caveat, i) => i === 4 ? V14_STAR_NEIGHBOURHOOD_CAVEAT : i === current.caveats.length - 1 ? V14_STAR_INCOMPLETE_BAND_CAVEAT : caveat) };
+  if (generation === 'v14') return v14;
+  if (generation === 'v13') return { ...v14, id: legacyStarMethodId(current.id, generation) };
+  const v12 = { ...v14, id: legacyStarMethodId(current.id, 'v12'),
+    caveats: [...v14.caveats.slice(0, -1), V12_STAR_INCOMPLETE_BAND_CAVEAT] };
   if (generation === 'v12') return v12;
   const preV12Caveats = v12.caveats.map((caveat, i) => i === 2 ? V11_STAR_CAVEAT : i === 6 ? V11_STAR_SUN_CAVEAT : caveat);
   const v10 = { ...v12, id: legacyStarMethodId(current.id, 'v10'),

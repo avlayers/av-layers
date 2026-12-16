@@ -18,8 +18,9 @@ const STAR_FACTORS = [
 export type StarFactor = (typeof STAR_FACTORS)[number];
 /** Weather flags carried above the reason code: a storm nearby, unstable air, rain. */
 export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
-/** Check bits carried above the flags: wind hazards and wind-profile missing (star method v8+), corroborated low-cloud cap (v13+). */
-export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8, STAR_CHECK_LOW_CLOUD = 16;
+/** Check bits carried above the flags: wind hazards and wind-profile missing (v8+), low-cloud deck (v13+/v15+), 15 km boundary-incomplete and hazard-input-missing (v15+). */
+export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8,
+  STAR_CHECK_LOW_CLOUD = 16, STAR_CHECK_BOUNDARY_INCOMPLETE = 32, STAR_CHECK_HAZARD_INPUT_MISSING = 64;
 const STAR_REASON_FLAG_SHIFT = 5, STAR_REASON_CHECK_SHIFT = 8;
 
 export interface StarModel {
@@ -52,6 +53,8 @@ export interface StarRatingInput {
   readonly surfaceLclM: number | null;
   readonly mixedLayerLclM: number | null;
   readonly saturatedLayerM: number | null;
+  /** Lowest near-saturated level (m MSL) of a multi-level (>= 2 consecutive) or >= 150 m deep saturated deck. */
+  readonly saturatedDeckM?: number | null;
   readonly thermalTopRhPercent: number | null;
   readonly surfacePressureHpa: number | null;
   readonly wind10mMps: number | null;
@@ -79,6 +82,7 @@ export interface StarRatingInput {
   readonly clearWindReachM?: (thresholdMps: number) => number | null;
   readonly capeJkg: number | null;
   readonly lowCloudPercent: number | null;
+  readonly cloudCoverTotalPercent?: number | null;
 }
 
 const KIND_UNAVAILABLE = 0, KIND_NIGHT = 1, KIND_NONE = 2, KIND_RATED = 3;
@@ -113,6 +117,8 @@ export interface StarRating {
 }
 
 const KMH = 3.6;
+/** Low-cloud deck corroboration bounds: below min(usableLiftTop, terrain + 1500 m) with >= 75% low cover or >= 85% total cover + multi-level deck. */
+const LOW_CLOUD_DECK_MAX_AGL_M = 1500, LOW_CLOUD_DECK_PERCENT = 75, LOW_CLOUD_FALLBACK_TOTAL_PERCENT = 85;
 /** The gust anchors' first km/h and the one where launches turn off (`launchFit`). */
 const [[GUST_FIRST_KMH], , [GUST_OFF_KMH]] = A.gust;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -133,7 +139,7 @@ function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[])
 }
 
 /** km/h a gust published as the maximum over `windowH` hours exceeds the gust at an instant (0 for an instant). */
-export const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
+const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
 
 /** Stars as stored: an exact 0.05 step at or below `r`. */
 export const storedStars = (r: number): number => Math.floor(r * 20 + 1e-6) / 20;
@@ -190,6 +196,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
 
   // Storms, continuous in cumulus depth and CAPE.
   const capeEff = finite(input.capeJkg) ? Math.max(0, input.capeJkg) * model.capeFactor : null;
+  if (capeEff === null || gust === null) out.checks |= STAR_CHECK_HAZARD_INPUT_MISSING;
   let capC = 5;
   if (capeEff !== null) {
     const g = cuPot === null ? 0 : clamp01((cuPot + P.stormCuOffsetM) / P.stormCuRampM);
@@ -211,11 +218,12 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
     weight * lerpAnchors(x, lenient) + (1 - weight) * lerpAnchors(x, A.wind);
   const capLow = windCap(wlow, A.lowWindLenient, s * (1 - m));
   const capAloft = Math.min(windCap(wridge, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m * k / 2)));
-  // Launch gust, less the source window's excess and part of the convective gust; that allowance tapers out between
-  // the first gust anchor and the one where launches turn off, so from there the stars read the launch's gust.
-  const gs = gust === null ? null : gust - gustWindowExcessKmh(model.gustWindowH);
-  const taper = gs === null ? 0 : clamp01((GUST_OFF_KMH - gs) / (GUST_OFF_KMH - GUST_FIRST_KMH));
-  const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - taper * Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
+  // Launch gust, less the source window's excess and convective gust; both taper out linearly over 24–36 km/h on raw
+  // gust, so at 36 km/h and above every model reads the raw launch gust.
+  const excess = gustWindowExcessKmh(model.gustWindowH);
+  const convective = Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh);
+  const taper = gust === null ? 0 : clamp01((GUST_OFF_KMH - gust) / (GUST_OFF_KMH - GUST_FIRST_KMH));
+  const capB = gust === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gust - taper * (excess + convective)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.
   const d = odPot === null ? 0 : clamp01((odPot + P.spreadingOffsetM) / P.spreadingRampM);
@@ -234,9 +242,14 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   // Cover and a low saturated layer corroborate a deck even under strong thermals.
   const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1Corroborate, f2));
-  if (capF < P.missingHazardDataStars) out.checks |= STAR_CHECK_LOW_CLOUD;
+  const deckLimitM = top !== null ? Math.min(top, zM + LOW_CLOUD_DECK_MAX_AGL_M) : zM + LOW_CLOUD_DECK_MAX_AGL_M;
+  const confirmedLowDeck = lowConfirmed > 0 && finite(input.lowCloudPercent) && input.lowCloudPercent >= LOW_CLOUD_DECK_PERCENT
+    && finite(input.saturatedLayerM) && input.saturatedLayerM < deckLimitM;
+  const fallbackLowDeck = lowConfirmed === 0 && finite(input.cloudCoverTotalPercent) && input.cloudCoverTotalPercent >= LOW_CLOUD_FALLBACK_TOTAL_PERCENT
+    && finite(input.saturatedDeckM) && input.saturatedDeckM < deckLimitM;
+  if (confirmedLowDeck || fallbackLowDeck) out.checks |= STAR_CHECK_LOW_CLOUD;
   // Missing CAPE, gust or wind never reads as calm, stable air.
-  const capG = capeEff === null || gs === null || windMissing ? P.missingHazardDataStars : 5;
+  const capG = capeEff === null || gust === null || windMissing ? P.missingHazardDataStars : 5;
 
   // Quality: climb and usable height above the terrain pilots fly from, part way from model ground to the ridges as
   // relief rises; whether there is usable lift at all is read above model ground.
@@ -322,7 +335,7 @@ export function finishStarRating(column: StarColumn, rainMmPerHour: number | nul
     | (column.bits & UNSTABLE ? STAR_FLAG_UNSTABLE : 0) | (hazard === 'rain' || capE <= P.wetStars ? STAR_FLAG_WET : 0);
   const windHazard = column.windHazard >= 0 ? STAR_FACTORS[column.windHazard]! : null;
   const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
-  const { checks } = column;
+  const checks = column.checks | (rainMmPerHour === null ? STAR_CHECK_HAZARD_INPUT_MISSING : 0);
   if (hazardFactor) return { status: 'hazard', stars: 0, factor: hazardFactor, flags, checks };
   if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags, checks };
   if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };

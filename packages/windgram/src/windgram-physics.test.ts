@@ -8,7 +8,8 @@ import { omegaToVerticalVelocityMps } from './windgram-atmosphere.ts';
 import { classifyConvectiveCloudRegime } from './windgram-clouds.ts';
 import { windBarbSpeedColor } from '@av/contracts/units';
 import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dateView, dayView, forecastOf, merged, noLift, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { heightToY } from './windgram-vertical.ts';
+import { add, dateView, dayView, forecastOf, level, merged, noLift, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
 describe('Windgram physics', () => {
   it('renders the climb chart: Lenschow climb dome bounded by TOL, inversion lids, contoured RH cloud decks, OVC ceiling strip, active Cu only at LCL, and no root SVG title tooltip', () => {
@@ -180,7 +181,7 @@ describe('Windgram physics', () => {
     expect(t.text('tile-hazard')).toBe('CAPE 1,450');
     expect(t.text('tile-hazard')).not.toContain('⚡');
 
-    // c) Neutral model vertical motion ('△ Model ascent' / '▽ Model descent').
+    // c) Neutral model vertical motion ('△ Model ascent' / '▽ Subsidence').
     const wave = (over: Partial<typeof waveReading>, unit: 'imperial' | 'metric' = 'imperial', agl = '2,950 ft AGL', msl = '7,870 ft MSL') =>
       t.paint({ ...waveReading, ...over }, agl, msl, { unit });
     wave({});
@@ -190,7 +191,9 @@ describe('Windgram physics', () => {
     expect(t.text('tile-climb-sub')).toBe('△ Model ascent');
     wave({ waveVelocityMps: -1.4 });
     expect(t.text('tile-climb-val')).toMatch(/^-\d+ ft\/min$/);
-    expect(t.text('tile-climb-sub')).toBe('▽ Model descent');
+    expect(t.text('tile-climb-sub')).toBe('▽ Subsidence');
+    wave({ waveVelocityMps: -0.5 }, 'metric', '900 m AGL', '2,400 m MSL');
+    expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['-0.5 m/s', '▽ Subsidence']);
 
     // d) Supercooled liquid icing (-4 °C, liquid RH >= 94%) vs -35 °C glaciated cirrus.
     const slw = { waveVelocityMps: 0, temperatureF: 24.8, relativeHumidityPercent: 96, cloud: 'humidity' as const, precipitationMmHr: 0 };
@@ -247,5 +250,92 @@ describe('Windgram physics', () => {
       : f);
     expect(reason(partialOmegaFrames, 0)).toBe('Vertical motion unavailable');
     expect(reason(partialOmegaFrames, 1)).toBe('Vertical motion unavailable at this height');
+  });
+
+  it('contours stable-air subsidence strictly above the convective BL only, preserves stitched z-order, and labels it Subsidence (never Lee sink)', () => {
+    const { build, profile } = fixture([12, 13, 14, 36, 37, 38], 6);
+    const point = { lat: 46.5, lon: 10.5 };
+    // thermalTopM (2,300 m) > usable-lift-msl (1,800 m): convective BL top is 2,300 m.
+    // Strong subsidence inside BL (1,800 m) must be gated out with zero interpolation bleed below 2,300 m.
+    const stableSubsidence = profile.frames.map((f, idx) => ({
+      ...f,
+      layers: {
+        ...f.layers,
+        'usable-lift-msl': { value: 1800, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'fine' },
+        'usable-lift-agl': { value: 800, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'fine' },
+        'thermal-top-msl': { value: 2300, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'fine' },
+        'thermal-velocity': { value: 2.0, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'fine' },
+        'precip-rate': { value: 0, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'fine' },
+      },
+      profile: {
+        ...f.profile!,
+        modelTerrainM: 1000,
+        levels: [
+          level(880, 1200, 18, 6, 3, 0, 5.0),
+          level(820, 1800, 12.2, 1, 3, 0, 6.0), // inside convective BL -> gated out
+          level(760, 2450, 11.0, -2, 3, 0, 4.5), // stable above thermalTopM (2,300 m) -> light
+          level(710, 2900, 11.5, -5, 10, 0, idx >= 3 ? -8.5 : 7.2), // inversion + medium subsidence (day 1) or wave ascent (day 2)
+          level(640, 3600, 8.0, -9, 10, 0, idx >= 3 ? -8.5 : 3.8),
+        ],
+      },
+    }));
+    const day1 = forecastOf(build, point, stableSubsidence.slice(0, 3));
+    const scene = dayView(day1, { heightRange: 'full' });
+    const svg = renderWindgramSvg(scene);
+    expect(svg).toContain('class="wg-subsidence-light"');
+    expect(svg).toContain('class="wg-subsidence-medium"');
+    expect(svg).toContain('<title>Subsidence</title>');
+    expect(svg).not.toMatch(/lee sink/i);
+
+    // Every subsidence path vertex must stay strictly above convectiveBlTopM (2,300 m -> smaller SVG y).
+    const blTopY = heightToY(scene, 2300);
+    for (const field of scene.fields.filter(f => f.className.startsWith('wg-subsidence-'))) {
+      const ys = [...field.path.matchAll(/[ML]([\d.]+)\s+([\d.]+)/g)].map(m => Number(m[2]));
+      expect(ys.length).toBeGreaterThan(0);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(blTopY + 0.5);
+    }
+
+    // Stitched multi-day z-order: inversions -> subsidence -> wave lift -> thermal climb domes.
+    const stitchedSite = forecastOf(build, point, stableSubsidence);
+    const stitched = stitchedView(stitchedSite, { heightRange: 'full', dateKeys: [...new Set(stitchedSite.hours.map(h => h.validAt.slice(0, 10)))] });
+    const firstIndex = (prefix: string) => stitched.fields.findIndex(f => f.className.startsWith(prefix));
+    expect(firstIndex('wg-inversion-')).toBeGreaterThanOrEqual(0);
+    expect(firstIndex('wg-subsidence-')).toBeGreaterThan(firstIndex('wg-inversion-'));
+    expect(firstIndex('wg-wave-')).toBeGreaterThan(firstIndex('wg-subsidence-'));
+    expect(firstIndex('wg-climb-')).toBeGreaterThan(firstIndex('wg-wave-'));
+
+    // Inside convective BL (no omega above BL) produces zero subsidence contours.
+    const blOnly = stableSubsidence.slice(0, 3).map(f => ({
+      ...f,
+      profile: {
+        ...f.profile,
+        levels: f.profile.levels.map(l => (l.heightM !== null && l.heightM > 2300 ? { ...l, omegaPaS: 0 } : l)),
+      },
+    }));
+    const blOnlySvg = renderWindgramSvg(dayView(forecastOf(build, point, blOnly), { heightRange: 'full' }));
+    expect(blOnlySvg).not.toContain('wg-subsidence-');
+
+    // Near-adiabatic (unstable) air above BL gates out subsidence contours.
+    const unstableAloft = stableSubsidence.slice(0, 3).map(f => ({
+      ...f,
+      profile: {
+        ...f.profile,
+        levels: [
+          level(880, 1200, 22, 6, 3, 0, 0),
+          level(820, 1800, 16.5, 1, 3, 0, 0),
+          level(760, 2450, 10.2, -2, 3, 0, 6.0),
+          level(710, 2900, 5.9, -5, 4, 0, 7.2),
+          level(640, 3600, -0.9, -9, 4, 0, 6.0),
+        ],
+      },
+    }));
+    const unstableSvg = renderWindgramSvg(dayView(forecastOf(build, point, unstableAloft), { heightRange: 'full' }));
+    expect(unstableSvg).not.toContain('wg-subsidence-');
+
+    // Key labels Subsidence with theme variable and never Lee sink.
+    const key = renderWindgramKey('metric');
+    expect(key).toContain('<strong>Subsidence</strong>');
+    expect(key).toContain('var(--wg-subsidence)');
+    expect(key).not.toMatch(/lee sink/i);
   });
 });

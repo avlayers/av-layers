@@ -52,7 +52,7 @@ export function toastList(notices: View['notices']['value'], tileError: string, 
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },
-    { id: 'shortcut-hint', tone: 'info', text: notices.hint },
+    { id: 'shortcut-hint', tone: notices.hintTone ?? 'info', text: notices.hint },
     { id: 'location-status', tone: location.busy ? 'busy' : 'info', text: location.message, title: location.detail },
     notices.newRunState === 'loading' ? { id: 'new-run', tone: 'busy', text: notices.newRun } : { id: 'new-run', tone: notices.newRunState === 'retry' ? 'warn' : 'info', text: notices.newRun, update: true },
     { id: 'tile-error', tone: 'error', text: tileError },

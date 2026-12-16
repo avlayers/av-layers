@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import { useState } from 'preact/hooks';
 import { renderToString } from 'preact-render-to-string';
+import { Window } from 'happy-dom';
 import { assessHour, type ApiClient, type PinnedBuild } from '@av/client';
 import { starHour } from '../../../../../tests/hour-fixture';
 import { compareParent } from './parent-badge';
+import { ParentCheck } from './parent-check';
 import { readParent } from '../route/route-parents';
 import { Verdict } from './point-widgets';
 
@@ -46,7 +50,9 @@ describe('nested parent check', () => {
     const stars = { ...assessHour(clear, child), text: '0★' };
     const { Badge, reading } = result!;
     const html = renderToString(<Badge reading={reading} stars={stars} units="metric" />);
-    expect(html).toContain('RRFS 2026-07-01 09Z');
+    expect(reading.exactForcing).toBe(false);
+    expect(html).toContain('RRFS 09Z');
+    expect(html).toContain('RRFS 2026-07-01 09Z · later run');
     expect(html).toContain('Max gust 37 km/h');
     expect(html).toContain('WRF-NOVA forcing 2026-07-01 06Z');
     expect(html).toContain('WRF-NOVA 0★');
@@ -80,8 +86,18 @@ describe('nested parent check', () => {
       const result = await compareParent(request, signal);
       expect(run).toHaveBeenCalledOnce();
       expect(sample).toHaveBeenCalledWith(retained ? exact : current, expect.anything());
-      expect(result?.reading.cycle).toBe(retained ? forcing : cycle);
-      expect(result?.reading.forcing).toBe(forcing);
+      const { Badge, reading } = result!;
+      expect(reading.cycle).toBe(retained ? forcing : cycle);
+      expect(reading.forcing).toBe(forcing);
+      expect(reading.exactForcing).toBe(retained);
+      const badgeHtml = renderToString(<Badge reading={reading} units="metric" />);
+      if (retained) {
+        expect(badgeHtml).not.toContain('later run');
+        expect(badgeHtml).not.toContain('ICON 06Z ');
+      } else {
+        expect(badgeHtml).toContain('ICON 09Z');
+        expect(badgeHtml).toContain('later run');
+      }
     }
   });
 
@@ -120,5 +136,49 @@ describe('nested parent check', () => {
     expect(latest).toHaveBeenCalledOnce();
     expect(sample).toHaveBeenCalledOnce();
     await expect(readParent(api, child, [point], AbortSignal.abort())).rejects.toHaveProperty('name', 'AbortError');
+  });
+
+  it('keeps ParentCheck stable with inline onClear closures and distinguishes missing parent from clear', async () => {
+    const { request, sample } = setup(clear);
+    const win = new Window();
+    const prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const host = win.document.createElement('div') as unknown as HTMLElement;
+    const states: boolean[] = [];
+    function Wrapper() {
+      const [isClear, setClear] = useState(false);
+      return <>
+        <ParentCheck request={request} units="metric" onClear={v => { states.push(v); setClear(v); }} />
+        <span data-clear={String(isClear)} />
+      </>;
+    }
+    try {
+      render(<Wrapper />, host);
+      await vi.waitFor(() => expect(host.querySelector('[data-clear]')?.getAttribute('data-clear')).toBe('true'));
+      await new Promise(r => setTimeout(r, 20));
+      expect(sample).toHaveBeenCalledTimes(1);
+      expect(states.at(-1)).toBe(true);
+
+      // Unknown forcing model (parentLookup === null) must call onClear(false), not true.
+      const noParentChild = build('wrf-va-1km', cycle, 'unknown-model');
+      const noParentClear = vi.fn();
+      expect(await compareParent({ ...request, child: noParentChild }, signal, noParentClear)).toBeNull();
+      expect(noParentClear).toHaveBeenCalledWith(false);
+    } finally {
+      render(null, host);
+      globalThis.document = prevDoc;
+      win.close();
+    }
+  });
+
+  it('omits "later run" when forcing cycle is absent while keeping run hour on the fallback badge', async () => {
+    const { request, child } = setup(wind);
+    const noForcing = { ...child, manifest: { ...child.manifest, source: { forcingModel: 'rrfs' } } } as unknown as PinnedBuild;
+    const { Badge, reading } = (await compareParent({ ...request, child: noForcing }, signal))!;
+    expect(reading.exactForcing).toBe(false);
+    expect(reading.forcing).toBeNull();
+    const html = renderToString(<Badge reading={reading} units="metric" />);
+    expect(html).toContain('RRFS 09Z');
+    expect(html).not.toContain('later run');
   });
 });

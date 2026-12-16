@@ -4,12 +4,14 @@ import {
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import type { ChartAirspace } from '@av/windgram/airspace';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { windStopLabel } from '../wind/wind-model';
 import type { PointCardState, PointSession, PointSessionOptions } from './point-session';
 
 export interface PointWind {
   readonly build: PinnedBuild;
   readonly frame: string;
   readonly height?: 'surface' | number | 'lift';
+  readonly reference?: 'agl' | 'msl';
   readonly overview?: boolean;
   sample(lat: number, lon: number): { u: number | null; v: number | null; status: string };
   aloft?(lat: number, lon: number): { mps: number; fromDeg: number } | null;
@@ -141,7 +143,13 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const noLiftLabel = typeof wind.height === 'number' ? 'Below terrain' : 'No lift';
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
       : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
-    const label = wind.overview ? 'Map wind overview' : 'Map wind';
+    const heightLabel = wind.height === 'surface' ? 'surface'
+      : wind.height === 'lift' ? 'TOL'
+      : typeof wind.height === 'number'
+        ? `${windStopLabel(wind.height, units)} ${units === 'imperial' ? 'ft' : 'm'}${wind.reference ? ` ${wind.reference.toUpperCase()}` : ''}`
+        : '';
+    const base = wind.overview ? 'Map wind overview' : 'Map wind';
+    const label = heightLabel ? `${base} (${heightLabel})` : base;
     options.publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
   }
 

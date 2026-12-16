@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airspace';
 import { cumulativeM } from '../route/route-model';
-import { airspaceAlong, airspaceAt } from './airspace-query';
+import { airspaceAlong, airspaceAt, nearbyAirspaceDistanceM } from './airspace-query';
+import { airspaceSlice } from './airspace-slice';
 
 const { served, failing } = vi.hoisted(() => ({ served: new Map<string, Uint8Array>(), failing: new Set<string>() }));
 vi.mock('./airspace-tiles', () => ({
@@ -207,5 +208,123 @@ describe('airspace query', () => {
     for (const lead of [0, 20, 40, 60, 80]) {
       expect((await along([{ lat: 45, lon: east(40, 45, lead) }, { lat: 45, lon: east(40, 45, 3000) }], [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R o1']);
     }
+  });
+
+  it('detects lateral proximity within 5 km for ctl/nogo/danger and ignores radio/notice', async () => {
+    // Use fresh z7 tiles (lon 15° / 16°) not cached by earlier tests.
+    const lat = 46.2, kx = 111_195 * Math.cos(lat * Math.PI / 180);
+    const east = (lon: number, m: number) => lon + m / kx;
+    const prox = build([
+      { record: record({ _id: 'prox-ctl', type: 4, icaoClass: 3, name: 'GENEVA CTR' }), geometry: square(east(15.5, 4_000), lat, 4) }, // west edge at +2 km
+      { record: record({ _id: 'prox-rmz', type: 6, icaoClass: 6, name: 'LOCAL RMZ' }), geometry: square(east(16.0, 2_000), lat, 2) },  // west edge at +1 km (radio)
+      { record: record({ _id: 'prox-matz', type: 14, icaoClass: 6, name: 'LOCAL MATZ' }), geometry: square(east(16.0, 2_000), lat, 2) } // west edge at +1 km (notice)
+    ]);
+    for (const [key, bytes] of tiles(prox.areas, prox.labels)) served.set(key, bytes);
+
+    // 2 km west of the CTR edge -> within 5 km.
+    const dNear = await nearbyAirspaceDistanceM(lat, 15.5, 5_000);
+    expect(dNear).not.toBeNull();
+    expect(dNear!).toBeGreaterThan(1_700);
+    expect(dNear!).toBeLessThan(2_300);
+
+    // 7 km west of the CTR edge -> outside 5 km.
+    expect(await nearbyAirspaceDistanceM(lat, east(15.5, -5_000), 5_000)).toBeNull();
+
+    // Inside the CTR -> 0 m.
+    expect(await nearbyAirspaceDistanceM(lat, east(15.5, 4_000), 5_000)).toBe(0);
+
+    // Near radio + notice only -> ignored by 5 km proximity check.
+    expect(await nearbyAirspaceDistanceM(lat, 16.0, 5_000)).toBeNull();
+  });
+
+  it('builds a directional cross-section slice including notice/radio/ctl/nogo, flight levels, AGL terrain, and compass footprints', async () => {
+    // Use a fresh z7 tile (lon 25°) not cached by earlier tests.
+    const lat = 45.2, kx = 111_195 * Math.cos(lat * Math.PI / 180);
+    const east = (lon: number, m: number) => lon + m / kx;
+    const sliceBuild = build([
+      { record: record({ _id: 's-tma', type: 7, icaoClass: 2, name: 'CHAMBERY TMA', lowerLimit: FL(65), upperLimit: FL(115) }), geometry: square(25.0, lat, 30) },
+      { record: record({ _id: 's-matz', type: 14, icaoClass: 6, name: 'BASE MATZ', lowerLimit: FT(0, 0), upperLimit: FT(3000) }), geometry: square(east(25.0, 8_000), lat, 6) },
+      { record: record({ _id: 's-rmz', type: 6, icaoClass: 6, name: 'VALLEY RMZ', lowerLimit: FT(0, 0), upperLimit: FT(2500) }), geometry: square(east(25.0, -6_000), lat, 4) },
+      { record: record({ _id: 's-r', type: 1, icaoClass: 8, name: 'R 42', lowerLimit: FT(500, 0), upperLimit: FT(1500, 0) }), geometry: square(east(25.0, 12_000), lat, 4) }
+    ]);
+    for (const [key, bytes] of tiles(sliceBuild.areas, sliceBuild.labels)) served.set(key, bytes);
+
+    const groundM = new Float32Array(161).fill(800);
+    const levels = [
+      { pressureHpa: 1000, heightM: 120 },
+      { pressureHpa: 800, heightM: 1950 },
+      { pressureHpa: 700, heightM: 3050 },
+      { pressureHpa: 600, heightM: 4300 }
+    ];
+    const data = await airspaceSlice({ lat, lon: 25.0, azimuthDeg: 90, radiusM: 20_000, groundM, levels });
+    expect(data.tileFailed).toBe(false);
+    expect(data.shelves.map(s => s.kind)).toEqual(['notice', 'radio', 'ctl', 'nogo']);
+
+    const tma = data.shelves.find(s => s.id === 's-tma')!;
+    expect(tma.lateralDistM).toBe(0);
+    expect(tma.cls).toBe('C');
+    expect(tma.limitsText).toBe('FL65–FL115');
+    // FL65 (~797 hPa) resolved via pressure levels (~1980 m), not conservative floorLowM (~1400 m).
+    expect(tma.floorM!).toBeGreaterThan(1900);
+    expect(tma.floorM!).toBeLessThan(2100);
+
+    const matz = data.shelves.find(s => s.id === 's-matz')!;
+    expect(matz.kind).toBe('notice');
+    expect(matz.lateralDistM).toBeGreaterThan(4_500);
+    expect(matz.lateralDistM).toBeLessThan(5_500);
+
+    const rmz = data.shelves.find(s => s.id === 's-rmz')!;
+    expect(rmz.equipment).toBe('RMZ');
+    expect(rmz.fromM).toBeLessThan(0);
+
+    const r42 = data.shelves.find(s => s.id === 's-r')!;
+    // 500 ft AGL + 800 m ground = 952.4 m; 1500 ft AGL + 800 m = 1257.2 m.
+    expect(r42.floorM!).toBeCloseTo(952.4, 0);
+    expect(r42.ceilingM!).toBeCloseTo(1257.2, 0);
+
+    // Top-down footprints populated for the mini compass ring.
+    expect(data.footprints.map(f => f.id).sort()).toEqual(['s-matz', 's-r', 's-rmz', 's-tma']);
+
+    // Rotating to N–S (0°) misses the east/west off-axis zones (s-matz, s-rmz, s-r) and keeps only overhead TMA.
+    const ns = await airspaceSlice({ lat, lon: 25.0, azimuthDeg: 0, radiusM: 20_000, groundM, levels });
+    expect(ns.shelves.map(s => s.id)).toEqual(['s-tma']);
+  });
+
+  it('marks AGL shelves terrainMissing when any DEM sample under them is NaN, never bridges holes, and wraps across ±180°', async () => {
+    const lat = 45.2, kx = 111_195 * Math.cos(lat * Math.PI / 180);
+    const east = (lon: number, m: number) => lon + m / kx;
+    // 1. Partial DEM gap (single NaN under R 42 at +12 km, index ~128): AGL floor & ceiling must be withheld (null, terrainMissing: true).
+    const partialGround = new Float32Array(161).fill(800);
+    partialGround[128] = NaN;
+    const partial = await airspaceSlice({ lat, lon: 25.0, azimuthDeg: 90, radiusM: 20_000, groundM: partialGround });
+    const r42 = partial.shelves.find(s => s.id === 's-r')!;
+    expect(r42.terrainMissing).toBe(true);
+    expect(r42.floorM).toBeNull();
+    expect(r42.ceilingM).toBeNull();
+
+    // 2. Launch inside a 400 m hole in a CTR (fresh z7 tile lon 35°): must NOT bridge across 0 into lateralDistM: 0.
+    const ctrOuter = square(35.0, lat, 16).coordinates[0]!;
+    const ctrHole = [...square(35.0, lat, 0.4).coordinates[0]!].reverse();
+    const holeBuild = build([
+      { record: record({ _id: 'h-ctr', type: 4, icaoClass: 3, name: 'HOLE CTR' }), geometry: { type: 'Polygon', coordinates: [ctrOuter, ctrHole] } }
+    ]);
+    for (const [key, bytes] of tiles(holeBuild.areas, holeBuild.labels)) served.set(key, bytes);
+    const holeSlice = await airspaceSlice({ lat, lon: 35.0, azimuthDeg: 90, radiusM: 20_000, groundM: new Float32Array(161).fill(500) });
+    const hShelves = holeSlice.shelves.filter(s => s.id === 'h-ctr');
+    expect(hShelves).toHaveLength(2);
+    expect(hShelves.every(s => s.lateralDistM > 0)).toBe(true);
+
+    // 3. Antimeridian wrap: slice centered at (-16.5, 179.95) looking E crosses ±180° into lon -179.95.
+    const antiLat = -16.5;
+    const antiBuild = build([
+      { record: record({ _id: 'anti-ctr', type: 4, icaoClass: 3, name: 'FIJI CTR' }), geometry: square(-179.95, antiLat, 6) }
+    ]);
+    for (const [key, bytes] of tiles(antiBuild.areas, antiBuild.labels)) served.set(key, bytes);
+    const antiSlice = await airspaceSlice({ lat: antiLat, lon: 179.95, azimuthDeg: 90, radiusM: 20_000, groundM: new Float32Array(161).fill(100) });
+    const antiShelf = antiSlice.shelves.find(s => s.id === 'anti-ctr');
+    expect(antiShelf).toBeDefined();
+    expect(antiShelf!.fromM).toBeGreaterThan(0);
+    // Avoid unused warning for east helper
+    expect(east(25.0, 0)).toBe(25.0);
   });
 });

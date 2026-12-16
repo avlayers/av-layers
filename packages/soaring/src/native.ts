@@ -181,20 +181,31 @@ function surfacePressure(input: NativeDiagnosticInput, levelCount: number): numb
   return pressure;
 }
 
+const SATURATED_DECK_MIN_DEPTH_M = 150;
+
 function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top: number | null, pressure: number | null) {
   const { terrainM, surfaceTemperatureC: t, surfaceDewPointC: td } = input;
   const surfaceLclM = finite(terrainM) && finite(td) ? value(terrainM + boltonLclHeightMetersAgl(t, td)) : null;
-  let saturatedLayerM: number | null = null;
+  let saturatedLayerM: number | null = null, saturatedDeckM: number | null = null;
+  let runStartM: number | null = null, runCount = 0;
   for (let i = 0; i < levelCount; i++) {
     const l = input.levels[i];
-    if (finite(l.heightM) && l.heightM > terrainM + P.minimumLevelAglM && finite(l.temperatureC) && finite(l.dewPointC) && l.temperatureC - l.dewPointC <= P.nearSaturationSpreadC) {
-      saturatedLayerM = l.heightM;
-      break;
+    if (!finite(l.heightM) || l.heightM <= terrainM + P.minimumLevelAglM) continue;
+    const nearSaturated = finite(l.temperatureC) && finite(l.dewPointC) && l.temperatureC - l.dewPointC <= P.nearSaturationSpreadC;
+    if (nearSaturated) {
+      if (saturatedLayerM === null) saturatedLayerM = l.heightM;
+      if (runStartM === null) { runStartM = l.heightM; runCount = 1; }
+      else { runCount++; }
+      if (saturatedDeckM === null && (runCount >= 2 || l.heightM - runStartM >= SATURATED_DECK_MIN_DEPTH_M)) {
+        saturatedDeckM = runStartM;
+      }
+    } else {
+      runStartM = null; runCount = 0;
     }
   }
   // A stratus or fog layer below cloud base never caps the climb: the cloud limit is the surface LCL.
-  // `saturatedLayerM` (the first near-saturated level) feeds only the star rating's low-cloud cap.
-  return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM: surfaceLclM, saturatedLayerM };
+  // `saturatedLayerM` (first near-saturated level) and `saturatedDeckM` (multi-level / >= 150 m deck) feed only the star rating.
+  return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM: surfaceLclM, saturatedLayerM, saturatedDeckM };
 }
 
 export type NativeColumnDiagnostics = ReturnType<typeof deriveNativeColumnDiagnostics>;
