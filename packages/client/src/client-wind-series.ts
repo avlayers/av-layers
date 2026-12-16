@@ -10,11 +10,20 @@ import { SERIES_INDEX_LIMIT, seriesPlaneBytes, untransposeSeriesWindow, windSeri
 const ABSENT_MS = 60_000;
 const layouts = new Map<string, { layout: WindSeriesLayout; until: number }>();
 const absentUntil = new Map<string, number>();
+interface PendingLayout {
+  promise: Promise<WindSeriesLayout | null>;
+  controller: AbortController;
+  waiters: number;
+  settled: boolean;
+}
+const pending = new Map<string, PendingLayout>();
 
 /** @internal */
 export function resetSeriesWarmCache(): void {
   layouts.clear();
   absentUntil.clear();
+  for (const entry of pending.values()) entry.controller.abort();
+  pending.clear();
 }
 
 interface SeriesWarmRequest {
@@ -86,9 +95,50 @@ export async function warmSeriesWindow(request: SeriesWarmRequest): Promise<void
   finally { clearTimeout(timer); }
 }
 
-async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal | undefined): Promise<WindSeriesLayout | null> {
+/** Shares one in-flight `/series` read per build; cancels it only once every caller aborts. */
+async function seriesLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
+  signal.throwIfAborted();
+  if ((absentUntil.get(key) ?? 0) > Date.now()) return null;
   const cached = layouts.get(key);
   if (cached && cached.until > Date.now()) return cached.layout;
+  let entry = pending.get(key);
+  if (!entry) {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(new DOMException('Series layout timed out', 'TimeoutError')), DEFAULT_REQUEST_TIMEOUT_MS);
+    const created: PendingLayout = {
+      controller,
+      waiters: 0,
+      settled: false,
+      promise: null as unknown as Promise<WindSeriesLayout | null>
+    };
+    created.promise = readLayout(source, build, key, controller.signal).finally(() => {
+      created.settled = true;
+      clearTimeout(timer);
+      if (pending.get(key) === created) pending.delete(key);
+    });
+    // Prevent an unhandled rejection if all callers abort before the shared read rejects.
+    created.promise.catch(() => {});
+    pending.set(key, entry = created);
+  }
+  const shared = entry;
+  shared.waiters++;
+  return new Promise<WindSeriesLayout | null>((resolve, reject) => {
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      signal.removeEventListener('abort', abort);
+      if (--shared.waiters === 0 && !shared.settled) shared.controller.abort();
+    };
+    const abort = () => { release(); reject(signal.reason); };
+    signal.addEventListener('abort', abort, { once: true });
+    shared.promise.then(
+      value => { release(); resolve(value); },
+      error => { release(); reject(error); }
+    );
+  });
+}
+
+async function readLayout(source: SeriesWarmTarget, build: PinnedBuild, key: string, signal: AbortSignal): Promise<WindSeriesLayout | null> {
   const { model, buildId } = build.manifest;
   const url = `${source.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/series`;
   const { status, body } = await readSeries(source, url, 'application/json', SERIES_INDEX_LIMIT, signal);
