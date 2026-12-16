@@ -228,16 +228,62 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
   } catch { return { reads: [], omitted: [] }; }
 }
 
+function plannedFrames(manifest: Run['manifest'], at: number): ReturnType<typeof renderedFrames> {
+  const allFrames = renderedFrames(manifest), upcoming = allFrames.filter(frame => Date.parse(frame.validTime) >= at - PAST_FRAME_MS);
+  if (!upcoming.length) return [];
+  const host = selectHostFrame(allFrames, at);
+  return host && !upcoming.includes(host) ? allFrames.filter(frame => frame === host || Date.parse(frame.validTime) >= at - PAST_FRAME_MS) : upcoming;
+}
+
+type TileMissingClass = Exclude<keyof PackBuildMissing, 'route' | 'points'>;
+const tileMissingClass = (kind: string): TileMissingClass | null =>
+  kind.startsWith('lift-') ? 'lift'
+  : kind === 'fine' ? 'fine'
+  : kind.startsWith('overview-') ? 'overview'
+  : kind.startsWith('field-') ? 'field'
+  : kind === 'wind' ? 'wind'
+  : null;
+
+/**
+ * Checks planned tile completeness per forecast hour and tile kind.
+ * Sparse individual 404 chunks are valid when another planned chunk of that kind exists for the same hour;
+ * a forecast hour with zero stored chunks of any planned kind is recorded as missing.
+ */
+function missingTileClasses(frames: readonly string[], spans: readonly PackSpan[], held: ReadonlySet<string>): Partial<Record<TileMissingClass, string[]>> {
+  const byKind = new Map<string, PackSpan[]>();
+  for (const span of spans) {
+    const list = byKind.get(span.kind);
+    if (list) list.push(span); else byKind.set(span.kind, [span]);
+  }
+  const result: Partial<Record<TileMissingClass, string[]>> = {};
+  for (const frame of frames) {
+    for (const [kind, kindSpans] of byKind) {
+      const cls = tileMissingClass(kind);
+      if (!cls) continue;
+      let planned = 0, stored = 0;
+      const absent: string[] = [];
+      for (const span of kindSpans) {
+        for (let tile = span.first; tile <= span.last; tile++) {
+          planned++;
+          const key = tileKey(frame, kind, tile);
+          if (held.has(key)) stored++;
+          else absent.push(key);
+        }
+      }
+      if (planned > 0 && stored === 0) (result[cls] ??= []).push(...absent);
+    }
+  }
+  return result;
+}
+
 /** What holding `run` for the pack takes, or null when the run has no map data inside it. */
 function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number): BuildPlan | null {
   const { manifest, root, layout } = run;
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   if (!native || !fine || !layout) return null;
   const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-  const allFrames = renderedFrames(manifest), upcoming = allFrames.filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
-  if (!tiles.length || !upcoming.length) return null;
-  const host = selectHostFrame(allFrames, now);
-  const shown = host && !upcoming.includes(host) ? allFrames.filter(frame => frame === host || Date.parse(frame.validTime) >= now - PAST_FRAME_MS) : upcoming;
+  const shown = plannedFrames(manifest, now);
+  if (!tiles.length || !shown.length) return null;
   const frames = shown.map(frame => frame.id);
   const route = routePackUrls(root, manifest, pack, now);
   return {
@@ -637,32 +683,9 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   if (failure) throw failure.error;
   // A run deleted under the download answers every chunk absent: never held, so the next sync asks the API again.
   if (absent && !wrote && !held.size) throw new Error(`No chunk of ${buildId}`);
-  // Sparse individual 404 chunks are valid when other chunks of that kind exist; an entire missing required class withholds `whole`.
-  const kindCounts = new Map<string, { planned: number; stored: number; missing: string[] }>();
-  for (const frame of plan.frames) {
-    for (const span of plan.spans) {
-      let entry = kindCounts.get(span.kind);
-      if (!entry) kindCounts.set(span.kind, entry = { planned: 0, stored: 0, missing: [] });
-      for (let tile = span.first; tile <= span.last; tile++) {
-        entry.planned++;
-        const key = tileKey(frame, span.kind, tile);
-        if (held.has(key)) entry.stored++;
-        else entry.missing.push(key);
-      }
-    }
-  }
-  const missingLift: string[] = [], missingFine: string[] = [];
-  for (const [kind, entry] of kindCounts) {
-    if (entry.planned > 0 && entry.stored === 0) {
-      if (kind.startsWith('lift-')) missingLift.push(...entry.missing);
-      else if (kind === 'fine') missingFine.push(...entry.missing);
-    }
-  }
-  const missing: { lift?: readonly string[]; fine?: readonly string[]; route?: readonly string[] } = {};
-  if (missingLift.length) missing.lift = missingLift;
-  if (missingFine.length) missing.fine = missingFine;
+  const missing: Partial<Record<keyof PackBuildMissing, readonly string[]>> = missingTileClasses(plan.frames, plan.spans, held);
   if (missingRoute.size) missing.route = [...missingRoute];
-  return missing.lift || missing.fine || missing.route ? missing : undefined;
+  return Object.keys(missing).length ? missing : undefined;
 }
 
 /** An area or asset update still in progress needs the old generation until its replacement is complete. */
@@ -818,48 +841,30 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     const resolved = await storedManifest(stored, buildId);
     if (!resolved) return false;
     const root = `${deps.api}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`;
-    const host = selectHostFrame(renderedFrames(resolved), now());
-    if (host && !await cache.match(`${root}/data/${encodeURIComponent(host.id)}`)) return false;
+    const cachedUrls = new Set((await cache.keys()).map(({ url }) => url));
+    const frames = plannedFrames(resolved, now()).map(frame => frame.id);
+    for (const frame of frames) if (!cachedUrls.has(`${root}/data/${encodeURIComponent(frame)}`)) return false;
     if (resolved.mapData) {
       const layoutRes = await cache.match(`${root}/data-layout`);
       if (!layoutRes?.ok) return false;
-      if (host) {
+      if (frames.length) {
         let layout: FrameLayout;
         try { layout = parseFrameLayout(new Uint8Array(await layoutRes.arrayBuffer())); } catch { return false; }
         const native = resolved.surfaces.find(surface => surface.kind === 'native')?.grid;
         const fine = resolved.surfaces.find(surface => surface.kind === 'fine')?.grid;
         if (native && fine) {
           const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-          const liftByKind = new Map<string, number[]>();
-          const fineTiles: number[] = [];
-          for (const tile of tiles) {
-            if (tile.kind.startsWith('lift-')) {
-              const list = liftByKind.get(tile.kind);
-              if (list) list.push(tile.tile); else liftByKind.set(tile.kind, [tile.tile]);
-            } else if (tile.kind === 'fine') fineTiles.push(tile.tile);
+          if (tiles.length) {
+            const tileMissing = missingTileClasses(frames, packSpans(tiles), await storedTiles(deps.store, buildId));
+            if (Object.keys(tileMissing).length) return false;
           }
-          let allStored: Set<string> | undefined;
-          const hasKind = async (kind: string, ids: readonly number[]): Promise<boolean> => {
-            const keys = await Promise.all(ids.map(tile => deps.store.getKey('tiles', [buildId, host.id, kind, tile])));
-            if (keys.some(key => key !== undefined)) return true;
-            // A single sparse chunk on the host frame is valid when another frame of the build holds one of this pack's tiles of that kind.
-            allStored ??= await storedTiles(deps.store, buildId);
-            const idSet = new Set(ids), marker = `/${kind}/`;
-            for (const key of allStored) {
-              const at = key.indexOf(marker);
-              if (at > 0 && idSet.has(Number(key.slice(at + marker.length)))) return true;
-            }
-            return false;
-          };
-          for (const [kind, ids] of liftByKind) if (!await hasKind(kind, ids)) return false;
-          if (fineTiles.length && !await hasKind('fine', fineTiles)) return false;
         }
       }
     }
     const route = routePackUrls(root, resolved, pack, now());
     if (route.omitted.length) return false;
     for (const item of route.reads) {
-      if (!await cache.match(item.url) && !await cache.match(item.url.replace('&version=2', ''))) return false;
+      if (!cachedUrls.has(item.url) && !cachedUrls.has(item.url.replace('&version=2', ''))) return false;
     }
     return true;
   };
@@ -894,14 +899,43 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     const beside = new AbortController();
     let pointsMissed = false, stale = false;
     const basemap = assets?.basemap(step, AbortSignal.any([signal, beside.signal])).then(() => undefined, (error: unknown) => error);
+    const checkedPoints = new Set<string>(), unpromoted = new Set<string>();
+    const hasFallback = (builds: readonly PackBuild[], model: string, excludeBuildId: string, at: number): boolean =>
+      builds.some(build => build.model === model && build.buildId !== excludeBuildId && build.held && keptUntil(build) > at && !buildMissing(build));
+    const fetchPoints = (build: PackBuild): Promise<boolean> =>
+      downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (error instanceof PackQuotaError) throw error;
+        return false;
+      });
     try {
       for (const plan of plans) {
         const buildMissingKeys = await downloadBuild(deps, plan, signal, step);
-        // The run is held (partial valid data stays usable); runs of its model begun and never finished go.
-        await save(current => [
-          ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
-          { ...plan.build, held: true, heldAt: now(), ...(buildMissingKeys ? { missing: buildMissingKeys } : {}) }
-        ]);
+        const fallbackNow = hasFallback(pack.builds, plan.build.model, plan.build.buildId, now());
+        let buildPointsMissed = false;
+        if (points.length && (!fallbackNow || !buildMissingKeys)) {
+          checkedPoints.add(plan.build.buildId);
+          buildPointsMissed = !(await fetchPoints(plan.build));
+          if (buildPointsMissed) pointsMissed = true;
+        }
+        const stagedMissing: PackBuildMissing | undefined = buildMissingKeys || buildPointsMissed
+          ? { ...buildMissingKeys, ...(buildPointsMissed ? { points: points.map(pointKey) } : {}) }
+          : undefined;
+        // Promote once required hourly chunks and points pass; keep a complete eligible fallback active otherwise.
+        await save(current => {
+          const fallback = hasFallback(current, plan.build.model, plan.build.buildId, now());
+          if (fallback && (buildMissingKeys || buildPointsMissed)) {
+            unpromoted.add(plan.build.buildId);
+            return [
+              ...current.filter(build => build.buildId !== plan.build.buildId),
+              { ...plan.build, held: false, ...(stagedMissing ? { missing: stagedMissing } : {}) }
+            ];
+          }
+          return [
+            ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
+            { ...plan.build, held: true, heldAt: now(), ...(stagedMissing ? { missing: stagedMissing } : {}) }
+          ];
+        });
         announce();
       }
       // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
@@ -915,10 +949,10 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
         return build.held ? { ...build, retained: true } : build;
       };
       // A moved pack that keeps such a run stays moved: that run holds the old area, which it goes on serving (`covered`).
-      stale = Boolean(first.moved) && pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now());
+      stale = Boolean(first.moved) && (unpromoted.size > 0 || pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now()));
       await save(current => current.filter(kept).map(markRetained), { moved: stale });
-      // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
-      for (const build of pack.builds) if (build.held && points.length) pointsMissed = !(await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; return false; })) && wanted.some(entry => entry.latestBuildId === build.buildId) || pointsMissed;
+      // The launches' forecasts, for every remaining held run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
+      for (const build of pack.builds) if (build.held && points.length && !checkedPoints.has(build.buildId)) pointsMissed = !(await fetchPoints(build)) && wanted.some(entry => entry.latestBuildId === build.buildId) || pointsMissed;
       while (pointSteps-- > 0) step();
       if (!assets) throw basemapFailure;
       const failure = await basemap;
@@ -932,11 +966,11 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       const held = await basemap;
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
     }
-    // A launch forecast that failed, a moved pack waiting on a model, or missing chunks/route blocks on a model's newest live build leaves the pack short of whole.
+    // A launch forecast that failed, a moved pack waiting on a model, an unpromoted replacement, or missing chunks/route blocks on a model's newest live build leaves the pack short of whole.
     const checked = now();
     const latestByModel = new Map<string, PackBuild>();
     for (const build of pack.builds) if (build.held && keptUntil(build) > checked) latestByModel.set(build.model, build);
-    const incomplete = [...latestByModel.values()].some(build => buildMissing(build));
+    const incomplete = unpromoted.size > 0 || [...latestByModel.values()].some(build => buildMissing(build));
     const hasRetained = [...latestByModel.values()].some(build => Boolean(build.retained));
     await save(current => current, {
       whole: !pointsMissed && !stale && !incomplete,
@@ -944,7 +978,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       airspaceTag: AIRSPACE_TAG,
       siteVersion: SITE_TILES.version,
       checkedAt: checked,
-      ...(hasRetained ? {} : { syncedAt: checked })
+      ...(hasRetained || unpromoted.size > 0 ? {} : { syncedAt: checked })
     });
     await assets.prune();
     const all = await sweepPackStore(deps.store, deps.caches, now());
