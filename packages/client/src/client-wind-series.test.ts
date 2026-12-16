@@ -207,3 +207,25 @@ it('retries a layout read that rejected', async () => {
   expect(urls.filter(path => path.endsWith('/series'))).toHaveLength(2);
   expect(urls.at(-1)).toMatch(/\/series\/pack$/);
 });
+
+it('aborts the shared layout read and frees scheduler and budget when all callers abort', async () => {
+  resetSeriesWarmCache();
+  const stalled = streamResponse({ headers: { 'content-type': 'application/json' } });
+  const fetchImpl = vi.fn<typeof fetch>(async () => stalled.response);
+  const budget = createPreparationBudget(2 * 1024 * 1024);
+  const scheduler = createForecastRequestScheduler({ fetchImpl, budget });
+  const source = target(scheduler.fetch), pinned = build(), a = new AbortController(), b = new AbortController();
+  try {
+    const first = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: a.signal });
+    const second = warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: b.signal });
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+    a.abort();
+    await first;
+    expect(stalled.cancel).not.toHaveBeenCalled();
+    b.abort();
+    await second;
+    await vi.waitFor(() => expect(stalled.cancel).toHaveBeenCalledOnce());
+    expect(scheduler.stats()).toEqual({ active: 0, queued: 0 });
+    expect(budget.used).toBe(0);
+  } finally { scheduler.dispose(); }
+});
