@@ -188,6 +188,24 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     expect(coarseHost.querySelector('svg.wave-svg > text[y="13"]')!.textContent).toBe('13 km');
   });
 
+  it('draws to the flyable top, 6,000 m or 3,000 m over the highest ground, whatever height the model reaches', async () => {
+    const topTick = async (peakM: number) => {
+      const host = mount(), fixture = waveTransectFixture(true);
+      const tall = (values: readonly number[], ...more: number[]) => [...values, ...more];
+      const payload: TransectResponse = { ...fixture, columns: fixture.columns.map(col => ({
+        ...col, terrainM: col.terrainM === 2200 ? peakM : col.terrainM,
+        z: tall(col.z as number[], 8000, 12_000), theta: tall(col.theta as number[], 330, 360), w: tall(col.w as number[], 0, 0),
+        rh: tall(col.rh as number[], 20, 5), uAlong: tall(col.uAlong as number[], 30, 40), vCross: tall(col.vCross as number[], 3, 3)
+      })) };
+      render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.05 }]} frameId="h001" baseUrl="https://api.example.com"
+        units="metric" theme="paper" onScrub={vi.fn()} fetchImpl={vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(payload), { status: 200 }))} />, host);
+      await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+      return Math.max(...[...host.querySelectorAll('svg.wave-svg text[text-anchor="end"]')].map(label => Number(label.textContent!.replace(/[^0-9]/g, ''))));
+    };
+    expect(await topTick(2200)).toBe(6000);
+    expect(await topTick(5000)).toBe(8000);
+  });
+
   it('renders aliased long route as not wave-capable with gridKm tag and no Rotor (RT-06)', async () => {
     const host = mount();
     const base = waveTransectFixture(true, 48);
