@@ -273,6 +273,7 @@ describe('LaunchPage build expiry', () => {
     doc.body.appendChild(host);
 
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockReset();
     mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
       if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
       return Promise.resolve();
@@ -2008,6 +2009,7 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     doc.body.appendChild(host);
 
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockReset();
     mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
       if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
       return Promise.resolve();
@@ -2311,6 +2313,7 @@ describe('LaunchPage Copy link canonical URL (#694)', () => {
     doc.body.appendChild(host);
 
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockReset();
     mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
       if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
       return Promise.resolve();
@@ -2531,6 +2534,7 @@ describe('Launch titles and links', () => {
     doc.body.appendChild(host);
 
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockReset();
     mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
       if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
       return Promise.resolve();
@@ -2552,7 +2556,7 @@ describe('Launch titles and links', () => {
 
     render(
       <LaunchPage
-        route={makeRoute({ model: 'gfs', span: '1d', units: 'imperial' })}
+        route={makeRoute({ model: 'gfs', span: '1d' })}
         apiBaseUrl="https://api.test"
         catalog={makeCatalog()}
         savedList={[]}
@@ -2910,6 +2914,7 @@ describe('LaunchPage selected hour', () => {
     doc.body.appendChild(host);
 
     mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockReset();
     mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
       if (build) {
         callbacks.onProgress(
@@ -3071,5 +3076,138 @@ describe('LaunchPage selected hour', () => {
     await flushEffects();
     expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
     expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
+  });
+});
+
+describe('LaunchPage audit cleanups (#943)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs&units=imperial' });
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockReset();
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mount(props: Partial<LaunchPageProps> = {}) {
+    render(
+      <LaunchPage
+        route={makeRoute()}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+        {...props}
+      />,
+      host
+    );
+  }
+
+  it('shows Sheared badge on LaunchPage when the selected hour has sheared dry lift (LP-4)', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000010', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementationOnce((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) => {
+      if (b) {
+        const series = makeSeries(b);
+        const shearedSeries = {
+          ...series,
+          frames: series.frames.map(f => ({ ...f, derived: { buoyancyShearRatio: 0.3 } }))
+        } as unknown as PointSeries;
+        cb.onProgress(shearedSeries, b.manifest.frames.length, false);
+      }
+      return Promise.resolve();
+    });
+    mount();
+    await flushEffects();
+    expect(host.querySelector('.launch-summary .point-sheared')?.textContent).toBe('Sheared');
+
+    render(null, host);
+    mount();
+    await flushEffects();
+    expect(host.querySelector('.launch-summary .point-sheared')).toBeNull();
+  });
+
+  it('defers loadWorld() until the first series commits or idle time (LP-8)', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000011', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    const loadWorld = vi.fn(async () => { Object.assign(catalog, { worldLoaded: true }); });
+    const catalog = {
+      worldLoaded: false,
+      resolveSlug: async () => SITE,
+      loadWorld,
+      loadTile: () => Promise.resolve(),
+      at: () => SITE,
+      launchAt: () => SITE,
+      named: () => [SITE]
+    } as unknown as LaunchCatalog;
+    let commitSeries!: () => void;
+    mocks.seriesLoad.mockImplementationOnce((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) =>
+      new Promise<void>(resolve => {
+        commitSeries = () => {
+          if (b) cb.onProgress(makeSeries(b), b.manifest.frames.length, false);
+          resolve();
+        };
+      })
+    );
+    mount({ catalog });
+    await vi.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(host.querySelector('h1')?.textContent).toBe(SITE.name);
+    expect(loadWorld).not.toHaveBeenCalled();
+
+    expect(commitSeries).toBeTypeOf('function');
+    commitSeries();
+    await flushEffects(2);
+    expect(loadWorld).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves ?units= from a shared link on canonicalisation and Map links (LP-11)', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000012', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mount({ route: makeRoute({ units: 'imperial' }), units: 'imperial' });
+    await flushEffects(6);
+    expect(new URL(win.location.href).searchParams.get('units')).toBe('imperial');
+    const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href') ?? '';
+    expect(new URL(mapHref, win.location.origin).searchParams.get('units')).toBe('imperial');
   });
 });

@@ -1,4 +1,4 @@
-import { timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars } from '@av/client';
+import { assessHour, checkedHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { localTimeFromMs } from '../timeline/day-scale';
 import type { PointHour } from './point-session';
@@ -83,6 +83,22 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
     return { at: cellIndex + 0.5, label };
   });
   return { cells, picks, selectable, selected, sliderValue, from, windows, ticks };
+}
+
+/** Maps a point series's loaded frames into `PointHour` summaries for day strips and day summaries. */
+export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly PointHour[] {
+  return series.frames.map((frame): PointHour => {
+    const assessed = assessHour(frame, build);
+    const check = checkedHour(assessed);
+    return {
+      id: frame.id,
+      validMs: Date.parse(frame.validTime),
+      stepMs: frameStepMs(build.manifest, frame),
+      stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
+      unchecked: check !== 'clear',
+      ...(check === 'warning' ? { warning: true } : {})
+    };
+  });
 }
 
 /** The hours the map can select: a point's outlook hours past the map's last frame leave the strip. */

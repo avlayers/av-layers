@@ -41,7 +41,7 @@ export default {
     if (!Object.hasOwn(names, slug)) {
       headers.set('X-Robots-Tag', 'noindex');
       return html(shell.replace(/<title>.*?<\/title>/, '<title>Launch unavailable · AV Layers</title>')
-        .replace('<body>', '<body><a href="/launches">Launches</a>'), 404);
+        .replace('<body>', '<body><noscript><a href="/launches">Launches</a></noscript>'), 404);
     }
 
     const [name, region] = names[slug]!;

@@ -1,3 +1,7 @@
+/**
+ * Forecast controller used by `LaunchPage`. The map view (`forecast-session.ts`) keeps its own
+ * `resolveAutoBuild`, `isGoneRun`, and `catalogUpdate` orchestration until its lifecycle is next touched.
+ */
 import {
   AUTO_MODEL_ID,
   failureKind,

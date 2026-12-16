@@ -4,7 +4,7 @@ export type { ColumnInput, DepthBranch, LiftResult } from './column.js';
 export * from './velocity.js';
 export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColumnWindAtHeight, nativeColumnWindReach, nativeColumnCloudDiagnostics } from './native.js';
 export type { NativeDiagnosticInput, NativeDiagnosticLevel, NativeColumnDiagnostics } from './native.js';
-export { deriveSoaringViews, usableLiftTopM, windFromComponents } from './views.js';
+export { deriveSoaringViews, shearedLift, usableLiftTopM, windFromComponents } from './views.js';
 export {
   decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt, windHole, windHoleTop,
   STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET

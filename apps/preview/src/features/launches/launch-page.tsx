@@ -2,12 +2,9 @@ import '../point/point-card.css';
 import {
   ForecastClient,
   AUTO_MODEL_ID,
-  assessHour,
-  checkedHour,
   formatAltitude,
   formatClimbRate,
   formatRunAge,
-  frameStepMs,
   expectedDaylight,
   lateRun,
   siteDay,
@@ -45,6 +42,7 @@ import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { online } from '../../platform/network';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
+import { pointHoursFor } from '../point/day-strip';
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
@@ -530,17 +528,29 @@ export function LaunchPage({
       }
       setSite(found);
       setSiteState('ready');
-      if (!catalog.worldLoaded) await catalog.loadWorld();
-      if (!active) return;
-      setWorldLoaded(catalog.worldLoaded);
-      if (spot) {
-        const enriched = catalog.at(spot);
-        if (enriched) setSite(enriched);
-      }
+      if (catalog.worldLoaded) setWorldLoaded(true);
     };
     resolve();
     return () => { active = false; };
   }, [catalog, controller, resetForecast, route.slug, siteAttempt, spotLat, spotLon]);
+
+  // Load the world index for nearby launches and @lat,lon canonicalisation after the first series commit or in idle time.
+  const seriesCommitted = !!series;
+  useEffect(() => {
+    if (siteState !== 'ready' || worldLoaded || (!catalog.worldLoaded && !navigator.onLine)) return;
+    let active = true;
+    const run = () => {
+      void catalog.loadWorld().then(() => {
+        if (!active || !catalog.worldLoaded) return;
+        setWorldLoaded(true);
+        const enriched = route.spot && catalog.at(route.spot);
+        if (enriched) setSite(enriched);
+      });
+    };
+    if (seriesCommitted) { run(); return () => { active = false; }; }
+    const idle = typeof requestIdleCallback === 'function', id = idle ? requestIdleCallback(run, { timeout: 2000 }) : setTimeout(run, 300);
+    return () => { active = false; if (idle) cancelIdleCallback(id as number); else clearTimeout(id); };
+  }, [catalog, route.spot, seriesCommitted, siteState, worldLoaded]);
 
   useEffect(() => {
     if (siteState !== 'error') return;
@@ -679,21 +689,10 @@ export function LaunchPage({
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
     [build, selectedFrame]
   );
-  const pointHours: readonly PointHour[] = useMemo(() => {
-    if (!series || !build) return [];
-    return series.frames.map(frame => {
-      const assessed = assessHour(frame, build);
-      const check = checkedHour(assessed);
-      return {
-        id: frame.id,
-        validMs: Date.parse(frame.validTime),
-        stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
-        stepMs: frameStepMs(build.manifest, frame),
-        unchecked: check !== 'clear',
-        ...(check === 'warning' ? { warning: true } : {})
-      };
-    });
-  }, [build, series]);
+  const pointHours: readonly PointHour[] = useMemo(
+    () => (series && build ? pointHoursFor(series, build) : []),
+    [build, series]
+  );
 
   const dates = useMemo(() => {
     const map = new Map<string, ReturnType<typeof siteDay>>();
@@ -709,47 +708,47 @@ export function LaunchPage({
   const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const daySummaries = useMemo(() => {
     type Acc = {
-      checkedPeak: number | null; checkedBestId: string | null;
-      uncheckedPeak: number | null; uncheckedBestId: string | null;
-      hasHazard: boolean; received: number; expected: number;
+      cPeak: number | null; cId: string | null;
+      uPeak: number | null; uId: string | null;
+      hazard: boolean; n: number; exp: number;
     };
     const acc = new Map<string, Acc>();
-    const map = new Map<string, { peak: PointHour['stars']; bestFrameId: string | null; peakUnchecked: boolean; received: number; expected: number }>();
+    const map = new Map<string, { peak: PointHour['stars']; bestId: string | null; unchecked: boolean; n: number; exp: number }>();
     if (!build) return map;
     for (const [day, date] of dates) {
-      acc.set(day, { checkedPeak: null, checkedBestId: null, uncheckedPeak: null, uncheckedBestId: null, hasHazard: false, received: 0, expected: expectedDaylight(date, build) });
+      acc.set(day, { cPeak: null, cId: null, uPeak: null, uId: null, hazard: false, n: 0, exp: expectedDaylight(date, build) });
     }
     for (const hour of pointHours) {
       const day = zoneDateKey(hour.validMs, timeZone);
       const cur = acc.get(day);
       if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
-      cur.received++;
+      cur.n++;
       if (hour.warning || hour.stars === 'hazard') {
-        cur.hasHazard = true;
+        cur.hazard = true;
       } else if (typeof hour.stars === 'number') {
         if (!hour.unchecked) {
-          if (cur.checkedPeak === null || hour.stars > cur.checkedPeak) {
-            cur.checkedPeak = hour.stars;
-            if (hour.stars >= 0.5) cur.checkedBestId = hour.id;
+          if (cur.cPeak === null || hour.stars > cur.cPeak) {
+            cur.cPeak = hour.stars;
+            if (hour.stars >= 0.5) cur.cId = hour.id;
           }
-        } else if (cur.uncheckedPeak === null || hour.stars > cur.uncheckedPeak) {
-          cur.uncheckedPeak = hour.stars;
-          if (hour.stars >= 0.5) cur.uncheckedBestId = hour.id;
+        } else if (cur.uPeak === null || hour.stars > cur.uPeak) {
+          cur.uPeak = hour.stars;
+          if (hour.stars >= 0.5) cur.uId = hour.id;
         }
       }
     }
     for (const [day, cur] of acc) {
-      const useChecked = cur.checkedBestId !== null || (cur.checkedPeak !== null && cur.uncheckedBestId === null);
-      const peakUnchecked = !useChecked && cur.uncheckedPeak !== null;
-      const peak: PointHour['stars'] = useChecked ? cur.checkedPeak : cur.uncheckedPeak !== null ? cur.uncheckedPeak : cur.hasHazard ? 'hazard' : null;
-      const bestFrameId = useChecked ? cur.checkedBestId : cur.uncheckedBestId;
-      map.set(day, { peak, bestFrameId, peakUnchecked, received: cur.received, expected: cur.expected });
+      const useChecked = cur.cId !== null || (cur.cPeak !== null && cur.uId === null);
+      const unchecked = !useChecked && cur.uPeak !== null;
+      const peak: PointHour['stars'] = useChecked ? cur.cPeak : cur.uPeak !== null ? cur.uPeak : cur.hazard ? 'hazard' : null;
+      const bestId = useChecked ? cur.cId : cur.uId;
+      map.set(day, { peak, bestId, unchecked, n: cur.n, exp: cur.exp });
     }
     return map;
   }, [build, dates, pointHours, timeZone]);
   const activeDaySummary = activeDayKey ? daySummaries.get(activeDayKey) : undefined;
-  const activeDayPeakId = activeDaySummary?.bestFrameId ?? null;
-  const activeDayPeakUnchecked = activeDaySummary?.peakUnchecked ?? false;
+  const activeDayPeakId = activeDaySummary?.bestId ?? null;
+  const activeDayPeakUnchecked = activeDaySummary?.unchecked ?? false;
   const parentCheckKey = build?.manifest.source?.forcingModel && validMs != null && selectedFrame && site
     ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}` : '';
   const sun = activeDayKey ? dates.get(activeDayKey)?.sun : null;
@@ -775,7 +774,8 @@ export function LaunchPage({
     validTime: requestedTime,
     span,
     theme,
-    wgTheme
+    wgTheme,
+    units: route.units
   };
 
   // Canonical launch path derived from committed state (upgrading @lat,lon once the world index loads, preserving ?t= while loading)
@@ -1052,7 +1052,10 @@ export function LaunchPage({
                     </div>
                     <div class="launch-kpi">
                       <span class="launch-kpi-label">Peak net</span>
-                      <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                      <div class="launch-kpi-val">
+                        <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                        {cardValues?.sheared ? <span class="point-sheared">Sheared</span> : null}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1192,17 +1195,17 @@ export function LaunchPage({
             <div class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
                 const summary = daySummaries.get(day);
-                const count = summary && summary.received < summary.expected ? `${summary.received}/${summary.expected}` : null;
+                const count = summary && summary.n < summary.exp ? `${summary.n}/${summary.exp}` : null;
                 const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
-                const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★${summary.peakUnchecked ? '?' : ''}` : null;
+                const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★${summary.unchecked ? '?' : ''}` : null;
                 return (
                   <button
                     key={day}
                     type="button"
                     class="launch-day-btn"
                     data-partial={count ? '' : undefined}
-                    data-unchecked={summary?.peakUnchecked ? '' : undefined}
-                    title={summary && summary.expected ? `${summary.received}/${summary.expected} frames` : undefined}
+                    data-unchecked={summary?.unchecked ? '' : undefined}
+                    title={summary && summary.exp ? `${summary.n}/${summary.exp} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}
                   >

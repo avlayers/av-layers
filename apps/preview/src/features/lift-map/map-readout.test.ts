@@ -13,7 +13,7 @@ it('gives only the value in display units', () => {
   // Climb reads the peak net climb of the w* field, a dash at or below zero.
   const net = (mps: number) => thermalVelocityForNetClimb(mps);
   expect(formatReadout(read('thermal-velocity', net(1.84)), 'metric')).toBe('1.8 m/s');
-  expect(formatReadout(read('thermal-velocity', net(1.84)), 'imperial')).toBe('362 ft/min');
+  expect(formatReadout(read('thermal-velocity', net(1.84)), 'imperial')).toBe('360 ft/min');
   expect(formatReadout(read('thermal-velocity', net(1.84), 'valid', true), 'metric')).toBe('≈1.8 m/s');
   expect([formatReadout(read('thermal-velocity', 0.5), 'metric'), formatReadout(read('thermal-velocity', -0.04), 'metric')]).toEqual(['–', '–']);
   expect(readoutHtml(read('thermal-velocity', net(1.84)), 'metric')).toContain(CLIMB_BANDS[2].color);

@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
-import type { PinnedBuild } from '@av/client';
-import { dayStrip, mapHours } from './day-strip';
+import type { PinnedBuild, PointSeries } from '@av/client';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { starHour } from '~tests/hour-fixture';
+import { dayStrip, mapHours, pointHoursFor } from './day-strip';
 
 // Zurich in summer is UTC+2: 04:00Z is 06:00 local, the strip's first cell.
 const at = (iso: string) => Date.parse(iso);
@@ -205,4 +207,20 @@ it('maps hours and minute-aware ticks accurately across spring-forward, fall-bac
   expect(lhSpringStrip.cells[0]?.id).toBe('2026-10-03T19:00:00Z');
   expect(lhSpringStrip.cells[3]?.id).toBe('2026-10-03T22:00:00Z');
   expect(lhSpringStrip.ticks.map(t => t.label)).toEqual(['9', '12', '15', '18']);
+});
+
+it('maps loaded series frames into PointHour summaries with hazard and unchecked flags', () => {
+  const build = fixtureBuild();
+  const [f0, f1] = build.manifest.frames;
+  const series = {
+    frames: [
+      { ...starHour(3.5, 'climb', 0), id: f0!.id, validTime: f0!.validTime, intervalStart: f0!.intervalStart, intervalEnd: f0!.intervalEnd },
+      { ...starHour('hazard', 'storm', 0), id: f1!.id, validTime: f1!.validTime, intervalStart: f1!.intervalStart, intervalEnd: f1!.intervalEnd }
+    ]
+  } as unknown as PointSeries;
+  const hours = pointHoursFor(series, build);
+  expect(hours).toEqual([
+    { id: f0!.id, validMs: Date.parse(f0!.validTime), stepMs: expect.any(Number), stars: 3.5, unchecked: true },
+    { id: f1!.id, validMs: Date.parse(f1!.validTime), stepMs: expect.any(Number), stars: 'hazard', unchecked: true, warning: true }
+  ]);
 });
