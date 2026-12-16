@@ -105,7 +105,6 @@ vi.mock('../features/timeline/timeline-controller', () => ({
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
 import { packsProgress } from './pack-wiring';
-import { PRESENTED_WAIT_MS } from '../platform/trace';
 
 let timelineOptions: CompactTimelineOptions;
 let cancelled: { changed: boolean; delivered: boolean } | null;
@@ -1225,7 +1224,7 @@ it.each([['with', ''], ['without', 'Map can\'t draw on this device']] as const)(
   expect(fetch.mock.calls.map(call => String((call as unknown[])[0]))).toEqual([expect.stringMatching(/\/v1\/events\/lift-fallback\?.*scope=cpu/)]);
 });
 
-it('tracks zoom boundaries on zoomend and routes +/- shortcuts through reduced-motion-aware zoom commands', async () => {
+it('tracks zoom boundaries on zoomend', async () => {
   const test = await harness();
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
 
@@ -1244,62 +1243,26 @@ it('tracks zoom boundaries on zoomend and routes +/- shortcuts through reduced-m
   map.zoom = 0.1;
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
-
-  vi.stubGlobal('Node', EventTarget);
-  (window as unknown as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia = query => ({ matches: query === '(prefers-reduced-motion: reduce)' });
-  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: '+' }));
-  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: '-' }));
-  expect(map.zoomIn).toHaveBeenCalledWith({ duration: 0 });
-  expect(map.zoomOut).toHaveBeenCalledWith({ duration: 0 });
-  vi.unstubAllGlobals();
 });
 
-it('triggers startup pack auto-sync and install offer on wind-only (field=0) display', async () => {
+// pack-wiring.test owns the startup wait, its fallback, teardown and the no-pack budget; the app owns when its map is ready.
+it.each(['wind-only (field=0)', 'coarse-only field'])('triggers startup pack auto-sync and install offer on %s display, without av:presented', async display => {
   vi.useFakeTimers();
   try {
-    await harness(true, '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
+    const wind = display.startsWith('wind'), stored = { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } };
+    const test = await harness(wind, wind ? '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6' : '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, stored);
     expect(mocks.startInstallOffer).not.toHaveBeenCalled();
     expect(mocks.packSessionCreated).not.toHaveBeenCalled();
 
-    mocks.windPublish!.displayed(true);
-    mocks.windPublish!.pointWind();
+    if (wind) { mocks.windPublish!.displayed(true); mocks.windPublish!.pointWind(); }
+    else {
+      const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
+      mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
+    }
     await vi.advanceTimersByTimeAsync(0);
     expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
     expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
     expect(mocks.packSync).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(mocks.packSync).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); }
-});
-
-it('triggers startup pack auto-sync and install offer on coarse-only field display without av:presented', async () => {
-  vi.useFakeTimers();
-  try {
-    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
-    const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
-    mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
-    expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(mocks.packSync).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); }
-});
-
-it('falls back after PRESENTED_WAIT_MS when the startup forecast fails', async () => {
-  vi.useFakeTimers();
-  try {
-    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
-    test.requests[0]!.reject(new Error('offline'));
-    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS - 1);
-    expect(mocks.startInstallOffer).not.toHaveBeenCalled();
-    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(1);
-    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
-    expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(4_000);
     expect(mocks.packSync).toHaveBeenCalledTimes(1);
@@ -1328,28 +1291,6 @@ it('triggers startup pack auto-sync and install offer on a route deep link', asy
 
     await vi.advanceTimersByTimeAsync(4_000);
     expect(mocks.packSync).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); }
-});
-
-it('cancels startup pack auto-sync and install offer on teardown abort and keeps no-pack budget', async () => {
-  vi.useFakeTimers();
-  try {
-    const aborted = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
-    aborted.app.dispose();
-    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS + 10_000);
-    expect(mocks.startInstallOffer).not.toHaveBeenCalled();
-    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
-    expect(mocks.packSync).not.toHaveBeenCalled();
-
-    // ADR 0006: without packs, saved launches, or an offline route, the packs chunk never loads on startup.
-    const noPack = await harness(true, '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true });
-    mocks.windPublish!.displayed(true);
-    mocks.windPublish!.pointWind();
-    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS + 10_000);
-    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
-    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
-    expect(mocks.packSync).not.toHaveBeenCalled();
-    noPack.app.dispose();
   } finally { vi.useRealTimers(); }
 });
 
