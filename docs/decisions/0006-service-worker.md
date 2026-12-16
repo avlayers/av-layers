@@ -26,12 +26,12 @@ repository's patched `minimatch` override.
   assets and falls back to the network only on a precache miss. New deploys
   install a new worker in the background and activate cleanly via
   `worker-control.ts`.
-- A new worker waits while a page of the old one is in front. Each return to
-  the front checks for one; a waiting worker takes over once the page is
-  hidden, and the page reloads into the new shell when it is next shown, so a
-  home-screen app that is resumed for weeks stays current. On activation a
-  worker claims open pages, so the page that registered it is served without a
-  reload.
+- A controlled map watches its registration at startup, including in browser
+  tabs sharing the installed app's worker. A waiting update can take over on
+  a fresh navigation. Later updates wait for the page to hide, including when
+  installation finishes in the background. The map reloads on takeover at
+  startup or when shown again. Each return to the front checks for updates.
+  A first install claims open pages without reloading them.
 - Only a device that holds a pack, or the installed app, runs the worker.
   [worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)
   registers it on the first authorized download, on later
@@ -39,8 +39,7 @@ repository's patched `minimatch` override.
   pack outside the installed app. The installed app keeps it, so it starts
   offline without a pack; it pays an update check at each return to the
   front and the changed shell files of each deploy, on cellular too. A
-  device with neither has no worker, no precache download and no intercepted
-  request.
+  first visit in an ordinary browser tab skips registration and precaching.
 - A waiting worker takes over only once every other window of the app is
   hidden: an old window in front keeps its shell's lazy files.
 - The worker answers API requests only for runs held on the device

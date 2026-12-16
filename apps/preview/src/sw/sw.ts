@@ -24,7 +24,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.disable().catch(() => {})]));
 });
 
-// The page asks a waiting worker to take over while it is hidden (worker-control.ts), then reloads into the new shell.
+// The page asks a waiting worker to take over at startup or while hidden (worker-control.ts), then reloads into the new shell.
 // Only once no other window is in front: the old shell's lazy files go with the old worker.
 self.addEventListener('message', event => {
   if (event.data !== 'skip-waiting') return;
