@@ -121,7 +121,8 @@ anchors.
 Concrete change required (one concern per PR).
 
 ## Guardrails
-Invariants, existing tests, bundle/memory budgets, or pitfalls to preserve.
+Invariants, existing tests, bundle/memory budgets, pitfalls to preserve, and
+routed review lenses.
 
 ## Acceptance
 Exact unit, integration, or Playwright tests and commands that close the issue.

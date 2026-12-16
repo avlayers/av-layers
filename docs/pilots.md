@@ -88,6 +88,13 @@ Every flight passes through five progressive gates. Earlier gates answer in a si
     - Reads turnpoint sequence and expected arrival hours relative to towns and roads without meteorological clutter.
     - Scrubs afternoon rain, storm marks, and surface wind along the valley and opens turnpoints or LZs directly in Google Maps.
 
+### Newcomers
+
+13. **First-visit pilot from a shared link** (*pilot who has never opened AV Layers, from P2 to XC regular; taps a forum, Facebook, or WhatsApp link to a site, route, or `Windgram` on a mid-range phone at 1-bar with a cold cache*).
+    - Reads the linked Gate 1 answer within its budget, with any legend one tap away and no onboarding text.
+    - Sees a marginal or unknown day as marginal or unknown, and green only when the checks pass.
+    - Finds their own home launch by search or map and bookmarks it.
+
 ## Cross-cutting constraints
 
 - **Mixed unit systems.** Pilots combine altitude, distance, wind speed, and climb units across regional aviation and free-flight conventions—for example `ft` airspace ceilings with `m/s` climb and `km` distance in New Zealand, the UK, Canada, and Australia, or `ft`, `mph`, and `m/s` in US paragliding.
@@ -97,15 +104,16 @@ Every flight passes through five progressive gates. Earlier gates answer in a si
 
 ## Review seams
 
-Check user-facing changes and roadmap issues against these ten seams:
+Check user-facing changes and roadmap issues against these eleven seams. Each lists the roles the [Pilot panel](review.md#pilot-panel) runs for it.
 
-1. **Gate 1 one-glance column check:** `10 m` wind/gust, launch sector fit, shear through and above `TOL`, cloud-on-launch, `TOL` height, and all hazards read in one view on `/launches/<slug>` and `PointCard`.
-2. **Door-to-door state continuity:** transitions across `/launches/<slug>`, map `PointCard`, `Glide`, and `RoutePlanner` keep coordinates, requested UTC instant, model, and units.
-3. **Multi-site and launch-plus-LZ comparison:** flipping across 4–6 saved sites or a mountain-launch/valley-LZ pair at one timestamp, and reading launch wind-fit on the map across every active `Field`.
-4. **Mellow versus booming air separation:** calm `0–1★` student/glass-off windows read distinctly from strong `4–5★` XC punch and blown-out hazards.
-5. **Time-coupled route, airspace, and fleet sensitivity:** coupling map fields and airspace inspection to each route leg's arrival hour, and testing wing-speed and launch-delay sensitivity.
-6. **Uncatalogued mountain and flatland tow pins:** true DEM elevation, DEM slope facing, today-evening-landing versus tomorrow-morning-launch inspection, and `0–500 m AGL` tow-corridor shear.
-7. **Accountless Desktop-to-Phone QR and same-phone export:** transferring active routes and saved places via QR/URL, editing one-handed on mobile, and loading XCTrack, Flyskyhy, or `.cup` on the same device.
-8. **Live observations and post-flight lookback:** surfacing observed-minus-forecast station deltas on the drive and retaining same-day flown daylight hours for evening debriefs.
-9. **Unit combinations, ramp legibility, and colour-blind safety:** independent or mixed unit presets, sunlight contrast, 44 px hit areas, and shape-redundant status markers.
-10. **1-bar cellular and offline pack resilience:** fast fallback when requests stall and explicit offline readiness across high-resolution models, outlook, DEM, and airspace.
+1. **Gate 1 one-glance column check:** `10 m` wind/gust, launch sector fit, shear through and above `TOL`, cloud-on-launch, `TOL` height, and all hazards read in one view on `/launches/<slug>` and `PointCard`. Roles 1, 4, 6, 8, 13.
+2. **Door-to-door state continuity:** transitions across `/launches/<slug>`, map `PointCard`, `Glide`, and `RoutePlanner` keep coordinates, requested UTC instant, model, and units. Roles 1, 3, 6.
+3. **Multi-site and launch-plus-LZ comparison:** flipping across 4–6 saved sites or a mountain-launch/valley-LZ pair at one timestamp, and reading launch wind-fit on the map across every active `Field`. Roles 3, 5, 8.
+4. **Mellow versus booming air separation:** calm `0–1★` student/glass-off windows read distinctly from strong `4–5★` XC punch and blown-out hazards. Roles 6, 7, 8.
+5. **Time-coupled route, airspace, and fleet sensitivity:** coupling map fields and airspace inspection to each route leg's arrival hour, and testing wing-speed and launch-delay sensitivity. Roles 1, 10, 12.
+6. **Uncatalogued mountain and flatland tow pins:** true DEM elevation, DEM slope facing, today-evening-landing versus tomorrow-morning-launch inspection, and `0–500 m AGL` tow-corridor shear. Roles 2, 4, 9.
+7. **Accountless Desktop-to-Phone QR and same-phone export:** transferring active routes and saved places via QR/URL, editing one-handed on mobile, and loading XCTrack, Flyskyhy, or `.cup` on the same device. Roles 1, 10.
+8. **Live observations and post-flight lookback:** surfacing observed-minus-forecast station deltas on the drive and retaining same-day flown daylight hours for evening debriefs. Roles 3, 8, 11.
+9. **Unit combinations, ramp legibility, and colour-blind safety:** independent or mixed unit presets, sunlight contrast, 44 px hit areas, and shape-redundant status markers. Roles 2, 4, 6, 8.
+10. **1-bar cellular and offline pack resilience:** fast fallback when requests stall and explicit offline readiness across high-resolution models, outlook, DEM, and airspace. Roles 2, 4.
+11. **First visit from a shared link:** a site, route, or `Windgram` link opened cold on a phone at 1-bar answers Gate 1 without onboarding text, and a marginal or unknown day never reads as flyable. Roles 6, 12, 13.

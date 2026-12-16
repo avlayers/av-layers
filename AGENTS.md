@@ -41,7 +41,7 @@ tests, commands, comments, config, and UI.
 ## Pilot workflows
 
 [Pilot workflows](docs/pilots.md) owns the target roles, five decision gates,
-cross-cutting constraints, and ten review seams for user-facing work and issue
+cross-cutting constraints, and eleven review seams for user-facing work and issue
 specs. Judge UI, Windgram, route, glide, launch, and offline changes against
 those flows:
 
@@ -52,6 +52,12 @@ those flows:
   and above `TOL`, cloud-on-launch, hazards) in one glance; keep Gate 3–4 tools
   out of the way until needed, and preserve site, requested UTC instant, model,
   and units across `/launches/<slug>`, the map, `Glide`, and `RoutePlanner`.
+
+## Review
+
+[Review lenses](docs/review.md) owns how every plan and pull request here and
+in the sibling repositories is reviewed: lenses, routing, stages, conflict
+order, and owner decisions.
 
 ## UI text
 

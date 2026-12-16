@@ -21,7 +21,7 @@ body:
     id: guardrails
     attributes:
       label: Guardrails
-      description: Invariants, existing tests, bundle/memory budgets, or pitfalls to preserve.
+      description: Invariants, existing tests, bundle/memory budgets, pitfalls to preserve, and routed review lenses (docs/review.md).
   - type: textarea
     id: acceptance
     attributes:
