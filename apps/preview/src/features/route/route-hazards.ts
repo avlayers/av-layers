@@ -1,7 +1,7 @@
 import { isHazard, type PinnedBuild, type RouteSampleValues } from '@av/client';
 import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { routePackSurface } from '@av/contracts/route-pack';
-import type { StarFactor } from '@av/soaring';
+import { STAR_RATING_PARAMETERS, type StarFactor } from '@av/soaring';
 import { cumulativeM, flightMs, frameIntervals, nearestFrame, pointAlong, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 
 /** Per-departure unique `(nativeCell, frame)` cap: covers `MAX_ROUTE_M` (500 km) diagonally on a 1 km grid plus frame transitions. */
@@ -9,6 +9,9 @@ export const MAX_HAZARD_CELLS = 1024;
 /** Leg subdivision length (m) so piecewise-linear grid DDA tracks projected curvature within a few metres. */
 const SUBSEG_M = 10_000;
 const EPS = 1e-9;
+/** 1 µs time tolerance (~4× 1 ULP at Unix epoch ms) for frame interval boundary comparisons. */
+const TIME_EPS_MS = 1e-3;
+const HOUR_MS = 3_600_000;
 
 /** One reached distance span `[startM, endM]` carrying an evaluated hazard or missing/unread hazard data. */
 export interface RouteHazardSpan {
@@ -30,6 +33,9 @@ interface NativeCellSpan {
 interface HazardTraversal {
   readonly samples: RouteSample[];
   readonly spans: NativeCellSpan[];
+  readonly trailingSpans: NativeCellSpan[];
+  readonly precipTrailing: boolean;
+  readonly gustTrailing: boolean;
   readonly truncated: boolean;
   readonly truncatedFromM: number | null;
   readonly reachedEndM: number;
@@ -195,6 +201,80 @@ function splitByFrames(
   return true;
 }
 
+/** Trailing accumulation/max-gust intervals `(t_prev, t_frame]` for `frames`, using manifest `intervalStart`/`intervalEnd` when present. */
+function trailingIntervals(build: PinnedBuild, frames: readonly RouteFrame[]): FrameInterval[] {
+  const byId = new Map<string, { startMs: number; endMs: number } | null>();
+  for (const f of build.manifest.frames) {
+    const startMs = Date.parse(f.intervalStart), endMs = Date.parse(f.intervalEnd);
+    byId.set(f.id, Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs ? { startMs, endMs } : null);
+  }
+  const out: FrameInterval[] = [];
+  for (let i = 0; i < frames.length; i++) {
+    const cur = frames[i]!;
+    if (byId.has(cur.id)) {
+      const span = byId.get(cur.id);
+      if (span) out.push({ startMs: span.startMs, endMs: span.endMs, id: cur.id });
+      continue;
+    }
+    const prev = frames[i - 1];
+    const step = Math.max(HOUR_MS, cur.stepMs ?? HOUR_MS);
+    const startMs = prev && cur.validMs - prev.validMs > 0 && cur.validMs - prev.validMs <= step
+      ? prev.validMs
+      : cur.validMs - step;
+    out.push({ startMs, endMs: cur.validMs, id: cur.id });
+  }
+  return out;
+}
+
+/** Intersects `[startM, endM]` (reached over `[eta0, eta1]` at constant speed) with trailing intervals `(startMs, endMs]`. */
+function splitByTrailingIntervals(
+  intervals: readonly FrameInterval[],
+  startM: number,
+  endM: number,
+  eta0: number,
+  eta1: number,
+  emit: (subStartM: number, subEndM: number, etaMid: number, frame: string) => boolean
+): boolean {
+  if (!Number.isFinite(eta0) || !Number.isFinite(eta1) || !intervals.length) return true;
+  if (eta1 <= eta0 + TIME_EPS_MS) {
+    for (const iv of intervals) {
+      if (eta0 > iv.startMs + TIME_EPS_MS && eta0 <= iv.endMs + TIME_EPS_MS) {
+        return emit(startM, endM, eta0, iv.id);
+      }
+    }
+    return true;
+  }
+  const dt = eta1 - eta0, dm = endM - startM;
+  const distAt = (ms: number) => startM + dm * ((ms - eta0) / dt);
+  for (const iv of intervals) {
+    if (iv.endMs <= eta0 + TIME_EPS_MS) continue;
+    if (iv.startMs >= eta1 - TIME_EPS_MS) break;
+    const ovStart = Math.max(eta0, iv.startMs), ovEnd = Math.min(eta1, iv.endMs);
+    if (ovEnd > ovStart + TIME_EPS_MS) {
+      if (!emit(distAt(ovStart), distAt(ovEnd), (ovStart + ovEnd) / 2, iv.id)) return false;
+    }
+  }
+  return true;
+}
+
+/** Sorted distance boundaries splitting `[legStart, legEnd]` at every speed-span edge inside it. */
+function speedBreaksIn(speedSpans: readonly SpeedSpan[] | undefined, legStart: number, legEnd: number): number[] {
+  const cuts = [legStart];
+  if (speedSpans?.length) {
+    for (const span of speedSpans) {
+      if (span.startM > legStart + EPS && span.startM < legEnd - EPS) cuts.push(span.startM);
+      if (span.endM > legStart + EPS && span.endM < legEnd - EPS) cuts.push(span.endM);
+    }
+  }
+  cuts.push(legEnd);
+  cuts.sort((a, b) => a - b);
+  const out = [cuts[0]!];
+  for (let i = 1; i < cuts.length; i++) {
+    if (cuts[i]! > out.at(-1)! + EPS) out.push(cuts[i]!);
+  }
+  return out;
+}
+
 /** Geographic point inside `(col, row)` for `routePackReads`: route midpoint when it maps to `(col, row)`, else the native cell centre. */
 function samplePointForCell(
   grid: Grid,
@@ -237,9 +317,12 @@ export function traverseRouteHazardCells(
 ): HazardTraversal {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   const samples = shared?.samples ?? [], seen = shared?.seen ?? new Map<string, number>();
-  const spans: NativeCellSpan[] = [];
+  const spans: NativeCellSpan[] = [], trailingSpans: NativeCellSpan[] = [];
+  const layerDescriptors = build.manifest.descriptors?.layers;
+  const precipTrailing = layerDescriptors?.['precip-rate']?.timeSupport === 'interval-mean';
+  const gustTrailing = layerDescriptors?.['wind-gust-10m']?.timeSupport === 'interval-maximum';
   if (points.length < 2 || length <= 0 || !options.frames.length) {
-    return { samples, spans, truncated: false, truncatedFromM: null, reachedEndM: 0 };
+    return { samples, spans, trailingSpans, precipTrailing, gustTrailing, truncated: false, truncatedFromM: null, reachedEndM: 0 };
   }
   const nullLeg = options.legSpeedMps?.indexOf(null) ?? -1;
   const nullLegAtM = nullLeg >= 0 ? cumulative[nullLeg]! : Infinity;
@@ -247,13 +330,36 @@ export function traverseRouteHazardCells(
   const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, nullSpanAtM, options.stallAtM ?? Infinity));
   const grid = nativeGridOf(build), geometry = grid ? gridGeometry(grid) : null;
   if (!grid || !geometry) {
-    return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], truncated: false, truncatedFromM: null, reachedEndM };
+    return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], trailingSpans, precipTrailing, gustTrailing, truncated: false, truncatedFromM: null, reachedEndM };
   }
 
   const maxCells = options.maxCells ?? MAX_HAZARD_CELLS;
   const intervals = frameIntervals(options.frames);
+  const trailing = precipTrailing || gustTrailing ? trailingIntervals(build, options.frames) : [];
   const localSeen = new Set<string>();
   let truncated = false, truncatedFromM: number | null = null;
+
+  const registerSample = (col: number, row: number, nativeCell: number, subStartM: number, subEndM: number, etaMid: number, frame: string): number | null => {
+    const key = `${nativeCell}|${frame}`;
+    if (!localSeen.has(key)) {
+      if (localSeen.size >= maxCells) {
+        truncated = true;
+        truncatedFromM = truncatedFromM === null ? subStartM : Math.min(truncatedFromM, subStartM);
+        return null;
+      }
+      localSeen.add(key);
+    }
+    let index = seen.get(key);
+    if (index === undefined) {
+      const midM = (subStartM + subEndM) / 2;
+      const at = samplePointForCell(grid, geometry, points, cumulative, midM, col, row);
+      index = samples.push({ atM: midM, lat: at.lat, lon: at.lon, leg: at.leg, etaMs: etaMid, frame }) - 1;
+      seen.set(key, index);
+    }
+    return index;
+  };
+
+  const pendingTrailing: { readonly col: number; readonly row: number; readonly nativeCell: number; readonly startM: number; readonly endM: number; readonly eta0: number; readonly eta1: number }[] = [];
 
   const recordCellSpan = (col: number, row: number, rawStartM: number, rawEndM: number): boolean => {
     const cellStartM = Math.min(rawStartM, reachedEndM), cellEndM = Math.min(rawEndM, reachedEndM);
@@ -265,57 +371,73 @@ export function traverseRouteHazardCells(
       return true;
     }
     const nativeCell = row * grid.width + col;
+    if (trailing.length) pendingTrailing.push({ col, row, nativeCell, startM: cellStartM, endM: cellEndM, eta0, eta1 });
     return splitByFrames(intervals, options.frames, cellStartM, cellEndM, eta0, eta1, (subStartM, subEndM, etaMid, frame) => {
       if (!frame) {
         spans.push({ startM: subStartM, endM: subEndM, sampleIndex: -1 });
         return true;
       }
-      const key = `${nativeCell}|${frame}`;
-      if (!localSeen.has(key)) {
-        if (localSeen.size >= maxCells) {
-          truncated = true;
-          truncatedFromM = subStartM;
-          return false;
-        }
-        localSeen.add(key);
-      }
-      let index = seen.get(key);
-      if (index === undefined) {
-        const midM = (subStartM + subEndM) / 2;
-        const at = samplePointForCell(grid, geometry, points, cumulative, midM, col, row);
-        index = samples.push({ atM: midM, lat: at.lat, lon: at.lon, leg: at.leg, etaMs: etaMid, frame }) - 1;
-        seen.set(key, index);
-      }
+      const index = registerSample(col, row, nativeCell, subStartM, subEndM, etaMid, frame);
+      if (index === null) return false;
       spans.push({ startM: subStartM, endM: subEndM, sampleIndex: index });
       return true;
     });
+  };
+
+  const flushTrailing = () => {
+    if (truncated || !pendingTrailing.length) return;
+    for (const entry of pendingTrailing) {
+      const ok = splitByTrailingIntervals(trailing, entry.startM, entry.endM, entry.eta0, entry.eta1, (subStartM, subEndM, etaMid, frame) => {
+        const index = registerSample(entry.col, entry.row, entry.nativeCell, subStartM, subEndM, etaMid, frame);
+        if (index === null) return false;
+        trailingSpans.push({ startM: subStartM, endM: subEndM, sampleIndex: index });
+        return true;
+      });
+      if (!ok) break;
+    }
   };
 
   if (reachedEndM <= EPS) {
     const p0 = points[0]!, g0 = geometry.geographicToGrid(p0.lat, p0.lon);
     if (g0) ddaSegment(grid, g0.x, g0.y, g0.x, g0.y, 0, 0, recordCellSpan);
     else recordCellSpan(-1, -1, 0, 0);
-    return { samples, spans, truncated, truncatedFromM, reachedEndM: 0 };
+    flushTrailing();
+    return { samples, spans, trailingSpans, precipTrailing, gustTrailing, truncated, truncatedFromM, reachedEndM: 0 };
   }
 
   outer: for (let leg = 0; leg + 1 < points.length; leg++) {
     const legStart = cumulative[leg]!, legEnd = Math.min(cumulative[leg + 1]!, reachedEndM);
     if (legStart >= reachedEndM - EPS) break;
     if (legEnd <= legStart + EPS) continue;
-    const subCount = Math.max(1, Math.ceil((legEnd - legStart) / SUBSEG_M));
-    for (let s = 0; s < subCount; s++) {
-      const aM = legStart + (legEnd - legStart) * (s / subCount);
-      const bM = s === subCount - 1 ? legEnd : legStart + (legEnd - legStart) * ((s + 1) / subCount);
-      const p0 = pointAlong(points, cumulative, aM), p1 = pointAlong(points, cumulative, bM);
-      const g0 = geometry.geographicToGrid(p0.lat, p0.lon), g1 = geometry.geographicToGrid(p1.lat, p1.lon);
-      const ok = g0 && g1
-        ? ddaSegment(grid, g0.x, g0.y, g1.x, g1.y, aM, bM, recordCellSpan)
-        : recordCellSpan(-1, -1, aM, bM);
-      if (!ok) break outer;
+    const breaks = speedBreaksIn(options.speedSpans, legStart, legEnd);
+    for (let b = 0; b + 1 < breaks.length; b++) {
+      const pieceStart = breaks[b]!, pieceEnd = breaks[b + 1]!;
+      const subCount = Math.max(1, Math.ceil((pieceEnd - pieceStart) / SUBSEG_M));
+      for (let s = 0; s < subCount; s++) {
+        const aM = pieceStart + (pieceEnd - pieceStart) * (s / subCount);
+        const bM = s === subCount - 1 ? pieceEnd : pieceStart + (pieceEnd - pieceStart) * ((s + 1) / subCount);
+        const p0 = pointAlong(points, cumulative, aM), p1 = pointAlong(points, cumulative, bM);
+        const g0 = geometry.geographicToGrid(p0.lat, p0.lon), g1 = geometry.geographicToGrid(p1.lat, p1.lon);
+        const ok = g0 && g1
+          ? ddaSegment(grid, g0.x, g0.y, g1.x, g1.y, aM, bM, recordCellSpan)
+          : recordCellSpan(-1, -1, aM, bM);
+        if (!ok) break outer;
+      }
     }
   }
+  flushTrailing();
 
-  return { samples, spans, truncated, truncatedFromM, reachedEndM };
+  return { samples, spans, trailingSpans, precipTrailing, gustTrailing, truncated, truncatedFromM, reachedEndM };
+}
+
+function isTrailingHazard(
+  hazard: StarFactor | 'unknown' | null | undefined,
+  traversal: Pick<HazardTraversal, 'precipTrailing' | 'gustTrailing'>
+): boolean {
+  if (!hazard) return false;
+  if (traversal.precipTrailing && (hazard === 'rain' || hazard === 'showers')) return true;
+  if (traversal.gustTrailing && hazard === 'gusts') return true;
+  return false;
 }
 
 /**
@@ -327,11 +449,14 @@ export function collectHazardSpans(
   values: readonly (RouteSampleValues | null)[]
 ): RouteHazardSpan[] {
   const out: RouteHazardSpan[] = [];
+  const lastByHazard = new Map<StarFactor | 'unknown', number>();
   const push = (startM: number, endM: number, hazard: StarFactor | 'unknown') => {
-    const last = out.at(-1);
-    if (last && last.hazard === hazard && startM <= last.endM + 1e-6) {
-      out[out.length - 1] = { startM: last.startM, endM: Math.max(last.endM, endM), hazard };
+    const prevIdx = lastByHazard.get(hazard);
+    const prev = prevIdx !== undefined ? out[prevIdx] : undefined;
+    if (prev && startM <= prev.endM + 1e-6 && endM >= prev.startM - 1e-6) {
+      out[prevIdx!] = { startM: Math.min(prev.startM, startM), endM: Math.max(prev.endM, endM), hazard };
     } else {
+      lastByHazard.set(hazard, out.length);
       out.push({ startM, endM, hazard });
     }
   };
@@ -341,8 +466,20 @@ export function collectHazardSpans(
       continue;
     }
     const value = values[span.sampleIndex];
-    if (isHazard(value)) push(span.startM, span.endM, value!.hazard!);
-    else if (!value || !value.covered || value.hazard === 'hazard-data-missing') push(span.startM, span.endM, 'hazard-data-missing');
+    if (!value || !value.covered || value.hazard === 'hazard-data-missing') {
+      push(span.startM, span.endM, 'hazard-data-missing');
+    } else if (isHazard(value) && !isTrailingHazard(value.hazard, traversal)) {
+      push(span.startM, span.endM, value.hazard!);
+    }
+  }
+  for (const span of traversal.trailingSpans) {
+    const value = values[span.sampleIndex];
+    if (!value) continue;
+    if (isHazard(value) && isTrailingHazard(value.hazard, traversal)) {
+      push(span.startM, span.endM, value.hazard!);
+    } else if (traversal.precipTrailing && value.precipMmHr !== null && value.precipMmHr >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) {
+      push(span.startM, span.endM, 'rain');
+    }
   }
   if (traversal.truncated && traversal.truncatedFromM !== null) {
     push(traversal.truncatedFromM, traversal.reachedEndM, 'hazard-data-missing');
