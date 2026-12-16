@@ -1,6 +1,6 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
+import { flightLevelM, limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
   boxText, ceilingHighM, limitText, floorLowM, nzLegacy, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
@@ -34,7 +34,7 @@ function inTile(lat: number, lon: number) {
   return { x, y, px: (fx - x) * TILE_EXTENT, py: (fy - y) * TILE_EXTENT };
 }
 
-/** A tile's drawn airspace parts (no MATZ), decoded once; the last few tiles stay cached. */
+/** A tile's airspace parts (including `notice`, excluding legacy NZ CFZ), decoded once; the last few tiles stay cached. */
 function partsIn(x: number, y: number): Promise<readonly Part[]> {
   const key = tileKey(x, y), cached = parts.get(key);
   if (cached) { parts.delete(key); parts.set(key, cached); return cached; }
@@ -45,7 +45,7 @@ function partsIn(x: number, y: number): Promise<readonly Part[]> {
     for (let i = 0; i < layer.length; i++) {
       const f = layer.feature(i), p = f.properties as unknown as AreaProps;
       const nz = p.k === 'ctl' ? nzLegacy(p.n, p.c) : null;
-      if (p.k === 'notice' || nz === 'cfz') continue;
+      if (nz === 'cfz') continue;
       if (nz) { p.k = 'radio'; p.c = 'G'; p.e = 6; }
       out.push({ props: p, rings: f.loadGeometry(), box: f.bbox() as [number, number, number, number] });
     }
@@ -114,7 +114,7 @@ function crosses(part: Part, px: number, py: number, qx: number, qy: number): bo
  * (`skipA`, `skipB`): a corner or a narrow strip between reads. The line is placed in the first read's tile (`tile`, with
  * its `parts`), whose buffer holds parts reaching a read step past it.
  */
-function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[], line: readonly { lat: number; lon: number }[], skipA: readonly AreaProps[], skipB: readonly AreaProps[]): AreaProps[] {
+function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[], line: readonly { lat: number; lon: number }[], skipA: readonly AreaProps[], skipB: readonly AreaProps[], includeNotice = false): AreaProps[] {
   const found: AreaProps[] = [];
   for (let k = 1; k < line.length; k++) {
     const a = line[k - 1]!, b = line[k]!;
@@ -124,6 +124,7 @@ function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[],
     const loX = Math.min(px, qx), hiX = Math.max(px, qx), loY = Math.min(py, qy), hiY = Math.max(py, qy);
     for (const part of parts) {
       const { box, props } = part, id = props.id;
+      if (!includeNotice && props.k === 'notice') continue;
       if (hiX < box[0] || hiY < box[1] || loX > box[2] || loY > box[3]) continue;
       if (!skipA.some(other => other.id === id) && !skipB.some(other => other.id === id) && !found.some(other => other.id === id) && crosses(part, px, py, qx, qy)) found.push(props);
     }
@@ -132,9 +133,9 @@ function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[],
 }
 
 /** Airspace of a tile's `parts` over tile position `px`, `py`, one per openAIP airspace. */
-function overIn(parts: readonly Part[], px: number, py: number): AreaProps[] {
+function overIn(parts: readonly Part[], px: number, py: number, includeNotice = false): AreaProps[] {
   const seen = new Set<string>();
-  return parts.filter(part => contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
+  return parts.filter(part => (includeNotice || part.props.k !== 'notice') && contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
 }
 
 /** Airspace over `point`, one per openAIP airspace. */
@@ -250,4 +251,183 @@ export async function airspaceAlong(
     };
   }).sort((a, b) => a.fromM - b.fromM);
   return { zones, unknown };
+}
+
+/** Metres per z7 tile unit at `lat` (Mercator scale). */
+const metresPerTileUnit = (lat: number) => 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (TILES * TILE_EXTENT);
+
+function pointToSegmentDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, lenSq = dx * dx + dy * dy;
+  const t = lenSq ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+  return (px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2;
+}
+
+/** Loads all z7 tiles overlapping a `radiusM` square around `(lat, lon)`, with center coords in each tile. */
+async function tilesAround(lat: number, lon: number, radiusM: number) {
+  const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
+  const a = world(Math.min(85, lat + dLat), lon - dLon), b = world(Math.max(-85, lat - dLat), lon + dLon);
+  const y0 = Math.max(0, Math.floor(Math.min(a.fy, b.fy))), y1 = Math.min(TILES - 1, Math.floor(Math.max(a.fy, b.fy)));
+  const x0 = Math.floor(Math.min(a.fx, b.fx)), x1 = Math.floor(Math.max(a.fx, b.fx));
+  const coords: { x: number; y: number }[] = [];
+  for (let gx = x0; gx <= x1; gx++) {
+    const x = ((gx % TILES) + TILES) % TILES;
+    for (let y = y0; y <= y1; y++) coords.push({ x, y });
+  }
+  const center = world(lat, lon);
+  const loaded = await Promise.all(coords.map(({ x, y }) => partsIn(x, y).catch(() => null)));
+  return coords.map(({ x, y }, i) => {
+    let dx = center.fx - x;
+    if (dx > TILES / 2) dx -= TILES; else if (dx < -TILES / 2) dx += TILES;
+    return { x, y, cx: dx * TILE_EXTENT, cy: (center.fy - y) * TILE_EXTENT, parts: loaded[i] ?? null };
+  });
+}
+
+/** Shortest lateral distance (m) from `(lat, lon)` to any `ctl`, `nogo`, or `danger` polygon within `radiusM` (default 5 km), or null. */
+export async function nearbyAirspaceDistanceM(lat: number, lon: number, radiusM = 5_000): Promise<number | null> {
+  resetAirspacePresence();
+  const mPerUnit = metresPerTileUnit(lat);
+  if (!(mPerUnit > 0)) return null;
+  const rUnits = radiusM / mPerUnit, rUnitsSq = rUnits * rUnits;
+  let minSq = Infinity;
+  for (const { cx, cy, parts } of await tilesAround(lat, lon, radiusM)) {
+    if (!parts) continue;
+    for (const part of parts) {
+      const k = part.props.k;
+      if (k !== 'ctl' && k !== 'nogo' && k !== 'danger') continue;
+      const { box } = part;
+      if (cx + rUnits < box[0] || cx - rUnits > box[2] || cy + rUnits < box[1] || cy - rUnits > box[3]) continue;
+      if (contains(part, cx, cy)) return 0;
+      for (const ring of part.rings) {
+        for (let a = 0, b = ring.length - 1; a < ring.length; b = a++) {
+          const dSq = pointToSegmentDistSq(cx, cy, ring[b]!.x, ring[b]!.y, ring[a]!.x, ring[a]!.y);
+          if (dSq < minSq) minSq = dSq;
+        }
+      }
+    }
+  }
+  return minSq <= rUnitsSq ? Math.sqrt(minSq) * mPerUnit : null;
+}
+
+/** One airspace shelf along a directional cross-section slice. */
+export interface SliceShelf {
+  readonly id: string;
+  readonly kind: AreaProps['k'];
+  readonly cls: string;
+  readonly equipment?: 'TMZ' | 'RMZ';
+  readonly name: string;
+  readonly shortName: string;
+  readonly limitsText: string;
+  readonly fromM: number;
+  readonly toM: number;
+  readonly floorM: number | null;
+  readonly ceilingM: number | null;
+  readonly lateralDistM: number;
+  readonly terrainMissing?: boolean;
+}
+
+interface CompassPolygon {
+  readonly id: string;
+  readonly kind: AreaProps['k'];
+  readonly rings: readonly (readonly [number, number][])[];
+}
+
+interface SliceOptions {
+  readonly lat: number;
+  readonly lon: number;
+  readonly azimuthDeg: number;
+  readonly radiusM?: number;
+  readonly groundM?: ArrayLike<number>;
+  readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
+}
+
+export interface AirspaceSliceData {
+  readonly radiusM: number;
+  readonly azimuthDeg: number;
+  readonly shelves: readonly SliceShelf[];
+  readonly footprints: readonly CompassPolygon[];
+  readonly tileFailed: boolean;
+}
+
+const SLICE_ORDER: Readonly<Record<AreaProps['k'], number>> = { notice: 0, radio: 1, ctl: 2, danger: 3, nogo: 4 };
+
+/** Directional vertical airspace cross-section (`-radiusM..+radiusM`) + top-down footprints for the mini compass ring. */
+export async function airspaceSlice(options: SliceOptions): Promise<AirspaceSliceData> {
+  resetAirspacePresence();
+  const radiusM = options.radiusM ?? 20_000, azimuthDeg = ((options.azimuthDeg % 360) + 360) % 360;
+  const rad = azimuthDeg * Math.PI / 180, sin = Math.sin(rad), cos = Math.cos(rad);
+  const cosLat = Math.max(0.05, Math.cos(options.lat * Math.PI / 180)), count = 161;
+  const samples = Array.from({ length: count }, (_, i) => {
+    const offsetM = -radiusM + (2 * radiusM * i) / (count - 1);
+    return { lat: options.lat + (offsetM * cos) / 111_195, lon: options.lon + (offsetM * sin) / (111_195 * cosLat), offsetM };
+  });
+  const cells = samples.map(({ lat, lon }) => inTile(lat, lon));
+  const around = await tilesAround(options.lat, options.lon, radiusM);
+  const tileParts = new Map(around.map(t => [tileKey(t.x, t.y), t.parts]));
+  const tileFailed = around.some(t => !t.parts);
+  const partsAt = (i: number) => tileParts.get(tileKey(cells[i]!.x, cells[i]!.y)) ?? null;
+  const over = cells.map((cell, i) => overIn(partsAt(i) ?? [], cell.px, cell.py, true));
+  const half = radiusM / (count - 1);
+  const runs = new Map<string, { props: AreaProps; fromM: number; toM: number }[]>();
+  const add = (props: AreaProps, fromM: number, toM: number) => {
+    const own = runs.get(props.id) ?? [], last = own.at(-1);
+    if (last && fromM - last.toM <= JOIN_M) last.toM = Math.max(last.toM, toM);
+    else own.push({ props, fromM, toM });
+    runs.set(props.id, own);
+  };
+  over.forEach((list, i) => {
+    const atM = samples[i]!.offsetM;
+    for (const props of list) add(props, Math.max(-radiusM, atM - half), Math.min(radiusM, atM + half));
+    const a = partsAt(i), b = i + 1 < count ? partsAt(i + 1) : null;
+    if (a && b) for (const props of airspaceBetween(cells[i]!, a, [samples[i]!, samples[i + 1]!], list, over[i + 1]!, true)) add(props, atM, samples[i + 1]!.offsetM);
+  });
+  const groundM = options.groundM, gn = groundM?.length ?? 0, gStep = gn > 1 ? (2 * radiusM) / (gn - 1) : 0;
+  const resolve = (limit: AirspaceLimit, ceil: boolean, g: number | null) => {
+    if (limit.u === 'UNL' || (!ceil && isSurface(limit))) return { m: null, miss: false };
+    if (limit.u === 'FL') return { m: (options.levels?.length ? flightLevelM(options.levels, limit.v) : null) ?? (ceil ? ceilingHighM(limit, 0) : floorLowM(limit)), miss: false };
+    if (limit.d === 'GND') return g === null ? { m: null, miss: true } : { m: limitMetres(limit) + g, miss: false };
+    return { m: limitMetres(limit), miss: false };
+  };
+  const shelves: SliceShelf[] = [...runs.values()].flat().map(({ props, fromM, toM }) => {
+    const { floor, ceiling } = limits(props);
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < gn; i++) {
+      const atM = gn > 1 ? -radiusM + gStep * i : 0;
+      if (atM < fromM - gStep) continue;
+      if (atM > toM + gStep) break;
+      const g = groundM![i]!;
+      if (Number.isFinite(g)) { low = Math.min(low, g); high = Math.max(high, g); }
+    }
+    const fl = resolve(floor, false, Number.isFinite(low) ? low : null);
+    const cl = resolve(ceiling, true, Number.isFinite(high) ? high : null);
+    const equipment: SliceShelf['equipment'] = props.e === 5 ? 'TMZ' : props.e === 6 ? 'RMZ' : undefined;
+    return {
+      id: props.id, kind: props.k, cls: props.c, ...(equipment ? { equipment } : {}),
+      name: props.n || props.s, shortName: props.s || props.n, limitsText: `${limitText(floor)}–${limitText(ceiling)}`,
+      fromM, toM, floorM: fl.m, ceilingM: cl.m,
+      lateralDistM: fromM <= 0 && toM >= 0 ? 0 : Math.min(Math.abs(fromM), Math.abs(toM)),
+      ...(fl.miss || cl.miss ? { terrainMissing: true } : {})
+    };
+  }).sort((a, b) => SLICE_ORDER[a.kind] - SLICE_ORDER[b.kind] || (a.floorM ?? 0) - (b.floorM ?? 0));
+
+  const kmPerUnit = metresPerTileUnit(options.lat) / 1000, rUnits = (radiusM / 1000) / Math.max(1e-6, kmPerUnit);
+  const byId = new Map<string, { kind: AreaProps['k']; rings: [number, number][][] }>();
+  for (const { cx, cy, parts } of around) {
+    if (!parts) continue;
+    for (const { box, props, rings } of parts) {
+      if (cx + rUnits < box[0] || cx - rUnits > box[2] || cy + rUnits < box[1] || cy - rUnits > box[3]) continue;
+      let entry = byId.get(props.id);
+      if (!entry) { entry = { kind: props.k, rings: [] }; byId.set(props.id, entry); }
+      for (const ring of rings) {
+        const pts: [number, number][] = [];
+        let lx = Infinity, ly = Infinity;
+        for (const pt of ring) {
+          const ex = (pt.x - cx) * kmPerUnit, ny = (cy - pt.y) * kmPerUnit;
+          if (!pts.length || (ex - lx) ** 2 + (ny - ly) ** 2 >= 0.12) { pts.push([Math.round(ex * 10) / 10, Math.round(ny * 10) / 10]); lx = ex; ly = ny; }
+        }
+        if (pts.length >= 3) entry.rings.push(pts);
+      }
+    }
+  }
+  const footprints: CompassPolygon[] = [...byId.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => SLICE_ORDER[a.kind] - SLICE_ORDER[b.kind]);
+  return { radiusM, azimuthDeg, shelves, footprints, tileFailed };
 }

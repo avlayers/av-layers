@@ -1,6 +1,7 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate } from '@av/client';
+import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
@@ -8,11 +9,12 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { isPhoneLayout, PHONE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
+import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { aboveLaunch, AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
@@ -181,7 +183,26 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const [cueAt, setCueAt] = useState('');
   const cueOpen = !!cueKey && cueAt === cueKey;
   const summaryRef = useRef<HTMLElement>(null);
-  const openChart = () => { setCueAt(''); commands.pointAction('windgram'); };
+  const inspectorKey = open && at ? `${at.lat},${at.lon}` : '';
+  const [inspectorAt, setInspectorAt] = useState('');
+  const inspectorOpen = !!inspectorKey && inspectorAt === inspectorKey;
+  const [Inspector, setInspector] = useState<ComponentType<AirspaceInspectorProps> | null>(null);
+  const openChart = () => { setCueAt(''); setInspectorAt(''); commands.pointAction('windgram'); };
+  const openInspector = () => {
+    setCueAt('');
+    if (!inspectorKey) return;
+    setInspectorAt(inspectorKey);
+    if (!Inspector) {
+      void import('../airspace/airspace-inspector').then(
+        module => setInspector(() => module.AirspaceInspector),
+        () => setInspectorAt('')
+      );
+    }
+  };
+  const closeInspector = () => {
+    setInspectorAt('');
+    summaryRef.current?.querySelector<HTMLButtonElement>('.point-airspace')?.focus();
+  };
   useLayoutEffect(() => {
     if (cueAt && cueAt !== cueKey) return setCueAt('');
     const el = summaryRef.current;
@@ -221,6 +242,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
     );
   };
   return (
+    <>
     <section ref={summaryRef} id="point-summary" class="point-summary" aria-label={`Point forecast${place ? `, ${place}` : ''}`} hidden={!open} tabIndex={-1}
       onClick={() => { if (cueOpen) setCueAt(''); }}
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
@@ -302,7 +324,11 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
                 <ParentCheck request={{ ...point.parent, child, validMs, cold: loadHeld }} stars={stars} units={units}
                   key={`${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}`} />}
               <Verdict stars={stars} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
-              {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openChart} /> : null}
+              {point.airspace && !launchPending
+                ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openInspector} />
+                : !point.airspace && point.airspaceNearby && !launchPending
+                  ? <AirspaceNearbyBadge onOpen={actionsOff ? null : openInspector} />
+                  : null}
             </div>
           </div>
         )}
@@ -322,5 +348,22 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
       )}
     </section>
+    {inspectorOpen && open && at && Inspector ? (
+      <Inspector
+        at={at}
+        title={place || point.location || `${at.lat.toFixed(3)}°, ${at.lon.toFixed(3)}°`}
+        elevationM={elevation}
+        liftMslM={values?.liftMslM ?? null}
+        cloudBase={values?.cloudBase ?? false}
+        dryTopMslM={values?.dryTopMslM}
+        noLift={values?.noLift}
+        windFromDeg={values?.aloft?.fromDeg ?? values?.windFromDeg ?? null}
+        levels={point.levels}
+        units={units}
+        theme={theme}
+        onClose={closeInspector}
+      />
+    ) : null}
+    </>
   );
 }

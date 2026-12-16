@@ -110,6 +110,10 @@ interface PointView {
   readonly hours?: readonly PointHour[];
   /** See `PointCardState.airspace`. */
   readonly airspace?: CardAirspace | null;
+  /** True when a `ctl`/`nogo`/`danger` polygon lies within 5 km laterally while none is overhead. */
+  readonly airspaceNearby?: boolean;
+  /** Pressure levels for the selected hour, used by the airspace inspector for `flightLevelM`. */
+  readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
 }

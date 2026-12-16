@@ -1,0 +1,23 @@
+@layer features {
+  .airspace-inspector {
+    position: fixed; z-index: calc(var(--av-z-open) + 2); inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+    width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+    border-radius: 14px; border: 1px solid var(--av-border); background: var(--av-surface); color: var(--av-text);
+    box-shadow: var(--av-shadow-card); font-variant-numeric: tabular-nums;
+  }
+  .as-row, .as-col { display: flex; gap: 6px; min-width: 0; align-items: center; }
+  .as-svg { flex: 1; background: var(--av-surface-subtle); }
+  .airspace-shelf { cursor: pointer; }
+  .airspace-shelf[data-dim] { opacity: 0.22; }
+  .as-col { flex: none; flex-direction: column; width: 78px; }
+  .as-ring { touch-action: none; cursor: grab; }
+  .airspace-compass-deg { font-size: 0.69rem; font-weight: 700; color: var(--av-text-muted); }
+  .as-snaps { flex-wrap: wrap; justify-content: center; }
+  .airspace-strip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.74rem; color: var(--av-text-soft); border-top: 1px solid var(--av-border-subtle); }
+  .airspace-strip[data-selected] { color: var(--av-text); }
+  @media (max-width: 760px) {
+    .airspace-inspector { inset: auto 8px 8px; transform: none; width: auto; }
+    .as-stage { flex-direction: column; }
+    .as-col { width: auto; flex-direction: row; }
+  }
+}

@@ -167,11 +167,23 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let airspace: { readonly at: Coords; readonly list: readonly ChartAirspace[] } | null = null, airspaceRead = 0;
   const syncAirspace = (): void => {
     const at = coords;
-    if (!at || !AIRSPACE_TAG || !view.intent.value.airspaceVisible) { if (airspace) { airspace = null; feature.syncViewMode?.(); } return; }
+    if (!at || !AIRSPACE_TAG || !view.intent.value.airspaceVisible) {
+      if (airspace || view.point.value.airspaceNearby) {
+        airspace = null;
+        writer.point({ airspaceNearby: false });
+        feature.syncViewMode?.();
+      }
+      return;
+    }
     if (airspace && samePoint(airspace.at, at) && !airspace.list[0]?.unknown) return;
     const ticket = ++airspaceRead;
-    void import('../features/airspace/airspace-query').then(module => module.airspaceAt(at.lat, at.lon).catch(() => [module.UNKNOWN_AIRSPACE])).then(list => {
+    void import('../features/airspace/airspace-query').then(async module => {
+      const list = await module.airspaceAt(at.lat, at.lon).catch(() => [module.UNKNOWN_AIRSPACE]);
+      const nearby = list[0]?.unknown ? false : (await module.nearbyAirspaceDistanceM(at.lat, at.lon, 5_000).catch(() => null)) !== null;
+      return { list, nearby };
+    }).then(({ list, nearby }) => {
       if (ticket !== airspaceRead || coords !== at || !view.intent.value.airspaceVisible || options.destroyed()) return;
+      writer.point({ airspaceNearby: nearby });
       if (airspace && samePoint(airspace.at, at) && JSON.stringify(airspace.list) === JSON.stringify(list)) return;
       airspace = { at, list };
       feature.syncViewMode?.();
@@ -292,8 +304,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(false); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
-      card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
+      close: () => { forget(false); direct = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
+      card: ({ values, validMs, failed, hours, airspace, levels }) => writer.point({ card: values, validMs, failed, hours, airspace, levels }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -422,7 +434,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const refocus = focusIn('#point-body');
       stopComparing(); feature.suspend();
       if (refocus) pointBody()?.focus();
-      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [], airspace: null });
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [], airspace: null, levels: undefined });
     },
     buildChanged(build) {
       const at = held;
