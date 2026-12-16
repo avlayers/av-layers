@@ -26,8 +26,8 @@ patched `minimatch` override.
 - Every visitor registers the worker after the first forecast
   ([worker-registration.ts](../../apps/preview/src/features/packs/worker-registration.ts)),
   and a pack download registers it at once. A browser tab without a pack skips
-  a first install on Save-Data, 2G, or a reported cellular link; Safari reports
-  none. The worker stays when the last pack is removed.
+  a first install on Save-Data, 2G, or a reported cellular link (Safari and
+  Firefox report no link type). The worker stays when the last pack is removed.
 - Pack holders and the installed app activate a waiting update within 3 s of
   opening or once all app windows hide, then reload
   ([worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)).
