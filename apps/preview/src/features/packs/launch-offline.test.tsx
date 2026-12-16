@@ -1,0 +1,162 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import { signal } from '@preact/signals';
+import { Window } from 'happy-dom';
+import type { Site } from '../sites/site-catalog';
+import type { Pack } from './pack-store';
+import type { Packs } from './packs';
+import { KEEP_TEXT } from './ios-keep';
+
+const IOS_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
+const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+
+const SITE: Site = { name: 'Interlaken', lat: 46.686, lon: 7.863, country: 'CH', region: 'Bern', wind: 0 };
+const SAMPLE_PACK: Pack = { id: 'site:46.686,7.863', name: 'Interlaken', bounds: [7.5, 46.4, 8.2, 46.9], detail: [], createdAt: 1, builds: [] };
+
+const mocks = vi.hoisted(() => ({
+  launchPacks: vi.fn()
+}));
+
+vi.mock('./browser-packs', () => ({ launchPacks: mocks.launchPacks }));
+
+describe('LaunchDownload iOS Safari tab keep warning', () => {
+  let host: HTMLElement | null = null;
+  let dom: Window | null = null;
+
+  afterEach(() => {
+    if (host) render(null, host);
+    host = null;
+    dom?.close();
+    dom = null;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  async function mount(options: {
+    userAgent?: string;
+    maxTouchPoints?: number;
+    browserDisplayMode?: boolean;
+    hasPacks?: boolean;
+    initialPacks?: readonly Pack[];
+    starred?: boolean;
+    syncPolicy?: 'manual' | 'wifi' | 'any';
+  } = {}) {
+    vi.resetModules();
+    dom = new Window({ url: 'https://app.test/launches/interlaken' });
+    const stored = new Map<string, string>();
+    if (options.hasPacks) stored.set('av.packs', '1');
+    if (options.syncPolicy) stored.set('av.packs.network', options.syncPolicy);
+    const localStorage = {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); }
+    };
+    const sw = Object.assign(new EventTarget(), { controller: null });
+    const nav = {
+      onLine: true,
+      userAgent: options.userAgent ?? IOS_SAFARI,
+      maxTouchPoints: options.maxTouchPoints ?? 5,
+      serviceWorker: sw
+    };
+    const matchMedia = (query: string) => ({ matches: query === '(display-mode: browser)' ? (options.browserDisplayMode ?? true) : false });
+    vi.stubGlobal('window', dom.window);
+    vi.stubGlobal('document', dom.document);
+    vi.stubGlobal('localStorage', localStorage);
+    vi.stubGlobal('navigator', nav);
+    vi.stubGlobal('matchMedia', matchMedia);
+
+    const state = signal<Packs['state']['value']>({
+      packs: options.initialPacks ?? [],
+      active: null,
+      pass: null,
+      busy: false,
+      failed: null,
+      usage: null,
+      quota: null,
+      persisted: null
+    });
+    const launch = vi.fn(async () => {
+      stored.set('av.packs', '1');
+      state.value = { ...state.value, packs: [SAMPLE_PACK] };
+    });
+    const cancel = vi.fn();
+    const dispose = vi.fn();
+    mocks.launchPacks.mockReturnValue({ state, launch, cancel, dispose });
+
+    const { LaunchDownload } = await import('./launch-offline');
+    const el = dom.document.createElement('div');
+    dom.document.body.append(el);
+    host = el as unknown as HTMLElement;
+    render(<LaunchDownload site={SITE} slug="interlaken" api="https://api.test" starred={options.starred ?? false} />, host);
+    await vi.advanceTimersByTimeAsync(100);
+    return { host, state, launch, stored };
+  }
+
+  it('shows a one-time warn toast on first download in an iOS Safari tab and keeps the persistent note while held > 0', async () => {
+    vi.useFakeTimers();
+    const env = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
+
+    // Before download: no toast, no persistent note.
+    expect(env.host.querySelector('[role="status"]')).toBeNull();
+    expect(env.host.querySelector('[role="note"]')).toBeNull();
+
+    // First download triggers the one-time warn toast and creates the pack.
+    env.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+
+    const toast = env.host.querySelector('[role="status"]');
+    expect(toast?.getAttribute('data-tone')).toBe('warn');
+    expect(toast?.textContent).toContain(KEEP_TEXT);
+
+    const note = env.host.querySelector('[role="note"]');
+    expect(note?.getAttribute('data-tone')).toBe('warn');
+    expect(note?.textContent).toContain(KEEP_TEXT);
+
+    // Toast auto-dismisses after 3 s while the persistent KeepNote remains.
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(env.host.querySelector('[role="status"]')).toBeNull();
+    expect(env.host.querySelector('[role="note"]')?.textContent).toContain(KEEP_TEXT);
+
+    // Pressing download again does not re-fire the toast.
+    env.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(env.host.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('fires the warn toast when auto-downloading on star in an iOS Safari tab', async () => {
+    vi.useFakeTimers();
+    const env = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: false, initialPacks: [], starred: true, syncPolicy: 'any' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(env.launch).toHaveBeenCalledTimes(1);
+    expect(env.host.querySelector('[role="status"]')?.textContent).toContain(KEEP_TEXT);
+    expect(env.host.querySelector('[role="note"]')?.textContent).toContain(KEEP_TEXT);
+  });
+
+  it('does not toast when packs are already held, in standalone PWA mode, or on non-iOS browsers', async () => {
+    vi.useFakeTimers();
+    const held = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: true, initialPacks: [SAMPLE_PACK], syncPolicy: 'manual' });
+    expect(held.host.querySelector('[role="note"]')?.textContent).toContain(KEEP_TEXT);
+    held.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(held.host.querySelector('[role="status"]')).toBeNull();
+
+    render(null, host!);
+    dom!.close();
+    const standalone = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: false, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
+    standalone.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(standalone.host.querySelector('[role="status"]')).toBeNull();
+    expect(standalone.host.querySelector('[role="note"]')).toBeNull();
+
+    render(null, host!);
+    dom!.close();
+    const nonIos = await mount({ userAgent: ANDROID_CHROME, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
+    nonIos.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(nonIos.host.querySelector('[role="status"]')).toBeNull();
+    expect(nonIos.host.querySelector('[role="note"]')).toBeNull();
+  });
+});

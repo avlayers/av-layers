@@ -3,6 +3,7 @@ import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
 import { syncPolicy } from '../features/packs/pack-policy';
 import { hasPacks } from '../features/packs/pack-flag';
+import { iosBrowserTab, KEEP_TEXT, keepToasted } from '../features/packs/ios-keep';
 import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
 import { autoDownload, online, onNetworkChange } from '../platform/network';
 import { ROUTE_KEY } from '../features/route/route-key';
@@ -96,7 +97,7 @@ export interface PackSessionDeps {
   readonly model?: ReadonlySignal<ModelId | null>;
   readonly opened: (open: boolean) => void;
   readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>, models: ReadonlySet<ModelId>) => void;
-  readonly hint: (text: string) => void;
+  readonly hint: (text: string, tone?: 'info' | 'warn') => void;
 }
 
 /** The packs chunk ([pack-panel.tsx](../features/packs/pack-panel.tsx)), loaded on first use. */
@@ -180,12 +181,22 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   window.addEventListener('online', reconnect, { signal: deps.signal });
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); }, { once: true });
+  let keepWarned = false;
+  const warnKeep = () => {
+    if (keepWarned) return;
+    if (keepToasted(iosBrowserTab(), hasPacks() || packStates.peek().size > 0 ? 1 : 0)) {
+      keepWarned = true;
+      deps.hint(KEEP_TEXT, 'warn');
+    }
+  };
   return {
     toggle: () => ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')),
     escape: () => session?.escape() ?? false,
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {
-      if (!session && !hasPacks() && !deps.launches().saved.length) return;
+      const hasSaved = deps.launches().saved.length > 0;
+      if (!session && !hasPacks() && !hasSaved) return;
+      if (hasSaved) warnKeep();
       if (!autoDownload(syncPolicy())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync();
     },
@@ -193,6 +204,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     route: (awake = false) => {
       const enabled = routeOfflineEnabled();
       if (!session && !hasPacks() && !enabled) return;
+      if (enabled) warnKeep();
       if (!online.peek() || (!(enabled && awake) && !autoDownload(syncPolicy()))) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync(awake);
     },

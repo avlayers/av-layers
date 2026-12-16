@@ -127,6 +127,7 @@ interface NoticeView {
   readonly horizon: string;
   /** A short note on why a shortcut did nothing; clears itself. */
   readonly hint: string;
+  readonly hintTone?: 'info' | 'warn';
   readonly freshness: string;
   /** Visible model-run label, e.g. `06Z run · 3 h old`; empty without a live build. */
   readonly runAge: string;

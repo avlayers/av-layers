@@ -31,6 +31,9 @@ describe('createPackWiring startup gating', () => {
     whenReady?: (signal: AbortSignal) => Promise<void>;
     connection?: { saveData?: boolean; effectiveType?: string; type?: string };
     online?: boolean;
+    userAgent?: string;
+    maxTouchPoints?: number;
+    browserDisplayMode?: boolean;
   } = {}) {
     vi.resetModules();
     const stored = new Map<string, string>();
@@ -43,18 +46,28 @@ describe('createPackWiring startup gating', () => {
     };
     const win = Object.assign(new EventTarget(), { localStorage });
     const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-    const nav: { onLine: boolean; connection?: { saveData?: boolean; effectiveType?: string; type?: string } } = {
+    const nav: {
+      onLine: boolean;
+      userAgent: string;
+      maxTouchPoints: number;
+      connection?: { saveData?: boolean; effectiveType?: string; type?: string };
+    } = {
       onLine: options.online ?? true,
+      userAgent: options.userAgent ?? 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
+      maxTouchPoints: options.maxTouchPoints ?? 0,
       ...(options.connection ? { connection: options.connection } : {})
     };
+    const matchMedia = (query: string) => ({ matches: query === '(display-mode: browser)' ? (options.browserDisplayMode ?? true) : false });
     vi.stubGlobal('window', win);
     vi.stubGlobal('localStorage', localStorage);
     vi.stubGlobal('document', doc);
     vi.stubGlobal('navigator', nav);
+    vi.stubGlobal('matchMedia', matchMedia);
     const { createPackWiring } = await import('./pack-wiring');
     const sync = vi.fn(async () => {});
     const retitle = vi.fn();
     const resume = vi.fn();
+    const hint = vi.fn();
     const load = vi.fn(async () => ({
       createPackSession: () => ({ toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume })
     }));
@@ -64,12 +77,12 @@ describe('createPackWiring startup gating', () => {
       map: {} as never,
       launch: () => null,
       launches: () => ({ saved: options.saved ?? [], recent: [] }),
-      hint: () => {},
+      hint,
       load,
       signal: controller.signal,
       ...(options.whenReady ? { whenReady: options.whenReady } : {})
     });
-    return { wiring, load, sync, retitle, resume, controller, win, doc, nav, stored };
+    return { wiring, load, sync, retitle, resume, hint, controller, win, doc, nav, stored };
   }
 
   it('bounds the default startup wait to PRESENTED_WAIT_MS when av:presented never fires', async () => {
@@ -301,5 +314,67 @@ describe('createPackWiring startup gating', () => {
       expect(online.sync).toHaveBeenCalledTimes(1);
       expect(online.resume).not.toHaveBeenCalled();
     } finally { online.controller.abort(); }
+  });
+
+  describe('iOS Safari tab first-pack keep warning', () => {
+    const iosSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
+    const launch = { lat: 46.5, lon: 7.9, name: 'Interlaken' };
+
+    it('warns once on first star pack creation in an iOS Safari tab and does not repeat', async () => {
+      const env = await setup({ hasPacks: false, saved: [launch], userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
+      try {
+        env.wiring.saved();
+        expect(env.hint).toHaveBeenCalledTimes(1);
+        expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
+
+        // A second star or enabling route offline in the same session does not nag again.
+        env.wiring.saved();
+        env.stored.set('av.route.offline', 'encoded-route');
+        env.wiring.route(true);
+        expect(env.hint).toHaveBeenCalledTimes(1);
+      } finally { env.controller.abort(); }
+    });
+
+    it('warns once on first route offline pack creation in an iOS Safari tab and does not repeat', async () => {
+      const env = await setup({ hasPacks: false, offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
+      try {
+        env.wiring.route(true);
+        expect(env.hint).toHaveBeenCalledTimes(1);
+        expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
+
+        env.wiring.route(false);
+        expect(env.hint).toHaveBeenCalledTimes(1);
+      } finally { env.controller.abort(); }
+    });
+
+    it('does not nag when packs are already held, in standalone PWA mode, on non-iOS browsers, or on unstar/disable', async () => {
+      const alreadyHeld = await setup({ hasPacks: true, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
+      try {
+        alreadyHeld.wiring.saved();
+        alreadyHeld.wiring.route(true);
+        expect(alreadyHeld.hint).not.toHaveBeenCalled();
+      } finally { alreadyHeld.controller.abort(); }
+
+      const standalone = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: false });
+      try {
+        standalone.wiring.saved();
+        standalone.wiring.route(true);
+        expect(standalone.hint).not.toHaveBeenCalled();
+      } finally { standalone.controller.abort(); }
+
+      const nonIos = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', browserDisplayMode: true });
+      try {
+        nonIos.wiring.saved();
+        nonIos.wiring.route(true);
+        expect(nonIos.hint).not.toHaveBeenCalled();
+      } finally { nonIos.controller.abort(); }
+
+      const unstarAndDisable = await setup({ hasPacks: false, saved: [], offlineRoute: null, userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
+      try {
+        unstarAndDisable.wiring.saved();
+        unstarAndDisable.wiring.route(false);
+        expect(unstarAndDisable.hint).not.toHaveBeenCalled();
+      } finally { unstarAndDisable.controller.abort(); }
+    });
   });
 });
