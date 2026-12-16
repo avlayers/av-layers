@@ -63,6 +63,8 @@ and structural comparison checks (`api-golden`, `visual-check`,
 
 ## Documentation
 
+- [Pilot workflows](docs/pilots.md): target roles, decision gates, constraints,
+  and UX review seams.
 - [Architecture](docs/architecture.md): workspace map, pipeline, and storage.
 - [Reference](docs/reference.md): generated CLI options, configured models,
   layers, methods, and API routes.

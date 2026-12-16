@@ -109,7 +109,8 @@ table.
 
 Every `ready:llm` issue fits one PR and contains four short sections plus
 optional `## Dependencies` (GitHub Issue Forms render the same headings as
-`###`):
+`###`). User-facing issues name the role or review seam in
+[pilot workflows](pilots.md) they serve:
 
 ```markdown
 ## Problem

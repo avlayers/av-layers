@@ -38,6 +38,21 @@ tests, commands, comments, config, and UI.
   issues with no linked PR, verify dependencies and anchors, and demote when
   blocked.
 
+## Pilot workflows
+
+[Pilot workflows](docs/pilots.md) owns the target roles, five decision gates,
+cross-cutting constraints, and ten review seams for user-facing work and issue
+specs. Judge UI, Windgram, route, glide, launch, and offline changes against
+those flows:
+
+- Scope covers foot-launched and winch-towed paragliding and hang gliding;
+  state travels without accounts via URLs, QR links, bookmarks, `av.places.v1`,
+  and offline packs.
+- Answer Gate 0–1 checks (outlook trend, launch wind fit, column shear through
+  and above `TOL`, cloud-on-launch, hazards) in one glance; keep Gate 3–4 tools
+  out of the way until needed, and preserve site, requested UTC instant, model,
+  and units across `/launches/<slug>`, the map, `Glide`, and `RoutePlanner`.
+
 ## UI text
 
 Pilots glance at AV Layers; they do not read it. Show information visually

@@ -1,7 +1,8 @@
 # Preview design system
 
 Chrome is tokens, primitive classes and per-view CSS in cascade layers.
-Compare every change with `pnpm preview:screens`.
+Compare every change with `pnpm preview:screens`. User roles, decision gates and
+review seams live in [pilot workflows](../../docs/pilots.md).
 
 ## Layers and files
 
