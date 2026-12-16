@@ -1,9 +1,9 @@
 /** Serve a bounded single-frame atmospheric cross-section over native profile columns. */
+import { gridSpacingM, sha256Hex, sparseCoverageLookup, type ManifestV5 } from '@av/contracts';
 import {
-  DEFAULT_TRANSECT_COLUMNS, gridSpacingM, isWaveCapableGridKm, MAX_TRANSECT_COLUMNS, MAX_TRANSECT_R2_READS,
-  MAX_TRANSECT_RANGE_BYTES, MAX_TRANSECT_RESPONSE_BYTES, sha256Hex, sparseCoverageLookup,
-  type ManifestV5, type TransectColumn, type TransectResponse
-} from '@av/contracts';
+  DEFAULT_TRANSECT_COLUMNS, isWaveCapableGridKm, MAX_TRANSECT_COLUMNS, MAX_TRANSECT_R2_READS,
+  MAX_TRANSECT_RANGE_BYTES, MAX_TRANSECT_RESPONSE_BYTES, type TransectColumn, type TransectResponse
+} from '@av/contracts/transect';
 import { planSample, planShardedPackedSample, readProfileRecord, samplingCovered, type NativeProfile, type SamplePlan } from '@av/forecast';
 import {
   effectiveCloudHumidityPercent, geometricWFromOmegaMps, potentialTemperatureK,
@@ -76,20 +76,21 @@ function parseQuery(m: ManifestV5, url: URL) {
 }
 
 function sampleStations(points: readonly Pt[], count: number): { stations: Station[]; lengthM: number } {
+  const clean: Pt[] = [points[0]!];
+  for (let i = 1; i < points.length; i++) if (distM(clean[clean.length - 1]!, points[i]!) > 0) clean.push(points[i]!);
+  if (clean.length < 2) fail(400, 'invalid-query', 'Transect points must span a positive distance');
   const cum = [0], brg: number[] = [];
-  for (let i = 1; i < points.length; i++) {
-    const seg = distM(points[i - 1]!, points[i]!);
-    cum.push(cum[i - 1]! + seg);
-    brg.push(seg > 0 ? bearingDeg(points[i - 1]!, points[i]!) : brg[i - 2] ?? 0);
+  for (let i = 1; i < clean.length; i++) {
+    cum.push(cum[i - 1]! + distM(clean[i - 1]!, clean[i]!));
+    brg.push(bearingDeg(clean[i - 1]!, clean[i]!));
   }
   const lengthM = cum[cum.length - 1]!;
-  if (!(lengthM > 0)) fail(400, 'invalid-query', 'Transect points must span a positive distance');
   const stations: Station[] = [];
   for (let i = 0, leg = 0; i < count; i++) {
     const d = i === count - 1 ? lengthM : lengthM * i / (count - 1);
-    while (leg < points.length - 2 && d > cum[leg + 1]!) leg++;
-    const seg = cum[leg + 1]! - cum[leg]!, at = slerp(points[leg]!, points[leg + 1]!, seg > 0 ? Math.min(1, Math.max(0, (d - cum[leg]!) / seg)) : 0);
-    stations.push({ distanceM: rnd(d, 10), lat: rnd(at.lat, 1e5), lon: rnd(at.lon, 1e5), bearingDeg: rnd(brg[leg] ?? 0, 10) });
+    while (leg < clean.length - 2 && d > cum[leg + 1]!) leg++;
+    const seg = cum[leg + 1]! - cum[leg]!, at = slerp(clean[leg]!, clean[leg + 1]!, seg > 0 ? Math.min(1, Math.max(0, (d - cum[leg]!) / seg)) : 0);
+    stations.push({ distanceM: rnd(d, 10), lat: rnd(at.lat, 1e5), lon: rnd(at.lon, 1e5), bearingDeg: rnd(brg[leg] ?? 0, 10) % 360 });
   }
   return { stations, lengthM: rnd(lengthM, 10) };
 }

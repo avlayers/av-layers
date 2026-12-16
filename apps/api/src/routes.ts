@@ -1,6 +1,7 @@
 import * as z from '@av/contracts/zod';
 import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
-  profileResponseSchema, provenanceSchema, sampleResponseV5Schema, transectResponseSchema } from '@av/contracts';
+  profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
+import { transectResponseSchema } from '@av/contracts/transect';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
 import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
 

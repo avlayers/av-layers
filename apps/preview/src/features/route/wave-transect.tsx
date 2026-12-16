@@ -182,7 +182,7 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
     setLoading(true); setFailed(false);
     void fetchTransect({ baseUrl, fetchImpl }, build, { points, frame: frameId, signal: ctrl.signal })
       .then(res => { if (!ctrl.signal.aborted) { setData(res); setLoading(false); } })
-      .catch(() => { if (!ctrl.signal.aborted) { setFailed(true); setLoading(false); } });
+      .catch(() => { if (!ctrl.signal.aborted) { setData(null); setFailed(true); setLoading(false); } });
     return () => ctrl.abort();
   }, [baseUrl, build, fetchImpl, frameId, points, retry]);
 
@@ -216,25 +216,38 @@ export function WaveTransect({ build, points, frameId, baseUrl, units, theme, on
       thetaK: c.thetaK,
       d: c.segments.map(([x0, z0, x1, z1]) => `M${sx(x0).toFixed(1)} ${sy(z0).toFixed(1)}L${sx(x1).toFixed(1)} ${sy(z1).toFixed(1)}`).join('')
     }));
-    const terrainPts = data.columns.flatMap(col => col.terrainM !== null ? [`${sx(col.distanceM).toFixed(1)},${sy(Math.max(minZ, col.terrainM)).toFixed(1)}`] : []);
-    const terrainPath = terrainPts.length >= 2 ? `M${PAD_L},${PAD_T + PLOT_H} L${terrainPts.join(' L')} L${PAD_L + PLOT_W},${PAD_T + PLOT_H} Z` : '';
+    const terrainParts: string[] = [];
+    let run: { x: number; y: number }[] = [];
+    const flushTerrain = () => {
+      if (run.length >= 2) {
+        const yBot = (PAD_T + PLOT_H).toFixed(1);
+        terrainParts.push(`M${run[0]!.x.toFixed(1)},${yBot} L${run.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L')} L${run[run.length - 1]!.x.toFixed(1)},${yBot} Z`);
+      }
+      run = [];
+    };
+    for (const col of data.columns) {
+      if (col.terrainM !== null) run.push({ x: sx(col.distanceM), y: sy(Math.max(minZ, col.terrainM)) });
+      else flushTerrain();
+    }
+    flushTerrain();
+    const terrainPath = terrainParts.join(' ');
     const altStep = (maxZ - minZ) > 6000 ? 2000 : 1000;
     const altTicks: number[] = [];
     for (let z = Math.ceil(minZ / altStep) * altStep; z <= maxZ; z += altStep) altTicks.push(z);
     return { minZ, maxZ, sx, sy, wCells, clouds, rotors, isentropes, terrainPath, altTicks };
   }, [data]);
 
-  if (loading && !data) return <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>;
-  if (failed && !data) {
+  if (failed) {
     return (
       <div class="route-profile wave-empty" data-empty role="status">
-        <button type="button" class="route-ooh-action" onClick={() => setRetry(r => r + 1)}>↻</button>
+        <button type="button" class="route-ooh-action" aria-label="Retry transect" onClick={() => setRetry(r => r + 1)}>↻</button>
       </div>
     );
   }
+  if (loading && !data) return <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>;
   if (!data || !scene) return <div class="route-profile" data-empty />;
 
-  const dark = theme === 'navy';
+  const dark = theme === 'navy' || theme === 'window';
   const bg = dark ? '#0d1522' : '#f4f7fb';
   const fg = dark ? '#cbd5e1' : '#334155';
   const gridCol = dark ? 'rgba(148,163,184,0.18)' : 'rgba(51,65,85,0.14)';

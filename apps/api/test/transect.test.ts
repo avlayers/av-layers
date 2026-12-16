@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LAYER_IDS, layerSurface, MAX_PROFILE_LEVELS } from '@av/contracts';
 import {
-  DEFAULT_TRANSECT_COLUMNS, isWaveCapableGridKm, LAYER_IDS, layerSurface, MAX_PROFILE_LEVELS,
-  MAX_TRANSECT_COLUMNS, MAX_TRANSECT_R2_READS, MAX_TRANSECT_RANGE_BYTES, transectResponseSchema
-} from '@av/contracts';
+  DEFAULT_TRANSECT_COLUMNS, isWaveCapableGridKm, MAX_TRANSECT_COLUMNS,
+  MAX_TRANSECT_R2_READS, MAX_TRANSECT_RANGE_BYTES, transectResponseSchema
+} from '@av/contracts/transect';
 import {
   effectiveCloudHumidityPercent, geometricWFromOmegaMps, potentialTemperatureK,
   specificHumidityFromDewPointKgKg, THERMODYNAMIC_CONSTANTS
@@ -161,6 +162,19 @@ describe('bounded /transect API', () => {
     const res = await f.request(path(f, `points=${pts}&columns=64`));
     expect(res.status).toBe(429);
     expect(MAX_TRANSECT_RANGE_BYTES).toBe(256 * 1024);
+    assertReleased(f);
+  });
+
+  it('wraps ~359.98° bearings to 0 and strips leading duplicate turnpoints', async () => {
+    const f = makeFixture();
+    // Almost due North slightly West (~359.98°): rounded 360.0 must wrap to 0 to satisfy lt(360).
+    const nearNorth = await readTransect(await f.request(path(f, 'points=8.0,-115.0;9.0,-115.0004&columns=4')));
+    expect(nearNorth.columns[0]!.bearingDeg).toBe(0);
+
+    // Leading duplicate turnpoint [A, A, B] must keep leg A->B bearing at station 0 instead of 0°.
+    const a = nativePoint(2, 9), b = nativePoint(4, 9);
+    const dup = await readTransect(await f.request(path(f, `points=${a.lat},${a.lon};${a.lat},${a.lon};${b.lat},${b.lon}&columns=4`)));
+    expect(Math.abs(dup.columns[0]!.bearingDeg - 90)).toBeLessThan(2);
     assertReleased(f);
   });
 });

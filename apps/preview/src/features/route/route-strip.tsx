@@ -213,12 +213,17 @@ export function RouteStrip(props: StripProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const mode: RouteMode = props.mode === 'wave' && props.waveAvailable ? 'wave' : 'xc';
   const [WaveComp, setWaveComp] = useState<((p: WaveTransectProps) => ReturnType<typeof RouteProfileChart>) | null>(null);
+  const [waveLoadFailed, setWaveLoadFailed] = useState(false);
+  const [waveRetry, setWaveRetry] = useState(0);
   useEffect(() => {
     if (mode !== 'wave' || WaveComp) return;
     let active = true;
-    void import('./wave-transect').then(mod => { if (active) setWaveComp(() => mod.WaveTransect); }).catch(() => {});
+    setWaveLoadFailed(false);
+    void import('./wave-transect')
+      .then(mod => { if (active) setWaveComp(() => mod.WaveTransect); })
+      .catch(() => { if (active) setWaveLoadFailed(true); });
     return () => { active = false; };
-  }, [mode, WaveComp]);
+  }, [mode, WaveComp, waveRetry]);
   if (sheet !== 'peek') opened.current = sheet;
   const clear = <button type="button" class="route-tool route-wide" aria-label="Clear the route" title="Clear" onClick={actions.clear}><Glyph id="trash" width={18} height={18} /></button>;
   return (
@@ -232,6 +237,11 @@ export function RouteStrip(props: StripProps) {
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {mode === 'wave' && props.wave ? (
           WaveComp ? <WaveComp build={props.wave.build} points={props.points} frameId={props.wave.frameId} baseUrl={props.wave.baseUrl} units={units} theme={props.theme} onScrub={actions.scrub} />
+            : waveLoadFailed ? (
+              <div class="route-profile wave-empty" data-empty role="status">
+                <button type="button" class="route-ooh-action" aria-label="Retry wave view" onClick={() => setWaveRetry(r => r + 1)}>↻</button>
+              </div>
+            )
             : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>
         ) : profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} onScrub={actions.scrub} />
           : ooh ? (

@@ -317,7 +317,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (validMs === followedMs || validMs === departureMs.peek()) return;
     followedMs = null;
     const p = profile.peek(), along = p && p.points === points.peek() ? distanceAt(p.samples, validMs, p.speedSpans, p.startMs) : null;
-    if (along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
+    if (mode.peek() === 'wave' || along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
     editor.setCursor(pointAlong(p!.points, p!.cumulative, along));
   });
   const stopProfile = effect(() => {
@@ -474,7 +474,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         hoursStale={!current.value || loading.value}
         outOfHorizon={outOfHorizon.value}
         mode={waveAvailable.value ? mode.value : 'xc'} waveAvailable={waveAvailable.value}
-        wave={waveAvailable.value ? { build: build.value, frameId: start.value ?? frame.value, baseUrl: apiBaseUrl } : undefined}
+        wave={waveAvailable.value ? { build: build.value, frameId: frame.value ?? start.value, baseUrl: apiBaseUrl } : undefined}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
         offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
       />

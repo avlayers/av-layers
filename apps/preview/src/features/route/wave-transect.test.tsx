@@ -182,4 +182,68 @@ describe('WaveTransect & RouteStrip [XC | Wave] toggle', () => {
     buttons[1]!.click();
     expect(mode).toHaveBeenCalledWith('wave');
   });
+
+  it('aborts in-flight fetch on frame/route change and unmount, and clears stale data on failed reload with retry', async () => {
+    const host = mount();
+    const signals: AbortSignal[] = [];
+    const build = pinnedBuild(true);
+    const pts = [{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.05 }];
+    const h1 = waveTransectFixture(true);
+    const h2: TransectResponse = {
+      ...waveTransectFixture(true),
+      frame: { id: 'h002', validTime: '2026-06-01T14:00:00Z', intervalStart: '2026-06-01T13:00:00Z', intervalEnd: '2026-06-01T14:00:00Z' }
+    };
+    const build2: PinnedBuild = {
+      ...build,
+      manifest: {
+        ...build.manifest,
+        frames: [h1.frame, h2.frame]
+      } as unknown as PinnedBuild['manifest']
+    };
+
+    let call = 0;
+    const fetchImpl = vi.fn<typeof fetch>((_url, init) => {
+      if (init?.signal) signals.push(init.signal);
+      call++;
+      if (call === 1) return Promise.resolve(new Response(JSON.stringify(h1), { status: 200 }));
+      if (call === 2) return new Promise<Response>(() => {}); // stays pending so we can verify abort on next frame/unmount
+      if (call === 3) return Promise.reject(new Error('network error'));
+      return Promise.resolve(new Response(JSON.stringify(h2), { status: 200 }));
+    });
+
+    // 1) Initial load succeeds
+    render(<WaveTransect build={build2} points={pts} frameId="h001" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+
+    // 2) Switch to h002 (pending) then change route points -> pending h002 signal must abort
+    render(<WaveTransect build={build2} points={pts} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    expect(signals[1]!.aborted).toBe(false);
+
+    // 3) Trigger failing reload (call 3) -> aborts call 2, clears stale SVG, shows Retry button
+    const pts2 = [{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.1 }];
+    render(<WaveTransect build={build2} points={pts2} frameId="h002" baseUrl="https://api.example.com" units="metric" theme="window" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    await vi.waitFor(() => expect(signals[1]!.aborted).toBe(true));
+    await vi.waitFor(() => expect(host.querySelector('button[aria-label="Retry transect"]')).not.toBeNull());
+    expect(host.querySelector('svg.wave-svg')).toBeNull();
+
+    // 4) Click Retry -> call 4 succeeds and renders new transect
+    (host.querySelector('button[aria-label="Retry transect"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(host.querySelector('svg.wave-svg')).not.toBeNull());
+
+    // 5) Unmount aborts active signal
+    render(null, host);
+    await vi.waitFor(() => expect(signals[3]!.aborted).toBe(true));
+  });
+
+  it('splits terrain silhouette into contiguous subpaths across outside-domain gaps', async () => {
+    const host = mount();
+    const gapped = waveTransectFixture(true);
+    const cols = gapped.columns.map((c, i) => i >= 20 && i <= 25 ? { ...c, status: 'outside-domain' as const, terrainM: null, z: [], theta: [], w: [], rh: [], uAlong: [], vCross: [] } : c);
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ...gapped, columns: cols }), { status: 200 }));
+    render(<WaveTransect build={pinnedBuild(true)} points={[{ lat: 46.0, lon: 7.8 }, { lat: 46.0, lon: 8.05 }]} frameId="h001" baseUrl="https://api.example.com" units="metric" theme="paper" onScrub={vi.fn()} fetchImpl={fetchImpl} />, host);
+    await vi.waitFor(() => expect(host.querySelector('[data-wave-terrain]')).not.toBeNull());
+    const d = host.querySelector('[data-wave-terrain]')!.getAttribute('d') ?? '';
+    expect(d.match(/M/g)?.length).toBe(2);
+  });
 });
