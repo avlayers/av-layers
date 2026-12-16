@@ -540,13 +540,35 @@ export type Verdict =
   | { readonly kind: 'ceiling'; readonly m: number; readonly cloudBase: boolean };
 
 /** Strongest hazard factor carried by an active parent-model warning, or null when not warning. */
-function parentHazard(reading: Pick<ParentReading, 'state' | 'assessment'> | undefined): StarFactor | 'unknown' | null {
+export function parentHazard(reading: Pick<ParentReading, 'state' | 'assessment'> | undefined): StarFactor | 'unknown' | null {
   if (!reading || reading.state !== 'warning') return null;
   const hour = reading.assessment;
   if (!hour) return 'unknown';
   const first = hour.hazards[0]?.id;
   if (first) return first === 'storm-ring' ? 'storm-nearby' : first;
   return hour.status === 'hazard' ? hour.factor ?? 'unknown' : 'unknown';
+}
+
+/** Strongest active parent-model warning per forecast frame (excluding `hazard-data-missing`). */
+export function warnedParentByFrame(
+  samples: readonly RouteSample[],
+  parent?: readonly (ParentReading | undefined)[]
+): Map<string, ParentReading> {
+  const byFrame = new Map<string, ParentReading>();
+  if (!parent?.length) return byFrame;
+  const bestByFrame = new Map<string, StrongestHazard>();
+  samples.forEach((sample, i) => {
+    if (!sample.frame || !Number.isFinite(sample.etaMs)) return;
+    const reading = parent[i];
+    const factor = parentHazard(reading);
+    if (!factor || factor === 'hazard-data-missing') return;
+    let best = bestByFrame.get(sample.frame);
+    if (!best) { best = new StrongestHazard(); bestByFrame.set(sample.frame, best); }
+    const prev = best.hazard;
+    best.add(factor, sample.atM);
+    if (best.hazard !== prev || !byFrame.has(sample.frame)) byFrame.set(sample.frame, reading!);
+  });
+  return byFrame;
 }
 
 /** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
@@ -568,7 +590,7 @@ export function verdict(
   speedMps: number,
   least: Crux | null,
   hazardSpans?: readonly RouteHazardSpan[],
-  parent?: readonly Pick<ParentReading, 'model' | 'state' | 'assessment'>[],
+  parent?: readonly (Pick<ParentReading, 'model' | 'state' | 'assessment'> | undefined)[],
   speedMode: SpeedMode = 'air'
 ): Verdict {
   const best = new StrongestHazard();

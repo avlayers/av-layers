@@ -804,4 +804,114 @@ describe('route planner parent warnings and known hazards across pack failures (
       void win.happyDOM.close();
     }
   });
+
+  it('caps background hour chips crossing a parent-warned frame once parent arrives after chips settle, leaving earlier chips good (#931)', async () => {
+    const win = new Window();
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2.0, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null,
+      hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+    });
+
+    // 6 daylight UTC frames (08:00..13:00Z) inside the fixture grid at (40.4, 44.7); ~11 km route at 20 km/h (~33 min flight).
+    // Selected f2 (10:00Z) crosses f2 and f3 (11:00Z). Background f3 starts in f3; earlier f0 (08:00Z) stays in f0..f1.
+    const start = Date.parse('2026-03-30T08:00:00Z');
+    const frames = Array.from({ length: 6 }, (_, h) => {
+      const validTime = new Date(start + h * HOUR).toISOString();
+      return { id: `f${h}`, validTime, intervalStart: new Date(start + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    });
+    const wrfBuild = fixtureBuild({ model: 'av-wrf', buildId: '20260330T060000Z-00000000-0000-4000-8000-000000000931', frames, layers: ['usable-lift-msl'] });
+    wrfBuild.manifest.source = { ...wrfBuild.manifest.source, forcingModel: 'rrfs', forcingCycle: '2026-03-30T06:00:00Z' };
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: wrfBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+
+    const ctx = {
+      store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+      services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+      live: { map: mockMap(root), channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+    } as unknown as PreviewContext;
+
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+      openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) => samples.map(() => baseValue()));
+    const readIfLoadedSpy = vi.spyOn(RouteForecast.prototype, 'readIfLoaded').mockImplementation(() => ({ hit: true, value: baseValue() }));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _cumulative, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(500),
+      low: new Float32Array(groundAt.length).fill(500),
+      mid: new Float32Array(groundAt.length).fill(500),
+      turnpoints: new Float32Array(points.length).fill(500),
+      failed: false
+    }));
+
+    type ParentLocations = Parameters<typeof routeParents.readParent>[2];
+    let resolveParent: ((locations: ParentLocations) => void) | null = null;
+    const parentSpy = vi.spyOn(routeParents, 'readParent').mockImplementation((_api, _child, locations) =>
+      new Promise(resolve => {
+        resolveParent = () => {
+          const f3Ms = Date.parse(frames[3]!.validTime);
+          resolve(locations.map(loc => loc.validMs === f3Ms ? ({
+            model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z', exactForcing: true,
+            gustType: 'Max gust', state: 'warning' as const,
+            assessment: {
+              status: 'hazard' as const, stars: null, factor: 'storm' as const, limit: 'storm' as const,
+              hazards: [{ id: 'storm' as const, level: 2 as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false, boundaryIncomplete: false, hazardInputs: 'read' as const,
+              gust: { state: 'value' as const, kmh: 25 }, rain: { state: 'value' as const, mmPerHour: 15 },
+              cape: { state: 'value' as const, jkg: 1200 }, stormLevel: { kind: 'level' as const, level: 2 as const }
+            }
+          }) : ({
+            model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z', exactForcing: true,
+            gustType: 'Max gust', state: 'clear' as const, assessment: null
+          })));
+        };
+      })
+    );
+
+    try {
+      session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.5, lon: 44.7 }]), false);
+      const chips = () => [...root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')];
+
+      // 1. Background chips finish first while parent is still pending: every in-horizon chip is good.
+      await vi.waitFor(() => {
+        expect(chips().map(c => c.dataset.condition)).toEqual(['good', 'good', 'good', 'good', 'good', 'none']);
+        expect(resolveParent).not.toBeNull();
+      });
+
+      // 2. Parent arrives with a storm on f3 (11:00Z).
+      resolveParent!([]);
+
+      // 3. Selected f2 chip, background f3 chip (crosses f3), and +30m pill turn hazard; earlier f0 chip stays good.
+      await vi.waitFor(() => {
+        expect(chips()[2]!.getAttribute('aria-pressed')).toBe('true');
+        expect(chips()[2]!.dataset.condition).toBe('hazard');
+        expect(chips()[3]!.dataset.condition).toBe('hazard');
+        expect(chips()[3]!.getAttribute('aria-label')).toContain('hazard');
+        expect(chips()[0]!.dataset.condition).toBe('good');
+        const delay30 = root.querySelector<HTMLButtonElement>('.route-sens-pill[data-scenario="delay30"]');
+        expect(delay30?.dataset.tone).toBe('hazard');
+        expect(delay30?.getAttribute('aria-label')).toBe('+30m: RRFS Storm');
+      });
+    } finally {
+      session.restore(null, false);
+      readSpy.mockRestore();
+      readIfLoadedSpy.mockRestore();
+      groundSpy.mockRestore();
+      parentSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
 });
