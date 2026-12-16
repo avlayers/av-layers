@@ -134,3 +134,17 @@ it.each([
   await registerWorkerWhenPresented(async () => {});
   expect(service.register).not.toHaveBeenCalled();
 });
+
+it('runs a waiting update in a browser tab the pilot reloads', async () => {
+  const { registration, service, worker, reload } = page(false);
+  vi.spyOn(performance, 'now').mockReturnValue(500);
+  vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' } as PerformanceNavigationTiming]);
+  registration.waiting = worker;
+  const ready = vi.fn(async () => {});
+  await registerWorkerWhenPresented(ready);
+  expect(ready).not.toHaveBeenCalled();
+  expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith('skip-waiting');
+  service.dispatchEvent(new Event('controllerchange'));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(service.register).not.toHaveBeenCalled();
+});

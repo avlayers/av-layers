@@ -31,9 +31,9 @@ patched `minimatch` override.
 - Pack holders and the installed app activate a waiting update within 3 s of
   opening or once all app windows hide, then reload
   ([worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)).
-  A browser tab without a pack never asks: its update waits until a navigation
-  finds no window on the old worker. First installs claim open pages without
-  reloading.
+  A browser tab without a pack asks only when the pilot reloads it (one more
+  reload); otherwise its update waits until a navigation finds no window on the
+  old worker. First installs claim open pages without reloading.
 - Without a pack, offline opens show the shell with an empty map: `catalog` and
   `latest` fall back only to pack storage.
 

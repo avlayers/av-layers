@@ -42,6 +42,14 @@ export async function watchController(): Promise<void> {
   if (registration && !removed && !watched) keepCurrent(registration);
 }
 
+/** A browser tab's own reload runs a waiting update, as it would without the worker: one more reload within 3 s of opening. */
+export async function adoptOnReload(): Promise<void> {
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration?.waiting || performance.now() >= SHOWN_MS) return;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (performance.now() < SHOWN_MS) window.location.reload(); }, { once: true });
+  registration.waiting.postMessage('skip-waiting');
+}
+
 /** Removes the worker and its shell once packs are switched off. */
 export async function removeWorker(): Promise<void> {
   // The page keeps its controller until it reloads, so the next worker registered here replaces nothing.

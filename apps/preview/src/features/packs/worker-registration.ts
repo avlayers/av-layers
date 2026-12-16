@@ -4,8 +4,8 @@ import { installedApp } from './pack-shell';
 
 /**
  * Registers the worker after the first forecast. Pack holders and the installed app adopt each update as it lands
- * (`ensureWorker`). A browser tab leaves each update waiting until a navigation finds no window on the old worker; a
- * first install waits for an open off a metered link.
+ * (`ensureWorker`). A browser tab leaves each update waiting until a navigation finds no window on the old worker, or
+ * the pilot reloads; a first install waits for an open off a metered link.
  */
 export async function registerWorkerWhenPresented(whenReady: () => Promise<void>): Promise<void> {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
@@ -21,7 +21,11 @@ export async function registerWorkerWhenPresented(whenReady: () => Promise<void>
       await ensureWorker();
       return;
     }
-    if (navigator.serviceWorker.controller) return;
+    if (navigator.serviceWorker.controller) {
+      // Only the pilot's own reload; any other open leaves the update for the next fresh one.
+      if ((performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload') await (await import('./worker-control')).adoptOnReload();
+      return;
+    }
     await whenReady();
     if (meteredNetwork()) return;
     const { switchedOff } = await import('./worker-control');

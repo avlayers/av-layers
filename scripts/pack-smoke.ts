@@ -1,7 +1,7 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
 // Checks: the route planner opens; a browser tab without a pack registers the worker after its first forecast, opens on its
-// shell across a deploy without a reload, and runs the deploy on the next fresh open; a framed area downloads, basemap included, and draws with the network cut;
+// shell across a deploy without a reload, and runs the deploy on the next fresh open or reload; a framed area downloads, basemap included, and draws with the network cut;
 // offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
 // answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack, and a
@@ -188,6 +188,15 @@ try {
   }
   check('an open after a deploy keeps the old shell without a reload', kept);
   check('the next fresh open runs the deploy', fresh);
+  // The pilot's own reload runs a waiting deploy, as it did before the worker.
+  const reloaded = shipped.index.replace('<body>', '<body data-deploy="reload">');
+  await open(async () => {
+    await writeFile(index, reloaded);
+    await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(shell), revision(reloaded)));
+  });
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline && !await waiting(tabPage); await tabPage.waitForTimeout(250));
+  await tabPage.reload();
+  check('a reload runs a waiting deploy', await tabPage.locator('body[data-deploy="reload"]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
   console.log(`browser tab open to first forecast: ${median(warm)} ms warm, ${median(deployed)} ms after a deploy (${deployed.map(Math.round).join(', ')} after ${warm.map(Math.round).join(', ')})`);
   await tab.close();
   await writeFile(index, shipped.index);
