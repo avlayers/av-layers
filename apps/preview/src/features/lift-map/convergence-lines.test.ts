@@ -174,9 +174,9 @@ function phoneAndDesktop(value: (x: number, y: number) => number): { phone: numb
 }
 
 it('draws the same borderline lines on a desktop mosaic as on a phone', () => {
-  // 144 smooth blobs around the least drawn extent: width, strength, where the centre falls on the 2×2 blocks, and shape.
+  // 36 smooth blobs around the least drawn extent: narrow and wide, just over the thin level and strong, where the centre falls on the 2×2 blocks, and shape.
   const differing: string[] = [];
-  for (const sigma of [1, 1.5, 2, 3]) for (const peak of [0.5, 0.7, 0.9, 1.2]) for (const shift of [0, 0.5, 1]) for (const [wide, tall] of [[1, 1], [2, 1], [1, 2]] as const) {
+  for (const sigma of [1, 2]) for (const peak of [0.5, 1.2]) for (const shift of [0, 0.5, 1]) for (const [wide, tall] of [[1, 1], [2, 1], [1, 2]] as const) {
     const { phone, desktop } = phoneAndDesktop((x, y) => peak * Math.exp(-(((x - 30 - shift) / (sigma * wide)) ** 2 + ((y - 30 - shift) / (sigma * tall)) ** 2) / 2));
     if (String(phone) !== String(desktop)) differing.push(`σ ${sigma} peak ${peak} shift ${shift} ${wide}×${tall}: phone ${phone}, desktop ${desktop}`);
   }

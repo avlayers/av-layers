@@ -170,7 +170,7 @@ it('pads the view, keeps it on one world copy and caps the long edge', () => {
   expect(viewImage([0, 0, 0.1, 0.1], 10, 20).width).toBe(Math.round(0.13 / 360 * 512 * 2 ** 10 * 4 / 20));
 });
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); });
 
 function fakeMap() {
   const sources = new globalThis.Map<string, { updateImage: ReturnType<typeof vi.fn> }>(), layers = new globalThis.Map<string, Record<string, unknown>>();
@@ -179,7 +179,7 @@ function fakeMap() {
     on: (name: string, listener: () => void) => { (handlers[name] ??= []).push(listener); },
     off: (name: string, listener: () => void) => { handlers[name] = (handlers[name] ?? []).filter(item => item !== listener); },
     getBounds: () => ({ getWest: () => 169, getEast: () => 170, getSouth: () => -45, getNorth: () => -44 }),
-    getZoom: () => 9,
+    getZoom: () => 6,
     getLayer: (id: string) => layers.get(id),
     getSource: (id: string) => sources.get(id),
     addSource: vi.fn((id: string) => { sources.set(id, { updateImage: vi.fn() }); }),
