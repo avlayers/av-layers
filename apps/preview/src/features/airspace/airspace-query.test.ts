@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airspace';
 import { cumulativeM } from '../route/route-model';
-import { airspaceAlong, airspaceAt, airspaceSlice, nearbyAirspaceDistanceM } from './airspace-query';
+import { airspaceAlong, airspaceAt, nearbyAirspaceDistanceM } from './airspace-query';
+import { airspaceSlice } from './airspace-slice';
 
 const { served, failing } = vi.hoisted(() => ({ served: new Map<string, Uint8Array>(), failing: new Set<string>() }));
 vi.mock('./airspace-tiles', () => ({
@@ -287,5 +288,43 @@ describe('airspace query', () => {
     // Rotating to N–S (0°) misses the east/west off-axis zones (s-matz, s-rmz, s-r) and keeps only overhead TMA.
     const ns = await airspaceSlice({ lat, lon: 25.0, azimuthDeg: 0, radiusM: 20_000, groundM, levels });
     expect(ns.shelves.map(s => s.id)).toEqual(['s-tma']);
+  });
+
+  it('marks AGL shelves terrainMissing when any DEM sample under them is NaN, never bridges holes, and wraps across ±180°', async () => {
+    const lat = 45.2, kx = 111_195 * Math.cos(lat * Math.PI / 180);
+    const east = (lon: number, m: number) => lon + m / kx;
+    // 1. Partial DEM gap (single NaN under R 42 at +12 km, index ~128): AGL floor & ceiling must be withheld (null, terrainMissing: true).
+    const partialGround = new Float32Array(161).fill(800);
+    partialGround[128] = NaN;
+    const partial = await airspaceSlice({ lat, lon: 25.0, azimuthDeg: 90, radiusM: 20_000, groundM: partialGround });
+    const r42 = partial.shelves.find(s => s.id === 's-r')!;
+    expect(r42.terrainMissing).toBe(true);
+    expect(r42.floorM).toBeNull();
+    expect(r42.ceilingM).toBeNull();
+
+    // 2. Launch inside a 400 m hole in a CTR (fresh z7 tile lon 35°): must NOT bridge across 0 into lateralDistM: 0.
+    const ctrOuter = square(35.0, lat, 16).coordinates[0]!;
+    const ctrHole = [...square(35.0, lat, 0.4).coordinates[0]!].reverse();
+    const holeBuild = build([
+      { record: record({ _id: 'h-ctr', type: 4, icaoClass: 3, name: 'HOLE CTR' }), geometry: { type: 'Polygon', coordinates: [ctrOuter, ctrHole] } }
+    ]);
+    for (const [key, bytes] of tiles(holeBuild.areas, holeBuild.labels)) served.set(key, bytes);
+    const holeSlice = await airspaceSlice({ lat, lon: 35.0, azimuthDeg: 90, radiusM: 20_000, groundM: new Float32Array(161).fill(500) });
+    const hShelves = holeSlice.shelves.filter(s => s.id === 'h-ctr');
+    expect(hShelves).toHaveLength(2);
+    expect(hShelves.every(s => s.lateralDistM > 0)).toBe(true);
+
+    // 3. Antimeridian wrap: slice centered at (-16.5, 179.95) looking E crosses ±180° into lon -179.95.
+    const antiLat = -16.5;
+    const antiBuild = build([
+      { record: record({ _id: 'anti-ctr', type: 4, icaoClass: 3, name: 'FIJI CTR' }), geometry: square(-179.95, antiLat, 6) }
+    ]);
+    for (const [key, bytes] of tiles(antiBuild.areas, antiBuild.labels)) served.set(key, bytes);
+    const antiSlice = await airspaceSlice({ lat: antiLat, lon: 179.95, azimuthDeg: 90, radiusM: 20_000, groundM: new Float32Array(161).fill(100) });
+    const antiShelf = antiSlice.shelves.find(s => s.id === 'anti-ctr');
+    expect(antiShelf).toBeDefined();
+    expect(antiShelf!.fromM).toBeGreaterThan(0);
+    // Avoid unused warning for east helper
+    expect(east(25.0, 0)).toBe(25.0);
   });
 });

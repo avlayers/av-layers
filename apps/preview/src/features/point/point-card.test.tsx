@@ -376,7 +376,7 @@ it('gives a ring hour its storm glyph and an undecided storm level the no-data g
   expect(renderToString(<Verdict stars={{ ...stars({ stars: 3, factor: 'hazard-data-missing' }), missing: ['storm'] }} />)).toContain('No storm data');
 });
 
-it('shows the airspace as a chart box that opens the Windgram, unless actions are off', () => {
+it('shows the airspace box and <5 km nearby badge that open the inspector, unless actions are off', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
   const host = document.createElement('div');
@@ -831,11 +831,43 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     expect(hint).not.toHaveBeenCalled();
     expect(host.querySelector('#point-cue')).toBeNull();
 
-    // Closing the airspace inspector via dismiss-stack returns focus to the AirspaceBox button.
+    // Closing the airspace inspector via dismiss-stack returns focus to the AirspaceBox button when focus was inside it.
     expect(popovers.closeTop(document.activeElement)).toBe(true);
     await flush();
     expect(host.querySelector('#airspace-inspector')).toBeNull();
     expect(document.activeElement).toBe(airspaceBtn);
+
+    // Outside-click dismissal while focus is elsewhere must NOT steal focus back to .point-airspace.
+    airspaceBtn.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    const outsideBtn = document.createElement('button');
+    document.body.appendChild(outsideBtn);
+    outsideBtn.focus();
+    expect(popovers.pressOutside(outsideBtn)).toBe(false);
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    expect(document.activeElement).toBe(outsideBtn);
+    outsideBtn.remove();
+
+    // Closing PointCard and reopening the same point must NOT zombie-reopen the inspector.
+    airspaceBtn.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    store.writer.point({ open: false });
+    renderCard();
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    store.writer.point({ open: true });
+    renderCard();
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+
+    // Opening Windgram action closes the inspector and clears inspectorAt.
+    host.querySelector<HTMLButtonElement>('.point-airspace')!.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[data-point-action="windgram"]')!.click();
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    expect(pointAction).toHaveBeenCalledWith('windgram');
 
     // Missing-check-only badge (no storm data) opens cue and omits Windgram button when run is expired.
     store.writer.forecast({ expired: true });

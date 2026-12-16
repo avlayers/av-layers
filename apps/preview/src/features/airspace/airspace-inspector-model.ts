@@ -1,5 +1,5 @@
 import type { UnitSystem } from '@av/client';
-import type { SliceShelf } from './airspace-query';
+import type { SliceShelf } from './airspace-slice';
 
 export type AirspaceScaleId = '10k' | 'fl180' | 'fl250';
 

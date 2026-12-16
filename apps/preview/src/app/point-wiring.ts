@@ -10,7 +10,7 @@ import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
-import type { ChartAirspace } from '@av/windgram/airspace';
+import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
 import type { PreviewStore } from '../stores/app-store';
@@ -179,7 +179,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const ticket = ++airspaceRead;
     void import('../features/airspace/airspace-query').then(async module => {
       const list = await module.airspaceAt(at.lat, at.lon).catch(() => [module.UNKNOWN_AIRSPACE]);
-      const nearby = list[0]?.unknown ? false : (await module.nearbyAirspaceDistanceM(at.lat, at.lon, 5_000).catch(() => null)) !== null;
+      const hasOverhead = list.some(z => z.unknown || z.equipment || limitsFlight(z.kind, z.cls, !z.ceiling));
+      const nearby = hasOverhead ? false : (await module.nearbyAirspaceDistanceM(at.lat, at.lon, 5_000).catch(() => null)) !== null;
       return { list, nearby };
     }).then(({ list, nearby }) => {
       if (ticket !== airspaceRead || coords !== at || !view.intent.value.airspaceVisible || options.destroyed()) return;

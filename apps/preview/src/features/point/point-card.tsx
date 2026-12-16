@@ -183,7 +183,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const [cueAt, setCueAt] = useState('');
   const cueOpen = !!cueKey && cueAt === cueKey;
   const summaryRef = useRef<HTMLElement>(null);
-  const inspectorKey = open && at ? `${at.lat},${at.lon}` : '';
+  const inspectorKey = open && at && (point.airspace || point.airspaceNearby) ? `${at.lat},${at.lon}` : '';
   const [inspectorAt, setInspectorAt] = useState('');
   const inspectorOpen = !!inspectorKey && inspectorAt === inspectorKey;
   const [Inspector, setInspector] = useState<ComponentType<AirspaceInspectorProps> | null>(null);
@@ -201,8 +201,11 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   };
   const closeInspector = () => {
     setInspectorAt('');
-    summaryRef.current?.querySelector<HTMLButtonElement>('.point-airspace')?.focus();
+    if (document.activeElement?.closest('#airspace-inspector')) summaryRef.current?.querySelector<HTMLButtonElement>('.point-airspace')?.focus();
   };
+  useLayoutEffect(() => {
+    if (inspectorAt && inspectorAt !== inspectorKey) setInspectorAt('');
+  }, [inspectorAt, inspectorKey]);
   useLayoutEffect(() => {
     if (cueAt && cueAt !== cueKey) return setCueAt('');
     const el = summaryRef.current;
@@ -235,7 +238,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
         onClick={() => {
           const held = press.current; press.current = null;
-          if (!(held?.shown && held.id === action.id) && !actionsOff) { setCueAt(''); commands.pointAction(action.id); }
+          if (!(held?.shown && held.id === action.id) && !actionsOff) { setCueAt(''); setInspectorAt(''); commands.pointAction(action.id); }
         }}>
         <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
       </button>

@@ -4,7 +4,10 @@ import { register } from '../../app/dismiss-stack';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import type { groundAlong } from '../route/route-ground';
-import type { airspaceSlice, AirspaceSliceData, SliceShelf } from './airspace-query';
+import {
+  DEFAULT_SLICE_RADIUS_M, SLICE_SAMPLE_COUNT, sliceSamplePoints,
+  type airspaceSlice, type AirspaceSliceData, type SliceShelf
+} from './airspace-slice';
 import {
   altitudeTicks, azimuthAxisLabels, defaultAirspaceScale, formatLateralDist, formatShelfStrip,
   normalizeAzimuth, SCALE_PRESETS, scaleCeilingM, terrainMaxM, type AirspaceScaleId
@@ -29,17 +32,7 @@ export interface AirspaceInspectorProps {
 }
 
 const W = 420, H = 208, L = 38, R = 408, T = 12, B = 184, PW = R - L, PH = B - T;
-const RADIUS_M = 20_000, SAMPLES = 161;
 const shelfKey = (s: SliceShelf) => `${s.id}:${Math.round(s.fromM)}`;
-
-function samplePoints(lat: number, lon: number, azDeg: number) {
-  const rad = azDeg * Math.PI / 180, sin = Math.sin(rad), cos = Math.cos(rad);
-  const cosLat = Math.max(0.05, Math.cos(lat * Math.PI / 180));
-  return Array.from({ length: SAMPLES }, (_, i) => {
-    const offsetM = -RADIUS_M + (2 * RADIUS_M * i) / (SAMPLES - 1);
-    return { lat: lat + (offsetM * cos) / 111_195, lon: lon + (offsetM * sin) / (111_195 * cosLat), offsetM };
-  });
-}
 
 function shelfPaint(kind: SliceShelf['kind'], ctl: string, nogo: string, sel: boolean) {
   if (kind === 'nogo') return { c: nogo, op: sel ? 0.34 : 0.18, d: undefined, w: sel ? 2 : 1.2 };
@@ -55,8 +48,10 @@ export function AirspaceInspector({
   loadSlice, loadGround
 }: AirspaceInspectorProps) {
   const dialogRef = useRef<HTMLElement>(null), closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const scalePinnedRef = useRef(false);
   const [scale, setScale] = useState<AirspaceScaleId>(() => defaultAirspaceScale(elevationM));
-  const [scalePinned, setScalePinned] = useState(false);
   const [azimuth, setAzimuth] = useState(90);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [slice, setSlice] = useState<AirspaceSliceData | null>(null);
@@ -65,51 +60,70 @@ export function AirspaceInspector({
   useLayoutEffect(() => {
     const el = dialogRef.current;
     closeRef.current?.focus();
-    return el ? register(el, onClose) : undefined;
-  }, [onClose]);
+    return el ? register(el, () => onCloseRef.current()) : undefined;
+  }, []);
 
   useEffect(() => {
+    scalePinnedRef.current = false;
     setScale(defaultAirspaceScale(elevationM));
-    setScalePinned(false);
     setSelectedKey(null);
   }, [at.lat, at.lon, elevationM]);
 
   useEffect(() => {
     const ac = new AbortController();
     let active = true;
-    const pts = samplePoints(at.lat, at.lon, azimuth);
+    const pts = sliceSamplePoints(at.lat, at.lon, azimuth, DEFAULT_SLICE_RADIUS_M, SLICE_SAMPLE_COUNT);
     const readGround = loadGround ? loadGround(pts, ac.signal) : import('../route/route-ground').then(m => m.groundAlong(pts, ac.signal));
-    void readGround.catch(() => new Float32Array(pts.length).fill(NaN)).then(async groundM => {
-      if (!active) return;
-      setGround(groundM);
-      const maxM = terrainMaxM(groundM, elevationM);
-      if (!scalePinned && maxM !== null && defaultAirspaceScale(maxM) === 'fl250') setScale('fl250');
-      const readSlice = loadSlice ?? (await import('./airspace-query')).airspaceSlice;
-      const next = await readSlice({ lat: at.lat, lon: at.lon, azimuthDeg: azimuth, radiusM: RADIUS_M, groundM, levels });
-      if (active) setSlice(next);
-    });
+    void readGround
+      .catch(() => new Float32Array(pts.length).fill(NaN))
+      .then(async groundM => {
+        if (!active) return;
+        setGround(groundM);
+        const maxM = terrainMaxM(groundM, elevationM);
+        if (!scalePinnedRef.current && maxM !== null && defaultAirspaceScale(maxM) === 'fl250') setScale('fl250');
+        const readSlice = loadSlice ?? (await import('./airspace-slice')).airspaceSlice;
+        return readSlice({ lat: at.lat, lon: at.lon, azimuthDeg: azimuth, radiusM: DEFAULT_SLICE_RADIUS_M, groundM, levels });
+      })
+      .then(next => { if (active && next) setSlice(next); })
+      .catch(() => {
+        if (active) setSlice({ radiusM: DEFAULT_SLICE_RADIUS_M, azimuthDeg: azimuth, shelves: [], footprints: [], tileFailed: true });
+      });
     return () => { active = false; ac.abort(); };
-  }, [at.lat, at.lon, azimuth, levels, elevationM, scalePinned, loadGround, loadSlice]);
+  }, [at.lat, at.lon, azimuth, levels, elevationM, loadGround, loadSlice]);
 
-  const ceilingM = scaleCeilingM(scale), radiusM = slice?.radiusM ?? RADIUS_M;
+  const ceilingM = scaleCeilingM(scale), radiusM = slice?.radiusM ?? DEFAULT_SLICE_RADIUS_M;
   const { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
   const ticks = useMemo(() => altitudeTicks(scale, units), [scale, units]);
   const axis = azimuthAxisLabels(azimuth);
   const xOf = (m: number) => L + ((m + radiusM) / (2 * radiusM)) * PW;
   const yOf = (m: number) => B - (Math.max(0, Math.min(ceilingM, m)) / ceilingM) * PH;
 
+  // Break terrain silhouette across NaN gaps so missing DEM never draws a false flat plateau.
   const terrainPath = useMemo(() => {
     if (!ground?.length) return '';
-    const fb = elevationM ?? 0, n = ground.length;
-    const p = [`M${L} ${B}`];
+    const n = ground.length, segs: string[] = [];
+    let start = -1;
+    const closeSeg = (end: number) => {
+      const x0 = L + (n > 1 ? (start / (n - 1)) * PW : 0), x1 = L + (n > 1 ? (end / (n - 1)) * PW : 0);
+      const pts = [`M${x0.toFixed(1)} ${B}`];
+      for (let k = start; k <= end; k++) {
+        const x = L + (n > 1 ? (k / (n - 1)) * PW : 0);
+        const y = B - (Math.max(0, Math.min(ceilingM, ground[k]!)) / ceilingM) * PH;
+        pts.push(`L${x.toFixed(1)} ${y.toFixed(1)}`);
+      }
+      pts.push(`L${x1.toFixed(1)} ${B}Z`);
+      segs.push(pts.join(' '));
+    };
     for (let i = 0; i < n; i++) {
-      const m = Number.isFinite(ground[i]!) ? ground[i]! : fb;
-      p.push(`L${(L + (n > 1 ? (i / (n - 1)) * PW : 0)).toFixed(1)} ${(B - (Math.max(0, Math.min(ceilingM, m)) / ceilingM) * PH).toFixed(1)}`);
+      const ok = Number.isFinite(ground[i]!);
+      if (ok && start === -1) start = i;
+      else if (!ok && start !== -1) { closeSeg(i - 1); start = -1; }
     }
-    return `${p.join(' ')} L${R} ${B}Z`;
-  }, [ground, elevationM, ceilingM]);
+    if (start !== -1) closeSeg(n - 1);
+    return segs.join(' ');
+  }, [ground, ceilingM]);
 
-  const visibleShelves = useMemo(() => (slice?.shelves ?? []).filter(s => (s.floorM ?? 0) < ceilingM), [slice, ceilingM]);
+  const visibleShelves = useMemo(() => (slice?.shelves ?? []).filter(s => s.terrainMissing || (s.floorM ?? 0) < ceilingM), [slice, ceilingM]);
   const selectedShelf = useMemo(() => (selectedKey ? visibleShelves.find(s => shelfKey(s) === selectedKey) ?? null : null), [selectedKey, visibleShelves]);
 
   const dragCompass = (e: PointerEvent) => {
@@ -130,28 +144,37 @@ export function AirspaceInspector({
     <section ref={dialogRef} id="airspace-inspector" class="airspace-inspector" role="dialog" aria-label={`Airspace, ${title}`} onClick={e => e.stopPropagation()}>
       <header class="as-row">
         <span class="point-summary-place" title={title}>{title}</span>
-        <div class="model-compare-modes" role="group" aria-label="Altitude scale">
+        <div class="model-compare-modes as-scale" role="group" aria-label="Altitude scale">
           {SCALE_PRESETS.map(p => (
             <button key={p.id} type="button" class="model-compare-mode airspace-scale-pill" aria-pressed={scale === p.id ? 'true' : 'false'}
-              onClick={() => { setScale(p.id); setScalePinned(true); }}>{p.label}</button>
+              onClick={() => { scalePinnedRef.current = true; setScale(p.id); }}>{p.label}</button>
           ))}
         </div>
-        <button ref={closeRef} type="button" class="point-close" aria-label="Close airspace" onClick={onClose}><Glyph id="close" width={12} height={12} /></button>
+        <button ref={closeRef} type="button" class="point-close" aria-label="Close airspace" onClick={() => onCloseRef.current()}><Glyph id="close" width={12} height={12} /></button>
       </header>
 
       <div class="as-row as-stage">
-        <svg class="as-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
+        <svg class="as-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Airspace cross-section ${axis.left} to ${axis.right}`} onClick={() => setSelectedKey(null)}>
+          <defs>
+            <pattern id="as-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="6" stroke="var(--av-text-muted)" stroke-width="1.5" opacity="0.55" />
+            </pattern>
+          </defs>
           {ticks.map(t => <line key={t.m} stroke="var(--av-border-subtle)" stroke-width="0.8" x1={L} y1={yOf(t.m)} x2={R} y2={yOf(t.m)} />)}
           <line stroke="var(--av-text-muted)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65" x1={cx} y1={T} x2={cx} y2={B} />
           {visibleShelves.map(s => {
             const key = shelfKey(s), sel = selectedShelf !== null && key === shelfKey(selectedShelf);
             const pt = shelfPaint(s.kind, airspaceControl, airspaceNoGo, sel);
-            const x1 = xOf(s.fromM), x2 = xOf(s.toM), y1 = yOf(Math.min(ceilingM, s.ceilingM ?? ceilingM)), y2 = yOf(Math.max(0, s.floorM ?? 0));
+            const x1 = xOf(s.fromM), x2 = xOf(s.toM);
+            const y1 = s.terrainMissing && s.ceilingM === null ? T : yOf(Math.min(ceilingM, s.ceilingM ?? ceilingM));
+            const y2 = s.terrainMissing && s.floorM === null ? B : yOf(Math.max(0, s.floorM ?? 0));
             return (
               <rect key={key} class="airspace-shelf" data-shelf-id={s.id} data-kind={s.kind}
+                data-terrain-missing={s.terrainMissing ? '' : undefined}
                 data-selected={sel ? '' : undefined} data-dim={selectedShelf && !sel ? '' : undefined}
                 x={x1} y={y1} width={Math.max(3, x2 - x1)} height={Math.max(3, y2 - y1)}
-                fill={pt.c} fill-opacity={pt.op} stroke={pt.c} stroke-width={pt.w} stroke-dasharray={pt.d}
+                fill={s.terrainMissing ? 'url(#as-hatch)' : pt.c} fill-opacity={s.terrainMissing ? (sel ? 0.85 : 0.5) : pt.op}
+                stroke={pt.c} stroke-width={pt.w} stroke-dasharray={s.terrainMissing ? '3 3' : pt.d}
                 tabIndex={0} role="button" aria-label={formatShelfStrip(s, units)} aria-pressed={sel ? 'true' : 'false'}
                 onClick={e => { e.stopPropagation(); setSelectedKey(sel ? null : key); }}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setSelectedKey(sel ? null : key); } }} />
@@ -175,7 +198,9 @@ export function AirspaceInspector({
               <text x={cx + 27} y={yOf(liftMslM) + 3}>{cloudBase ? 'CB' : 'TOL'}</text>
             ) : null}
             {[-radiusM, -radiusM / 2, 0, radiusM / 2, radiusM].map(m => (
-              <text key={m} x={xOf(m)} y={H - 4} text-anchor="middle">{m === 0 ? '0' : `${m > 0 ? '+' : '−'}${formatLateralDist(Math.abs(m), units)}`}</text>
+              <text key={m} x={xOf(m)} y={H - 4} text-anchor={m === -radiusM ? 'start' : m === radiusM ? 'end' : 'middle'}>
+                {m === 0 ? '0' : `${m > 0 ? '+' : '−'}${formatLateralDist(Math.abs(m), units)}`}
+              </text>
             ))}
             <text x={L + 2} y={T + 9}>{axis.left}</text>
             <text x={R - 2} y={T + 9} text-anchor="end">{axis.right}</text>

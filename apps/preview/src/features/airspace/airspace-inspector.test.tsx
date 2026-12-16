@@ -2,7 +2,7 @@ import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { createDismissStack } from '../../app/dismiss-stack';
-import type { AirspaceSliceData, SliceShelf } from './airspace-query';
+import type { AirspaceSliceData, SliceShelf } from './airspace-slice';
 import { AirspaceInspector } from './airspace-inspector';
 import {
   altitudeTicks, azimuthAxisLabels, defaultAirspaceScale, formatShelfStrip, terrainMaxM
@@ -97,11 +97,12 @@ describe('AirspaceInspector component', () => {
       expect(pills.map(p => p.textContent)).toEqual(['10k', 'FL180', 'FL250']);
       expect(pills[1]!.getAttribute('aria-pressed')).toBe('true');
 
-      // Terrain silhouette, launch mark, cloud base label, and 3 shelves rendered.
+      // Terrain silhouette, launch mark, cloud base label, role="group", and 3 shelves rendered.
       await vi.waitFor(() => {
         expect(host.querySelector('.airspace-terrain')).not.toBeNull();
         expect(host.querySelectorAll('.airspace-shelf')).toHaveLength(3);
       });
+      expect(host.querySelector('.as-svg')?.getAttribute('role')).toBe('group');
       expect(host.querySelector('.airspace-launch-mark')).not.toBeNull();
       expect(host.querySelector('.airspace-cloud-line')).not.toBeNull();
       const rects = [...host.querySelectorAll<SVGRectElement>('.airspace-shelf')];
@@ -114,16 +115,43 @@ describe('AirspaceInspector component', () => {
       expect(rects[0]!.hasAttribute('data-dim')).toBe(true);
       expect(host.querySelector('.airspace-strip')?.textContent).toBe('R 42 · 500ft AGL–3000ft · 3.2 km');
 
+      // Focus stability: re-rendering with a new onClose closure keeps focus on the shelf instead of stealing to close button.
+      rects[1]!.focus();
+      expect(document.activeElement).toBe(rects[1]);
+      render(
+        <AirspaceInspector
+          at={{ lat: 45.9, lon: 6.1 }}
+          title="Annecy"
+          elevationM={950}
+          liftMslM={2400}
+          cloudBase={true}
+          dryTopMslM={2800}
+          windFromDeg={225}
+          units="metric"
+          theme="stone"
+          onClose={() => onClose()}
+          loadSlice={loadSlice as never}
+          loadGround={loadGround as never}
+        />,
+        host
+      );
+      await flush();
+      expect(document.activeElement).toBe(rects[1]);
+
       // Tapping the same shelf again clears selection.
       rects[1]!.dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as unknown as Event);
       await flush();
       expect(host.querySelector('.airspace-strip')?.textContent).toBe('3 zones · 20 km');
 
-      // Switching scale to 10k updates aria-pressed.
+      // Switching scale to 10k updates aria-pressed without re-fetching DEM or slice.
+      const groundCallsBeforeScale = loadGround.mock.calls.length;
+      const sliceCallsBeforeScale = loadSlice.mock.calls.length;
       pills[0]!.click();
       await flush();
       expect(pills[0]!.getAttribute('aria-pressed')).toBe('true');
       expect(pills[1]!.getAttribute('aria-pressed')).toBe('false');
+      expect(loadGround.mock.calls.length).toBe(groundCallsBeforeScale);
+      expect(loadSlice.mock.calls.length).toBe(sliceCallsBeforeScale);
 
       // Snap buttons rotate azimuth: N–S -> 0°, Wind -> 225°.
       const snaps = [...host.querySelectorAll<HTMLButtonElement>('.airspace-snap')];
@@ -139,6 +167,16 @@ describe('AirspaceInspector component', () => {
         expect(host.querySelector('.airspace-compass-deg')?.textContent).toBe('225°');
         expect(loadSlice).toHaveBeenLastCalledWith(expect.objectContaining({ azimuthDeg: 225 }));
       });
+
+      // Compass slider keyboard rotation (+15° / -15°) and pointer drag rotate azimuth.
+      const slider = host.querySelector<SVGElement>('.as-ring')!;
+      slider.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }) as unknown as Event);
+      await vi.waitFor(() => expect(host.querySelector('.airspace-compass-deg')?.textContent).toBe('240°'));
+      slider.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }) as unknown as Event);
+      await vi.waitFor(() => expect(host.querySelector('.airspace-compass-deg')?.textContent).toBe('225°'));
+      slider.getBoundingClientRect = () => ({ left: 0, top: 0, width: 72, height: 72, right: 72, bottom: 72, x: 0, y: 0, toJSON: () => ({}) });
+      slider.dispatchEvent(new win.PointerEvent('pointerdown', { clientX: 60, clientY: 36, pointerId: 1, bubbles: true }) as unknown as Event);
+      await vi.waitFor(() => expect(host.querySelector('.airspace-compass-deg')?.textContent).toBe('090°'));
 
       // Dismiss-stack Escape closes the inspector.
       expect(stack.closeTop(document.activeElement)).toBe(true);
@@ -179,6 +217,71 @@ describe('AirspaceInspector component', () => {
       const pills = [...host.querySelectorAll<HTMLButtonElement>('.airspace-scale-pill')];
       expect(pills[2]!.textContent).toBe('FL250');
       expect(pills[2]!.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      render(null, host);
+      globalThis.document = prevDoc;
+      void win.happyDOM.close();
+    }
+  });
+
+  it('breaks terrain silhouette across NaN DEM gaps, hatches terrainMissing AGL shelves, and handles offline slice rejection', async () => {
+    const win = new Window(), prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const aglMissing: SliceShelf = {
+      id: 'agl-1', kind: 'nogo', cls: '', name: 'R 99', shortName: 'R 99',
+      limitsText: '500ft AGL–1000ft AGL', fromM: 2000, toM: 6000, floorM: null, ceilingM: null, lateralDistM: 2000, terrainMissing: true
+    };
+    const loadSlice = mockSlice([aglMissing]);
+    const loadGround = vi.fn(async (pts: readonly unknown[]) => {
+      const arr = new Float32Array(pts.length).fill(700);
+      for (let i = 60; i < 100; i++) arr[i] = NaN;
+      return arr;
+    });
+
+    try {
+      render(
+        <AirspaceInspector
+          at={{ lat: 45.9, lon: 6.1 }}
+          title="Gap"
+          elevationM={700}
+          liftMslM={2000}
+          cloudBase={false}
+          units="metric"
+          theme="stone"
+          onClose={() => {}}
+          loadSlice={loadSlice as never}
+          loadGround={loadGround as never}
+        />,
+        host
+      );
+      await vi.waitFor(() => expect(host.querySelector('.airspace-shelf')).not.toBeNull());
+      const d = host.querySelector('.airspace-terrain')?.getAttribute('d') ?? '';
+      // Two disconnected subpaths (two `M` commands) across the NaN gap, never one flat plateau.
+      expect(d.match(/M/g)?.length).toBe(2);
+      const shelf = host.querySelector<SVGRectElement>('.airspace-shelf')!;
+      expect(shelf.hasAttribute('data-terrain-missing')).toBe(true);
+      expect(shelf.getAttribute('fill')).toBe('url(#as-hatch)');
+
+      // Offline slice rejection renders 'Airspace unavailable' instead of staying on 'Loading…'.
+      const failingSlice = vi.fn(async () => { throw new Error('offline'); });
+      render(
+        <AirspaceInspector
+          at={{ lat: 46.0, lon: 6.2 }}
+          title="Offline"
+          elevationM={700}
+          liftMslM={2000}
+          cloudBase={false}
+          units="metric"
+          theme="stone"
+          onClose={() => {}}
+          loadSlice={failingSlice as never}
+          loadGround={loadGround as never}
+        />,
+        host
+      );
+      await vi.waitFor(() => expect(host.querySelector('.airspace-strip')?.textContent).toBe('Airspace unavailable'));
     } finally {
       render(null, host);
       globalThis.document = prevDoc;
