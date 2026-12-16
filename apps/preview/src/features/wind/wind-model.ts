@@ -16,10 +16,8 @@ export interface WindControlState {
 }
 
 const WIND_STYLES: readonly WindStyle[] = ['trails', 'barbs', 'hybrid'];
-export const WIND_STOPS: readonly number[] = WIND_HEIGHTS;
-export const WIND_MSL_STOPS: readonly number[] = WIND_MSL_HEIGHTS;
 export const windStopsFor = (reference: WindReference = 'agl'): readonly number[] =>
-  reference === 'msl' ? WIND_MSL_STOPS : WIND_STOPS;
+  reference === 'msl' ? WIND_MSL_HEIGHTS : WIND_HEIGHTS;
 /** Labelled major tick indices for each ladder; every imperial label stays <= 4 characters inside the 24 px tick gutter. */
 export const windLabelledTicks = (reference: WindReference = 'agl'): readonly number[] =>
   reference === 'msl' ? [0, 4, 8, 11] : [0, 2, 5, 9];
@@ -50,11 +48,11 @@ export function translateWindHeight(height: WindHeight, from: WindReference, to:
   if (from === to || typeof height !== 'number') return height;
   if (groundM != null && Number.isFinite(groundM)) {
     if (to === 'msl') {
-      const target = groundM + height, above = WIND_MSL_STOPS.filter(stop => stop > groundM);
-      const pool = above.length ? above : [WIND_MSL_STOPS[WIND_MSL_STOPS.length - 1]!];
+      const target = groundM + height, above = WIND_MSL_HEIGHTS.filter(stop => stop > groundM);
+      const pool = above.length ? above : [WIND_MSL_HEIGHTS.at(-1)!];
       return pool.reduce((best, stop) => Math.abs(stop - target) < Math.abs(best - target) ? stop : best);
     }
-    return snapWindHeight(Math.max(WIND_STOPS[0]!, height - groundM), 'agl')!;
+    return snapWindHeight(Math.max(WIND_HEIGHTS[0], height - groundM), 'agl')!;
   }
   return snapWindHeight(height, to) ?? windStopsFor(to)[0]!;
 }

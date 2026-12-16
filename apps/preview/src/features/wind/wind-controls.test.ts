@@ -457,12 +457,10 @@ describe('wind controls', () => {
 });
 
 describe('imperial wind heights', () => {
-  it('converts each canonical sampled height within its rounding step and stays in lockstep with contract ladders', async () => {
-    const { WIND_MSL_STOPS, WIND_STOPS, parseWindPreferences, windStopValue } = await import('./wind-model');
+  it('converts each canonical sampled height within its rounding step', async () => {
+    const { parseWindPreferences, windStopValue } = await import('./wind-model');
     const { WIND_HEIGHTS, WIND_MSL_HEIGHTS } = await import('@av/contracts/wind-data');
-    expect(WIND_STOPS).toEqual(WIND_HEIGHTS);
-    expect(WIND_MSL_STOPS).toEqual(WIND_MSL_HEIGHTS);
-    for (const metres of new Set([...WIND_STOPS, ...WIND_MSL_STOPS])) {
+    for (const metres of new Set([...WIND_HEIGHTS, ...WIND_MSL_HEIGHTS])) {
       const feet = metres / 0.3048;
       expect(Math.abs(windStopValue(metres, 'imperial') - feet)).toBeLessThanOrEqual(feet < 1000 ? 5 : 50);
     }

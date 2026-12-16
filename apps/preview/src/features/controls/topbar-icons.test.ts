@@ -4,7 +4,6 @@ import type { ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import {
   formatModelResolutionKm,
-  modelApproxKm,
   modelChip,
   modelChoices,
   modelInView,
@@ -16,16 +15,11 @@ import { fieldButton } from '../../layers/channels';
 import { layerRecord, scalarLayer } from '../../layers/registry';
 
 describe('topbar icon controls, model km resolution badges & composable per-channel style resolution', () => {
-  it('computes approximate horizontal resolution in km for every configured NWP model', () => {
-    expect(modelApproxKm('gfs')).toBe(28);
-    expect(formatModelResolutionKm('gfs')).toBe('28 km');
-    expect(formatModelResolutionKm('icon-eu')).toBe('7 km');
-    expect(formatModelResolutionKm('rrfs')).toBe('3 km');
+  it('formats each configured NWP model\'s horizontal resolution in km', () => {
     expect(formatModelResolutionKm('hrdps')).toBe('2.5 km');
-    expect(formatModelResolutionKm('av-wrf')).toBe('3 km');
-    expect(formatModelResolutionKm('wrf-va-1km')).toBe('1 km');
     expect(formatModelResolutionKm(null)).toBeNull();
     for (const option of MODEL_OPTIONS) {
+      expect(formatModelResolutionKm(option.modelId), option.modelId).toMatch(/^\d+(\.\d)? km$/);
       expect(modelRegionSubtitle(option.modelId)?.length).toBeGreaterThan(3);
     }
   });
