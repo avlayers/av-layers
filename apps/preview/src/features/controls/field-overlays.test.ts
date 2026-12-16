@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, parseStoredFields, referenceOff } from './field-overlays';
+import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, otherRowLayers, parseStoredFields, referenceOff } from './field-overlays';
 
 it('reads stored row toggles and ⋯ switches flag by flag over the defaults, and drops anything malformed', () => {
   expect(parseStoredFields(JSON.stringify({ sets: { lift: { wind: false, ascentOnly: true }, 'thermal-velocity': {}, bogus: {} }, more: { terrainWave: false, isobars: 'yes' }, last: 'star-rating' }))).toEqual({
@@ -39,4 +39,11 @@ it('dims AGL/MSL off Lift unless wind is active, and keeps Cloud base MSL only u
   expect(referenceOff('surface-lcl-msl', true, true)).toBeNull();
   expect(fieldOf('surface-lcl-msl')).toBe('surface-lcl-msl');
   expect(asRowField(fieldOf('surface-lcl-msl'))).toBeNull();
+});
+
+it('lists the layers the other row Fields draw, past Lift and the Field shown', () => {
+  expect(otherRowLayers('lift', true)).toEqual(['thermal-velocity', 'bl-w', 'star-rating']);
+  expect(otherRowLayers('bl-convergence', true)).toEqual(['thermal-velocity', 'star-rating']);
+  expect(otherRowLayers('star-rating', false)).toEqual(['thermal-velocity', 'bl-convergence']);
+  expect(otherRowLayers('cape-jkg', false)).toEqual(['thermal-velocity', 'bl-convergence', 'star-rating']);
 });

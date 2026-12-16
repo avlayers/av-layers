@@ -57,6 +57,10 @@ export interface LiftMapOverlayOptions {
   cpuHost?: () => Promise<LiftLayerHost>;
   /** Evicts lower-priority offscreen caches (such as sky bitmaps) before failing or dropping fields. */
   relieveExternal?: (bytes: number) => boolean;
+  /** Layers a Field switch would load next: their drawn hour is warmed once per view. */
+  otherLayers?: () => readonly LayerId[];
+  /** Shared budget bytes the wind horizon still needs, kept free of that warm. */
+  protectedBytes?: () => number;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -242,6 +246,9 @@ export class LiftMapOverlay implements LiftSurface {
   private selectedLoad: AbortController | null = null;
   private horizonLoad: AbortController | null = null;
   private prepareLoad: AbortController | null = null;
+  private warmLoad: AbortController | null = null;
+  /** Build and view whose `otherLayers` were warmed. */
+  private othersWarmed = '';
   /** Coarse loads in flight, by frame. */
   private readonly previewLoads = new globalThis.Map<string, AbortController>();
   /** The coarse series fill for the current view, shared by every preview batch. */
@@ -418,9 +425,12 @@ export class LiftMapOverlay implements LiftSurface {
     if (visible === this.visible && view.opacity === this.opacity && choices === this.choices) return;
     this.visible = visible; this.choices = choices;
     // Hidden lift keeps the selected frame (it sets the hour other channels show) and warms nothing.
-    if (!visible) { this.cancel('horizon'); this.cancel('preview'); this.chaining = false; }
+    if (!visible) {
+      this.cancel('horizon'); this.cancel('preview'); this.chaining = false;
+      if (this.warmLoad) { this.cancel('warm'); this.othersWarmed = ''; }
+    }
     this.setOpacity(view.opacity);
-    if (shownAgain && this.drawn && !this.held) this.warmHorizon();
+    if (shownAgain && this.drawn && !this.held) { this.warmOthers(); this.warmHorizon(); }
   }
 
   setOpacity(value: number): void {
@@ -463,9 +473,9 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   clear(): void {
-    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    this.cancel('selected'); this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('warm');
     const mosaics = new Set([...this.retained.values(), ...this.previews.values(), ...this.parkedMosaics(), ...this.stale, ...(this.shown ? [this.shown.mosaic] : []), ...(this.drawn ? [this.drawn.mosaic] : [])]);
-    this.retained.clear(); this.previews.clear(); this.parked = []; this.warmed.clear(); this.failed.clear(); this.chaining = false; this.stale = [];
+    this.retained.clear(); this.previews.clear(); this.parked = []; this.warmed.clear(); this.failed.clear(); this.chaining = false; this.stale = []; this.othersWarmed = '';
     this.requested = this.displayed = this.shown = this.drawn = null;
     this.build = null; this.family = null; this.view = null; this.intent = [];
     this.replacementFailed = this.selectedLimited = this.horizonLimited = this.held = false;
@@ -506,7 +516,7 @@ export class LiftMapOverlay implements LiftSurface {
 
   /** Parks the current view's mosaics and takes up `next`'s, restoring a parked view that covers it. */
   private changeView(next: LiftView): void {
-    this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview');
+    this.cancel('horizon'); this.cancel('prepare'); this.cancel('preview'); this.cancel('warm');
     if (this.view && (this.retained.size || this.previews.size)) this.parked.unshift({ view: this.view, retained: this.retained, previews: this.previews });
     const index = this.parked.findIndex(set => viewCovers(set.view, next)), restored = index < 0 ? null : this.parked.splice(index, 1)[0]!;
     this.view = restored?.view ?? next;
@@ -734,7 +744,24 @@ export class LiftMapOverlay implements LiftSurface {
     if (shown.coarse) { this.emit(); return; }
     this.trace.idle();
     this.emit();
-    if (!this.held) this.warmHorizon();
+    if (!this.held) { this.warmOthers(); this.warmHorizon(); }
+  }
+
+  /**
+   * Fetches the drawn hour of `otherLayers` into the chunk cache, at the two levels a switch loads, once per build and view,
+   * before this view's horizon walk; so a Field switch draws from cache. Not while hidden, or on a constrained network.
+   */
+  private warmOthers(): void {
+    const build = this.build, view = this.view, drawn = this.drawn, budget = this.options.budget, key = `${build?.manifest.buildId}|${view?.key}`;
+    if (this.disposed || this.held || !this.visible || !build || !view || !drawn || drawn.coarse || key === this.othersWarmed || constrainedNetwork()) return;
+    const layers = (this.options.otherLayers?.() ?? []).filter(layer => !this.unavailable(build, layer));
+    if (!layers.length || (budget && !budget.canReserve(2 * layers.length * drawn.mosaic.bytes + (this.options.protectedBytes?.() ?? 0), 'background'))) return;
+    this.othersWarmed = key;
+    this.cancel('warm');
+    const controller = this.warmLoad = new AbortController(), frame = drawn.selection.frame;
+    void Promise.allSettled(layers.flatMap(layer => [1, PREVIEW_COARSENING].map(coarsen => this.kindFor(layer)!.source.warm({
+      build, layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen, priority: 'background', signal: controller.signal
+    })))).then(() => { if (this.warmLoad === controller) this.warmLoad = null; });
   }
 
   /**
@@ -948,7 +975,7 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.chaining && !constrainedNetwork()) this.loadPreviews();
   }
 
-  private cancel(kind: 'selected' | 'horizon' | 'prepare' | 'preview'): void {
+  private cancel(kind: 'selected' | 'horizon' | 'prepare' | 'preview' | 'warm'): void {
     if (kind === 'preview') {
       const loads = [...this.previewLoads.values()];
       this.previewLoads.clear();
