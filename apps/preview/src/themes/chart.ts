@@ -1,12 +1,12 @@
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
-import { MAX_LIFT_M, type ThemeRecord } from './theme';
+import { DAYLIGHT, MAX_LIFT_M, type ThemeRecord } from './theme';
+
+export const chartChrome = { id: 'chart', label: 'Chart-Crisp Topo', ...DAYLIGHT } as const;
 
 export const chart: ThemeRecord<'chart'> = {
-  id: 'chart',
-  label: 'Chart-Crisp Topo',
+  ...chartChrome,
   swatch: 'linear-gradient(135deg, #f3efe6 0%, #d97724 55%, #0f4c5c 100%)',
   remap: true,
-  darkChrome: false,
   liftMode: 'stepped-contour',
   liftContourStepM: 500,
   cloudStyle: 'nephanalysis',
@@ -51,6 +51,6 @@ export const chart: ThemeRecord<'chart'> = {
     railway: 'rgba(124, 114, 100, 0.50)', waterway: '#699bc2',
     borderMajor: 'rgba(92, 76, 108, 0.76)', borderMinor: 'rgba(116, 102, 128, 0.52)',
     aeroText: '#134074', peakText: '#1b4332', waterText: '#1d6396', waterHalo: 'rgba(250, 248, 242, 0.90)',
-    placeText: '#1c1917', poiText: '#57534e', siteMarker: '#c2410c', airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', textHalo: 'rgba(253, 251, 246, 0.92)'
+    placeText: '#1c1917', poiText: '#57534e', siteMarker: '#c2410c', ...chartChrome.basemap, textHalo: 'rgba(253, 251, 246, 0.92)'
   }
 };

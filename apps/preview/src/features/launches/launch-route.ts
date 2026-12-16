@@ -111,3 +111,15 @@ export function mapUrlForLaunch(point: GeoPoint, options: {
     site: { lat: point.lat, lon: point.lon }
   });
 }
+
+/** Preserve native tab and window shortcuts on internal launch links. */
+export function launchLink(href: string, navigate: (url: string) => void) {
+  return {
+    href,
+    onClick(event: MouseEvent) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      navigate(href);
+    }
+  };
+}

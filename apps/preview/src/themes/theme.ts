@@ -1,5 +1,7 @@
 import { LIFT_EDGES } from '@av/contracts/layers';
 
+export const DAYLIGHT = { darkChrome: false, basemap: { airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d' } } as const;
+
 /** Top of the lift palette, the last stop of every lift ramp. */
 export const MAX_LIFT_M = LIFT_EDGES[LIFT_EDGES.length - 1] ?? 6700;
 

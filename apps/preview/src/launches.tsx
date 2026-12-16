@@ -13,7 +13,7 @@ import { createSavedPlaces, type SavedPlace } from './features/sites/saved-place
 import { LaunchCatalog } from './features/sites/site-slug';
 import { readStored, safeStorage, writeStored } from './platform/storage';
 import { resolveUnits, UNITS_STORAGE_KEY } from './platform/units';
-import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
+import { DEFAULT_THEME, parseMapTheme, themeChrome, type MapTheme } from './themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
 
 const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
@@ -80,7 +80,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   }, [LaunchPageComp, chunkAttempt, route.kind]);
 
   useEffect(() => {
-    const dark = themeOption(theme).darkChrome;
+    const dark = themeChrome(theme).darkChrome;
     if (dark) root.setAttribute('data-chrome', 'dark');
     else root.removeAttribute('data-chrome');
   }, [root, theme]);
@@ -195,7 +195,7 @@ if (root) {
   root.classList.add('launches-shell');
   const initialRoute = readRoute();
   const initialTheme = initialRoute.theme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
-  if (themeOption(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
+  if (themeChrome(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
   const initialWg = initialRoute.wgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
   root.setAttribute('data-wg-theme', initialWg);
   render(<LaunchesApp root={root} />, root);

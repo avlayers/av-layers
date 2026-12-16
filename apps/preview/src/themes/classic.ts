@@ -1,13 +1,13 @@
 import { LIFT_COLORS, SKY_COVER_TIERS } from '@av/contracts/layers';
-import type { ThemeRecord } from './theme';
+import { DAYLIGHT, type ThemeRecord } from './theme';
 import { stone } from './stone';
 
+export const classicChrome = { id: 'classic', label: 'Classic Soaring', ...DAYLIGHT } as const;
+
 export const classic: ThemeRecord<'classic'> = {
-  id: 'classic',
-  label: 'Classic Soaring',
+  ...classicChrome,
   swatch: `linear-gradient(135deg, ${LIFT_COLORS[3]} 0%, ${LIFT_COLORS[7]} 35%, ${LIFT_COLORS[9]} 68%, ${LIFT_COLORS[13]} 100%)`,
   remap: false,
-  darkChrome: false,
   liftMode: 'classic-raw',
   liftContourStepM: 0,
   cloudStyle: 'sunlit-veil',
@@ -46,6 +46,6 @@ export const classic: ThemeRecord<'classic'> = {
     borderMajor: 'hsl(0, 0%, 40%)', borderMinor: 'hsl(0, 0%, 50%)',
     aeroText: 'hsl(209, 100%, 36%)', peakText: 'hsl(115, 100%, 20%)',
     waterText: '#2280dd', waterHalo: '#ffffff',
-    placeText: '#000000', poiText: '#666666', siteMarker: '#c2410c', airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', textHalo: '#ffffff'
+    placeText: '#000000', poiText: '#666666', siteMarker: '#c2410c', ...classicChrome.basemap, textHalo: '#ffffff'
   }
 };

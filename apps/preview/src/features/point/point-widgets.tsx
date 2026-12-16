@@ -3,7 +3,7 @@ import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METR
 import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
-import { themeOption, type MapTheme } from '../../themes/registry';
+import { themeChrome, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
@@ -180,7 +180,7 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
 
 /** The airspace over the point, as a VFR chart prints it. */
 export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
-  const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
+  const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeChrome(theme).basemap;
   const limit = airspace.unknown ? (
     <span class="point-airspace-badge">?</span>
   ) : kind === 'radio' ? null : (

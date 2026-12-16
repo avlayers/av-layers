@@ -1,12 +1,12 @@
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
 import { MAX_LIFT_M, type ThemeRecord } from './theme';
 
+export const slateChrome = { id: 'slate', label: 'Dark Slate', darkChrome: true, basemap: { airspaceControl: '#7aa2ff', airspaceNoGo: '#f06bb5' } } as const;
+
 export const slate: ThemeRecord<'slate'> = {
-  id: 'slate',
-  label: 'Dark Slate',
+  ...slateChrome,
   swatch: 'linear-gradient(135deg, #1b222c 0%, #c67e2a 55%, #38bdf8 100%)',
   remap: true,
-  darkChrome: true,
   liftMode: 'smooth',
   liftContourStepM: 0,
   cloudStyle: 'satellite-ir',
@@ -52,6 +52,6 @@ export const slate: ThemeRecord<'slate'> = {
     railway: 'rgba(100, 114, 132, 0.28)', waterway: '#244563',
     borderMajor: 'rgba(148, 163, 184, 0.55)', borderMinor: 'rgba(100, 116, 139, 0.36)',
     aeroText: '#7cc4fa', peakText: '#86efac', waterText: '#60a5fa', waterHalo: 'rgba(10, 16, 24, 0.92)',
-    placeText: '#e2e8f0', poiText: '#94a3b8', siteMarker: '#fbbf24', airspaceControl: '#7aa2ff', airspaceNoGo: '#f06bb5', textHalo: 'rgba(10, 15, 23, 0.92)'
+    placeText: '#e2e8f0', poiText: '#94a3b8', siteMarker: '#fbbf24', ...slateChrome.basemap, textHalo: 'rgba(10, 15, 23, 0.92)'
   }
 };

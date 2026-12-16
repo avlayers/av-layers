@@ -149,7 +149,7 @@ export function mountLaunchDeck(
   let cachedAirspaceKey = '[]';
   let scalarUpdate: ReturnType<typeof renderPointSeries> | null = null;
   let scalarFrameCount = -1;
-  let disposed = false;
+  const listeners = new AbortController(), { signal } = listeners;
 
   const publishVisibleDays = (days: readonly string[] | null) => {
     const key = days ? days.join(',') : '';
@@ -164,7 +164,7 @@ export function mountLaunchDeck(
   };
 
   const stepHour = (delta: -1 | 1) => {
-    if (disposed || !data.frames.length) return;
+    if (signal.aborted || !data.frames.length) return;
     const list = navigableDayHours(data, data.forecast, data.forecast.site.timeZone);
     const curMs = Date.parse(currentPointValidTime() ?? '');
     const exactIndex = list.findIndex(frame => frame.id === opts.frameId);
@@ -209,9 +209,9 @@ export function mountLaunchDeck(
   const onSoundingLeave = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') showSoundingReading(soundingRest);
   };
-  hosts.sounding.addEventListener('pointerdown', onSoundingPointer);
-  hosts.sounding.addEventListener('pointermove', onSoundingPointer);
-  hosts.sounding.addEventListener('pointerleave', onSoundingLeave);
+  hosts.sounding.addEventListener('pointerdown', onSoundingPointer, { signal });
+  hosts.sounding.addEventListener('pointermove', onSoundingPointer, { signal });
+  hosts.sounding.addEventListener('pointerleave', onSoundingLeave, { signal });
 
   const showMeteogramCursor = (validAt: string | null) => {
     const layer = hosts.meteogram.querySelector('[data-mg-cursor]');
@@ -232,7 +232,7 @@ export function mountLaunchDeck(
   };
   const restMeteogramCursor = () => showMeteogramCursor(currentPointValidTime());
   const onMeteogramLeave = (event: PointerEvent) => { if (event.pointerType === 'mouse') restMeteogramCursor(); };
-  const onMeteogramUp = (event: PointerEvent) => { if (event.pointerType !== 'mouse') setTimeout(() => { if (!disposed) restMeteogramCursor(); }, 0); };
+  const onMeteogramUp = (event: PointerEvent) => { if (event.pointerType !== 'mouse') setTimeout(() => { if (!signal.aborted) restMeteogramCursor(); }, 0); };
   const onMeteogramClick = (event: MouseEvent) => {
     const at = meteogramHourAt(event as PointerEvent);
     const id = at === null ? undefined : meteogramState?.hours.find(hour => hour.validAt === at)?.id;
@@ -252,19 +252,19 @@ export function mountLaunchDeck(
     const next = delta > 0 ? hours.find(hour => Date.parse(hour.validAt) > at) : hours.findLast(hour => Date.parse(hour.validAt) < at);
     if (next) opts.onFrame(next.id); else stepHour(delta);
   };
-  hosts.meteogram.addEventListener('pointermove', onMeteogramMove);
-  hosts.meteogram.addEventListener('pointerleave', onMeteogramLeave);
-  hosts.meteogram.addEventListener('pointerup', onMeteogramUp);
-  hosts.meteogram.addEventListener('pointercancel', restMeteogramCursor);
-  hosts.meteogram.addEventListener('click', onMeteogramClick);
-  hosts.meteogram.addEventListener('keydown', onMeteogramKeyDown);
+  hosts.meteogram.addEventListener('pointermove', onMeteogramMove, { signal });
+  hosts.meteogram.addEventListener('pointerleave', onMeteogramLeave, { signal });
+  hosts.meteogram.addEventListener('pointerup', onMeteogramUp, { signal });
+  hosts.meteogram.addEventListener('pointercancel', restMeteogramCursor, { signal });
+  hosts.meteogram.addEventListener('click', onMeteogramClick, { signal });
+  hosts.meteogram.addEventListener('keydown', onMeteogramKeyDown, { signal });
 
   const hostWidth = (el: HTMLElement, fallback: number) => Math.max(280, Math.floor(el.clientWidth || fallback));
 
   const height = heightSwitch(hosts.windgram, () => render(true));
   if (nativeProfiles) hosts.windgramTools?.prepend(height.button);
   const render = (heightOnly = false) => {
-    if (disposed) return;
+    if (signal.aborted) return;
     const timeZone = data.forecast.site.timeZone;
     const units = opts.unitSystem;
     const theme = opts.theme;
@@ -272,7 +272,7 @@ export function mountLaunchDeck(
     const selectedValidAt = currentPointValidTime();
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
     if (!heightOnly && !opts.loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
-      queueMicrotask(() => { if (!disposed) opts.onRequestFullHorizon?.(); });
+      queueMicrotask(() => { if (!signal.aborted) opts.onRequestFullHorizon?.(); });
     }
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
@@ -393,15 +393,14 @@ export function mountLaunchDeck(
       const width = hostWidth(hosts.meteogram, 820);
       const height = Math.max(360, Math.min(480, Math.round(width * 0.48)));
       mgWidth = hosts.meteogram.clientWidth;
-      const span = windowDays.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] }));
-      const hours = span.flatMap(day => day.hours);
+      const hours = windowDays.flatMap(key => manifestCalendar.days.get(key) ?? data.days.get(key) ?? []);
       const frames = hours.map(hour => data.loaded.get(hour.id));
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
+      const key = `${windowDays.join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
       if (meteogramState?.key !== key || meteogramState.frames.some((frame, i) => frame !== frames[i])) {
         const drawn = renderMeteogram({
           hours: data.forecast.hours,
           axis: hours.map(hour => hour.validAt),
-          days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
+          days: windowDays.map(key => ({ key, daylight: daylightForDate(data.forecast, key, timeZone) })),
           timeZone, width, height, system: units, theme, southernHemisphere: southern,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           build, idPrefix: `${idPrefix}-mg`,
@@ -466,13 +465,16 @@ export function mountLaunchDeck(
     }
   };
 
-  if (supportsMultiDay && opts.viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
-    opts.onRequestFullHorizon?.();
-  }
-  render();
+  const renderForecast = () => {
+    if (supportsMultiDay && opts.viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
+      opts.onRequestFullHorizon?.();
+    }
+    render();
+  };
+  renderForecast();
 
   const onResize = () => {
-    if (disposed) return;
+    if (signal.aborted) return;
     if (
       (hosts.windgram.clientWidth > 0 && hosts.windgram.clientWidth !== wgWidth)
       || (hosts.meteogram.clientWidth > 0 && hosts.meteogram.clientWidth !== mgWidth)
@@ -481,7 +483,7 @@ export function mountLaunchDeck(
       render();
     }
   };
-  browser?.addEventListener('resize', onResize);
+  browser?.addEventListener('resize', onResize, { signal });
   const observer = browser?.ResizeObserver ? new browser.ResizeObserver(onResize) : null;
   observer?.observe(hosts.windgram);
   observer?.observe(hosts.meteogram);
@@ -489,33 +491,20 @@ export function mountLaunchDeck(
 
   return {
     refresh(nextInput, nextOptions) {
-      if (disposed) return;
+      if (signal.aborted) return;
       opts = nextOptions;
       rawFrames = nextInput.frames;
       data = derive(nextInput, nextOptions);
-      if (supportsMultiDay && opts.viewMode === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {
-        opts.onRequestFullHorizon?.();
-      }
-      render();
+      renderForecast();
     },
     selectDay,
     stepHour,
     snapToTol() { mounted?.snapToTol(); },
     dispose() {
-      if (disposed) return;
-      disposed = true;
+      if (signal.aborted) return;
+      listeners.abort();
       publishVisibleDays(null);
-      browser?.removeEventListener('resize', onResize);
       observer?.disconnect();
-      hosts.sounding.removeEventListener('pointerdown', onSoundingPointer);
-      hosts.sounding.removeEventListener('pointermove', onSoundingPointer);
-      hosts.sounding.removeEventListener('pointerleave', onSoundingLeave);
-      hosts.meteogram.removeEventListener('pointermove', onMeteogramMove);
-      hosts.meteogram.removeEventListener('pointerleave', onMeteogramLeave);
-      hosts.meteogram.removeEventListener('pointerup', onMeteogramUp);
-      hosts.meteogram.removeEventListener('pointercancel', restMeteogramCursor);
-      hosts.meteogram.removeEventListener('click', onMeteogramClick);
-      hosts.meteogram.removeEventListener('keydown', onMeteogramKeyDown);
       mounted?.dispose();
       mounted = null;
       height.button.remove();

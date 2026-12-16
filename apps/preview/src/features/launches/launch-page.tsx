@@ -58,7 +58,7 @@ import { formatAway, nearestSites } from '../sites/site-search';
 import { catalogSlugIndex, type LaunchCatalog } from '../sites/site-slug';
 import { firstVisitTime } from '../timeline/arrival-hour';
 import { DisplaySettingsPopover } from './display-settings';
-import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
+import { launchDirectoryUrl, launchLink, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
 
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
@@ -169,10 +169,6 @@ function expiry(build: PinnedBuild): number {
 
 function modelLabel(id: ModelId): string {
   return id === AUTO_MODEL_ID ? 'Auto' : MODEL_LABELS.get(id) ?? id.toUpperCase();
-}
-
-function shouldHandleNav(event: MouseEvent): boolean {
-  return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
 }
 
 function syncBrowserPath(nextUrl: string): void {
@@ -1051,7 +1047,7 @@ export function LaunchPage({
         <nav class="launch-sticky-bar glass" aria-label="Launch controls">
           <div class="launch-sticky-inner">
             <div class="launch-sticky-left">
-              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>
+              <a class="launch-back" {...launchLink(dirUrl, onNavigate)}>
                 <span>← Launches</span>
               </a>
             </div>
@@ -1079,7 +1075,7 @@ export function LaunchPage({
         <section class="launch-missing">
           <h1>Launch not found</h1>
           {savedFallback}
-          <a class="launch-btn" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>Browse launches</a>
+          <a class="launch-btn" {...launchLink(dirUrl, onNavigate)}>Browse launches</a>
         </section>
       </main>
     );
@@ -1138,6 +1134,13 @@ export function LaunchPage({
   const showSeries = !expired && Boolean(series);
   const showLoadingSkeleton = !showSeries && !hasForecastError && (!expired || requestStatus === 'loading');
   const staleAttr = isSwitching ? '' : undefined;
+  const chartKey = (name: string, host: typeof windgramKeyHost) => (
+    <details class="launch-pop launch-key-pop pop">
+      <summary class="launch-chip" aria-label={`${name} key`}>Key</summary>
+      <div class="launch-key-body av-windgram-key" ref={host} />
+    </details>
+  );
+  const skeleton = (name: string) => showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading {name}…</div> : null;
   const errorMessage = requestError ?? (isSwitchError ? `${modelLabel(request.model)} unavailable` : 'Forecast unavailable');
 
   return (
@@ -1145,7 +1148,7 @@ export function LaunchPage({
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(backUrl); } }}>
+            <a class="launch-back" {...launchLink(backUrl, onNavigate)}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
@@ -1340,13 +1343,10 @@ export function LaunchPage({
               {canSnapTol ? (
                 <button type="button" class="launch-chip" onClick={() => deckRef.current?.snapToTol()}>↺ TOL</button>
               ) : null}
-              <details class="launch-pop launch-key-pop pop">
-                <summary class="launch-chip" aria-label="Windgram key">Key</summary>
-                <div class="launch-key-body av-windgram-key" ref={windgramKeyHost} />
-              </details>
+              {chartKey('Windgram', windgramKeyHost)}
             </div>
           </div>
-          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
+          {skeleton('Windgram')}
           <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
@@ -1354,13 +1354,10 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
-              <details class="launch-pop launch-key-pop pop">
-                <summary class="launch-chip" aria-label="Meteogram key">Key</summary>
-                <div class="launch-key-body av-windgram-key" ref={meteogramKeyHost} />
-              </details>
+              {chartKey('Meteogram', meteogramKeyHost)}
             </div>
           </div>
-          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
+          {skeleton('Meteogram')}
           <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!showSeries} data-stale={staleAttr} />
         </section>
 
@@ -1370,13 +1367,10 @@ export function LaunchPage({
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
                 <span class="launch-sounding-hour" ref={soundingHourHost} />
-                <details class="launch-pop launch-key-pop pop">
-                  <summary class="launch-chip" aria-label="Sounding key">Key</summary>
-                  <div class="launch-key-body av-windgram-key" ref={soundingKeyHost} />
-                </details>
+                {chartKey('Sounding', soundingKeyHost)}
               </div>
             </div>
-            {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
+            {skeleton('Sounding')}
             <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!showSeries} data-stale={staleAttr} />
             <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
           </section>
@@ -1416,8 +1410,7 @@ export function LaunchPage({
                   <a
                     key={`${hit.lat},${hit.lon}`}
                     class="launch-nearby-chip"
-                    href={href}
-                    onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(href); } }}
+                    {...launchLink(href, onNavigate)}
                   >
                     <span class="launch-nearby-name">{hit.english || hit.name}</span>
                     <span class="launch-nearby-dist">{formatAway(hit, units)}</span>

@@ -221,7 +221,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     build: {
       modulePreload: { polyfill: false },
       outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
-      terserOptions: { compress: { passes: 3, inline: 1 } },
+      terserOptions: { compress: { passes: 4, inline: 1 } },
       rollupOptions: { output: { chunkFileNames: 'assets/l-[hash].js', experimentalMinChunkSize: 4096 }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
   });

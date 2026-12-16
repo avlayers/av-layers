@@ -83,6 +83,12 @@ describe('mountLaunchDeck', () => {
     expect(hosts.meteogram.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
     expect(hosts.sounding.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
 
+    const end = () => hosts.meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+    end();
+    expect(onFrame).toHaveBeenLastCalledWith('f016');
+    onFrame.mockClear();
     deck.dispose();
+    end();
+    expect(onFrame).not.toHaveBeenCalled();
   });
 });

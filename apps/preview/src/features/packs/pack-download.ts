@@ -83,6 +83,7 @@ interface BuildPlan {
   readonly omittedRouteBlocks: readonly string[];
   readonly frames: readonly string[];
   readonly spans: readonly PackSpan[];
+  readonly required: ReadonlyMap<string, readonly number[]>;
   readonly latest: Response;
   /** Raw chunk bytes of the whole run. */
   readonly rawBytes: number;
@@ -227,21 +228,36 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
   } catch { return { reads: [], omitted: [] }; }
 }
 
+function runTiles(manifest: Run['manifest'], layout: FrameLayout | null, pack: Pick<Pack, 'bounds' | 'detail'>) {
+  const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
+  return native && fine && layout ? packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail }) : [];
+}
+
+/** One stored tile anywhere in the run covers a sparse level. */
+function requiredTiles(tiles: ReturnType<typeof packTiles>) {
+  const byKind = new Map<string, number[]>();
+  for (const { kind, tile } of tiles) {
+    if (kind !== 'fine' && !kind.startsWith('lift-')) continue;
+    const ids = byKind.get(kind);
+    if (ids) ids.push(tile); else byKind.set(kind, [tile]);
+  }
+  return byKind;
+}
+
 /** What holding `run` for the pack takes, or null when the run has no map data inside it. */
 function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: number): BuildPlan | null {
   const { manifest, root, layout } = run;
-  const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
-  if (!native || !fine || !layout) return null;
-  const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
+  const tiles = runTiles(manifest, layout, pack);
+  if (!tiles.length) return null;
   const allFrames = renderedFrames(manifest), upcoming = allFrames.filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
-  if (!tiles.length || !upcoming.length) return null;
+  if (!upcoming.length) return null;
   const host = selectHostFrame(allFrames, now);
   const shown = host && !upcoming.includes(host) ? allFrames.filter(frame => frame === host || Date.parse(frame.validTime) >= now - PAST_FRAME_MS) : upcoming;
   const frames = shown.map(frame => frame.id);
   const route = routePackUrls(root, manifest, pack, now);
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
-    root, frames, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
+    root, frames, spans: packSpans(tiles), required: requiredTiles(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
     extras: route.reads,
     omittedRouteBlocks: route.omitted,
@@ -636,30 +652,12 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   if (failure) throw failure.error;
   // A run deleted under the download answers every chunk absent: never held, so the next sync asks the API again.
   if (absent && !wrote && !held.size) throw new Error(`No chunk of ${buildId}`);
-  // Sparse individual 404 chunks are valid when other chunks of that kind exist; an entire missing required class withholds `whole`.
-  const kindCounts = new Map<string, { planned: number; stored: number; missing: string[] }>();
-  for (const frame of plan.frames) {
-    for (const span of plan.spans) {
-      let entry = kindCounts.get(span.kind);
-      if (!entry) kindCounts.set(span.kind, entry = { planned: 0, stored: 0, missing: [] });
-      for (let tile = span.first; tile <= span.last; tile++) {
-        entry.planned++;
-        const key = tileKey(frame, span.kind, tile);
-        if (held.has(key)) entry.stored++;
-        else entry.missing.push(key);
-      }
-    }
+  const missing: { lift?: string[]; fine?: string[]; route?: string[] } = {};
+  for (const [kind, ids] of plan.required) {
+    if (plan.frames.some(frame => ids.some(tile => held.has(tileKey(frame, kind, tile))))) continue;
+    const keys = missing[kind === 'fine' ? 'fine' : 'lift'] ??= [];
+    for (const frame of plan.frames) for (const tile of ids) keys.push(tileKey(frame, kind, tile));
   }
-  const missingLift: string[] = [], missingFine: string[] = [];
-  for (const [kind, entry] of kindCounts) {
-    if (entry.planned > 0 && entry.stored === 0) {
-      if (kind.startsWith('lift-')) missingLift.push(...entry.missing);
-      else if (kind === 'fine') missingFine.push(...entry.missing);
-    }
-  }
-  const missing: { lift?: readonly string[]; fine?: readonly string[]; route?: readonly string[] } = {};
-  if (missingLift.length) missing.lift = missingLift;
-  if (missingFine.length) missing.fine = missingFine;
   if (missingRoute.size) missing.route = [...missingRoute];
   return missing.lift || missing.fine || missing.route ? missing : undefined;
 }
@@ -674,6 +672,27 @@ async function dropAssets(cache: Cache, packs: readonly Pack[], origin: string, 
 /** How long the basemap document may take before the stored copy stands in, and how long after a timeout the stored copy answers first. */
 const TILEJSON_MS = 10_000, TILEJSON_DOWN_MS = 60_000;
 let tileJsonDown = 0;
+
+async function storeAsset(deps: PackDownloadDeps, cache: Cache, [key, { url, required }]: [string, PackAsset], signal: AbortSignal, parseIndex?: (value: unknown) => ReadonlySet<number>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await reach(deps, url, {}, signal);
+      const { status } = response;
+      if (response.ok && status !== 204) {
+        const index = parseIndex?.(await response.clone().json());
+        await cache.put(key, response).catch(quota);
+        return index;
+      }
+      void response.body?.cancel().catch(() => {});
+      // Open-sea tiles and sparse font ranges may be empty.
+      if (!required && (status === 404 || status === 204)) return;
+      if ((status < 500 && status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${status} ${url}`);
+    } catch (error) {
+      if (signal.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error;
+    }
+    await pause(BUSY_MS * 2 ** attempt, signal);
+  }
+}
 
 /** Reads the release's airspace tile index from cache or network, caching a fresh copy. Returns undefined when this build has no airspace release. */
 async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: AbortSignal): Promise<ReadonlySet<number> | undefined> {
@@ -690,25 +709,7 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
   if (stored?.ok) {
     try { return parse(await stored.json()); } catch { /* corrupt cached copy: re-fetch */ }
   }
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const response = await reach(deps, indexUrl, {}, signal);
-      if (response.status === 404 || response.status === 204) {
-        void response.body?.cancel().catch(() => {});
-        throw new PackAssetError(`${response.status} ${indexUrl}`);
-      }
-      if (response.ok) {
-        const keys = parse(await response.clone().json());
-        await cache.put(key, response).catch(quota);
-        return keys;
-      }
-      void response.body?.cancel().catch(() => {});
-      if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${indexUrl}`);
-    } catch (error) {
-      if (signal.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error;
-    }
-    await pause(BUSY_MS * 2 ** attempt, signal);
-  }
+  return storeAsset(deps, cache, [key, { url: indexUrl, required: true }], signal, parse);
 }
 
 /**
@@ -736,27 +737,10 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
   // Stored under `assetKey`: a tile the device holds is not fetched again when the basemap host dates a new version.
   // This pack's files only: OpenFreeMap takes each area as its own download (pack-assets.ts). Other packs fetch theirs on their own turn.
   const needed = new Map(packAssets(pack.bounds, tileJson.tiles[0]!, deps.origin, airspaceTiles).map(asset => [assetKey(asset.url), asset]));
-  // By key, the address each file is stored under: a build before keys stored tiles under their dated one, and they stay there.
-  const stored = new Map((await cache.keys()).map(({ url }) => [assetKey(url), url]));
+  const stored = new Set((await cache.keys()).map(({ url }) => assetKey(url)));
   const missing = [...needed].filter(([key]) => !stored.has(key));
-  const download = (files: ReadonlyArray<[string, PackAsset]>, step: () => void, signal: AbortSignal) => pool(files, ASSET_LANES, signal, async ([key, asset], lane) => {
-    const { url } = asset;
-    // A host that fails once is asked again, and a file that stalls part way read again: one tile in two thousand must not fail the area.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const response = await reach(deps, url, {}, lane);
-        // Open-sea tiles and sparse font ranges legitimately answer 404 or 204; known-required static and index-listed assets must not.
-        if (response.status === 404 || response.status === 204) {
-          void response.body?.cancel().catch(() => {});
-          if (!asset.required) break;
-          throw new PackAssetError(`${response.status} ${url}`);
-        }
-        if (response.ok) { await cache.put(key, response).catch(quota); break; }
-        void response.body?.cancel().catch(() => {});
-        if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${url}`);
-      } catch (error) { if (lane.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error; }
-      await pause(BUSY_MS * 2 ** attempt, lane);
-    }
+  const download = (files: ReadonlyArray<[string, PackAsset]>, step: () => void, signal: AbortSignal) => pool(files, ASSET_LANES, signal, async (file, lane) => {
+    await storeAsset(deps, cache, file, lane);
     step();
   });
   return {
@@ -825,33 +809,18 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       if (host) {
         let layout: FrameLayout;
         try { layout = parseFrameLayout(new Uint8Array(await layoutRes.arrayBuffer())); } catch { return false; }
-        const native = resolved.surfaces.find(surface => surface.kind === 'native')?.grid;
-        const fine = resolved.surfaces.find(surface => surface.kind === 'fine')?.grid;
-        if (native && fine) {
-          const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-          const liftByKind = new Map<string, number[]>();
-          const fineTiles: number[] = [];
-          for (const tile of tiles) {
-            if (tile.kind.startsWith('lift-')) {
-              const list = liftByKind.get(tile.kind);
-              if (list) list.push(tile.tile); else liftByKind.set(tile.kind, [tile.tile]);
-            } else if (tile.kind === 'fine') fineTiles.push(tile.tile);
+        let allStored: Set<string> | undefined;
+        for (const [kind, ids] of requiredTiles(runTiles(resolved, layout, pack))) {
+          const keys = await Promise.all(ids.map(tile => deps.store.getKey('tiles', [buildId, host.id, kind, tile])));
+          if (keys.some(key => key !== undefined)) continue;
+          allStored ??= await storedTiles(deps.store, buildId);
+          const idSet = new Set(ids), marker = `/${kind}/`;
+          let found = false;
+          for (const key of allStored) {
+            const at = key.indexOf(marker);
+            if (at > 0 && idSet.has(Number(key.slice(at + marker.length)))) { found = true; break; }
           }
-          let allStored: Set<string> | undefined;
-          const hasKind = async (kind: string, ids: readonly number[]): Promise<boolean> => {
-            const keys = await Promise.all(ids.map(tile => deps.store.getKey('tiles', [buildId, host.id, kind, tile])));
-            if (keys.some(key => key !== undefined)) return true;
-            // A single sparse chunk on the host frame is valid when another frame of the build holds one of this pack's tiles of that kind.
-            allStored ??= await storedTiles(deps.store, buildId);
-            const idSet = new Set(ids), marker = `/${kind}/`;
-            for (const key of allStored) {
-              const at = key.indexOf(marker);
-              if (at > 0 && idSet.has(Number(key.slice(at + marker.length)))) return true;
-            }
-            return false;
-          };
-          for (const [kind, ids] of liftByKind) if (!await hasKind(kind, ids)) return false;
-          if (fineTiles.length && !await hasKind('fine', fineTiles)) return false;
+          if (!found) return false;
         }
       }
     }

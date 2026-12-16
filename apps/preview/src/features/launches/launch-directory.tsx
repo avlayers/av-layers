@@ -8,7 +8,7 @@ import type { Site, SiteCatalog } from '../sites/site-catalog';
 import { directorySites, prepareSearch } from '../sites/site-search';
 import { catalogSlugIndex, formatSpotSlug, type SiteSlugIndex } from '../sites/site-slug';
 import { DisplaySettingsPopover } from './display-settings';
-import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch } from './launch-route';
+import { launchDirectoryUrl, launchLink, launchPageUrl, mapUrlForLaunch } from './launch-route';
 
 interface LaunchDirectoryProps {
   readonly catalog: SiteCatalog;
@@ -241,11 +241,6 @@ export function LaunchDirectory({
   };
 
   const linkOpts = { theme, wgTheme } as const;
-  const openLaunch = (event: MouseEvent, url: string) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault();
-    onNavigate(url);
-  };
 
   const onCountryChange = (next: string) => {
     setCountry(next);
@@ -262,7 +257,7 @@ export function LaunchDirectory({
     const alt = site.altitude ? formatElevation(site.altitude, units) : null;
     return (
       <article key={`${site.lat},${site.lon}`} class="launch-card">
-        <a class="launch-card-link" href={href} onClick={event => openLaunch(event, href)}>
+        <a class="launch-card-link" {...launchLink(href, onNavigate)}>
           <span class="launch-card-top">
             <span class="launch-card-name">{title}</span>
             {isSaved ? <Glyph id="star" width={12} height={12} class="launch-card-star" /> : null}
