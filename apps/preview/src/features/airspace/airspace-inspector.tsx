@@ -5,8 +5,8 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import type { groundAlong } from '../route/route-ground';
 import {
-  DEFAULT_SLICE_RADIUS_M, SLICE_SAMPLE_COUNT, sliceSamplePoints,
-  type airspaceSlice, type AirspaceSliceData, type SliceShelf
+  airspaceSlice, DEFAULT_SLICE_RADIUS_M, SLICE_SAMPLE_COUNT, sliceSamplePoints,
+  type AirspaceSliceData, type SliceShelf
 } from './airspace-slice';
 import {
   altitudeTicks, azimuthAxisLabels, defaultAirspaceScale, formatLateralDist, formatShelfStrip,
@@ -81,8 +81,7 @@ export function AirspaceInspector({
         setGround(groundM);
         const maxM = terrainMaxM(groundM, elevationM);
         if (!scalePinnedRef.current && maxM !== null && defaultAirspaceScale(maxM) === 'fl250') setScale('fl250');
-        const readSlice = loadSlice ?? (await import('./airspace-slice')).airspaceSlice;
-        return readSlice({ lat: at.lat, lon: at.lon, azimuthDeg: azimuth, radiusM: DEFAULT_SLICE_RADIUS_M, groundM, levels });
+        return (loadSlice ?? airspaceSlice)({ lat: at.lat, lon: at.lon, azimuthDeg: azimuth, radiusM: DEFAULT_SLICE_RADIUS_M, groundM, levels });
       })
       .then(next => { if (active && next) setSlice(next); })
       .catch(() => {
