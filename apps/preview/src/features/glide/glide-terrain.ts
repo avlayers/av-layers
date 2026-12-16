@@ -80,9 +80,9 @@ async function patch(origin: GeoPoint, zoom: number, radius: number, signal: Abo
     return ty < 0 || ty >= n ? null : groundTile(`${zoom}/${(tx % n + n) % n}/${ty}`, signal);
   }));
   const read = (px: number, py: number) => {
-    const column = Math.floor(px / TILE) - x0;
-    if (column < 0 || column >= width) return NaN;
-    const tile = tiles[(Math.floor(py / TILE) - y0) * width + column];
+    const column = Math.floor(px / TILE) - x0, row = Math.floor(py / TILE) - y0;
+    if (column < 0 || column >= width || row < 0 || row >= rows) return NaN;
+    const tile = tiles[row * width + column];
     return tile?.[(py & (TILE - 1)) * TILE + (px & (TILE - 1))] ?? NaN;
   };
   return (u, v) => {
