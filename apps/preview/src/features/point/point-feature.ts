@@ -13,7 +13,8 @@ export interface PointWind {
   readonly height?: 'surface' | number | 'lift';
   readonly reference?: 'agl' | 'msl';
   readonly overview?: boolean;
-  sample(lat: number, lon: number): { u: number | null; v: number | null; status: string };
+  /** `surface` marks surface wind read at top of lift where there is no lift. */
+  sample(lat: number, lon: number): { u: number | null; v: number | null; status: string; surface?: true };
   aloft?(lat: number, lon: number): { mps: number; fromDeg: number } | null;
 }
 
@@ -144,7 +145,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
       : sample.status === 'outside' ? outsideCoverageLabel(wind.build.manifest.model) : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
     const heightLabel = wind.height === 'surface' ? 'surface'
-      : wind.height === 'lift' ? 'TOL'
+      : wind.height === 'lift' ? (sample.surface ? 'TOL→surface' : 'TOL')
       : typeof wind.height === 'number'
         ? `${windStopLabel(wind.height, units)} ${units === 'imperial' ? 'ft' : 'm'}${wind.reference ? ` ${wind.reference.toUpperCase()}` : ''}`
         : '';

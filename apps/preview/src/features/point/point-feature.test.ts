@@ -167,6 +167,11 @@ describe('point map wind readout', () => {
     test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: () => ({ u: null, v: null, status: 'no-lift' }) });
     test.feature.syncWind();
     expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (TOL) · ${stamp} · No lift`);
+
+    // No lift reads surface wind, labelled as such.
+    test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: () => ({ ...test.sample(), surface: true }) });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (TOL→surface) · ${stamp} · 18 km/h`);
     test.feature.dispose();
   });
 
