@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LAYER_IDS, layerSurface, MAX_PROFILE_LEVELS } from '@av/contracts';
+import { LAYER_IDS, layerSurface, prepareGridGeometry } from '@av/contracts';
 import {
   DEFAULT_TRANSECT_COLUMNS, isWaveCapableGridKm, MAX_TRANSECT_COLUMNS,
   MAX_TRANSECT_R2_READS, MAX_TRANSECT_RANGE_BYTES, transectResponseSchema
@@ -8,10 +8,9 @@ import {
   effectiveCloudHumidityPercent, geometricWFromOmegaMps, potentialTemperatureK,
   specificHumidityFromDewPointKgKg, THERMODYNAMIC_CONSTANTS
 } from '@av/thermodynamics';
-import { profileRecordBytes } from '@av/forecast';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes } from '../src/resources';
-import { rangeCalls, sha256Hex, storeManifest } from './api-env';
+import { rangeCalls, sha256Hex } from './api-env';
 import { NOW, attachNativeProfiles, createV5Fixture, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
@@ -148,20 +147,35 @@ describe('bounded /transect API', () => {
     assertReleased(fine);
   });
 
-  it('enforces the 256 KiB combined range read budget', async () => {
-    const f = makeFixture({ frameHours: Array.from({ length: 30 }, (_, i) => i + 1) });
-    const surface = f.manifest.surfaces.find(s => s.kind === 'native')!;
-    const profiles = surface.profiles!;
-    profiles.levelCount = MAX_PROFILE_LEVELS;
-    profiles.recordBytes = profileRecordBytes(MAX_PROFILE_LEVELS);
-    for (const group of profiles.groups) {
-      for (const shard of group.shards) shard.bytes = shard.storedCells * group.frameCount * profiles.recordBytes;
-    }
-    storeManifest(f);
-    const pts = [1, 6, 11, 16, 21].map(x => { const p = nativePoint(x, 9); return `${p.lat},${p.lon}`; }).join(';');
-    const res = await f.request(path(f, `points=${pts}&columns=64`));
-    expect(res.status).toBe(429);
+  it('enforces the 256 KiB byte budget and 48-read cap when a 64-column route cannot coalesce into 6 waves', async () => {
     expect(MAX_TRANSECT_RANGE_BYTES).toBe(256 * 1024);
+    expect(MAX_TRANSECT_R2_READS).toBe(48);
+    const fineGrid = {
+      kind: 'lambert-conformal' as const, width: 64, height: 80,
+      dxM: 1000, dyM: 1000, x0M: -32000, y0M: -40000,
+      standardParallel1Deg: 45, standardParallel2Deg: 47, centralMeridianDeg: 8, latitudeOfOriginDeg: 46,
+      wrapLongitude: false as const, earthRadiusM: 6371229
+    };
+    const f = makeFixture(
+      { grid: fineGrid, bounds: [7, 45, 9, 47], frameHours: [1, 2, 3], nativeActive: () => true },
+      {
+        levels: 40, groupSize: 3, shardTargetBytes: 1_500_000,
+        profile: (_frame, x, y) => ({
+          modelTerrainM: 500 + x + y, surfacePressureHpa: 980, status: 'valid',
+          levels: Array.from({ length: 40 }, (_, i) => ({
+            pressureHpa: 980 - i * 20, heightM: 700 + i * 300,
+            temperatureC: 15 - i * 1.5, dewPointC: 10 - i * 1.5,
+            uWindMps: 5, vWindMps: -2, omegaPaS: 0.1
+          }))
+        })
+      }
+    );
+    const geometry = prepareGridGeometry(fineGrid);
+    const a = geometry.gridToGeographic(16, 1)!, b = geometry.gridToGeographic(48, 78)!;
+    const res = await f.request(path(f, `points=${a.lat.toFixed(5)},${a.lon.toFixed(5)};${b.lat.toFixed(5)},${b.lon.toFixed(5)}&frame=h001&columns=${MAX_TRANSECT_COLUMNS}`));
+    expect(res.status).toBe(429);
+    expect(await res.text()).toContain('range read budget');
+    expect(profileReads(f)).toHaveLength(0);
     assertReleased(f);
   });
 
@@ -175,6 +189,40 @@ describe('bounded /transect API', () => {
     const a = nativePoint(2, 9), b = nativePoint(4, 9);
     const dup = await readTransect(await f.request(path(f, `points=${a.lat},${a.lon};${a.lat},${a.lon};${b.lat},${b.lon}&columns=4`)));
     expect(Math.abs(dup.columns[0]!.bearingDeg - 90)).toBeLessThan(2);
+    assertReleased(f);
+  });
+
+  it.each([2, 3])('serves 48-column fine-model transects across >=3 block rows and >=2 shards (%i-frame, 40-level)', async groupSize => {
+    const fineGrid = {
+      kind: 'lambert-conformal' as const, width: 48, height: 64,
+      dxM: 1000, dyM: 1000, x0M: -24000, y0M: -32000,
+      standardParallel1Deg: 45, standardParallel2Deg: 47, centralMeridianDeg: 8, latitudeOfOriginDeg: 46,
+      wrapLongitude: false as const, earthRadiusM: 6371229
+    };
+    const levels = Array.from({ length: 40 }, (_, i) => ({
+      pressureHpa: 980 - i * 20, heightM: 1200 + i * 300,
+      temperatureC: 15 - i * 1.5, dewPointC: 10 - i * 1.5,
+      uWindMps: 5, vWindMps: -2, omegaPaS: 0.1
+    }));
+    const f = makeFixture(
+      { grid: fineGrid, bounds: [7, 45, 9, 47], frameHours: Array.from({ length: groupSize }, (_, i) => i + 1), nativeActive: () => true },
+      { levels: 40, groupSize, shardTargetBytes: 1_500_000, profile: (_frame, x, y) => ({ modelTerrainM: 500 + x * 10 + y, surfacePressureHpa: 980, status: 'valid', levels }) }
+    );
+    const profiles = f.manifest.surfaces.find(s => s.kind === 'native')!.profiles!;
+    expect(profiles.groups[0]!.shards.length).toBeGreaterThanOrEqual(2);
+    const geometry = prepareGridGeometry(fineGrid);
+    const a = geometry.gridToGeographic(8, 3)!, b = geometry.gridToGeographic(40, 60)!;
+    const res = await f.request(path(f, `points=${a.lat.toFixed(5)},${a.lon.toFixed(5)};${b.lat.toFixed(5)},${b.lon.toFixed(5)}&frame=h001&columns=${DEFAULT_TRANSECT_COLUMNS}`));
+    const result = await readTransect(res);
+    expect(result.columns).toHaveLength(DEFAULT_TRANSECT_COLUMNS);
+    expect(result.columns.every(c => c.status === 'valid' && c.z.length === 40)).toBe(true);
+    expect(result.columns[0]!.terrainM).toBe(500 + 8 * 10 + 3);
+    expect(result.columns[result.columns.length - 1]!.terrainM).toBe(500 + 40 * 10 + 60);
+    const reads = profileReads(f);
+    expect(new Set(reads.map(([key]) => key)).size).toBeGreaterThanOrEqual(2);
+    expect(reads.length).toBeLessThanOrEqual(MAX_TRANSECT_R2_READS);
+    const totalBytes = reads.reduce((sum, [, opts]) => sum + (opts?.range?.length ?? 0), 0);
+    expect(totalBytes).toBeLessThanOrEqual(MAX_TRANSECT_RANGE_BYTES);
     assertReleased(f);
   });
 });

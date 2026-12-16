@@ -6,7 +6,8 @@ import { frameSchema, modelIdSchema } from './publication.js';
 
 export const MAX_TRANSECT_COLUMNS = 64;
 export const DEFAULT_TRANSECT_COLUMNS = 48;
-export const MAX_TRANSECT_R2_READS = 8;
+/** Six waves of 8 concurrent R2 reads: fits every 48-column fine-model route within the range-byte budget. */
+export const MAX_TRANSECT_R2_READS = 48;
 export const MAX_TRANSECT_RANGE_BYTES = MAX_SAMPLE_RANGE_BYTES;
 export const MAX_TRANSECT_RESPONSE_BYTES = MAX_POINT_RESPONSE_BYTES;
 /** Grids finer than or equal to this spacing resolve trapped lee waves and rotor bands. */
