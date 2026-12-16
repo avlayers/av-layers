@@ -386,7 +386,9 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await summary.waitFor({ state: 'hidden', timeout: timeoutMs });
       assert(!(await marker.isVisible()), 'Point marker dot remained visible after Escape closed the card');
 
-      await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
+      // Opening the bottom-docked Windgram above pans the selected point into the upper band;
+      // click there so reopening stays inside the fixture domain without panning south again.
+      await page.mouse.click(map.x + map.width / 2, map.y + map.height * 0.25);
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
       await summary.press('Enter');
       await page.waitForFunction(() => !document.querySelector('#point-card')?.hasAttribute('data-collapsed'), undefined, { timeout: timeoutMs });
@@ -418,7 +420,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await setUnits(page, 'metric');
       const map = await page.locator('#map').boundingBox();
       assert(map !== null, 'Map element is missing');
-      await page.mouse.click(map.x + map.width - 325, map.y + map.height / 2);
+      await page.mouse.click(map.x + map.width - 325, map.y + map.height * 0.25);
       await page.locator('#point-summary').waitFor({ state: 'visible', timeout: timeoutMs });
       await pointWind(page, 'km/h', timeoutMs);
       await setUnits(page, 'imperial');
