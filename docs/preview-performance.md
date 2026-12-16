@@ -43,7 +43,7 @@ requires a dedicated PR explaining why and updating the table below.
 | Worker | #651, 15 Dec 2026 | MapLibre GL worker |
 | Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 | Launches Entry / First-forecast JS (`launches.html`) | #494, 14 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, and site catalog |
-| Launches Lazy JS (`launches.html`) | #802, 15 Dec 2026 | Chart deck, daylight comparison, parent warnings, and bottom time bar |
+| Launches Lazy JS (`launches.html`) | #880, 16 Dec 2026 | Chart deck, daylight comparison, parent warnings, bottom time bar, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 145,077 B / 146,000 B cap, ~+80 B) |
 | Launch downloads | #622 | On-demand launch pack operations |
 | Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
 | Launches Lazy CSS (`launches.html`) | #494, 14 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles |
