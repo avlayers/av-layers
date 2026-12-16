@@ -38,7 +38,7 @@ interface PointWiringOptions {
   readonly displayedFrame: () => string | null;
   readonly wind: () => PointWind | null;
   readonly ensureLive: () => boolean;
-  readonly timeline: () => { setHighlightedDays?(days: readonly string[] | null): void } | null;
+  readonly timeline: () => { setHighlightedDays(days: readonly string[] | null): void } | null;
   readonly selectFrameById: (id: string) => void;
   readonly setViewMode: (mode: PointViewMode) => void;
   readonly setHorizon: (horizon: PointHorizon) => Promise<void> | void;
@@ -265,7 +265,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     writer.point({ parent: null });
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
     syncSite(notify);
-    options.timeline()?.setHighlightedDays?.(null);
+    options.timeline()?.setHighlightedDays(null);
     marker.clear(); anchor.clear();
   };
 
@@ -290,7 +290,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     selectFrameById: options.selectFrameById,
     onViewModeChange: options.setViewMode,
     onRequestFullHorizon: () => view.intent.value.pointHorizon !== 'forecast' ? options.setHorizon('forecast') : undefined,
-    onVisibleDaysChange: days => options.timeline()?.setHighlightedDays?.(days),
+    onVisibleDaysChange: days => options.timeline()?.setHighlightedDays(days),
     compare: compareView,
     previous: options.previous,
     publish: {
@@ -425,7 +425,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
       ease = null; held = null; cardPushed = false; expandedPushed = false; fullPushed = false;
-      options.timeline()?.setHighlightedDays?.(null);
+      options.timeline()?.setHighlightedDays(null);
       const doc = typeof document === 'undefined' ? null : document, active = doc?.activeElement;
       marker.clear(); anchor.clear();
       feature.close();

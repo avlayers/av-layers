@@ -11,7 +11,7 @@ import { isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { coveredTileKeys, DetailTracker } from './detail-readiness';
-import { matches, sameOverlayState, type OverlayState, type PreviewDraw, type RasterSelection } from '../../channels/overlay-state';
+import { matches, sameOverlayState, type OverlayState, type RasterSelection } from '../../channels/overlay-state';
 import { bindRasterMapEvents } from './raster-map-events';
 import { BytePrefetcher, predictSelections } from './raster-prefetch';
 import { registerRasterProtocol } from './raster-protocol';
@@ -221,10 +221,6 @@ export class RasterOverlay implements LiftSurface {
     this.prepareNext(); this.emit();
   }
 
-  /** Copies `frame`'s overview of the current view into `target`; see `RasterOverview.drawPreview`. */
-  drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
-    return this.disposed ? 'unavailable' : this.overview?.drawPreview(build, layer, frame, target, width, height) ?? 'pending';
-  }
 
   /** Overview frames to prepare right after the selected one. */
   preferPreviewFrames(frames: readonly string[]): void { this.overview?.preferFrames(frames); }

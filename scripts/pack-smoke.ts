@@ -250,7 +250,7 @@ try {
   const closed = await page.evaluate(() => !document.querySelector('.packs-sheet'));
   await page.locator('#settings-open').click();
   check('Settings marks the area held once the panel is closed', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && closed);
-  await page.locator('#settings-sheet .u2-sheet-close').click();
+  await page.locator('#settings-sheet .sh-sheet-close').click();
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
   // Publish a new shell while this map stays open. One reload must reach its HTML with the area still held.
   const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');

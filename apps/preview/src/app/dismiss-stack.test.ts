@@ -108,3 +108,14 @@ it('closes the popover holding a clicked [data-dismiss] control', () => {
   expect(models.open).toBe(false);
 });
 
+
+it('swallows the click of the press that closes a modal layer, so a tap off a sheet does nothing to the map', () => {
+  const { stack, click } = setup();
+  const sheet = { nodeType: 1, contains: () => false }, map = { nodeType: 1, closest: () => null };
+  const close = vi.fn();
+  stack.register(sheet as never, close, true);
+  expect(stack.pressOutside(map as never)).toBe(false);
+  expect(close).toHaveBeenCalledOnce();
+  expect(click(map).swallowed).toBe(true);
+  expect(click(map).swallowed).toBe(false);
+});

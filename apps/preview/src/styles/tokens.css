@@ -71,6 +71,17 @@
   --av-weight-strong: 700;
   --av-disabled: 0.45;
   --av-hit: 44px;
+  /* The shell's scale: type 11/13/15/17/22 px, one motion curve at two speeds, the screen-edge margin, and the Clock's height (read row, tape, week). */
+  --av-type-1: .6875rem;
+  --av-type-2: .8125rem;
+  --av-type-3: .9375rem;
+  --av-type-4: 1.0625rem;
+  --av-type-5: 1.375rem;
+  --av-ease: cubic-bezier(.22, 1, .36, 1);
+  --av-fast: 180ms;
+  --av-mid: 260ms;
+  --av-edge: 16px;
+  --av-clock-height: calc(126px + env(safe-area-inset-bottom));
   /*
    * Stacking over the map, lowest first: chrome (top bar, right column, dock, route and download sheets), the point
    * card, toasts, then chrome holding an open popover or hover card, whose body sits at `pop` inside it. So an open

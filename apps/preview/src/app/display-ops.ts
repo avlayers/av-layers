@@ -126,7 +126,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
       const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
-      live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
+      live.timeline?.setReadiness(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
     },
 
     updateScale() {
@@ -268,12 +268,12 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '', newRunState: 'offered' })); }),
     effect(() => {
       const note = shownTimeNote(view.overlay.value, view.forecast.value.timeZone);
-      untracked(() => ctx.live.timeline?.setShowing?.(note));
+      untracked(() => ctx.live.timeline?.setShowing(note));
     }),
-    // Day previews follow overview readiness, the requested layer, lift visibility and the theme.
+    // The frames to prepare follow overview readiness, the requested layer, lift visibility and the theme.
     effect(() => {
       void view.overlay.value; void view.intent.value.liftVisible; void view.intent.value.theme;
-      untracked(() => ctx.live.timeline?.refreshPreviews?.());
+      untracked(() => ctx.live.timeline?.rewarm());
     })
   ];
   signal.addEventListener('abort', () => { for (const dispose of disposers) dispose(); }, { once: true });

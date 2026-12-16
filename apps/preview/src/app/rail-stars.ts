@@ -1,5 +1,4 @@
 import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
-import { inStarWindow } from '../features/point/day-strip';
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
 import type { StarPaint } from '../features/timeline/timeline-types';
@@ -36,7 +35,7 @@ export function createRailStars(options: RailStarsOptions): {
   let applied: unknown[] = [], timer: ReturnType<typeof setTimeout> | null = null;
   let request: { key: string; controller: AbortController } | null = null, failed: string | null = null;
   let lastHours: readonly PointHour[] | null = null, moving = false;
-  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars>; steps: ReadonlyMap<string, number> } | null = null;
+  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars> } | null = null;
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
@@ -56,13 +55,13 @@ export function createRailStars(options: RailStarsOptions): {
     }, () => undefined);
   }
 
-  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint, windowSteps?: ReadonlyMap<string, number>): void {
+  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint): void {
     const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.build()!, at) : undefined;
     const next = [stars, state, palette.colors.join(), palette.hatch, was];
     sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
-    options.apply(stars ? { stars, palette, state, previous: was, windowSteps } : null);
+    options.apply(stars ? { stars, palette, state, previous: was } : null);
   }
 
   function cancel(): void {
@@ -79,14 +78,11 @@ export function createRailStars(options: RailStarsOptions): {
       cancel();
       if (options.pointFailed?.()) { show(EMPTY, 'unavailable'); return; }
       if (pointMemo?.hours !== hours) {
-        const stars = new Map<string, PointHourStars>(), steps = new Map<string, number>();
-        for (const hour of hours) {
-          stars.set(hour.id, hour.stars);
-          if (inStarWindow(hour)) steps.set(hour.id, hour.stepMs ?? 3_600_000);
-        }
-        pointMemo = { hours, stars, steps };
+        const stars = new Map<string, PointHourStars>();
+        for (const hour of hours) stars.set(hour.id, hour.stars);
+        pointMemo = { hours, stars };
       }
-      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.(), pointMemo.steps);
+      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.());
       return;
     }
     const want = target();

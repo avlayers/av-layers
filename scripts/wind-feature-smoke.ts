@@ -124,9 +124,9 @@ async function openSheet(page: Page, button: string, sheet: string): Promise<voi
 
 /** Closes whichever sheet is open. */
 async function closeSheet(page: Page): Promise<void> {
-  const close = page.locator('.u2-sheet .u2-sheet-close');
+  const close = page.locator('.sh-sheet .sh-sheet-close');
   if (await close.count() > 0) await close.click();
-  await page.locator('.u2-sheet').waitFor({ state: 'detached' });
+  await page.locator('.sh-sheet').waitFor({ state: 'detached' });
 }
 
 /** The Layers sheet's wind style row: Trails, Barbs, Both and pause. */
@@ -157,7 +157,7 @@ async function setUnits(page: Page, units: 'metric' | 'imperial'): Promise<void>
   await closeSheet(page);
 }
 
-const windReady = (page: Page, timeoutMs: number) => page.waitForFunction(() => document.querySelector('.u2-wind')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
+const windReady = (page: Page, timeoutMs: number) => page.waitForFunction(() => document.querySelector('.sh-wind')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
 
 const pointOpen = (page: Page): Promise<boolean> => page.evaluate(() => !(document.querySelector('#point-summary') as HTMLElement | null)?.hidden);
 const windgramExpanded = (page: Page): Promise<boolean> =>
@@ -174,7 +174,7 @@ async function pointWind(page: Page, unit: 'km/h' | 'mph', timeoutMs: number): P
   try {
     await page.waitForFunction(want => (document.querySelector('#point-wind')?.textContent ?? '').includes(` ${want}`), unit, { timeout: timeoutMs });
   } catch {
-    throw new SmokeFailure(`Point wind never read ${unit}: ${await page.evaluate(() => [document.querySelector('#point-wind')?.outerHTML, document.querySelector('#point-summary')?.outerHTML.slice(0, 300), location.href, document.querySelector('.u2-wind')?.outerHTML.slice(0, 300)].join(' || '))}`);
+    throw new SmokeFailure(`Point wind never read ${unit}: ${await page.evaluate(() => [document.querySelector('#point-wind')?.outerHTML, document.querySelector('#point-summary')?.outerHTML.slice(0, 300), location.href, document.querySelector('.sh-wind')?.outerHTML.slice(0, 300)].join(' || '))}`);
   }
   return (await page.locator('#point-wind').textContent()) ?? '';
 }
@@ -233,11 +233,11 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
   try {
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
     await page.locator('#toggle-wind').waitFor({ state: 'visible', timeout: timeoutMs });
-    await page.locator('.u2-wind [role="slider"]').waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.locator('.sh-wind [role="slider"]').waitFor({ state: 'visible', timeout: timeoutMs });
     await run('the wind column and its switch are visible', async () => {
-      const trigger = page.locator('#toggle-wind'), column = page.locator('.u2-wind');
+      const trigger = page.locator('#toggle-wind'), column = page.locator('.sh-wind');
       assert(await trigger.isVisible(), 'The wind switch is not visible');
-      assert(await trigger.evaluate(el => !!el.closest('.u2-wind')), '#toggle-wind is not in the wind column');
+      assert(await trigger.evaluate(el => !!el.closest('.sh-wind')), '#toggle-wind is not in the wind column');
       const label = await trigger.getAttribute('aria-label');
       assert(label?.startsWith('Wind') === true, `Unexpected wind channel label: ${label}`);
       assert((await column.getByRole('slider', { name: 'Wind height' }).getAttribute('aria-valuetext'))?.length, 'The wind height has no value text');
@@ -290,7 +290,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     });
 
     await run('surface, AGL and lift heights reuse the resident field', async () => {
-      const column = page.locator('.u2-wind'), range = column.getByRole('slider', { name: 'Wind height' });
+      const column = page.locator('.sh-wind'), range = column.getByRole('slider', { name: 'Wind height' });
       const before = numericRequests.length;
       await column.getByRole('button', { name: 'Wind at the surface', exact: true }).click();
       assert(await range.getAttribute('aria-valuenow') === '0', 'The surface did not select');
@@ -298,7 +298,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       for (let step = 0; step < 8; step++) await page.keyboard.press('ArrowUp');
       assert(await range.getAttribute('aria-valuenow') === '8', 'Eight steps up did not reach the eighth rung');
       assert((await range.getAttribute('aria-valuetext'))?.includes('AGL') === true, 'AGL value text is missing');
-      assert(await column.locator('.u2-wind-pill').isVisible(), 'The pill does not show a height between the ends');
+      assert(await column.locator('.sh-wind-pill').isVisible(), 'The pill does not show a height between the ends');
       await column.getByRole('button', { name: 'Wind at top of lift', exact: true }).click();
       assert(await range.getAttribute('aria-valuenow') === await range.getAttribute('aria-valuemax'), 'Top of lift did not select the top of the ladder');
       await column.getByRole('button', { name: 'Wind at the surface', exact: true }).click();
@@ -372,7 +372,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     }, false);
 
     await run('unit switch updates the wind height label', async () => {
-      const column = page.locator('.u2-wind'), range = column.getByRole('slider', { name: 'Wind height' }), unit = column.locator('.u2-wind-pill > span');
+      const column = page.locator('.sh-wind'), range = column.getByRole('slider', { name: 'Wind height' }), unit = column.locator('.sh-wind-pill > span');
       const before = numericRequests.length;
       await range.focus();
       await page.keyboard.press('ArrowUp');
@@ -435,7 +435,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         const layout = await page.evaluate(() => {
           // A named function in this callback is rewritten to call __name, which the page does not define.
           const targets = [
-            ['column', '.u2-wind-col'],
+            ['column', '.sh-wind-col'],
             ['trigger', '#toggle-wind'],
             ['rail', '#right-rail'],
             ['dock', '#field-row'],

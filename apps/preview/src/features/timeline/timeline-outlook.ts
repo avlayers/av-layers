@@ -29,12 +29,12 @@ export function outlookChips(days: readonly DayGroup[], frames: readonly Timelin
   const classified = new Map(classifyForecastDays([...frames, ...tail], index => index < frames.length, timeZone).map(day => [day.day, day]));
   const chip = (group: DayGroup): Chip => {
     const day = classified.get(group.day);
-    return { ...group, outlook: day?.kind === 'outlook', afternoon: !!(group.indices.length && day?.afternoon),
+    return { ...group, outlook: day?.kind === 'outlook',
       tail: day?.tail.map(index => ({ id: tail[index - frames.length]!.id, ms: Date.parse(tail[index - frames.length]!.validTime) })) ?? [] };
   };
   const more = link ? linkDay(frames, timeZone) : null;
   return [...days.map(chip), ...[...classified.values()].filter(day => day.kind === 'outlook' && !day.map.length).map(day => chip({ day: day.day, indices: [] })),
-    ...more ? [{ day: more, indices: [], outlook: true, link: true, afternoon: false, tail: [] }] : []];
+    ...more ? [{ day: more, indices: [], outlook: true, link: true, tail: [] }] : []];
 }
 
 /** An outlook chip's accessible name, its `title`, and its change mark (`data-shift`) on a day that changed. */

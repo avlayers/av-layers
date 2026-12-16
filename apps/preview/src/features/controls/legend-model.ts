@@ -20,7 +20,6 @@ import type { RasterSelection } from '../../channels/overlay-state';
 export interface LegendStop { readonly color: string; readonly label: string }
 export interface LegendModel {
   readonly title: string;
-  readonly unitLabel: string;
   readonly stops: readonly LegendStop[];
   readonly reference: string;
   readonly noLift: string;
@@ -66,7 +65,6 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
     const publishedGround = !themeOption(theme).remap && lift.publishedGroundColors;
     return {
       title,
-      unitLabel: `Dry top ${altitudeUnit}`,
       stops,
       reference: '',
       noLift: publishedGround ? 'No lift: ground colours' : 'No lift: clear',
@@ -75,7 +73,6 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
   }
   return {
     title,
-    unitLabel: `${shortLayerName(layer, descriptor)} ${palette.units}`,
     stops,
     reference: '',
     noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : '',
@@ -105,7 +102,6 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
   return {
     title: `${shortLayerName(layer, descriptor)} (${shown.unit})`,
-    unitLabel: `${shortLayerName(layer, descriptor)} ${shown.unit}`,
     stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${text(value)}+` : text(value) })),
     reference: help,
     // Climb stays clear up to the net climb its ramp first draws.
@@ -125,7 +121,7 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSyste
     ? `Gust limit ${displayedGustSpeed(STAR_GUST_LIMIT_KMH / KPH_PER_MPS, units)} ${windSpeedUnitLabel(units)}`
     : '';
   return {
-    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff, banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
+    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, reference: scalarHelp(layer, build), noLift: '', cutoff, banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
@@ -159,7 +155,6 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     ? `Lines ${text(record.lines[0]!)} / bold ${text(record.lines.at(-1)!)} ${shown.unit}` : '';
   return {
     title: `${name} (${shown.unit})`,
-    unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
     // Cloud base's title already says MSL; its key carries only the marks.
     reference: layer === 'surface-lcl-msl' ? '' : scalarHelp(layer, build),
@@ -211,4 +206,12 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
 export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
   if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence' || displayed.layer === 'surface-lcl-msl') return null;
   return !notes.convergence ? NO_LINES : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
+}
+
+/** A ramp's stops as one CSS gradient, left to right. */
+export function spectrumGradientCss(stops: readonly LegendStop[]): string {
+  if (!stops.length) return 'transparent';
+  if (stops.length === 1) return stops[0]!.color;
+  const parts = stops.map((stop, index) => `${stop.color} ${Math.round((index / (stops.length - 1)) * 1000) / 10}%`);
+  return `linear-gradient(90deg, ${parts.join(', ')})`;
 }

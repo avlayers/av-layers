@@ -43,9 +43,9 @@ function letterOf(event: KeyboardEvent): string | null {
 }
 
 /**
- * Keyboard shortcuts and outside-press dismissal; `SHORTCUT_LIST` names every key. Escape closes
+ * Keyboard shortcuts and outside-press dismissal; the `?` sheet (`shell/help.tsx`) names every key. Escape closes
  * the top popover, then goes back one level on the point. Single-character keys (fields, layers, units, opacity, peek, search,
- * themes, the point view) can be turned off from the `?` list; Escape, the arrows (hours) and Page
+ * themes, the point view) can be turned off from the `?` sheet; Escape, the arrows (hours) and Page
  * Up/Down (days) always work. A key whose target this view lacks says why. Closing a point opened
  * from the keyboard returns focus to where F was pressed.
  */

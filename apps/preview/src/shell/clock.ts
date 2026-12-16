@@ -1,5 +1,5 @@
 import { localMs, nextDay } from '@av/client';
-import { starSwatch } from '../layers/bands';
+import { starFigure, starSwatch } from '../layers/bands';
 import { localTimeFromMs, nearestFrameIndexForDay } from '../features/timeline/day-scale';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import type { CompactTimeline, CompactTimelineOptions, StarPaint } from '../features/timeline/timeline-types';
@@ -148,12 +148,17 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
   function build(): void {
     // A focused day keeps the keyboard across the redraw.
-    const focused = week.contains(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.day : undefined;
+    const chipKeyOf = (chip: HTMLElement) => `${chip.dataset.day}${'link' in chip.dataset ? ' link' : ''}`;
+    const focused = week.contains(doc.activeElement) ? chipKeyOf(doc.activeElement as HTMLElement) : undefined;
     track.replaceChildren();
     week.replaceChildren(bracket);
     chips = []; placedDay = ''; metrics = null;
     const days = win.days;
-    host.toggleAttribute('data-off', win.off());
+    const off = win.off();
+    host.toggleAttribute('data-off', off);
+    tape.tabIndex = off ? -1 : 0;
+    tape.setAttribute('aria-disabled', String(off));
+    tape.setAttribute('aria-busy', String(paint?.state === 'loading'));
     if (!days.length) { originMs = endMs = 0; place(); if (focused !== undefined) tape.focus({ preventScroll: true }); return; }
     originMs = localMs(days[0]!.day, 0, win.timeZone);
     endMs = localMs(nextDay(days.at(-1)!.day), 0, win.timeZone);
@@ -192,6 +197,8 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       const button = el(doc, 'button', 'ck-chip');
       button.type = 'button';
       button.dataset.day = chip.day;
+      button.dataset.chip = String(chips.length);
+      button.disabled = off;
       const lane = el(doc, 'span', 'ck-lane'), start = localMs(chip.day, 0, win.timeZone), end = localMs(nextDay(chip.day), 0, win.timeZone);
       button.append(lane, el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : dayName(chip.day, 2)));
       if (chip.outlook || chip.link) {
@@ -216,7 +223,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
         hazardMarks(lane, chipStars.hazards);
       });
     }
-    if (focused !== undefined) (chips.find(chip => chip.dataset.day === focused) ?? tape).focus({ preventScroll: true });
+    if (focused !== undefined) (chips.find(chip => chipKeyOf(chip) === focused) ?? tape).focus({ preventScroll: true });
     place();
   }
 
@@ -229,7 +236,9 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       dayText.textContent = `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`;
       timeText.textContent = formatsNow.time.format(ms);
       utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
-      tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}`);
+      const stars = paint?.stars.get(frame.id);
+      const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} stars` : '';
+      tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${rating}`);
       tape.setAttribute('aria-valuenow', String(index));
       tape.setAttribute('aria-valuemin', '0');
       tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
@@ -237,10 +246,13 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       now.disabled = current < 0 || current === index;
     } else {
       dayText.textContent = timeText.textContent = utcText.textContent = '';
+      tape.setAttribute('aria-valuetext', 'No forecast time');
+      tape.setAttribute('aria-valuenow', '0');
+      tape.setAttribute('aria-valuemax', '0');
       now.disabled = true;
     }
     const selectedDay = win.selectedDay(), geo = measure();
-    if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) chip.toggleAttribute('data-selected', chip.dataset.day === selectedDay); rove(); cells(selectedDay); }
+    if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) { const on = chip.dataset.day === selectedDay && !('link' in chip.dataset); chip.toggleAttribute('data-selected', on); if (on) chip.setAttribute('aria-current', 'date'); else chip.removeAttribute('aria-current'); } rove(); cells(selectedDay); }
     if (geo) {
       const half = geo.tape / 2 / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
       const left = Math.max(geo.start, at(needleMs - half)), right = Math.min(geo.end, at(needleMs + half));
@@ -411,14 +423,15 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   }
   /** One tab stop on the week bar, and Now out of the tab order while it is hidden. */
   function rove(): void {
-    for (const chip of chips) chip.tabIndex = chip.dataset.day === placedDay ? 0 : -1;
+    for (const chip of chips) chip.tabIndex = 'selected' in chip.dataset ? 0 : -1;
   }
   /**
    * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram, as on the
    * compact rail. A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
    */
   function pressChip(button: HTMLElement | null, history: 'push' | 'replace' = 'push'): void {
-    const chip = button && win.chips.find(candidate => candidate.day === button.dataset.day);
+    if (win.off()) return;
+    const chip = button && win.chips[Number(button.dataset.chip)];
     if (!chip || !button) { settle(win.sceneIndex, history); return; }
     if (chip.link || chip.outlook) {
       settle(win.sceneIndex, history);
@@ -445,7 +458,8 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   };
   const key = (event: KeyboardEvent) => {
     if (win.off() || event.altKey || event.ctrlKey || event.metaKey) return;
-    const index = win.selectedIndex, group = win.selectedGroup();
+    // Mid-glide the read row is still on its way: a key steps from the hour already chosen.
+    const index = motion && !owed && !drag ? win.sceneIndex : win.selectedIndex, group = win.selectedGroup();
     const next = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? stepFrameIndex(win.frames, index, -1) : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? stepFrameIndex(win.frames, index, 1)
       : event.key === 'PageUp' ? stepDayIndex(win.frames, index, -1, win.timeZone) : event.key === 'PageDown' ? stepDayIndex(win.frames, index, 1, win.timeZone)
       : event.key === 'Home' ? group?.indices[0] ?? -1 : event.key === 'End' ? group?.indices.at(-1) ?? -1 : -1;
@@ -531,7 +545,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
     setShowing(text) { if (!destroyed) { note.textContent = text; note.hidden = !text; } },
     setStars(stars) { if (!destroyed) { paint = stars; build(); } },
-    refreshPreviews() { if (!destroyed) warm(); },
+    rewarm() { if (!destroyed) warm(); },
     destroy() {
       if (destroyed) return;
       destroyed = true;

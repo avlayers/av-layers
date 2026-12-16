@@ -321,7 +321,7 @@ function Grip({ sheet, opened, onSheet }: { sheet: Sheet; opened: Sheet; onSheet
   const step = (by: number) => { const next = HEIGHTS[Math.max(0, Math.min(2, HEIGHTS.indexOf(sheet) + by))]!; if (next !== sheet) onSheet(next); };
   const tap = () => onSheet(sheet === 'peek' ? opened : 'peek');
   return (
-    <button type="button" class="route-grip" aria-label="Profile height" aria-valuetext={SHEET_WORD[sheet]}
+    <button type="button" class="route-grip" aria-label={`Profile height: ${SHEET_WORD[sheet]}`}
       onPointerDown={event => { from.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture?.(event.pointerId); }}
       onPointerUp={event => {
         const start = from.current; from.current = null;

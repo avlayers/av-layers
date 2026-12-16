@@ -97,7 +97,7 @@ vi.mock('../features/location/location-controller', () => ({ createLocationContr
 vi.mock('../shell/clock', () => ({
   createTapeTimeline(_host: unknown, options: CompactTimelineOptions) {
     timelineOptions = options;
-    return { update() {}, setMapCenter() {}, setOffsetMinutes() {}, pause() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
+    return { update() {}, setMapCenter() {}, setTimeZone() {}, setReadiness() {}, setHighlightedDays() {}, setShowing() {}, setStars() {}, rewarm() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
   }
 }));
 

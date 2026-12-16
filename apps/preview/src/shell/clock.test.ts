@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import type { DayPreviewSource } from '../features/timeline/timeline-types';
 import { createTapeTimeline } from './clock';
 
 const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 13, CENTRE = 195;
@@ -45,7 +44,7 @@ function world(options: { link?: boolean } = {}) {
     timeZone: 'UTC',
     onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
     onLinkDay(day) { opened.push(day); },
-    preview: { draw: () => 'unavailable', prefer: (indices: readonly number[]) => { warmed.push([...indices]); } } as unknown as DayPreviewSource
+    preview: { prefer: (indices: readonly number[]) => { warmed.push([...indices]); } }
   });
   show(selected);
   const tape = host.querySelector<HTMLElement>('.ck-tape')!, week = host.querySelector<HTMLElement>('.ck-week')!, track = host.querySelector<HTMLElement>('.ck-track')!;

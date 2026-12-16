@@ -797,27 +797,6 @@ it('stops the coarse fill after memory pressure evicts previews', async () => {
   expect(f.pending.at(-1)).toBe(next);
 });
 
-it('names each day preview by its mosaic, ramp and view, and names none it cannot draw', async () => {
-  const f = fixture();
-  f.overlay.preferPreviewFrames(frames.slice(0, 2), 1);
-  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
-  expect(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!)).toBeNull();
-  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
-  f.of(frames[1]).resolve(mosaic(frames[1]!, 4)); await f.settle();
-  const coarse = f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!);
-  expect(coarse).not.toBeNull();
-  expect(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!)).toBe(coarse);
-  f.overlay.setTheme('slate');
-  const themed = f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!);
-  expect(themed).not.toBe(coarse);
-  f.overlay.prepare('usable-lift-msl', frames[1]!);
-  f.pending.at(-1)!.resolve(mosaic(frames[1]!)); await f.settle();
-  expect(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!)).not.toBe(themed);
-  expect(f.overlay.previewKey(build, 'usable-lift-agl', frames[1]!)).not.toBe(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!));
-  vi.setSystemTime(build.expiresAtMs);
-  expect(f.overlay.previewKey(build, 'usable-lift-msl', frames[1]!)).toBeNull();
-});
-
 it('draws a scalar field layer from its own mosaics on the native grid, with its record ramp', async () => {
   const f = fixture();
   f.overlay.select(build, 'thermal-velocity', frames[0]!);

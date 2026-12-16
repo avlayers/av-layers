@@ -1,31 +1,28 @@
 @layer features {
-  /* The Key popover above the dock: opacity, AGL/MSL, the colour scale and the overlay keys. */
-  .ribbon-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .ribbon-scale { display: flex; height: 23px; padding-top: 2px; }
+  /* The Field's key, in the Key sheet: notes, the captioned ramp, opacity and switches as rows, then the overlay keys. */
+  .ribbon-key-body, .capsule-popover-controls { display: contents; }
+  .ribbon-key-body > p { order: -3; margin: 0 0 6px; font-size: var(--av-type-2); line-height: 1.4; color: var(--av-text-soft); }
+  .ribbon-key-body > p:has(strong) { order: 0; margin: 14px 0 0; }
+  .capsule-popover-scale { order: -2; margin: 6px 0 4px; }
+  .ribbon-title, .mini-scale-block .mini-scale-label { margin: 0 0 6px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .ribbon-scale { display: flex; height: 36px; }
   .ribbon-stop { flex: 1 1 0; position: relative; min-width: 0; }
-  .ribbon-stop span:first-child { display: block; height: 7px; background: var(--swatch-bg); }
-  .ribbon-stop:first-child span:first-child { border-radius: 2px 0 0 2px; }
-  .ribbon-stop:last-child span:first-child { border-radius: 0 2px 2px 0; }
-  .ribbon-stop span:last-child { position: absolute; top: 10px; left: 0; font-size: 0.56rem; line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .ribbon-stop span:first-child { display: block; height: 14px; background: var(--swatch-bg); }
+  .ribbon-stop:first-child span:first-child { border-radius: 7px 0 0 7px; }
+  .ribbon-stop:last-child span:first-child { border-radius: 0 7px 7px 0; }
+  .ribbon-stop span:last-child { position: absolute; top: 20px; left: 0; font-size: var(--av-type-1); line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .ribbon-stop:last-child span:last-child { left: auto; right: 0; }
   .ribbon-scale[data-banded] .ribbon-stop:last-child span:last-child { left: 0; right: auto; }
-  .ribbon-key-body {
-    left: 0;
-    bottom: calc(100% + 8px);
-    width: min(296px, calc(100vw - 24px));
-    /* Never taller than the room above the dock, so it can't run off the top of a short screen. */
-    max-height: min(62dvh, 420px, calc(100dvh - var(--dock-clearance, 0px) - 16px));
-    padding: 10px 11px;
-  }
-  .mini-scale-block { margin: 6px 0 8px; padding-top: 6px; border-top: 1px solid var(--av-border-subtle); }
-  .mini-scale-block .mini-scale-label { margin: 0 0 4px; font-size: 0.66rem; font-weight: 650; color: var(--av-text-muted); }
-  .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ribbon-veil { margin: 2px 0 0; }
+  .mini-scale-block { margin: 14px 0 0; }
+  .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--av-type-2); color: var(--av-text-soft); }
+  .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px 12px; }
   .mini-scale-row + .mini-scale-label { margin-top: 7px; }
-  .mini-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.66rem; font-variant-numeric: tabular-nums; }
+  .mini-chip { display: inline-flex; align-items: center; gap: 6px; font-size: var(--av-type-2); font-variant-numeric: tabular-nums; }
   .mini-bolt, .mini-diamond { width: 12px; height: 12px; }
   .mini-bolt { fill: var(--swatch-bg); stroke: var(--swatch-ink); stroke-width: 0.09; stroke-linejoin: round; paint-order: stroke; }
   .mini-chip[data-lightning] svg { width: 14px; height: 14px; }
-  .mini-chip i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; border: 1px solid var(--av-swatch-edge); background: var(--swatch-bg); }
+  .mini-chip i { display: inline-block; width: 18px; height: 12px; border-radius: 4px; border: 1px solid var(--av-swatch-edge); background: var(--swatch-bg); }
   .mini-line { width: 18px; height: 4px; overflow: visible; }
   .mini-line line { stroke: var(--swatch-bg); stroke-linecap: round; }
   .mini-line .mini-line-halo { stroke: var(--swatch-ink); }
@@ -40,46 +37,18 @@
     cursor: pointer;
   }
   .key-action:hover:not(:disabled) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  .capsule-popover-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 8px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--av-border-subtle);
-  }
-  .capsule-popover-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .capsule-opacity-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .capsule-opacity-title {
-    font-size: 0.69rem;
-    font-weight: 650;
-    color: var(--av-text-muted);
-  }
-  .capsule-popover-scale { padding-top: 1px; }
-  .ribbon-veil { margin: 4px 0 0; }
-  .ribbon-veil .mini-chip i { width: 18px; height: 10px; }
 
-  /* AGL | MSL inside the Key. */
-  .reference { display: flex; border: 1px solid var(--av-border); border-radius: 5px; }
-  .reference[hidden] { display: none; }
-  .reference :focus-visible { outline-offset: var(--av-focus-inset); }
-  .ref { min-height: 24px; padding: 4px 8px; border: 0; background: transparent; color: inherit; font-size: 0.63rem; font-weight: 650; cursor: pointer; }
-  .ref:first-child { border-radius: 4px 0 0 4px; }
-  .ref + .ref { border-left: 1px solid var(--av-border-subtle); border-radius: 0 4px 4px 0; }
-  .ref[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-  .lift-units { font-size: 0.69rem; font-weight: 700; }
-  .opacity-label { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; font: 0.81rem/1 ui-sans-serif, system-ui, sans-serif; }
-  .opacity { width: 100%; min-width: 24px; height: 22px; margin: 0; accent-color: var(--av-accent); }
-  .opacity-readout { min-width: 28px; font-size: 0.63rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-  /* Touch has no keyboard: the `?` list is hidden there too (right-rail.css). */
-  @media (hover: none) and (pointer: coarse) { .legend-shortcuts { display: none; } }
+  /* Opacity and Ascent only: 48 px rows, the second a switch. */
+  .capsule-opacity-row {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; border-bottom: 1px solid var(--av-border-subtle);
+    font-size: var(--av-type-3); font-weight: 650; color: var(--av-text-strong);
+  }
+  .capsule-opacity-title { flex: none; }
+  .opacity { flex: 1; min-width: 24px; height: 22px; margin: 0; accent-color: var(--av-accent); }
+  .opacity-readout { min-width: 3em; font-size: var(--av-type-2); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .capsule-opacity-row:not(.opacity-label) { justify-content: space-between; cursor: pointer; }
+  .capsule-opacity-row:not(.opacity-label) input { position: relative; order: 1; flex: none; width: 34px; height: 20px; margin: 0; appearance: none; border-radius: 10px; background: var(--av-surface-track); cursor: pointer; transition: background var(--av-fast) var(--av-ease); }
+  .capsule-opacity-row:not(.opacity-label) input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--av-halo); box-shadow: var(--av-shadow-raised); transition: transform var(--av-fast) var(--av-ease); }
+  .capsule-opacity-row:not(.opacity-label) input:checked { background: var(--av-accent); }
+  .capsule-opacity-row:not(.opacity-label) input:checked::after { transform: translateX(14px); }
 }

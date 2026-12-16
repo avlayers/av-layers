@@ -221,14 +221,3 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   out[offset + 3] = Math.round(alpha);
 }
 
-/** Texel-space rectangle drawn into a target image. */
-interface TexelCrop { x: number; y: number; width: number; height: number }
-
-/** Colours `crop` of a picture into `target`, sampling each pixel centre. */
-export function colourMosaic(picture: NumericPicture, ramp: Uint8Array, target: ImageData, crop: TexelCrop): void {
-  const { width, height, data } = target;
-  for (let row = 0; row < height; row++) {
-    const y = crop.y + (row + 0.5) * crop.height / height;
-    for (let column = 0; column < width; column++) colourTexel(picture, crop.x + (column + 0.5) * crop.width / width, y, ramp, data, (row * width + column) * 4, column, height - 1 - row);
-  }
-}

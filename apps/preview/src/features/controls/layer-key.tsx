@@ -1,28 +1,22 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { precipWindowHours, type PinnedBuild, type UnitSystem } from '@av/client';
-import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { Glyph } from '../../ui/glyphs';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_POINTS, BOLT_RIM, LIGHTNING_BOLT_PX, LIGHTNING_DIAMOND_PX, LIGHTNING_RIM_PX } from '../sky/bolt-shape';
-import type { AltitudeReference } from '../../layers/registry';
-import { isLiftLayer, liftLayerFor } from '../../layers/registry';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
-import { overlayStatus } from './notices-model';
-import { fieldOf, referenceOff } from './field-overlays';
+import { fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
-interface DockProps {
+interface KeyProps {
   readonly build: PinnedBuild | null;
   readonly frame: string | null;
   readonly layer: LayerId | null;
   readonly theme: MapTheme;
-  readonly liftVisible: boolean;
   readonly cloudsVisible: boolean;
   readonly coarseClouds?: boolean;
   readonly rainVisible: boolean;
@@ -33,62 +27,20 @@ interface DockProps {
   readonly onShowConvergence?: () => void;
   /** Why the pilot's chosen field is not drawn on this build, or why Cloud base draws nothing in view; empty otherwise. */
   readonly fieldNote: string;
-  /** The Field draws nothing in view for a reason the note gives: the strip and key swatch mute. */
-  readonly drawsNothing?: boolean;
   readonly ascentOnly: boolean;
   /** Convergence lines draw: the Convergence key lists their levels. */
   readonly linesVisible: boolean;
   readonly units: UnitSystem;
-  readonly reference: AltitudeReference;
-  /** Why AGL/MSL does not apply to the shown Field; the switch stays in place, dimmed. */
-  readonly referenceOff: string | null;
-  readonly onHint?: (text: string) => void;
   readonly disabled: boolean;
   readonly opacity: number;
-  readonly scaleWidth: number;
-  readonly scaleText: string;
-  readonly frameStatus: string;
-  readonly quality: string;
-  readonly onReference: (reference: AltitudeReference) => void;
-  readonly onPrepareLayer: (layer: 'lift' | LayerId) => void;
   readonly onOpacity: (value: number) => void;
   readonly onOpacityStart: () => void;
   readonly onOpacityReset: () => void;
   readonly onAscentOnly: (ascentOnly: boolean) => void;
 }
 
-interface ResolvedDockProps extends DockProps {
+interface ResolvedKeyProps extends KeyProps {
   readonly model: LegendModel | null;
-  readonly unitLabel: string;
-}
-
-function ReferenceToggle(props: {
-  layer: LayerId | null;
-  reference: AltitudeReference;
-  referenceOff: string | null;
-  disabled: boolean;
-  onReference: (reference: AltitudeReference) => void;
-  onPrepareLayer: (layer: 'lift' | LayerId) => void;
-}) {
-  const prepareLift = (reference: AltitudeReference) => { if (props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); };
-  return (
-    <div id="reference" class="reference" role="group" aria-label="Altitude reference" hidden={props.referenceOff !== null}>
-      {(['agl', 'msl'] as const).map(reference => (
-        <button
-          key={reference}
-          id={`ref-${reference}`}
-          type="button"
-          class="ref"
-          aria-pressed={props.reference === reference}
-          disabled={props.disabled}
-          onPointerEnter={() => prepareLift(reference)}
-          onFocus={() => prepareLift(reference)}
-          onPointerDown={() => prepareLift(reference)}
-          onClick={() => props.onReference(reference)}
-        >{reference.toUpperCase()}</button>
-      ))}
-    </div>
-  );
 }
 
 function ScaleStops(props: { model: LegendModel }) {
@@ -144,7 +96,7 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
   };
 }
 
-function LayerKeyBody(props: ResolvedDockProps) {
+function LayerKeyBody(props: ResolvedKeyProps) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
   const rainStops = themeOption(props.theme).rainLegend;
@@ -154,19 +106,8 @@ function LayerKeyBody(props: ResolvedDockProps) {
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
-    <div class="ribbon-key-body pop-body">
+    <div class="ribbon-key-body">
       <div class="capsule-popover-controls">
-        <div class="capsule-popover-row">
-          <span class="lift-units">{props.unitLabel}</span>
-          <ReferenceToggle
-            layer={props.layer}
-            reference={props.reference}
-            referenceOff={props.referenceOff}
-            disabled={props.disabled}
-            onReference={props.onReference}
-            onPrepareLayer={props.onPrepareLayer}
-          />
-        </div>
         <label class="opacity-label capsule-opacity-row" aria-label="Layer opacity">
           <span class="capsule-opacity-title">Opacity</span>
           <input
@@ -190,7 +131,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
         {props.model?.ascentOnly !== undefined ? (
           <label id="ascent-only" class="capsule-opacity-row">
             <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-            <span>Ascent only <kbd>S</kbd></span>
+            <span>Ascent only</span>
           </label>
         ) : null}
       </div>
@@ -262,7 +203,6 @@ function LayerKeyBody(props: ResolvedDockProps) {
       {props.isobarsVisible ? (
         <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
-      <p class="legend-shortcuts"><kbd>?</kbd> shortcuts</p>
     </div>
   );
 }
@@ -308,49 +248,23 @@ function cachedLegendModel(
   return model;
 }
 
-const DAY_VIEWS: readonly { readonly mode: PointViewMode; readonly label: string; readonly glyph: 'day' | 'days' }[] = [
-  { mode: '1d', label: '1 day', glyph: 'day' },
-  { mode: '3d', label: '3 days', glyph: 'days' }
-];
-
-/** The Windgram's 1 day | 3 days switch, on the day row's top edge; CSS shows it while the Windgram has day views. */
-export function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (mode: PointViewMode) => void }) {
-  return (
-    <div class="day-views" role="group" aria-label="Windgram days" hidden={props.hidden}>
-      {DAY_VIEWS.map(view => (
-        <button key={view.mode} type="button" class="day-view" aria-label={view.label} data-short={view.mode} aria-pressed={props.mode === view.mode} onClick={() => props.onMode?.(view.mode)}>
-          <Glyph id={view.glyph} width={view.glyph === 'day' ? 9 : 13} height={11} /><span>{view.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** What the key shows for the store's picture: the drawn layer, its ramp, notes and the overlay keys. */
-function dockProps(store: PreviewStore, commands: PreviewCommands): ResolvedDockProps {
+function dockProps(store: PreviewStore, commands: PreviewCommands): ResolvedKeyProps {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
-  const windActive = intent.windVisible && store.view.wind.value.supported;
-  const refOff = referenceOff(intent.customLayer, windActive, typeof intent.windHeight === 'number');
-  const props: DockProps = {
+  const props: KeyProps = {
     build: displayed?.build ?? null, frame: displayed?.frame ?? forecast.selectedFrame ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
-    liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
+    cloudsVisible: intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: notes.field || cloudNote, drawsNothing: !notes.field && !!cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
-    reference: refOff !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference,
-    referenceOff: refOff,
-    onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
-    scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: overlayStatus(store.view).frameStatus, quality: overlay.quality ?? 'none',
-    onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,
+    fieldNote: notes.field || cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
+    disabled: controlsDisabled(forecast), opacity: intent.opacity, onOpacity: commands.setOpacity,
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible);
-  const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
-  const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
-  return { ...props, model, unitLabel };
+  return { ...props, model };
 }
 
 /** The layer key alone (ramp stops, opacity, notes, the overlay keys), for a host with its own trigger. */

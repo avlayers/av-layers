@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
-import { DayViewSwitch } from '../features/controls/bottom-dock';
-import { PeekButton } from '../features/controls/field-row';
+import { PeekButton } from '../features/controls/peek-button';
+import { DayViewSwitch } from '../features/point/day-view-switch';
 import { ModelPicker } from '../features/controls/model-picker';
 import { overlayStatus } from '../features/controls/notices-model';
 import { Toasts } from '../features/controls/toasts';
@@ -46,7 +46,7 @@ function TopRight({ store, commands, help, onSettings, onHelp }: { store: Previe
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
   const alert = packsFailed.value && packsProgress.value === null;
   return (
-    <aside id="right-rail" class="right-rail u2-rail" aria-label="Search and settings">
+    <aside id="right-rail" class="right-rail sh-rail" aria-label="Search and settings">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
       <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <div class="map-zoom glass" role="group" aria-label="Map zoom">
@@ -68,7 +68,7 @@ function TopRight({ store, commands, help, onSettings, onHelp }: { store: Previe
 function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, location = store.view.location.value;
   return (
-    <div class="u2-tools" role="group" aria-label="Map tools">
+    <div class="sh-tools" role="group" aria-label="Map tools">
       <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}>
         <Glyph id="locate" width={21} height={21} />
       </button>
@@ -87,8 +87,8 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
   const grip = useRef<{ y: number; id: number } | null>(null);
   const toggle = () => { if (point.expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
   return (
-    <section class="u2-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
-      <button type="button" class="u2-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
+    <section class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
+      <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
         onPointerDown={event => { grip.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture(event.pointerId); }}
         onPointerUp={event => {
           const start = grip.current; grip.current = null;
@@ -105,7 +105,7 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
       </button>
       <PointCard store={store} commands={commands} />
       <PointPanel store={store} commands={commands} />
-      <div class="u2-place-bar" hidden={!point.expanded}>
+      <div class="sh-place-bar" hidden={!point.expanded}>
         <div id="windgram-bar" class="windgram-bar" />
         <DayViewSwitch mode={intent.pointViewMode} hidden={!point.expanded} onMode={commands.setPointViewMode} />
       </div>
@@ -147,20 +147,19 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} />{wide ? dock : null}</div></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} onSettings={() => setSheet('settings')} onHelp={open => setSheet(now => open ? 'help' : now === 'help' ? null : now)} />
-      <div id="map-controls" class="map-controls u2-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>
-        <div class="u2-float">
+      <div id="map-controls" class="map-controls sh-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>
+        <div class="sh-float">
           <MapTools store={store} commands={commands} />
           <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${notices.scaleWidth}px` }}>{notices.scaleText}</p>
           <WindColumn store={store} commands={commands} />
         </div>
-        <div id="map-dock" class="u2-stack">
+        <div id="map-dock" class="sh-stack">
           {wide ? null : dock}
           <PlaceSheet store={store} commands={commands} />
-          <footer class="u2-clock"><ClockRamp store={store} /><div id="compact-timeline" class="compact-timeline-host" /></footer>
+          <footer class="sh-clock"><ClockRamp store={store} /><div id="compact-timeline" class="compact-timeline-host" /></footer>
           <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>
         </div>
       </div>
-      {/* The wind controller's own slider host; the wind column drives the same commands. */}
       {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
       {sheets && sheet === 'key' ? <sheets.KeySheet store={store} commands={commands} onClose={close} /> : null}
       {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}

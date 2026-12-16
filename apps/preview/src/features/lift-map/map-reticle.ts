@@ -47,7 +47,7 @@ export function reticleParts(readout: NumericReadout | null, sample: { u: number
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);
   const wind = speed === null ? '' : swatchHtml(`${speed} ${windSpeedUnitLabel(units)}`, swatch) + (flow!.directionDeg === null ? '' : `<span>${compassPoint(flow!.directionDeg)}</span>`);
-  // Top of lift with no lift shows surface wind, tagged as the ground's.
+  // Top of lift with no lift shows surface wind, tagged SFC.
   const baseTag = !wind ? '' : sample?.surface ? compactWindHeight('surface', units) : height !== 'surface' ? compactWindHeight(height, units) : '';
   const tag = baseTag && typeof height === 'number' && reference === 'msl' ? `${baseTag} MSL` : baseTag;
   return {

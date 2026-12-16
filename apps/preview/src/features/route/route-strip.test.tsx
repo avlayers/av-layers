@@ -180,7 +180,7 @@ it('steps the profile height from the grip: tap folds and restores, a drag steps
   const key = (grip: HTMLElement, name: string) => { const event = new win.Event('keydown', { bubbles: true }); Object.assign(event, { key: name }); grip.dispatchEvent(event as unknown as Event); };
   try {
     let grip = show('half');
-    expect(grip.getAttribute('aria-valuetext')).toBe('small');
+    expect(grip.getAttribute('aria-label')).toBe('Profile height: small');
     drag(grip, 3);
     expect(sheet).toHaveBeenLastCalledWith('peek');
     grip = show('peek');

@@ -52,8 +52,8 @@ export interface WindWiring {
   /** Installs wind once the build carries map wind data. */
   syncSupport(): void;
   syncReservation(): void;
-  /** Applies a wind control change; `commit` also saves it and writes the URL, and `'defer'` leaves intent, channels and URL to the caller. */
-  set(state: WindState, commit?: boolean | 'defer'): void;
+  /** Applies a wind control change; it is saved, and `'defer'` leaves intent, channels and URL to the caller. */
+  set(state: WindState, commit?: true | 'defer'): void;
   /** Syncs an `AGL <-> MSL` reference change (and optional translated numeric height) across wind controls and session. */
   setReference(reference: WindReference, previousReference: WindReference, nextHeight?: WindHeight): void;
   /** Applies wind state restored from history. */
@@ -146,19 +146,19 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     replacementFailed: () => view.overlay.value.replacementFailed
   });
 
-  const set = (state: WindState, commit: boolean | 'defer' = true): void => {
+  const set = (state: WindState, commit: true | 'defer' = true): void => {
     const cur = intent(), previousHeight = cur.windHeight, ref = cur.reference;
     const fixedWindHeight = ref === 'agl' && typeof state.height === 'number' ? state.height : cur.fixedWindHeight;
     const fixedMslWindHeight = ref === 'msl' && typeof state.height === 'number' ? state.height : cur.fixedMslWindHeight;
-    if (commit !== 'defer') {
+    if (commit === true) {
       writer.intent({
         windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
         ...(fixedMslWindHeight !== undefined ? { fixedMslWindHeight } : {}),
-        ...(commit && state.visible ? { peeking: false } : {})
+        ...(state.visible ? { peeking: false } : {})
       });
     }
-    if (commit) preferences.setWind(state, fixedWindHeight, fixedMslWindHeight, ref);
-    if (commit !== 'defer') options.syncChannels();
+    preferences.setWind(state, fixedWindHeight, fixedMslWindHeight, ref);
+    if (commit === true) options.syncChannels();
     syncReservation();
     session.heightChanged(previousHeight, ref);
     session.update();
@@ -242,7 +242,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
           return wind.status === 'valid' && flow.speedMps !== null ? { mps: flow.speedMps, fromDeg: flow.directionDeg ?? 0 } : null;
         }
       };
-    },
-
+    }
   };
 }

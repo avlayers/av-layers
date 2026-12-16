@@ -54,7 +54,7 @@ import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
-import { singleKeysEnabled } from '../features/controls/shortcut-list';
+import { singleKeysEnabled } from '../features/controls/single-keys';
 import { apiBaseUrl, offlineFixture, type Services } from './services';
 import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
@@ -177,8 +177,8 @@ export function createPreviewApp(options: {
       syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); readout?.refresh(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
-    // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
-    const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
+    // The frames to prepare are ranked again as each overview frame lands, not only when the overlay's own state changes.
+    const onPreviewsChanged = () => live.timeline?.rewarm();
     // Lift and scalar-field layers draw from numeric map-data (`services.mapSource`) on the GPU; other layers and builds without readable map-data use the palette raster.
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
@@ -360,8 +360,8 @@ export function createPreviewApp(options: {
         prefer(indices) { applyPreferred(indices); }
       }
     });
-    // Previews follow the view once it settles; repainting every card on each move frame costs more than it shows.
-    map.on('moveend', () => live.timeline?.refreshPreviews?.());
+    // The frames to prepare follow the view once it settles.
+    map.on('moveend', () => live.timeline?.rewarm());
     // The regional rail's link to the GFS outlook shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
     ctx.lifecycle.signal.addEventListener('abort', onNetworkChange(() => applyPreferred(preferredIndices)), { once: true });
@@ -615,7 +615,7 @@ export function createPreviewApp(options: {
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),
       palette: () => bandSwatches(ctx.intent().theme),
-      apply: paint => live.timeline?.setStars?.(paint)
+      apply: paint => live.timeline?.setStars(paint)
     });
     let starsBuild: unknown = null;
     signal.addEventListener('abort', effect(() => {

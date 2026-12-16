@@ -2,9 +2,8 @@ import { useRef } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
-import { spectrumGradientCss } from '../features/controls/bottom-dock-model';
 import { convergenceLayer, fieldOf, FIELDS, ROW_FIELDS } from '../features/controls/field-overlays';
-import { fieldNotes, legendModel } from '../features/controls/legend-model';
+import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { liftLayerFor } from '../layers/registry';
@@ -27,7 +26,7 @@ function fieldRamp(store: PreviewStore, field: Choice): string | null {
 /** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden. */
 export function ClockRamp({ store }: { store: PreviewStore }) {
   const intent = store.view.intent.value, fill = fieldRamp(store, intent.requestedLayer ?? 'lift');
-  return <i class="u2-clock-ramp" data-muted={intent.liftVisible && !intent.peeking ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
+  return <i class="sh-clock-ramp" data-muted={intent.liftVisible && !intent.peeking ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
 /**
@@ -47,7 +46,7 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
     const channel = WEATHER_CHANNELS[key], active = on && !intent.peeking && !disabled, state = active ? sky[key] : undefined;
     const away = state === 'unavailable' ? `${channel.title} unavailable here` : null;
     return (
-      <button key={key} id={channel.id} type="button" class="u2-dock-btn" data-elsewhere={away ? '' : undefined}
+      <button key={key} id={channel.id} type="button" class="sh-dock-btn" data-elsewhere={away ? '' : undefined}
         aria-pressed={active} aria-busy={state === 'loading' || undefined} aria-label={channel.title} aria-description={away ?? undefined}
         title={away ? `${away} (${channel.shortcut})` : `${channel.title} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
         onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) commands.prepareWeatherChannel(key); }}
@@ -58,16 +57,17 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
   };
 
   return (
-    <div id="field-row" class="u2-dock" role="group" aria-label="Forecast field and overlays">
-      <div id="layer-picker" class="u2-fields" role="group" aria-label="Forecast field">
+    <div id="field-row" class="sh-dock" role="group" aria-label="Forecast field and overlays">
+      <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shown, record = fieldButton(field), fill = ramp(field);
           return (
-            <button key={field} type="button" class="u2-dock-btn u2-field" data-field={field} data-elsewhere={has ? undefined : ''}
+            <button key={field} type="button" class="sh-dock-btn sh-field" data-field={field} data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-label={record.title} title={record.shortcut ? `${record.title} (${record.shortcut})` : record.title}
               aria-description={selected && !has ? notes.field : undefined} aria-keyshortcuts={record.shortcut} disabled={disabled}
               onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
               onPointerDown={event => {
+                press.current = null;
                 if (disabled || event.pointerType !== 'touch') return;
                 if (has) commands.prepareLayer(field);
                 const held = { field, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(record.title); }, PRESS_MS) };
@@ -83,18 +83,18 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
                 if (selected) onKey(); else commands.selectLayer(field);
               }}>
               {field === 'star-rating' ? <Glyph id="star" class="star-glyph" width={22} height={22} /> : record.glyph && <Glyph id={record.glyph} width={22} height={22} />}
-              <span class="u2-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
+              <span class="sh-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
             </button>
           );
         })}
       </div>
-      <i class="u2-dock-rule" aria-hidden="true" />
+      <i class="sh-dock-rule" aria-hidden="true" />
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
-      <button id="layers-open" type="button" class="u2-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && !available(expert) ? '' : undefined}
+      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && !available(expert) ? '' : undefined}
         aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} title="Layers" aria-pressed={expert ? true : undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
-        {expert ? <span class="u2-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
+        {expert ? <span class="sh-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
       </button>
     </div>
   );

@@ -25,7 +25,7 @@ it('colours a stronger wind by its tier, tags a wind above the ground, and drops
   expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 'surface', 'metric', undefined, 'msl')).toMatchObject({ tag: '' });
   expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 'lift', 'metric', undefined, 'msl')).toMatchObject({ tag: 'TOL' });
   // Top of lift with no lift reads surface wind.
-  expect(reticleParts(null, { ...southWest, surface: true }, 'lift', 'metric')).toMatchObject({ tag: 'ground' });
+  expect(reticleParts(null, { ...southWest, surface: true }, 'lift', 'metric')).toMatchObject({ tag: 'SFC' });
   expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial').wind).toContain('12 mph');
   expect(reticleParts(reading('usable-lift-agl', 2150), null, 'lift', 'metric')).toMatchObject({ wind: '', tag: '', fromDeg: null, arrow: null });
 });

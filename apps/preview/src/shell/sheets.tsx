@@ -6,10 +6,9 @@ import { packsFailed, packsHeld, packsOpen, packsProgress } from '../app/pack-wi
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
-import { spectrumGradientCss } from '../features/controls/bottom-dock-model';
-import { LayerKey } from '../features/controls/bottom-dock';
+import { LayerKey } from '../features/controls/layer-key';
 import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, ROW_FIELDS } from '../features/controls/field-overlays';
-import { fieldNotes, legendModel } from '../features/controls/legend-model';
+import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { packsSupported } from '../features/packs/pack-flag';
@@ -35,19 +34,18 @@ function Sheet({ id, title, rail, onClose, children }: { id: string; title: stri
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
     if (!el) return;
     el.focus({ preventScroll: true });
-    const off = register(el, onClose);
+    const off = register(el, onClose, true);
     return () => { off(); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
   }, [onClose]);
   return (
     <>
-      {/* The press that closes the sheet lands here, so it neither moves the map nor opens a point. */}
-      <div class="u2-scrim" onClick={onClose} />
-      <section ref={sheet} id={id} class="u2-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-        <header class="u2-sheet-head">
+      <div class="sh-scrim" onClick={onClose} />
+      <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-label={title} tabIndex={-1}>
+        <header class="sh-sheet-head">
           <h2>{title}</h2>
-          <button type="button" class="u2-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
+          <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
         </header>
-        <div class="u2-sheet-body">{children}</div>
+        <div class="sh-sheet-body">{children}</div>
       </section>
     </>
   );
@@ -112,7 +110,7 @@ export function KeySheet({ store, commands, onClose }: Props) {
   const requested = intent.requestedLayer ?? 'lift';
   return (
     <Sheet id="key-sheet" title={fieldButton(requested).title} onClose={onClose}>
-      <div class="u2-key">
+      <div class="sh-key">
         <LayerKey store={store} commands={commands} />
         {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave,
           forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave)) : null}
@@ -169,7 +167,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
         </button>
       ) : null}
       <button id="help-open" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
-      <details class="u2-fold more-about" onToggle={event => {
+      <details class="sh-fold more-about" onToggle={event => {
         if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('../features/controls/about').then(module => setAbout(() => module.About), () => {});
       }}>
         <summary class="more-row"><Glyph id="model" width={20} height={20} /><span class="more-row-label">About</span></summary>

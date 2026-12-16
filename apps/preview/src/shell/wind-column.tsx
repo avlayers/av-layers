@@ -19,7 +19,7 @@ function Reference({ store, commands }: { store: PreviewStore; commands: Preview
   const drawn = store.view.overlay.value.displayed?.layer ?? null;
   const prepareLift = (next: 'agl' | 'msl') => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
   return (
-    <div class="u2-ref" role="group" aria-label="Altitude reference">
+    <div class="sh-ref" role="group" aria-label="Altitude reference">
       {off ? <span id="reference-off" class="sr-only">{off}</span> : null}
       {(['agl', 'msl'] as const).map(next => (
         <button key={next} type="button" aria-pressed={reference === next} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
@@ -43,7 +43,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const track = useRef<HTMLDivElement>(null);
   const set = (next: WindHeight) => {
     if (!wind.supported) { commands.hint(NO_WIND); return; }
-    if (next !== height || !intent.windVisible) commands.setWind({ style: intent.windStyle, visible: true, paused: intent.windPaused, height: next });
+    if (next !== height || !on) commands.setWind({ style: intent.windStyle, visible: true, paused: intent.windPaused, height: next });
     commands.showReticle?.();
   };
   // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
@@ -63,16 +63,16 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const status = on ? WIND_STATUS_LABELS[wind.status] : '';
   const channel = WEATHER_CHANNELS.wind;
   return (
-    <div class="u2-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''} data-status={wind.status}>
+    <div class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''} data-status={wind.status}>
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
-      <output class="u2-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
+      <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
         title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>
         {typeof height === 'number' ? <><b>{windStopLabel(height, units)}</b><span>{unit} {refLabel}</span></> : null}
       </output>
       <Reference store={store} commands={commands} />
-      <div class="u2-wind-col">
-        <button type="button" class="u2-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>TOL</span></button>
-        <div ref={track} class="u2-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
+      <div class="sh-wind-col">
+        <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>TOL</span></button>
+        <div ref={track} class="sh-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
           aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={ladder.indexOf(height)} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
           onPointerDown={event => { if (disabled || event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event); }}
           onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) fromPointer(event); }}
@@ -81,16 +81,16 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             if (!by || disabled) return;
             event.preventDefault(); event.stopPropagation(); step(by);
           }}>
-          <i class="u2-wind-rail" aria-hidden="true" />
+          <i class="sh-wind-rail" aria-hidden="true" />
           {stops.map((stop, rung) => (
-            <i key={stop} class="u2-wind-rung" data-major={ticks.includes(rung) ? '' : undefined} style={{ '--at': at(rung) }} aria-hidden="true">
+            <i key={stop} class="sh-wind-rung" data-major={ticks.includes(rung) ? '' : undefined} style={{ '--at': at(rung) }} aria-hidden="true">
               {ticks.includes(rung) ? <span>{tick(stop)}</span> : null}
             </i>
           ))}
-          {index >= 0 ? <i class="u2-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
+          {index >= 0 ? <i class="sh-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
         </div>
-        <button type="button" class="u2-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
-        <button id={channel.id} type="button" class="u2-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
+        <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
+        <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
           aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
           title={wind.supported ? `${channel.title} (${channel.shortcut})` : NO_WIND} aria-keyshortcuts={channel.shortcut} disabled={disabled}
           onPointerEnter={event => { if (event.pointerType !== 'touch' && !intent.windVisible) commands.prepareWeatherChannel('wind'); }}

@@ -95,7 +95,7 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
 
 it('keys CAPE by band in J/kg and names the model\'s parcel', () => {
   const key = (model: 'gfs' | 'icon-eu') => legendModel(fixtureBuild({ model, layers: ['usable-lift-msl', 'usable-lift-agl', 'cape-jkg'] }), 'cape-jkg', 'imperial')!;
-  expect(key('gfs')).toMatchObject({ title: 'CAPE (J/kg)', unitLabel: 'CAPE J/kg', reference: 'Convective energy, surface parcel', banded: true });
+  expect(key('gfs')).toMatchObject({ title: 'CAPE (J/kg)', reference: 'Convective energy, surface parcel', banded: true });
   expect(key('gfs').stops.map(stop => stop.label)).toEqual(['250', '500', '1k', '1.5k', '2k', '3k', '4k']);
   expect(key('gfs').veil).toBeUndefined();
   expect(key('icon-eu').reference).toBe('Convective energy, mixed-layer');
@@ -145,7 +145,7 @@ it('keys Lift from the inputs the map paints: ground colours only for MSL on a t
   const free = legendModel(builds.rasterFree, 'usable-lift-msl', 'metric', 'classic')!;
   expect(free.stops).toHaveLength(PALETTES.lift.colors.length);
   expect(free.stops.map(stop => stop.color)).toEqual([...PALETTES.lift.colors]);
-  expect(free).toMatchObject({ title: 'Dry top (m MSL)', unitLabel: 'Dry top m', noLift: 'No lift: ground colours' });
+  expect(free).toMatchObject({ title: 'Dry top (m MSL)', noLift: 'No lift: ground colours' });
 });
 
 it('keys Cloud base in m MSL or ft MSL to the hundred, with its marks and no help line', () => {
