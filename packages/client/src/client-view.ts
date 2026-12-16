@@ -232,23 +232,21 @@ export function launchGustKmh(mps: number): number {
   return mps * 3.6;
 }
 
-/** Gust time support in hours: interval span for `interval-maximum`, `0` for `valid-time`, or null when unknown or invalid. */
-function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
-  const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
+function windowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }, layer: 'wind-gust-10m' | 'precip-rate', interval: string): number | null {
+  const support = build.manifest.descriptors?.layers?.[layer]?.timeSupport;
   if (support === 'valid-time') return 0;
-  if (support !== 'interval-maximum') return null;
+  if (support !== interval) return null;
   const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
   return Number.isFinite(hours) && hours > 0 ? hours : null;
 }
 
+/** Gust time support in hours: interval span for `interval-maximum`, `0` for `valid-time`, or null when unknown or invalid. */
+export const gustWindowHours = (build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null =>
+  windowHours(build, frame, 'wind-gust-10m', 'interval-maximum');
+
 /** Precipitation time support in hours: interval span for `interval-mean`, `0` for `valid-time`, or null when unknown or invalid. */
-export function precipWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
-  const support = build.manifest.descriptors.layers['precip-rate']?.timeSupport;
-  if (support === 'valid-time') return 0;
-  if (support !== 'interval-mean') return null;
-  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
-  return Number.isFinite(hours) && hours > 0 ? hours : null;
-}
+export const precipWindowHours = (build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null =>
+  windowHours(build, frame, 'precip-rate', 'interval-mean');
 
 const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
 const MIN_ALOFT_HAZARD_MPS = (STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh) / KPH_PER_MPS;

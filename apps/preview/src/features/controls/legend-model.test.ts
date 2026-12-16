@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, PALETTES } from '@av/contracts/layers';
+import { displayedGustSpeed, KPH_PER_MPS } from '@av/contracts/units';
+import { STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import { THEME_OPTIONS } from '../../themes/registry';
 import type { LayerId } from '@av/contracts/layers';
 import { NORTHERN_LAMBERT } from '~tests/lambert-fixtures';
@@ -84,7 +86,11 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
     expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
     expect(model).toMatchObject({ noLift: '', cutoff: 'Gust limit 36 km/h', banded: true });
   }
-  expect(legendModel(build, 'star-rating', 'imperial', 'stone')!.cutoff).toBe('Gust limit 22 mph');
+  // Derived from STAR_GUST_ANCHORS[2] ([36, 1]) via displayedGustSpeed (rounds up: 36 km/h -> 23 mph).
+  expect(legendModel(build, 'star-rating', 'imperial', 'stone')!.cutoff).toBe(
+    `Gust limit ${displayedGustSpeed(STAR_GUST_ANCHORS[2][0] / KPH_PER_MPS, 'imperial')} mph`
+  );
+  expect(legendModel(build, 'star-rating', 'imperial', 'stone')!.cutoff).toBe('Gust limit 23 mph');
 });
 
 it('keys CAPE by band in J/kg and names the model\'s parcel', () => {

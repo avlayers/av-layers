@@ -665,3 +665,80 @@ it('reports Hazard split and renders the day hazard badge in peak mode when a cl
 
   comparison.close();
 });
+
+it('subtracts gustWindowExcessKmh before testing gust split while displaying raw gust values (#944 SC-08)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const iso = '2026-12-13T12:00:00.000Z';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => iso
+  });
+  comparison.show(host, [DAY], 'UTC');
+
+  const withGustSupport = (
+    row: ModelDaysRow,
+    timeSupport: 'valid-time' | 'interval-maximum',
+    intervalStart: string,
+    intervalEnd: string
+  ): ModelDaysRow => {
+    if (row.state !== 'ready') return row;
+    Object.assign(row.build.manifest, {
+      descriptors: { layers: { 'wind-gust-10m': { timeSupport } } },
+      frames: [{ id: 'f0', validTime: iso, intervalStart, intervalEnd }]
+    });
+    return row;
+  };
+
+  // GFS instant 22 km/h (excess 0 -> 22) vs ICON-EU 3h interval-maximum 34 km/h (excess 6 -> 28).
+  // Raw delta is 12 km/h (>= 10), but normalised delta is 6 km/h (< 10) -> no false gust split.
+  const gfs22 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 22 / 3.6 }), v9Build);
+  const icon34 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 34 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    withGustSupport(ready('gfs', 2.0, 600 * MIN, gfs22, { hours: { [iso]: hourSample(iso, 2.0, 5, gfs22) } }), 'valid-time', iso, iso),
+    withGustSupport(ready('icon-eu', 2.1, 600 * MIN, icon34, { hours: { [iso]: hourSample(iso, 2.1, 5, icon34) } }), 'interval-maximum', '2026-12-13T09:00:00.000Z', iso)
+  ]);
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+
+  // GFS instant 20 km/h (excess 0 -> 20) vs ICON-EU 3h interval-maximum 38 km/h (excess 6 -> 32).
+  // Normalised delta is 12 km/h (>= 10) -> Split, and displayed spread keeps the raw values (20–38 km/h).
+  const gfs20 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 20 / 3.6 }), v9Build);
+  const icon38 = assessHour(starHour(3, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': 38 / 3.6 }), v9Build);
+  calls[0]!.onRows!([
+    withGustSupport(ready('gfs', 2.0, 600 * MIN, gfs20, { hours: { [iso]: hourSample(iso, 2.0, 5, gfs20) } }), 'valid-time', iso, iso),
+    withGustSupport(ready('icon-eu', 2.1, 600 * MIN, icon38, { hours: { [iso]: hourSample(iso, 2.1, 5, icon38) } }), 'interval-maximum', '2026-12-13T09:00:00.000Z', iso)
+  ]);
+  expect(host.querySelector('.model-compare-summary')?.getAttribute('data-severity')).toBe('split');
+  expect([...host.querySelectorAll('.model-compare-spread')].map(n => n.textContent)).toEqual(['Gusts 20–38 km/h']);
+
+  comparison.close();
+});
+
+it('omits the disagreement summary when the selected day is not among the shown days (#944 SC-11)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  // Selected time is on 2026-12-15, which is not in shown days [2026-12-13].
+  const selectedIso = '2026-12-15T12:00:00.000Z';
+  const day0Iso = '2026-12-13T12:00:00.000Z';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => selectedIso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
+  const storm = assessHour(starHour('hazard', 'storm', 0, { ...cleanLayers, 'storm-level': 3 }), v9Build);
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN, clean, { hours: { [day0Iso]: hourSample(day0Iso, 2.0, 4, clean) } }),
+    ready('icon-eu', 2.5, 600 * MIN, storm, { hours: { [day0Iso]: hourSample(day0Iso, 2.5, 4, storm) } })
+  ]);
+  // Must NOT fall back to day 0's hazard split in either Selected Hour or Daily Peak mode.
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+  host.querySelector<HTMLButtonElement>('button.model-compare-mode[data-mode="peak"]')!.click();
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+
+  comparison.close();
+});

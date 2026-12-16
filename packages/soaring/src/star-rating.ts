@@ -18,7 +18,12 @@ const STAR_FACTORS = [
 export type StarFactor = (typeof STAR_FACTORS)[number];
 /** Weather flags carried above the reason code: a storm nearby, unstable air, rain. */
 export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
-/** Check bits carried above the flags: wind hazards and wind-profile missing (v8+), low-cloud deck (v13+/v15+), 15 km boundary-incomplete and hazard-input-missing (v15+). */
+/**
+ * Check bits carried above the flags: wind hazards and wind-profile missing (v8+), low-cloud deck (v13+/v15+),
+ * 15 km boundary-incomplete and hazard-input-missing (v15+).
+ * Bit budget: `starReasonCode` packs into signed Int16 (<= 32767) in route packs; bits 8–14 are full (max 32752),
+ * so adding bit 7 (128) overflows Int16 and requires widening the wire encoding first.
+ */
 export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8,
   STAR_CHECK_LOW_CLOUD = 16, STAR_CHECK_BOUNDARY_INCOMPLETE = 32, STAR_CHECK_HAZARD_INPUT_MISSING = 64;
 const STAR_REASON_FLAG_SHIFT = 5, STAR_REASON_CHECK_SHIFT = 8;
@@ -119,8 +124,6 @@ export interface StarRating {
 const KMH = 3.6;
 /** Low-cloud deck corroboration bounds: below min(usableLiftTop, terrain + 1500 m) with >= 75% low cover or >= 85% total cover + multi-level deck. */
 const LOW_CLOUD_DECK_MAX_AGL_M = 1500, LOW_CLOUD_DECK_PERCENT = 75, LOW_CLOUD_FALLBACK_TOTAL_PERCENT = 85;
-/** The gust anchors' first km/h and the one where launches turn off (`launchFit`). */
-const [[GUST_FIRST_KMH], , [GUST_OFF_KMH]] = A.gust;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const finite = (x: number | null | undefined): x is number => typeof x === 'number' && Number.isFinite(x);
 const factorIndex = (factor: StarFactor): number => STAR_FACTORS.indexOf(factor);
@@ -139,7 +142,7 @@ function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[])
 }
 
 /** km/h a gust published as the maximum over `windowH` hours exceeds the gust at an instant (0 for an instant). */
-const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
+export const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
 
 /** Stars as stored: an exact 0.05 step at or below `r`. */
 export const storedStars = (r: number): number => Math.floor(r * 20 + 1e-6) / 20;
@@ -222,7 +225,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
   // gust, so at 36 km/h and above every model reads the raw launch gust.
   const excess = gustWindowExcessKmh(model.gustWindowH);
   const convective = Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh);
-  const taper = gust === null ? 0 : clamp01((GUST_OFF_KMH - gust) / (GUST_OFF_KMH - GUST_FIRST_KMH));
+  const [[gustFirst], , [gustOff]] = A.gust;
+  const taper = gust === null ? 0 : clamp01((gustOff - gust) / (gustOff - gustFirst));
   const capB = gust === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gust - taper * (excess + convective)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.

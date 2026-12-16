@@ -364,4 +364,41 @@ describe('star rating pass', () => {
     const safeSlot = sparseCoverageLookup(cropped.coverage, 4, 3)!.offset;
     expect(decodeStarReason(croppedFields['star-rating-reason']!.values[safeSlot]!).checks & STAR_CHECK_BOUNDARY_INCOMPLETE).toBe(0);
   });
+
+  it('matches exact Euclidean 15 km boundary-incomplete checks via not-ready mask dilation for interior holes and wrapLongitude (#944 SC-10)', () => {
+    // 10×9 grid at 0.05° (~5.55 km/cell -> 15 km disc reaches 2 cells orthogonally and diagonally: sqrt(2^2+1^2)*5.55=12.4 km <= 15 km, sqrt(2^2+2^2)*5.55=15.7 km > 15 km).
+    const dx = 0.05;
+    const makeGridTest = (wrapLongitude: boolean) => {
+      const grid = latlon({ width: 10, height: 9, lat0: 0.4, dx, dy: -dx, wrapLongitude });
+      // Drop one interior cell at (5, 4) and one near the seam at (0, 4) to exercise both interior holes and longitudinal wrap.
+      const dropped = new Set([4 * 10 + 5, 4 * 10 + 0]);
+      const active = Uint32Array.from({ length: 90 }, (_, idx) => idx).filter(idx => !dropped.has(idx));
+      const frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', 12, 1);
+      const aux = (value: number): AuxField => ({ values: new Float32Array(active.length).fill(value), missing: new Uint8Array(active.length) });
+      frame.precipitationMmPerHour!.fill(0);
+      frame.auxSurface = { u10mMps: aux(2), v10mMps: aux(0), gust10mMps: aux(4), pblHeightM: aux(800), capeJkg: aux(600), cloudLowPct: aux(0), cloudTotalPct: aux(0) };
+      frame.auxLevels = { rhPercent: [50, 50, 50].map(aux), uWindMps: [3, 3, 3].map(aux), vWindMps: [0, 0, 0].map(aux) };
+      const mask = cellMask(grid);
+      const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'c'.repeat(64), output: mask.output, halo: mask.halo });
+      const fields = deriveFrame(frame, mask, { layers: ['star-rating', 'star-rating-reason'], nativeCoverage: coverage, starModel: PARAMETERISED });
+      const isIncomplete = (x: number, y: number) => {
+        const slot = sparseCoverageLookup(coverage, x, y)!.offset;
+        return (decodeStarReason(fields['star-rating-reason']!.values[slot]!).checks & STAR_CHECK_BOUNDARY_INCOMPLETE) !== 0;
+      };
+      // (3,4) is 2 cells (~11.1 km <= 15 km) west of interior hole (5,4) -> incomplete.
+      expect(isIncomplete(3, 4)).toBe(true);
+      // (7,4) is 2 cells (~11.1 km <= 15 km) east of interior hole (5,4) -> incomplete.
+      expect(isIncomplete(7, 4)).toBe(true);
+      // (3,2) is (2,2) cells (~15.7 km > 15 km) from hole (5,4) and 2 cells from y=0? Wait: y=2 has y-ry = 0 >= 0, and x=3 has x-rx = 1 >= 0 -> complete!
+      expect(isIncomplete(3, 2)).toBe(false);
+      // (8,4) is 2 cells west across the dateline from hole (0,4) when wrapLongitude, and 2 cells from eastern edge otherwise.
+      // At (8,4), x+rx = 10 >= width when !wrapLongitude (edge clip -> incomplete); when wrapLongitude, (0,4) is 2 cells east across seam -> incomplete!
+      expect(isIncomplete(8, 4)).toBe(true);
+      // (8,6) is 2 cells from y=8 (y+ry = 8 < 9) and 3 cells (~16.6 km) from (5,4) and > 15 km from (0,4):
+      // complete when wrapLongitude (no edge clip, no hole within 15 km), incomplete when !wrapLongitude (clips eastern edge x+2 = 10 >= 10).
+      expect(isIncomplete(8, 6)).toBe(!wrapLongitude);
+    };
+    makeGridTest(false);
+    makeGridTest(true);
+  });
 });
