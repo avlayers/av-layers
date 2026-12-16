@@ -89,7 +89,11 @@ function subsidenceVelocityMps(
   return w === null ? NaN : Math.max(0, -w);
 }
 
-type VelocityProfile = { readonly nodes: readonly FieldNode[]; readonly gaps: readonly (readonly [number, number])[] };
+type VelocityProfile = {
+  readonly nodes: readonly FieldNode[];
+  readonly gaps: readonly (readonly [number, number])[];
+  readonly minAltitudeM?: number;
+};
 
 function contourVerticalVelocityGrid(args: {
   profiles: readonly (VelocityProfile | null)[];
@@ -121,7 +125,8 @@ function contourVerticalVelocityGrid(args: {
   const sampleHourW = (idx: number, z: number) => {
     const prof = profiles[clamp(idx, 0, n - 1)];
     if (!prof) return 0;
-    const { nodes, gaps } = prof;
+    const { nodes, gaps, minAltitudeM } = prof;
+    if (minAltitudeM !== undefined && z <= minAltitudeM) return 0;
     if (z < nodes[0]!.altitudeM || z > nodes.at(-1)!.altitudeM) return 0;
     for (let g = 0; g < gaps.length; g++) {
       if (z > gaps[g]![0] && z < gaps[g]![1]) return NaN;
@@ -264,13 +269,19 @@ export function buildInversionAndCloudDeckPaths(args: {
       gaps,
       altitudeM => ({ altitudeM, value: NaN }),
     );
+    const subMinAltitudeM = convectiveBlTopM + 20;
+    const rawSubNodes = levels.map(l => ({ altitudeM: l.heightM, value: subsidenceVelocityMps(l, convectiveBlTopM, lapseNodes) }));
+    if (rawSubNodes.some(n => n.altitudeM > subMinAltitudeM) && !rawSubNodes.some(n => Math.abs(n.altitudeM - subMinAltitudeM) < 1e-3)) {
+      rawSubNodes.push({ altitudeM: subMinAltitudeM, value: 0 });
+      rawSubNodes.sort((a, b) => a.altitudeM - b.altitudeM);
+    }
     const subNodes = withHeightGaps(
-      levels.map(l => ({ altitudeM: l.heightM, value: subsidenceVelocityMps(l, convectiveBlTopM, lapseNodes) })),
+      rawSubNodes,
       gaps,
       altitudeM => ({ altitudeM, value: NaN }),
     );
     wProfilesByHour.push(waveNodes.length ? { nodes: waveNodes, gaps } : null);
-    subProfilesByHour.push(subNodes.length ? { nodes: subNodes, gaps } : null);
+    subProfilesByHour.push(subNodes.length ? { nodes: subNodes, gaps, minAltitudeM: subMinAltitudeM } : null);
   }
 
   const waveMap = contourVerticalVelocityGrid({

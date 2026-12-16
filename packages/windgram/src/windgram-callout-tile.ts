@@ -121,9 +121,9 @@ export const tile2x2Renderer = {
 
         const conditions = tileConditions(reading, useTol);
         const wind = paintWindCell(el, reading, unitSystem);
-        const displayClimbMps = paintClimbCell(el, reading, conditions, useTol, unitSystem);
+        const climb = paintClimbCell(el, reading, conditions, useTol, unitSystem);
         const sky = paintSkyCell(el, reading, conditions, useTol, unitSystem);
-        paintWeatherCell(el, reading, conditions, useTol, unitSystem, { ...sky, ...wind, displayClimbMps });
+        paintWeatherCell(el, reading, conditions, useTol, unitSystem, { ...sky, ...wind, ...climb });
         const { hasRain } = conditions;
 
         const neededHeaderWidth = compactTime

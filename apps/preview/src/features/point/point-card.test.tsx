@@ -432,6 +432,8 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     const subGust = dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 });
     expect(subGust[0]).toBe(windSwatch(6)!.bg);
     expect(subGust[1]).toEqual(['22', 'km/h', 'G22']);
+    // Missing gust renders no G… text in the dial.
+    expect(dial({ windMps: 5, gustMps: null, launchGustKmh: null })[1]).toEqual(['18', 'km/h']);
     // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
     expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);

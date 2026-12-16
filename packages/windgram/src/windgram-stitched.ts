@@ -155,9 +155,12 @@ export function buildStitchedWindgramView(
     }
   });
 
-  // Layer inversions -> wave lift -> thermal climb domes -> missing masks cleanly.
+  // Layer inversions -> subsidence -> wave lift -> thermal climb domes -> missing masks cleanly.
   const rank = (cls: string) =>
-    cls.startsWith('wg-inversion-') ? 0 : cls.startsWith('wg-wave-') ? 1 : cls.startsWith('wg-climb-') ? 2 : 3;
+    cls.startsWith('wg-inversion-') ? 0
+      : cls.startsWith('wg-subsidence-') ? 1
+      : cls.startsWith('wg-wave-') ? 2
+      : cls.startsWith('wg-climb-') ? 3 : 4;
   const finalFields = asFields(fieldsByClass).sort((a, b) => rank(a.className) - rank(b.className));
 
   const avgColumnWidth = columnWidthCount > 0 ? sumColumnWidths / columnWidthCount : plotWidth / Math.max(1, viewHours.length);

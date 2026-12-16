@@ -783,6 +783,12 @@ it('flags sheared thermals on dry climbing hours and keeps displayed gust >= sus
   expect(card.gustMps).toBeCloseTo(6, 6);
   expect(card.launchGustKmh).toBeCloseTo(4.5 * 3.6, 6);
 
+  // Missing gust keeps gustMps and launchGustKmh null even when sustained wind is present.
+  const noGust = pointCardValues({ ...dryClimbing, layers: { ...dryClimbing.layers, 'wind-gust-10m': cell(null) } }, build);
+  expect(noGust.windMps).toBeCloseTo(6, 6);
+  expect(noGust.gustMps).toBeNull();
+  expect(noGust.launchGustKmh).toBeNull();
+
   // Suppressed when B/S > 0.35, raining, or climb < 0.2 m/s.
   expect(pointCardValues({ ...dryClimbing, derived: { buoyancyShearRatio: 0.36 } as never }, build).sheared).toBeUndefined();
   expect(pointCardValues({ ...dryClimbing, layers: { ...dryClimbing.layers, 'precip-rate': cell(0.2) } }, build).sheared).toBeUndefined();

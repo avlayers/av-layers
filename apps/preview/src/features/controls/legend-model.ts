@@ -116,7 +116,7 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
   const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(theme, scalarLayer(layer)!);
-  const cutoff = layer === 'star-rating' ? `Gust limit ${units === 'imperial' ? '22 mph' : '36 km/h'} · window-adjusted` : '';
+  const cutoff = layer === 'star-rating' ? `Gust limit ${units === 'imperial' ? '22 mph' : '36 km/h'}` : '';
   return {
     title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff, banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}

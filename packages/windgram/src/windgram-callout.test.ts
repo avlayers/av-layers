@@ -196,6 +196,12 @@ describe('Windgram callout', () => {
     t.paint({ ...shearedReading, estimatedClimbMps: 0.15 }, '400 m AGL', '1,900 m MSL');
     expect(t.text('tile-climb-sub')).toBe('▲ Thermal');
     expect(t.text('tile-hazard')).not.toContain('Sheared');
+    // Stable wave ascent aloft does not emit B/S Sheared in quadrant 4, and rain suppresses ▲ Sheared lift.
+    t.paint({ ...shearedReading, estimatedClimbMps: null, waveVelocityMps: 1.2 }, '1,500 m AGL', '3,000 m MSL');
+    expect(t.text('tile-climb-sub')).toBe('△ Model ascent');
+    expect(t.text('tile-hazard')).not.toContain('Sheared');
+    t.paint({ ...shearedReading, precipitationMmHr: 0.5 }, '400 m AGL', '1,900 m MSL');
+    expect(t.text('tile-climb-sub')).toBe('▲ Thermal');
   });
 
   it('counts touching and overlapping layers once and measures only a sampled gap', () => {
