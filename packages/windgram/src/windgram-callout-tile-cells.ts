@@ -197,7 +197,7 @@ export function paintClimbCell(
   } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
     displayClimbMps = estimatedClimbMps;
     thermalClimb = true;
-    if (shearedLift({ climbMps: estimatedClimbMps, buoyancyShearRatio: reading.buoyancyShearRatio, precipMmHr: precipMm })) {
+    if (shearedLift(estimatedClimbMps, reading.buoyancyShearRatio, precipMm)) {
       climbCaption = '▲ Sheared lift';
       climbSubClass = 'wg-tile-sub is-caution';
     } else {

@@ -58,13 +58,13 @@ it('preserves production solver bytes across valid and unavailable branches', ()
 
 describe('shearedLift', () => {
   it('flags dry climbing thermals at or below B/S 0.35 and suppresses on weak lift, rain, or missing input', () => {
-    expect(shearedLift({ climbMps: 0.2, buoyancyShearRatio: 0.35 })).toBe(true);
-    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: 0.2, precipMmHr: 0.04 })).toBe(true);
-    expect(shearedLift({ climbMps: 0.19, buoyancyShearRatio: 0.35 })).toBe(false);
-    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: 0.36 })).toBe(false);
-    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: 0.2, precipMmHr: 0.05 })).toBe(false);
-    expect(shearedLift({ climbMps: null, buoyancyShearRatio: 0.2 })).toBe(false);
-    expect(shearedLift({ climbMps: 1.5, buoyancyShearRatio: null })).toBe(false);
-    expect(shearedLift({ climbMps: NaN, buoyancyShearRatio: 0.2 })).toBe(false);
+    expect(shearedLift(0.2, 0.35)).toBe(true);
+    expect(shearedLift(1.5, 0.2, 0.04)).toBe(true);
+    expect(shearedLift(0.19, 0.35)).toBe(false);
+    expect(shearedLift(1.5, 0.36)).toBe(false);
+    expect(shearedLift(1.5, 0.2, 0.05)).toBe(false);
+    expect(shearedLift(null, 0.2)).toBe(false);
+    expect(shearedLift(1.5, null)).toBe(false);
+    expect(shearedLift(NaN, 0.2)).toBe(false);
   });
 });

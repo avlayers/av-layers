@@ -93,7 +93,7 @@ export function paintWeatherCell(
     const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
     return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');
   }
-  if (thermalClimb && !inSaturatedCloud && shearedLift({ climbMps: displayClimbMps, buoyancyShearRatio: reading.buoyancyShearRatio, precipMmHr: precipMm })) {
+  if (thermalClimb && !inSaturatedCloud && shearedLift(displayClimbMps, reading.buoyancyShearRatio, precipMm)) {
     return hazard('Sheared', 'caution');
   }
   if (reading.warmLayerAloft) return hazard('Warm aloft');

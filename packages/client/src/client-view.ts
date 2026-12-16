@@ -44,11 +44,9 @@ export function formatAltitude(meters: number | null, unitSystem: UnitSystem): s
 /** A climb rate in m/s, or ft/min rounded to 5 in imperial; '—' without one. */
 export function formatClimbRate(mps: number | null, unitSystem: UnitSystem, digits = 1): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  if (unitSystem === 'imperial') {
-    const fpm = Math.round(Math.abs(mps) / FEET_PER_MINUTE_TO_MPS / 5) * 5;
-    return `${formatNumber(mps < 0 && fpm > 0 ? -fpm : fpm)} ft/min`;
-  }
-  return `${formatNumber(mps, digits)} m/s`;
+  return unitSystem === 'imperial'
+    ? `${formatNumber(Math.round(mps / FEET_PER_MINUTE_TO_MPS / 5) * 5)} ft/min`
+    : `${formatNumber(mps, digits)} m/s`;
 }
 
 /** Recover fine terrain only from two valid values with the same sampled surface. */
@@ -404,7 +402,7 @@ export function pointCardValues(
   const bands = profileBandWinds(frame.profile, { ...wind, uMps: wind10mU, vMps: wind10mV }, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
   const gustMps = rawGustMps !== null && wind.speedMps !== null ? Math.max(rawGustMps, wind.speedMps) : rawGustMps;
   const climbMps = usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null;
-  const sheared = !noLift && shearedLift({ climbMps, buoyancyShearRatio: derived?.buoyancyShearRatio, precipMmHr });
+  const sheared = !noLift && shearedLift(climbMps, derived?.buoyancyShearRatio, precipMmHr);
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
     launchGustKmh: rawGustMps !== null ? launchGustKmh(rawGustMps) : null,
