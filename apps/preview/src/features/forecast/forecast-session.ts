@@ -155,10 +155,16 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     return true;
   }
   /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
-  function cacheBuild(fetched: PinnedBuild): void {
+  function cacheBuild(fetched: PinnedBuild, expectedBuildId?: string): void {
     const now = options.now();
-    if (!expired && !destroyed && fetched.expiresAtMs > now) {
-      cachedBuilds.set(buildCacheKey(fetched.manifest.model, fetched.manifest.buildId), { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
+    for (const [key, entry] of cachedBuilds) {
+      if (entry.cacheExpiresAtMs <= now || entry.build.expiresAtMs <= now) cachedBuilds.delete(key);
+    }
+    if (expired || destroyed || fetched.expiresAtMs <= now) return;
+    const entry = { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS };
+    cachedBuilds.set(buildCacheKey(fetched.manifest.model, fetched.manifest.buildId), entry);
+    if (expectedBuildId !== undefined && expectedBuildId !== fetched.manifest.buildId) {
+      cachedBuilds.set(buildCacheKey(fetched.manifest.model, expectedBuildId), entry);
     }
   }
   function cachedBuildFor(model: ModelId, catalogEntry: CatalogModelEntry | undefined, now: number): PinnedBuild | null {
@@ -201,11 +207,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (handedLatest?.model === model) {
       try {
         const handed = await untilAborted(handedLatest.result, reqOptions?.signal);
-        if (handed.expiresAtMs > options.now() && matchesCatalogEntry(handed, catalogEntry)) return handed;
+        if (handed.expiresAtMs > options.now()) {
+          if (!reqOptions?.signal?.aborted) cacheBuild(handed, catalogEntry?.latestBuildId);
+          return handed;
+        }
       } catch (error) { if (reqOptions?.signal?.aborted) throw error; }
     }
     const fetched = await api.latest(model, reqOptions);
-    if (!reqOptions?.signal?.aborted) cacheBuild(fetched);
+    if (!reqOptions?.signal?.aborted) cacheBuild(fetched, catalogEntry?.latestBuildId);
     return fetched;
   }
 
@@ -502,7 +511,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (destroyed) return;
       destroyed = true;
       clearHintTimer();
-      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); disposeExpiry(); hooks.stopTimer();
+      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); disposeExpiry(); hooks.stopTimer();
     },
     get build() { return build; },
     get selectedFrame() { return selectedFrame; },
