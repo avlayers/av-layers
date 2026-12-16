@@ -908,7 +908,8 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     act(() => { d30.click(); });
     expect(d30.getAttribute('aria-pressed')).toBe('true');
     expect(actions.scrub).toHaveBeenLastCalledWith(25_000);
-    const preview = host.querySelector('.route-sens-preview')!;
+    const preview = host.querySelector('.route-sensitivity > .route-sens-preview')!;
+    expect(preview).not.toBeNull();
     expect(preview.textContent).toContain('+30m');
     expect(preview.textContent).toContain('Leg 1');
     expect(preview.textContent).toContain('−22');
@@ -964,6 +965,96 @@ it('renders sensitivity strip and ±15m stepping inside #route-profile, suppress
     expect(groundHtml).toContain('aria-label="Speed mode"');
     expect(groundHtml).toContain('>Air</button><button type="button" aria-pressed="true">Ground</button>');
     expect(groundHtml).toMatch(/13:40–14:30/);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('keeps the sensitivity row mounted with aria-busy and disabled controls while a re-read is pending (#938)', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const startMs = Date.parse('2026-12-08T12:00:00Z');
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.45 }];
+  const length = cumulativeM(points).at(-1)!;
+  const profile: RouteProfile = {
+    points, cumulative: [0, length], startMs, speedMps: 25 / 3.6, speedMode: 'air', buildId: 'b',
+    legSpeedMps: [25 / 3.6], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples: [], values: [],
+    groundAt: [0, length], ground: Float32Array.of(500, 500), groundLow: Float32Array.of(500, 500), groundMid: Float32Array.of(500, 500), turnpointGround: [500, 500]
+  };
+  const scenarios: SensitivityScenario[] = [
+    {
+      id: 'delay30', available: true, verdict: { kind: 'headwind', leg: 0, mps: -6 },
+      startMs: startMs + 30 * 60_000, arrivalMs: startMs + 150 * 60_000,
+      focusAtM: 25_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+    },
+    { id: 'delay60', available: false },
+    {
+      id: 'slower', available: true, verdict: { kind: 'ceiling', m: 2100, cloudBase: false },
+      startMs, arrivalMs: startMs + 165 * 60_000,
+      focusAtM: 18_000, limitingLeg: 0, unforecastM: 0, stalled: false, speedMode: 'air'
+    }
+  ];
+  const actions = { stepStart: vi.fn(), scrub: vi.fn() } as unknown as RouteActions;
+  const drawStrip = (overrides: Partial<Parameters<typeof RouteStrip>[0]> = {}) => act(() => {
+    render(<RouteStrip
+      points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2200, cloudBase: false }} current taskBlocked={false} loading={false}
+      speedKmh={25} speedMode="air" units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame="f12"
+      hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f12', hour: 12, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]}
+      hoursStale={false} sensitivity={scenarios} canStepEarlier canStepLater actions={actions}
+      {...overrides}
+    />, host);
+  });
+  try {
+    // 1. Fresh state: row mounted, not busy, controls enabled, pill preview opens as child of .route-sensitivity.
+    drawStrip();
+    const row = () => host.querySelector('.route-sensitivity');
+    const earlier = () => host.querySelector<HTMLButtonElement>('[aria-label="15 minutes earlier"]');
+    const later = () => host.querySelector<HTMLButtonElement>('[aria-label="15 minutes later"]');
+    const d30 = () => host.querySelector<HTMLButtonElement>('[data-scenario="delay30"]');
+    expect(row()?.getAttribute('aria-busy')).toBeNull();
+    expect(earlier()?.disabled).toBe(false);
+    expect(later()?.disabled).toBe(false);
+    act(() => { d30()!.click(); });
+    expect(host.querySelector('.route-sensitivity > .route-sens-preview')).not.toBeNull();
+
+    // 2. Re-read starts (current=false, sensitivity=null): row stays mounted, aria-busy="true", steps & pills disabled, tone preserved, preview cleared.
+    drawStrip({ current: false, loading: true, sensitivity: null });
+    expect(row()).not.toBeNull();
+    expect(row()?.getAttribute('aria-busy')).toBe('true');
+    expect(earlier()?.disabled).toBe(true);
+    expect(later()?.disabled).toBe(true);
+    expect(d30()?.disabled).toBe(true);
+    expect(d30()?.getAttribute('data-tone')).toBe('warn');
+    expect(d30()?.getAttribute('aria-pressed')).toBe('false');
+    expect(host.querySelector('.route-sens-preview')).toBeNull();
+    expect(actions.scrub).toHaveBeenLastCalledWith(null);
+
+    // 3. Pending profile during load: row stays mounted and busy.
+    drawStrip({ current: true, loading: true, profile: { ...profile, pending: new Set([0]) }, sensitivity: null });
+    expect(row()).not.toBeNull();
+    expect(row()?.getAttribute('aria-busy')).toBe('true');
+    expect(earlier()?.disabled).toBe(true);
+    expect(later()?.disabled).toBe(true);
+
+    // 4. Wave mode still hides the row even with remembered scenarios.
+    drawStrip({ current: false, mode: 'wave', waveAvailable: true, wave: { build: null, frameId: 'f12', baseUrl: '' }, sensitivity: null });
+    expect(row()).toBeNull();
+
+    // 5. Returning to XC with fresh data clears aria-busy and re-enables controls.
+    drawStrip({ current: true, mode: 'xc', sensitivity: scenarios });
+    expect(row()?.getAttribute('aria-busy')).toBeNull();
+    expect(earlier()?.disabled).toBe(false);
+    expect(later()?.disabled).toBe(false);
+    expect(d30()?.disabled).toBe(false);
+
+    // 6. Out-of-horizon (profile=null) unmounts the row instead of showing stale scenarios.
+    drawStrip({ current: false, profile: null, sensitivity: null });
+    expect(row()).toBeNull();
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

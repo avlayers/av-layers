@@ -277,6 +277,35 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     assertRightRailClear(routeExpanded, `${tag} RoutePlanner expanded`);
     assertRouteStripLayout(routeExpanded, 'expanded', `${tag} RoutePlanner expanded`);
 
+    // Sensitivity row stays mounted across +15m re-reads and overlays its preview over the chart without shifting the strip or chart (#938).
+    await page.locator('.route-sensitivity').waitFor({ state: 'visible', timeout: timeoutMs });
+    await settleFrames(page);
+    const beforeSens = await readSnapshot(page);
+    const beforeChart = await page.locator('.route-profile').boundingBox();
+    assert(beforeSens.routeStrip !== null && beforeChart !== null, `${tag}: missing strip or chart box before sensitivity checks`);
+    const stepLater = page.locator('[aria-label="15 minutes later"]');
+    if (await stepLater.isEnabled()) {
+      await stepLater.tap();
+      const duringStrip = await page.locator('#route-strip').boundingBox();
+      const duringChart = await page.locator('.route-profile').boundingBox();
+      assert(duringStrip !== null && Math.abs(duringStrip.y - beforeSens.routeStrip.top) <= 1, `${tag}: #route-strip top shifted on +15m tap (${beforeSens.routeStrip.top.toFixed(1)} -> ${duringStrip?.y.toFixed(1)})`);
+      assert(duringChart !== null && Math.abs(duringChart.y - beforeChart.y) <= 1 && Math.abs(duringChart.height - beforeChart.height) <= 1, `${tag}: .route-profile box shifted on +15m tap`);
+      await page.waitForFunction(() => document.querySelector('.route-sensitivity')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: timeoutMs });
+      await settleFrames(page);
+    }
+    const availablePill = page.locator('.route-sens-pill:not(:disabled)').first();
+    if (await availablePill.count() > 0) {
+      await availablePill.tap();
+      await page.locator('.route-sensitivity > .route-sens-preview').waitFor({ state: 'visible', timeout: timeoutMs });
+      await settleFrames(page);
+      const previewStrip = await page.locator('#route-strip').boundingBox();
+      const previewChart = await page.locator('.route-profile').boundingBox();
+      assert(previewStrip !== null && Math.abs(previewStrip.y - beforeSens.routeStrip.top) <= 1, `${tag}: #route-strip top shifted on sensitivity pill tap (${beforeSens.routeStrip.top.toFixed(1)} -> ${previewStrip?.y.toFixed(1)})`);
+      assert(previewChart !== null && Math.abs(previewChart.y - beforeChart.y) <= 1 && Math.abs(previewChart.height - beforeChart.height) <= 1, `${tag}: .route-profile box shifted on sensitivity pill tap`);
+      await availablePill.tap();
+      await page.locator('.route-sens-preview').waitFor({ state: 'hidden', timeout: timeoutMs });
+    }
+
     // Tap .route-summary (on .route-distance to avoid .route-verdict's stopPropagation hint) -> toggles to peek.
     await page.locator('.route-summary .route-distance').tap();
     await page.waitForFunction(() => document.querySelector('#route-strip')?.getAttribute('data-sheet') === 'peek', undefined, { timeout: timeoutMs });
