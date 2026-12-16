@@ -7,7 +7,6 @@ import { DayViewSwitch } from '../features/controls/bottom-dock';
 import { PeekButton } from '../features/controls/field-row';
 import { ModelPicker } from '../features/controls/model-picker';
 import { overlayStatus } from '../features/controls/notices-model';
-import { ShortcutHelp } from '../features/controls/shortcut-help';
 import { Toasts } from '../features/controls/toasts';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { PointCard } from '../features/point/point-card';
@@ -17,11 +16,11 @@ import { SiteSearch } from '../features/sites/site-search-box';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 import { ClockRamp, FieldDock } from './field-dock';
-import { KeySheet, LayersSheet, SettingsSheet } from './sheets';
+import { HelpSheet, KeySheet, LayersSheet, SettingsSheet } from './sheets';
 import { WindColumn } from './wind-column';
 import './ui2.css';
 
-type SheetId = 'layers' | 'key' | 'settings';
+type SheetId = 'layers' | 'key' | 'settings' | 'help';
 /** A drag on the Place sheet's grip this far switches between the glance and the charts. */
 const GRIP_PX = 24;
 
@@ -36,8 +35,11 @@ const Gear = () => (
   </svg>
 );
 
-/** Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and the shortcut list. */
-function TopRight({ store, commands, onSettings }: { store: PreviewStore; commands: PreviewCommands; onSettings: () => void }) {
+/**
+ * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key opens
+ * `#shortcut-help` as it does today's list (shortcuts.ts), and that opens the Help sheet.
+ */
+function TopRight({ store, commands, help, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; onSettings: () => void; onHelp: (open: boolean) => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
   const alert = packsFailed.value && packsProgress.value === null;
   return (
@@ -52,7 +54,9 @@ function TopRight({ store, commands, onSettings }: { store: PreviewStore; comman
         <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={forecast.mapFailed || forecast.atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
         <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
       </div>
-      <ShortcutHelp />
+      <details id="shortcut-help" class="shortcut-help" open={help} onToggle={event => onHelp(event.currentTarget.open)}>
+        <summary class="shortcut-help-toggle rail-button glass" aria-haspopup="dialog" aria-label="Help" aria-keyshortcuts="?" title="Help (?)">?</summary>
+      </details>
     </aside>
   );
 }
@@ -136,7 +140,7 @@ export function App2({ store, commands }: { store: PreviewStore; commands: Previ
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} />{wide ? dock : null}</div></header>
-      <TopRight store={store} commands={commands} onSettings={() => setSheet('settings')} />
+      <TopRight store={store} commands={commands} help={sheet === 'help'} onSettings={() => setSheet('settings')} onHelp={open => setSheet(now => open ? 'help' : now === 'help' ? null : now)} />
       <div id="map-controls" class="map-controls u2-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>
         <div class="u2-float">
           <MapTools store={store} commands={commands} />
@@ -154,7 +158,8 @@ export function App2({ store, commands }: { store: PreviewStore; commands: Previ
       <div hidden><div id="wind-controls" /></div>
       {sheet === 'layers' ? <LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
       {sheet === 'key' ? <KeySheet store={store} commands={commands} onClose={close} /> : null}
-      {sheet === 'settings' ? <SettingsSheet store={store} commands={commands} onClose={close} /> : null}
+      {sheet === 'settings' ? <SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
+      {sheet === 'help' ? <HelpSheet store={store} onClose={close} /> : null}
       <Toasts store={store} commands={commands} />
       <Freshness store={store} />
       <div id="route-host" />

@@ -18,6 +18,7 @@ import type { PreviewStore } from '../stores/app-store';
 import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
+import { Help } from './help';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
@@ -112,8 +113,13 @@ export function KeySheet({ store, commands, onClose }: Props) {
   );
 }
 
-/** One home for how the app looks and behaves: units, map and chart themes, offline areas, about. */
-export function SettingsSheet({ store, commands, onClose }: Props) {
+/** What is on the screen, group by group, and the keys that reach it. */
+export function HelpSheet({ store, onClose }: Pick<Props, 'store' | 'onClose'>) {
+  return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help build={store.view.forecast.value.build} /></Sheet>;
+}
+
+/** One home for how the app looks and behaves: units, map and chart themes, offline areas, help, about. */
+export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { readonly onHelp: () => void }) {
   const intent = store.view.intent.value;
   const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
@@ -154,10 +160,11 @@ export function SettingsSheet({ store, commands, onClose }: Props) {
             : held ? <span class="packs-row-state"><Glyph id="check" width={16} height={16} /></span> : null}
         </button>
       ) : null}
+      <button id="help-open" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
       <details class="u2-fold more-about" onToggle={event => {
         if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('../features/controls/about').then(module => setAbout(() => module.About), () => {});
       }}>
-        <summary class="more-row"><Glyph id="info" width={20} height={20} /><span class="more-row-label">About</span></summary>
+        <summary class="more-row"><Glyph id="model" width={20} height={20} /><span class="more-row-label">About</span></summary>
         {About ? <About view={() => {
           const { build, selectedFrame } = store.view.forecast.value, point = store.view.point.value;
           return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, point: point.open ? point.at : null,
