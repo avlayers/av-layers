@@ -226,10 +226,23 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     assert(isCoarse, `${tag}: expected coarse-pointer media query to match`);
 
-    // 1. Map load state: zero horizontal overflow and #right-rail clear of bottom timeline.
+    // 1. Map load state: zero horizontal overflow, #right-rail clear of bottom timeline, and unclipped day-chip tap pad.
     const mapLoad = await readSnapshot(page);
     assertNoHorizontalOverflow(mapLoad, `${tag} map load`);
     assertRightRailClear(mapLoad, `${tag} map load`);
+    const chipPad = await page.evaluate(() => {
+      const chip = document.querySelector('.ct-chip');
+      if (!chip) return { found: false as const, hit: false, target: 'missing' };
+      const r = chip.getBoundingClientRect();
+      const target = document.elementFromPoint(r.left + r.width / 2, r.top - 7);
+      return {
+        found: true as const,
+        hit: target === chip,
+        target: target ? `${target.tagName.toLowerCase()}${target.className ? `.${target.className}` : ''}` : 'null'
+      };
+    });
+    assert(chipPad.found, `${tag} map load: .ct-chip is missing`);
+    assert(chipPad.hit, `${tag} map load: point 7px above .ct-chip hit ${chipPad.target} instead of .ct-chip`);
 
     // 2. PointCard open state: tap map center away from right rail/dock.
     const mapBox = await page.locator('#map').boundingBox();
