@@ -24,7 +24,7 @@ const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
 beforeEach(async () => { db = await openPackStore(); });
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
-const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
+const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
 it('saving a launch during a rollback preserves the replacement and drops the displaced run', async () => {
   const area = { id: 'site', name: 'Site', bounds: BOUNDS };

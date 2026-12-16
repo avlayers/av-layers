@@ -40,6 +40,8 @@ export interface PackDownloadDeps {
   readonly caches: CacheStorage;
   readonly fetch: typeof fetch;
   readonly now?: () => number;
+  /** First retry backoff, `BUSY_MS` by default. */
+  readonly busyMs?: number;
 }
 
 const isGlobal = (bounds: GeographicBounds | undefined): boolean => !bounds || bounds[2] - bounds[0] >= 359;
@@ -85,7 +87,7 @@ export interface BuildPlan {
   readonly rawBytes: number;
 }
 
-type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now'>;
+type ApiDeps = Pick<PackDownloadDeps, 'api' | 'fetch' | 'now' | 'busyMs'>;
 /**
  * `no-store` reads past the worker (sw/held.ts): a refresh sees the run the API has now, and a chunk the
  * network failed to deliver is a failure, never the worker's 404 for a chunk the device lacks.
@@ -233,7 +235,10 @@ const SERIES_BYTES = WIND_PACK_MAX_BYTES;
 /** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
 const BUSY_MS = 400, BUSY_TRIES = 4;
 
-const pause = (ms: number, signal: AbortSignal, retryAfter: string | null = null) => waitForRetry(retryDelayMs(retryAfter, ms) + ms * Math.random(), signal);
+const pause = (deps: ApiDeps, scale: number, signal: AbortSignal, retryAfter: string | null = null) => {
+  const ms = (deps.busyMs ?? BUSY_MS) * scale;
+  return waitForRetry(retryDelayMs(retryAfter, ms) + ms * Math.random(), signal);
+};
 
 /** A request that brings no byte for this long has stalled. */
 const STALL_MS = 30_000;
@@ -262,7 +267,7 @@ async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Res
     const response = fromApi(await reach(deps, url, FRESH, signal));
     if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
     void response.body?.cancel().catch(() => {});
-    await pause(BUSY_MS * 4 ** (attempt - 1), signal, response.headers.get('retry-after'));
+    await pause(deps, 4 ** (attempt - 1), signal, response.headers.get('retry-after'));
   }
 }
 /** What `GET …/series` answers: the frames in the copy's order, and each kind's chunk size and frames a window. */
@@ -491,7 +496,7 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
     } catch (error) {
       if (signal.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error;
     }
-    await pause(BUSY_MS * 2 ** attempt, signal);
+    await pause(deps, 2 ** attempt, signal);
   }
 }
 
@@ -539,7 +544,7 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
         void response.body?.cancel().catch(() => {});
         if ((response.status < 500 && response.status !== 429) || attempt === ASSET_TRIES) throw new PackAssetError(`${response.status} ${url}`);
       } catch (error) { if (lane.aborted || attempt === ASSET_TRIES || error instanceof PackQuotaError || error instanceof PackAssetError) throw error; }
-      await pause(BUSY_MS * 2 ** attempt, lane);
+      await pause(deps, 2 ** attempt, lane);
     }
     step();
   });
