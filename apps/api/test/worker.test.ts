@@ -192,7 +192,9 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('read-only worker', () => {
   it('serves configured real fine coverages concurrently and reuses warm sparse masks', async () => {
-    const publications = await Promise.all(PRODUCTS.map(product => realPublication(product, '20261030T000000Z-12345678-1234-4234-8234-123456789abc', now)));
+    // One regular lat-lon and one Lambert product; concurrency and mask reuse do not branch on the model.
+    const served = PRODUCTS.filter(product => product.modelId === 'gfs' || product.modelId === 'rrfs');
+    const publications = await Promise.all(served.map(product => realPublication(product, '20261030T000000Z-12345678-1234-4234-8234-123456789abc', now)));
     const sparse = new SparseMemoryBucket(new Map(publications.flatMap(item => [...item.objects])), new Map(publications.flatMap(item => [...item.shards])));
     const paths = publications.map(realSample), sparseReads = () => sparse.reads.filter(item => item.key.endsWith('/sparse.bin'));
     const binding = vi.spyOn(contracts, 'assertSampleLayoutBindingV5');
@@ -201,15 +203,15 @@ describe('read-only worker', () => {
       await response.arrayBuffer();
     }
     const coldReads = sparseReads().length;
-    expect(coldReads).toBe(PRODUCTS.length);
-    expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
+    expect(coldReads).toBe(served.length);
+    expect(binding).toHaveBeenCalledTimes(served.length);
     for (const path of [...paths, ...paths]) {
       const response = await callSparse(sparse, path);
       expect(response.status, await response.clone().text()).toBe(200);
       expect(response.headers.get('x-av-response-cache')).toBe('bypass');
       await response.arrayBuffer();
     }
-    expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
+    expect(binding).toHaveBeenCalledTimes(served.length);
     expect(sparseReads()).toHaveLength(coldReads);
     expect(coverageMemory(sparse as unknown as R2Bucket)).toMatchObject({ leasedBytes: 0 });
     expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);

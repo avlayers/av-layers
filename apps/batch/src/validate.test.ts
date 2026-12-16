@@ -15,9 +15,9 @@ import { validateBuild, validateSampleGroup } from './validate.js';
 import { runConcurrent } from './concurrent.js';
 import { sha256 } from './local-file.js';
 import { nativeSparseMask } from './whole-domain/coverage.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 describe('build provenance validation', () => {
   async function fixture(registered: ProductDefinition = INDEXED_PRODUCT, useAllHours = false) {
@@ -28,7 +28,7 @@ describe('build provenance validation', () => {
       descriptors: createWholeDomainDescriptors(product), recipe: createRecipeIdentity(product, 'a'.repeat(64)),
       frames: hours.map(hour => forecastFrame(cycle, hour, product.intervalHours)), layers: [...product.layers] });
     for (const surface of manifest.surfaces) surface.coverage.maxZoom = mask.maxZoom;
-    const root = await tempRoot('validate');
+    const root = await temp.dir('av-validate-');
     const key = `builds/${manifest.model}/${manifest.buildId}/provenance.json`;
     const frames = await Promise.all(manifest.frames.map(async frame => {
       const hour = Number(frame.id.slice(1)), frameKey = `builds/${manifest.model}/${manifest.buildId}/provenance/${frame.id}.json`;
@@ -143,7 +143,7 @@ describe('packed sample and concurrent archive validation', () => {
       if (outside < 0 && !getBit(mask.output, i) && !getBit(mask.halo, i)) outside = i;
     }
     expect(outside).toBeGreaterThanOrEqual(0);
-    const dir = await tempRoot('validate');
+    const dir = await temp.dir('av-validate-');
     const path = join(dir, 'samples.bin');
     await writeFile(path, packCells(field));
     const bytes = await readFile(path);
@@ -166,7 +166,7 @@ describe('packed sample and concurrent archive validation', () => {
   });
 
   it('checks sparse records for invalid flags, coverage, length and digest', async () => {
-    const root = await tempRoot('validate-pack');
+    const root = await temp.dir('av-validate-pack-');
     const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 3, lon0: -180, lat0: 1, dx: 90, dy: -1, wrapLongitude: false };
     const mask: CoverageMask = { grid, output: new Uint8Array(2), halo: new Uint8Array(2), tiles: Uint8Array.of(1), maxZoom: 0 };
     setBit(mask.output, 0); setBit(mask.halo, 3);

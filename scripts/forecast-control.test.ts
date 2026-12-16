@@ -8,10 +8,10 @@ import { writeImmutable, type ObjectReceipt } from '../apps/batch/src/immutable-
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
 import { sha256 } from '../apps/batch/src/local-file.js';
-import { TerrainTestStorage } from '../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../tests/memory-storage.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, uploadForecastControlPlan } from './forecast-control.js';
 
-class ControlStorage extends TerrainTestStorage {
+class ControlStorage extends MemoryStorage {
   metadata = new Map<string, Record<string, string> | undefined>();
   override async head(key: string) {
     const head = await super.head(key);
@@ -54,11 +54,11 @@ it('finalizes only verified receipts for the immutable plan and reuses a complet
   await rm(join(destination, 'shards'), { recursive: true, force: true });
   await completeForecastControlShard(store, plan, 1, join(source, 'second.json'), () => build(1), signal);
   const key = `builds/${plan.model}/${plan.buildId}/_control/shards/1/receipt.json`;
-  const bytes = store.objects.get(key)!;
-  store.objects.set(key, Buffer.from('{"shard":0}'));
+  const bytes = store.bytes(key)!;
+  store.set(key, Buffer.from('{"shard":0}'));
   await expect(downloadForecastControlReceipts(store, destination, plan, signal)).rejects.toThrow('integrity mismatch');
   await rm(join(destination, 'shards'), { recursive: true, force: true });
-  store.objects.set(key, bytes);
+  store.set(key, bytes);
   await downloadForecastControlReceipts(store, destination, plan, signal);
   for (const shard of [0, 1]) expect(await readFile(join(destination, 'shards', String(shard), 'receipt.json'), 'utf8')).toBe(payloads[shard]);
   await writeFile(join(destination, 'plan.json'), '{}');
@@ -97,7 +97,7 @@ it('restores complete payload files from a reusable receipt only for full-artifa
   expect(build).not.toHaveBeenCalled();
   expect(await readFile(full)).toEqual(await readFile(ordinary));
   for (const [index, object] of objects.entries()) {
-    expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.objects.get(object.key)!));
+    expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.bytes(object.key)!));
     expect(get).toHaveBeenNthCalledWith(index + 2, object.key, undefined, object.bytes, signal, undefined, object);
   }
 }));
@@ -116,7 +116,7 @@ it.each(['valid', 'missing-etag', 'oversize'] as const)('restores numeric payloa
   const restore = completeForecastControlShard(store, plan, 0, destination, build, signal, root);
   if (mode === 'valid') {
     await restore;
-    for (const object of numeric) expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.objects.get(object.key)!));
+    for (const object of numeric) expect(await readFile(join(root, object.key))).toEqual(Buffer.from(store.bytes(object.key)!));
   } else {
     await expect(restore).rejects.toThrow(mode === 'missing-etag' ? 'no stored payload' : 'Too big');
     expect(get).toHaveBeenCalledOnce();

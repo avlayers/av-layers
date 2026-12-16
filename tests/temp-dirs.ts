@@ -11,7 +11,7 @@ export function useTempDirs() {
     await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
   });
   return {
-    dir: async (prefix = 'av-source-') => { const dir = await mkdtemp(join(tmpdir(), prefix)); dirs.push(dir); return dir; },
+    dir: async (prefix = 'av-test-') => { const dir = await mkdtemp(join(tmpdir(), prefix)); dirs.push(dir); return dir; },
     closeLater: <T extends { close(): unknown }>(item: T): T => { open.push(item); return item; }
   };
 }

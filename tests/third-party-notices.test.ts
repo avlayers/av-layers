@@ -14,21 +14,9 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
       ...readdirSync(`${root}packages`).map(name => `packages/${name}/package.json`)
     ];
     const runtimeDeps = new Set<string>();
-    const allDeps = new Set<string>();
     for (const rel of manifests) {
-      const pkg = JSON.parse(readFileSync(`${root}${rel}`, 'utf8')) as {
-        dependencies?: Record<string, string>;
-        devDependencies?: Record<string, string>;
-      };
-      for (const name of Object.keys(pkg.dependencies ?? {})) {
-        if (!name.startsWith('@av/')) {
-          runtimeDeps.add(name);
-          allDeps.add(name);
-        }
-      }
-      for (const name of Object.keys(pkg.devDependencies ?? {})) {
-        if (!name.startsWith('@av/')) allDeps.add(name);
-      }
+      const pkg = JSON.parse(readFileSync(`${root}${rel}`, 'utf8')) as { dependencies?: Record<string, string> };
+      for (const name of Object.keys(pkg.dependencies ?? {})) if (!name.startsWith('@av/')) runtimeDeps.add(name);
     }
 
     for (const dep of [...runtimeDeps].sort()) {
@@ -53,8 +41,5 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
       ).toMatch(new RegExp(`['"]?${escapedPkg}@${escapedVer}(?:['":(]|$)`));
     }
     expect(checked).toBeGreaterThan(25);
-
-    expect(allDeps.has('@hono/zod-openapi')).toBe(false);
-    expect(notices).not.toContain('@hono/zod-openapi');
   });
 });

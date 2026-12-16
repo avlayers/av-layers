@@ -11,7 +11,7 @@ import { createWrfFixtureStore } from './fixtures/wrf-zarr-store.js';
 import { denseFixtureMask, syntheticWholeDomain } from './fixtures/whole-domain.js';
 import { seedLocalBuild } from './sample-preview.js';
 import { okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
-import contract from '../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
+import { contract } from '../apps/batch/src/wrf-zarr/ready.js';
 
 it('builds producer-encoded Zarr into v5 and serves its map-data, samples and model-level profiles', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wrf-zarr-preview-')), product = WRF_ZARR_FIXTURE;

@@ -1,6 +1,7 @@
 import { ASSET_MAX_BYTES, TERRAIN_SOURCE, terrainInventorySchema, type TerrainCatalog, type TerrainInventory, type TerrainStorage, type TerrainTileSource } from './contract.js';
 import { sha256 } from '../local-file.js';
 import pRetry from 'p-retry';
+import { readBoundedBody } from '../http-body.js';
 import { retriable } from '../retriable.js';
 
 const SOURCE_ORIGIN = 'https://copernicus-dem-90m.s3.amazonaws.com';
@@ -61,28 +62,12 @@ async function fetchBytes(url: string, limit: number, { fetch: request = globalT
         await response.body?.cancel();
         throw new SourceResponseError(`Terrain source returned HTTP ${response.status}: ${url}`, response.status === 429 || response.status >= 500);
       }
+      const bytes = await readBoundedBody(response, limit, reason => reason === 'oversized'
+        ? new SourceResponseError(`Terrain source exceeds byte budget: ${url}`, false)
+        : new SourceResponseError(`Terrain source response length mismatch: ${url}`, true), combined);
       const declared = response.headers.get('content-length');
-      if (!response.body || (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit))) {
-        await response.body?.cancel();
-        throw new SourceResponseError(`Terrain source exceeds byte budget: ${url}`, false);
-      }
-      const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-      let length = 0;
-      try {
-        for (;;) {
-          combined.throwIfAborted();
-          const result = await reader.read();
-          if (result.done) break;
-          length += result.value.byteLength;
-          if (length > limit) throw new SourceResponseError(`Terrain source exceeds byte budget: ${url}`, false);
-          chunks.push(result.value);
-        }
-        if (!length || (declared !== null && Number(declared) !== length)) throw new SourceResponseError(`Terrain source response length mismatch: ${url}`, true);
-        return Buffer.concat(chunks, length);
-      } finally {
-        await reader.cancel().catch(() => {});
-        reader.releaseLock();
-      }
+      if (declared !== null && Number(declared) !== bytes.length) throw new SourceResponseError(`Terrain source response length mismatch: ${url}`, true);
+      return bytes;
     } catch (error) { throw retriable(error); }
   }, { retries: 2, minTimeout: 500, signal, shouldRetry: ({ error }) => !(error instanceof SourceResponseError) || error.retryable });
 }

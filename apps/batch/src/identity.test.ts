@@ -7,12 +7,12 @@ import { expect, it } from 'vitest';
 import { MODEL_CONFIG_PATH } from '@av/contracts';
 import { sha256 } from './local-file.js';
 import { buildIdentity, PRODUCER_GROUPS, PRODUCER_SOURCE_PATHS, readProducerSourceState } from './identity.js';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 it('records producer configuration edits while allowing unrelated client edits', async () => {
-  const root = await tempRoot('source-state');
+  const root = await temp.dir('av-source-state-');
   const git = async (...args: string[]) => await promisify(execFile)('git', args, { cwd: root });
   await git('init', '--quiet');
   await writeFile(join(root, 'tsconfig.json'), '{"compilerOptions":{}}\n');
@@ -49,7 +49,7 @@ it('binds whole-domain terrain, coverage and the lift method to their respective
 });
 
 async function sourceFixture(interpolation: 'step' | 'linear-rgb'): Promise<string> {
-  const root = await tempRoot('render-identity'), git = promisify(execFile);
+  const root = await temp.dir('av-render-identity-'), git = promisify(execFile);
   for (const directory of ['apps/batch/src', 'packages/contracts/src', 'packages/contracts/config', 'packages/contracts/schemas', 'packages/forecast/src', 'packages/soaring/src', 'packages/solar/src', 'packages/thermodynamics/src']) {
     await mkdir(join(root, directory), { recursive: true });
   }

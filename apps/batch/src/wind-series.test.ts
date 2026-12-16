@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
-import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
+import { MemoryStorage } from '../../../tests/memory-storage.js';
 import { SERIES_SWEEP_GRACE_MS, seriesKept, sweepWindSeries, writeWindSeries } from './wind-series.js';
 
 // Two chunks a part, so a three-chunk page splits; lift windows are half as long as fine's.
@@ -9,21 +9,12 @@ vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importO
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
-class Store extends TerrainTestStorage {
-  metadata = new Map<string, Record<string, string>>();
-  modified = new Map<string, Date>();
+class Store extends MemoryStorage {
   deletedBatches: string[][] = [];
-  onPut?: (key: string) => void;
   onList?: (prefix: string) => void;
-  override async head(key: string) { const item = await super.head(key); return item ? { ...item, metadata: this.metadata.get(key) } : null; }
-  override async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, _type?: string, _md5?: string, metadata?: Record<string, string>) {
-    await super.put(key, bytes, condition);
-    if (metadata) this.metadata.set(key, metadata);
-    this.onPut?.(key);
-  }
   override async list(prefix: string) {
     this.onList?.(prefix);
-    return (await super.list(prefix)).map(object => ({ ...object, lastModified: this.modified.get(object.key) ?? object.lastModified }));
+    return super.list(prefix);
   }
   override async delete(keys: string[]) {
     this.deletedBatches.push([...keys]);
@@ -39,20 +30,20 @@ function publish(store: Store, buildId: string, retained: string[] = [], frameCo
   const prefix = `builds/gfs/${buildId}`, frames = Array.from({ length: frameCount }, (_, frame) => {
     const shards = KINDS.map(({ kind, chunkBytes, counts }, k) => counts.map((count, page) => {
       const bytes = new Uint8Array(count * chunkBytes).map((_, i) => fill(k, frame, page, Math.floor(i / chunkBytes)));
-      store.objects.set(`${prefix}/map-data/f${frame}/${kind}-${page}.bin`, bytes);
+      store.set(`${prefix}/map-data/f${frame}/${kind}-${page}.bin`, bytes);
       return { sha256: sha(bytes), bytes: bytes.length, indexSha256: 'a'.repeat(64), count };
     }));
     const descriptor = { version: 5, frame: `f${frame}`, levels: 1, tileSize: 1, fineTileSize: 64, wind: shards[2], fine: shards[0], lift: [{ stride: 2, shards: shards[1] }] };
     change?.(frame, descriptor);
     const bytes = json(descriptor);
-    store.objects.set(`${prefix}/map-data/f${frame}.json`, bytes);
+    store.set(`${prefix}/map-data/f${frame}.json`, bytes);
     return { id: `f${frame}`, sha256: sha(bytes), bytes: bytes.length };
   });
   const root = json({ version: 1, model: 'gfs', buildId, frames });
-  store.objects.set(`${prefix}/map-data.json`, root);
+  store.set(`${prefix}/map-data.json`, root);
   const entry = (id: string) => ({ buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z',
     ...(id === buildId ? { mapData: { sha256: sha(root), bytes: root.length } } : {}) });
-  store.objects.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: buildId, retained: [buildId, ...retained].map(entry) }));
+  store.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: buildId, retained: [buildId, ...retained].map(entry) }));
 }
 const Z = '20261130T180000Z-z', A = '20261201T000000Z-a', B = '20261201T060000Z-b', C = '20261201T120000Z-c', D = '20261201T180000Z-d';
 
@@ -62,26 +53,26 @@ it.each([14, 24])('stores every chunk but native wind with a window of frames si
   const outcome = await writeWindSeries(store, 'gfs'), prefix = seriesPrefix('gfs', A), copied = [...store.objects].filter(([key]) => key.startsWith(prefix));
   // Fine in two windows of page 0 (2 parts) and page 1 (1 part), lift in windows of six (1 part), each page with its digests; and the index.
   const objects = 10 + 2 * Math.ceil(frameCount / 6) + 1;
-  expect(outcome).toEqual({ status: 'written', buildId: A, objects, bytes: copied.reduce((sum, [, bytes]) => sum + bytes.length, 0), deleted: 0 });
+  expect(outcome).toEqual({ status: 'written', buildId: A, objects, bytes: copied.reduce((sum, [, { bytes }]) => sum + bytes.length, 0), deleted: 0 });
   expect(copied).toHaveLength(objects);
-  const index = windSeriesSchema.parse(JSON.parse(Buffer.from(store.objects.get(`${prefix}/index.json`)!).toString()));
+  const index = windSeriesSchema.parse(JSON.parse(Buffer.from(store.bytes(`${prefix}/index.json`)!).toString()));
   expect(index).toMatchObject({ frames: Array.from({ length: frameCount }, (_, frame) => `f${frame}`) });
   expect(index.kinds.map(kind => [kind.kind, kind.chunkBytes, kind.window, kind.slots, kind.pages.map(page => page.count)])).toEqual([['fine', 8, 12, 2, [3, 2]], ['lift-2', 4, 6, 2, [2]]]);
   for (const [k, { kind, chunkBytes, slots, pages, window: size }] of index.kinds.entries()) for (const [p, page] of pages.entries()) {
     expect(page.windows).toHaveLength(Math.ceil(frameCount / size));
     for (const [w, window] of page.windows.entries()) {
-      const held = Math.min(size, frameCount - w * size), digests = store.objects.get(`${prefix}/${kind}/${w}/${p}.idx`)!;
+      const held = Math.min(size, frameCount - w * size), digests = store.bytes(`${prefix}/${kind}/${w}/${p}.idx`)!;
       expect(digests).toHaveLength(page.count * 32);
       expect(sha(digests)).toBe(window.indexSha256);
       expect(window.parts.map(part => part.bytes / (held * chunkBytes))).toEqual(page.count === 3 ? [2, 1] : [2]);
       for (const [i, part] of window.parts.entries()) {
-        const key = `${prefix}/${kind}/${w}/${p}-${i}.bin`, object = store.objects.get(key)!;
+        const key = `${prefix}/${kind}/${w}/${p}-${i}.bin`, object = store.bytes(key)!;
         expect({ sha256: sha(object), bytes: object.length }).toEqual(part);
-        expect(store.metadata.get(key)).toEqual({ sha256: part.sha256 });
+        expect(store.objects.get(key)!.metadata).toEqual({ sha256: part.sha256 });
       }
       // Each chunk as a reader finds it: its part, then its frames in order, under its digest.
       for (let chunk = 0; chunk < page.count; chunk++) {
-        const part = store.objects.get(`${prefix}/${kind}/${w}/${p}-${Math.floor(chunk / slots)}.bin`)!, cells = part.subarray(chunk % slots * held * chunkBytes, (chunk % slots + 1) * held * chunkBytes);
+        const part = store.bytes(`${prefix}/${kind}/${w}/${p}-${Math.floor(chunk / slots)}.bin`)!, cells = part.subarray(chunk % slots * held * chunkBytes, (chunk % slots + 1) * held * chunkBytes);
         expect([...cells]).toEqual(Array.from({ length: held * chunkBytes }, (_, i) => fill(k, w * size + Math.floor(i / chunkBytes), p, chunk)));
         expect(Buffer.from(digests.subarray(chunk * 32, chunk * 32 + 32)).toString('hex')).toBe(sha(cells));
       }
@@ -104,7 +95,7 @@ it('keeps the copies of the latest build and the retained one before it', async 
   expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'written', deleted: 17 });
   expect([held(A), held(B), held(C)]).toEqual([17, 0, 17]);
   // A copy that is whole still sweeps: one left behind goes on the next run.
-  store.objects.set(`${seriesPrefix('gfs', B)}/index.json`, Uint8Array.of(1));
+  store.set(`${seriesPrefix('gfs', B)}/index.json`, Uint8Array.of(1));
   expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'present', deleted: 1 });
 });
 
@@ -112,19 +103,19 @@ it('carries on from what a stopped run left, and writes no index over a publishe
   const store = new Store(), prefix = seriesPrefix('gfs', A);
   publish(store, A);
   await writeWindSeries(store, 'gfs');
-  const whole = new Map(store.objects);
+  const contents = () => new Map([...store.objects].map(([key, object]) => [key, object.bytes])), whole = contents();
   for (const key of [`${prefix}/index.json`, `${prefix}/fine/1/0-1.bin`, `${prefix}/lift-2/2/0.idx`]) store.objects.delete(key);
   expect(await writeWindSeries(store, 'gfs')).toMatchObject({ status: 'written', objects: 17 });
-  expect(store.objects).toEqual(whole);
+  expect(contents()).toEqual(whole);
   // An object that is not the build's bytes is never replaced or indexed.
   store.objects.delete(`${prefix}/index.json`);
-  store.objects.get(`${prefix}/fine/0/0-0.bin`)![0]! ^= 1;
+  store.bytes(`${prefix}/fine/0/0-0.bin`)![0]! ^= 1;
   await expect(writeWindSeries(store, 'gfs')).rejects.toThrow('hash mismatch');
   expect(store.objects.has(`${prefix}/index.json`)).toBe(false);
 
   const changed = new Store();
   publish(changed, A);
-  changed.objects.get(`builds/gfs/${A}/map-data/f13/fine-0.bin`)![0]! ^= 1;
+  changed.bytes(`builds/gfs/${A}/map-data/f13/fine-0.bin`)![0]! ^= 1;
   await expect(writeWindSeries(changed, 'gfs')).rejects.toThrow('Published object missing or changed');
   expect(changed.objects.has(`${prefix}/index.json`)).toBe(false);
 });
@@ -136,7 +127,7 @@ it('writes no copy of a build without map data or whose frames differ in layout'
   expect(await writeWindSeries(differing, 'gfs')).toMatchObject({ status: 'unavailable', reason: 'frame layouts differ' });
   const none = new Store();
   publish(none, A);
-  none.objects.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: A, retained: [{ buildId: A, manifestKey: 'm', cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z' }] }));
+  none.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: A, retained: [{ buildId: A, manifestKey: 'm', cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z' }] }));
   expect(await writeWindSeries(none, 'gfs')).toMatchObject({ status: 'unavailable', reason: 'build has no map data' });
   expect([...none.objects.keys(), ...differing.objects.keys()].some(key => key.startsWith('series/'))).toBe(false);
   expect(await writeWindSeries(new Store(), 'gfs')).toMatchObject({ status: 'unavailable', reason: 'no published build' });
@@ -146,11 +137,11 @@ it('copies a named retained build, keeps the latest other retained id, and delet
   const store = new Store();
   publish(store, A);
   publish(store, C, [B, A]);
-  const root = store.objects.get(`builds/gfs/${A}/map-data.json`)!;
-  const pointer = JSON.parse(new TextDecoder().decode(store.objects.get('catalog/gfs/latest.json')!)) as { retained: { buildId: string; mapData?: { sha256: string; bytes: number } }[] };
+  const root = store.bytes(`builds/gfs/${A}/map-data.json`)!;
+  const pointer = JSON.parse(new TextDecoder().decode(store.bytes('catalog/gfs/latest.json')!)) as { retained: { buildId: string; mapData?: { sha256: string; bytes: number } }[] };
   pointer.retained.find(item => item.buildId === A)!.mapData = { sha256: sha(root), bytes: root.length };
-  store.objects.set('catalog/gfs/latest.json', json(pointer));
-  store.objects.set(`${seriesPrefix('gfs', B)}/index.json`, Uint8Array.of(1));
+  store.set('catalog/gfs/latest.json', json(pointer));
+  store.set(`${seriesPrefix('gfs', B)}/index.json`, Uint8Array.of(1));
   const held = (id: string) => [...store.objects.keys()].filter(key => key.startsWith(`${seriesPrefix('gfs', id)}/`)).length;
   expect(await writeWindSeries(store, 'gfs', { buildId: A })).toMatchObject({ status: 'written', buildId: A, deleted: 1 });
   expect([held(A), held(B), held(C)]).toEqual([17, 0, 0]);
@@ -164,16 +155,16 @@ it('retains the active latestBuildId when copying another retained build after a
   publish(store, A);
   await writeWindSeries(store, 'gfs');
   publish(store, B, [A]);
-  const rootB = store.objects.get(`builds/gfs/${B}/map-data.json`)!;
+  const rootB = store.bytes(`builds/gfs/${B}/map-data.json`)!;
   const entry = (id: string) => ({
     buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z',
     ...(id === B ? { mapData: { sha256: sha(rootB), bytes: rootB.length } } : {})
   });
   const pointer = { version: 1 as const, model: 'gfs' as const, latestBuildId: A, retained: [A, B, C].map(entry) };
   expect(seriesKept(pointer, B)).toEqual(new Set([A, B, C]));
-  store.objects.set('catalog/gfs/latest.json', json(pointer));
-  store.objects.set(`${seriesPrefix('gfs', Z)}/index.json`, Uint8Array.of(1));
-  store.objects.set(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`, Uint8Array.of(2));
+  store.set('catalog/gfs/latest.json', json(pointer));
+  store.set(`${seriesPrefix('gfs', Z)}/index.json`, Uint8Array.of(1));
+  store.set(`${seriesPrefix('gfs', Z)}/fine/0/0-0.bin`, Uint8Array.of(2));
 
   const held = (id: string) => [...store.objects.keys()].filter(key => key.startsWith(`${seriesPrefix('gfs', id)}/`)).length;
   expect(await writeWindSeries(store, 'gfs', { buildId: B })).toMatchObject({ status: 'written', buildId: B, deleted: 2 });
@@ -187,9 +178,9 @@ it('retains the active latestBuildId when copying another retained build after a
 it('re-reads latest.json before sweeping so concurrent publish, rollback, or pointer removal preserves active copies', async () => {
   const entry = (buildId: string) => ({ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z' });
   const seedSeries = (store: Store, id: string) => {
-    store.objects.set(`${seriesPrefix('gfs', id)}/index.json`, Uint8Array.of(1));
-    store.objects.set(`${seriesPrefix('gfs', id)}/fine/0/0.idx`, Uint8Array.of(2));
-    store.objects.set(`${seriesPrefix('gfs', id)}/fine/0/0-0.bin`, Uint8Array.of(3));
+    store.set(`${seriesPrefix('gfs', id)}/index.json`, Uint8Array.of(1));
+    store.set(`${seriesPrefix('gfs', id)}/fine/0/0.idx`, Uint8Array.of(2));
+    store.set(`${seriesPrefix('gfs', id)}/fine/0/0-0.bin`, Uint8Array.of(3));
   };
   const held = (store: Store, id: string) => [...store.objects.keys()].filter(key => key.startsWith(`${seriesPrefix('gfs', id)}/`)).length;
 
@@ -198,10 +189,10 @@ it('re-reads latest.json before sweeping so concurrent publish, rollback, or poi
   publish(forward, B, [A]);
   seedSeries(forward, Z);
   let mutated = false;
-  forward.onPut = key => {
+  forward.afterPut = key => {
     if (mutated || !key.startsWith(`${seriesPrefix('gfs', B)}/`)) return;
     mutated = true;
-    forward.objects.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: D, retained: [D, B, A].map(entry) }));
+    forward.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: D, retained: [D, B, A].map(entry) }));
     seedSeries(forward, D);
   };
   expect(await writeWindSeries(forward, 'gfs')).toMatchObject({ status: 'written', buildId: B, deleted: 3 });
@@ -218,10 +209,10 @@ it('re-reads latest.json before sweeping so concurrent publish, rollback, or poi
   seedSeries(rollback, A);
   seedSeries(rollback, Z);
   mutated = false;
-  rollback.onPut = key => {
+  rollback.afterPut = key => {
     if (mutated || !key.startsWith(`${seriesPrefix('gfs', C)}/`)) return;
     mutated = true;
-    rollback.objects.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: A, retained: [C, B, A].map(entry) }));
+    rollback.set('catalog/gfs/latest.json', json({ version: 1, model: 'gfs', latestBuildId: A, retained: [C, B, A].map(entry) }));
   };
   expect(await writeWindSeries(rollback, 'gfs')).toMatchObject({ status: 'written', buildId: C, deleted: 3 });
   expect([held(rollback, Z), held(rollback, A), held(rollback, C)]).toEqual([0, 3, 17]);
@@ -236,7 +227,7 @@ it('re-reads latest.json before sweeping so concurrent publish, rollback, or poi
   publish(removed, B, [A]);
   seedSeries(removed, Z);
   mutated = false;
-  removed.onPut = key => {
+  removed.afterPut = key => {
     if (mutated || !key.startsWith(`${seriesPrefix('gfs', B)}/`)) return;
     mutated = true;
     removed.objects.delete('catalog/gfs/latest.json');
@@ -258,15 +249,12 @@ function seedSeriesCopy(store: Store, model: string, id: string, options: { inde
     [`${prefix}/fine/0/0.idx`, Uint8Array.of(3, 4, 5), lastModified],
     [`${prefix}/fine/0/0-0.bin`, Uint8Array.of(6, 7, 8, 9), recentChunk ? RECENT_TIME : lastModified]
   ];
-  for (const [key, bytes, modified] of entries) {
-    store.objects.set(key, bytes);
-    store.modified.set(key, modified);
-  }
+  for (const [key, bytes, lastModified] of entries) store.set(key, bytes, { lastModified });
 }
 
 function setPointer(store: Store, model: string, latestBuildId: string, retained: string[]) {
   const entry = (buildId: string) => ({ buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z' });
-  store.objects.set(`catalog/${model}/latest.json`, json({ version: 1, model, latestBuildId, retained: retained.map(entry) }));
+  store.set(`catalog/${model}/latest.json`, json({ version: 1, model, latestBuildId, retained: retained.map(entry) }));
 }
 
 it('sweepWindSeries removes old interrupted copies, skips active writes in the grace window, protects latestBuildId, and supports dry-run', async () => {

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseFields, parseIdx, sampleFieldValuesAsync } from '@azohra/meteo.grib';
 import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { gribMessage, gribSection } from '../../../../tests/sources-grib.js';
-import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { useTempDirs } from '../../../../tests/temp-dirs.js';
 import { acquireIndexedGribFrame, contractIndexToNativeIndex } from './acquire.ts';
 import * as admission from './admission.ts';
 import { inspectIndexedGribField } from './admission.ts';
@@ -351,13 +351,6 @@ describe('bounded NOAA field transport', () => {
       return new Response(stream, { status: 206, headers: { 'content-range': 'bytes 0-9/20', 'content-length': '10' } });
     };
   }
-
-  it('cancels an oversized stream even when Content-Length claims the expected size', async () => {
-    let canceled = false;
-    const transport = new IndexedGribTransport({ fetchImpl: streamingFetch([5, 6, 1_000], () => { canceled = true; }) });
-    await expect(transport.field(url, record)).rejects.toMatchObject({ code: 'transport', message: expect.stringContaining('Oversized') });
-    expect(canceled).toBe(true);
-  });
 
   it('rejects a short stream and accepts exact chunked bytes', async () => {
     await expect(new IndexedGribTransport({ fetchImpl: streamingFetch([4, 5], () => {}) }).field(url, record)).rejects.toMatchObject({ code: 'transport', message: expect.stringContaining('Truncated') });

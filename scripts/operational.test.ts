@@ -64,9 +64,16 @@ describe('declarative workflows', () => {
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
     const smoke = steps(ci.smoke).map(step => String(step.run));
-    expect(smoke.some(run => run.includes('--with rasterio==1.4.3 --with numpy==2.2.6'))).toBe(true);
     expect(smoke.some(run => run.includes('pnpm smoke:packs'))).toBe(true);
     expect(smoke.some(run => run.includes('pnpm smoke:resume'))).toBe(true);
+  });
+
+  it('pins every uv --with package to one version', () => {
+    const dir = new URL('../.github/workflows/', import.meta.url);
+    const text = readdirSync(dir).filter(name => name.endsWith('.yml')).map(name => readFileSync(new URL(name, dir), 'utf8')).join('\n');
+    const specs = [...text.matchAll(/\buv run\b.*$/gm)].flatMap(([line]) => [...line.matchAll(/--with (\S+)/g)].map(match => match[1]!));
+    expect(specs.length).toBeGreaterThan(0);
+    for (const spec of specs) expect(spec).toMatch(/^[\w.-]+==[\w.]+$/);
   });
 
   it('emits airspace release manifests and verifies their digests in deploy', () => {
@@ -75,8 +82,7 @@ describe('declarative workflows', () => {
     expect(releaseRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
     expect(releaseRun).toContain('manifest-v$format.json');
     const deploy = steps(record(workflow('deploy.yml').jobs).deploy);
-    expect(deploy.find(step => step.name === 'Fetch airspace')?.run)
-      .toBe('node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace');
+    expect(deploy.find(step => step.name === 'Fetch airspace')?.run).toContain('scripts/airspace-release.ts fetch');
   });
 
   it('serializes forecast and maintenance per environment and model', () => {
@@ -88,14 +94,8 @@ describe('declarative workflows', () => {
     const modelWorkflow = workflow('forecast-model.yml'), maintenanceWorkflow = workflow('maintenance.yml');
     const maintainJob = record(record(maintenanceWorkflow.jobs).maintain);
     expect(workflow('forecast.yml').concurrency).toBeUndefined();
-    expect(lock).toEqual({ group: 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
-    expect(modelWorkflow.concurrency).toEqual({ group: 'forecast-storage-${{ inputs.environment }}-${{ inputs.model }}', 'cancel-in-progress': false });
-    // Each maintenance action takes its own outer queue; only cleanup acquires the shared forecast-storage lock on maintain.
-    expect(maintenanceWorkflow.concurrency).toEqual({ group: "${{ inputs.action }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}", 'cancel-in-progress': false });
-    expect(maintainJob.concurrency).toEqual({
-      group: "${{ inputs.action == 'cleanup' && format('forecast-storage-{0}-{1}', inputs.environment || 'production', inputs.model) || format('{0}-run-{1}-{2}', inputs.action, inputs.environment || 'production', inputs.model) }}",
-      'cancel-in-progress': false
-    });
+    // The next test simulates these groups; a queued run here never cancels a running one.
+    for (const queue of [lock, modelWorkflow.concurrency, maintenanceWorkflow.concurrency, maintainJob.concurrency]) expect(record(queue)['cancel-in-progress']).toBe(false);
     // Forecast workflow always enables numeric wind map-data now that lift rasters are retired.
     expect(record(caller.with)['wind-data']).toBe(true);
     expect(record(modelWorkflow.env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");

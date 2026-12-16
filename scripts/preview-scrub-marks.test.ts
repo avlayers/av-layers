@@ -3,9 +3,7 @@ import {
   checkFinalScrubPaint,
   checkScrubSteps,
   createRequestTracker,
-  parseScrubOptions,
   scrubPaints,
-  scrubUrl,
   type ScrubMark
 } from './preview-scrub-marks.js';
 
@@ -46,26 +44,6 @@ it('charges the active wind draw for work left at the press, excluding a stale v
     cache: 'decoded', loadMs: 0, decodeMs: 0, prepareMs: 5, gridMs: 6, requestMs: 0, waitMs: 8, installMs: 1, uploadMs: 0.2, prewarmMs: 1.5, drawMs: 1
   });
   expect(scrubPaints(marks, 30, 40).wind).toMatchObject({ cache: 'grid', prepareMs: 0, waitMs: 2, installMs: 0, drawMs: 1 });
-});
-
-it('parses full and reduced profiles while preserving existing CLI flags', () => {
-  const defaults = parseScrubOptions(['--url', 'https://preview.example/']);
-  expect(defaults).toMatchObject({ url: 'https://preview.example/', fixture: false, profile: 'full', steps: 4, fast: 6, gestures: false });
-
-  const reduced = parseScrubOptions(['--fixture', '--profile', 'reduced', '--steps', '2', '--fast', '3', '--gestures']);
-  expect(reduced).toMatchObject({ url: null, fixture: true, profile: 'reduced', steps: 2, fast: 3, gestures: true });
-
-  expect(() => parseScrubOptions([])).toThrow('Usage:');
-  expect(() => parseScrubOptions(['--url', 'https://preview.example/', '--fixture'])).toThrow('not both');
-  expect(() => parseScrubOptions(['--fixture', '--profile', 'ultra'])).toThrow('Invalid --profile');
-  expect(() => parseScrubOptions(['--fixture', '--steps', '0', '--fast', '0'])).toThrow('Invalid scrub options');
-  expect(() => parseScrubOptions(['--fixture', '--bogus'])).toThrow('Unknown option --bogus');
-  expect(() => parseScrubOptions(['--url', '--fixture'])).toThrow('Missing value for --url');
-});
-
-it('builds scrub URLs with explicit renderQuality and benchObserver parameters', () => {
-  expect(scrubUrl('https://preview.example/?model=gfs', 'full')).toBe('https://preview.example/?model=gfs&benchObserver=1&renderQuality=full');
-  expect(scrubUrl('https://preview.example/?renderQuality=full', 'reduced')).toBe('https://preview.example/?renderQuality=reduced&benchObserver=1');
 });
 
 it('keeps quiet() false while HTTP requests remain in flight', () => {

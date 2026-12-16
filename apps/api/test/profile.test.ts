@@ -920,14 +920,16 @@ async function replayProfile(f: Fixture, env: ReturnType<typeof workerEnv>, quer
     ttfb: headers - start, transfer: drained - headers, decode: decoded - drained };
 }
 
+// The unit run replays the shipped layout (one map frame per profile group) on the point, probe and tail pages;
+// AV_PROFILE_BENCH=1 adds 2- and 4-frame map groups and every page, and prints 20-trial timings.
 it('replays cold and warm GFS profiles across shard layouts', async () => {
-  const trials = process.env.AV_PROFILE_BENCH === '1' ? 20 : 0;
+  const bench = process.env.AV_PROFILE_BENCH === '1', trials = bench ? 20 : 0;
   const product = getProduct('gfs')!, mapFrameCount = contracts.mapFrameCount(product), levels = product.capabilities.maxVerticalLevels;
   const nativeLayers = product.layers.filter(id => layerSurface(id) === 'native');
   const cap = contracts.maxProfileFrames(levels, nativeLayers.length);
   const baseline = new Map<string, Awaited<ReturnType<typeof replayProfile>>>();
   const report = [];
-  for (const size of [1, 2, 4]) {
+  for (const size of bench ? [1, 2, 4] : [1]) {
     const f = attachNativeProfiles(createV5Fixture({ nativeLayers, nativeValue, frameHours: product.frameHours, mapFrameCount, sampleGroupFrames: 24 }),
       { levels, groupSize: first => first < mapFrameCount ? size : product.tailFramesPerShard! });
     const build = { manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) };
@@ -939,6 +941,7 @@ it('replays cold and warm GFS profiles across shard layouts', async () => {
     } as const;
     if (trials) wrapGet(f.get, async object => { await new Promise(resolve => setTimeout(resolve, 10)); return object; });
     for (const [page, [ids, fields]] of Object.entries(pages)) {
+      if (!bench && page !== 'point' && page !== 'probe' && page !== 'tail') continue;
       const query = `&frame=${ids.join(',')}&layers=${fields.join(',')}`;
       const results = [];
       for (let i = 0; i <= trials; i++) {
