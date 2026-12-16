@@ -130,12 +130,14 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
 
   /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
   function build(): void {
+    // A focused day keeps the keyboard across the redraw.
+    const focused = week.contains(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.day : undefined;
     track.replaceChildren();
     week.replaceChildren(bracket);
     chips = []; placedDay = ''; metrics = null;
     const days = win.days;
     host.toggleAttribute('data-off', win.off());
-    if (!days.length) { originMs = endMs = 0; place(); return; }
+    if (!days.length) { originMs = endMs = 0; place(); if (focused !== undefined) tape.focus({ preventScroll: true }); return; }
     originMs = localMs(days[0]!.day, 0, win.timeZone);
     endMs = localMs(nextDay(days.at(-1)!.day), 0, win.timeZone);
     const width = x(endMs);
@@ -197,6 +199,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
         hazardMarks(lane, chipStars.hazards);
       });
     }
+    if (focused !== undefined) (chips.find(chip => chip.dataset.day === focused) ?? tape).focus({ preventScroll: true });
     place();
   }
 

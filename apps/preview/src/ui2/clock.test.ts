@@ -301,6 +301,14 @@ it('keeps the map\'s clock time for a day pressed while the tape glides', () => 
   expect(clock.needle()).toBe(78);
 });
 
+it('keeps the keyboard on a focused day across a redraw', () => {
+  const clock = world(), chip = clock.chips()[2]!;
+  chip.focus();
+  clock.redraw();
+  expect(chip.isConnected).toBe(false);
+  expect((clock.doc.activeElement as HTMLElement).dataset.day).toBe(chip.dataset.day);
+});
+
 it('warms each day at the selected clock time once the tape rests', () => {
   const clock = world();
   expect(clock.warmed.at(-1)).toEqual([6, 30, 54, 78, 102]);
