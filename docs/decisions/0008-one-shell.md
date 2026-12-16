@@ -13,7 +13,7 @@ the running build, and asked for a full swap with no flag.
 
 ## Decision
 
-- [`apps/preview/src/shell/`](../../apps/preview/src/shell/) is the only shell.
+- [`apps/preview/src/shell/`](../../apps/preview/src/shell/app.tsx) is the only shell.
   Time has one place (the Clock, a continuous tape under a fixed needle), the
   Field one (the Field dock), wind one (the wind column, with AGL | MSL), and
   everything secondary opens as a sheet (Layers, Key, Settings, Help), loaded

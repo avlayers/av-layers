@@ -92,8 +92,9 @@ describe('mobile touch targets and sunlight contrast', () => {
     const landscapeProfile = extractBlock(landscape.body, /\[data-route\]\s*\.route-profile,\s*\[data-route\]\s*\.route-strip\[data-sheet="full"\]\s*\.route-profile\s*\{/);
     expect(parsePx(requiredDeclaration(landscapeProfile.body, 'height'))).toBe(190);
 
-    const coarse = extractBlock(css, /@media\s*\(pointer:\s*coarse\)\s*\{\s*\.route-strip\[data-sheet="full"\]/);
-    expect(coarse.body).toMatch(/calc\(100dvh\s*-\s*240px\)/);
+    // The tallest sheet stops under the top row on a wide screen and under the right column on a phone.
+    expect(css).toMatch(/^\.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - var\(--row-clearance, 254px\) - var\(--topbar-clearance, 64px\) - 212px\)\); \}$/m);
+    expect(css).toMatch(/\[data-route\] \.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - 240px, 100dvh - var\(--rail-clearance, 0px\) - 212px\)\); \}/);
   });
 
   it('uses opaque light-mode backing, crisp borders, and high-contrast prefers-contrast overrides', () => {
