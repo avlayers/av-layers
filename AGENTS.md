@@ -56,8 +56,8 @@ those flows:
 ## Review
 
 [Review lenses](docs/review.md) owns how every plan and pull request here and
-in the sibling repositories is reviewed: lenses, routing, stages, conflict
-order, and owner decisions.
+in the sibling repositories is reviewed: depth by risk, lenses, routing,
+stages, conflict order, and owner decisions.
 
 ## UI text
 

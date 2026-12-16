@@ -4,11 +4,11 @@ What changes for users, operators or contributors. Link tracked issues with `Clo
 
 ## Intent
 
-Role, seam, or operator or contributor need served ([pilot workflows](https://github.com/avlayers/av-layers/blob/main/docs/pilots.md)), problem with evidence, observable result, and what this removes or replaces.
+The intent lines from [review lenses](https://github.com/avlayers/av-layers/blob/main/docs/review.md#stages): need served, problem with evidence, observable result, what this removes or replaces, `Extends:` or `New:`, and `Direction:`. Small: one line.
 
 ## Review
 
-Routed lenses ([review lenses](https://github.com/avlayers/av-layers/blob/main/docs/review.md#routing)) and rounds run (`self-run` if one agent ran them). Per round: lens, severity, location, resolution, what each lens checked, and its riskiest point.
+`Depth:` and lenses ([depth](https://github.com/avlayers/av-layers/blob/main/docs/review.md#depth)), findings with their resolution, and the riskiest point (`self-run` where no subagent tool exists). Small: `Depth: Small` and the balance line.
 
 Balance: pass | pass, trade-off: … | stop, …
 

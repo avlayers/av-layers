@@ -1,33 +1,56 @@
 # Review lenses
 
 Every plan and pull request in `av-layers`, `av-wrf`, `av-clock`, and
-`av-stations` is reviewed through the lenses its change touches, in bounded
-rounds, with evidence. [Pilot workflows](pilots.md) owns the users; this file
-owns the reviewers, routing, stages, and conflict order.
+`av-stations` is reviewed at a depth matched to its risk, through the lenses
+its change touches, with evidence. [Pilot workflows](pilots.md) owns the
+users; this file owns the lenses, depth, routing, stages, conflict order, and
+owner decisions.
 
-## Running a lens
+## Depth
 
-- Run each routed lens as a separate reviewer with fresh context: the intent,
-  the plan or diff, its own lens section, the docs that section links, and any
-  rebuttal addressed to it. With subagents, the author never plays a lens or
-  the Steward. Without them, run lenses one at a time, write each lens's
-  findings before reading the next, and mark the pull request `self-run`.
+Pick the first row that matches. Lines are changed source lines, excluding
+tests, lockfiles, snapshots, and generated files.
+
+| Depth | When | Review |
+|---|---|---|
+| **Redesign** | A view's layout is replaced, or more than one job it serves moves or goes | The [redesign](#redesign) steps, once per umbrella. |
+| **Small** | The issue's whole change is one source file plus its tests, under 50 lines, with no forecast value, hazard, default, or meaning of a colour or state changed, no element gained, lost, or reordered on a Gate 0–1 surface, and no [plan trigger](#stages); or a patch or minor bump of an existing dependency | The author checks the closest lens's block list, attaches the stage 3 screens when pixels change on a Gate 0–1 surface, and writes one intent line and the balance line. No reviewer. |
+| **Standard** | No plan trigger | One fresh reviewer wears the Steward and the [routed](#routing) lenses and records the balance verdict. A `block` or `fix` gets one fix check by the same reviewer. |
+| **Deep** | Any plan trigger | Plan: one fresh reviewer for each lens whose trigger fired (Forecaster for a forecast method, rating, or hazard calibration; Platform architect for cross-repo, API, URLs, pack format, dependency, or infrastructure; Pilot panel and Interaction designer for a route or view) and one wearing the Steward and the other routed lenses, which also checks the revised plan once. Change: as Standard. |
+
+- A pull request under a reviewed umbrella plan, a redesign included, is Small
+  or Standard by its own diff. A trigger the plan did not cover reopens the
+  plan.
+- At Standard and Deep, a separate Forecaster reviews the change when forecast
+  values move, and a separate Pilot panel when a Gate 0–1 surface gains,
+  loses, or reorders an element. The Standard reviewer drops those lenses and
+  records the balance verdict after they report.
+
+## Reviewers
+
+- Above Small the reviewer is a fresh subagent given the intent, the plan or
+  diff, the author's attached evidence, its lens sections, and the docs they
+  link. Where the harness has no subagent tool, write each lens's findings
+  before reading the next and mark the pull request `self-run`.
+- A reviewer reads the attached evidence and reruns a command only to settle a
+  doubtful claim.
 - A finding names its lens, severity, location (`file:line` or screen), and
   fix: `block` (on the lens's block list), `fix` (a concrete defect), or `note`
   (optional).
-- Every verdict lists what the lens checked (scenarios, commands, `file:line`,
-  screenshots, numbers) and its single riskiest point. A clean verdict without
-  that list is void. A check the lens could not run is `unverified`; on a
-  Gate 0–1 surface or a safety state it counts as `fix` until run or accepted
-  as an open risk in the Steward's balance verdict.
-- A round reruns the lenses that raised `block` or `fix`, any lens whose area
-  the fixes touched, and the Steward. The loop ends when a round returns only
-  notes.
-- Each finding is fixed or rebutted once with evidence; the lens decides. Plan
-  review stops at 2 rounds and change review at 3. The Steward rules on what
-  is still open under the [conflict order](#conflicts) and records the
-  trade-off, including any block it overrides. The owner sees only
-  [owner decisions](#owner-decisions) and `Balance: stop`.
+- Every verdict lists what was checked and its single riskiest point. A clean
+  verdict without that list is void. A check that could not run is
+  `unverified`; on a Gate 0–1 surface or a safety state it counts as `fix`
+  until run or accepted as an open risk in the balance verdict.
+- Each finding is fixed or rebutted once with evidence. The fix check reads
+  only the fix diff and the rebuttals. What is still open after it, the
+  Steward lens rules on under the [conflict order](#conflicts) and records as
+  a trade-off, including any block it overrides.
+- **Owner-directed changes.** When the owner's own words in the session or
+  issue dictate the change, quote them as the intent. They cover what they
+  say; additions are reviewed as usual. Lenses review how it is built, and a
+  triggered plan review covers build order and risk with one reviewer. A lens
+  that sees harm in the instruction puts one note at the top of `## Review`
+  and in the reply to the owner, and the work proceeds.
 
 ## Lenses
 
@@ -36,8 +59,7 @@ and the first screen a shared link opens.
 
 ### Steward
 
-The owner's proxy. It checks the intent in its first round and reviews every
-round of stages 2–4 for every routed change.
+The owner's proxy on every reviewed change.
 
 - **Asks:** Does the change reach the impact it was opened for, for the named
   role or need? Is it the smallest change that does? Does it fit the whole app
@@ -46,11 +68,12 @@ round of stages 2–4 for every routed change.
 - **Blocks:** missing intent; scope beyond the intent; cost moved elsewhere
   (code, bytes, pilot attention, cloud spend); new surface with no current
   caller; a second way to do an existing job outside a
-  [redesign](#redesign) migration.
+  [redesign](#redesign) migration; a feature that works but reads as bolted
+  on, with its own vocabulary, pattern, or visual language.
 
 ### Pilot panel
 
-One reviewer walks role 6, then every role the touched
+Walks role 6, then every role the touched
 [seams](pilots.md#review-seams) list, through their
 [gate](pilots.md#decision-gates) tasks on the `pnpm preview:screens` phone
 viewports (`narrow`, `short`), and on desktop for roles that use one. It counts
@@ -65,7 +88,8 @@ taps and reading steps per gate.
 
 ### Forecaster
 
-An operational soaring meteorologist; owns hazard and rating calibration.
+An operational soaring meteorologist; owns hazard and rating calibration and
+meteorological terms, symbols, and units.
 
 - **Asks:** Is each value physically right at its height, UTC instant, and
   model, and identical across `PointCard`, map, `Windgram`, `Sounding`,
@@ -79,7 +103,10 @@ An operational soaring meteorologist; owns hazard and rating calibration.
   method ids in [`methods.ts`](../packages/contracts/src/methods.ts),
   `PROFILE_DIAGNOSTIC_VERSION`, `*_STAR_METHOD_VERSION`) and before/after
   values from a real build at named cases (site, UTC instant, model); a rating
-  or badge computed over a missing input.
+  or badge computed over a missing input; a displayed quantity without its
+  unit, level, and valid time reachable; precision finer than its method
+  supports; a term or symbol that differs from the app's existing one for
+  that quantity.
 
 ### Interaction designer
 
@@ -90,9 +117,9 @@ constraint](pilots.md#cross-cutting-constraints).
 - **Asks:** Does the change reuse the existing pattern for its job, keep one
   visual hierarchy per view, and hold across the [four
   themes](decisions/0003-four-map-themes.md), phone to desktop, metric and
-  imperial? Check greyscale and deuteranopia screenshots (Chromium
+  imperial? Do greyscale and deuteranopia screenshots (Chromium
   `Emulation.setEmulatedVisionDeficiency`), keyboard focus, screen-reader
-  labels, and reduced motion.
+  labels, and reduced motion hold?
 - **Blocks:** a one-off component, token, or gesture where one exists; text a
   glyph, colour, or position could carry; lost contrast, 44 px hit area, or
   shape redundancy; no changed-screens set.
@@ -128,73 +155,80 @@ first paint.
 
 - **Asks:** What does it add to first paint, bundle, main-thread time, and
   request count ([benchmark commands](preview-performance.md#benchmark-commands))?
-  Does every Gate 0–1 request time out and fall back to resident data? Run
-  `pnpm smoke:resume` and `pnpm smoke:packs`; test stalls with Playwright
-  `context.setOffline` and a delayed `page.route`.
+  Does every Gate 0–1 request time out and fall back to resident data, shown
+  by the smokes or a Playwright `context.setOffline` and delayed `page.route`
+  run?
 - **Blocks:** a [bundle cap](preview-performance.md#bundle-caps) or [serving
   budget](serving-budgets.md) moved outside its owner's process; a Gate 0–1
   request with no timeout; an offline state that claims completeness it lacks.
 
 ## Routing
 
-Add the lenses of every row the change matches; the Steward joins every routed
-change.
+The Steward joins every reviewed change. Add each lens whose condition the
+change meets.
 
-| Change touches | Add |
+| Lens | Add when the change |
 |---|---|
-| UI, copy, interaction, a user-facing feature | Pilot panel, Interaction designer, TypeScript engineer, Field reliability; Forecaster when a displayed value, unit, rating, or hazard changes |
-| Forecast values, `Stars`, hazards, derivations | Forecaster, Pilot panel, TypeScript engineer |
-| API, storage, CI, deploy, security, `av-clock`, `av-stations`, `av-wrf` | Platform architect, TypeScript engineer; Field reliability when it serves the app |
-| Batch builds, formats, offline packs | Platform architect, Field reliability; Forecaster when values move |
-| Refactor or architecture | TypeScript engineer and the lenses of every surface it reaches |
-| Performance | Field reliability, TypeScript engineer; Forecaster when output moves |
-| Dependency bump | Platform architect; TypeScript engineer and Field reliability for a major or runtime bump |
-| A rule in `AGENTS.md`, this file, or `pilots.md` (including a seam's roles) | an [owner decision](#owner-decisions) after review |
-| `issues.md`, templates | none beyond the Steward |
-| Typos or wording in docs and comments | no review |
+| Pilot panel | alters what a pilot sees or does on any surface |
+| Interaction designer | adds or alters a component, layout, token, copy, or gesture |
+| Forecaster | moves a forecast value, rating, hazard, or derivation, or how one is displayed |
+| TypeScript engineer | changes logic, state, types, or a contract |
+| Platform architect | touches an API, storage, CI, deploy, security, batch builds, a dependency, `av-clock`, `av-stations`, or `av-wrf` |
+| Field reliability | adds bytes, requests, or main-thread work to the app, or touches offline packs or a format the app reads |
 
-A **small change** (one source file plus its tests, under 50 changed lines, no
-forecast value, hazard, colour, or state meaning changed, and no plan trigger,
-dependency, or rule row) skips plan review and gets the Steward and its
-closest lens (role 6 alone for a Gate 0–1 surface) for one round, after which
-the Steward rules. Intent and balance take one line each.
+A rule change in `AGENTS.md`, this file, or `pilots.md` (including a seam's
+roles) is an [owner decision](#owner-decisions). Typos and wording in docs and
+comments need no review.
 
 ## Stages
 
-1. **Intent.** The author writes four lines before planning: role, seam, or
-   operator or contributor need served; problem with evidence; observable
-   result; and what the change removes or replaces. Infer them from the
-   request; ask the owner only when the role or result cannot be inferred.
-   They go in the issue's `## Problem` and the pull request's `## Intent`.
-2. **Plan review.** A plan is required when the change touches two or more
-   packages or repositories; changes forecast values, an API, URLs, or the
-   pack format; adds or removes a route, view region, or control; adds a
-   dependency or infrastructure; needs more than one pull request; or exceeds
-   about 300 lines. The Steward blocks here on fit with the whole app and the
+1. **Intent.** The author writes these lines before planning (one at Small):
+   role, seam, or operator or contributor need served; problem with evidence;
+   observable result; what the change removes or replaces; `Extends: <existing
+   component, term, and pattern>` or `New: <why none fits>`; and `Direction:
+   owner-directed`, `one defensible answer`, or `options`. Direction is
+   `options` when the change alters what a pilot sees first, a default, or a
+   calibration and two answers are defensible: bring two or three options with
+   renders or numbers to the owner before building. Infer the rest from the
+   request. The lines go in the issue's `## Problem` and the pull request's
+   `## Intent`.
+2. **Plan review.** A plan, written in the issue or umbrella issue, is
+   required when the change spans repositories; changes a forecast method,
+   rating, or hazard calibration, an API, URLs, or the pack format; adds or
+   removes a route or view; adds a dependency or infrastructure; needs more
+   than one pull request; or exceeds about 500 lines. These are the plan
+   triggers. The Steward blocks here on fit with the whole app and the
    roadmap. Multi-PR work gets one umbrella plan; each pull request keeps
    `main` shippable and cites the umbrella intent.
 3. **Change review.** Run the repository's verify command (`pnpm verify` here)
    and attach what the routed lenses need: the `pnpm preview:screens` diffs as
    the changed-screens set, plus `/launches/<slug>` captured with Playwright at
    `narrow` and `short` when touched; the structural comparisons in [tests and
-   builds](development.md#tests-and-builds) for unchanged behaviour; and
-   before/after numbers for science or performance.
-4. **Balance.** The Steward rereads the intent beside the final diff: does it
-   reach the impact and fit the next step, and does it hold with missing data,
-   offline, imperial units, night, and a stale cycle? It records
+   builds](development.md#tests-and-builds) for unchanged behaviour;
+   before/after numbers for science or performance; `pnpm smoke:resume` and
+   `pnpm smoke:packs` when offline packs, resume, or a Gate 0–1 request
+   changes; and greyscale and deuteranopia screenshots when a colour or status
+   marker changes.
+4. **Balance.** The Steward lens rereads the intent beside the final diff:
+   does it reach the impact and fit the next step, and does it hold with
+   missing data, offline, imperial units, night, and a stale cycle? It records
    `Balance: pass`, `Balance: pass, trade-off: <one line>`, or
    `Balance: stop, <owner decision>`.
 
 ### Redesign
 
 A rework of a view or the whole interface runs under one `needs:design`
-umbrella issue and adds steps before stage 2:
+umbrella issue. These steps settle direction; stage 2 then reviews build
+order with one reviewer, and each pull request is Small or Standard by its
+diff:
 
 1. Inventory every job the view serves, mapped to role, gate, and seam. The
    inventory is the finish line.
 2. Render two or three alternatives per key view at phone and desktop sizes;
    attach them to the umbrella issue.
-3. The Pilot panel counts taps and reading steps per gate task on each render.
+3. Three reviewers (Pilot panel, Interaction designer, Forecaster) each
+   compare all renders side by side; the panel counts taps and reading steps
+   per gate task.
 4. The owner picks the direction, and `needs:design` comes off.
 5. Build in order: tokens and `DESIGN.md`, shared components, then views. A
    second path behind a flag is allowed until every inventoried job has a
@@ -220,7 +254,8 @@ Ask the owner for: product direction or scope changes; removing a
 user-visible feature; repository, GitHub, DNS, or Cloudflare settings;
 secrets and accounts; a new paid service or a measured cost increase above
 $5 a month; irreversible production or data changes; the rule changes routed
-above; and conflicts the order does not settle. Batch the questions in one
+above; a change whose Direction line is `options`, that trades one pilot role
+against another, or on which lenses split over direction; and conflicts the order does not settle. Batch the questions in one
 message with a recommended option each, keep doing reversible work, and demote
 blocked issues as in [issues](issues.md#workflow). Everything else proceeds to
 a ready pull request; merging follows the owner's standing instruction for
