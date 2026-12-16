@@ -148,6 +148,14 @@
 .route-close { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
 .route-close::before { content: ""; position: absolute; inset: -9px -7px; }
 @media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-hover); } }
+/* Coarse-pointer and phone widths: 36×36 px visual Undo/Close padded to 44 px hit area while keeping route-head at 44 px. */
+@media (max-width: 760px), (pointer: coarse) {
+  .route-top { align-items: center; height: 36px; }
+  .route-peek { margin: 0 23px; }
+  .route-peek::before { inset: -11px 0; }
+  .route-close { width: 36px; height: 36px; }
+  .route-close::before { inset: -4px; }
+}
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
   .route-chips > button { height: 36px; }
@@ -156,8 +164,8 @@
   /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
   [data-route] .route-strip { bottom: var(--route-strip-foot); --dock-clearance: 0px; }
   /* The sheet stops under the right column and the credits below it, so both stay in view; 100 px is the least chart drawn. */
-  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 0px) - 232px, 200px); }
-  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 230px, 100dvh - var(--rail-clearance, 0px) - 172px)); }
+  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 0px) - 242px, 200px); }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 240px, 100dvh - var(--rail-clearance, 0px) - 182px)); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
