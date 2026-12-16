@@ -244,8 +244,9 @@ try {
   const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');
   await writeFile(index, next);
   await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(old), revision(next)));
-  await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting, undefined, { timeout: 15_000 });
+  // The first visit installed this worker; Chrome may still hold its next update check (see the browser tab above).
+  void page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); }).catch(() => {});
+  for (const deadline = Date.now() + 120_000; Date.now() < deadline && !await waiting(page); await page.waitForTimeout(250));
   await page.reload({ waitUntil: 'commit' });
   check('one reload opens the waiting shell', await page.locator('body[data-updated]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
   await presented(page);
