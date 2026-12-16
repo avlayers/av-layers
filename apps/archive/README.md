@@ -10,7 +10,7 @@ Isolated historical forecast archival, verification join, and dataset preparatio
 - [`extract.ts`](src/extract.ts): generation-scoped point forecast and provenance extractor using flat TypedArrays, coalesced concurrent range reads, and bounded Zstd JSON parts.
 - [`grids.ts`](src/grids.ts): standalone regional WRF (`wrf-zarr-v3`) full-grid archiver (planar byte-plane transposed Zstd shards, provenance, coverage, and prepared terrain) with clean-room `restoreGridSample`.
 - [`profiles.ts`](src/profiles.ts): deduplicated native atmospheric profile and same-donor `DERIVED_LAYERS` scalar extractor plus `benchmarkProfileReads`.
-- [`compact.ts`](src/compact.ts): O(N) Morton-sorted immutable Zstd compactor with sequential `If-None-Match: "*"` catalog pointers (`catalog/seq-{seq}.json`) and late-arrival merging.
+- [`compact.ts`](src/compact.ts) & [`compact-checkpoint.ts`](src/compact-checkpoint.ts): O(N) Morton-sorted immutable Zstd compactor with sequential `If-None-Match: "*"` catalog pointers (`catalog/seq-{seq}.json`), late-arrival merging, and per-model UTC date checkpoints for bounded catch-up.
 - [`matchup.ts`](src/matchup.ts) & [`splits.ts`](src/splits.ts): leakage-free as-issued station-forecast join, manifest-driven verification eligibility matrix, and union-find `0.25°` GFS footprint + embargoed temporal holdout split generator.
 - [`cycle.ts`](src/cycle.ts) & [`cli.ts`](src/cli.ts): end-to-end `run-cycle` orchestrator and CLI entry point (`pnpm --filter @av/archive run archive -- --help`).
 
