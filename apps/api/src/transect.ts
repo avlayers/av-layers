@@ -14,9 +14,11 @@ import { cached, canonicalRequest, response } from './http';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { readCoordinatePair } from './point-query';
 import { fail } from './problem';
-import { reserveAllocation, waitFor, type WaitContext } from './resources';
+import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, reserveAllocation, waitFor, type WaitContext } from './resources';
 
 const R = 6_371_229, D = Math.PI / 180, K0 = THERMODYNAMIC_CONSTANTS.kelvinOffset;
+/** Always bridge intra-row gaps up to this size to cut R2 read count at negligible byte cost. */
+const MAX_TRANSECT_COALESCE_GAP_BYTES = 4096;
 type Pt = { lat: number; lon: number };
 type Station = Pt & { distanceM: number; bearingDeg: number };
 type Read = { cell: number; offset: number; length: number };
@@ -97,29 +99,61 @@ function sampleStations(points: readonly Pt[], count: number): { stations: Stati
 
 function coalesceRanges(byShard: Map<string, { shard: PackedRange['shard']; items: Read[] }>): Range[] {
   const ranges: Range[] = [];
+  let totalBytes = 0;
   for (const [shardKey, { shard, items }] of byShard) {
     items.sort((a, b) => a.offset - b.offset);
     let cur: Range | undefined;
     for (const it of items) {
-      if (cur && it.offset <= cur.offset + cur.length) { cur.length = Math.max(cur.length, it.offset + it.length - cur.offset); cur.items.push(it); }
-      else { cur = { shardKey, shard, offset: it.offset, length: it.length, items: [it] }; ranges.push(cur); }
+      if (cur && it.offset <= cur.offset + cur.length) {
+        const end = Math.max(cur.offset + cur.length, it.offset + it.length);
+        totalBytes += end - (cur.offset + cur.length);
+        cur.length = end - cur.offset;
+        cur.items.push(it);
+      } else {
+        cur = { shardKey, shard, offset: it.offset, length: it.length, items: [it] };
+        totalBytes += it.length;
+        ranges.push(cur);
+      }
     }
   }
-  while (ranges.length > MAX_TRANSECT_R2_READS) {
-    let best = -1, bestGap = Infinity;
-    for (let i = 0; i < ranges.length - 1; i++) {
-      if (ranges[i]!.shardKey !== ranges[i + 1]!.shardKey) continue;
-      const gap = ranges[i + 1]!.offset - (ranges[i]!.offset + ranges[i]!.length);
-      if (gap < bestGap) { bestGap = gap; best = i; }
-    }
-    if (best < 0) break;
-    ranges[best]!.length = ranges[best + 1]!.offset + ranges[best + 1]!.length - ranges[best]!.offset;
-    ranges[best]!.items.push(...ranges[best + 1]!.items);
-    ranges.splice(best + 1, 1);
+  if (totalBytes > MAX_TRANSECT_RANGE_BYTES) fail(429, 'sample-limit', 'Transect exceeds the byte budget');
+  const gaps: { index: number; gap: number }[] = [];
+  for (let i = 0; i < ranges.length - 1; i++) {
+    if (ranges[i]!.shardKey !== ranges[i + 1]!.shardKey) continue;
+    gaps.push({ index: i, gap: ranges[i + 1]!.offset - (ranges[i]!.offset + ranges[i]!.length) });
   }
-  if (ranges.length > MAX_TRANSECT_R2_READS) fail(429, 'sample-limit', 'Transect exceeds the range read budget');
-  if (ranges.reduce((s, r) => s + r.length, 0) > MAX_TRANSECT_RANGE_BYTES) fail(429, 'sample-limit', 'Transect exceeds the byte budget');
-  return ranges;
+  gaps.sort((a, b) => a.gap - b.gap);
+  const joined = new Set<number>();
+  let next = 0, remaining = ranges.length;
+  while (next < gaps.length && gaps[next]!.gap <= MAX_TRANSECT_COALESCE_GAP_BYTES && totalBytes + gaps[next]!.gap <= MAX_TRANSECT_RANGE_BYTES) {
+    joined.add(gaps[next]!.index);
+    totalBytes += gaps[next]!.gap;
+    remaining--;
+    next++;
+  }
+  // Drop whole concurrency waves only while the combined gap bytes stay within the byte budget.
+  while (remaining > MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST) {
+    const needed = ((remaining - 1) % MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST) + 1;
+    if (next + needed > gaps.length) break;
+    let cost = 0;
+    for (let k = 0; k < needed; k++) cost += gaps[next + k]!.gap;
+    if (totalBytes + cost > MAX_TRANSECT_RANGE_BYTES) break;
+    for (let k = 0; k < needed; k++) joined.add(gaps[next + k]!.index);
+    totalBytes += cost;
+    remaining -= needed;
+    next += needed;
+  }
+  const merged: Range[] = [];
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i]!;
+    if (i > 0 && joined.has(i - 1)) {
+      const prev = merged[merged.length - 1]!;
+      prev.length = r.offset + r.length - prev.offset;
+      prev.items.push(...r.items);
+    } else merged.push(r);
+  }
+  if (merged.length > MAX_TRANSECT_R2_READS) fail(429, 'sample-limit', 'Transect exceeds the range read budget');
+  return merged;
 }
 
 function buildColumn(st: Station, prof: NativeProfile | undefined): TransectColumn {
