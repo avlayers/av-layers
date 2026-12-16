@@ -78,13 +78,13 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
           const start = grip.current; grip.current = null;
           if (!start || start.id !== event.pointerId) return;
           const dy = event.clientY - start.y;
-          // A drag up opens the charts, a drag down returns to the glance, and from the glance closes the place.
-          if (dy <= -GRIP_PX && !point.expanded) commands.pointAction('windgram');
+          // A drag up opens the charts; a drag down returns to the glance, and from the glance closes the place; a tap switches.
+          if (dy <= -GRIP_PX) { if (!point.expanded) commands.pointAction('windgram'); }
           else if (dy >= GRIP_PX) { if (point.expanded) commands.collapsePoint?.(); else commands.closePoint(); }
+          else toggle();
         }}
         onPointerCancel={() => { grip.current = null; }}
-        onClick={event => { if (event.detail === 0) toggle(); }}
-        onDblClick={toggle}>
+        onClick={event => { if (event.detail === 0) toggle(); }}>
         <i aria-hidden="true" />
       </button>
       <PointCard store={store} commands={commands} />

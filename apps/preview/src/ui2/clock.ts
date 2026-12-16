@@ -33,6 +33,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   /** The time under the needle; the selected frame's own time at rest. */
   let needleMs = 0, originMs = 0, endMs = 0;
   let motion = 0, pending = 0, pendingIndex = -1;
+  let chips: HTMLElement[] = [], placedDay = '', metrics: { tape: number; start: number; end: number; day: number; left: number } | null = null;
   let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; startIndex: number } | null = null;
 
   host.replaceChildren();
@@ -121,6 +122,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   function build(): void {
     track.replaceChildren();
     week.replaceChildren(bracket);
+    chips = []; placedDay = ''; metrics = null;
     const days = win.days;
     host.toggleAttribute('data-off', win.off());
     if (!days.length) { originMs = endMs = 0; place(); return; }
@@ -176,6 +178,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       }
       if (highlighted?.includes(chip.day)) button.dataset.charted = '';
       week.append(button);
+      chips.push(button);
       // Painted once the chip has a width.
       view.requestAnimationFrame(() => {
         if (destroyed || !button.isConnected) return;
@@ -206,28 +209,35 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       dayText.textContent = timeText.textContent = utcText.textContent = '';
       now.toggleAttribute('data-idle', true);
     }
-    const chips = [...week.querySelectorAll<HTMLElement>('.ck-chip')], selectedDay = win.selectedDay();
-    for (const chip of chips) chip.toggleAttribute('data-selected', chip.dataset.day === selectedDay);
-    const first = chips[0];
-    if (first && tape.clientWidth) {
-      const dayWidth = first.offsetWidth + chipGap(chips), half = tape.clientWidth / 2 / PX_PER_HOUR * HOUR_MS;
-      const start = first.offsetLeft, end = chips.at(-1)!.offsetLeft + first.offsetWidth;
-      const left = Math.max(start, start + (needleMs - half - originMs) / DAY_MS * dayWidth), right = Math.min(end, start + (needleMs + half - originMs) / DAY_MS * dayWidth);
+    const selectedDay = win.selectedDay(), geo = measure();
+    if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) chip.toggleAttribute('data-selected', chip.dataset.day === selectedDay); }
+    if (geo) {
+      const half = geo.tape / 2 / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
+      const left = Math.max(geo.start, at(needleMs - half)), right = Math.min(geo.end, at(needleMs + half));
       bracket.style.left = `${left.toFixed(1)}px`;
       bracket.style.width = `${Math.max(8, right - left).toFixed(1)}px`;
       bracket.hidden = false;
     } else bracket.hidden = true;
   }
-  const chipGap = (chips: readonly HTMLElement[]) => chips[1] ? chips[1].offsetLeft - chips[0]!.offsetLeft - chips[0]!.offsetWidth : 0;
+  /** The week bar's geometry, read once per build or resize: a scrub reads no layout. */
+  function measure(): typeof metrics {
+    if (metrics) return metrics;
+    const first = chips[0];
+    if (!first || !tape.clientWidth) return null;
+    const day = chips[1] ? chips[1].offsetLeft - first.offsetLeft : first.offsetWidth;
+    return metrics = { tape: tape.clientWidth, start: first.offsetLeft, end: chips.at(-1)!.offsetLeft + first.offsetWidth, day, left: week.getBoundingClientRect().left };
+  }
 
   function deliver(index: number): void {
     pendingIndex = index;
     if (pending) return;
     pending = view.requestAnimationFrame(() => {
       pending = 0;
-      if (destroyed || pendingIndex < 0 || pendingIndex === win.sceneIndex) return;
-      win.sceneIndex = pendingIndex;
-      options.onSelect(pendingIndex, 'replace');
+      const index = pendingIndex;
+      pendingIndex = -1;
+      if (destroyed || index < 0 || index === win.sceneIndex) return;
+      win.sceneIndex = index;
+      options.onSelect(index, 'replace');
     });
   }
   /** Puts `ms` under the needle; the nearest frame becomes the selection and reaches the scene on the next frame. */
@@ -242,19 +252,25 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     place();
   }
   const stop = () => { if (motion) view.cancelAnimationFrame(motion); motion = 0; };
-  /** Glides to `index`'s own time: longer for a longer way, never abrupt, instant under reduced motion. */
-  function settle(index: number): void {
+  /**
+   * Glides the tape to `index`'s own time: longer for a longer way, instant under reduced motion. The scene gets the
+   * target at once (`select`), so the map loads one hour while the tape and the read row run through those between.
+   */
+  function settle(index: number, select = true): void {
     stop();
     const target = win.framesMs[index];
     if (target === undefined) return;
+    if (select) deliver(index);
     const from = needleMs, distance = Math.abs(x(target) - x(from));
-    if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; deliver(index); place(); return; }
-    const duration = Math.min(900, 220 + distance * 0.9), started = view.performance.now();
+    if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; place(); return; }
+    const duration = Math.min(700, 200 + distance * 0.8), started = view.performance.now();
     const step = (t: number) => {
-      const k = Math.min(1, (t - started) / duration), eased = 1 - (1 - k) ** 3;
-      needleMs = from + (target - from) * eased;
-      if (k < 1) { const at = nearest(needleMs); if (at !== win.selectedIndex) { win.selectedIndex = at; deliver(at); } place(); motion = view.requestAnimationFrame(step); return; }
-      motion = 0; needleMs = target; win.selectedIndex = index; deliver(index); place();
+      const k = Math.min(1, (t - started) / duration);
+      needleMs = from + (target - from) * (1 - (1 - k) ** 3);
+      win.selectedIndex = k < 1 ? nearest(needleMs) : index;
+      if (k === 1) needleMs = target;
+      place();
+      motion = k < 1 ? view.requestAnimationFrame(step) : 0;
     };
     motion = view.requestAnimationFrame(step);
   }
@@ -276,10 +292,8 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   }
 
   const weekMs = (clientX: number): number => {
-    const chips = [...week.querySelectorAll<HTMLElement>('.ck-chip')], first = chips[0];
-    if (!first) return needleMs;
-    const box = week.getBoundingClientRect(), dayWidth = first.offsetWidth + chipGap(chips);
-    return originMs + (clientX - box.left - first.offsetLeft) / dayWidth * DAY_MS;
+    const at = measure();
+    return at ? originMs + (clientX - at.left - at.start) / at.day * DAY_MS : needleMs;
   };
   function down(event: PointerEvent, onWeek: boolean): void {
     if (win.off() || event.button !== 0) return;
@@ -363,17 +377,20 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = false) {
       if (destroyed) return;
       const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link);
-      const busy = drag !== null || motion !== 0;
-      // The scene catching up with a scrub in progress: the tape already shows where the pilot is going.
-      if (same && nextDisabled === win.disabled && busy) { win.sceneIndex = nextIndex; return; }
-      if (same && nextDisabled === win.disabled && nextIndex === win.sceneIndex && nextIndex === win.selectedIndex && track.childElementCount) return;
+      const built = same && nextDisabled === win.disabled && track.childElementCount > 0;
+      // The scene echoing the tape's own choice, at rest or mid-gesture: the tape already shows where the pilot is going.
+      if (built && (nextIndex === pendingIndex || nextIndex === win.sceneIndex && (drag !== null || motion !== 0 || nextIndex === win.selectedIndex))) { win.sceneIndex = nextIndex; return; }
       stop();
+      pendingIndex = -1;
       if (!same) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) build(); }, link); }
-      win.selectedIndex = win.sceneIndex = nextIndex;
+      win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;
       if (!same) win.syncDays();
+      // Another control chose the hour (a key, the card, a link): the tape glides there.
+      if (built && nextIndex >= 0 && !drag) { settle(nextIndex, false); return; }
+      win.selectedIndex = nextIndex;
       needleMs = win.framesMs[nextIndex] ?? win.framesMs[0] ?? 0;
-      if (same && track.childElementCount) { host.toggleAttribute('data-off', win.off()); place(); } else build();
+      build();
     },
     cancelGesture() {
       if (destroyed || !drag) return null;
@@ -397,7 +414,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       host.style.setProperty('--ck-ready', total ? String(ready / total) : '1');
       host.toggleAttribute('data-loading', loading && ready < total);
     },
-    setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of week.querySelectorAll<HTMLElement>('.ck-chip')) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
+    setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
     setShowing(text) { if (!destroyed) { note.textContent = text; note.hidden = !text; } },
     setStars(stars) { if (!destroyed) { paint = stars; build(); } },
     refreshPreviews() {},
