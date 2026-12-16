@@ -29,26 +29,7 @@ Benchmarks, offline-pack sizing, bundle caps, and render trace marks for
 [apps/preview/vite.config.ts](../apps/preview/vite.config.ts) caps gzip JS and
 CSS per chunk group. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints
 measured bytes vs caps (also logged in CI verify summaries). Moving a cap
-requires a dedicated PR explaining why and updating the table below.
-
-| Group | Cap set by | Why |
-| --- | --- | --- |
-| Entry JS (`index.html`) | #651, 15 Dec 2026 | Reclaimed startup headroom after audit and launch link wiring |
-| First-forecast JS (`index.html`) | #880, 16 Dec 2026 | Launch checks, altitude reference, cell-aligned clouds, flight windows, and NZ CFZ/MBZ legacy tile reconciliation (Linux CI: 780,069 B / 785,000 B cap) |
-| Lazy JS (`index.html`) | #904, 16 Dec 2026 | Charts, equipment zones, parent warnings, held point inventory, NZ CFZ/MBZ legacy tile reconciliation, model comparison (#896), Wave mode (#901) and delayed-launch strip (#902) (Linux CI: 251,247 B / 253,000 B cap) |
-| [Glide](../apps/preview/src/features/glide/README.md) JS & CSS | #900, 16 Dec 2026 | On-demand calculator, map, and profile, plus back-button history from #884 (Linux CI: 15,125 B / 15,500 B JS cap; CSS 2,705 B / 2,800 B) |
-| Airspace inspector JS & CSS | #722, 16 Dec 2026 | On-demand orthographic cross-section and top-down compass ring (12,000 B JS, 1,000 B CSS) |
-| Wave transect JS | #337, 16 Dec 2026 | On-demand fixed-hour mountain-wave cross-section and `/transect` reader in Route Planner Wave mode (6,500 B JS) |
-| Entry CSS (`index.html`) | #894, 16 Dec 2026 | Shared app tokens and startup chrome, plus larger mobile touch targets and sunlight contrast (#895), model comparison (#896), wind-height labels (#898) and star-rating v15 (#899) (Linux CI: 14,202 B / 14,500 B cap) |
-| First-forecast CSS (`index.html`) | #651, 15 Dec 2026 | Stacked launch header, 320 px narrow card, and rem font sizes |
-| Lazy CSS (`index.html`) | #904, 16 Dec 2026 | Windgram, route, airspace, and offline pack styles, plus #901 Wave mode and #902 delayed-launch strip (Linux CI: 16,930 B / 17,500 B cap) |
-| Worker | #651, 15 Dec 2026 | MapLibre GL worker |
-| Service worker (`sw.js`) | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
-| Launches Entry / First-forecast JS (`launches.html`) | #884, 16 Dec 2026 | Zero-MapLibre `/launches` directory shell, search, `?region=` sync, and `history.back()` navigation (Linux CI: 65,041 B / 66,000 B cap) |
-| Launches Lazy JS (`launches.html`) | #605, 16 Dec 2026 | Chart deck, daylight comparison, parent warnings, bottom time bar, NZ CFZ/MBZ legacy tile reconciliation, #895-#900 point-card features, and headless `forecast-controller.ts` extraction (+2.1 KB gzip for discriminated state machine + hook boundary; local: 148,874 B / 149,500 B cap) |
-| Launch downloads | #894, 16 Dec 2026 | On-demand launch pack operations, plus the #897 iOS tab warning (Linux CI: 18,162 B / 18,500 B cap) |
-| Launches Entry / First-forecast CSS (`launches.html`) | #494, 14 Dec 2026 | Standalone `/launches` directory shell styles |
-| Launches Lazy CSS (`launches.html`) | #894, 16 Dec 2026 | `LaunchPage`, point widgets, and Windgram chart styles, plus #895-#900 touch targets, contrast and comparison styles (Linux CI: 12,776 B / 13,000 B cap) |
+requires a dedicated PR that names its reason and the measured bytes.
 
 ## Render quality and trace marks
 
@@ -97,21 +78,3 @@ and before adding `wind-gust-10m`, which adds ~1/6 field bytes):
   batches series requests to 512 KiB (frame packs 256 KiB), and falls back to
   frame-by-frame on refusal. Fresh ICON-EU series download: 37.5 s → 10.8 s
   (8 → 17 req/s); 240 fine chunks: 8.1–8.5 s → 4.7–5.2 s.
-
-## Historical benchmarks
-
-- **Pan & zoom (3 Dec 2026)**: snapped views + 2 parked views + parallel horizon
-  warming cut `bench:scrub --gestures` requests (GFS Virginia, SwiftShader): pan
-  away 92 → 20, zoom in 103 → 99, zoom out 110 → 0, pan back 244 → 0, zero
-  `av:cleared`.
-- **Sky warming (2 Dec 2026)**: 3 in-flight `/samples` requests across hour
-  steps eliminated late/missing sky layers on 3.5 s and 150 ms scrubs.
-- **Hidden Field (2 Dec 2026)**: skipping hidden-Field lift fetches (`field=0`)
-  cut per-step requests 8 → 0 and wind paint 590–760 ms → 130–300 ms.
-- **Forecast bytes (29 Nov 2026)**: per-height 5,120 B planar `i16` wind chunks
-  (vs 110,592 B `f32`), post-cache gzip, snapped sky boxes, and factored
-  regular-grid projection cut 128 × 128 wind prep 8.6 → 3.7 ms median (13.6 →
-  4.0 ms p95).
-- **Overview regression (17 Nov 2026)**: coalesced notifications and skipped
-  unchanged opacity writes cut 120 idle render pairs: paint writes 240 → 0,
-  budget checks 480 → 0, memory-accounting calls/query 41 → 1.

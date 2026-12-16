@@ -15,7 +15,7 @@ group's frames contiguous, so grouping changes the number of R2 reads per
 request and leaves the bytes read unchanged.
 
 [#838](https://github.com/avlayers/av-layers/pull/838) replayed the reader
-locally at 10 ms per R2 read ([serving budgets](../serving-budgets.md#gfs-profile-replay)).
+locally at 10 ms per R2 read ([local replay](#local-replay)).
 Four-frame map groups cut 40-frame cold reads from 47 to 17 and TTFB from 134 to
 89 ms.
 
@@ -84,3 +84,25 @@ also drop profile packs. Adopt only if all of these hold:
 - #905 is fixed.
 - The measured finalize delta is 60 s or less.
 - A paired staging comparison fills the visible day at least 15% sooner.
+
+## Local replay
+
+```sh
+AV_PROFILE_BENCH=1 pnpm test apps/api/test/profile.test.ts -t 'replays cold' --disableConsoleIntercept
+```
+
+[Local Worker replay](../../apps/api/test/profile.test.ts) with 10 ms per physical
+bucket read, cold / repeat p50 ms over 20 trials (Node 22.23.4, 2026-12-15):
+
+| Request | Frames | Cold reads | Body B | TTFB | Transfer | Decode |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Selected hour | 1 | 7 | 6,444 | 76.1 / 0.33 | 0.03 / 0.03 | 0.12 / 0.08 |
+| Windgram page | 6 | 12 | 33,916 | 79.4 / 0.29 | 0.02 / 0.03 | 0.34 / 0.28 |
+| Map horizon | 40 | 47 | 236,769 | 133.8 / 0.36 | 0.08 / 0.06 | 2.02 / 1.99 |
+| Health first | 62 | 54 | 366,365 | 148.6 / 0.37 | 0.10 / 0.07 | 2.93 / 2.95 |
+| Health tail | 10 | 9 | 59,870 | 79.2 / 0.38 | 0.04 / 0.03 | 0.75 / 0.68 |
+
+Grouping 1 / 2 / 4 map frames per profile object cut 40-frame cold reads from 47
+to 27 / 17 (cold TTFB 134 / 102 / 89 ms; selected hour flat at 7 reads). Parallel
+72-frame paging in [client-point.ts](../../packages/client/src/client-point.ts)
+completed in 106 / 99 / 94 ms cold (5.3 / 4.5 / 3.3 ms warm).

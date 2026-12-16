@@ -114,6 +114,14 @@ pnpm verify
   `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` adds
   `pnpm test:integration`.
 
+Write tests so markup, styling, and copy can change without test edits:
+
+- Assert behaviour through data, roles, and values. Leave markup, class names,
+  CSS text, copy, and config literals out of assertions.
+- Use one shared fake per seam, kept in `tests/`.
+- Cover one representative per grid kind or upstream protocol.
+- Drive retries and timeouts with fake clocks.
+
 For structural changes, compare against a checkout of `main`:
 
 - `pnpm api-golden --baseline ../main`: checks every API route.
