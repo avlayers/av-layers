@@ -11,7 +11,7 @@ export function installPerfReadout(root: HTMLElement): void {
   try { new PerformanceObserver(list => { for (const entry of list.getEntries()) { longTasks++; longMs += entry.duration; } }).observe({ type: 'longtask' }); } catch { /* Safari has no long-task entries. */ }
   const tick = (now: number) => { frames.push(now - last); if (frames.length > 300) frames.shift(); last = now; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
-  type Mark = PerformanceMark & { detail: { layer: string | null; launches?: { visible: number; fitFinal: number; msToFinal: number; demotions?: number } } | null };
+  type Mark = PerformanceMark & { detail: { layer: string | null; launches?: { visible: number; fitFinal: number; pending?: number; unsupported?: number; msToFinal: number; demotions?: number } } | null };
   const render = () => {
     const marks = performance.getEntriesByType('mark').filter(mark => mark.name.startsWith('av:')) as Mark[];
     /** Each layer's first `av:painted` at or after `from`, in ms after it. */
@@ -29,7 +29,7 @@ export function installPerfReadout(root: HTMLElement): void {
         `  ${requests.length} requests · ${Math.round(requests.reduce((sum, entry) => sum + entry.transferSize, 0) / 1024)} kB · cleared: ${[...new Set(cleared)].join(', ') || 'none'}`);
     }
     const launches = marks.findLast(mark => mark.name === 'av:launches')?.detail?.launches;
-    if (launches) lines.push(`launches: ${launches.fitFinal}/${launches.visible} final in ${Math.round(launches.msToFinal)} ms${launches.demotions === undefined ? '' : ` · demotions ${launches.demotions}`}`);
+    if (launches) lines.push(`launches: ${launches.fitFinal}/${launches.visible} final${launches.pending ? ` · ${launches.pending} pending` : ''}${launches.unsupported ? ` · ${launches.unsupported} unsupported` : ''} in ${Math.round(launches.msToFinal)} ms${launches.demotions === undefined ? '' : ` · demotions ${launches.demotions}`}`);
     const sorted = [...frames].sort((a, b) => a - b);
     lines.push(`long tasks: ${longTasks} (${Math.round(longMs)} ms) · frame p95 ${Math.round(sorted[Math.floor(sorted.length * 0.95)] ?? 0)} ms`);
     box.textContent = lines.join('\n');

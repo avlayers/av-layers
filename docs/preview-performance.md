@@ -55,7 +55,8 @@ for production quality. [`traceMark`](../apps/preview/src/platform/trace.ts)
 emits `av:requested`, `av:metadata-ready`, `av:bytes-ready`, `av:prepared`,
 `av:uploaded`, `av:painted` (first deck.gl draw for wind; 2 rAFs after upload
 for other layers), `av:presented`, `av:settled`, `av:cleared`, and `av:launches`
-(`{ visible, fitFinal, msToFinal }`, plus dev `demotions`, which must stay 0).
+(`{ visible, fitFinal, pending, unsupported, msToFinal }`, plus dev `demotions`,
+which must stay 0).
 
 ## Offline packs (4–6 Dec 2026)
 

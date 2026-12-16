@@ -387,30 +387,81 @@ describe('the map gust', () => {
   const many = { pge: { name: Array.from({ length: 60 }, (_, i) => `L${i}`), lat: [4_585_000, ...Array<number>(59).fill(500)], lon: [700_000, ...Array<number>(59).fill(0)], wind: Array<number>(60).fill(2 << 8) } };
   const far = { lat: 45.85, lon: 7 }, near = { lat: 46, lon: 7 };
 
-  async function mapGust(load: GustLoad, check: (map: ReturnType<typeof fakeMap>, fits: () => number[]) => Promise<void>) {
+  async function mapGust(
+    load: GustLoad,
+    check: (map: ReturnType<typeof fakeMap>, fits: () => number[], channel: SitesChannel, samples: ReturnType<typeof vi.fn>) => Promise<void>,
+    options: {
+      selected?: () => { lat: number; lon: number } | null;
+      samples?: ReturnType<typeof vi.fn>;
+    } = {}
+  ) {
     vi.useFakeTimers();
+    vi.mocked(traceMark).mockClear();
     const map = fakeMap(), build = gustBuild();
-    const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
+    const samples = options.samples ?? vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
     const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async () => many), 24, () => {}, () => wind,
-      { api: { samples } as never, current: () => ({ build, frame: 'f1' }), gust: async () => gustReader(load) });
-    try { await check(map, () => map.setFeatureState.mock.calls.flatMap(([, state]) => state.fit === undefined ? [] : [state.fit])); }
+      { api: { samples } as never, current: () => ({ build, frame: 'f1' }), gust: async () => gustReader(load), ...(options.selected ? { selected: options.selected } : {}) });
+    try { await check(map, () => map.setFeatureState.mock.calls.flatMap(([, state]) => state.fit === undefined ? [] : [state.fit]), channel, samples); }
     finally { channel.destroy(); vi.useRealTimers(); }
     return channel;
   }
 
-  it('shows no ring while pending, then withholds green until the weather batch arrives', async () => {
-    // The read takes 250 ms.
+  it('shows no ring while pending, then reports final evaluated fit only after the weather batch resolves', async () => {
+    // The read takes 250 ms; /samples resolves at 600 ms for the 51-point batch cap.
     await mapGust(async (_build, _frame, _view, sites) => { await new Promise(done => setTimeout(done, 250)); return new globalThis.Map(sites.map(site => [spotKey(site), 18])); }, async (map, fits) => {
       await vi.advanceTimersByTimeAsync(1);
       expect([map.states[0], fits()]).toEqual([undefined, []]);
       await vi.advanceTimersByTimeAsync(250);
       expect(map.states[0]).toBe(FIT_PLAIN);
-      expect(vi.mocked(traceMark).mock.calls.at(-1)).toEqual(['av:launches', { frame: 'f1', layer: null, buildId: 'b1', launches: { visible: 60, fitFinal: 60, msToFinal: 250, demotions: 0 } }]);
-      await vi.advanceTimersByTimeAsync(600);
+      // Map gust landed, but /samples has not resolved yet: must not report launches as final.
+      expect(vi.mocked(traceMark).mock.calls.filter(([name]) => name === 'av:launches')).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(350);
       expect(new Set(fits())).toEqual(new Set([FIT_PLAIN, FIT_ON]));
+      expect(vi.mocked(traceMark).mock.calls.at(-1)).toEqual(['av:launches', {
+        frame: 'f1', layer: null, buildId: 'b1',
+        launches: { visible: 60, fitFinal: 51, pending: 9, unsupported: 0, msToFinal: 600, demotions: 0 }
+      }]);
       expect(vi.mocked(traceMark).mock.calls.filter(([name]) => name === 'av:launches')).toHaveLength(1);
     });
+  });
+
+  it('distinguishes unsupported launches from evaluated and pending counts in av:launches', async () => {
+    const samples = vi.fn(async (_build, request) => ({
+      points: request.points.map((_point: unknown, index: number) => ({
+        index,
+        sample: {
+          frames: [{
+            id: 'f1',
+            layers: index < 5
+              ? { ...clearLayers, 'wind-gust-10m': { status: 'unavailable', value: null } }
+              : { ...clearLayers, 'wind-gust-10m': { status: 'valid', value: 5 } }
+          }]
+        }
+      }))
+    }));
+    await mapGust(async (_build, _frame, _view, sites) => new globalThis.Map(sites.map(site => [spotKey(site), 18])), async () => {
+      await vi.advanceTimersByTimeAsync(601);
+      expect(vi.mocked(traceMark).mock.calls.at(-1)).toEqual(['av:launches', {
+        frame: 'f1', layer: null, buildId: 'b1',
+        launches: { visible: 60, fitFinal: 46, pending: 9, unsupported: 5, msToFinal: 600, demotions: 0 }
+      }]);
+    }, { samples });
+  });
+
+  it('prioritizes selected and saved launches beyond the 51 nearest into the first /samples batch', async () => {
+    const savedFar = { name: 'L1', lat: 45.855, lon: 7 };
+    await mapGust(async (_build, _frame, _view, sites) => new globalThis.Map(sites.map(site => [spotKey(site), 18])), async (map, _fits, channel, samples) => {
+      await vi.advanceTimersByTimeAsync(1);
+      channel.setSaved([savedFar]);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(samples).toHaveBeenCalledTimes(1);
+      const requested = (samples.mock.calls[0]![1] as { points: { lat: number; lon: number }[] }).points;
+      expect(requested).toHaveLength(51);
+      expect(requested[0]).toMatchObject(far);
+      expect(requested[1]).toMatchObject({ lat: savedFar.lat, lon: savedFar.lon });
+      expect([map.states[0], map.states[1]]).toEqual([FIT_ON, FIT_ON]);
+    }, { selected: () => far });
   });
 
   it('keeps a halo launch plain until /samples reads it', async () => {
