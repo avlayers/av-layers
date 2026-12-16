@@ -527,5 +527,23 @@ describe('Point windgram Sounding view', () => {
     await vi.dynamicImportSettled();
     expect(view.sounding.querySelector('svg')).toBeNull();
   });
+
+  it('shows one short Outside <coverage> label and hides No profile when outside the model domain', () => {
+    const { build, sample } = fixture([14]);
+    const frame = sample.frames[0]!;
+    const outsideLayers = Object.fromEntries(
+      Object.entries(frame.layers).map(([k, v]) => [k, { ...v, value: null, status: 'outside-domain' as const }])
+    );
+    const root = document.createElement('div');
+    renderPointWindgram(root, { frames: [{ ...frame, layers: outsideLayers }] }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', totalFrames: 1, onFrame: vi.fn()
+    });
+    const lift = root.querySelector<HTMLElement>('.av-windgram-lift-summary')!;
+    const profileStatus = root.querySelector<HTMLElement>('.av-windgram-profile-status')!;
+    expect(lift.hidden).toBe(false);
+    expect(lift.textContent).toBe('Outside GFS');
+    expect(profileStatus.hidden).toBe(true);
+    disposePointWindgram(root);
+  });
 });
 

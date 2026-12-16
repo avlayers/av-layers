@@ -222,4 +222,32 @@ describe('point card values', () => {
     expect(cards.at(-1)?.values?.aloft).toMatchObject({ mps: expect.closeTo(8, 6), fromDeg: expect.closeTo(0, 6) });
     session.dispose();
   });
+
+  it('publishes outside: true on the card when every frame layer is outside-domain', async () => {
+    const test = harness(), { build } = test.series.current!;
+    const cards: Array<{ outside?: boolean }> = [];
+    const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
+    test.series.load = async (_h, _f, view) => {
+      view.onProgress({
+        layers: ['usable-lift-msl', 'usable-lift-agl'],
+        frames: [{
+          id: 'f024', validTime, intervalStart, intervalEnd,
+          layers: {
+            'usable-lift-msl': { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: 'gfs-fine' },
+            'usable-lift-agl': { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: 'gfs-fine' }
+          }
+        }]
+      }, 1, false);
+    };
+    const session = createPointSession({
+      ...test.options,
+      getExpanded: () => false,
+      idle: () => () => {},
+      publish: { ...test.options.publish, card: card => cards.push(card) }
+    });
+    await session.open({ lat: 80, lon: 0 });
+    expect(session.outside).toBe(true);
+    expect(cards.at(-1)?.outside).toBe(true);
+    session.dispose();
+  });
 });

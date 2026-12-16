@@ -9,6 +9,7 @@ import type { RasterCrop } from '../sky/raster-crop';
 import { OverviewDisplay, type OverviewImage as Image } from './overview-display';
 import { PreviewAttempts } from './preview-attempts';
 import { canonicalZoom, contains, previewCrop, viewBounds as bounds, viewInCrop } from './overview-geometry';
+import { constrainedNetwork } from '../../platform/network';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { remapTileToBitmap, shouldRemapTile } from './tile-remap';
 
@@ -411,7 +412,7 @@ export class RasterOverview {
         if (isSelected) {
           if (this.compressedBytes() >= maxPendingBytes) break;
         } else {
-          if (this.warmingPaused) break;
+          if (this.warmingPaused || constrainedNetwork()) break;
           if (this.fetching - selectedFetching >= maxBackground) break;
           if ((this.fetching - selectedFetching) * inFlightReserve + this.compressedBytes(this.selected) + inFlightReserve > maxBackgroundBytes) break;
         }

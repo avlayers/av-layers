@@ -106,6 +106,8 @@ interface PointView {
   readonly validMs?: number | null;
   /** The series failed before any value arrived. */
   readonly failed?: boolean;
+  /** The point lies wholly outside the build's coverage domain. */
+  readonly outside?: boolean;
   /** Every loaded hour's stars, for the card's day strip. */
   readonly hours?: readonly PointHour[];
   /** See `PointCardState.airspace`. */

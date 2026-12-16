@@ -181,8 +181,8 @@ export function GlidePanel(props: PanelProps) {
           <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
       </>}
     </div>
-    {status && !area && <div class="glide-status" role="status">{status}
-      {status.startsWith('No ') && <button type="button" onClick={props.onRetry}>Retry</button>}
+    {!area && (status || props.pending) && <div class="glide-status" role={status ? 'status' : undefined} aria-hidden={status ? undefined : 'true'}>{status}
+      {status?.startsWith('No ') && <button type="button" onClick={props.onRetry}>Retry</button>}
     </div>}
     <Legend area={area} units={units} mode={mode} hit={props.hit} />
     {area && <Inspection {...props} />}

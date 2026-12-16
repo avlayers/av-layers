@@ -1,6 +1,6 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
-import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate } from '@av/client';
+import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel } from '@av/client';
 import { type ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
@@ -146,7 +146,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const glide = commands.glideFromHere;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
-  const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
+  const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false, outside = point.outside ?? false;
   const [phone, setPhone] = useState(() => isPhoneLayout());
   useLayoutEffect(() => {
     const query = globalThis.matchMedia?.(PHONE_MEDIA);
@@ -311,6 +311,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
                   list={commands.togglePacks} open={destination => { setBack({ from: at, to: destination }); commands.openSite(destination); }} />
               : 'Forecast unavailable'}
           </div>
+        ) : outside ? (
+          <div class="point-summary-failed" role="status">{outsideCoverageLabel(model)}</div>
         ) : (
           <div class="point-summary-lines">
             <div class="point-line">
@@ -352,7 +354,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}
-      {phone ? null : validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
+      {phone ? null : validMs === null || failed || outside ? <span class="point-day" aria-hidden="true" /> : (
         <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
       )}
     </section>

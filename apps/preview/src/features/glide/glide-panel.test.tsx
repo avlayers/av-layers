@@ -131,6 +131,13 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     // Even if a stale area is passed alongside a terminal No ... status, aria-busy does not stay true
     render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, status: 'No wind data', pending: false })} />, host);
     expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
+
+    // Initial solve after terrain & wind loaded (pending with no area and no status): keeps .glide-status slot mounted without duplicate status text
+    render(<GlidePanel {...baseProps({ area: undefined, hit: null, pinned: false, status: null, pending: true })} />, host);
+    const slot = host.querySelector('.glide-status');
+    expect(slot).not.toBeNull();
+    expect(slot?.getAttribute('aria-hidden')).toBe('true');
+    expect(slot?.getAttribute('role')).toBeNull();
   } finally {
     render(null, host);
     await win.happyDOM.close();

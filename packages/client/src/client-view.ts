@@ -5,6 +5,7 @@ import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
@@ -75,6 +76,12 @@ export function formatMapLiftCell(cell: FrameSampleLayer | undefined, units: Uni
     case 'outside-domain': return 'outside coverage';
     default: return 'unavailable';
   }
+}
+
+/** Short label for a point outside a model's coverage domain: `Outside GFS`, `Outside ICON-EU`, or `Outside coverage`. */
+export function outsideCoverageLabel(modelId?: string | null): string {
+  const name = modelId ? MODEL_OPTIONS.find(item => item.modelId === modelId)?.label : undefined;
+  return `Outside ${name ?? 'coverage'}`;
 }
 
 function liftSupport(cell: FrameSampleLayer | undefined): number {

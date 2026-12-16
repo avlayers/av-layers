@@ -1,5 +1,5 @@
 import {
-  type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
+  outsideCoverageLabel, type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import type { ChartAirspace } from '@av/windgram/airspace';
@@ -142,7 +142,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const speed = sample.status === 'valid' && sample.u !== null && sample.v !== null ? displayedWindSpeed(Math.hypot(sample.u, sample.v), units) : null;
     const noLiftLabel = typeof wind.height === 'number' ? 'Below terrain' : 'No lift';
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
-      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
+      : sample.status === 'outside' ? outsideCoverageLabel(wind.build.manifest.model) : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
     const heightLabel = wind.height === 'surface' ? 'surface'
       : wind.height === 'lift' ? 'TOL'
       : typeof wind.height === 'number'

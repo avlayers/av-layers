@@ -920,3 +920,21 @@ it('prepares hinted frames in hint order and ignores a hint once the selection m
   const passed = await run([0, 1, 2, 3], 10);
   expect(passed(12)).toBeLessThan(passed(3));
 });
+
+it('skips background warm-up on Save-Data and 2G while still fetching the selected frame', async () => {
+  try {
+    for (const connection of [{ saveData: true }, { effectiveType: '2g' }, { effectiveType: 'slow-2g' }]) {
+      vi.stubGlobal('navigator', { connection });
+      const f = fixture({ held: true }), b = build(4), frames = b.manifest.frames;
+      f.view(LOCAL, 4);
+      f.overview.select(b, AGL, frames[0].id);
+      await until(() => expect(f.of(frames[0].id).length).toBeGreaterThan(0));
+      for (const req of f.of(frames[0].id)) req.resolve({ data: new ArrayBuffer(12) });
+      await f.readyCount(1);
+      expect(f.requests.every(req => req.url.includes(frames[0].id))).toBe(true);
+      f.overview.destroy();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
