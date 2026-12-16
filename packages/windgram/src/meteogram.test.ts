@@ -39,7 +39,8 @@ const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> & { frames?: (h: 
   });
 };
 const parse = (markup: string) => new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml').documentElement;
-const svg = (drawn: ReturnType<typeof draw>) => new DOMParser().parseFromString(drawn.svg, 'image/svg+xml').documentElement;
+const parsed = new WeakMap<ReturnType<typeof draw>, Element>();
+const svg = (drawn: ReturnType<typeof draw>) => parsed.get(drawn) ?? parsed.set(drawn, new DOMParser().parseFromString(drawn.svg, 'image/svg+xml').documentElement).get(drawn)!;
 // A cloud shape's corners (curve ends for cumulus bumps and shoulders), its bounds, and its shade at the hour's centre.
 const corners = (c: Element) => [...c.getAttribute('d')!.matchAll(/[MLAQ]([^MLAQZ]+)/g)].map(([, args]) => args!.trim().split(/[\s,]+/).map(Number).slice(-2) as [number, number]);
 const box = (c: Element) => { const p = corners(c), xs = p.map(q => q[0]), ys = p.map(q => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
