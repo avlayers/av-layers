@@ -4,6 +4,7 @@
 // offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
 // answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack are printed, not judged.
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -168,8 +169,16 @@ try {
     && await page.locator('#packs-button[data-tone="warn"]').count() === 0, `${assets.length} files`);
   check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
-  // The same view after a reload: what is held is shaded, and there is nothing to download.
-  await page.reload();
+  // Publish a new shell while this map stays open. One reload must reach its HTML with the area still held.
+  const index = join(stack.outDir!, 'index.html'), sw = join(stack.outDir!, 'sw.js');
+  const revision = (html: string) => createHash('sha256').update(html).digest('hex').slice(0, 16);
+  const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');
+  await writeFile(index, next);
+  await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(old), revision(next)));
+  await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting, undefined, { timeout: 15_000 });
+  await page.reload({ waitUntil: 'commit' });
+  check('one reload opens the waiting shell', await page.locator('body[data-updated]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
   await presented(page);
   await page.locator('#more-menu > summary').click();
   await page.locator('#packs-button').click();

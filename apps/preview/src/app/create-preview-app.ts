@@ -120,7 +120,7 @@ export function createPreviewApp(options: {
       onForecastVisible.add(done);
       waitSignal.addEventListener('abort', stop, { once: true });
     });
-    registerWorkerWhenPresented(() => whenFirstForecast());
+    void registerWorkerWhenPresented(whenFirstForecast);
     reloadOnDeploy(ctx.lifecycle.signal, () => packsProgress.peek() !== null);
     const installHost = root.querySelector<HTMLElement>('#install-host');
     if (installHost) {
