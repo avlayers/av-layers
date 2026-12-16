@@ -10,7 +10,7 @@ import { browserPacks } from './browser-packs';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { modelLabel } from '../controls/topbar-model';
-import { iosBrowserTab, KEEP_TEXT, keepNoted, keepToasted } from './ios-keep';
+import { iosBrowserTab, keepNoted } from './ios-keep';
 import { KeepNote } from './keep-note';
 import { inventory, MAX_EXTRA_POINTS } from './point-inventory';
 export { nearestHeld } from './point-inventory';
@@ -589,13 +589,12 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
           kept.value = { frame: area.join(), id }; asked = true;
           // Switched off, or refused by the browser: the button offers Download again.
           const dropped = () => { if (pending.value?.id === id) pending.value = null; if (packs.state.value.packs.some(pack => pack.id === id) || deleted.delete(id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
-          const name = placeName(area, deps.launch), toast = keepToasted(tab, packs.state.value.packs.length);
+          const name = placeName(area, deps.launch);
           // Outlined and marked from the press: the worker and the first requests can take seconds on a weak connection.
           pending.value = { id, name, bounds: area, detail: [], createdAt: Date.now(), builds: [] };
           void packs.add({ id, name, bounds: area }, saved()).then(dropped, dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
-          if (toast) deps.hint(KEEP_TEXT, 'warn');
         }}
         onDelete={pack => { deleted.add(pack.id); if (pending.value?.id === pack.id) pending.value = null; if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}

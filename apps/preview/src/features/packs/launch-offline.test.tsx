@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render } from 'preact';
-import { signal } from '@preact/signals';
+import type { Signal } from '@preact/signals';
 import { Window } from 'happy-dom';
 import type { Site } from '../sites/site-catalog';
 import type { Pack } from './pack-store';
@@ -22,9 +21,12 @@ vi.mock('./browser-packs', () => ({ launchPacks: mocks.launchPacks }));
 describe('LaunchDownload iOS Safari tab keep warning', () => {
   let host: HTMLElement | null = null;
   let dom: Window | null = null;
+  let unmount: (() => void) | null = null;
 
-  afterEach(() => {
-    if (host) render(null, host);
+  afterEach(async () => {
+    unmount?.();
+    unmount = null;
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(100);
     host = null;
     dom?.close();
     dom = null;
@@ -38,10 +40,12 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     userAgent?: string;
     maxTouchPoints?: number;
     browserDisplayMode?: boolean;
+    standalone?: boolean;
     hasPacks?: boolean;
     initialPacks?: readonly Pack[];
     starred?: boolean;
     syncPolicy?: 'manual' | 'wifi' | 'any';
+    launchImpl?: (state: Signal<Packs['state']['value']>, stored: Map<string, string>) => Promise<void>;
   } = {}) {
     vi.resetModules();
     dom = new Window({ url: 'https://app.test/launches/interlaken' });
@@ -58,6 +62,7 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
       onLine: true,
       userAgent: options.userAgent ?? IOS_SAFARI,
       maxTouchPoints: options.maxTouchPoints ?? 5,
+      ...(options.standalone !== undefined ? { standalone: options.standalone } : {}),
       serviceWorker: sw
     };
     const matchMedia = (query: string) => ({ matches: query === '(display-mode: browser)' ? (options.browserDisplayMode ?? true) : false });
@@ -67,6 +72,11 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     vi.stubGlobal('navigator', nav);
     vi.stubGlobal('matchMedia', matchMedia);
 
+    const [{ render }, { signal }, { LaunchDownload }] = await Promise.all([
+      import('preact'),
+      import('@preact/signals'),
+      import('./launch-offline')
+    ]);
     const state = signal<Packs['state']['value']>({
       packs: options.initialPacks ?? [],
       active: null,
@@ -78,6 +88,10 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
       persisted: null
     });
     const launch = vi.fn(async () => {
+      if (options.launchImpl) {
+        await options.launchImpl(state, stored);
+        return;
+      }
       stored.set('av.packs', '1');
       state.value = { ...state.value, packs: [SAMPLE_PACK] };
     });
@@ -85,11 +99,11 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     const dispose = vi.fn();
     mocks.launchPacks.mockReturnValue({ state, launch, cancel, dispose });
 
-    const { LaunchDownload } = await import('./launch-offline');
     const el = dom.document.createElement('div');
     dom.document.body.append(el);
     host = el as unknown as HTMLElement;
     render(<LaunchDownload site={SITE} slug="interlaken" api="https://api.test" starred={options.starred ?? false} />, host);
+    unmount = () => { if (host) render(null, host); };
     await vi.advanceTimersByTimeAsync(100);
     return { host, state, launch, stored };
   }
@@ -135,27 +149,67 @@ describe('LaunchDownload iOS Safari tab keep warning', () => {
     expect(env.host.querySelector('[role="note"]')?.textContent).toContain(KEEP_TEXT);
   });
 
+  it('does not fire or latch the toast when launch download fails or no-ops', async () => {
+    vi.useFakeTimers();
+    let shouldSucceed = false;
+    const env = await mount({
+      userAgent: IOS_SAFARI,
+      maxTouchPoints: 5,
+      browserDisplayMode: true,
+      hasPacks: false,
+      initialPacks: [],
+      syncPolicy: 'manual',
+      launchImpl: async (state, stored) => {
+        if (!shouldSucceed) throw new Error('offline');
+        stored.set('av.packs', '1');
+        state.value = { ...state.value, packs: [SAMPLE_PACK] };
+      }
+    });
+
+    // First click fails before creating a pack: no toast, no persistent note.
+    env.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(env.host.querySelector('[role="status"]')).toBeNull();
+    expect(env.host.querySelector('[role="note"]')).toBeNull();
+
+    // Retry succeeds and creates the first pack: warn toast fires once.
+    shouldSucceed = true;
+    env.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(env.host.querySelector('[role="status"]')?.textContent).toContain(KEEP_TEXT);
+    expect(env.host.querySelector('[role="note"]')?.textContent).toContain(KEEP_TEXT);
+  });
+
   it('does not toast when packs are already held, in standalone PWA mode, or on non-iOS browsers', async () => {
     vi.useFakeTimers();
     const held = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: true, initialPacks: [SAMPLE_PACK], syncPolicy: 'manual' });
     expect(held.host.querySelector('[role="note"]')?.textContent).toContain(KEEP_TEXT);
     held.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(100);
     expect(held.host.querySelector('[role="status"]')).toBeNull();
 
-    render(null, host!);
+    unmount?.();
     dom!.close();
     const standalone = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: false, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
     standalone.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(100);
     expect(standalone.host.querySelector('[role="status"]')).toBeNull();
     expect(standalone.host.querySelector('[role="note"]')).toBeNull();
 
-    render(null, host!);
+    unmount?.();
+    dom!.close();
+    const standaloneLegacy = await mount({ userAgent: IOS_SAFARI, maxTouchPoints: 5, browserDisplayMode: true, standalone: true, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
+    standaloneLegacy.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(standaloneLegacy.host.querySelector('[role="status"]')).toBeNull();
+    expect(standaloneLegacy.host.querySelector('[role="note"]')).toBeNull();
+
+    unmount?.();
     dom!.close();
     const nonIos = await mount({ userAgent: ANDROID_CHROME, maxTouchPoints: 5, browserDisplayMode: true, hasPacks: false, initialPacks: [], syncPolicy: 'manual' });
     nonIos.host.querySelector<HTMLButtonElement>('button.launch-btn')!.click();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(100);
     expect(nonIos.host.querySelector('[role="status"]')).toBeNull();
     expect(nonIos.host.querySelector('[role="note"]')).toBeNull();
   });

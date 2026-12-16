@@ -6,7 +6,10 @@ export function homeScreenBrowser(ua: string, touchPoints: number): boolean {
 
 /** True in an iOS browser tab (not an installed standalone PWA or non-iOS browser). */
 export const iosBrowserTab = (): boolean =>
-  homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints) && typeof matchMedia === 'function' && matchMedia('(display-mode: browser)').matches;
+  homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints)
+  && !(navigator as { standalone?: boolean }).standalone
+  && typeof matchMedia === 'function'
+  && matchMedia('(display-mode: browser)').matches;
 
 /**
  * In an iOS browser tab (`tab`) Safari deletes stored packs after 7 days without a visit, whatever `persisted()` says;

@@ -34,6 +34,7 @@ describe('createPackWiring startup gating', () => {
     userAgent?: string;
     maxTouchPoints?: number;
     browserDisplayMode?: boolean;
+    standalone?: boolean;
   } = {}) {
     vi.resetModules();
     const stored = new Map<string, string>();
@@ -50,11 +51,13 @@ describe('createPackWiring startup gating', () => {
       onLine: boolean;
       userAgent: string;
       maxTouchPoints: number;
+      standalone?: boolean;
       connection?: { saveData?: boolean; effectiveType?: string; type?: string };
     } = {
       onLine: options.online ?? true,
       userAgent: options.userAgent ?? 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36',
       maxTouchPoints: options.maxTouchPoints ?? 0,
+      ...(options.standalone !== undefined ? { standalone: options.standalone } : {}),
       ...(options.connection ? { connection: options.connection } : {})
     };
     const matchMedia = (query: string) => ({ matches: query === '(display-mode: browser)' ? (options.browserDisplayMode ?? true) : false });
@@ -68,9 +71,16 @@ describe('createPackWiring startup gating', () => {
     const retitle = vi.fn();
     const resume = vi.fn();
     const hint = vi.fn();
+    let reportProgress: Parameters<Parameters<typeof createPackWiring>[0]['load'] extends () => Promise<infer M> ? M extends { createPackSession(d: infer D): unknown } ? (d: D) => void : never : never>[0]['progress'] | null = null;
     const load = vi.fn(async () => ({
-      createPackSession: () => ({ toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume })
+      createPackSession: (sessionDeps: { progress: NonNullable<typeof reportProgress> }) => {
+        reportProgress = sessionDeps.progress;
+        return { toggle() {}, escape: () => false, sync, retitle, retry: async () => {}, resume };
+      }
     }));
+    const emitPacks = (ids: string[]) => {
+      reportProgress?.(null, false, ids.length > 0, new Map(ids.map(id => [id, { status: 'whole' as const }])), new Set());
+    };
     const controller = new AbortController();
     const wiring = createPackWiring({
       root: { toggleAttribute() {} } as unknown as HTMLElement,
@@ -82,7 +92,7 @@ describe('createPackWiring startup gating', () => {
       signal: controller.signal,
       ...(options.whenReady ? { whenReady: options.whenReady } : {})
     });
-    return { wiring, load, sync, retitle, resume, hint, controller, win, doc, nav, stored };
+    return { wiring, load, sync, retitle, resume, hint, emitPacks, controller, win, doc, nav, stored };
   }
 
   it('bounds the default startup wait to PRESENTED_WAIT_MS when av:presented never fires', async () => {
@@ -324,13 +334,22 @@ describe('createPackWiring startup gating', () => {
       const env = await setup({ hasPacks: false, saved: [launch], userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
       try {
         env.wiring.saved();
+        await vi.waitFor(() => expect(env.load).toHaveBeenCalledTimes(1));
+        // Before a pack is actually stored, no warning fires.
+        env.emitPacks([]);
+        expect(env.hint).not.toHaveBeenCalled();
+
+        // When the pack is created (0 -> 1), the warn toast fires once.
+        env.emitPacks(['site:46.5,7.9']);
         expect(env.hint).toHaveBeenCalledTimes(1);
         expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
 
-        // A second star or enabling route offline in the same session does not nag again.
+        // A second star, enabling route offline, or manual download does not nag again.
         env.wiring.saved();
         env.stored.set('av.route.offline', 'encoded-route');
         env.wiring.route(true);
+        await env.wiring.toggle();
+        env.emitPacks(['site:46.5,7.9', 'route', 'manual-1']);
         expect(env.hint).toHaveBeenCalledTimes(1);
       } finally { env.controller.abort(); }
     });
@@ -339,11 +358,31 @@ describe('createPackWiring startup gating', () => {
       const env = await setup({ hasPacks: false, offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
       try {
         env.wiring.route(true);
+        await vi.waitFor(() => expect(env.load).toHaveBeenCalledTimes(1));
+        env.emitPacks(['route']);
         expect(env.hint).toHaveBeenCalledTimes(1);
         expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
 
         env.wiring.route(false);
+        env.emitPacks(['route']);
         expect(env.hint).toHaveBeenCalledTimes(1);
+      } finally { env.controller.abort(); }
+    });
+
+    it('does not fire or latch the warning when a pack creation attempt fails or no-ops', async () => {
+      const env = await setup({ hasPacks: false, offlineRoute: 'too-long-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
+      try {
+        // First attempt creates no pack (e.g. too-long route or failed sync).
+        env.wiring.route(true);
+        await vi.waitFor(() => expect(env.load).toHaveBeenCalledTimes(1));
+        env.emitPacks([]);
+        expect(env.hint).not.toHaveBeenCalled();
+
+        // A later successful pack creation still fires the one-time warning.
+        env.wiring.route(true);
+        env.emitPacks(['route']);
+        expect(env.hint).toHaveBeenCalledTimes(1);
+        expect(env.hint).toHaveBeenCalledWith('Add to Home Screen, download there', 'warn');
       } finally { env.controller.abort(); }
     });
 
@@ -352,27 +391,45 @@ describe('createPackWiring startup gating', () => {
       try {
         alreadyHeld.wiring.saved();
         alreadyHeld.wiring.route(true);
+        await vi.waitFor(() => expect(alreadyHeld.load).toHaveBeenCalledTimes(1));
+        alreadyHeld.emitPacks([]);
+        alreadyHeld.emitPacks(['site:46.5,7.9', 'route']);
         expect(alreadyHeld.hint).not.toHaveBeenCalled();
       } finally { alreadyHeld.controller.abort(); }
 
-      const standalone = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: false });
+      const standaloneMedia = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: false });
       try {
-        standalone.wiring.saved();
-        standalone.wiring.route(true);
-        expect(standalone.hint).not.toHaveBeenCalled();
-      } finally { standalone.controller.abort(); }
+        standaloneMedia.wiring.saved();
+        standaloneMedia.wiring.route(true);
+        await vi.waitFor(() => expect(standaloneMedia.load).toHaveBeenCalledTimes(1));
+        standaloneMedia.emitPacks(['site:46.5,7.9']);
+        expect(standaloneMedia.hint).not.toHaveBeenCalled();
+      } finally { standaloneMedia.controller.abort(); }
+
+      const standaloneLegacy = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true, standalone: true });
+      try {
+        standaloneLegacy.wiring.saved();
+        await vi.waitFor(() => expect(standaloneLegacy.load).toHaveBeenCalledTimes(1));
+        standaloneLegacy.emitPacks(['site:46.5,7.9']);
+        expect(standaloneLegacy.hint).not.toHaveBeenCalled();
+      } finally { standaloneLegacy.controller.abort(); }
 
       const nonIos = await setup({ hasPacks: false, saved: [launch], offlineRoute: 'encoded-route', browserDisplayMode: true });
       try {
         nonIos.wiring.saved();
         nonIos.wiring.route(true);
+        await vi.waitFor(() => expect(nonIos.load).toHaveBeenCalledTimes(1));
+        nonIos.emitPacks(['site:46.5,7.9']);
         expect(nonIos.hint).not.toHaveBeenCalled();
       } finally { nonIos.controller.abort(); }
 
+      // Load session first so saved() / route() reach their creation guards instead of returning early.
       const unstarAndDisable = await setup({ hasPacks: false, saved: [], offlineRoute: null, userAgent: iosSafari, maxTouchPoints: 5, browserDisplayMode: true });
       try {
+        await unstarAndDisable.wiring.toggle();
         unstarAndDisable.wiring.saved();
         unstarAndDisable.wiring.route(false);
+        unstarAndDisable.emitPacks([]);
         expect(unstarAndDisable.hint).not.toHaveBeenCalled();
       } finally { unstarAndDisable.controller.abort(); }
     });

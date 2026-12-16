@@ -252,12 +252,14 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     point(update) { applyPatch(point, update); },
     location(update) { applyPatch(location, update); },
     notices(update) {
-      applyPatch(
-        notices,
-        'error' in update && !('errorLink' in update) && notices.value.errorLink != null
-          ? { ...update, errorLink: null }
-          : update
-      );
+      let patch = update;
+      if ('error' in patch && !('errorLink' in patch) && notices.value.errorLink != null) {
+        patch = { ...patch, errorLink: null };
+      }
+      if ('hint' in patch && !('hintTone' in patch) && notices.value.hintTone && notices.value.hintTone !== 'info') {
+        patch = { ...patch, hintTone: 'info' };
+      }
+      applyPatch(notices, patch);
     }
   };
 

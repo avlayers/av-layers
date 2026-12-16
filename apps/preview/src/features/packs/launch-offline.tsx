@@ -51,18 +51,23 @@ async function ready(pack: Pack, all: readonly Pack[], site: Site, buildId?: str
 export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Site; slug: string; api: string; starred: boolean; buildId?: string }) {
   const [held, setHeld] = useState<string>();
   const [toasted, setToasted] = useState(false);
-  const started = useRef(false), warned = useRef(false);
+  const started = useRef(false), warned = useRef(false), armed = useRef(false);
   const packs = useMemo(() => launchPacks(api), [api]);
   const { packs: areas, busy, active, failed } = packs.state.value;
   const id = launchPack(site), tab = iosBrowserTab();
   const start = useCallback((explicit: boolean) => {
     started.current = true;
-    if (!warned.current && keepToasted(iosBrowserTab(), hasPacks() || packs.state.peek().packs.length > 0 ? 1 : 0)) {
+    if (!warned.current && !hasPacks() && packs.state.peek().packs.length === 0) armed.current = true;
+    void packs.launch({ site, slug, version: SITE_TILES.version }, explicit).catch(() => setHeld(undefined));
+  }, [packs, site, slug]);
+  useEffect(() => {
+    if (areas.length === 0) return;
+    if (armed.current && !warned.current && keepToasted(iosBrowserTab(), 0)) {
       warned.current = true;
       setToasted(true);
     }
-    void packs.launch({ site, slug, version: SITE_TILES.version }, explicit).catch(() => setHeld(undefined));
-  }, [packs, site, slug]);
+    armed.current = false;
+  }, [areas.length]);
   useEffect(() => {
     if (!toasted) return;
     const timer = setTimeout(() => setToasted(false), 3_000);

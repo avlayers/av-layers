@@ -126,7 +126,10 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   /** Fires when the download view opens or closes. */
   readonly onOpenChange?: (open: boolean) => void;
 }): PackWiring {
-  let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now();
+  let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now(), keepWarned = false, keepArmed = false;
+  const armKeep = () => {
+    if (!keepWarned && !hasPacks() && packStates.peek().size === 0) keepArmed = true;
+  };
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
     ...deps,
     opened: open => {
@@ -139,6 +142,13 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held;
       if (!sameStates(packStates.peek(), states)) packStates.value = states;
       if (!sameSet(heldModels.peek(), models)) heldModels.value = models;
+      if (states.size > 0) {
+        if (keepArmed && !keepWarned && keepToasted(iosBrowserTab(), 0)) {
+          keepWarned = true;
+          deps.hint(KEEP_TEXT, 'warn');
+        }
+        keepArmed = false;
+      }
     }
   }), (error: unknown) => { loading = null; throw error; });
   const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
@@ -181,22 +191,14 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   window.addEventListener('online', reconnect, { signal: deps.signal });
   deps.signal.addEventListener('abort', onNetworkChange(reconnect), { once: true });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); }, { once: true });
-  let keepWarned = false;
-  const warnKeep = () => {
-    if (keepWarned) return;
-    if (keepToasted(iosBrowserTab(), hasPacks() || packStates.peek().size > 0 ? 1 : 0)) {
-      keepWarned = true;
-      deps.hint(KEEP_TEXT, 'warn');
-    }
-  };
   return {
-    toggle: () => ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')),
+    toggle: () => { armKeep(); return ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,
     // On a metered link or offline, a star only lists its pack and an unstar drops and sweeps it locally without starting a download.
     saved: () => {
       const hasSaved = deps.launches().saved.length > 0;
       if (!session && !hasPacks() && !hasSaved) return;
-      if (hasSaved) warnKeep();
+      if (hasSaved) armKeep();
       if (!autoDownload(syncPolicy())) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync();
     },
@@ -204,7 +206,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     route: (awake = false) => {
       const enabled = routeOfflineEnabled();
       if (!session && !hasPacks() && !enabled) return;
-      if (enabled) warnKeep();
+      if (enabled) armKeep();
       if (!online.peek() || (!(enabled && awake) && !autoDownload(syncPolicy()))) void ready().then(packs => { if (!deps.signal.aborted) packs.retitle(); }, () => {});
       else runSync(awake);
     },
