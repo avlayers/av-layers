@@ -80,7 +80,7 @@ export class SitesChannel implements MapChannel {
    */
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
     private readonly wind: () => LaunchWind | null = () => null,
-    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustReader> }) {
+    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustReader>; selected?: () => GeoPoint | null }) {
     this.hazards = weather ? new SiteHazards(weather.api, () => this.refit(), Date.now, weather.gust) : null;
     this.theme = view.theme;
     this.peeking = view.peeking;
@@ -413,7 +413,7 @@ export class SitesChannel implements MapChannel {
       const fit = this.hazards && this.hazardStates.get(id) !== 'clear' ? FIT_PLAIN : ground && launchFit(site, ground, aloft, gust);
       // Within an hour only a changed fit is written; a fresh hour writes them all below.
       if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) { this.write(id, fit); changed = true; } }
-      if (ground && (!aloft || gust === null)) this.partial.add(id); else this.partial.delete(id);
+      if (ground && (!aloft || gust === null) || this.hazards?.supported && !this.hazards.evaluated(site)) this.partial.add(id); else this.partial.delete(id);
     }
     if (changed) siteMarksVersion.value++;
     if (fresh) {
@@ -423,8 +423,20 @@ export class SitesChannel implements MapChannel {
       if (marked) siteMarksVersion.value++;
       for (const [id, fit] of fits) this.write(id, fit);
     }
-    if (wind && !pending) this.hazards?.reader?.report(this.hazards, wind, site => bounds.contains([site.lon, site.lat]), this.placed, id => this.fits.has(id) && !this.partial.has(id));
+    if (wind && !pending && !this.hazards?.samplesPending) {
+      this.hazards?.reader?.report(this.hazards, wind, site => bounds.contains([site.lon, site.lat]), this.placed, (id, site) => this.fitState(id, site));
+    }
   };
+
+  private fitState(id: number, site: GeoPoint): 'final' | 'pending' | 'unsupported' {
+    if (!this.hazards) return this.fits.has(id) && !this.partial.has(id) ? 'final' : 'pending';
+    if (!this.hazards.supported) return 'unsupported';
+    if (!this.hazards.evaluated(site)) return 'pending';
+    const hazard = this.hazardStates.get(id);
+    if (hazard === 'unknown') return 'unsupported';
+    if (hazard === 'hazard') return 'final';
+    return this.fits.has(id) && !this.partial.has(id) ? 'final' : 'pending';
+  }
 
   /**
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
@@ -450,7 +462,8 @@ export class SitesChannel implements MapChannel {
     visible.sort((a, b) => (a.lat - center.lat) ** 2 + (a.lon - center.lng) ** 2 - (b.lat - center.lat) ** 2 - (b.lon - center.lng) ** 2);
     const view = this.windVisible && current && liftViewOf(this.map);
     this.hazards.update(current?.build ?? null, current?.frame ?? null, visible,
-      view ? { view, wind, sites: this.placed.filter((site): site is Site => !!site?.wind), visible: visible.filter(site => site.wind) } : null);
+      view ? { view, wind, sites: this.placed.filter((site): site is Site => !!site?.wind), visible: visible.filter(site => site.wind) } : null,
+      { selected: this.weather?.selected?.() ?? null, saved: this.savedKeys });
     let changed = current?.build !== this.hazardFrame?.build || current?.frame !== this.hazardFrame?.frame;
     this.hazardFrame = current;
     for (let id = 0; id < this.placed.length; id++) {

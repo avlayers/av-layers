@@ -1,8 +1,8 @@
 /** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md lists them. */
 type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented' | 'av:settled' | 'av:cleared' | 'av:launches';
 
-/** `launches`: launches in view with wind sectors, those whose fit is final, ms from the new hour, and dev builds' demotions. */
-interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null; view?: string; generation?: number; launches?: { visible: number; fitFinal: number; msToFinal: number; demotions?: number } }
+/** `launches`: launches in view with wind sectors, split into final, pending, and unsupported, ms from the new hour, and dev builds' demotions. */
+interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null; view?: string; generation?: number; launches?: { visible: number; fitFinal: number; pending: number; unsupported: number; msToFinal: number; demotions?: number } }
 
 const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented', 'av:settled', 'av:cleared', 'av:launches'];
 // Read at load: the app rewrites the URL without the bench parameter. The bench keeps every mark.

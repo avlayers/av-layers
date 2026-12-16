@@ -97,6 +97,74 @@ it('bounds a view batch by published value budgets and leaves unqueried launches
   hazards.cancel();
 });
 
+it('excludes cached points before batch slicing so uncached launches make progress across passes', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, request: { points: GeoPoint[] }) => ({
+    points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1')] } }))
+  }));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 110 }, (_, i) => ({ lat: 46 + i / 1_000, lon: 7 }));
+
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(1);
+  expect((samples.mock.calls[0]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(0, 51));
+  expect(hazards.evaluated(sites[50]!)).toBe(true);
+  expect(hazards.evaluated(sites[51]!)).toBe(false);
+
+  // Subsequent pass with the same viewport excludes the 51 cached points before slicing.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(2);
+  expect((samples.mock.calls[1]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(51, 102));
+  expect(hazards.evaluated(sites[101]!)).toBe(true);
+  expect(hazards.evaluated(sites[102]!)).toBe(false);
+
+  // Third pass finishes the remaining 8 uncached points.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(3);
+  expect((samples.mock.calls[2]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(102, 110));
+  expect(hazards.evaluated(sites[109]!)).toBe(true);
+
+  // Once all visible launches are cached, no further batch is scheduled.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(3);
+  hazards.cancel();
+});
+
+it('prioritizes selected and saved launches ahead of nearer sites before batch slicing', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, request: { points: GeoPoint[] }) => ({
+    points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1')] } }))
+  }));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 60 }, (_, i) => ({ lat: 46 + i / 1_000, lon: 7 }));
+  const selected = sites[59]!;
+  const saved = [sites[55]!, sites[58]!];
+
+  hazards.update(build, 'f1', sites, null, { selected, saved });
+  await vi.advanceTimersByTimeAsync(600);
+  const firstBatch = (samples.mock.calls[0]![1] as { points: GeoPoint[] }).points;
+  expect(firstBatch).toHaveLength(51);
+  expect(firstBatch.slice(0, 3)).toEqual([selected, sites[55]!, sites[58]!]);
+  expect(firstBatch.slice(3)).toEqual(sites.slice(0, 48));
+  expect([hazards.evaluated(selected), hazards.evaluated(sites[55]!), hazards.evaluated(sites[58]!)]).toEqual([true, true, true]);
+  expect(hazards.evaluated(sites[48]!)).toBe(false);
+
+  // Next pass skips the cached selected/saved/nearest points and finishes the remaining 9.
+  hazards.update(build, 'f1', sites, null, { selected, saved });
+  await vi.advanceTimersByTimeAsync(600);
+  const secondBatch = (samples.mock.calls[1]![1] as { points: GeoPoint[] }).points;
+  expect(secondBatch).toEqual([
+    ...sites.slice(48, 55),
+    sites[56]!,
+    sites[57]!
+  ]);
+  hazards.cancel();
+});
+
 it('rejects late old-build results and cancels requests on disposal', async () => {
   vi.useFakeTimers();
   let finish!: (value: ReturnType<typeof result>) => void;

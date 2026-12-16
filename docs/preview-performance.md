@@ -349,8 +349,9 @@ selection with [`traceMark`](../apps/preview/src/platform/trace.ts)
 `av:uploaded`, `av:painted`, `av:presented`, `av:settled` when the camera stops,
 `av:cleared` when a layer loses its picture). `av:launches` marks when launch fit
 marks settle for a new hour or a new wait for the map gust: `{ visible, fitFinal,
-msToFinal }`, the launches in view with wind sectors, those whose mark is final,
-and the ms since the hour changed; dev builds add `demotions`, the `/samples`
+pending, unsupported, msToFinal }`, the launches in view with wind sectors, those
+whose mark is final, those still awaiting samples, those unsupported by the build or
+hour, and the ms since the hour changed; dev builds add `demotions`, the `/samples`
 gusts above their map read, which must stay 0.
 
 The scrub benchmark pairs each layer’s paints by build, frame and requested

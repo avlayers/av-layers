@@ -53,16 +53,22 @@ export function gustReader(load: GustLoad): GustReader {
       else if (values) for (const [key, kmh] of values) gusts.set(key, kmh);
       for (const site of visible) if (!gusts.has(spotKey(site))) gusts.set(spotKey(site), null);
     },
-    report({ since, demotions }, { frame, buildId }, inView, placed, final) {
+    report({ since, demotions }, { frame, buildId }, inView, placed, state) {
       if (reported === since) return;
-      let visible = 0, fitFinal = 0;
+      let visible = 0, fitFinal = 0, pending = 0, unsupported = 0;
       placed.forEach((site, id) => {
         if (!site?.wind || !inView(site)) return;
         visible++;
-        if (final(id)) fitFinal++;
+        const kind = state(id, site);
+        if (kind === 'final') fitFinal++;
+        else if (kind === 'unsupported') unsupported++;
+        else pending++;
       });
       reported = since;
-      traceMark('av:launches', { frame, layer: null, buildId: buildId ?? null, launches: { visible, fitFinal, msToFinal: Date.now() - since, ...(import.meta.env.DEV ? { demotions: demotions ?? 0 } : {}) } });
+      traceMark('av:launches', {
+        frame, layer: null, buildId: buildId ?? null,
+        launches: { visible, fitFinal, pending, unsupported, msToFinal: Date.now() - since, ...(import.meta.env.DEV ? { demotions: demotions ?? 0 } : {}) }
+      });
     }
   };
 }
