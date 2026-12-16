@@ -148,11 +148,12 @@ export function installGlide(options: GlideHost, initial: Launch) {
     return { grid, reach, baseline, area: footprint(grid, reach, minArrival.value, baseline) };
   });
   const shown = computed(() => visible.value ? scene.value : null);
+  const spanOf = (g: { size: number; stepM: number }) => (g.size >> 1) * g.stepM;
   const stopExpand = effect(() => {
     const current = scene.value;
     if (!current || dragging.value || pending.value) return;
     const span = spanM.peek();
-    if ((current.grid.size >> 1) * current.grid.stepM !== span) return;
+    if (spanOf(current.grid) !== span) return;
     const next = current.area.limit && span < maxRadiusM ? Math.min(maxRadiusM, span * 2)
       : !current.area.limit && span > radiusM && current.area.extentM < span * 0.4 ? Math.max(radiusM, span / 2) : 0;
     if (next) batch(() => { preview.value = current.area; spanM.value = next; });
@@ -334,10 +335,9 @@ export function installGlide(options: GlideHost, initial: Launch) {
       onMinimum={value => { minArrival.value = value; }}
       onRelease={() => { pinned.value = false; target.value = null; }}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
-    const settled = scene.value;
+    const settled = scene.value, span = spanM.peek();
     if (settled && currentArea && !props.pending && props.at === fitLaunch &&
-        (settled.grid.size >> 1) * settled.grid.stepM === spanM.peek() &&
-        (!settled.area.limit || spanM.peek() >= maxRadiusM)) {
+        spanOf(settled.grid) === span && (!settled.area.limit || span >= maxRadiusM)) {
       fitLaunch = null;
       checkPins = false;
       requestAnimationFrame(() => { if (active.peek() && launch.peek() === props.at) fit(); });
