@@ -1,10 +1,10 @@
-import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5, rasterFreeManifest } from '../tests/forecast-fixture.js';
 import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { UNREADABLE_MAP_DATA } from '../apps/api/src/problem.js';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -335,14 +335,9 @@ describe('deployment publication readiness', () => {
       .rejects.toThrow('Tile edge cache returned an invalid tile');
   });
 
-  it('names map-data details the API still sends for an unparseable descriptor', async () => {
-    const source = await readFile(new URL('../apps/api/src/wind-data.ts', import.meta.url), 'utf8');
-    for (const detail of ['Invalid wind descriptor', 'Invalid wind frame descriptor']) expect(source).toContain(`'publication-invalid', '${detail}'`);
-  });
-
   it.each([
-    ['Invalid wind frame descriptor', 'resolves'],
-    ['Invalid wind descriptor', 'resolves'],
+    [UNREADABLE_MAP_DATA.frame, 'resolves'],
+    [UNREADABLE_MAP_DATA.root, 'resolves'],
     ['Wind data digest mismatch', 'rejects'],
     ['Wind descriptor identity mismatch', 'rejects'],
     ['Wind grid missing', 'rejects']
