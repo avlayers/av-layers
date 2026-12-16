@@ -1,10 +1,11 @@
 import {
-  activationConfirmationKey, activationConfirmationSchema, encodeBoundedJson, MAX_POINTER_BYTES,
+  activationConfirmationKey, activationConfirmationSchema, encodeBoundedJson, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES,
   modelIdSchema, parseBoundedJson, pointerActivationSchema, storedModelPointerSchema,
   type ActivationConfirmation, type ModelId, type PointerActivation, type StoredModelPointer
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
+import { appendCheckpoint, coverage, readCheckpoint, segmentKey, segmentPrefix, type Checkpoint, type Epoch } from './ledger-checkpoint.js';
 import { putImmutableVerified, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const SEGMENT_LIMIT = 256 * 1024;
@@ -46,9 +47,6 @@ export interface DrainLedgerResult {
   readonly builds: readonly BuildArchiveStatus[];
 }
 
-const segmentPrefix = (environment: Environment, model: ModelId) => `ledger/v1/${environment}/${model}/segments/`;
-const segmentKey = (environment: Environment, model: ModelId, epoch: number, firstSeq: number, lastSeq: number) =>
-  `${segmentPrefix(environment, model)}${epoch}-${String(firstSeq).padStart(10, '0')}-${String(lastSeq).padStart(10, '0')}.json`;
 const lostPrefix = (environment: Environment, model: ModelId) => `ledger/v1/${environment}/${model}/lost/`;
 const lostKey = (environment: Environment, model: ModelId, buildId: string): string => {
   if (!buildId || buildId.includes('/') || buildId.includes('\\') || buildId === '.' || buildId === '..') {
@@ -65,158 +63,196 @@ async function readLivePointer(store: ArchiveReadStore, model: ModelId, signal?:
   return pointer;
 }
 
-/**
- * Drains new pointer activations and confirmation receipts from `liveStore` into deterministic immutable segments in
- * `archiveStore`, computes contiguous sequence coverage and ring-wrap gaps, and classifies every observed build as
- * `archived`, `recoverable`, or `permanently_lost`.
- */
-export async function drainLedger(options: {
+interface DrainOptions {
   liveStore: ArchiveReadStore;
   archiveStore: ArchiveWriteStore;
   environment: Environment;
   model: ModelId;
   now?: number;
   signal?: AbortSignal;
-}): Promise<DrainLedgerResult> {
+}
+
+const emptyEpoch = (epoch: number): Epoch => ({ epoch, highestContiguousSeq: 0, lastSegmentKey: null, entries: [] });
+
+/** Gaps can fill behind the cursor. Probe each hole up to the next known range. */
+async function segmentTail({ archiveStore, environment, model, signal }: DrainOptions, cursor: Epoch) {
+  const prefix = `${segmentPrefix(environment, model)}${cursor.epoch}-`;
+  const listed = await archiveStore.list(prefix, signal, { startAfter: cursor.lastSegmentKey ?? undefined });
+  const keys = new Set(listed.map(item => item.key));
+  for (const gap of coverage(cursor).gaps) {
+    let startAfter = prefix + String(gap.firstMissingSeq).padStart(10, '0');
+    const end = prefix + String(gap.lastMissingSeq + 1).padStart(10, '0');
+    for (;;) {
+      const [item] = await archiveStore.list(prefix, signal, { startAfter, first: true });
+      if (!item || item.key >= end) break;
+      if (item.key <= startAfter) throw new Error('Ledger listing did not advance');
+      keys.add(item.key);
+      startAfter = item.key;
+    }
+  }
+  return keys;
+}
+
+async function readSegment({ archiveStore, signal, environment, model }: DrainOptions, key: string, epoch: number) {
+  const object = await archiveStore.get(key, undefined, SEGMENT_LIMIT, signal);
+  if (!object) throw new Error(`Missing ledger segment: ${key}`);
+  const segment = ledgerSegmentSchema.parse(parseBoundedJson(object.bytes));
+  const { entries, firstSeq, lastSeq } = segment;
+  if (segment.environment !== environment || segment.model !== model || segment.epoch !== epoch
+    || key !== segmentKey(environment, model, epoch, firstSeq, lastSeq)
+    || entries[0]!.seq !== firstSeq || entries.at(-1)!.seq !== lastSeq
+    || entries.some((entry, i) => i && entry.seq <= entries[i - 1]!.seq)) {
+    throw new Error(`Invalid ledger segment identity or sequence: ${key}`);
+  }
+  return entries;
+}
+
+/** A failed smoke check can leave long stretches without receipts. Skip those stretches in one seek. */
+async function confirmPending(options: DrainOptions, cursor: Epoch, state: Checkpoint) {
+  const { environment, model, archiveStore, liveStore, signal } = options;
+  const pending = new Map<string, Epoch['entries'][number]>();
+  for (const entry of cursor.entries) {
+    if (entry[2]) continue;
+    const [seq, index] = entry;
+    pending.set(activationConfirmationKey(environment, model, cursor.epoch, seq, state.builds[index]![0]), entry);
+  }
+  let copied = 0, changed = false, next = '';
+  for (const key of [...pending.keys()].sort()) {
+    if (key < next) continue;
+    const receipt = await liveStore.get(key, undefined, CONFIRMATION_LIMIT, signal);
+    if (!receipt) {
+      if (pending.size > MAX_POINTER_ACTIVATIONS) {
+        const [candidate] = await liveStore.list(key.slice(0, key.lastIndexOf('/') + 1), signal, { startAfter: key, first: true });
+        if (!candidate) break;
+        next = candidate.key;
+      }
+      continue;
+    }
+    const parsed = activationConfirmationSchema.parse(parseBoundedJson(receipt.bytes));
+    if (activationConfirmationKey(parsed.environment, parsed.model, parsed.epoch, parsed.seq, parsed.buildId) !== key) {
+      throw new Error(`Confirmation receipt identity mismatch: ${key}`);
+    }
+    const result = await putImmutableVerified(archiveStore, key, receipt.bytes, 'application/json', signal);
+    if (result.written) copied++;
+    pending.get(key)![2] = true;
+    changed = true;
+  }
+  return { copied, changed };
+}
+
+async function drainEpoch(options: DrainOptions, cursor: Epoch, builds: Checkpoint['builds'], observe: (id: string) => number,
+  activations: StoredModelPointer['activations'], now: number) {
+  const { environment, model, archiveStore, signal } = options;
+  const { epoch, entries } = cursor;
+  const seen = new Map(entries.map(([seq, index]) => [seq, builds[index]![0]]));
+  const fresh = (entry: PointerActivation) => {
+    const id = seen.get(entry.seq);
+    if (id && id !== entry.buildId) throw new Error(`Conflicting activation: ${epoch}-${entry.seq}`);
+    return !id;
+  };
+  const add = async (key: string, rows: PointerActivation[]) => {
+    if (!cursor.lastSegmentKey || key > cursor.lastSegmentKey) cursor.lastSegmentKey = key;
+    for (const entry of rows.filter(fresh)) {
+      const receipt = activationConfirmationKey(environment, model, epoch, entry.seq, entry.buildId);
+      entries.push([entry.seq, observe(entry.buildId), !!await archiveStore.head(receipt, signal)]);
+      seen.set(entry.seq, entry.buildId);
+    }
+  };
+  const tail = await segmentTail(options, cursor);
+  for (const key of tail) await add(key, await readSegment(options, key, epoch));
+  const pending = activations?.filter(fresh).reverse();
+  let written = false;
+  if (pending?.length) {
+    const firstSeq = pending[0]!.seq, lastSeq = pending.at(-1)!.seq;
+    const segment: LedgerSegment = { version: 1, environment, model, epoch, firstSeq, lastSeq, entries: pending };
+    const key = segmentKey(environment, model, epoch, firstSeq, lastSeq);
+    const result = await putImmutableVerified(archiveStore, key, encodeBoundedJson(segment, SEGMENT_LIMIT),
+      'application/json', signal, { drainedAt: new Date(now).toISOString() });
+    written = result.written;
+    await add(key, pending);
+  }
+  const changed = tail.size > 0 || !!pending?.length;
+  if (changed) {
+    entries.sort(([a], [b]) => a - b);
+    cursor.highestContiguousSeq = coverage(cursor).highestContiguousSeq;
+  }
+  return { changed, written };
+}
+
+async function classify({ liveStore, archiveStore, environment, model, signal }: DrainOptions, buildId: string, now: number, losses: Set<string>) {
+  const prefix = `runs/${environment}/${model}/${buildId}/`;
+  for (const { key } of await archiveStore.list(prefix, signal, { delimiter: '/' })) {
+    if (key.endsWith('/') && await archiveStore.head(`${key}manifest.json`, signal)) return 'archived';
+  }
+  if (await liveStore.head(`builds/${model}/${buildId}/manifest.json`, signal)) return 'recoverable';
+  const key = lostKey(environment, model, buildId);
+  if (!await archiveStore.head(key, signal)) {
+    const bytes = encodeBoundedJson({ version: 1, environment, model, buildId, status: 'permanently_lost' }, CONFIRMATION_LIMIT);
+    const marker = await putImmutableVerified(archiveStore, key, bytes, 'application/json', signal, { observedAt: new Date(now).toISOString() });
+    if (marker.written) losses.add(buildId);
+  }
+  return 'permanently_lost';
+}
+
+/** Resume immutable activation history, separately retrying open builds and late confirmation receipts. */
+export async function drainLedger(options: DrainOptions): Promise<DrainLedgerResult> {
   const { liveStore, archiveStore, environment, model, signal } = options;
   if (environment !== 'staging' && environment !== 'production') throw new RangeError('Invalid environment');
   modelIdSchema.parse(model);
-  const now = options.now ?? Date.now();
-  const pointer = await readLivePointer(liveStore, model, signal);
-
-  const existingSegments: LedgerSegment[] = [];
-  for (const listed of await archiveStore.list(segmentPrefix(environment, model), signal)) {
-    if (!listed.key.endsWith('.json')) continue;
-    const object = await archiveStore.get(listed.key, undefined, SEGMENT_LIMIT, signal);
-    if (object) existingSegments.push(ledgerSegmentSchema.parse(parseBoundedJson(object.bytes)));
-  }
-
-  const seenByEpoch = new Map<number, Map<number, PointerActivation>>();
-  const recordEntry = (epoch: number, entry: PointerActivation): void => {
-    let bySeq = seenByEpoch.get(epoch);
-    if (!bySeq) { bySeq = new Map(); seenByEpoch.set(epoch, bySeq); }
-    if (!bySeq.has(entry.seq)) bySeq.set(entry.seq, entry);
-  };
-  for (const segment of existingSegments) for (const entry of segment.entries) recordEntry(segment.epoch, entry);
-
-  let segmentsWritten = 0;
-  let confirmationsCopied = 0;
-  const epoch = pointer ? (pointer.epoch ?? 1) : existingSegments.length ? Math.max(...existingSegments.map(s => s.epoch)) : null;
-
-  if (pointer?.activations?.length && epoch !== null) {
-    const existingForEpoch = seenByEpoch.get(epoch) ?? new Map<number, PointerActivation>();
-    const fresh = pointer.activations.filter(entry => !existingForEpoch.has(entry.seq)).sort((a, b) => a.seq - b.seq);
-    if (fresh.length) {
-      const segment: LedgerSegment = ledgerSegmentSchema.parse({
-        version: 1,
-        environment,
-        model,
-        epoch,
-        firstSeq: fresh[0]!.seq,
-        lastSeq: fresh.at(-1)!.seq,
-        entries: fresh
-      });
-      const res = await putImmutableVerified(
-        archiveStore,
-        segmentKey(environment, model, epoch, segment.firstSeq, segment.lastSeq),
-        encodeBoundedJson(segment, SEGMENT_LIMIT),
-        'application/json',
-        signal,
-        { drainedAt: new Date(now).toISOString() }
-      );
-      if (res.written) segmentsWritten++;
-      for (const entry of fresh) recordEntry(epoch, entry);
+  const now = options.now ?? Date.now(), losses = new Set<string>();
+  let segmentsWritten = 0, confirmationsCopied = 0;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    signal?.throwIfAborted();
+    const state = await readCheckpoint(archiveStore, environment, model, signal);
+    const pointer = await readLivePointer(liveStore, model, signal);
+    const epochs = new Map(state.epochs.map(cursor => [cursor.epoch, cursor]));
+    const prefix = segmentPrefix(environment, model);
+    for (const { key } of await archiveStore.list(prefix, signal, { delimiter: '-' })) {
+      const epoch = Number(key.slice(prefix.length, -1));
+      if (!Number.isSafeInteger(epoch) || epoch < 1 || key !== `${prefix}${epoch}-`) throw new Error(`Invalid ledger epoch: ${key}`);
+      if (!epochs.has(epoch)) epochs.set(epoch, emptyEpoch(epoch));
     }
-  }
-
-  // Copy any newly observed confirmation receipts across all known epochs, verifying all five identity fields.
-  for (const [ep, bySeq] of seenByEpoch.entries()) {
-    for (const entry of bySeq.values()) {
-      const key = activationConfirmationKey(environment, model, ep, entry.seq, entry.buildId);
-      if (await archiveStore.head(key, signal)) continue;
-      const liveReceipt = await liveStore.get(key, undefined, CONFIRMATION_LIMIT, signal);
-      if (!liveReceipt) continue;
-      const parsed = activationConfirmationSchema.parse(parseBoundedJson(liveReceipt.bytes));
-      if (parsed.environment !== environment || parsed.model !== model || parsed.epoch !== ep
-          || parsed.seq !== entry.seq || parsed.buildId !== entry.buildId) {
-        throw new Error(`Confirmation receipt identity mismatch: ${key}`);
+    if (pointer) {
+      const epoch = pointer.epoch ?? 1;
+      if (!epochs.has(epoch)) epochs.set(epoch, emptyEpoch(epoch));
+    }
+    let changed = epochs.size !== state.epochs.length;
+    state.epochs = [...epochs.values()].sort((a, b) => a.epoch - b.epoch);
+    const active = state.epochs.at(-1);
+    if (pointer && active?.epoch !== (pointer.epoch ?? 1)) throw new Error('Ledger epoch moved backwards');
+    const ids = new Map(state.builds.map(([id], index) => [id, index]));
+    const observe = (id: string) => {
+      if (!ids.has(id)) {
+        ids.set(id, state.builds.push([id, 'recoverable']) - 1);
+        changed = true;
       }
-      const res = await putImmutableVerified(archiveStore, key, liveReceipt.bytes, 'application/json', signal);
-      if (res.written) confirmationsCopied++;
+      return ids.get(id)!;
+    };
+    for (const cursor of state.epochs) {
+      const segment = await drainEpoch(options, cursor, state.builds, observe, cursor === active ? pointer?.activations : undefined, now);
+      const receipts = await confirmPending(options, cursor, state);
+      if (segment.written) segmentsWritten++;
+      confirmationsCopied += receipts.copied;
+      changed ||= segment.changed || receipts.changed;
     }
-  }
-
-  // Compute contiguous sequence coverage and ring-wrap gaps for the active epoch.
-  const gaps: SequenceGap[] = [];
-  let highestContiguousSeq = 0;
-  if (epoch !== null) {
-    const seqs = [...(seenByEpoch.get(epoch)?.keys() ?? [])].sort((a, b) => a - b);
-    let expected = 1;
-    for (const seq of seqs) {
-      if (seq > expected) gaps.push({ epoch, firstMissingSeq: expected, lastMissingSeq: seq - 1 });
-      if (gaps.length === 0 && seq === expected) highestContiguousSeq = seq;
-      expected = Math.max(expected, seq + 1);
+    const retained = new Map(pointer?.retained.map(item => [item.buildId, item.expiresAt]));
+    for (const id of retained.keys()) observe(id);
+    const builds: BuildArchiveStatus[] = [];
+    for (const build of state.builds) {
+      const [buildId, previous] = build;
+      const status = previous === 'recoverable' ? await classify(options, buildId, now, losses) : previous;
+      if (previous !== status) { build[1] = status; changed = true; }
+      const expiresAt = retained.get(buildId);
+      builds.push({ buildId, status, ...(expiresAt && { expiresAt }),
+        expiringSoon: status === 'recoverable' && !!expiresAt && Date.parse(expiresAt) - now < EXPIRY_WARN_MS,
+        ...(status === 'permanently_lost' && { newlyPermanentlyLost: losses.has(buildId) }) });
     }
-    const maxPointerSeq = pointer && (pointer.epoch ?? 1) === epoch && pointer.nextSeq !== undefined ? pointer.nextSeq - 1 : 0;
-    if (maxPointerSeq >= expected) gaps.push({ epoch, firstMissingSeq: expected, lastMissingSeq: maxPointerSeq });
+    if (changed && !await appendCheckpoint(archiveStore, state, signal)) continue;
+    builds.sort((a, b) => a.buildId < b.buildId ? -1 : Number(a.buildId > b.buildId));
+    return { model, epoch: active?.epoch ?? null, highestContiguousSeq: active?.highestContiguousSeq ?? 0, segmentsWritten, confirmationsCopied,
+      gaps: active ? coverage(active, pointer?.nextSeq).gaps : [], builds };
   }
-
-  // Classify observed builds as archived, recoverable (manifest present in liveStore), or permanently_lost.
-  const buildIds = new Set<string>();
-  for (const bySeq of seenByEpoch.values()) for (const entry of bySeq.values()) buildIds.add(entry.buildId);
-  for (const item of pointer?.retained ?? []) buildIds.add(item.buildId);
-
-  const archivedRuns = await archiveStore.list(`runs/${environment}/${model}/`, signal);
-  const archivedBuilds = new Set<string>();
-  for (const item of archivedRuns) {
-    if (!item.key.endsWith('/manifest.json')) continue;
-    const parts = item.key.slice(`runs/${environment}/${model}/`.length).split('/');
-    if (parts.length === 3 && parts[0]) archivedBuilds.add(parts[0]);
-  }
-
-  const retainedById = new Map((pointer?.retained ?? []).map(item => [item.buildId, item]));
-  const builds: BuildArchiveStatus[] = [];
-  for (const buildId of [...buildIds].sort()) {
-    if (archivedBuilds.has(buildId)) {
-      builds.push({ buildId, status: 'archived', expiresAt: retainedById.get(buildId)?.expiresAt, expiringSoon: false });
-      continue;
-    }
-    const retained = retainedById.get(buildId);
-    const liveManifest = await liveStore.head(`builds/${model}/${buildId}/manifest.json`, signal);
-    const expiresMs = retained ? Date.parse(retained.expiresAt) : NaN;
-    const live = liveManifest !== null;
-    if (live) {
-      builds.push({
-        buildId,
-        status: 'recoverable',
-        ...(retained ? { expiresAt: retained.expiresAt } : {}),
-        expiringSoon: Number.isFinite(expiresMs) && expiresMs - now < EXPIRY_WARN_MS
-      });
-    } else {
-      const markerKey = lostKey(environment, model, buildId);
-      let newlyPermanentlyLost = false;
-      if (!(await archiveStore.head(markerKey, signal))) {
-        const res = await putImmutableVerified(
-          archiveStore,
-          markerKey,
-          encodeBoundedJson({ version: 1, environment, model, buildId, status: 'permanently_lost' }, CONFIRMATION_LIMIT),
-          'application/json',
-          signal,
-          { observedAt: new Date(now).toISOString() }
-        );
-        newlyPermanentlyLost = res.written;
-      }
-      builds.push({
-        buildId,
-        status: 'permanently_lost',
-        ...(retained ? { expiresAt: retained.expiresAt } : {}),
-        expiringSoon: false,
-        newlyPermanentlyLost
-      });
-    }
-  }
-
-  return { model, epoch, highestContiguousSeq, segmentsWritten, confirmationsCopied, gaps, builds };
+  throw new Error('Concurrent ledger writers exhausted checkpoint retries');
 }
 
 type AsOfResolution =
