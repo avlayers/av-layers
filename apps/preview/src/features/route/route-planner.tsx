@@ -131,6 +131,19 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const p = profile.value;
     return p && !p.pending ? flightScore(p, p, p.speedMps) : null;
   });
+  const shownHourConditions = computed(() => {
+    const hs = hourScores.value;
+    if (!hs || hs.run !== hourRun.value) return null;
+    const s = score.value, p = profile.value;
+    if (!s || !p || !current.value) return hs.conditions;
+    const own = profileStart(runFrames.value, hs.run.key.split(','), p.startMs);
+    if (own < 0) return hs.conditions;
+    const prev = hs.conditions[own];
+    if (prev && prev.condition === s.chip.condition && prev.hazard === s.chip.hazard) return hs.conditions;
+    const next = hs.conditions.slice();
+    next[own] = s.chip;
+    return next;
+  });
   // The profile answers the route, start, speed and build on screen; until a new read lands the head clears.
   const current = computed(() => {
     const p = profile.value, startAt = departureMs.value, pinned = build.value;
@@ -428,7 +441,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         points={points.value} profile={profile.value} verdict={score.value?.shown ?? null} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
         units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
         drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
-        hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={hourScores.value?.run === hourRun.value ? hourScores.value.conditions : null}
+        hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={shownHourConditions.value}
         hoursStale={!current.value || loading.value}
         outOfHorizon={outOfHorizon.value}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}

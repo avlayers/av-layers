@@ -47,6 +47,8 @@ export interface RouteSampleValues {
   readonly advisories: readonly Advisory[];
   /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
   readonly weatherCap?: RouteWeatherCap | null;
+  /** True when gust, CAPE, rain, or wind-profile hazard checks were omitted or missing on this sample (e.g. packed route inputs). */
+  readonly hazardChecksIncomplete?: boolean;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -65,6 +67,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
+  const hazardChecksIncomplete = hazard === null && (hour.gust.state !== 'value' || hour.cape.state !== 'value' || hour.rain.state !== 'value' || hour.missing.length > 0);
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   const precipMmHr = read('precip-rate');
@@ -87,6 +90,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
+    ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
     lowCloudPercent: read('cloud-cover-low'), precipMmHr
   };

@@ -628,3 +628,41 @@ it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out ov
     'star-rating': cell(2), 'star-rating-reason': cell(spreadingOut)
   } } as never, build)).toMatchObject({ hazard: null, overdeveloped: true, weatherCap: null });
 });
+
+it('flags hazardChecksIncomplete when gust or CAPE checks are omitted or missing, including packed route inputs (#862)', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason', 'storm-level', 'precip-rate'] });
+  const cell = (value: number | null, status: 'valid' | 'unavailable' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const cleanReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', flags: 0, checks: 0 })!;
+
+  // Full point-style sample with valid gust, CAPE, and rain clears hazardChecksIncomplete.
+  const full = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2200), 'star-rating': cell(4), 'star-rating-reason': cell(cleanReason),
+    'wind-gust-10m': cell(20 / 3.6), 'cape-jkg': cell(100), 'precip-rate': cell(0), 'storm-level': cell(0)
+  } } as never, build);
+  expect(full.hazard).toBeNull();
+  expect(full.hazardChecksIncomplete).toBeUndefined();
+
+  // Point-flagged 45 km/h gust is a direct hazard; omitting wind-gust-10m / cape-jkg marks hazardChecksIncomplete rather than clear.
+  const pointGust = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2200), 'star-rating': cell(4), 'star-rating-reason': cell(cleanReason),
+    'wind-gust-10m': cell(45 / 3.6), 'cape-jkg': cell(100), 'precip-rate': cell(0), 'storm-level': cell(0)
+  } } as never, build);
+  expect(pointGust.hazard).toBe('gusts');
+  expect(pointGust.hazardChecksIncomplete).toBeUndefined();
+
+  const missingGust = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2200), 'star-rating': cell(4), 'star-rating-reason': cell(cleanReason),
+    'wind-gust-10m': cell(null, 'unavailable'), 'cape-jkg': cell(100), 'precip-rate': cell(0), 'storm-level': cell(0)
+  } } as never, build);
+  expect(missingGust).toMatchObject({ hazard: null, hazardChecksIncomplete: true });
+
+  // RoutePack round-trip omits wind-gust-10m and cape-jkg, so routePackValues surfaces hazardChecksIncomplete: true.
+  const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!, frame = build.manifest.frames[0]!.id;
+  const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
+  const pack = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl', 'precip-rate'], scales: [1, 100], values: new Int16Array([2200, 0]), flags: new Uint8Array(2),
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason', 'storm-level'], scales: [100, 1, 1], values: new Int16Array([400, cleanReason, 0]), flags: new Uint8Array(3) }
+  }));
+  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]]))).toMatchObject({ covered: true, liftMslM: 2200, hazard: null, hazardChecksIncomplete: true });
+});

@@ -127,6 +127,11 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       const factor = verdict.factor === 'unknown' ? null : verdict.factor;
       return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: null, tone: 'hazard', label: (factor && HAZARD_WORD[factor]) ?? 'Hazard' };
     }
+    case 'parent-hazard': {
+      const factor = verdict.factor === 'unknown' ? null : verdict.factor;
+      const word = (factor && HAZARD_WORD[factor]) ?? 'Hazard';
+      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: verdict.model, tone: 'hazard', label: `${verdict.model} ${word}` };
+    }
     case 'headwind': case 'crosswind': {
       const head = verdict.kind === 'headwind', speed = `${displayedWindSpeed(Math.abs(verdict.mps), units) ?? 0}`;
       return { glyph: 'wind-mini', figure: head ? `−${speed}` : speed, tone: 'warn', label: `${head ? 'Head' : 'Cross'}wind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
@@ -143,6 +148,10 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
     case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };
+    case 'unchecked': {
+      const figure = verdict.m !== null ? altitude(verdict.m) : null;
+      return { glyph: 'info', figure, tone: 'muted', label: figure ? `Partial checks · ${figure}` : 'Partial checks' };
+    }
     case 'ceiling': return { glyph: verdict.cloudBase ? 'clouds' : 'lift', figure: altitude(verdict.m), tone: 'good', label: `${verdict.cloudBase ? 'Cloud base' : 'Top of lift'} ${altitude(verdict.m)}` };
   }
 }
@@ -175,8 +184,9 @@ export function RouteStrip(props: StripProps) {
   const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
   const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
   const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
-  // A read that failed has no verdict to give: its ↻ stands in the badge's place, next to the missing arrival.
-  const badge = fresh && props.verdict && props.failed !== 'forecast' ? verdictBadge(props.verdict, units) : null;
+  const knownHazard = props.verdict?.kind === 'hazard' || props.verdict?.kind === 'parent-hazard';
+  // A read that failed withholds non-hazard verdicts behind ↻, while keeping known hazards visible.
+  const badge = fresh && props.verdict && (props.failed !== 'forecast' || knownHazard) ? verdictBadge(props.verdict, units) : null;
   const ooh = props.outOfHorizon ?? null;
   const askedDate = ooh ? shortDate(ooh.askedMs, props.timeZone) : '';
   const askedClock = ooh ? cardHour(ooh.askedMs, props.timeZone) : '';

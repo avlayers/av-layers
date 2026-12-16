@@ -569,9 +569,10 @@ describe('route start hours', () => {
       withDense.push(flightScore(flatLine, flight, speedMps).chip);
     }
     expect(routePack).toHaveBeenCalledTimes(packsLoadedForProfile);
-    expect(withDense[0]).toEqual({ condition: 'good', hazard: false });
+    // Packed route inputs omit gust/CAPE checks (#862), so clean hours stay unchecked ('none') rather than unqualified 'good'.
+    expect(withDense[0]).toEqual({ condition: 'none', hazard: false });
     expect(withDense[1]!.hazard).toBe(true);
-    expect(withDense[2]).toEqual({ condition: 'good', hazard: false });
+    expect(withDense[2]).toEqual({ condition: 'none', hazard: false });
 
     // 3. Selecting f008 agrees via verdict, hazardRuns, and ownHour even when coarse profile columns step over the storm.
     const f008StartMs = Date.parse(wrfFrames.find(f => f.id === 'f008')!.validTime);
