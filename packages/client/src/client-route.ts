@@ -6,7 +6,7 @@ import { planSample, publishedReduction, sampleCells, type Cell } from '@av/cont
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, type Advisory } from './client-assessment.ts';
+import { assessHour, checkedHour, type Advisory } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -47,6 +47,8 @@ export interface RouteSampleValues {
   readonly advisories: readonly Advisory[];
   /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
   readonly weatherCap?: RouteWeatherCap | null;
+  /** True when `checkedHour` is not `'clear'` on a non-hazard sample (e.g. packed inputs omitting gust/CAPE, missing storm-level, or pre-v8 wind checks). */
+  readonly hazardChecksIncomplete?: boolean;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -65,6 +67,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
+  const hazardChecksIncomplete = hazard === null && checkedHour(hour) !== 'clear';
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   const precipMmHr = read('precip-rate');
@@ -87,6 +90,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
+    ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
     lowCloudPercent: read('cloud-cover-low'), precipMmHr
   };

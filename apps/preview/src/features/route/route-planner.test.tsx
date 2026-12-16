@@ -14,6 +14,7 @@ import { RouteForecast } from './route-forecast';
 import { CONDITION_COLOUR } from './route-reading';
 import * as routeExport from './route-export';
 import * as routeGround from './route-ground';
+import * as routeParents from './route-parents';
 import { createRouteSession } from './route-planner';
 
 const HOUR = 3_600_000;
@@ -555,4 +556,134 @@ it.each([
     vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
+});
+
+describe('route planner parent warnings and known hazards across pack failures (#862)', () => {
+  it('suppresses workable-lift badge/chip when parent gust warning arrives while keeping child climb inspectable, and preserves child storm headline on pack failure', async () => {
+    const win = new Window();
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2.0, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null,
+      hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+    });
+
+    const start = Date.parse('2026-03-30T10:00:00Z');
+    const frames = Array.from({ length: 6 }, (_, h) => {
+      const validTime = new Date(start + h * HOUR).toISOString();
+      return { id: `f${h}`, validTime, intervalStart: new Date(start + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    });
+    const wrfBuild = fixtureBuild({ model: 'av-wrf', buildId: '20260330T060000Z-00000000-0000-4000-8000-000000000862', frames, layers: ['usable-lift-msl'] });
+    wrfBuild.manifest.source = { ...wrfBuild.manifest.source, forcingModel: 'rrfs', forcingCycle: '2026-03-30T06:00:00Z' };
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: wrfBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+
+    let latestReading: GeoJSON.Feature[] = [];
+    const readingSource = { setData: vi.fn((fc: GeoJSON.FeatureCollection) => { latestReading = fc.features; }) };
+    const map = {
+      ...mockMap(root),
+      getSource: (id: string) => id === 'av-route-reading' ? readingSource : undefined
+    };
+    const ctx = {
+      store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+      services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+      live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+    } as unknown as PreviewContext;
+
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+      openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    let scenario: 'parent-gust' | 'storm-pack-fail' = 'parent-gust';
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples, _signal, _priority, _part, lost) => {
+      if (scenario === 'storm-pack-fail') {
+        lost?.add('unrelated-pack');
+        return samples.map((_, i) => i === 0 ? baseValue({ hazard: 'storm' }) : null);
+      }
+      return samples.map(() => baseValue());
+    });
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _cumulative, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(500),
+      low: new Float32Array(groundAt.length).fill(500),
+      mid: new Float32Array(groundAt.length).fill(500),
+      turnpoints: new Float32Array(points.length).fill(500),
+      failed: false
+    }));
+    const parentSpy = vi.spyOn(routeParents, 'readParent').mockImplementation(async (_api, _child, locations) => {
+      if (scenario !== 'parent-gust') return [];
+      const f2Ms = Date.parse(frames[2]!.validTime);
+      return locations.map(loc => loc.validMs === f2Ms ? ({
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        gustType: 'Max gust', state: 'warning' as const,
+        assessment: {
+          status: 'hazard' as const, stars: null, factor: 'gusts' as const, limit: 'gusts' as const,
+          hazards: [{ id: 'gusts' as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false,
+          gust: { state: 'value' as const, kmh: 37 }, rain: { state: 'value' as const, mmPerHour: 0 },
+          cape: { state: 'value' as const, jkg: 50 }, stormLevel: { kind: 'level' as const, level: 0 as const }
+        }
+      }) : ({
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        gustType: 'Max gust', state: 'clear' as const, assessment: null
+      }));
+    });
+
+    try {
+      // 1. Calm nested WRF child + exact-hour RRFS parent gust warning -> hazard badge & chip, child climb kept on map.
+      session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.5, lon: 44.7 }]), false);
+      await vi.waitFor(() => {
+        const badge = root.querySelector<HTMLElement>('.route-verdict');
+        expect(badge?.dataset.tone).toBe('hazard');
+        expect(badge?.getAttribute('title')).toBe('RRFS Gusts');
+      });
+      await vi.waitFor(() => {
+        const selectedChip = root.querySelector<HTMLButtonElement>('.route-hour-chip[aria-pressed="true"]');
+        expect(selectedChip?.dataset.condition).toBe('hazard');
+        expect(selectedChip?.getAttribute('aria-label')).not.toContain('workable lift');
+      });
+      const lineProps = latestReading.filter(f => f.geometry.type === 'LineString').map(f => f.properties);
+      expect(lineProps).toEqual([
+        { colour: climbBandForNet(2.0)!.color, dash: false },
+        { dash: true, over: true }
+      ]);
+
+      // Switching to the next departure hour (f3, clear parent) must preserve f2's confirmed parent-hazard chip.
+      const chips = () => [...root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')];
+      const f2Index = chips().findIndex(c => c.getAttribute('aria-pressed') === 'true');
+      expect(f2Index).toBeGreaterThanOrEqual(0);
+      chips()[f2Index + 1]!.click();
+      await vi.waitFor(() => {
+        expect(chips()[f2Index + 1]!.getAttribute('aria-pressed')).toBe('true');
+        expect(chips()[f2Index + 1]!.dataset.condition).toBe('good');
+        expect(chips()[f2Index]!.dataset.condition).toBe('hazard');
+      });
+
+      // 2. Known child storm + unrelated failed pack -> Storm headline survives alongside retry button.
+      scenario = 'storm-pack-fail';
+      session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.55, lon: 44.7 }]), false);
+      await vi.waitFor(() => {
+        const badge = root.querySelector<HTMLElement>('.route-verdict');
+        expect(badge?.dataset.tone).toBe('hazard');
+        expect(badge?.getAttribute('title')).toBe('Storm');
+        expect(root.querySelector('.route-retry')).not.toBeNull();
+      });
+    } finally {
+      session.restore(null, false);
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      parentSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
 });

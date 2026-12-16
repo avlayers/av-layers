@@ -761,3 +761,49 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
   expect(spreadingOut.own).toEqual({ condition: 'weak', hazard: false });
   expect(spreadingOut.html).toContain('class="route-verdict" data-tone="weak" title="Weak lift"');
 });
+
+it('surfaces parent conflict, keeps known child hazards across pack failures, and avoids clear badges on unchecked inputs (#862)', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples: [], values: [],
+    groundAt: [0, 10_000], ground: new Float32Array([500, 500]), groundLow: new Float32Array([500, 500]), groundMid: new Float32Array([500, 500]), turnpointGround: [500, 500]
+  };
+  const renderStrip = (verdict: Verdict, failed: 'forecast' | 'terrain' | null = null) => {
+    const chip = ownHour({ condition: 'good', hazard: false }, verdict, false);
+    const html = renderToString(<RouteStrip
+      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+      hourConditions={[chip]} hoursStale={false} failed={failed} actions={{} as RouteActions}
+    />);
+    return { chip, html };
+  };
+
+  // 1. Parent gust warning suppresses affirmative good badge and "workable lift" chip.
+  const parent = renderStrip({ kind: 'parent-hazard', model: 'RRFS', factor: 'gusts' });
+  expect(parent.chip).toEqual({ condition: 'hazard', hazard: true });
+  expect(parent.html).toContain('class="route-verdict" data-tone="hazard" title="RRFS Gusts"');
+  expect(parent.html).toContain('>RRFS</span>');
+  expect(parent.html).not.toContain('data-tone="good"');
+  expect(parent.html).not.toContain('workable lift');
+  expect(parent.html).toContain('data-condition="hazard"');
+
+  // 2. Known child storm survives an unrelated forecast pack failure alongside the retry button.
+  const stormFailed = renderStrip({ kind: 'hazard', factor: 'storm' }, 'forecast');
+  expect(stormFailed.html).toContain('class="route-verdict" data-tone="hazard" title="Storm"');
+  expect(stormFailed.html).toContain('Storm');
+  expect(stormFailed.html).toContain("Forecast didn't load: retry");
+  // Parent hazard also survives a forecast pack failure.
+  const parentFailed = renderStrip({ kind: 'parent-hazard', model: 'RRFS', factor: 'gusts' }, 'forecast');
+  expect(parentFailed.html).toContain('class="route-verdict" data-tone="hazard" title="RRFS Gusts"');
+  expect(parentFailed.html).toContain("Forecast didn't load: retry");
+
+  // 3. Partial/unchecked hazard checks render a muted Incomplete badge and never claim good / "workable lift".
+  const unchecked = renderStrip({ kind: 'unchecked', m: 2000 });
+  expect(unchecked.chip).toEqual({ condition: 'none', hazard: false });
+  expect(unchecked.html).toContain('class="route-verdict" data-tone="muted" title="Incomplete · 2,000 m"');
+  expect(unchecked.html).not.toContain('data-tone="good"');
+  expect(unchecked.html).not.toContain('workable lift');
+  expect(unchecked.html).not.toContain('data-condition="good"');
+});

@@ -107,14 +107,15 @@ export async function readFlight(
 /** The profile owns only a chip with the same departure instant. */
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
-type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans'>;
+type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans' | 'parent'>;
 
-/** One verdict and chip for a departure, including its crossed hazards and any mid-leg stall. */
-export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans }: Flight, speedMps: number) {
+/** One verdict and chip for a departure, including its crossed hazards, parent warnings, and any mid-leg stall. */
+export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, parent }: Flight, speedMps: number) {
   const along = samples.map(s => s.atM), ground = clearedGround(line, along);
-  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans);
+  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent);
   const stalled = stallAtM != null || legSpeedMps.includes(null);
-  return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled) };
+  const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
+  return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled, incompleteChecks) };
 }
 
 /** Worst condition over a quarter of the known distance. Missing samples withhold a favourable rating. */
@@ -132,7 +133,8 @@ export function hourCondition(
   });
   let worse = 0;
   const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
-  const found = met.includes('none') && (rated === 'good' || rated === 'weak') ? 'none' : rated;
+  const incomplete = values.some(v => v?.hazardChecksIncomplete);
+  const found = (met.includes('none') && (rated === 'good' || rated === 'weak')) || (incomplete && rated === 'good') ? 'none' : rated;
   const withNight = met.some((kind, i) => kind === 'nolift' && values[i]?.night) ? worseOf(found, 'nolift') : found;
   return { condition: stalled ? worseOf(withNight, 'low') : withNight, hazard: met.includes('hazard') };
 }
@@ -143,11 +145,14 @@ export function hourCondition(
  * under a weak head, else the computed chip at worst weak. The head reads every sample at the departure flown, so its
  * hazard mark is the only one.
  */
-export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
-  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
-    : shown.kind === 'partial' ? 'none'
+export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean, incompleteChecks = false): { condition: Condition; hazard: boolean } {
+  const hazard = shown.kind === 'hazard' || shown.kind === 'parent-hazard';
+  const named: Condition | null = hazard ? 'hazard'
+    : shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+    : shown.kind === 'partial' || shown.kind === 'unchecked' ? 'none'
     : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
-  return { condition: named ?? (computed.condition === 'none' ? 'none' : better(computed.condition, 'weak')), hazard: shown.kind === 'hazard' };
+  const fallback = computed.condition === 'none' ? 'none' : better(computed.condition, 'weak');
+  return { condition: named ?? (incompleteChecks && fallback === 'good' ? 'none' : fallback), hazard };
 }
 
 /** The better of two conditions, in `CONDITIONS` order. */
