@@ -148,14 +148,13 @@ export function detectLeeRotorBands(transect: TransectResponse): RectCell[] {
     if (col.status !== 'valid' || col.terrainM === null) continue;
     const x0 = i === 0 ? col.distanceM : (cols[i - 1]!.distanceM + col.distanceM) / 2;
     const x1 = i === cols.length - 1 ? col.distanceM : (col.distanceM + cols[i + 1]!.distanceM) / 2;
-    // Detect low-level rotor: strong vertical motion (|w| >= 1.2 m/s) or along-track wind reversal/shear within 1.6 km AGL.
+    // Detect low-level rotor: along-track wind reversal or shear within 1.6 km AGL.
     let minRotorZ = Infinity, maxRotorZ = -Infinity, prevU: number | null = null;
     for (let k = 0; k < col.z.length; k++) {
-      const z = col.z[k], w = col.w[k], u = col.uAlong[k];
+      const z = col.z[k], u = col.uAlong[k];
       if (z === null || z < col.terrainM || z > col.terrainM + ROTOR_AGL_MAX_M) continue;
-      const strongWave = w !== null && Math.abs(w) >= 1.2;
       const reversal = prevU !== null && u !== null && ((prevU > 2 && u < -1) || (prevU < -2 && u > 1) || Math.abs(u - prevU) >= 8);
-      if (strongWave || reversal) {
+      if (reversal) {
         minRotorZ = Math.min(minRotorZ, z);
         maxRotorZ = Math.max(maxRotorZ, z);
       }
