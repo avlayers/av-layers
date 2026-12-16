@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { onPolicyChange, syncPolicy } from './pack-policy';
 import { autoDownload, online } from '../../platform/network';
 import { launchPacks } from './browser-packs';
-import { hasPacks, SHELL_CACHE } from './pack-flag';
+import { hasPacks } from './pack-flag';
 import { iosBrowserTab, keepNoted, keepToasted } from './ios-keep';
 import { KeepNote } from './keep-note';
+import { SHELL_CACHE } from './pack-shell';
 import { launchPack } from './pack-ids';
 import { hasPoint, keptUntil, openPackStore, pointKey, servedBuilds, type Pack } from './pack-store';
 import { SITE_TILES } from '../sites/site-tiles';

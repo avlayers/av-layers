@@ -1,6 +1,6 @@
 import { waitForRetry } from '@av/client/retry';
 import { createLaunchPacks, createPacks } from './packs';
-import { installedApp } from './pack-flag';
+import { installedApp } from './pack-shell';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 
 const lowPriorityFetch: typeof fetch = (input, init) => fetch(input, { priority: 'low', ...init } as RequestInit);
