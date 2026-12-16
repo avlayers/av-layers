@@ -29,8 +29,10 @@ pnpm test apps/archive
   as planar byte-transposed Zstd shards with `restoreGridSample`.
 - [`profiles.ts`](src/profiles.ts): extracts deduplicated native atmospheric
   profiles and same-donor `DERIVED_LAYERS` scalars.
-- [`compact.ts`](src/compact.ts): Morton-sorted immutable Zstd compactor with
-  sequential `catalog/seq-{seq}.json` pointers and late-arrival merging.
+- [`compact.ts`](src/compact.ts) & [`compact-checkpoint.ts`](src/compact-checkpoint.ts):
+  Morton-sorted immutable Zstd compactor with sequential `catalog/seq-{seq}.json`
+  pointers, late-arrival merging, and per-model UTC date checkpoints for bounded
+  catch-up.
 - [`matchup.ts`](src/matchup.ts) & [`splits.ts`](src/splits.ts): as-issued
   station-forecast join, verification eligibility matrix, and spatial/temporal
   holdout split generator.

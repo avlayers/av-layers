@@ -17,6 +17,7 @@ import {
   type StoredModelPointer
 } from '@av/contracts';
 import { getProduct } from '@av/contracts/models';
+import { readCompactionCheckpoint } from './compact-checkpoint.js';
 import { resolveLatestCompactionCatalog } from './compact.js';
 import { readArchivedRosterCoordinates, runArchiveCycle } from './cycle.js';
 import { restoreGridSample } from './grids.js';
@@ -489,5 +490,292 @@ describe('end-to-end runArchiveCycle orchestrator', () => {
     expect(second.permanentlyLostBuilds).toBe(1);
     expect(second.newlyPermanentlyLostBuilds).toBe(0);
     expect(second.failures).toEqual([]);
+  });
+
+  it('persists compaction checkpoints for daily compaction, multi-day catch-up across empty days, bounded catch-up, failures, and idempotent re-runs', async () => {
+    const live = createMemoryArchiveStore();
+    const archive = createMemoryArchiveStore();
+    const gfsGrid = { lon0: -1.0, lat0: 6.0, dx: 1.0, dy: -1.0 };
+
+    const activations: StoredModelPointer['activations'] = [];
+    const seedAndExtractDay = async (utcDate: string, runAt: string): Promise<string> => {
+      const compactDay = utcDate.replaceAll('-', '');
+      const buildId = `${compactDay}T060000Z-${compactDay}-1111-4111-8111-111111111111`;
+      const cycle = `${utcDate}T06:00:00.000Z`;
+      const expiresAt = new Date(Date.parse(cycle) + 24 * 3_600_000).toISOString();
+      seedSyntheticLiveModelBuild(live, 'gfs', buildId, cycle, expiresAt, gfsGrid);
+      const seq = activations.length + 1;
+      activations.unshift({ seq, buildId, cycle, kind: 'publish', intentAt: cycle });
+      const pointer: StoredModelPointer = {
+        version: 1,
+        model: 'gfs',
+        latestBuildId: buildId,
+        retained: [{ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle, expiresAt }],
+        epoch: 1,
+        nextSeq: seq + 1,
+        activations: [...activations]
+      };
+      live.raw.set('catalog/gfs/latest.json', { bytes: encodeBoundedJson(pointer, MAX_MANIFEST_BYTES), etag: `ptr-gfs-${seq}` });
+      const extracted = await runArchiveCycle({
+        liveStore: live,
+        archiveStore: archive,
+        environment: 'production',
+        models: ['gfs'],
+        includeLaunches: false,
+        autoCompactYesterday: false,
+        now: () => Date.parse(runAt)
+      });
+      expect(extracted.failures).toEqual([]);
+      expect(extracted.pointsExtracted).toHaveLength(1);
+      return buildId;
+    };
+
+    // Seed active station inside GFS coverage so point extraction produces rows.
+    archive.raw.set('rosters/v1/production/stations-active.json', {
+      bytes: Buffer.from(JSON.stringify([{
+        sourceNetwork: 'madis',
+        stationId: 'st-1',
+        epochId: 'st-1-e1',
+        lat: 5.2,
+        lon: -0.2,
+        elevationM: 120,
+        sensorHeightM: 10,
+        effectiveFrom: '2025-01-01T00:00:00.000Z',
+        effectiveTo: null,
+        isPrivate: false,
+        gustWindowSeconds: 180,
+        license: { allowRetention: true, allowEvaluation: true, allowMlTraining: true, allowRedistribution: true }
+      }])),
+      etag: 'st-act'
+    });
+
+    // 1. Normal daily compaction persists checkpoint for yesterday (2026-12-10).
+    await seedAndExtractDay('2026-12-10', '2026-12-10T07:00:00.000Z');
+    const day1 = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-11T06:35:00.000Z')
+    });
+    expect(day1.failures).toEqual([]);
+    expect(day1.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-10', seq: 1 })]);
+    const cp1 = await readCompactionCheckpoint(archive, 'production', 'gfs');
+    expect(cp1).toMatchObject({ lastCompactedDate: '2026-12-10', status: 'compacted', revision: 1 });
+
+    // 2. Idempotent re-run on the same day skips re-compacting and does not append a redundant checkpoint revision.
+    const day1Rerun = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-11T18:35:00.000Z')
+    });
+    expect(day1Rerun.failures).toEqual([]);
+    expect(day1Rerun.compactions).toEqual([]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toEqual(cp1);
+
+    // 3. Multi-day missed schedule with bounded catch-up and an empty day (2026-12-12 has zero builds).
+    await seedAndExtractDay('2026-12-11', '2026-12-11T07:00:00.000Z');
+    await seedAndExtractDay('2026-12-13', '2026-12-13T07:00:00.000Z');
+    await seedAndExtractDay('2026-12-14', '2026-12-14T07:00:00.000Z');
+
+    // Run on 2026-12-15 (yesterday = 2026-12-14) with maxCompactDaysPerCycle = 2 -> processes 2026-12-11 (compacted) and 2026-12-12 (empty).
+    const catchup1 = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      maxCompactDaysPerCycle: 2,
+      now: () => Date.parse('2026-12-15T06:35:00.000Z')
+    });
+    expect(catchup1.failures).toEqual([]);
+    expect(catchup1.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-11', seq: 1 })]);
+    expect(await resolveLatestCompactionCatalog(archive, 'production', 'gfs', '2026-12-10')).toMatchObject({ seq: 1 });
+    expect(await resolveLatestCompactionCatalog(archive, 'production', 'gfs', '2026-12-12')).toBeNull();
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toMatchObject({
+      lastCompactedDate: '2026-12-12',
+      status: 'empty',
+      revision: 3
+    });
+
+    // Next bounded run catches up 2026-12-13 and 2026-12-14 without duplicating already-compacted dates.
+    const catchup2 = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      maxCompactDaysPerCycle: 2,
+      now: () => Date.parse('2026-12-15T18:35:00.000Z')
+    });
+    expect(catchup2.failures).toEqual([]);
+    expect(catchup2.compactions.map(c => ({ partitionKey: c.partitionKey, seq: c.seq }))).toEqual([
+      { partitionKey: '2026-12-13', seq: 1 },
+      { partitionKey: '2026-12-14', seq: 1 }
+    ]);
+    const cpCaughtUp = await readCompactionCheckpoint(archive, 'production', 'gfs');
+    expect(cpCaughtUp).toMatchObject({ lastCompactedDate: '2026-12-14', status: 'compacted', revision: 5 });
+
+    // Idempotent re-run once caught up does no extra compaction and writes no new checkpoint revision.
+    const catchupRerun = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      maxCompactDaysPerCycle: 2,
+      now: () => Date.parse('2026-12-15T19:35:00.000Z')
+    });
+    expect(catchupRerun.failures).toEqual([]);
+    expect(catchupRerun.compactions).toEqual([]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toEqual(cpCaughtUp);
+
+    // 4. Failure on an intermediate date halts checkpoint advancement before that date so the next run retries it.
+    await seedAndExtractDay('2026-12-15', '2026-12-15T07:00:00.000Z');
+    const build16 = await seedAndExtractDay('2026-12-16', '2026-12-16T07:00:00.000Z');
+    await seedAndExtractDay('2026-12-17', '2026-12-17T07:00:00.000Z');
+
+    const points16Key = [...archive.raw.keys()].find(k => k.startsWith(`runs/production/gfs/${build16}/`) && k.endsWith('.json.zst'))!;
+    const origPoints16 = archive.raw.get(points16Key)!;
+    archive.raw.set(points16Key, { bytes: Buffer.from('corrupt'), etag: 'tampered-points16' });
+
+    const partialFail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-18T06:35:00.000Z')
+    });
+    expect(partialFail.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-15', seq: 1 })]);
+    expect(partialFail.failures).toEqual([expect.stringContaining('compact(gfs/2026-12-16)')]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toMatchObject({
+      lastCompactedDate: '2026-12-15',
+      status: 'compacted'
+    });
+    expect(await resolveLatestCompactionCatalog(archive, 'production', 'gfs', '2026-12-17')).toBeNull();
+
+    // Restore 2026-12-16 points and re-run -> retries 2026-12-16 and finishes 2026-12-17 cleanly.
+    archive.raw.set(points16Key, origPoints16);
+    const recovered = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-18T18:35:00.000Z')
+    });
+    expect(recovered.failures).toEqual([]);
+    expect(recovered.compactions.map(c => ({ partitionKey: c.partitionKey, seq: c.seq }))).toEqual([
+      { partitionKey: '2026-12-16', seq: 1 },
+      { partitionKey: '2026-12-17', seq: 1 }
+    ]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toMatchObject({
+      lastCompactedDate: '2026-12-17',
+      status: 'compacted'
+    });
+  });
+
+  it('does not advance compaction checkpoint when Phase 1, 2, or 3 extraction fails for a model', async () => {
+    const live = createMemoryArchiveStore();
+    const archive = createMemoryArchiveStore();
+    const gfsGrid = { lon0: -1.0, lat0: 6.0, dx: 1.0, dy: -1.0 };
+
+    const validStations = Buffer.from(JSON.stringify([{
+      sourceNetwork: 'madis',
+      stationId: 'st-1',
+      epochId: 'st-1-e1',
+      lat: 5.2,
+      lon: -0.2,
+      elevationM: 120,
+      sensorHeightM: 10,
+      effectiveFrom: '2025-01-01T00:00:00.000Z',
+      effectiveTo: null,
+      isPrivate: false,
+      gustWindowSeconds: 180,
+      license: { allowRetention: true, allowEvaluation: true, allowMlTraining: true, allowRedistribution: true }
+    }]));
+    archive.raw.set('rosters/v1/production/stations-active.json', { bytes: validStations, etag: 'st-ok' });
+
+    const build14 = '20261214T060000Z-14141414-1111-4111-8111-111111111111';
+    seedSyntheticLiveModelBuild(live, 'gfs', build14, '2026-12-14T06:00:00.000Z', '2026-12-16T06:00:00.000Z', gfsGrid);
+
+    // Phase 1 ledger failure (corrupt live pointer) must not advance checkpoint.
+    const origPtr = live.raw.get('catalog/gfs/latest.json')!;
+    live.raw.set('catalog/gfs/latest.json', { bytes: Buffer.from('{bad'), etag: 'ptr-bad' });
+    const p1Fail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:35:00.000Z')
+    });
+    expect(p1Fail.failures).toEqual([expect.stringContaining('ledger(gfs)')]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toBeNull();
+    live.raw.set('catalog/gfs/latest.json', origPtr);
+
+    // Phase 2 roster failure (invalid stations-active.json) while extractPoints=true must not advance checkpoint.
+    archive.raw.set('rosters/v1/production/stations-active.json', { bytes: Buffer.from('{bad'), etag: 'st-bad' });
+    const p2Fail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:36:00.000Z')
+    });
+    expect(p2Fail.failures).toEqual([expect.stringContaining('roster:')]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toBeNull();
+    archive.raw.set('rosters/v1/production/stations-active.json', { bytes: validStations, etag: 'st-ok' });
+
+    // Phase 3 point extraction failure (missing live sample shard) must not advance checkpoint.
+    const fineShardKey = `builds/gfs/${build14}/surfaces/fine/samples/g0-b0.bin`;
+    const origShard = live.raw.get(fineShardKey)!;
+    live.raw.delete(fineShardKey);
+    const p3Fail = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:37:00.000Z')
+    });
+    expect(p3Fail.failures).toEqual([expect.stringContaining(`points(gfs/${build14})`)]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toBeNull();
+
+    // Once the live shard is restored, the next cycle extracts, compacts 2026-12-14, and advances the checkpoint.
+    live.raw.set(fineShardKey, origShard);
+    const recovered = await runArchiveCycle({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      models: ['gfs'],
+      includeLaunches: false,
+      autoCompactYesterday: true,
+      now: () => Date.parse('2026-12-15T06:38:00.000Z')
+    });
+    expect(recovered.failures).toEqual([]);
+    expect(recovered.pointsExtracted).toHaveLength(1);
+    expect(recovered.compactions).toEqual([expect.objectContaining({ model: 'gfs', partitionKey: '2026-12-14', seq: 1 })]);
+    expect(await readCompactionCheckpoint(archive, 'production', 'gfs')).toMatchObject({
+      lastCompactedDate: '2026-12-14',
+      status: 'compacted',
+      revision: 1
+    });
   });
 });
