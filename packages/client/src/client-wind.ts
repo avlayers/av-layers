@@ -8,7 +8,7 @@ import type { PreparationBudget } from './client-preparation-budget.ts';
 import type { RequestPriority } from './client-request-scheduler.ts';
 import { MAX_CHUNKS, chunks, flags, offsets, overviewCoordinate, samplingPlan, targetHeight, tilesForBounds, validateChunk, values } from './client-wind-sampling.ts';
 import { WIND_FIELD_SAMPLER_BYTES, WIND_FIELD_SLOTS, WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, WindCapacityError, WindDataCache } from './client-wind-cache.ts';
-import { loadWindFrame } from './client-wind-descriptor.ts';
+import { frameRoot, loadWindFrame } from './client-wind-descriptor.ts';
 import { DEFAULT_PREPARED_GRID_SIZE, WindPreparedGrids, finishPreparation, finishPreparationSliced, type WindPreparationOptions, type WindPreparationTask, type WindPreparedGrid, type WindRowFiller } from './client-wind-preparation.ts';
 import { WindTransport, type WindChunkTask, type WindTransportOptions } from './client-wind-transport.ts';
 
@@ -453,7 +453,7 @@ export class WindDataSource {
     if (!native || !fine) return 'unavailable';
     const baseSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
     baseSignal.throwIfAborted();
-    const root = `${this.baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/data/${encodeURIComponent(frame)}`;
+    const root = frameRoot(this.baseUrl, build.manifest, frame);
     const frameLayout = await loadWindFrame(this.transport, this.cache, { root, frame, buildId: build.manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal: baseSignal });
     if (!frameLayout) return 'unavailable';
     const { entry: descEntry, descriptor, windMask, fineMask, windBytes, fineBytes } = frameLayout;

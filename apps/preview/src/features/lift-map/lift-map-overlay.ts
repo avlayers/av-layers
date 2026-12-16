@@ -7,7 +7,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
-import { constrainedNetwork } from '../../platform/network';
+import { constrainedNetwork } from '../../platform/connection';
 import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { canHideSink, isLiftLayer } from '../../layers/registry';

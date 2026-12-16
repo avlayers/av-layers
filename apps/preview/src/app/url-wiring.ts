@@ -1,6 +1,7 @@
 import { AUTO_MODEL_ID, samePoint, type GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { committedFrame, keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
+import { keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
+import { committedFrame } from '../features/timeline/timeline-model';
 import type { PreviewViewState } from '../features/navigation/history-controller';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';

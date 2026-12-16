@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { frameIndexFor } from './timeline-model';
+import { renderedFrames } from '@av/contracts/publication';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import { committedFrame, frameIndexFor } from './timeline-model';
 
 const frames = [
   { validTime: '2026-01-01T09:00:00.000Z' },
@@ -20,5 +22,36 @@ describe('frameIndexFor', () => {
   it('falls back to the latest frame at or before now', () => {
     expect(frameIndexFor(frames, null, Date.parse('2026-01-01T13:30:00Z'))).toBe(1);
     expect(frameIndexFor(frames, null, Date.parse('2026-01-02T00:00:00Z'))).toBe(2);
+  });
+});
+
+describe('committedFrame', () => {
+  it('selects the nearest frame and commits its valid time', () => {
+    const build = fixtureBuild();
+    const frames = renderedFrames(build.manifest);
+    const committed = committedFrame(build, frames[1]!.validTime, Date.now());
+    expect(committed.id).toBe(frames[1]!.id);
+    expect(committed.validTime).toBe(frames[1]!.validTime);
+  });
+
+  it('keeps the committed time when a replacement model has a different grid', () => {
+    const first = fixtureBuild();
+    const committed = committedFrame(first, '2026-10-30T04:40:00.000Z', Date.now());
+    expect(committed.validTime).toBe('2026-10-30T06:00:00.000Z');
+    const base = first.manifest.frames[0]!;
+    const frames = ['04', '05', '06'].map((hour, index) => {
+      const validTime = `2026-10-30T${hour}:00:00.000Z`, end = Date.parse(validTime);
+      return { ...base, id: `b${index}`, intervalStart: new Date(end - 3_600_000).toISOString(), intervalEnd: validTime, validTime };
+    });
+    const second = fixtureBuild({ buildId: `20260101T000000Z-${'b'.repeat(36)}`, frames });
+    const again = committedFrame(second, committed.validTime, Date.now());
+    expect(again.validTime).toBe('2026-10-30T06:00:00.000Z');
+  });
+
+  it('falls back to the latest frame at or before now when no time is requested', () => {
+    const build = fixtureBuild();
+    const frames = renderedFrames(build.manifest);
+    const committed = committedFrame(build, null, Date.parse(frames[0]!.validTime) + 1);
+    expect(committed.id).toBe(frames[0]!.id);
   });
 });

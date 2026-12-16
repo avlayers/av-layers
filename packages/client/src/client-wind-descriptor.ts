@@ -1,7 +1,9 @@
 import type { Grid } from '@av/contracts/geometry';
 import { WIND_FRAME_LIMIT, assertWindFrameLayout, decodeTileMask, parseWindFrame, parseFrameLayout, windLayout, type TileMask, type WindFrame, type FrameLayout } from '@av/contracts/wind-data';
+import type { PreparationBudget } from './client-preparation-budget.ts';
+import type { PinnedBuild } from './client-types.ts';
 import type { CachedBytes, WindDataCache } from './client-wind-cache.ts';
-import type { WindTransport } from './client-wind-transport.ts';
+import { WindTransport, type WindTransportOptions } from './client-wind-transport.ts';
 
 /** A validated frame layout with its tile layouts and the cache entry that holds its bytes. */
 interface WindFrameLayout {
@@ -57,6 +59,24 @@ async function readDescriptor(transport: WindTransport, cache: WindDataCache, ur
     if (typeof used !== 'number') { transport.release(entry); return null; }
     return { entry, layout: entry.layout ??= validate(entry.bytes.subarray(0, used), frame, grids) };
   } catch (error) { transport.release(entry); throw error; }
+}
+
+/** The URL of `frame`'s descriptor: every numeric load of the frame reads and caches it here. */
+export const frameRoot = (baseUrl: string, manifest: { model: string; buildId: string }, frame: string): string =>
+  `${baseUrl.replace(/\/+$/, '')}/v1/models/${encodeURIComponent(manifest.model)}/runs/${encodeURIComponent(manifest.buildId)}/data/${encodeURIComponent(frame)}`;
+
+/**
+ * Starts reading `frame`'s descriptor into `source.cache` so a later `loadWindFrame` of that frame joins it.
+ * Background, so a failure leaves no cooldown for the load that follows. Settles when the read ends or `signal`
+ * aborts; aborting cancels the read unless a load has joined it.
+ */
+export async function prefetchWindFrame(source: WindTransportOptions & { baseUrl: string; cache: WindDataCache; budget?: PreparationBudget }, build: PinnedBuild, frame: string, signal: AbortSignal): Promise<void> {
+  const { manifest } = build, native = manifest.surfaces.find(s => s.kind === 'native'), fine = manifest.surfaces.find(s => s.kind === 'fine');
+  if (!manifest.mapData || !native || !fine || build.expiresAtMs <= Date.now()) return;
+  const transport = new WindTransport(source.cache, source.budget, source, 'background'), root = frameRoot(source.baseUrl, manifest, frame);
+  try { await readDescriptor(transport, source.cache, root, frame, { root, frame, buildId: manifest.buildId, expiresAtMs: build.expiresAtMs, native: native.grid, fine: fine.grid, signal }); }
+  catch { /* the joining load reads again */ }
+  finally { transport.releaseAll(); }
 }
 
 interface LoadRequest { root: string; frame: string; buildId: string; expiresAtMs: number; native: Grid; fine: Grid; signal: AbortSignal }
