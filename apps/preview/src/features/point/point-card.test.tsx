@@ -376,7 +376,7 @@ it('gives a ring hour its storm glyph and an undecided storm level the no-data g
   expect(renderToString(<Verdict stars={{ ...stars({ stars: 3, factor: 'hazard-data-missing' }), missing: ['storm'] }} />)).toContain('No storm data');
 });
 
-it('shows the airspace as a chart box that opens the Windgram, unless actions are off', () => {
+it('shows the airspace box and <5 km nearby badge that open the inspector, unless actions are off', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
   const host = document.createElement('div');
@@ -389,14 +389,18 @@ it('shows the airspace as a chart box that opens the Windgram, unless actions ar
     return host.querySelector<HTMLElement>('.point-airspace');
   };
   try {
-    const shown = box()!;
+    const shown = box({ at: { lat: 45.9, lon: 6.1 } })!;
     expect(shown.textContent).toBe('FL100SFC+1');
     expect(shown.querySelector('[data-inside][data-kind="nogo"]')).not.toBeNull();
     shown.click();
-    expect(pointAction).toHaveBeenCalledWith('windgram');
+    expect(pointAction).not.toHaveBeenCalled();
     expect(hint).not.toHaveBeenCalled();
-    pointAction.mockClear();
     expect(box({ airspace: { ...airspace, kind: 'ctl', cls: 'D', inside: false, tags: ['CTR'] } })!.textContent).toBe('DFL100SFC');
+    // Muted hollow <5 km badge when no airspace is overhead but a ctl/nogo/danger zone lies within 5 km.
+    const nearby = box({ airspace: null, airspaceNearby: true })!;
+    expect(nearby.classList.contains('point-airspace-nearby')).toBe(true);
+    expect(nearby.textContent).toBe('<5 km');
+    expect(nearby.getAttribute('aria-label')).toBe('Airspace within 5 km');
     // An expired run: the box stays, the tap does nothing.
     store.writer.forecast({ expired: true });
     const off = box({ airspace })!;
@@ -428,8 +432,12 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     expect(gusty[0]).toBe(windSwatch(9.7)!.bg);
     expect(gusty[0]).not.toBe(windSwatch(1.4)!.bg);
     expect(gusty[1]).toEqual(['5', 'km/h', 'G35']);
-    // A gust under the wind (an interval mean above an instant read) leaves the wind's colour.
-    expect(dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 })[0]).toBe(windSwatch(6)!.bg);
+    // A gust under the wind (an interval mean above an instant read) leaves the wind's colour and never displays G < sustained.
+    const subGust = dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 });
+    expect(subGust[0]).toBe(windSwatch(6)!.bg);
+    expect(subGust[1]).toEqual(['22', 'km/h', 'G22']);
+    // Missing gust renders no G… text in the dial.
+    expect(dial({ windMps: 5, gustMps: null, launchGustKmh: null })[1]).toEqual(['18', 'km/h']);
     // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
     expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
@@ -815,14 +823,55 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     host.querySelector<HTMLElement>('.point-verdict')!.click();
     expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · 750 m AGL 54 km/h W · Gusts 44 km/h (3 h max) · Missing: wind profile');
 
-    // AirspaceBox click stays isolated from both hint and hazard cue.
+    // AirspaceBox click opens the lazy airspace inspector and stays isolated from both hint and hazard cue.
     hint.mockClear();
     pointAction.mockClear();
-    host.querySelector<HTMLButtonElement>('.point-airspace')!.click();
-    await flush();
-    expect(pointAction).toHaveBeenCalledWith('windgram');
+    store.writer.point({ at: { lat: 45.9, lon: 6.1 } });
+    renderCard();
+    const airspaceBtn = host.querySelector<HTMLButtonElement>('.point-airspace')!;
+    airspaceBtn.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    expect(pointAction).not.toHaveBeenCalled();
     expect(hint).not.toHaveBeenCalled();
     expect(host.querySelector('#point-cue')).toBeNull();
+
+    // Closing the airspace inspector via dismiss-stack returns focus to the AirspaceBox button when focus was inside it.
+    expect(popovers.closeTop(document.activeElement)).toBe(true);
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    expect(document.activeElement).toBe(airspaceBtn);
+
+    // Outside-click dismissal while focus is elsewhere must NOT steal focus back to .point-airspace.
+    airspaceBtn.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    const outsideBtn = document.createElement('button');
+    document.body.appendChild(outsideBtn);
+    outsideBtn.focus();
+    expect(popovers.pressOutside(outsideBtn)).toBe(false);
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    expect(document.activeElement).toBe(outsideBtn);
+    outsideBtn.remove();
+
+    // Closing PointCard and reopening the same point must NOT zombie-reopen the inspector.
+    airspaceBtn.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    store.writer.point({ open: false });
+    renderCard();
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    store.writer.point({ open: true });
+    renderCard();
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+
+    // Opening Windgram action closes the inspector and clears inspectorAt.
+    host.querySelector<HTMLButtonElement>('.point-airspace')!.click();
+    await vi.waitFor(() => expect(host.querySelector('#airspace-inspector')).not.toBeNull());
+    host.querySelector<HTMLButtonElement>('[data-point-action="windgram"]')!.click();
+    await flush();
+    expect(host.querySelector('#airspace-inspector')).toBeNull();
+    expect(pointAction).toHaveBeenCalledWith('windgram');
 
     // Missing-check-only badge (no storm data) opens cue and omits Windgram button when run is expired.
     store.writer.forecast({ expired: true });
@@ -937,6 +986,15 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
     expect(ktm.getAttribute('aria-valuenow')).toBe('1');
     expect(ktm.getAttribute('aria-valuetext')).toBe('12:45');
     expect([...ktm.querySelectorAll('.point-day-hours > span')].map(el => el.textContent)).toEqual(['9:45', '12:45', '15:45', '18:45']);
+
+    // Compact Sheared tag renders on the PointCard lift sub-line only when values.sheared is set.
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, sheared: true, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelector('.point-sheared')?.textContent).toBe('Sheared');
+    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelector('.point-sheared')).toBeNull();
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

@@ -14,10 +14,10 @@ export default {
     'selector-max-id': 0,
     'selector-class-pattern': [/^(?!is-)/, { message: 'State lives in ARIA and data attributes, never an .is-* class' }],
     'selector-disallowed-list': [[/data-chrome/], { message: 'Only tokens.css reads data-chrome' }],
-    'media-feature-name-allowed-list': ['max-width', 'min-width', 'max-height', 'orientation', 'hover', 'pointer', 'prefers-reduced-motion', 'forced-colors'],
+    'media-feature-name-allowed-list': ['max-width', 'min-width', 'max-height', 'orientation', 'hover', 'pointer', 'prefers-reduced-motion', 'prefers-contrast', 'forced-colors'],
     'media-feature-name-value-allowed-list': {
       'max-width': ['760px', '520px', '400px'], 'min-width': ['761px'], 'max-height': ['560px'], orientation: ['landscape'],
-      hover: ['hover', 'none'], pointer: ['coarse'], 'prefers-reduced-motion': ['reduce'], 'forced-colors': ['active']
+      hover: ['hover', 'none'], pointer: ['coarse'], 'prefers-reduced-motion': ['reduce'], 'prefers-contrast': ['more'], 'forced-colors': ['active']
     }
   },
   overrides: [

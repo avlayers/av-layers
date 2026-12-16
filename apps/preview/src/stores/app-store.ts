@@ -110,6 +110,10 @@ interface PointView {
   readonly hours?: readonly PointHour[];
   /** See `PointCardState.airspace`. */
   readonly airspace?: CardAirspace | null;
+  /** True when a `ctl`/`nogo`/`danger` polygon lies within 5 km laterally while none is overhead. */
+  readonly airspaceNearby?: boolean;
+  /** Pressure levels for the selected hour, used by the airspace inspector for `flightLevelM`. */
+  readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
 }
@@ -127,6 +131,7 @@ interface NoticeView {
   readonly horizon: string;
   /** A short note on why a shortcut did nothing; clears itself. */
   readonly hint: string;
+  readonly hintTone?: 'info' | 'warn';
   readonly freshness: string;
   /** Visible model-run label, e.g. `06Z run · 3 h old`; empty without a live build. */
   readonly runAge: string;
@@ -251,12 +256,14 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     point(update) { applyPatch(point, update); },
     location(update) { applyPatch(location, update); },
     notices(update) {
-      applyPatch(
-        notices,
-        'error' in update && !('errorLink' in update) && notices.value.errorLink != null
-          ? { ...update, errorLink: null }
-          : update
-      );
+      let patch = update;
+      if ('error' in patch && !('errorLink' in patch) && notices.value.errorLink != null) {
+        patch = { ...patch, errorLink: null };
+      }
+      if ('hint' in patch && !('hintTone' in patch) && notices.value.hintTone && notices.value.hintTone !== 'info') {
+        patch = { ...patch, hintTone: 'info' };
+      }
+      applyPatch(notices, patch);
     }
   };
 

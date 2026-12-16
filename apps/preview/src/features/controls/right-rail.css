@@ -24,6 +24,11 @@
     color: var(--av-text); cursor: pointer;
   }
   .rail-button::-webkit-details-marker { display: none; }
+  /* Coarse-pointer and phone widths: 48×42 px buttons with 4 px gap give a 46 px exclusive vertical pitch. */
+  @media (max-width: 760px), (pointer: coarse) {
+    .right-rail { gap: 4px; }
+    .rail-button { height: 42px; }
+  }
   @media (hover: hover) { :is(.rail-button, .north-compass, .map-zoom-btn):hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .rail-button[aria-pressed="true"], [open] > .rail-button:not(.wind-chip) { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
   /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */

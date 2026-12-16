@@ -193,10 +193,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const last = asRowField(to);
       if (last) preferences.setFields({ ...preferences.fields(), last });
     },
-    hint(text) {
-      writer.notices({ hint: text });
+    hint(text, tone = 'info') {
+      writer.notices({ hint: text, hintTone: tone });
       if (hintTimer !== null) clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '' }); }, 3000);
+      hintTimer = setTimeout(() => { hintTimer = null; if (ctx.store.view.notices.value.hint === text) writer.notices({ hint: '', hintTone: 'info' }); }, 3000);
     },
     copyPointCoords() {
       const at = live.point?.feature.current?.point;

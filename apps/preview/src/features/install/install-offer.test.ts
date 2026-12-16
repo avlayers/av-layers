@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { homeScreenBrowser, installState } from './install-offer';
+import { homeScreenBrowser } from '../packs/ios-keep';
+import { installState } from './install-offer';
 
 describe('installState', () => {
   it('reads off, a first day with its shows, and anything else as a first visit', () => {

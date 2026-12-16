@@ -16,7 +16,7 @@ it.each(['gfs', 'icon', 'hrdps'].flatMap(modelId => LEGACY_STARS.map(generation 
     expect({ layers: { 'star-rating': descriptors.layers['star-rating'], 'star-rating-reason': descriptors.layers['star-rating-reason'] }, method: descriptors.methods[methodId] })
       .toEqual(publishedStar(generation)[modelId]);
     expect(createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!).layers['star-rating']!.methodId)
-      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v14`);
+      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v15`);
   });
 
 it('describes today\'s method apart from every earlier generation', () => {

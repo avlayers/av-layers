@@ -178,6 +178,16 @@ export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCard
   );
 }
 
+/** Terse grid-edge cue shown when the 15 km hazard neighbourhood clipped a grid boundary or missing donor. */
+export function EdgeBadge() {
+  return (
+    <details class="pop point-edge-pop" onClick={e => e.stopPropagation()}>
+      <summary class="point-edge" aria-label="Grid edge · < 15 km"><Glyph id="grid-edge" width={12} height={12} />Edge</summary>
+      <div class="point-cue pop-body" role="region" aria-label="Grid edge">Grid edge · &lt; 15 km</div>
+    </details>
+  );
+}
+
 /** The airspace over the point, as a VFR chart prints it. */
 export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
   const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
@@ -207,6 +217,21 @@ export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspac
     <button type="button" class="point-airspace" title={title} aria-label={label}
       style={{ '--swatch-bg': swatch }} onClick={event => { event.stopPropagation(); onOpen(); }}>
       {content}
+    </button>
+  );
+}
+
+/** Muted hollow `<5 km` badge shown when no airspace is directly overhead but a `ctl`/`nogo`/`danger` zone lies within 5 km. */
+export function AirspaceNearbyBadge({ onOpen }: { onOpen: (() => void) | null }) {
+  const badge = <span class="point-airspace-badge">&lt;5 km</span>;
+  const label = 'Airspace within 5 km';
+  if (!onOpen) {
+    return <span class="point-airspace point-airspace-nearby" title={label} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => event.stopPropagation()}>{badge}</span>;
+  }
+  return (
+    <button type="button" class="point-airspace point-airspace-nearby" title={label} aria-label={label}
+      style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen(); }}>
+      {badge}
     </button>
   );
 }
@@ -262,7 +287,8 @@ function sectorPath(index: number): string {
 
 /** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
 export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
-  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
@@ -293,7 +319,8 @@ export function assessedHourPresentation(options: {
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
-  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
+  const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
   const site = { wind: sectors, windEstimated: sectorsEstimated };

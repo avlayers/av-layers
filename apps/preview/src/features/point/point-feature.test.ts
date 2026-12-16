@@ -29,6 +29,7 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
   lazy.createPointSession.mockReturnValue(session);
   const sample = vi.fn(() => ({ u: 3, v: 4, status: 'valid' }));
   let selectedFrame = build.manifest.frames[0]!.id;
+  let units: 'metric' | 'imperial' = 'metric';
   let wind: PointWind | null = { build, frame: selectedFrame, sample };
   const publish = { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), wind: vi.fn() };
   let rootElement: HTMLElement | null = null;
@@ -37,7 +38,7 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
     series: {} as never,
     getBuild: () => build,
     getSelectedFrame: () => selectedFrame,
-    getUnits: () => 'metric',
+    getUnits: () => units,
     getHorizon: () => 'day',
     getMapOffset: () => -480,
     getDisplayedFrame: () => selectedFrame,
@@ -49,6 +50,7 @@ async function harness(initialFrames?: PinnedBuild['manifest']['frames']) {
   return {
     build, sample, publish, feature, session,
     setRoot(next: HTMLElement | null) { rootElement = next; },
+    setUnits(next: 'metric' | 'imperial') { units = next; },
     setWind(next: PointWind | null) { wind = next; },
     setFrame(frameId: string) {
       selectedFrame = frameId;
@@ -123,18 +125,48 @@ describe('point map wind readout', () => {
     expect(test.sample).toHaveBeenCalledTimes(1);
   });
 
-  it('distinguishes below-terrain numeric wind from no-lift top-of-lift wind', async () => {
+  it('labels map wind height (surface, AGL/MSL altitude in metric/imperial, TOL) and distinguishes below-terrain from no-lift', async () => {
     const test = await harness();
     const stamp = expectedStamp(test.build, 'f003');
     await test.feature.open(point);
 
-    test.setWind({ build: test.build, frame: 'f003', height: 1000, sample: () => ({ u: null, v: null, status: 'no-lift' }) });
+    test.setWind({ build: test.build, frame: 'f003', height: 'surface', sample: test.sample });
     test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${stamp} · Below terrain`);
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (surface) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 1000, reference: 'agl', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (1,000 m AGL) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 1500, reference: 'msl', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (1,500 m MSL) · ${stamp} · 18 km/h`);
+
+    test.setUnits('imperial');
+    test.setWind({ build: test.build, frame: 'f003', height: 1000, reference: 'agl', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (3,300 ft AGL) · ${stamp} · 11 mph`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 1500, reference: 'msl', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (4,900 ft MSL) · ${stamp} · 11 mph`);
+
+    test.setUnits('metric');
+    test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (TOL) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 'surface', overview: true, sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind overview (surface) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 1000, reference: 'agl', sample: () => ({ u: null, v: null, status: 'no-lift' }) });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (1,000 m AGL) · ${stamp} · Below terrain`);
 
     test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: () => ({ u: null, v: null, status: 'no-lift' }) });
     test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${stamp} · No lift`);
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (TOL) · ${stamp} · No lift`);
     test.feature.dispose();
   });
 

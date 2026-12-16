@@ -20,6 +20,8 @@ export interface PointCardState {
   readonly hours: readonly PointHour[];
   /** The airspace over the point this hour, while the Airspace switch is on; null otherwise. */
   readonly airspace: CardAirspace | null;
+  /** Pressure levels for the selected hour, for `flightLevelM` in the airspace inspector. */
+  readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
 }
 export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean }
 const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [], airspace: null };
@@ -187,7 +189,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     lastAloft = aloft;
     const values = frame ? pointCardValues(frame, progress.context.build, aloft !== undefined ? { aloft } : undefined) : null, list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
-    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list, airspace });
+    const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
+    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list, airspace, levels });
   }
   function syncAloft(): void {
     if (!progress) return;

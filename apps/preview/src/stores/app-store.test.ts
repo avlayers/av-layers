@@ -110,4 +110,14 @@ describe('createPreviewStore', () => {
     expect(store.view.notices.value.error).toBe('other');
     expect(store.view.notices.value.errorLink).toBeNull();
   });
+
+  it('resets hintTone to info when hint is updated without an explicit hintTone', () => {
+    const store = createPreviewStore(initial());
+    store.writer.notices({ hint: 'Add to Home Screen, download there', hintTone: 'warn' });
+    expect(store.view.notices.value.hintTone).toBe('warn');
+
+    store.writer.notices({ hint: 'Copied' });
+    expect(store.view.notices.value.hint).toBe('Copied');
+    expect(store.view.notices.value.hintTone).toBe('info');
+  });
 });
