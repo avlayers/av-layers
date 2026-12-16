@@ -226,18 +226,21 @@ const transfersFor = (surface: InspectedSurface, availableBytes: number, caps?: 
 
 /** Stage each verified input once; merger cursors retain only individual blocks. */
 export async function writeServingGroups(input: ServingInput): Promise<ServingResult> {
-  const surface = await inspectSurface(input);
+  return compactAlone(await inspectSurface(input));
+}
+
+async function compactAlone(surface: InspectedSurface): Promise<ServingResult> {
   if (!await fitsDisk([surface])) throw new Error(`Insufficient serving compaction disk: requires ${surface.resources.diskBytes} bytes`);
   return compactSurface(surface, transfersFor(surface, BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss));
 }
 
 /**
  * Lanes for running every surface at once: the largest shared cap whose combined working bytes fit, provided the
- * surfaces together keep at least the lanes one surface alone would get. Undefined means run them in sequence.
+ * surfaces together keep at least the largest cap any surface gets alone. Undefined means run them in sequence.
  */
 function concurrentTransfers(surfaces: readonly InspectedSurface[], availableBytes: number): ServingTransfers[] | undefined {
   let solo: number;
-  try { solo = Math.min(...surfaces.map(surface => transfersFor(surface, availableBytes).lanes)); }
+  try { solo = Math.max(...surfaces.map(surface => transfersFor(surface, availableBytes).lanes)); }
   catch { return undefined; }
   for (const cap of TRANSFER_LANES) {
     if (cap * surfaces.length < solo) return undefined;
@@ -255,7 +258,7 @@ export async function writeServingSurfaces(inputs: readonly ServingInput[]): Pro
     ? concurrentTransfers(surfaces, BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss) : undefined;
   if (!together) {
     const results: ServingResult[] = [];
-    for (const input of inputs) results.push(await writeServingGroups(input));
+    for (const surface of surfaces) results.push(await compactAlone(surface));
     return results;
   }
   // A failed surface stops its sibling; both drain and clean up before the first failure is thrown.
