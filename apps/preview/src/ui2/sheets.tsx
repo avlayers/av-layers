@@ -21,8 +21,11 @@ import { Glyph, type GlyphId } from '../ui/glyphs';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
-/** A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it. */
-function Sheet({ id, title, onClose, children }: { id: string; title: string; onClose: () => void; children: ComponentChildren }) {
+/**
+ * A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it.
+ * On a wide screen it drops from the row that opened it: the top bar, or the right rail (`rail`).
+ */
+function Sheet({ id, title, rail, onClose, children }: { id: string; title: string; rail?: boolean; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
@@ -35,7 +38,7 @@ function Sheet({ id, title, onClose, children }: { id: string; title: string; on
     <>
       {/* The press that closes the sheet lands here, so it neither moves the map nor opens a point. */}
       <div class="u2-scrim" onClick={onClose} />
-      <section ref={sheet} id={id} class="u2-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+      <section ref={sheet} id={id} class="u2-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <header class="u2-sheet-head">
           <h2>{title}</h2>
           <button type="button" class="u2-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
@@ -115,7 +118,7 @@ export function SettingsSheet({ store, commands, onClose }: Props) {
   const [About, setAbout] = useState<typeof import('../features/controls/about').About | null>(null);
   const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
   return (
-    <Sheet id="settings-sheet" title="Settings" onClose={onClose}>
+    <Sheet id="settings-sheet" title="Settings" rail onClose={onClose}>
       <div class="more-row" role="group" aria-label="Units">
         <span class="more-row-label">Units</span>
         <span class="more-choices">

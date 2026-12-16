@@ -1,16 +1,40 @@
 import { useRef } from 'preact/hooks';
 import type { PreviewCommands } from '../app/preview-commands';
-import { NO_WIND } from '../features/controls/field-overlays';
+import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { compactWindHeight, WIND_STATUS_LABELS, windLabelledTicks, windStopLabel, windStopsFor, windStopValue, type WindHeight } from '../features/wind/wind-model';
 import { WEATHER_CHANNELS } from '../layers/channels';
+import { isLiftLayer, liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 
 /**
- * The wind's own control, at the right thumb: Top of lift, the height ladder with the model's stops, Ground, and the
- * wind switch at its foot. One tap reaches each of the three heights a pilot checks; a drag runs the ladder between.
- * The pill names the height in use; the map's reticle reads the wind there.
+ * AGL | MSL, beside the ladder whose heights it counts: the Dry top Field and the wind's rungs read above the ground or above
+ * sea level. Both stay in view with the one in use filled; where neither reads a height it is dimmed and a press says why.
+ */
+function Reference({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const intent = store.view.intent.value, wind = store.view.wind.value;
+  const off = referenceOff(intent.customLayer, intent.windVisible && wind.supported, typeof intent.windHeight === 'number');
+  const reference = off !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference;
+  const drawn = store.view.overlay.value.displayed?.layer ?? null;
+  const prepareLift = (next: 'agl' | 'msl') => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
+  return (
+    <div class="u2-ref" role="group" aria-label="Altitude reference">
+      {off ? <span id="reference-off" class="sr-only">{off}</span> : null}
+      {(['agl', 'msl'] as const).map(next => (
+        <button key={next} type="button" aria-pressed={reference === next} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
+          disabled={controlsDisabled(store.view.forecast.value)} title={off ?? (next === 'agl' ? 'Above ground level (A)' : 'Above mean sea level (A)')}
+          onPointerEnter={() => prepareLift(next)} onPointerDown={() => prepareLift(next)}
+          onClick={() => { if (off) commands.hint(off); else if (reference !== next) commands.selectReference(next); }}>{next.toUpperCase()}</button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The wind's own control, at the right thumb: TOL (top of lift), the height ladder with the model's stops, SFC (the ground), and the
+ * wind switch at its foot, with AGL | MSL beside it. One tap reaches each of the three heights a pilot checks; a drag runs the
+ * ladder between. The pill names the height in use; the map's reticle and hover readout give the wind there.
  */
 export function WindColumn({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value;
@@ -35,7 +59,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const unit = units === 'imperial' ? 'ft' : 'm', refLabel = reference.toUpperCase();
   // A rung's label is at most four characters (`13k`, not `13.1k`); the pill gives the exact height.
   const tick = (stop: number) => { const value = windStopValue(stop, units); return value >= 10_000 ? `${Math.round(value / 1000)}k` : compactWindHeight(stop, units); };
-  const name = height === 'surface' ? 'Ground' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
+  const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
   const status = on ? WIND_STATUS_LABELS[wind.status] : '';
   const channel = WEATHER_CHANNELS.wind;
   return (
@@ -45,10 +69,9 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
         title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>
         {typeof height === 'number' ? <><b>{windStopLabel(height, units)}</b><span>{unit} {refLabel}</span></> : null}
       </output>
+      <Reference store={store} commands={commands} />
       <div class="u2-wind-col">
-        <button type="button" class="u2-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}>
-          <Glyph id="tol" width={18} height={18} />
-        </button>
+        <button type="button" class="u2-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>TOL</span></button>
         <div ref={track} class="u2-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
           aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={ladder.indexOf(height)} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
           onPointerDown={event => { if (disabled || event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event); }}
@@ -66,9 +89,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           ))}
           {index >= 0 ? <i class="u2-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
         </div>
-        <button type="button" class="u2-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the ground" title="Ground" disabled={disabled} onClick={() => set('surface')}>
-          <Glyph id="ground" width={18} height={17} />
-        </button>
+        <button type="button" class="u2-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
         <button id={channel.id} type="button" class="u2-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
           aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
           title={wind.supported ? `${channel.title} (${channel.shortcut})` : NO_WIND} aria-keyshortcuts={channel.shortcut} disabled={disabled}

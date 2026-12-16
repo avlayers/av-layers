@@ -3,11 +3,11 @@ import type { LayerId } from '@av/contracts/layers';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { spectrumGradientCss } from '../features/controls/bottom-dock-model';
-import { convergenceLayer, fieldOf, FIELDS, referenceOff, ROW_FIELDS } from '../features/controls/field-overlays';
+import { convergenceLayer, fieldOf, FIELDS, ROW_FIELDS } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel } from '../features/controls/legend-model';
 import { controlsDisabled, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
-import { isLiftLayer, liftLayerFor } from '../layers/registry';
+import { liftLayerFor } from '../layers/registry';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 
@@ -15,27 +15,33 @@ type Choice = 'lift' | LayerId;
 /** A press this long on a Field names it instead of choosing it, as on the current row. */
 const PRESS_MS = 400;
 
+/** A Field's colour ramp as a CSS gradient, or null where the model in view lacks the Field. Convergence draws as its Terrain and wave switch says, where the build has that layer. */
+function fieldRamp(store: PreviewStore, field: Choice): string | null {
+  const intent = store.view.intent.value, { build, layers } = store.view.forecast.value;
+  if (!build || !layers.some(option => option.id === field)) return null;
+  const drawn = field === 'lift' ? liftLayerFor(intent.reference) : fieldOf(field) === 'bl-convergence' ? validatedCustomLayer(build, convergenceLayer(intent.terrainWave)) ?? field : field;
+  const legend = legendModel(build, drawn, intent.units, intent.theme);
+  return legend ? spectrumGradientCss(legend.stops) : null;
+}
+
+/** The chosen Field's ramp along the Clock's top edge, low to high, as on today's dock; faint while the Field is hidden. */
+export function ClockRamp({ store }: { store: PreviewStore }) {
+  const intent = store.view.intent.value, fill = fieldRamp(store, intent.requestedLayer ?? 'lift');
+  return <i class="u2-clock-ramp" data-muted={intent.liftVisible && !intent.peeking ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
+}
+
 /**
- * The Field dock, in thumb reach above the Clock: the four Fields (one draws at a time), Clouds, Rain, Layers and
- * AGL | MSL. A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key.
+ * The Field dock, in thumb reach above the Clock: the four Fields (one draws at a time), Clouds, Rain and Layers.
+ * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key.
  */
 export function FieldDock({ store, commands, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; onLayers: () => void; onKey: () => void }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value, sky = store.view.notices.value.skyStatus;
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, sky = store.view.notices.value.skyStatus;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
   const chosen: Choice = intent.requestedLayer ?? 'lift', shown = fieldOf(chosen === 'lift' ? null : chosen);
   const available = (field: Choice) => forecast.layers.some(option => option.id === field);
-  // Convergence draws as its Terrain and wave switch says, where the build has that layer.
-  const drawsAs = (field: Choice): Choice => field !== 'lift' && fieldOf(field) === 'bl-convergence' ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
-  const ramp = (field: Choice) => {
-    const legend = available(field) && forecast.build ? legendModel(forecast.build, field === 'lift' ? liftLayerFor(intent.reference) : drawsAs(field) as LayerId, intent.units, intent.theme) : null;
-    return legend ? spectrumGradientCss(legend.stops) : null;
-  };
+  const ramp = (field: Choice) => fieldRamp(store, field);
   const expert = FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
-  const refOff = referenceOff(intent.customLayer, intent.windVisible && wind.supported, typeof intent.windHeight === 'number');
-  const reference = refOff !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference;
-  const drawn = store.view.overlay.value.displayed?.layer ?? null;
-  const prepareLift = (next: 'agl' | 'msl') => { if (!refOff && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
 
   const overlay = (key: 'clouds' | 'rain', on: boolean) => {
     const channel = WEATHER_CHANNELS[key], active = on && !intent.peeking && !disabled, state = active ? sky[key] : undefined;
@@ -90,15 +96,6 @@ export function FieldDock({ store, commands, onLayers, onKey }: { store: Preview
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="u2-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
       </button>
-      <div class="u2-ref" role="group" aria-label="Altitude reference">
-        {refOff ? <span id="reference-off" class="sr-only">{refOff}</span> : null}
-        {(['agl', 'msl'] as const).map(next => (
-          <button key={next} type="button" aria-pressed={reference === next} aria-disabled={refOff ? 'true' : undefined} aria-describedby={refOff ? 'reference-off' : undefined}
-            disabled={disabled} title={refOff ?? (next === 'agl' ? 'Above ground level (A)' : 'Above mean sea level (A)')}
-            onPointerEnter={() => prepareLift(next)} onPointerDown={() => prepareLift(next)}
-            onClick={() => { if (refOff) commands.hint(refOff); else if (reference !== next) commands.selectReference(next); }}>{next.toUpperCase()}</button>
-        ))}
-      </div>
     </div>
   );
 }

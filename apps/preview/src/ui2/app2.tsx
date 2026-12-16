@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'preact/hooks';
+import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import { Freshness } from '../app';
 import type { PreviewCommands } from '../app/preview-commands';
@@ -12,10 +12,11 @@ import { Toasts } from '../features/controls/toasts';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { PointCard } from '../features/point/point-card';
 import { PointPanel } from '../features/point/point-panel';
+import { isPhoneLayout, PHONE_MEDIA } from '../platform/layout';
 import { SiteSearch } from '../features/sites/site-search-box';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
-import { FieldDock } from './field-dock';
+import { ClockRamp, FieldDock } from './field-dock';
 import { KeySheet, LayersSheet, SettingsSheet } from './sheets';
 import { WindColumn } from './wind-column';
 import './ui2.css';
@@ -105,20 +106,36 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
   );
 }
 
+/** Whether the window is wider than a phone, kept current as it resizes or turns. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => !isPhoneLayout());
+  useLayoutEffect(() => {
+    const query = globalThis.matchMedia?.(PHONE_MEDIA);
+    if (!query) return;
+    const sync = () => setWide(!query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+  return wide;
+}
+
 /**
  * The redesigned shell (`?ui=2`) on the same store and commands as `App`: model top left, Search and Settings top
  * right, map tools at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
- * sheet and Clock. The controllers find their hosts by the ids `App` gives them.
+ * sheet and Clock. A wide screen has no thumb to serve: its Field dock stands beside the model, as today, so nothing
+ * moves when the charts open. The controllers find their hosts by the ids `App` gives them.
  */
 export function App2({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const close = useCallback(() => setSheet(null), []);
-  const notices = store.view.notices.value, point = store.view.point.value;
+  const notices = store.view.notices.value, point = store.view.point.value, wide = useWide();
+  const dock = <FieldDock store={store} commands={commands} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
   return (
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
-      <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div></header>
+      <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} />{wide ? dock : null}</div></header>
       <TopRight store={store} commands={commands} onSettings={() => setSheet('settings')} />
       <div id="map-controls" class="map-controls u2-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>
         <div class="u2-float">
@@ -127,9 +144,9 @@ export function App2({ store, commands }: { store: PreviewStore; commands: Previ
           <WindColumn store={store} commands={commands} />
         </div>
         <div id="map-dock" class="u2-stack">
-          <FieldDock store={store} commands={commands} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />
+          {wide ? null : dock}
           <PlaceSheet store={store} commands={commands} />
-          <footer class="u2-clock"><div id="compact-timeline" class="compact-timeline-host" /></footer>
+          <footer class="u2-clock"><ClockRamp store={store} /><div id="compact-timeline" class="compact-timeline-host" /></footer>
           <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>
         </div>
       </div>

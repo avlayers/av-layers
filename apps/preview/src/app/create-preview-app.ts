@@ -1,5 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -48,7 +48,7 @@ import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
-import { installMapReticle, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
+import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
@@ -88,6 +88,8 @@ export function createPreviewApp(options: {
   firstVisit?: FirstVisitArea | null;
   /** Another timeline for `#compact-timeline`; the compact rail by default. */
   timeline?: typeof createCompactTimeline;
+  /** The hover readout's markup from the Field and wind under the pointer; the Field's value alone by default. */
+  hover?: (parts: ReturnType<typeof reticleParts>, units: UnitSystem) => string;
 } = {}): PreviewApp {
   const ctx = createPreviewContext(options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
@@ -175,7 +177,7 @@ export function createPreviewApp(options: {
       sky: () => live.sky,
       shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
-      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); },
+      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); readout?.refresh(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
@@ -296,7 +298,13 @@ export function createPreviewApp(options: {
       return storm ? { ...reading, storm } : reading;
     };
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
-    readout = installMapReadout(map, { read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards });
+    /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
+    const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
+    const hover = options.hover;
+    readout = installMapReadout(map, {
+      read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards,
+      html: hover && ((reading, lat, lon) => hover(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units))
+    });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
@@ -616,7 +624,7 @@ export function createPreviewApp(options: {
     };
     reticle = installMapReticle(map, {
       read: readShown, hazards,
-      wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
+      wind: windAt,
       height: () => ctx.intent().windHeight,
       reference: () => ctx.intent().reference,
       units: () => ctx.intent().units,
