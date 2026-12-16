@@ -10,7 +10,7 @@ import { omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/th
 import { splitGribFieldUrl } from './fields.js';
 import { splitSource, type SplitSource } from './source.js';
 import { gribMessage, gribSection, gribSurface, signed16, type GribField } from '../../../../tests/sources-grib.js';
-import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { useTempDirs } from '../../../../tests/temp-dirs.js';
 
 const cycle = '2026-11-13T06:00:00.000Z';
 const product = getProduct('icon-eu')!;

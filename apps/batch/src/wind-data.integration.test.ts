@@ -7,12 +7,12 @@ import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CE
   WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { aggregateLift, createWindDataWriter, estimateWindData, encodeFineTargets, localWindData } from './wind-data.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 const latlon = (width: number, height: number, more: Partial<RegularLatLonGrid> = {}): RegularLatLonGrid =>
   ({ kind: 'regular-latlon', width, height, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false, ...more });
 /** The fine 300 × 200 grid at 0.25° over a 1° native grid of `nativeWidth × nativeHeight`. */
@@ -65,7 +65,7 @@ async function expectReadBack(root: string, writer: ReturnType<typeof createWind
 }
 
 it('admits the complete encoded, index and descriptor estimate before creating artifacts', async () => {
-  const root = await tempRoot('wind-budget'), grid = latlon(2, 2), plan = { native: grid, fine: grid }, frames = 2, levels = 3;
+  const root = await temp.dir('av-wind-budget-'), grid = latlon(2, 2), plan = { native: grid, fine: grid }, frames = 2, levels = 3;
   const chunkBytes = 12 + 16 * 16 * (9 + 13 * (levels + 1)), fineBytes = 64 * 64 * WIND_FINE_CELL_BYTES;
   // The overview publishes one chunk per mode, all in one shard.
   const overview = windOverviewLayout(grid, 2), overviewBytes = overview.count * overview.chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
@@ -173,7 +173,7 @@ it('encodes v4 fine cells with both lift layers, statuses, support and coverage'
 });
 
 it('writes and verifies a v6 frame through the local map-data reader', async () => {
-  const root = await tempRoot('wind-fine'), grid = latlon(8, 1), plan = { native: grid, fine: grid };
+  const root = await temp.dir('av-wind-fine-'), grid = latlon(8, 1), plan = { native: grid, fine: grid };
   const prepared = prepare(plan, dense(8, 1, x => x < 6, x => x === 6, 'a'));
   const terrain = { elevationM: new Float32Array(7).fill(100), valid: new Uint8Array(7).fill(1) }, field = lift(7, 900);
   const writer = writerAt(root, plan), frame = { hgtM: [new Float32Array()], activeIndices: new Uint32Array() } as unknown as NormalizedFrame;
@@ -193,7 +193,7 @@ it('writes and verifies a v6 frame through the local map-data reader', async () 
 });
 
 it('aborts mid-frame without registering partial objects', async () => {
-  const root = await tempRoot('wind-abort'), grid = latlon(33, 1), plan = { native: grid, fine: grid };
+  const root = await temp.dir('av-wind-abort-'), grid = latlon(33, 1), plan = { native: grid, fine: grid };
   const controller = new AbortController(), local = new AbortController(), combined = AbortSignal.any([controller.signal, local.signal]);
   const check = AbortSignal.prototype.throwIfAborted;
   let calls = 0;
@@ -207,7 +207,7 @@ it('aborts mid-frame without registering partial objects', async () => {
 });
 
 it('keeps useful overview coverage around a no-lift island and preserves wholly missing regions', async () => {
-  const root = await tempRoot('wind-overview'), grid = latlon(259, 2, { lon0: -130 }), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
+  const root = await temp.dir('av-wind-overview-'), grid = latlon(259, 2, { lon0: -130 }), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
   const frame = frameOf(indices(cells), [1, 2, 10, 20]);
   for (let y = 0; y < grid.height; y++) for (let x = 256; x < grid.width; x++) frame.auxSurface!.u10mMps!.values[y * grid.width + x] = x;
   const coverage = dense(grid.width, grid.height, () => true, undefined, 'a'), field = lift(cells, 500);
@@ -244,7 +244,7 @@ it('keeps useful overview coverage around a no-lift island and preserves wholly 
 });
 
 it('encodes v6 MSL overview modes on fixed MSL surfaces and masks underground ridges without polluting valley averages', async () => {
-  const root = await tempRoot('wind-overview-msl'), grid = latlon(4, 4), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
+  const root = await temp.dir('av-wind-overview-msl-'), grid = latlon(4, 4), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
   const coverage = dense(4, 4, () => true, undefined, 'd'), fineCells = stored(coverage);
   const activeIndices = indices(cells), n = activeIndices.length, zeros = () => new Uint8Array(n);
   const terrainM = new Float32Array(cells), fineElev = new Float32Array(fineCells);
@@ -301,7 +301,7 @@ it('encodes v6 MSL overview modes on fixed MSL surfaces and masks underground ri
 
 it('preserves exact native-cell majorities, valley means, <10 m model levels, and missing-anchor unavailability across multi-stride MSL overviews', async () => {
   // 256 × 8 native grid produces overview strides 2, 4, and 8 (stride 8 has 32 × 1 cells).
-  const root = await tempRoot('wind-overview-msl-strides'), grid = latlon(256, 8), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
+  const root = await temp.dir('av-wind-overview-msl-strides-'), grid = latlon(256, 8), plan = { native: grid, fine: grid }, cells = grid.width * grid.height;
   const coverage = dense(grid.width, grid.height, () => true, undefined, 'e'), fineCells = stored(coverage);
   const activeIndices = indices(cells), n = activeIndices.length, zeros = () => new Uint8Array(n);
   const terrainM = new Float32Array(cells).fill(2400), fineElev = new Float32Array(fineCells).fill(2400);
@@ -379,7 +379,7 @@ it('preserves exact native-cell majorities, valley means, <10 m model levels, an
 });
 
 it('omits all-outside wind and fine tiles with sparse masks and preserves coastal outside status', async () => {
-  const root = await tempRoot('wind-sparse'), native = latlon(272, 16), fine = latlon(1088, 64, { dx: 0.25, dy: 0.25 }), plan = { native, fine };
+  const root = await temp.dir('av-wind-sparse-'), native = latlon(272, 16), fine = latlon(1088, 64, { dx: 0.25, dy: 0.25 }), plan = { native, fine };
   // Activate only logical tile 1 out of 17 (fine x=64..71, native x=16..17), leaving 16 tiles outside.
   const coverage = dense(fine.width, fine.height, (x, y) => y < 8 && x >= 64 && x < 72, undefined, 'b');
   const activeIndices = indices(16 * 16, i => Math.floor(i / 16) * native.width + 16 + (i % 16)), field = lift(stored(coverage), 0, STATUS_NO_LIFT);
@@ -420,7 +420,7 @@ describe('lift pyramid', () => {
     try {
       const { createWindDataWriter: create } = await import('./wind-data.js');
       // Field strides 1, 2 and 4: 4, 2 and 1 tiles across.
-      const root = await tempRoot(`field-${layer}`), plan = pyramidPlan(200), { native, fine } = plan;
+      const root = await temp.dir(`av-field-${layer}-`), plan = pyramidPlan(200), { native, fine } = plan;
       const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, () => true);
       const nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!, activeIndices = indices(native.width * native.height);
       const field = { ...lift(nativeStored, 0), coverage: nativeCoverage };
@@ -468,7 +468,7 @@ describe('lift pyramid', () => {
   });
 
   it('writes a sparse pyramid that decodes at every level and ends in one tile', async () => {
-    const root = await tempRoot('lift-pyramid'), plan = pyramidPlan(), { fine } = plan;
+    const root = await temp.dir('av-lift-pyramid-'), plan = pyramidPlan(), { fine } = plan;
     // Output in fine tiles (0,0) and (1,0) only: x < 128, y < 64.
     const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), activeIndices = indices(32 * 16, i => Math.floor(i / 32) * plan.native.width + (i % 32));
     const writer = writerAt(root, plan, { activeIndices, fineCoverage: coverage });
@@ -486,7 +486,7 @@ describe('lift pyramid', () => {
   });
 
   it('publishes native scalar fields as one byte-plane pyramid per layer, finest level first', async () => {
-    const root = await tempRoot('field-pyramid'), plan = pyramidPlan(), { native, fine } = plan;
+    const root = await temp.dir('av-field-pyramid-'), plan = pyramidPlan(), { native, fine } = plan;
     const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, x => x < 40);
     const nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!, activeIndices = indices(32 * 16, i => Math.floor(i / 32) * native.width + (i % 32));
     // As deriveFrame writes them: precip-rate dense on the whole native grid (y + 1 mm/h), climb packed on the coverage.
@@ -570,7 +570,7 @@ describe('lift pyramid', () => {
   });
 
   it('publishes overview-terrain-m matching the terrain datum used by wind overviews', async () => {
-    const root = await tempRoot('overview-terrain'), plan = pyramidPlan(8, 8, 32), { native, fine } = plan;
+    const root = await temp.dir('av-overview-terrain-'), plan = pyramidPlan(8, 8, 32), { native, fine } = plan;
     const coverage = dense(fine.width, fine.height, (x, y) => x < 16 && y < 16);
     const activeIndices = indices(native.width * native.height);
     const terrain = terrainOf(stored(coverage));
@@ -592,7 +592,7 @@ describe('lift pyramid', () => {
     expect(at(0, 3, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
     expect(at(0, 5, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
     // Also verify stride-2 mean aggregation on a larger grid where stride 2 is published.
-    const wideRoot = await tempRoot('overview-terrain-wide'), widePlan = pyramidPlan(), wideCov = dense(widePlan.fine.width, widePlan.fine.height, (x, y) => x < 32 && y < 32);
+    const wideRoot = await temp.dir('av-overview-terrain-wide-'), widePlan = pyramidPlan(), wideCov = dense(widePlan.fine.width, widePlan.fine.height, (x, y) => x < 32 && y < 32);
     const wideActive = indices(widePlan.native.width * widePlan.native.height), wideTerrain = terrainOf(stored(wideCov));
     for (const [nx, ny, elevation] of [[0, 0, 1000], [1, 0, 1400], [0, 1, 1600], [1, 1, 2000]] as const) {
       wideTerrain.elevationM[sparseCoverageLookup(wideCov, nx * 4, ny * 4)!.offset] = elevation;
@@ -647,7 +647,7 @@ describe('lift pyramid', () => {
   });
 
   it('treats halo cells as outside, keeps odd edge rows covered and aggregates each lift layer on its own', async () => {
-    const root = await tempRoot('lift-halo'), plan = pyramidPlan(75, 51, 201), { native, fine } = plan;
+    const root = await temp.dir('av-lift-halo-'), plan = pyramidPlan(75, 51, 201), { native, fine } = plan;
     // Output: fine tile 0 (x, y < 64) and the bottom rows y 192..200 of column 0. Halo: x 64..67 beside tile 0.
     const coverage = dense(fine.width, fine.height, (x, y) => x < 64 && (y < 64 || y >= 192), (x, y) => y < 64 && x >= 64 && x < 68);
     const msl = lift(stored(coverage), 1500), agl = lift(stored(coverage), 700);
@@ -675,7 +675,7 @@ describe('lift pyramid', () => {
   });
 
   it('reads stored children by slot when slots differ from tile indices', async () => {
-    const root = await tempRoot('lift-slots'), plan = pyramidPlan(), { native, fine } = plan;
+    const root = await temp.dir('av-lift-slots-'), plan = pyramidPlan(), { native, fine } = plan;
     // Output in fine tiles 7 (2,1) and 14 (4,2) of a 5 × 4 grid: stored in slots 0 and 1.
     const tile = (x: number, y: number) => `${Math.floor(x / 64)},${Math.floor(y / 64)}`;
     const coverage = dense(fine.width, fine.height, (x, y) => tile(x, y) === '2,1' || tile(x, y) === '4,2');

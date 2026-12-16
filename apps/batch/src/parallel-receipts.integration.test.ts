@@ -13,7 +13,10 @@ import { assertValidatedBuild } from './validate.js';
 import { sha256 } from './local-file.js';
 import { seedTerrainCatalog } from '../../../tests/terrain-fixtures.js';
 import { MemoryStorage } from '../../../tests/memory-storage.js';
-import { CYCLE, cleanupTemporaryRoots, fixtureProvider, temporaryRoot } from '../parallel-fixtures.js';
+import { CYCLE, fixtureProvider } from '../parallel-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
+
+const temp = useTempDirs();
 
 const metricsHooks = vi.hoisted(() => ({ afterPrepare: undefined as (() => void) | undefined, afterMerge: undefined as (() => void) | undefined, afterValidate: undefined as (() => void) | undefined, afterShardValidate: undefined as (() => void) | undefined }));
 vi.mock('./terrain/staging.js', async importOriginal => {
@@ -71,7 +74,6 @@ afterEach(async () => {
   metricsHooks.afterPrepare = undefined; metricsHooks.afterMerge = undefined; metricsHooks.afterValidate = undefined;
   metricsHooks.afterShardValidate = undefined;
   vi.unstubAllEnvs();
-  await cleanupTemporaryRoots();
 });
 
 describe('whole-domain parallel receipt integrity', () => {
@@ -123,7 +125,7 @@ describe('whole-domain parallel receipt integrity', () => {
   afterAll(async () => { if (fixtureRoot) await rm(fixtureRoot, { recursive: true, force: true }); });
 
   async function copyCompleted(): Promise<string> {
-    const out = await temporaryRoot();
+    const out = await temp.dir('av-parallel-test-');
     await cp(receiptRoot, out, { recursive: true });
     return out;
   }
@@ -208,7 +210,7 @@ describe('whole-domain parallel receipt integrity', () => {
   }, 60_000);
 
   it.each(['rss', 'elapsed'])('rejects over-budget planning %s before writing a plan', async kind => {
-    const out = await temporaryRoot(), storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
+    const out = await temp.dir('av-parallel-test-'), storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
     const description = describeSparseCoverage(fine, wholeProduct), originalUsage = process.resourceUsage.bind(process), originalNow = Date.now.bind(Date);
     const rss = vi.spyOn(process, 'resourceUsage'), clock = vi.spyOn(Date, 'now');
     rss.mockImplementation(originalUsage); clock.mockImplementation(originalNow);
@@ -230,7 +232,7 @@ describe('whole-domain parallel receipt integrity', () => {
   });
 
   it('includes sequential preparation and validation in sealed metrics', async () => {
-    const out = await temporaryRoot(), storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
+    const out = await temp.dir('av-parallel-test-'), storage = new MemoryStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
     const description = describeSparseCoverage(fine, wholeProduct), onValidated = vi.fn();
     const originalNow = Date.now.bind(Date), clock = vi.spyOn(Date, 'now');
     let offset = 0;

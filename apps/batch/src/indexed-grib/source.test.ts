@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseFields, parseIdx, sampleFieldValuesAsync } from '@azohra/meteo.grib';
 import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { gribMessage, gribSection } from '../../../../tests/sources-grib.js';
-import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { useTempDirs } from '../../../../tests/temp-dirs.js';
 import { acquireIndexedGribFrame, contractIndexToNativeIndex } from './acquire.ts';
 import * as admission from './admission.ts';
 import { inspectIndexedGribField } from './admission.ts';

@@ -4,7 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, createRecipeIdentity, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { workflowAuthority } from './authority.js';
-import { temporaryRoots, testAuthority } from '../../../tests/batch-fixtures.js';
+import { testAuthority } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
 import { writeImmutable, uploadBounded } from './immutable-upload.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
@@ -43,10 +44,10 @@ const id = '20261030T060000Z-12345678-1234-4234-8234-123456789abc', MANIFEST = `
 const committed = (store: MemoryStorage) => [MANIFEST, POINTER].map(key => store.objects.has(key));
 const readPointer = async (store: MemoryStorage) => JSON.parse(Buffer.from((await store.get(POINTER))!.bytes).toString());
 const storedPointer = (store: MemoryStorage) => JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString());
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 async function fixture(): Promise<{ root: string; manifest: ManifestV5 }> {
-  const root = await tempRoot('publish-test');
+  const root = await temp.dir('av-publish-test-');
   const bytes = Buffer.from('test artifact contents long enough to exercise a 32-byte tail range'.padEnd(120, '.'));
   const hash = sha256(bytes), prefix = `builds/gfs/${id}`, cycle = '2026-10-30T00:00:00.000Z';
   const validAt = (hour: number) => new Date(Date.parse(cycle) + hour * 3600000).toISOString();

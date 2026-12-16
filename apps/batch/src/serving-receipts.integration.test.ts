@@ -1,13 +1,16 @@
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
-import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, publicationStore, readManifest, temporaryRoot } from '../parallel-fixtures.js';
+import { CYCLE, fixtureProvider, mask, product, publicationStore, readManifest } from '../parallel-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
 import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from './parallel.js';
 import { validateBuild } from './validate.js';
 import * as identity from './identity.js';
+
+const temp = useTempDirs();
 
 // Force multiple serving shards on the small grid to exercise the HEAD limit.
 vi.mock('@av/forecast', async importOriginal => {
@@ -29,11 +32,10 @@ async function buildReceiptFixture() {
 }
 let receiptFixture: Awaited<ReturnType<typeof buildReceiptFixture>>;
 beforeAll(async () => { receiptFixture = await buildReceiptFixture(); }, 60_000);
-afterEach(cleanupTemporaryRoots);
 afterAll(async () => { if (sealedRoot) await rm(sealedRoot, { recursive: true, force: true }); });
 
 it('uses persisted upload receipts and hashes when the record is missing', async () => {
-  const { inputs, plan, manifest } = receiptFixture, out = await temporaryRoot(), store = publicationStore();
+  const { inputs, plan, manifest } = receiptFixture, out = await temp.dir('av-parallel-test-'), store = publicationStore();
   await cp(inputs.out, out, { recursive: true });
   store.objects = new Map(inputs.store.objects);
   const keys = new Set(manifest.surfaces.flatMap(surface => surface.samples.shards.map(shard => shard.key)));

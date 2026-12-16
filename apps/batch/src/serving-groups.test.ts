@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { RegularLatLonGrid } from '@av/contracts';
-import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { useTempDirs } from '../../../tests/temp-dirs.js';
 import { laneBarrier } from '../../../tests/lane-barrier.js';
 import { MemoryStorage } from '../../../tests/memory-storage.js';
 import { sampleShardKey } from './sample-pack-v5.js';
@@ -28,7 +28,7 @@ vi.mock('node:fs/promises', async importOriginal => {
 const grid: RegularLatLonGrid = { kind: 'regular-latlon', width: 33, height: 17, lon0: 0, lat0: 16, dx: 1, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 };
 const blocks = Uint32Array.of(0, 1, 2, 3, 4, 5), layers = 2;
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 afterEach(() => { disk.available = undefined; disk.beforeCheck = undefined; disk.shardBytes = undefined; vi.mocked(link).mockClear(); });
 class Store extends MemoryStorage {
   metadata = new Map<string, Record<string, string>>();
@@ -55,7 +55,7 @@ function packed(firstFrame: number, frameCount: number) {
   return { layout, bytes };
 }
 async function fixture(partFrames = 10, surfaceId = 'fine', shared?: { root: string; store: Store }) {
-  const root = shared?.root ?? await tempRoot('serving'), store = shared?.store ?? new Store(), parts: HourSamplePart[] = [];
+  const root = shared?.root ?? await temp.dir('av-serving-'), store = shared?.store ?? new Store(), parts: HourSamplePart[] = [];
   for (let firstFrame = 0; firstFrame < 40; firstFrame += partFrames) {
     const { layout, bytes } = packed(firstFrame, partFrames), group = firstFrame / partFrames;
     const shards = layout.shards.map((shard, index) => {

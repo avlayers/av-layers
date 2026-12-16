@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
+import { useTempDirs } from '../tests/temp-dirs.js';
 import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
+
+const temp = useTempDirs();
 
 it('selects registered models with their fixed configured caps', () => {
   const all = PRODUCTS.map(product => ({ model: product.modelId, parallelism: product.execution.parallelism }));
@@ -57,11 +59,9 @@ it('enrolls health by environment and still runs an explicit unenrolled check', 
   expect(monitoringEnvironment('staging')).toBe('staging');
 });
 
-it('writes the forecast matrix for the runner', () => {
-  const root = mkdtempSync(join(tmpdir(), 'av-workflow-models-')), output = join(root, 'github-output');
-  try {
-    execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./workflow-models.ts', import.meta.url))],
-      { env: { ...process.env, MODEL_SELECTION: 'all', GITHUB_OUTPUT: output } });
-    expect(readFileSync(output, 'utf8')).toBe(`matrix=${JSON.stringify({ include: selectWorkflowModels() })}\n`);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+it('writes the forecast matrix for the runner', async () => {
+  const output = join(await temp.dir(), 'github-output');
+  execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./workflow-models.ts', import.meta.url))],
+    { env: { ...process.env, MODEL_SELECTION: 'all', GITHUB_OUTPUT: output } });
+  expect(await readFile(output, 'utf8')).toBe(`matrix=${JSON.stringify({ include: selectWorkflowModels() })}\n`);
 });

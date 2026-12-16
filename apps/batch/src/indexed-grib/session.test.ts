@@ -10,7 +10,7 @@ import { compactIndexedGribSamples, IndexedGribFieldSampler } from './sampling.t
 import { IndexedGribTransport } from './transport.ts';
 import type { IndexedGribFrameAcquisition } from './types.ts';
 import { createNormalizedFrameTarget } from '../provider.js';
-import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { useTempDirs } from '../../../../tests/temp-dirs.js';
 import { laneBarrier } from '../../../../tests/lane-barrier.js';
 
 const temp = useTempDirs();

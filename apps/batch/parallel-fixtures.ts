@@ -1,6 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { vi } from 'vitest';
 import { manifestV5Schema, setBit, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { INDEXED_PRODUCT } from '../../tests/model-fixtures.js';
@@ -70,16 +68,6 @@ export function fixtureProvider(options: { failHour?: number; abort?: AbortContr
 
 export async function readManifest(path: string): Promise<ManifestV5> {
   return manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
-}
-
-const temporary: string[] = [];
-export async function temporaryRoot(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'av-parallel-test-'));
-  temporary.push(root);
-  return root;
-}
-export async function cleanupTemporaryRoots(): Promise<void> {
-  await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true })));
 }
 
 /** Publication storage whose objects read as long settled, so cleanup may delete orphans. */

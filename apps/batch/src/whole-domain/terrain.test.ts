@@ -11,9 +11,9 @@ import { MemoryStorage } from '../../../../tests/memory-storage.js';
 import { prepareWholeDomain } from './prepare.js';
 import { ensureWholeDomainTerrain } from './terrain.js';
 import { loadSparsePreparedTerrain } from '../terrain/staging.js';
-import { temporaryRoots } from '../../../../tests/batch-fixtures.js';
+import { useTempDirs } from '../../../../tests/temp-dirs.js';
 
-const tempRoot = temporaryRoots();
+const temp = useTempDirs();
 
 vi.mock('../terrain/source.js', async importOriginal => ({ ...await importOriginal<typeof import('../terrain/source.js')>(), verifyTerrainCatalogInventory: async () => {} }));
 vi.mock('../terrain/reader.js', async importOriginal => ({
@@ -29,7 +29,7 @@ vi.mock('../terrain/reader.js', async importOriginal => ({
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
 async function fixture() {
-  const out = await tempRoot('whole-domain-terrain');
+  const out = await temp.dir('av-whole-domain-terrain-');
   const native: RegularLatLonGrid = { kind: 'regular-latlon', width: 3, height: 2, earthRadiusM: 6371229,
     lon0: 0.25, lat0: 0.75, dx: 0.25, dy: -0.25, wrapLongitude: false };
   const product: ProductDefinition = { ...INDEXED_PRODUCT, grid: native, terrainSubdivisionFactor: 2,
