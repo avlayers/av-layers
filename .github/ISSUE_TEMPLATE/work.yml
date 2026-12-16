@@ -9,7 +9,7 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: Symptom, reproduction or observation, pinned main SHA, and file:line anchors.
+      description: Symptom, reproduction or observation, pinned main SHA, file:line anchors, and intent lines (docs/review.md#stages).
     validations:
       required: true
   - type: textarea
