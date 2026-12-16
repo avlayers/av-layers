@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { outlookPointBuild } from '../../../../tests/client-point-fixture';
@@ -115,33 +115,55 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     pointMoved: () => {},
     onWindgramExit: () => state.outlook?.exit?.()
   });
-  onTestFinished(() => wiring.feature.dispose());
+  onTestFinished(() => { wiring.feature.dispose(); ctx.forecastSession.dispose(); });
+  const flush = async () => { await vi.advanceTimersByTimeAsync(0); };
   /** Settles every point load asked for so far, and those they start, until none is pending. */
-  const settleAll = async () => { for (let i = 0; i < 30; i++) { await new Promise(resolve => setTimeout(resolve, 0)); const pending = loads.splice(0); if (!pending.length && i > 3) return; pending.forEach(load => load()); } };
+  const settleAll = async () => {
+    let idle = 0;
+    for (let i = 0; i < 40; i++) {
+      await flush();
+      const pending = loads.splice(0);
+      if (pending.length) { idle = 0; pending.forEach(load => load()); continue; }
+      if (ctx.forecast().pendingModel === null && !wiring.feature.pending && ++idle >= 2) return;
+    }
+    throw new Error(`settleAll did not reach quiescence (loads=${loads.length}, pendingModel=${ctx.forecast().pendingModel}, pointPending=${wiring.feature.pending})`);
+  };
+  /** Drives queued loads until `task` settles, then drains any follow-up work it started. */
+  const settleUntil = async (task: Promise<unknown>) => {
+    let done = false;
+    const settled = task.finally(() => { done = true; });
+    settled.catch(() => {});
+    for (let i = 0; i < 40 && !done; i++) {
+      await flush();
+      loads.splice(0).forEach(load => load());
+    }
+    if (!done) throw new Error(`settleUntil did not complete (loads=${loads.length})`);
+    await settled;
+    await settleAll();
+  };
   const model = () => store.view.intent.value.model, shown = () => store.view.forecast.value.build?.manifest.model;
   const urlModel = () => new URLSearchParams(location.search).get('model'), url = (name: string) => new URLSearchParams(location.search).get(name);
   /** Shows `from`'s regional build, with a point open as `view` (or none), before the tap. */
   async function start(view?: 'card' | 'expanded', at: GeoPoint = ZURICH) {
     await ctx.forecastSession.load(from);
-    if (view) { const opening = wiring.open(at, view); await settleAll(); await opening; }
+    if (view) await settleUntil(wiring.open(at, view));
     writes.length = 0;
   }
   /** Taps the link; GFS's build arrives (or fails) when the test says. */
   async function tap(gfsAnswer: 'ok' | 'fail' = 'ok') {
     const tapped = openLinkDay(ctx, commands, MONDAY);
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await flush();
     if (gfsAnswer === 'ok') gfsLatest.resolve(gfs); else gfsLatest.reject(new Error('GFS unavailable'));
-    await settleAll();
-    await tapped;
-    await settleAll();
+    await settleUntil(tapped);
     gfsLatest = deferred<PinnedBuild>();
   }
-  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, latest, model, shown, urlModel, url, settleAll, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
+  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, latest, model, shown, urlModel, url, flush, settleAll, settleUntil, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
 }
 
 describe('the regional link to the GFS outlook', () => {
   beforeAll(async () => { await import('@av/windgram'); await import('../features/lazy'); });
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => vi.useFakeTimers({ now: NOW }));
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('opens a direct Windgram on the link day\'s 13:00 GFS frame, keeps Auto in the URL, and returns to Auto on Back', async () => {
     const t = setup();
@@ -219,10 +241,7 @@ describe('the regional link to the GFS outlook', () => {
     const url = new URLSearchParams(t.location.search);
     url.delete('site');
     t.location.search = `?${url}`;
-    const back = t.ops.applyHistory();
-    await t.settleAll();
-    await back;
-    await t.settleAll();
+    await t.settleUntil(t.ops.applyHistory());
     expect(t.state.outlook).toBeNull();
     expect([t.model(), t.shown()]).toEqual([AUTO_MODEL_ID, 'icon-eu']);
     // One Auto resolve, the entry's: the view itself loads nothing on the way out.
@@ -236,9 +255,7 @@ describe('the regional link to the GFS outlook', () => {
     const t = setup();
     await t.start();
     await t.tap();
-    const picked = t.commands.selectModel('icon-eu');
-    await t.settleAll();
-    await picked;
+    await t.settleUntil(t.commands.selectModel('icon-eu'));
     expect(t.state.outlook).toBeNull();
     t.wiring.back();
     await t.settleAll();
@@ -309,10 +326,7 @@ describe('the regional link to the GFS outlook', () => {
     const url = new URLSearchParams(t.location.search);
     url.delete('model');
     t.location.search = `?${url}`;
-    const back = t.ops.applyHistory();
-    await t.settleAll();
-    await back;
-    await t.settleAll();
+    await t.settleUntil(t.ops.applyHistory());
     expect([t.model(), t.shown(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', null]);
   });
 
@@ -321,10 +335,9 @@ describe('the regional link to the GFS outlook', () => {
     await t.start('card');
     let reopened: unknown = 'pending';
     const switching = t.commands.selectModel('gfs', true).then(() => { reopened = [t.wiring.feature.current?.build.manifest.model, t.store.view.point.value.busy]; });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await t.flush();
     t.resolveGfs();
-    await t.settleAll();
-    await switching;
+    await t.settleUntil(switching);
     // Its series has loaded, so `openDay` moves a card that is there.
     expect(reopened).toEqual(['gfs', false]);
   });
