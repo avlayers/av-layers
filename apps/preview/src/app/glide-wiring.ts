@@ -49,7 +49,7 @@ export function createGlideWiring(
       writeUrl?.('replace');
       root.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
     },
-    plan: live.route ? (flight, routeSpeed, current) => live.route?.restore(encodeRoute(glideRoute(flight)), true, { routeSpeed }, current) : undefined
+    plan: live.route ? (flight, routeSpeed, current) => live.route?.restore(encodeRoute(glideRoute(flight)), true, { routeSpeed, routeSpeedMode: 'air' }, current) : undefined
   }, initial);
 
   let visible = false;

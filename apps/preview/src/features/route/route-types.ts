@@ -5,7 +5,7 @@ import type { MapChannel } from '../../channels/channel';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewOps } from '../../app/display-ops';
 import type { PreviewStore } from '../../stores/app-store';
-import type { Turnpoint } from './route-model';
+import type { SpeedMode, Turnpoint } from './route-model';
 
 /** What the planner needs from the app. */
 export interface RouteHost {
@@ -52,6 +52,7 @@ export interface RouteBriefing {
   readonly validTime?: string | null;
   readonly routeAt?: string | null;
   readonly routeSpeed?: number | null;
+  readonly routeSpeedMode?: SpeedMode | null;
 }
 
 export interface RoutePlanner extends MapChannel {
