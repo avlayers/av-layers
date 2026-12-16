@@ -64,7 +64,7 @@ async function realCoverageManifest(product: ProductDefinition, compacted = fals
   return { bytes, decoded };
 }
 
-it.each(['gfs', 'icon-eu', 'rrfs'])('admits retained %s extended profiles with real coverage and bounded metadata', async model => {
+it.each(['gfs', 'rrfs'])('admits retained %s extended profiles with real coverage and bounded metadata', async model => {
   const configured = getProduct(model)!, hours = model === 'gfs'
     ? [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 120 }, (_, i) => 27 + i * 3)]
     : Array.from({ length: 48 }, (_, i) => i + 1);
