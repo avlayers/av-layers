@@ -22,7 +22,8 @@ vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
-beforeEach(async () => { db = await openPackStore(); });
+// Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
+beforeEach(async () => { vi.stubGlobal('CompressionStream', undefined); db = await openPackStore(); });
 afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
@@ -65,6 +66,7 @@ it('takes the finest models that reach the area and a global one behind them', a
 });
 
 it('stores a run so the worker can serve it, and resumes without fetching what is stored', async () => {
+  vi.unstubAllGlobals(); // real deflate
   const { fetchImpl, seen } = network({ buildId: A, fail: url => url.includes('/lift-') && seen.filter(item => item.includes('/pack?')).length > 3 });
   const env = deps(fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
   await expect(syncPack(env, pack.id, live)).rejects.toThrow('Failed to fetch');

@@ -23,7 +23,8 @@ const INITIAL_SITE_VERSION = SITE_TILES.version;
 
 const network = createPackNetwork(VECTOR_TILEJSON_URL);
 let db: PackStore;
-beforeEach(async () => { db = await openPackStore(); });
+// Chunks stored raw: deflate belongs to pack-store.test and the resume case in pack-download-forecast.
+beforeEach(async () => { vi.stubGlobal('CompressionStream', undefined); db = await openPackStore(); });
 afterEach(async () => { airspaceRelease.tag = ''; siteRelease.version = INITIAL_SITE_VERSION; db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW, busyMs: 0 });
 
