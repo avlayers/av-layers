@@ -7,7 +7,7 @@ import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type SpeedMode, type Turnpoint } from './route-model';
 import { clockText, coarseClockText, RouteProfileChart, type RouteProfile } from './route-profile';
-import { CONDITION_COLOUR, groundArrivalRangeMs, hazardRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
+import { CONDITION_COLOUR, groundArrivalRangeMs, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
 import type { SensitivityId, SensitivityScenario } from './route-sensitivity';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
@@ -19,8 +19,6 @@ export type RouteMode = 'xc' | 'wave';
 
 /** How much of the strip shows: the head, the head and the profile, or a taller profile. */
 export type Sheet = 'peek' | 'half' | 'full';
-/** The size button steps large, small, min and round again. */
-const NEXT_SHEET: Readonly<Record<Sheet, Sheet>> = { full: 'half', half: 'peek', peek: 'full' };
 const SHEET_WORD: Readonly<Record<Sheet, string>> = { full: 'large', half: 'small', peek: 'hidden' };
 
 export interface RouteActions {
@@ -158,8 +156,8 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
 }
 
 /**
- * The planner's sheet: the head (distance, times, verdict, Undo, ⋯, close) pinned at the bottom, and above it
- * the profile at the height the pilot picked. Resizing grows the sheet upward, so no head control moves.
+ * The planner's sheet: a grip, the head (distance, times, verdict, Undo, close), the profile at the height the pilot
+ * picked, and the tools pinned at its foot. Resizing grows the sheet upward, so no tool moves.
  */
 export function RouteStrip(props: StripProps) {
   const { profile, units, actions, sheet } = props;
@@ -221,15 +219,32 @@ export function RouteStrip(props: StripProps) {
     return () => { active = false; };
   }, [mode, WaveComp, waveRetry]);
   if (sheet !== 'peek') opened.current = sheet;
-  const clear = <button type="button" class="route-tool route-wide" aria-label="Clear the route" title="Clear" onClick={actions.clear}><Glyph id="trash" width={18} height={18} /></button>;
   return (
     <section id="route-strip" class="route-strip glass" aria-label="Route" data-sheet={sheet}>
-      {/* Undo and close sit in the top corners: neither changes the sheet's height, so neither moves under the finger. */}
-      <div class="route-top">
+      <Grip sheet={sheet} opened={opened.current} onSheet={actions.sheet} />
+      {/* The answer rides the sheet's top edge with Undo and Close; the tools keep to its foot, so none moves as it grows. */}
+      <header class="route-head">
+        <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replaceAll('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
+          title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
+          <span class="route-stat">
+            <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
+            {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
+                instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
+            {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
+              onClick={event => { event.stopPropagation(); actions.hint(badge.label); }}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+            {!badge && ooh ? <span class="route-verdict" data-tone="warn" title={`${askedLabel} outside coverage`}><Glyph id="warn" width={16} height={16} />{askedDate}</span> : null}
+          </span>
+          <span class="route-when">
+            {start ? <span class="route-times" title={timesTitle}>{`${start} → `}{end}{tzAbbr ? <span class="route-tz" data-fallback={props.timeZoneFallback ? '' : undefined} title={tzTitle}>{tzAbbr}</span> : null}</span> : null}
+            {fresh && (props.stepHours ?? 0) > 1 ? <span class="route-step" title={`${props.stepHours}-hourly frames`}>{`${props.stepHours}h step`}</span> : null}
+          </span>
+        </button>
+        {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedDate} ${suggestedClock}`}</button> : null}
+        {fresh && props.failed ? <button type="button" class="route-close route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={16} height={16} /></button> : null}
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
-        {sheet === 'peek' ? <PeekHandle profile={props.adding ? null : profile} dim={!fresh} onOpen={() => actions.sheet(opened.current)} /> : null}
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
-      </div>
+      </header>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {mode === 'wave' && props.wave ? (
           WaveComp ? <WaveComp build={props.wave.build} points={props.points} frameId={props.wave.frameId} baseUrl={props.wave.baseUrl} units={units} theme={props.theme} onScrub={actions.scrub} />
@@ -260,33 +275,17 @@ export function RouteStrip(props: StripProps) {
         ) : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
-      <header class="route-head">
-        <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replaceAll('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
-          title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
-          <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}{tzAbbr ? <span class="route-tz" data-fallback={props.timeZoneFallback ? '' : undefined} title={tzTitle}>{tzAbbr}</span> : null}</span> : null}
-          {fresh && (props.stepHours ?? 0) > 1 ? <span class="route-step" title={`${props.stepHours}-hourly frames`}>{`${props.stepHours}h step`}</span> : null}
-          {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
-              instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
-          {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
-            onClick={event => { event.stopPropagation(); actions.hint(badge.label); }}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
-          {!badge && ooh ? <span class="route-verdict" data-tone="warn" title={`${askedLabel} outside coverage`}><Glyph id="warn" width={16} height={16} />{askedDate}</span> : null}
-        </button>
-        {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedDate} ${suggestedClock}`}</button> : null}
-        {fresh && props.failed ? <button type="button" class="route-tool route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={18} height={18} /></button> : null}
+      <footer class="route-bar">
+        {props.waveAvailable ? (
+          <span class="route-mode" role="group" aria-label="Route mode">
+            <button type="button" aria-pressed={mode === 'xc'} onClick={() => actions.mode?.('xc')}>XC</button>
+            <button type="button" aria-pressed={mode === 'wave'} onClick={() => actions.mode?.('wave')}>Wave</button>
+          </span>
+        ) : null}
         <span class="route-tools">
-          {props.waveAvailable ? (
-            <span class="route-mode" role="group" aria-label="Route mode">
-              <button type="button" aria-pressed={mode === 'xc'} onClick={() => actions.mode?.('xc')}>XC</button>
-              <button type="button" aria-pressed={mode === 'wave'} onClick={() => actions.mode?.('wave')}>Wave</button>
-            </span>
-          ) : null}
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} data-highlight={props.firstRun && !props.adding ? '' : undefined} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
-          {clear}
           <Download actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
-          <SizeButton sheet={sheet} onSheet={actions.sheet} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
             <div class="route-pop pop-body">
@@ -297,76 +296,43 @@ export function RouteStrip(props: StripProps) {
                 <Tool glyph="reverse" label="Reverse" disabled={props.points.length < 2} onClick={actions.reverse} />
                 <Tool glyph="copy" label="Copy" title="Copy coordinates" onClick={() => copyCoordinates(props.points, actions)} />
                 <Tool glyph="draw" label="Draw" narrow onClick={actions.draw} />
-                <Tool glyph="trash" label="Clear" narrow danger onClick={actions.clear} />
+                <Tool glyph="trash" label="Clear" danger onClick={actions.clear} />
               </div>
               {menuOpen ? <Recent actions={actions} units={units} /> : null}
             </div>
           </details>
         </span>
-      </header>
+      </footer>
     </section>
   );
 }
 
-const PEEK_W = 180, PEEK_H = 18;
-
-/** The route's ground as a filled silhouette `PEEK_W` × `PEEK_H`, broken where the ground is unknown, and its hazard runs as [x0, x1]. */
-export function peekShape(profile: RouteProfile): { ground: string; hazards: [number, number][] } | null {
-  const { groundAt, ground, samples, values } = profile, length = groundAt.at(-1) ?? 0;
-  let low = Infinity, high = -Infinity;
-  for (const m of ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
-  if (!(length > 0) || low > high) return null;
-  const x = (atM: number) => Math.round(atM / length * PEEK_W * 10) / 10;
-  // The ground keeps under the top 8 px, the chevron's sky.
-  const y = (m: number) => Math.round((PEEK_H - 1 - (m - low) / (high - low || 1) * (PEEK_H - 9)) * 10) / 10;
-  // A point per pixel at most, and always the last.
-  const step = Math.max(1, Math.ceil(groundAt.length / PEEK_W));
-  let path = '', run: string[] = [], first = 0, last = 0;
-  const close = () => { if (run.length > 1) path += `M${first} ${PEEK_H}L${run.join('L')}L${last} ${PEEK_H}Z`; run = []; };
-  for (let k = 0; k < groundAt.length + step - 1; k += step) {
-    const i = Math.min(k, groundAt.length - 1), m = ground[i]!;
-    if (!Number.isFinite(m)) { close(); continue; }
-    last = x(groundAt[i]!);
-    if (!run.length) first = last;
-    run.push(`${last} ${y(m)}`);
-  }
-  close();
-  if (!path) return null;
-  const hazards = hazardRuns(samples, values, length, profile.hazardSpans, profile.parent).map(([start, end]): [number, number] => [x(start), x(end)]);
-  return { ground: path, hazards };
-}
+/** The sheet's heights, least first. */
+const HEIGHTS: readonly Sheet[] = ['peek', 'half', 'full'];
+/** A drag on the grip this far steps the sheet one height, and this far two. */
+const GRIP_PX = 24, GRIP_FAR_PX = 160;
 
 /**
- * The folded sheet's handle, between Undo and Close: an up chevron over a thumbnail of the route's ground with its
- * hazards. A tap or an upward swipe opens the profile. The summary carries it for keyboards
- * and screen readers.
+ * The sheet's grip, as on the Place sheet: a tap folds the profile away or brings back the height last open, a drag up
+ * or down steps one height (a long one two), and the up and down arrow keys step it.
  */
-function PeekHandle({ profile, dim, onOpen }: { profile: RouteProfile | null; dim: boolean; onOpen(): void }) {
-  const shape = profile ? peekShape(profile) : null, from = useRef<{ x: number; y: number } | null>(null), dragged = useRef(false);
+function Grip({ sheet, opened, onSheet }: { sheet: Sheet; opened: Sheet; onSheet(next: Sheet): void }) {
+  const from = useRef<{ y: number; id: number } | null>(null);
+  const step = (by: number) => { const next = HEIGHTS[Math.max(0, Math.min(2, HEIGHTS.indexOf(sheet) + by))]!; if (next !== sheet) onSheet(next); };
+  const tap = () => onSheet(sheet === 'peek' ? opened : 'peek');
   return (
-    <button type="button" class="route-peek" aria-hidden="true" tabIndex={-1} title="Show the profile" data-dim={shape && dim ? '' : undefined} data-bare={shape ? undefined : ''}
-      onMouseDown={event => event.preventDefault()}
-      onPointerDown={event => { from.current = { x: event.clientX, y: event.clientY }; dragged.current = false; event.currentTarget.setPointerCapture?.(event.pointerId); }}
+    <button type="button" class="route-grip" aria-label="Profile height" aria-valuetext={SHEET_WORD[sheet]}
+      onPointerDown={event => { from.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture?.(event.pointerId); }}
       onPointerUp={event => {
-        const start = from.current;
-        from.current = null;
-        if (!start) return;
-        const dy = event.clientY - start.y;
-        // A swipe up opens; any other drag is no tap.
-        dragged.current = Math.hypot(event.clientX - start.x, dy) > 10;
-        if (dy < -20) onOpen();
+        const start = from.current; from.current = null;
+        if (!start || start.id !== event.pointerId) return;
+        const dy = event.clientY - start.y, far = Math.abs(dy) >= GRIP_FAR_PX ? 2 : 1;
+        if (Math.abs(dy) < GRIP_PX) tap(); else step(dy < 0 ? far : -far);
       }}
       onPointerCancel={() => { from.current = null; }}
-      onClick={() => { if (!dragged.current) onOpen(); dragged.current = false; }}>
-      <svg class="route-peek-up" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M1.5 5 5 1.5 8.5 5" />
-      </svg>
-      {shape ? (
-        <svg width={PEEK_W} height={PEEK_H} viewBox={`0 0 ${PEEK_W} ${PEEK_H}`} preserveAspectRatio="none">
-          <path class="route-peek-ground" d={shape.ground} />
-          {shape.hazards.map(([x0, x1]) => <rect key={x0} class="route-peek-hazard" x={x0} y={PEEK_H - 3} width={Math.max(2, x1 - x0)} height={3} />)}
-        </svg>
-      ) : null}
+      onKeyDown={event => { if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); } }}
+      onClick={event => { if (event.detail === 0) tap(); }}>
+      <i aria-hidden="true" />
     </button>
   );
 }
@@ -478,20 +444,6 @@ function Download({ actions, taskBlocked, offlineSupported, offline, packable, o
         <XcTrack actions={actions} blocked={taskBlocked} />
       </div>
     </details>
-  );
-}
-
-/** Cycles the profile large, small, hidden. It sits in the pinned head, so it stays under the finger as the sheet grows upward. */
-function SizeButton({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): void }) {
-  // Up from hidden to large; down from large to small to hidden.
-  const grow = sheet === 'peek';
-  return (
-    <button type="button" class="route-tool route-size" data-grow={grow ? '' : undefined} aria-label={`Profile size: ${SHEET_WORD[sheet]}`} title={grow ? 'Show the profile' : 'Profile size'} onClick={() => onSheet(NEXT_SHEET[sheet])}>
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d={grow ? 'M4 11.5 9 6.5l5 5' : 'M4 6.5 9 11.5l5-5'} />
-        <path d={grow ? 'M3 3h12' : 'M3 15h12'} />
-      </svg>
-    </button>
   );
 }
 

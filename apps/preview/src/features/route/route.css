@@ -7,9 +7,9 @@
   position: absolute; z-index: var(--av-z-chrome);
   left: max(8px, env(safe-area-inset-left), 50% - 410px); right: max(var(--rail-inset), 50% - 410px);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
-  padding: 0 8px;
-  border: 1px solid var(--av-border); border-radius: 13px;
-  background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
+  padding: 0 12px 4px;
+  border: 0; border-radius: 20px;
+  background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
   color: var(--av-text); font-size: 0.75rem;
 }
 .route-strip:has([open]) { z-index: var(--av-z-open); }
@@ -53,8 +53,6 @@
 .route-offline-dot[data-status="stopped"] { background: var(--av-text-warn); }
 .route-menu[open] > .route-tool > .route-offline-dot { background: var(--av-accent-on); }
 .route-tool::-webkit-details-marker { display: none; }
-/* Folded, the size button is the way up: it wears the accent. */
-.route-size[data-grow] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-tool[data-highlight] { color: var(--av-accent); box-shadow: inset 0 0 0 1.5px var(--av-accent); background: color-mix(in srgb, var(--av-accent) 14%, transparent); }
 .route-tool[aria-pressed="true"], .route-menu[open] > .route-tool { background: var(--av-accent); color: var(--av-accent-on); }
 @media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-hover); } }
@@ -134,33 +132,9 @@
 .route-recent-name { overflow: hidden; font: 700 0.81rem/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
 .route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
 .route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); }
-/* Undo top-left; close top-right, as on the app's other cards. */
-.route-top { display: flex; justify-content: space-between; height: 26px; margin: 0 -4px; }
-/* Folded, the handle between them opens the profile: the route's ground in thumbnail, its hazards in red. */
-.route-peek {
-  position: relative; display: grid; place-items: center; flex: 0 1 180px; min-width: 0; height: 22px; margin: 3px 23px 0; padding: 0;
-  border: 1.5px solid var(--av-accent); border-radius: 7px; background: var(--av-surface-subtle); color: var(--av-accent); cursor: pointer; touch-action: none;
-}
-.route-peek::before { content: ""; position: absolute; inset: 0 0 -22px; }
-.route-peek > svg:not(.route-peek-up) { width: 100%; border-radius: 0 0 6px 6px; }
-/* The chevron sits in the sky over the ground, or alone before there is a profile. */
-.route-peek-up { position: absolute; top: 2px; left: calc(50% - 5px); }
-.route-peek[data-bare] > .route-peek-up { position: static; width: 14px; height: 9px; }
-.route-peek-ground { fill: var(--av-accent); fill-opacity: 0.8; }
-.route-peek-hazard { fill: var(--av-hazard); }
-.route-peek[data-dim] > svg:not(.route-peek-up) { opacity: 0.45; transition: opacity 0.2s 0.15s; }
-@media (hover: hover) { .route-peek:hover { background: var(--av-surface-hover); } }
 .route-close { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
 .route-close::before { content: ""; position: absolute; inset: -9px -7px; }
 @media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-hover); } }
-/* Coarse-pointer and phone widths: 36×36 px visual Undo/Close padded to 44 px hit area while keeping route-head at 44 px. */
-@media (max-width: 760px), (pointer: coarse) {
-  .route-top { align-items: center; height: 36px; }
-  .route-peek { margin: 0 23px; }
-  .route-peek::before { inset: -11px 0; }
-  .route-close { width: 36px; height: 36px; }
-  .route-close::before { inset: -8px -4px 0; }
-}
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
   .route-chips > button { height: 36px; }
@@ -297,4 +271,49 @@
 .route-mode button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .wave-svg { display: block; width: 100%; height: 100%; border-radius: 6px; }
 .wave-empty { display: grid; place-items: center; }
+
+/* The sheet in the redesign's language: a grip, the answer with Undo and Close, the profile, then the tools at its foot. */
+.route-strip .route-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+/* The grip takes a finger from just above the sheet. */
+.route-strip .route-grip::before { content: ""; position: absolute; inset: -24px 0 0; }
+.route-strip .route-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
+.route-strip .route-head { gap: 8px; height: 40px; }
+.route-strip .route-summary { display: grid; align-content: center; gap: 2px; height: 40px; padding: 0 2px; }
+.route-strip .route-stat, .route-strip .route-when { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.route-strip .route-when { height: 14px; gap: 6px; font-size: 0.6875rem; }
+.route-strip .route-distance { font-size: 0.9375rem; line-height: 20px; }
+.route-strip .route-verdict { height: 20px; min-width: 24px; padding: 0 6px; border-radius: 6px; font-size: 0.75rem; }
+.route-strip .route-times { flex: 0 1 auto; }
+.route-strip .route-close { position: relative; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
+.route-strip .route-close::before { inset: -7px -4px; }
+.route-strip .route-close:disabled { opacity: var(--av-disabled); cursor: default; }
+.route-strip .route-close.route-retry { color: var(--av-text-warn); }
+.route-strip .route-shift { margin: 0; border-radius: var(--av-radius-pill); }
+.route-strip .route-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.route-strip .route-tools { gap: 8px; margin-left: auto; }
+.route-strip .route-tool, .route-strip .route-tool.route-touch:is([data-highlight], .route-strip [aria-pressed="true"]) { min-width: 36px; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: var(--av-surface-hover); }
+.route-strip .route-tool::before { inset: -4px; }
+.route-strip .route-mode { padding: 3px; border-radius: var(--av-radius-pill); }
+.route-strip .route-mode button { height: 30px; padding: 0 12px; border-radius: var(--av-radius-pill); font-size: 0.8125rem; }
+/* The menus: one rounded card, 44 px rows. */
+.route-strip .route-pop { min-width: 272px; padding: 8px; border: 0; border-radius: 18px; box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); }
+.route-strip .route-pop > button, .route-strip .route-pop-action, .route-strip .route-offline-toggle { min-height: 44px; border-radius: 12px; font-size: 0.8125rem; }
+.route-strip .route-row > button, .route-strip .route-chips > button { min-height: 36px; border-radius: 10px; }
+.route-strip .route-row { gap: 4px; }
+.route-strip .route-speed-mode { padding: 3px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover); }
+.route-strip .route-speed-mode > button { height: 30px; border-radius: var(--av-radius-pill); }
+.route-strip .route-speed-head > button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--av-surface-hover); }
+.route-strip .route-grid > button { border-radius: 12px; }
+.route-strip .route-pop hr, .route-strip .route-grid { border-color: var(--av-border-subtle); }
+/* The start: the day, then its hours joined as one ribbon like the Clock's, each in the colour of the route flown from it. */
+.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover); }
+.route-strip .route-step-btn, .route-strip .route-sens-pill { padding: 0 10px; }
+.route-strip .route-hour-chips { gap: 2px; }
+.route-strip .route-hour-chip { min-width: 36px; height: 30px; border-radius: 3px; }
+.route-strip .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
+.route-strip .route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
+.route-strip .route-hour-chip::before { inset: -7px -1px; }
+.route-strip .route-grip:focus-visible { outline: none; }
+.route-strip .route-grip:focus-visible > i { outline: 2px solid var(--av-focus); outline-offset: 3px; }
+.route-strip .route-grid:last-child { padding-bottom: 0; border-bottom: 0; }
 }
