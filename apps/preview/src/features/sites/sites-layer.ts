@@ -3,7 +3,7 @@ import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
-import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
+import { paraglidingExcludedName, tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { starIcon, weatherIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
@@ -30,17 +30,26 @@ const DOT_FADE = 0.3;
 const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, WEATHER_DOT, HAZARD, UNKNOWN, BADGE, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
-const RESTRICTION_SUFFIX = /\s*(\([^()]*(?:\bno\s*(?:pg|paragliding|paragliders?|fly)|(?:hg|hang\s*gliding|hang\s*gliders?)\s*only|\bclosed\b|\bdo\s*not\s*fly\b|\bprohibited\b|\bbanned\b|\bforbidden\b|\brestricted\b|\bprivate\b|\bpermit\b|\bstengt\b)[^()]*\)|\[[^[\]]*(?:\bno\s*(?:pg|paragliding|paragliders?|fly)|(?:hg|hang\s*gliding|hang\s*gliders?)\s*only|\bclosed\b|\bdo\s*not\s*fly\b|\bprohibited\b|\bbanned\b|\bforbidden\b|\brestricted\b|\bprivate\b|\bpermit\b|\bstengt\b)[^[\]]*\])$/i;
+const TRAILING_BRACKET = /\s*(\([^()]*\)|\[[^[\]]*\])\s*$/;
+const RESTRICTION_KEYWORD = /\b(?:no[\s-]*fly|closed|do[\s-]+not[\s-]+fly|prohibited|banned|forbidden|restricted|private|permit|stengt)\b/i;
 
 function shortenLabel(name: string): string {
-  if (name.length <= LABEL_CHARS) return name;
-  const match = RESTRICTION_SUFFIX.exec(name);
+  const trimmed = name.trim();
+  if (trimmed.length <= LABEL_CHARS) return trimmed;
+  const match = TRAILING_BRACKET.exec(trimmed);
   if (match) {
-    const suffix = match[1]!, base = name.slice(0, match.index).trimEnd();
-    const keep = LABEL_CHARS - suffix.length - 2;
-    if (base && keep >= 4) return `${base.slice(0, keep).trimEnd()}… ${suffix}`;
+    const suffix = match[1]!;
+    if (paraglidingExcludedName(suffix) || RESTRICTION_KEYWORD.test(suffix)) {
+      const base = trimmed.slice(0, match.index).trimEnd();
+      const keep = LABEL_CHARS - suffix.length - 2;
+      if (base) {
+        if (base.length <= keep + 1) return `${base} ${suffix}`;
+        const head = base.slice(0, keep).trimEnd();
+        if (keep >= 4 && head) return `${head}… ${suffix}`;
+      }
+    }
   }
-  return `${name.slice(0, LABEL_CHARS - 1).trimEnd()}…`;
+  return `${trimmed.slice(0, LABEL_CHARS - 1).trimEnd()}…`;
 }
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
   + '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>';
@@ -149,7 +158,7 @@ export class SitesChannel implements MapChannel {
     for (const [key, place] of next) {
       const site: Site = this.catalog.at(place) ?? {
         name: place.name, lat: place.lat, lon: place.lon,
-        ...(place.wind ? { wind: place.wind, windEstimated: true as const } : {}),
+        ...(place.wind && !paraglidingExcludedName(place.name) ? { wind: place.wind, windEstimated: true as const } : {}),
         ...(place.own ? { own: true as const } : {})
       };
       const id = this.ids.get(key);
@@ -221,9 +230,9 @@ export class SitesChannel implements MapChannel {
   }
 
   private props(site: Site): Record<string, string | boolean> {
-    const saved = this.savedKeys.has(spotKey(site)), { name } = site;
+    const saved = this.savedKeys.has(spotKey(site)), label = shortenLabel(site.name);
     return {
-      ...(name ? { n: shortenLabel(name) } : {}),
+      ...(label ? { n: label } : {}),
       ...(saved ? { s: true } : {}),
       ...(site.own ? { o: true } : {})
     };

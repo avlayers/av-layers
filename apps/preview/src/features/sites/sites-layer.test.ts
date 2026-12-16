@@ -111,9 +111,16 @@ describe('SitesChannel', () => {
     const names = [
       'Yosemite (Glacier point) (no PG)',
       'Dog Mt Coliumbia River Gorge (Closed)',
-      'Very Long Launch Site Name [closed]'
+      'Very Long Launch Site Name [closed]',
+      'Yosemite (Glacier point) (no PG)   ',
+      'Fort Funston          (no PG)',
+      'Geiranger, Trøstenibba (om Dalsnibba er stengt)',
+      'Launch (this is a very long closed notice)',
+      'Rainbow Mountain (Alpine Meadows)',
+      'Very Long Launch Site Name (no PG',
+      '(this launch is permanently closed)'
     ];
-    const restrictedTile = tile(names, 46, 7, [2 << 8, 2 << 8, 2 << 8]);
+    const restrictedTile = tile(names, 46, 7, names.map(() => 2 << 8));
     const build = gustBuild();
     const samples = vi.fn(async (_build, request) => ({
       points: request.points.map((_point: unknown, index: number) => ({
@@ -135,13 +142,20 @@ describe('SitesChannel', () => {
       expect(labels).toEqual([
         'Yosemite (Glacier p… (no PG)',
         'Dog Mt Coliumbia R… (Closed)',
-        'Very Long Launch S… [closed]'
+        'Very Long Launch S… [closed]',
+        'Yosemite (Glacier p… (no PG)',
+        'Fort Funston (no PG)',
+        'Geiranger, Trøstenibba (om…',
+        'Launch (this is a very long…',
+        'Rainbow Mountain (Alpine Me…',
+        'Very Long Launch Site Name…',
+        '(this launch is permanently…'
       ]);
       for (const label of labels) expect(label!.length).toBeLessThanOrEqual(28);
-      // Yosemite (no PG) never receives FIT_ON or FIT_CROSS even with favorable wind and clear hazards, yet remains snappable.
-      expect(map.states[0]).toBe(FIT_PLAIN);
+      // Yosemite (no PG) has wind stripped on decode and never receives FIT_ON or FIT_CROSS, yet remains snappable.
+      expect(map.states[0]).toBeUndefined();
       expect(channel.marksFor().mark({ lat: 46, lon: 7 })).toBe(FIT_PLAIN);
-      expect(channel.snap({ lat: 46, lon: 7 }, 10)?.name).toBe('Yosemite (Glacier point) (no PG)');
+      expect(channel.snap({ lat: 46, lon: 7 }, 10)).toEqual({ name: 'Yosemite (Glacier point) (no PG)', lat: 46, lon: 7 });
     } finally {
       channel.destroy();
       vi.useRealTimers();

@@ -176,11 +176,25 @@ function closedLaunch(name: string | null | undefined, tags: SourceSite['tags'])
     /^(?:disused|abandoned):(?:free_flying(?::site)?|sport|leisure)$/.test(key) && !!value && value !== 'no');
 }
 
+const DENIED_TAG_VALUES = new Set(['no', 'false', '0', 'prohibited']);
+
 function disciplineExcludedLaunch(name: string | null | undefined, tags: SourceSite['tags']): boolean {
   if (paraglidingExcludedName(name)) return true;
   if (!tags) return false;
-  return Object.entries(tags).some(([key, value]) =>
-    /^(?:(?:free_flying|sport):)?paragliding(?::takeoff)?$/.test(key) && value === 'no');
+  let paraglidingYes = false;
+  let sportTokens: string[] | null = null;
+  for (const [rawKey, rawValue] of Object.entries(tags)) {
+    const key = rawKey.trim().toLowerCase(), value = rawValue?.trim().toLowerCase() ?? '';
+    if (!value) continue;
+    if (/^(?:(?:free_flying|sport):)?paragliding(?::takeoff)?$/.test(key)) {
+      if (DENIED_TAG_VALUES.has(value)) return true;
+      if (value === 'yes') paraglidingYes = true;
+    } else if (key === 'sport') {
+      sportTokens = value.split(';').map(token => token.trim()).filter(Boolean);
+    }
+  }
+  return !paraglidingYes && Boolean(sportTokens?.includes('hang_gliding'))
+    && !sportTokens?.includes('paragliding') && !sportTokens?.includes('free_flying');
 }
 
 /**

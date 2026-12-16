@@ -146,12 +146,18 @@ it('withholds sourced and terrain sectors for paragliding-excluded titles and ta
   for (const source of [
     { name: 'Fort Funston (no PG)' },
     { name: 'Yosemite (Glacier point) (no PG)' },
+    { name: 'Ridge (no-PG)' },
     { name: 'Cliff Launch (no paragliding)' },
     { name: 'Ridge Launch (HG only)' },
+    { name: 'Ridge Launch (HG-only)' },
+    { name: 'Ridge Launch (hang-gliding only)' },
+    { name: 'Ridge Launch (PG prohibited)' },
     { tags: { paragliding: 'no' } },
-    { tags: { 'free_flying:paragliding': 'no' } },
-    { tags: { 'sport:paragliding': 'no' } },
-    { tags: { 'paragliding:takeoff': 'no' } }
+    { tags: { ' Paragliding ': ' NO ' } },
+    { tags: { 'free_flying:paragliding': 'false' } },
+    { tags: { 'sport:paragliding': '0' } },
+    { tags: { 'paragliding:takeoff': 'prohibited' } },
+    { tags: { sport: 'hang_gliding' } }
   ]) {
     for (const wind of [undefined, { N: 'good' }, { direction: 'S' }]) {
       expect(launchWind({ ...source, wind }, { altitudeM: 100, wind: 2 })).toEqual({ code: 0, estimated: false });
@@ -167,10 +173,17 @@ it('withholds sourced and terrain sectors for paragliding-excluded titles and ta
   expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
 });
 
-it('keeps wind at sites with unrelated restrictions', () => {
+it('keeps wind at sites with unrelated restrictions or mixed hang-gliding and paragliding tags', () => {
   for (const name of ['Closeburn', 'Cow Close',
     'Geiranger (om Dalsnibba er stengt)', 'Bunyola Do Not Land']) {
     expect(launchWind({ name, tags: { access: 'private', 'disused:highway': 'path', paragliding: 'yes' }, wind: { N: 'possible' } }, undefined).code).toBe(1);
+  }
+  for (const tags of [
+    { sport: 'hang_gliding;paragliding' },
+    { sport: 'hang_gliding; free_flying' },
+    { sport: 'hang_gliding', paragliding: 'yes' }
+  ]) {
+    expect(launchWind({ name: 'Mixed Ridge', tags, wind: { N: 'possible' } }, undefined).code).toBe(1);
   }
 });
 
