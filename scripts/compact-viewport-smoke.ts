@@ -220,6 +220,7 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
     await page.locator('.ct-track').waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.locator('.ct-chip').first().waitFor({ state: 'visible', timeout: timeoutMs });
     await page.locator('#right-rail').waitFor({ state: 'visible', timeout: timeoutMs });
     await settleFrames(page);
 
