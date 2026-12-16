@@ -44,9 +44,9 @@ patched `minimatch` override.
 - **Run selection**: each model serves the newest run held by all packs of that
   model (or the run most packs hold), keeping that run beside each pack's newest.
 - **404 & launch pages**: `/404.html` makes Cloudflare Pages return 404 for
-  missing files so precache installs fail cleanly during deploys. Launch detail
-  navigations try network first and fall back to precached `launches.html`
-  (resolving downloaded slugs from the pack before the catalog).
+  missing files so precache installs fail cleanly during deploys. Launch
+  directory and detail navigations try network first and fall back to precached
+  `launches.html` (resolving downloaded slugs from the pack before the catalog).
 
 ### Kill switch and boundaries
 

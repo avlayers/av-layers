@@ -11,8 +11,12 @@ import { maintenanceWorkflow, type MaintenanceReceipt } from './maintenance.js';
 const authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/maintenance.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
 let dir: string, receiptPath: string, listeners: number;
 const receipt = (): MaintenanceReceipt => JSON.parse(readFileSync(receiptPath, 'utf8'));
-const run = (action: MaintenanceReceipt['action'], confirmServing?: Parameters<typeof maintenanceWorkflow>[0]['confirmServing']) =>
-  maintenanceWorkflow({ action, model: 'gfs', buildId: action === 'rollback' ? 'retained-build' : undefined, authority, store: {} as ObjectStorage, receiptPath, confirmServing });
+const run = (
+  action: MaintenanceReceipt['action'],
+  confirmServing?: Parameters<typeof maintenanceWorkflow>[0]['confirmServing'],
+  preflight?: Parameters<typeof maintenanceWorkflow>[0]['preflight']
+) =>
+  maintenanceWorkflow({ action, model: 'gfs', buildId: action === 'rollback' ? 'retained-build' : undefined, authority, store: {} as ObjectStorage, receiptPath, preflight, confirmServing });
 beforeEach(() => {
   vi.resetAllMocks(); fake.rollback.mockResolvedValue(undefined); fake.cleanup.mockResolvedValue(0); fake.report.mockResolvedValue({ model: 'gfs', observedAt: '2026-12-06T12:00:00.000Z', latestBuildId: null });
   dir = mkdtempSync(join(tmpdir(), 'av-maintenance-journal-')); receiptPath = join(dir, 'maintenance.json'); listeners = process.listenerCount('SIGTERM');
@@ -82,4 +86,19 @@ it('records the storage report in the durable receipt without touching rollback 
   expect(fake.cleanup).not.toHaveBeenCalled();
   expect(result).toMatchObject({ action: 'report', status: 'complete', rollbackOutcome: 'not-applicable', report });
   expect(receipt()).toMatchObject({ action: 'report', status: 'complete', rollbackOutcome: 'not-applicable', servingOutcome: 'not-applicable', report });
+});
+it('threads optional preflight with the workflow abort signal and keeps pointer not-attempted on preflight failure', async () => {
+  const preflight = vi.fn(async (_manifest, _entry, _digest, signal: AbortSignal) => {
+    expect(signal).toBeInstanceOf(AbortSignal);
+    throw new Error('probe failed');
+  });
+  fake.rollback.mockImplementationOnce(async (_store, _model, _target, _authority, _now, options) => {
+    await options.preflight({ buildId: 'retained-build' }, { buildId: 'retained-build' }, 'digest');
+    options.onPointerOutcome('confirmed');
+  });
+  const check = vi.fn();
+  await expect(run('rollback', check, preflight)).rejects.toThrow('probe failed');
+  expect(preflight).toHaveBeenCalledOnce();
+  expect(check).not.toHaveBeenCalled();
+  expect(receipt()).toMatchObject({ status: 'failed', rollbackOutcome: 'not-attempted', servingOutcome: 'skipped' });
 });

@@ -100,7 +100,7 @@ function matchesActivation(pointer: StoredModelPointer | null, target: PointerAc
   );
 }
 
-type Preflight = (manifest: ManifestV5, entry: RetainedBuild, digest: string) => Promise<void>;
+export type Preflight = (manifest: ManifestV5, entry: RetainedBuild, digest: string) => Promise<void>;
 
 export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; preflight?: Preflight; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; receiptsOnly?: boolean; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number }; onActivation?: (recorded: RecordedActivation) => void }): Promise<void> {
   const now = options.now ?? Date.now, manifest = manifestV5Schema.parse(raw);
