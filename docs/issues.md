@@ -122,7 +122,7 @@ Concrete change required (one concern per PR).
 
 ## Guardrails
 Invariants, existing tests, bundle/memory budgets, pitfalls to preserve, and
-routed review lenses.
+review depth and lenses.
 
 ## Acceptance
 Exact unit, integration, or Playwright tests and commands that close the issue.

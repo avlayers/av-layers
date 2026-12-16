@@ -8,7 +8,7 @@ The intent lines from [review lenses](https://github.com/avlayers/av-layers/blob
 
 ## Review
 
-`Depth:` and lenses ([depth](https://github.com/avlayers/av-layers/blob/main/docs/review.md#depth)), findings with their resolution, and the riskiest point (`self-run` where no subagent tool exists). Small: `Depth: Small` and the balance line.
+`Depth: <depth>, lenses: <list>, because <one line>` ([depth](https://github.com/avlayers/av-layers/blob/main/docs/review.md#depth)), findings with their resolution, and the riskiest point (`self-run` where no subagent tool exists). Small: `Depth: Small, because <one line>` and the balance line.
 
 Balance: pass | pass, trade-off: … | stop, …
 
