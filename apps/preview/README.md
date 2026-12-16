@@ -94,53 +94,18 @@ pnpm --filter @av/preview build
 
 ## Source layout
 
-- **Bootstrap & state**: [src/index.tsx](src/index.tsx),
-  [src/launches.tsx](src/launches.tsx), [src/app.tsx](src/app.tsx),
-  [src/stores/app-store.ts](src/stores/app-store.ts) (Signals store),
-  [src/ui/glyphs.ts](src/ui/glyphs.ts).
-- **Composition & wiring**:
-  [create-preview-app.ts](src/app/create-preview-app.ts) builds
-  [context.ts](src/app/context.ts) and wires sibling modules in `src/app/`
-  (channel ops in [display-ops.ts](src/app/display-ops.ts), clock in
-  [presentation-clock.ts](src/app/presentation-clock.ts), dismiss stack in
-  [dismiss-stack.ts](src/app/dismiss-stack.ts)).
-- **Channels & registries**: [src/channels/channel.ts](src/channels/channel.ts)
-  (`MapChannel`), [src/channels/lift-surface.ts](src/channels/lift-surface.ts),
-  [src/layers/registry.ts](src/layers/registry.ts),
-  [src/layers/channels.ts](src/layers/channels.ts),
-  [src/themes/](src/themes/README.md).
-- **Features** (`src/features/`):
-  - `forecast/`: [forecast-model.ts](src/features/forecast/forecast-model.ts).
-  - `map/`: [map-controller.ts](src/features/map/map-controller.ts) (MapLibre
-    lifetime, basemap, coverage seam, `tz-lookup` time zone).
-  - `lift-map/`: [lift-map-overlay.ts](src/features/lift-map/lift-map-overlay.ts),
-    [lift-map-layer.ts](src/features/lift-map/lift-map-layer.ts),
-    [convergence-lines-channel.ts](src/features/lift-map/convergence-lines-channel.ts),
-    [map-readout.ts](src/features/lift-map/map-readout.ts),
-    [map-reticle.ts](src/features/lift-map/map-reticle.ts).
-  - `raster/`: [raster-overlay.ts](src/features/raster/raster-overlay.ts).
-  - `sky/`: [sky-composite.ts](src/features/sky/sky-composite.ts),
-    [cloud-layer.ts](src/features/sky/cloud-layer.ts),
-    [rain-layer.ts](src/features/sky/rain-layer.ts),
-    [contours.ts](src/features/sky/contours.ts).
-  - `wind/`: [wind-session.ts](src/features/wind/wind-session.ts),
-    [wind-deck.ts](src/features/wind/wind-deck.ts),
-    [wind-barbs-atlas.ts](src/features/wind/wind-barbs-atlas.ts).
-  - `timeline/`: [timeline-controller.ts](src/features/timeline/timeline-controller.ts),
-    [hour-scale.ts](src/features/timeline/hour-scale.ts).
-  - `point/`: [point-session.ts](src/features/point/point-session.ts),
-    [point-card.tsx](src/features/point/point-card.tsx).
-  - `controls/`: [field-row.tsx](src/features/controls/field-row.tsx),
-    [field-overlays.ts](src/features/controls/field-overlays.ts).
-  - `route/`: [route-planner.tsx](src/features/route/route-planner.tsx),
-    [route-editor.ts](src/features/route/route-editor.ts)
-    ([ADR 0005](../../docs/decisions/0005-route-editor-is-custom.md)),
-    [route-model.ts](src/features/route/route-model.ts),
-    [route-export.ts](src/features/route/route-export.ts).
-  - `sites/`, `glide/`, `airspace/`: see feature guides above.
-  - `launches/`: [launch-page.tsx](src/features/launches/launch-page.tsx).
-  - `location/`: [location-controller.ts](src/features/location/location-controller.ts).
-  - `navigation/`: [url-state.ts](src/features/navigation/url-state.ts).
+- `src/index.tsx`, `src/launches.tsx`, `src/app.tsx`: page entry points and the
+  map shell.
+- `src/app/`: composition and wiring, from
+  [create-preview-app.ts](src/app/create-preview-app.ts).
+- `src/stores/`: the Signals app store.
+- `src/channels/`, `src/layers/`: map channels and the layer registry.
+- `src/features/`: one folder per feature (guides under
+  [core interactions](#core-interactions)).
+- `src/themes/`: [map themes](src/themes/README.md).
+- `src/platform/`, `src/ui/`, `src/styles/`, `src/sw/`: browser services,
+  shared glyphs and widgets, global CSS, and the service worker
+  ([ADR 0006](../../docs/decisions/0006-service-worker.md)).
 
 ## Conventions
 
