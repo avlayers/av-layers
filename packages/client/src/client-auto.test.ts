@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
-import { ApiClient, isGlobeView, lateRun, rankCatalogModels, resolveAutoBuild, selectAutoFrame } from './index.js';
+import { ApiClient, isGlobeView, lateRun, likelyAutoModel, rankCatalogModels, resolveAutoBuild, selectAutoFrame } from './index.js';
 import { REGION_A_BOUNDS, REGION_B_POINT, REGION_B_BOUNDS, REGION_A_POINT, autoBuild, autoCatalogRow, autoTime } from '~tests/auto-forecast-fixtures.js';
 import { fixtureBuild, fixtureLatest, rasterFreeBuild } from '~tests/forecast-fixture.js';
 import { fixturePointSample } from '~tests/client-point-fixture.js';
@@ -687,4 +687,14 @@ it('keeps finer probed-valid late builds over coarser late builds, unprobed/offs
     ...washington, layers: ['usable-lift-agl'], field: 'bl-convergence', validTimeMs, now: () => nowMs, signal: new AbortController().signal,
   });
   expect(keptFreshLift?.build.manifest.model).toBe('hrdps');
+});
+
+it("names the model Auto tries first before the catalog answers", async () => {
+  const first = async (lat: number, lon: number) => {
+    const latest = vi.fn(async () => { throw new Error('offline'); });
+    await resolveAutoBuild({ catalog: async () => { throw new Error('offline'); }, latest, sample: vi.fn() }, { lat, lon, layers: ['usable-lift-agl'], signal: new AbortController().signal });
+    return (latest.mock.calls[0] as unknown[] | undefined)?.[0];
+  };
+  for (const [lat, lon] of [[46.69, 7.86], [39.75, -105.25], [-44.7, 169.1], [30, -40]] as const) expect(likelyAutoModel(lat, lon)).toBe(await first(lat, lon));
+  expect(likelyAutoModel(30, -40)).toBe('gfs');
 });

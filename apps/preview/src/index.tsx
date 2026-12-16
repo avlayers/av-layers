@@ -1,7 +1,7 @@
 import { AUTO_MODEL_ID, browserTimeZone } from '@av/client';
 import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
-import { startDiscovery } from './app/discovery-handoff';
+import { handFirstVisitBuild, startDiscovery } from './app/discovery-handoff';
 import './features/install/capture';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel, queryRun } from './features/navigation/query-model';
@@ -56,9 +56,14 @@ try {
   const bare = bareOpen(params, offlineFixture), stored = bare ? readStoredView(safeStorage()) : null;
   const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
   const handoff = startDiscovery(services, model, autoHint, queryRun(params), params.get('t'));
-  // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
+  // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens; Auto's likely
+  // build there starts as soon as the area is known.
   const [{ createPreviewApp }, { App }, firstVisit] = await Promise.all([import('./app/create-preview-app'), import('./app'),
-    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
+    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => {
+      const area = module.firstVisitArea(browserTimeZone());
+      if (area) handFirstVisitBuild(services, handoff, area.lat, area.lon);
+      return area;
+    }).catch(() => null) : null]);
   const app = createPreviewApp({
     services, handoff, firstVisit,
     // The early import serves the first load only, so a failed one retries on the next press.

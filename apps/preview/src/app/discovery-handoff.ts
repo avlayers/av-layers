@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, prefetchWindFrame, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, likelyAutoModel, prefetchWindFrame, type PinnedBuild } from '@av/client';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { committedFrame } from '../features/timeline/timeline-model';
 import { constrainedNetwork } from '../platform/connection';
@@ -6,7 +6,8 @@ import type { Services } from './services';
 
 /**
  * The first discovery requests, started before the map bundle loads; the forecast session consumes them.
- * `latest` is the build of the model Auto showed at a restored view, fetched beside the catalog.
+ * `latest` is the build of the model Auto showed at a restored view, or would try first at a first visit's area, fetched
+ * beside the catalog.
  */
 export interface DiscoveryHandoff {
   model: ModelId | 'auto';
@@ -32,4 +33,12 @@ export function startDiscovery(services: Services, model: ModelId | 'auto', auto
     if (frame) return prefetchWindFrame(services.mapSource, build, frame, signal);
   }, () => undefined);
   return { model, result, ...(!auto && run ? { run } : {}), ...(latest ? { latest } : {}), controller };
+}
+
+/** A first visit under Auto: hands on the build of the model Auto tries first at its area. */
+export function handFirstVisitBuild(services: Services, handoff: DiscoveryHandoff, lat: number, lon: number): void {
+  const model = handoff.model === AUTO_MODEL_ID && !handoff.latest ? likelyAutoModel(lat, lon) : null;
+  if (!model) return;
+  handoff.latest = { model, result: services.api.latest(model, { signal: handoff.controller.signal }) };
+  handoff.latest.result.catch(() => undefined);
 }

@@ -1,7 +1,7 @@
 import { boundsOverlap, boundsOverlapFraction, locateSampleCell, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
+import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
 import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
@@ -167,6 +167,14 @@ export function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null,
   return candidates;
 }
 
+/** The configured models, standing in for a catalog that has not answered. */
+const configuredCatalog = (): CatalogModelEntry[] => MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
+
+/** The model Auto tries first at a point, ranked before the catalog answers. */
+export function likelyAutoModel(lat: number, lon: number): ModelId | null {
+  return rankCatalogModels({ models: configuredCatalog(), lat, lon })[0]?.model.model ?? null;
+}
+
 /** Match a rendered frame inside the run. An interior gap keeps the latest valid time at or before the clock. */
 export function selectAutoFrame<T extends FrameLike>(frames: readonly T[], validTimeMs: number): T | null {
   const valid = frames.map(frame => Date.parse(frame.validTime));
@@ -211,7 +219,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   try { models = await api.catalog({ signal }); }
   catch {
     signal.throwIfAborted();
-    models = MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
+    models = configuredCatalog();
   }
   const fetchedBuilds = new Map<string, PinnedBuild>();
   const deferredFutureOnly = new Set<string>();
