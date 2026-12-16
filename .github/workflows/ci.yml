@@ -75,7 +75,7 @@ jobs:
           uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/test_fine_masks.py
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
           wait $SMOKE_PID
-      - name: Smoke launches and the service worker on a built preview
+      - name: Smoke the service worker on a built preview
         run: pnpm smoke:packs
       - name: Smoke scrub bench at full wind quality
         run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2
