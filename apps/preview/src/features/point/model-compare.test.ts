@@ -618,3 +618,50 @@ it('handles noLift vs lift disagreement, threshold-straddling gusts, ready-only 
   expect(details()!.open).toBe(false);
   comparison.close();
 });
+
+it('reports Hazard split and renders the day hazard badge in peak mode when a clean peak shares a day with a hazard (#935)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const noonIso = '2026-12-13T12:00:00.000Z';
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => noonIso
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean3 = assessHour(starHour(3, 'climb', 0, cleanLayers), v9Build);
+  const clean4 = assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
+  const stormNearby = assessHour(starHour('hazard', 'storm-nearby', 0, cleanLayers), v9Build);
+  const gfsRow = ready('gfs', 2.5, 600 * MIN, clean3, {
+    hours: { [noonIso]: hourSample(noonIso, 2.5, 4, clean3) }
+  });
+  if (gfsRow.state === 'ready') {
+    Object.assign(gfsRow.days[DAY]!, { dayHazard: { at: '2026-12-13T14:00:00.000Z', assessment: stormNearby } });
+  }
+  const iconRow = ready('icon-eu', 2.0, 600 * MIN, clean4, {
+    hours: { [noonIso]: hourSample(noonIso, 2.0, 4, clean4) }
+  });
+  calls[0]!.onRows!([gfsRow, iconRow]);
+
+  // Selected Hour (12Z): both models are clean at 12Z -> stays quiet with no hazard badge.
+  expect(host.querySelector('.model-compare-summary')).toBeNull();
+  expect(host.querySelector('tr[data-model="gfs"] .model-compare-hazard')).toBeNull();
+
+  // Switch to Daily Peak: GFS carries the 14Z storm-nearby dayHazard -> Hazard split + badge, while clean peak still wins data-best.
+  host.querySelector<HTMLButtonElement>('button.model-compare-mode[data-mode="peak"]')!.click();
+  const summary = host.querySelector<HTMLElement>('.model-compare-summary')!;
+  expect(summary).not.toBeNull();
+  expect(summary.dataset.severity).toBe('hazard');
+  expect(summary.querySelector('.model-compare-badge')?.textContent).toBe('Hazard split');
+  expect(summary.querySelector('.model-compare-meta')?.textContent).toBe('4★–Haz · 2 families');
+
+  const gfsCell = host.querySelector<HTMLElement>('tr[data-model="gfs"] td.model-compare-day')!;
+  expect(gfsCell.hasAttribute('data-best')).toBe(true);
+  const badge = gfsCell.querySelector<HTMLElement>('.model-compare-hazard[data-hazard]');
+  expect(badge).not.toBeNull();
+  expect(badge!.getAttribute('aria-label')).toBe('Storm nearby');
+  expect(host.querySelector('tr[data-model="icon-eu"] .model-compare-hazard')).toBeNull();
+
+  comparison.close();
+});

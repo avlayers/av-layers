@@ -31,6 +31,8 @@ export interface ModelDayPeak {
   readonly windDirectionDeg: number | null;
   /** Star and hazard assessment (`assessHour`) at the strongest climb's hour, when available. */
   readonly assessment?: HourAssessment | null;
+  /** Worst daylight flying hazard and its UTC valid time, when any daylight hour carries a hazard. */
+  readonly dayHazard?: { readonly at: string; readonly assessment: HourAssessment };
 }
 
 /** One model's sampled values at one UTC valid time during daylight or at the selected clock. */
@@ -158,6 +160,10 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
         if (!dayHours.length) continue;
         let climb: number | null = null, climbAt: string | null = null, top: ReturnType<typeof pilotCeiling> = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
         let assessment: HourAssessment | null = null;
+        let hazardClimb: number | null = null, hazardClimbAt: string | null = null, hazardTop: ReturnType<typeof pilotCeiling> = null, hazardWind = windFromComponents(null, null);
+        let hazardAssessment: HourAssessment | null = null;
+        let dayHazard: { readonly at: string; readonly assessment: HourAssessment } | null = null, dayHazardRank = 0;
+        let hasCleanDaylight = false;
         let received = 0;
         for (const { frame, daylight } of dayHours) {
           const hour = frames.get(frame.id), hourLayers = hour?.layers ?? {};
@@ -183,15 +189,35 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
           if (!daylight) continue;
           if (hour) received++;
           const rate = hourAssessment?.factor === 'night' ? null : (card?.climbMps ?? null);
-          if (rate !== null && (climb === null || rate > climb)) {
-            climb = rate; climbAt = frame.validTime;
-            top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
-            wind = hourWind;
-            assessment = hourAssessment;
+          const hourIsHazard = isHourHazard(hourAssessment);
+          if (hourIsHazard && hourAssessment) {
+            const rank = hazardSeverity(hourAssessment);
+            if (rank > dayHazardRank) {
+              dayHazardRank = rank;
+              dayHazard = { at: frame.validTime, assessment: hourAssessment };
+            }
+            if (rate !== null && (hazardClimb === null || rate > hazardClimb)) {
+              hazardClimb = rate; hazardClimbAt = frame.validTime;
+              hazardTop = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
+              hazardWind = hourWind;
+              hazardAssessment = hourAssessment;
+            }
+          } else if (hour) {
+            hasCleanDaylight = true;
+            if (rate !== null && (climb === null || rate > climb)) {
+              climb = rate; climbAt = frame.validTime;
+              top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
+              wind = hourWind;
+              assessment = hourAssessment;
+            }
           }
           if (hourLayers['usable-lift-msl'] || hourLayers['usable-lift-agl']) { lifts++; if (card?.noLift) noLift++; }
         }
         if (!received) continue;
+        if (!hasCleanDaylight) {
+          climb = hazardClimb; climbAt = hazardClimbAt; top = hazardTop; wind = hazardWind;
+          assessment = hazardAssessment ?? dayHazard?.assessment ?? null;
+        }
         const expected = expectedDaylight(date, build);
         const dayNoLift = lifts > 0 && noLift === lifts;
         const hasAssessment = assessment !== null && (assessment.status !== 'unavailable' || assessment.hazards.length > 0);
@@ -199,7 +225,8 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
           ...(received < expected ? { partial: { received, expected } } : {}),
           climbMps: climb, climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift,
           windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg,
-          ...(hasAssessment ? { assessment } : {})
+          ...(hasAssessment ? { assessment } : {}),
+          ...(dayHazard ? { dayHazard } : {})
         };
       }
     }
@@ -210,9 +237,25 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
   }
 }
 
-/** Whether a peak's hour carries a flying hazard (star-rating hazard or storm/wind hazard). */
-export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
-  Boolean(peak?.assessment && (peak.assessment.status === 'hazard' || peak.assessment.hazards.length > 0));
+const isHourHazard = (a: HourAssessment | null | undefined): boolean =>
+  Boolean(a && (a.status === 'hazard' || a.hazards.length > 0));
+
+function hazardSeverity(a: HourAssessment): number {
+  let rank = a.status === 'hazard' ? 2 : 0;
+  for (const h of a.hazards) {
+    const r = h.id === 'storm' ? (h.level === 3 ? 7 : 6)
+      : h.id === 'storm-nearby' ? 5
+      : h.id === 'gusts' || h.id === 'wind-low' || h.id === 'wind-aloft' ? 4
+      : h.id === 'showers' || h.id === 'rain' ? 3
+      : 1;
+    if (r > rank) rank = r;
+  }
+  return rank;
+}
+
+/** Whether a peak or hour sample carries a flying hazard (its own hour or a daylight hazard on that day). */
+export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment' | 'dayHazard'> | null | undefined): boolean =>
+  Boolean(peak?.dayHazard || isHourHazard(peak?.assessment));
 
 /** Whether a peak's hour has a complete, daytime, non-hazard assessment eligible to win strongest climb. */
 export function isCleanPeak(peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean {
