@@ -371,6 +371,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       persisted: null
     });
     const sync = vi.fn(async () => {});
+    const estimate = vi.fn(async () => ({ map: 0, weather: 0, headroom: 0 }));
     const dispose = vi.fn();
 
     vi.doMock('./packs', () => ({
@@ -379,7 +380,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
         state: packsState,
         pointSize: vi.fn(async () => 100),
         addPoint: vi.fn(async () => {}),
-        estimate: vi.fn(async () => ({ map: 0, weather: 0, headroom: 0 })),
+        estimate,
         add: vi.fn(async () => {}),
         launch: vi.fn(async () => {}),
         progress: () => null,
@@ -456,6 +457,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       sources,
       paint,
       packsState,
+      estimate,
       sync,
       dispose,
       activeModel,
@@ -463,6 +465,32 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       get lastProgress() { return lastProgress!; }
     };
   }
+
+  it('dims the old estimate as movement starts and drops it if the new estimate fails', async () => {
+    const env = await mountSession({ now: Date.now(), packs: [], online: true });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    session.toggle();
+    env.host.querySelector('.packs-frame')!.getBoundingClientRect = () => new env.dom.DOMRect(0, 0, 100, 100);
+    const badge = env.host.querySelector('.packs-size')!;
+    env.fakeMap.emit('moveend');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(badge.textContent).toContain('0 MB');
+    expect(badge.hasAttribute('data-stale')).toBe(false);
+    env.fakeMap.emit('movestart');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(badge.hasAttribute('data-stale')).toBe(true);
+    env.estimate.mockRejectedValueOnce(new Error('offline'));
+    env.fakeMap.emit('moveend');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(env.estimate).toHaveBeenCalledTimes(1);
+    expect(badge.hasAttribute('data-stale')).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(badge.textContent).toBe('');
+    env.fakeMap.emit('remove');
+  });
 
   it('recalculates the selected area when a manual download reconnects', async () => {
     const now = Date.now();

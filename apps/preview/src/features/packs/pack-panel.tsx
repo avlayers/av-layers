@@ -567,15 +567,20 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       drawnClock = tick;
     } catch { map.once('idle', draw); } // The style is still loading.
   };
-  const measure = () => {
+  const invalidate = () => {
     estimating?.abort(); clearTimeout(timer);
+    stale.value = true;
+  };
+  const measure = () => {
+    invalidate();
     const frame = host.querySelector<HTMLElement>('.packs-frame'), next = frame ? frameBounds(map, frame) : null;
     if (next?.join() !== bounds.value?.join()) bounds.value = next;
     if (!next) { bytes.value = null; stale.value = false; return; }
-    // The last size stays, dimmed, until the new one is in.
-    stale.value = true;
     const controller = estimating = new AbortController();
-    timer = setTimeout(() => { packs.estimate(next, controller.signal, saved()).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
+    timer = setTimeout(async () => {
+      const size = await packs.estimate(next, controller.signal, saved()).catch(() => null);
+      if (!controller.signal.aborted) { bytes.value = size; stale.value = false; }
+    }, ESTIMATE_DELAY_MS);
   };
   // Only a change of the list, model, network, worker, or expiry clock redraws the map.
   const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; void deps.model?.value; void clock.value; draw(); });
@@ -612,11 +617,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         onDelete={pack => { deleted.add(pack.id); if (pending.value?.id === pack.id) pending.value = null; if (kept.value?.id === pack.id) kept.value = null; if (picked.value === pack.id) picked.value = null; void packs.remove(pack.id); }}
         onClose={() => show(false)} onRetry={retry}
         onFly={pack => { picked.value = pack.id; const [west, south, east, north] = pack.bounds; map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding: 40, duration: 500 }); }} />, host);
+      map.on('movestart', invalidate);
       map.on('moveend', measure);
       draw(); // The panel measured its frame as it drew.
       host.querySelector<HTMLElement>('.packs-download')?.focus();
     } else {
-      estimating?.abort(); clearTimeout(timer);
+      invalidate();
+      map.off('movestart', invalidate);
       map.off('moveend', measure);
       listOpen.value = false; picked.value = null; draw();
       render(null, host);
@@ -624,7 +631,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); stopNetwork(); packs.dispose(); });
+  map.once('remove', () => { invalidate(); stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); stopNetwork(); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.

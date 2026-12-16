@@ -47,6 +47,32 @@ it('cancels active and queued work, releases the lock and waits for an explicit 
   } finally { db.close(); packs.dispose(); }
 });
 
+it.each([false, true])('stops just the removed pack on metered retitle (route %s)', async route => {
+  const { packs } = device(), db = await openPackStore(), sync = vi.spyOn(download, 'syncPack');
+  const saved = { launches: [launch, other], recent: [], route: [launch, other] };
+  const keep = { launches: [other], recent: [], route: null };
+  const removed = route ? ROUTE_PACK : launchPack(launch);
+  try {
+    await packs.retitle(saved);
+    sync.mockImplementation(async (_, id, signal) => {
+      if (id === removed) await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      return (await db.get('packs', id))!;
+    });
+    const run = packs.sync(saved, true, removed);
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    const signal = sync.mock.calls[0]![2];
+    const rename = packs.retitle({ ...saved, launches: [{ ...launch, name: 'New' }, other] });
+    expect(signal.aborted).toBe(false);
+    const queued = packs.sync(undefined, true);
+    const sweep = packs.retitle(keep);
+    expect(signal.aborted).toBe(true);
+    await Promise.all([run, rename, queued, sweep]);
+    expect(sync.mock.calls.map(call => call[1])).toEqual([removed, launchPack(other)]);
+    expect(sync.mock.calls[1]![2].aborted).toBe(false);
+    expect(packs.state.value).toMatchObject({ busy: false, active: null, failed: null, packs: [{ id: launchPack(other) }] });
+  } finally { sync.mockRestore(); db.close(); packs.dispose(); }
+});
+
 it('pauses only requested areas across reload when cancelled during registration', async () => {
   const stored = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -377,6 +403,21 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   expect(launchLoopPack.points).toHaveLength(14); // 2 launches + 12 route candidates
   expect(launchLoopPack.points!.slice(0, 2)).toEqual([{ lat: launch.lat, lon: launch.lon }, recentPoint]);
   expect(launchLoopPack.points!.at(-1)).toEqual(farTurnaround);
+  packs.dispose();
+});
+
+it('keeps all four extremes and the order of a closed route across the dateline', async () => {
+  const { packs } = device();
+  const line = Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i / 100, lon: 179.5 + i / 100 }));
+  line[1]!.lon = 179.1;
+  line[4]!.lon = -179.8;
+  line[6]!.lat = 45.7;
+  line[8]!.lat = 46.6;
+  await packs.retitle({ launches: [], recent: [], route: [...line, line[0]!] });
+  const points = packs.state.value.packs[0]!.points!;
+  expect(points).toHaveLength(12);
+  expect(points).toEqual(expect.arrayContaining([0, 1, 4, 6, 8, 19].map(i => line[i]!)));
+  expect(points).toEqual(line.filter(p => points.some(q => pointKey(q) === pointKey(p))));
   packs.dispose();
 });
 
