@@ -5,19 +5,19 @@
   --av-surface: #ffffff;
   --av-surface-sunken: #dfd9ce;
   --av-surface-inverse: #0f172ae8;
-  --av-surface-glass: #fffffff2;
+  --av-surface-glass: #ffffff;
   --av-surface-popover: #ffffff;
   --av-scroll-shade: #0b1b2840;
-  --av-surface-subtle: #f4f7faf2;
+  --av-surface-subtle: #f1f5f9;
   --av-surface-hover: #eef3f8;
   --av-surface-track: #d6dfe8;
-  --av-border: #d5dde6;
-  --av-border-subtle: #e2e7ed;
-  --av-text: #1c2430;
-  --av-text-strong: #162434;
-  --av-text-muted: #526170;
+  --av-border: #94a3b8;
+  --av-border-subtle: #cbd5e1;
+  --av-text: #0f172a;
+  --av-text-strong: #0b1520;
+  --av-text-muted: #475569;
   --av-text-soft: #334155;
-  --av-text-control: #526170;
+  --av-text-control: #1e293b;
   --av-text-warn: #9a4b00;
   /* Red figures on a surface: 6:1 on the light surfaces, 5.6:1 on the dark. */
   --av-text-error: #b91c1c;
@@ -148,4 +148,30 @@
   --av-shadow-popover: 0 10px 28px #00000080;
   --av-shadow-marker: 0 0 0 1.5px #f8fafc, 0 0 0 6px #fbbf2440, 0 2px 6px #00000080;
 
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  #app {
+    --av-surface-subtle: #e8eef5;
+    --av-surface-inverse: #0f172a;
+    --av-border: #334155;
+    --av-border-subtle: #64748b;
+    --av-text: #020617;
+    --av-text-strong: #000000;
+    --av-text-muted: #1e293b;
+    --av-text-soft: #0f172a;
+    --av-text-control: #0f172a;
+  }
+
+  #app[data-chrome="dark"] {
+    --av-surface-glass: #111b27;
+    --av-border: #94a3b8;
+    --av-border-subtle: #64748b;
+    --av-text: #f8fafc;
+    --av-text-strong: #ffffff;
+    --av-text-muted: #cbd5e1;
+    --av-text-soft: #e2e8f0;
+    --av-text-control: #f8fafc;
+  }
 }
