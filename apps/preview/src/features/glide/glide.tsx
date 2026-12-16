@@ -284,19 +284,33 @@ export function installGlide(options: GlideHost, initial: Launch) {
   map.on('resize', reveal);
   map.on('contextmenu', relocate);
 
+  let lastArea: ReturnType<typeof footprint> | undefined;
+  let lastHit: ReturnType<typeof inspectGlide> | null = null;
   const stopPanel = effect(() => {
     if (!active.value) {
       if (open.value) fitLaunch = launch.peek();
+      lastArea = undefined;
+      lastHit = null;
       render(null, host);
       return;
     }
     const grid = terrain.value, flow = wind.value;
+    const currentArea = scene.value?.area ?? preview.value ?? undefined;
+    const currentHit = inspection.value;
+    if (!grid) { lastArea = undefined; lastHit = null; }
+    else {
+      if (currentArea) lastArea = currentArea;
+      if (!target.value) lastHit = null;
+      else if (currentHit) lastHit = currentHit;
+    }
+    const area = currentArea ?? lastArea;
+    const hit = currentHit ?? (target.value ? lastHit : null);
     const status = preview.value ? null : !grid ? (grid === null ? 'No terrain' : 'Loading terrain')
       : needsWind.value && !flow ? (flow === null && !options.resolving.value ? 'No wind data' : 'Loading wind') : null;
     const props = {
       mode: mode.value, units: units.value, settings: settings.value, minArrival: minArrival.value, at: dragging.value ?? launch.value,
-      ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value,
-      area: scene.value?.area ?? preview.value ?? undefined, hit: inspection.value, pinned: pinned.value
+      ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value || (!!area && !currentArea),
+      area, hit, pinned: pinned.value
     };
     overlay.ground(dragging.value ? props.ground : null, props.units);
     untracked(() => render(<GlidePanel {...props} onMode={value => { mode.value = value; }}
@@ -307,11 +321,11 @@ export function installGlide(options: GlideHost, initial: Launch) {
       onMinimum={value => { minArrival.value = value; }}
       onRelease={() => { pinned.value = false; target.value = null; }}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
-    if (props.area && props.at === fitLaunch) {
+    if (currentArea && props.at === fitLaunch) {
       fitLaunch = null;
       checkPins = false;
       requestAnimationFrame(() => { if (active.peek() && launch.peek() === props.at) fit(); });
-    } else if (checkPins && !dragging.value && !props.pending && (props.area || status?.startsWith('No '))) {
+    } else if (checkPins && !dragging.value && !props.pending && (currentArea || status?.startsWith('No '))) {
       checkPins = false;
       reveal();
     }

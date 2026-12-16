@@ -72,7 +72,7 @@
     --groove: color-mix(in srgb, var(--av-ink) 8%, var(--av-surface));
     grid-area: rail;
     display: grid;
-    grid-template-rows: var(--ct-days) 44px;
+    grid-template-rows: var(--ct-days) 34px;
     gap: var(--ct-gap);
     min-width: 0;
     position: relative;
@@ -130,7 +130,7 @@
 
   .ct-track {
     position: relative;
-    height: 44px;
+    height: 34px;
     min-width: 0;
     overflow: visible;
     cursor: pointer;
@@ -163,10 +163,10 @@
   .ct-playhead, .ct-progress, .ct-loupe, .ct-ghost { position: absolute; pointer-events: none; }
   .ct-playhead {
     z-index: 3;
-    top: 35px;
-    width: 8px;
-    height: 8px;
-    margin-left: -4px;
+    bottom: -3px;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
     border-radius: 50%;
     background: var(--av-playhead);
     box-shadow: 0 0 0 1.5px var(--av-surface);
