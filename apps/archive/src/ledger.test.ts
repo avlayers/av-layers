@@ -306,11 +306,11 @@ describe('immutable ledger checkpoints', () => {
         retained: [{ buildId, manifestKey: manifest(buildId), cycle: CYCLE_A, expiresAt: EXPIRES_FUTURE }] }, MAX_POINTER_BYTES);
       live.raw.set(pointerKey, { bytes, etag: sha256Hex(bytes) });
     };
-    const segment = async (epoch: number, seq: number, id = BUILD_A) => {
-      const suffix = String(seq).padStart(10, '0');
-      const key = `${root}segments/${epoch}-${suffix}-${suffix}.json`;
+    const segment = async (epoch: number, seq: number, ...rest: number[]) => {
+      const lastSeq = rest.at(-1) ?? seq;
+      const key = `${root}segments/${epoch}-${String(seq).padStart(10, '0')}-${String(lastSeq).padStart(10, '0')}.json`;
       await putImmutableVerified(archive, key, encodeBoundedJson({ version: 1, environment: 'production', model: 'gfs', epoch,
-        firstSeq: seq, lastSeq: seq, entries: [activation(seq, id)] }, MAX_POINTER_BYTES), 'application/json');
+        firstSeq: seq, lastSeq, entries: [seq, ...rest].map(i => activation(i)) }, MAX_POINTER_BYTES), 'application/json');
       return key;
     };
     const receipt = (epoch: number, seq: number, id = BUILD_A) => putImmutableVerified(live,
@@ -337,7 +337,7 @@ describe('immutable ledger checkpoints', () => {
     expect(get.mock.calls.map(([key]) => key)).toEqual([expect.stringContaining('/checkpoints/seq-'), next]);
     expect(head.mock.calls.map(([key]) => key)).toEqual([expect.stringContaining('/checkpoints/seq-'), activationConfirmationKey('production', 'gfs', 1, 301, BUILD_A)]);
     expect(list.mock.calls.map(([prefix, , options]) => [prefix, options])).toEqual([
-      [`${root}checkpoints/seq-`, { first: true }], [`${root}segments/`, { delimiter: '-' }],
+      [`${root}checkpoints/seq-`, { limit: 1 }], [`${root}segments/`, { delimiter: '-' }],
       [`${root}segments/1-`, { startAfter: `${root}segments/1-0000000300-0000000300.json` }]
     ]);
     expect(liveGet).toHaveBeenCalledTimes(2);
@@ -371,6 +371,47 @@ describe('immutable ledger checkpoints', () => {
     live.raw.delete(pointerKey);
     expect(await drain()).toEqual(await cold());
     expect(await drain()).toMatchObject({ epoch: 10, highestContiguousSeq: 2, gaps: [] });
+  });
+
+  it.each([2, 3])('fills a hole behind the cursor from a late overlapping 1-%i segment', async end => {
+    const { segment, drain, cold } = fixture();
+    await segment(1, 1);
+    await segment(1, 3);
+    expect((await drain()).highestContiguousSeq).toBe(1);
+    await segment(1, 1, ...(end === 2 ? [2] : [2, 3]));
+    expect(await drain()).toEqual(await cold());
+    expect((await drain()).highestContiguousSeq).toBe(3);
+  });
+
+  it('does not reread a sparse segment that spans an open hole', async () => {
+    const { archive, segment, drain } = fixture();
+    await segment(1, 1, 3);
+    await segment(1, 4);
+    await drain();
+    const get = vi.spyOn(archive, 'get');
+    expect((await drain()).gaps).toEqual([{ epoch: 1, firstMissingSeq: 2, lastMissingSeq: 2 }]);
+    expect(get.mock.calls.map(([key]) => key)).toEqual([expect.stringContaining('/checkpoints/')]);
+  });
+
+  it('prefers an observed archive over a racing loss checkpoint', async () => {
+    const { archive, live, pointer, drain, cold } = fixture();
+    pointer(1, [activation(1)]);
+    vi.spyOn(live, 'head').mockImplementationOnce(async () => {
+      await archive.put(`runs/production/gfs/${BUILD_A}/gen/manifest.json`, new Uint8Array(), { ifNoneMatch: '*' });
+      return null;
+    });
+    let raced = false;
+    const result = await drain({ ...archive, async put(key, bytes, condition, ...rest) {
+      if (!raced && key.includes('/checkpoints/')) {
+        raced = true;
+        const stale = await drain({ ...archive, list: (prefix, ...args) =>
+          prefix.startsWith('runs/') ? Promise.resolve([]) : archive.list(prefix, ...args) });
+        expect(stale.builds[0]?.status).toBe('permanently_lost');
+      }
+      return archive.put(key, bytes, condition, ...rest);
+    } });
+    expect(result.builds[0]?.status).toBe('archived');
+    expect(await drain()).toEqual(await cold());
   });
 
   it('persists terminal transitions after a build falls out of the pointer ring', async () => {

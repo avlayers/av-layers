@@ -5,7 +5,7 @@ import {
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
-import { appendCheckpoint, coverage, readCheckpoint, segmentKey, segmentPrefix, type Checkpoint, type Epoch } from './ledger-checkpoint.js';
+import { appendCheckpoint, coverage, readCheckpoint, segmentKey, segmentPrefix, segmentRange, type Checkpoint, type Epoch } from './ledger-checkpoint.js';
 import { putImmutableVerified, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const SEGMENT_LIMIT = 256 * 1024;
@@ -72,22 +72,27 @@ interface DrainOptions {
   signal?: AbortSignal;
 }
 
-const emptyEpoch = (epoch: number): Epoch => ({ epoch, highestContiguousSeq: 0, lastSegmentKey: null, entries: [] });
+const emptyEpoch = (epoch: number): Epoch => ({ epoch, highestContiguousSeq: 0, lastSegmentKey: null, sparse: [], entries: [] });
 
-/** Gaps can fill behind the cursor. Probe each hole up to the next known range. */
+/** Old grouped segments can fill a gap even when their first activation predates it. */
 async function segmentTail({ archiveStore, environment, model, signal }: DrainOptions, cursor: Epoch) {
   const prefix = `${segmentPrefix(environment, model)}${cursor.epoch}-`;
   const listed = await archiveStore.list(prefix, signal, { startAfter: cursor.lastSegmentKey ?? undefined });
   const keys = new Set(listed.map(item => item.key));
+  const sparse = new Set(cursor.sparse);
   for (const gap of coverage(cursor).gaps) {
-    let startAfter = prefix + String(gap.firstMissingSeq).padStart(10, '0');
+    const lower = Math.max(1, gap.firstMissingSeq - MAX_POINTER_ACTIVATIONS + 1);
+    let startAfter = prefix + String(lower).padStart(10, '0');
     const end = prefix + String(gap.lastMissingSeq + 1).padStart(10, '0');
     for (;;) {
-      const [item] = await archiveStore.list(prefix, signal, { startAfter, first: true });
-      if (!item || item.key >= end) break;
-      if (item.key <= startAfter) throw new Error('Ledger listing did not advance');
-      keys.add(item.key);
-      startAfter = item.key;
+      const page = await archiveStore.list(prefix, signal, { startAfter, limit: MAX_POINTER_ACTIVATIONS });
+      for (const { key } of page) {
+        if (key >= end) break;
+        if (key <= startAfter) throw new Error('Ledger listing did not advance');
+        if (segmentRange(key).last >= gap.firstMissingSeq && !sparse.has(key)) keys.add(key);
+        startAfter = key;
+      }
+      if (page.length < MAX_POINTER_ACTIVATIONS || page.at(-1)!.key >= end) break;
     }
   }
   return keys;
@@ -122,7 +127,7 @@ async function confirmPending(options: DrainOptions, cursor: Epoch, state: Check
     const receipt = await liveStore.get(key, undefined, CONFIRMATION_LIMIT, signal);
     if (!receipt) {
       if (pending.size > MAX_POINTER_ACTIVATIONS) {
-        const [candidate] = await liveStore.list(key.slice(0, key.lastIndexOf('/') + 1), signal, { startAfter: key, first: true });
+        const [candidate] = await liveStore.list(key.slice(0, key.lastIndexOf('/') + 1), signal, { startAfter: key, limit: 1 });
         if (!candidate) break;
         next = candidate.key;
       }
@@ -159,19 +164,24 @@ async function drainEpoch(options: DrainOptions, cursor: Epoch, builds: Checkpoi
     }
   };
   const tail = await segmentTail(options, cursor);
-  for (const key of tail) await add(key, await readSegment(options, key, epoch));
-  const pending = activations?.filter(fresh).reverse();
-  let written = false;
-  if (pending?.length) {
-    const firstSeq = pending[0]!.seq, lastSeq = pending.at(-1)!.seq;
-    const segment: LedgerSegment = { version: 1, environment, model, epoch, firstSeq, lastSeq, entries: pending };
+  for (const key of tail) {
+    const rows = await readSegment(options, key, epoch);
+    if (rows.at(-1)!.seq - rows[0]!.seq + 1 > rows.length) cursor.sparse.push(key);
+    await add(key, rows);
+  }
+  // One key per activation keeps concurrent writers' ranges disjoint during a catch-up.
+  let written = 0;
+  const pending = activations?.filter(fresh).reverse() ?? [];
+  for (const entry of pending) {
+    const firstSeq = entry.seq, lastSeq = entry.seq;
+    const segment: LedgerSegment = { version: 1, environment, model, epoch, firstSeq, lastSeq, entries: [entry] };
     const key = segmentKey(environment, model, epoch, firstSeq, lastSeq);
     const result = await putImmutableVerified(archiveStore, key, encodeBoundedJson(segment, SEGMENT_LIMIT),
       'application/json', signal, { drainedAt: new Date(now).toISOString() });
-    written = result.written;
-    await add(key, pending);
+    if (result.written) written++;
+    await add(key, segment.entries);
   }
-  const changed = tail.size > 0 || !!pending?.length;
+  const changed = tail.size > 0 || pending.length > 0;
   if (changed) {
     entries.sort(([a], [b]) => a - b);
     cursor.highestContiguousSeq = coverage(cursor).highestContiguousSeq;
@@ -180,11 +190,12 @@ async function drainEpoch(options: DrainOptions, cursor: Epoch, builds: Checkpoi
 }
 
 async function classify({ liveStore, archiveStore, environment, model, signal }: DrainOptions, buildId: string, now: number, losses: Set<string>) {
+  const live = await liveStore.head(`builds/${model}/${buildId}/manifest.json`, signal);
   const prefix = `runs/${environment}/${model}/${buildId}/`;
   for (const { key } of await archiveStore.list(prefix, signal, { delimiter: '/' })) {
     if (key.endsWith('/') && await archiveStore.head(`${key}manifest.json`, signal)) return 'archived';
   }
-  if (await liveStore.head(`builds/${model}/${buildId}/manifest.json`, signal)) return 'recoverable';
+  if (live) return 'recoverable';
   const key = lostKey(environment, model, buildId);
   if (!await archiveStore.head(key, signal)) {
     const bytes = encodeBoundedJson({ version: 1, environment, model, buildId, status: 'permanently_lost' }, CONFIRMATION_LIMIT);
@@ -199,7 +210,7 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
   const { liveStore, archiveStore, environment, model, signal } = options;
   if (environment !== 'staging' && environment !== 'production') throw new RangeError('Invalid environment');
   modelIdSchema.parse(model);
-  const now = options.now ?? Date.now(), losses = new Set<string>();
+  const now = options.now ?? Date.now(), losses = new Set<string>(), archived = new Set<string>();
   let segmentsWritten = 0, confirmationsCopied = 0;
   for (let attempt = 0; attempt < 4; attempt++) {
     signal?.throwIfAborted();
@@ -231,7 +242,7 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
     for (const cursor of state.epochs) {
       const segment = await drainEpoch(options, cursor, state.builds, observe, cursor === active ? pointer?.activations : undefined, now);
       const receipts = await confirmPending(options, cursor, state);
-      if (segment.written) segmentsWritten++;
+      segmentsWritten += segment.written;
       confirmationsCopied += receipts.copied;
       changed ||= segment.changed || receipts.changed;
     }
@@ -240,7 +251,9 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
     const builds: BuildArchiveStatus[] = [];
     for (const build of state.builds) {
       const [buildId, previous] = build;
-      const status = previous === 'recoverable' ? await classify(options, buildId, now, losses) : previous;
+      const status = archived.has(buildId) ? 'archived'
+        : previous === 'recoverable' ? await classify(options, buildId, now, losses) : previous;
+      if (previous === 'recoverable' && status === 'archived') archived.add(buildId);
       if (previous !== status) { build[1] = status; changed = true; }
       const expiresAt = retained.get(buildId);
       builds.push({ buildId, status, ...(expiresAt && { expiresAt }),

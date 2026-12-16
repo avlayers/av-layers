@@ -12,6 +12,8 @@ const checkpointSchema = z.strictObject({
   builds: z.array(z.tuple([buildIdSchema, z.enum(['archived', 'permanently_lost', 'recoverable'])])),
   epochs: z.array(z.strictObject({
     epoch: seq, highestContiguousSeq: z.number().int().nonnegative(), lastSegmentKey: z.string().nullable(),
+    // Grouped legacy segments that span a hole without filling it.
+    sparse: z.array(z.string()),
     // [sequence, index in builds, receipt copied]
     entries: z.array(z.tuple([seq, z.number().int().nonnegative(), z.boolean()]))
   })).min(1)
@@ -28,13 +30,20 @@ export const segmentPrefix = (environment: Environment, model: ModelId) => `ledg
 export const segmentKey = (environment: Environment, model: ModelId, epoch: number, firstSeq: number, lastSeq: number) =>
   `${segmentPrefix(environment, model)}${epoch}-${String(firstSeq).padStart(10, '0')}-${String(lastSeq).padStart(10, '0')}.json`;
 
-function validCursor({ epoch, entries, lastSegmentKey }: Epoch, environment: Environment, model: ModelId) {
-  if (!entries.length) return lastSegmentKey === null;
-  const match = lastSegmentKey?.match(/-(\d+)-(\d+)\.json$/);
-  if (!match) return false;
-  const first = Number(match[1]), last = Number(match[2]);
-  return first <= last && lastSegmentKey === segmentKey(environment, model, epoch, first, last)
-    && entries.some(([seq]) => seq === first) && entries.some(([seq]) => seq === last);
+export function segmentRange(key: string) {
+  const match = key.match(/-(\d+)-(\d+)\.json$/);
+  if (!match) throw new Error(`Invalid ledger segment key: ${key}`);
+  return { first: Number(match[1]), last: Number(match[2]) };
+}
+
+function validCursor({ epoch, entries, lastSegmentKey, sparse }: Epoch, environment: Environment, model: ModelId) {
+  if (!entries.length) return lastSegmentKey === null && !sparse.length;
+  if (!lastSegmentKey) return false;
+  const seen = new Set(entries.map(([seq]) => seq));
+  return [lastSegmentKey, ...sparse].every(key => {
+    const { first, last } = segmentRange(key);
+    return first <= last && seen.has(first) && seen.has(last) && key === segmentKey(environment, model, epoch, first, last);
+  });
 }
 
 export function coverage({ epoch, entries }: Epoch, nextSeq = 1) {
@@ -50,7 +59,7 @@ export function coverage({ epoch, entries }: Epoch, nextSeq = 1) {
 }
 
 export async function readCheckpoint(store: ArchiveWriteStore, environment: Environment, model: ModelId, signal?: AbortSignal): Promise<Checkpoint> {
-  const [latest] = await store.list(prefix(environment, model), signal, { first: true });
+  const [latest] = await store.list(prefix(environment, model), signal, { limit: 1 });
   if (!latest) return { version: 1, revision: 0, environment, model, builds: [], epochs: [] };
   const { key } = latest;
   const object = await store.get(key, undefined, MAX_BYTES, signal);

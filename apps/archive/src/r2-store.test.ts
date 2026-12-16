@@ -207,7 +207,7 @@ it('bounds checkpoint discovery and sends exclusive cursors only on the initial 
       : '<IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>a/2-</Prefix></CommonPrefixes>';
     res.end(`<ListBucketResult>${content}</ListBucketResult>`);
   }));
-  expect((await store.list('a/', undefined, { first: true }))[0]?.key).toBe('a/first');
+  expect((await store.list('a/', undefined, { limit: 1 }))[0]?.key).toBe('a/first');
   expect(queries[0]?.get('max-keys')).toBe('1');
   expect(await store.list('a/', undefined, { delimiter: '-', startAfter: 'a/0-' })).toEqual([{ key: 'a/1-' }, { key: 'a/2-' }]);
   expect(queries.map(q => [q.get('delimiter'), q.get('start-after'), q.get('continuation-token')]))

@@ -161,7 +161,7 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
         const result = await retry(signal, async abortSignal => {
           const data = await client.send(new ListObjectsV2Command({
             Bucket: bucket, Prefix: prefix, ContinuationToken: token, StartAfter: token ? undefined : window?.startAfter,
-            MaxKeys: window?.first ? 1 : undefined, Delimiter: window?.delimiter
+            MaxKeys: window?.limit, Delimiter: window?.delimiter
           }), { abortSignal });
           if (data.$metadata.httpStatusCode !== 200 || data.IsTruncated === undefined) throw new ShortRead(`Incomplete R2 listing: ${prefix}`);
           return data;
@@ -174,7 +174,7 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
           if (!Prefix) throw new Error(`Missing R2 prefix: ${prefix}`);
           items.push({ key: Prefix });
         }
-        if (window?.first && items.length) return [items[0]!];
+        if (window?.limit && items.length >= window.limit) return items.slice(0, window.limit);
         if (!result.IsTruncated) return items;
         token = result.NextContinuationToken;
         if (!token || seen.has(token)) throw new Error(`R2 LIST ${prefix} returned empty or repeated NextContinuationToken`);

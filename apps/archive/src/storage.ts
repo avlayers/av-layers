@@ -8,7 +8,7 @@ interface ArchiveListedObject {
 
 interface ListWindow {
   readonly startAfter?: string;
-  readonly first?: boolean;
+  readonly limit?: number;
   readonly delimiter?: '-' | '/';
 }
 
@@ -74,7 +74,7 @@ export function listedObjects(rows: Iterable<ArchiveListedObject>, prefix: strin
     if (key > (window.startAfter ?? '')) found.set(key, end < 0 ? row : { key });
   }
   const keys = [...found.keys()].sort();
-  return (window.first ? keys.slice(0, 1) : keys).map(key => found.get(key)!);
+  return (window.limit ? keys.slice(0, window.limit) : keys).map(key => found.get(key)!);
 }
 
 interface MemoryArchiveStore extends ArchiveWriteStore {
