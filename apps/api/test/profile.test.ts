@@ -922,7 +922,7 @@ async function replayProfile(f: Fixture, env: ReturnType<typeof workerEnv>, quer
 
 // The unit run replays the shipped layout (one map frame per profile group) on the point, probe and tail pages;
 // AV_PROFILE_BENCH=1 adds 2- and 4-frame map groups and every page, and prints 20-trial timings.
-it('replays cold and warm GFS profiles across shard layouts', async () => {
+it('replays cold, warm and donor GFS profile pages (every shard layout under AV_PROFILE_BENCH=1)', async () => {
   const bench = process.env.AV_PROFILE_BENCH === '1', trials = bench ? 20 : 0;
   const product = getProduct('gfs')!, mapFrameCount = contracts.mapFrameCount(product), levels = product.capabilities.maxVerticalLevels;
   const nativeLayers = product.layers.filter(id => layerSurface(id) === 'native');

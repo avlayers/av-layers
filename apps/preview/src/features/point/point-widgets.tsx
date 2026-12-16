@@ -154,12 +154,18 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }
 
+/** The verdict line's glyphs: the hour's hazards, and a warning where storm data is missing by day. */
+export function verdictItems(stars: PointCardStars) {
+  const items = hazardItems(stars);
+  if (stars.missing.includes('storm') && stars.factor !== 'night'
+    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
+  return items;
+}
+
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
 export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
-  const hazard = stars.status === 'hazard', items = hazardItems(stars);
-  if (stars.missing.includes('storm') && stars.factor !== 'night'
-    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
+  const hazard = stars.status === 'hazard', items = verdictItems(stars);
   const words = items.map(item => item.word).join(' · '), glyphs = items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />);
   return (
     <>

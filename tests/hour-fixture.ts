@@ -74,7 +74,7 @@ export const HAZARD_CASES: readonly HazardCase[] = [
     views: { card: [], strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
     cape: { launch: 'unknown', meteogram: false } },
   { name: 'unavailable storm level', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'storm-level': null },
-    views: { card: [], strip: 3, launch: 'unknown', route: null, readout: null, windgram: null, meteogram: false },
+    views: { card: ['warn'], strip: 3, launch: 'unknown', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'clear', meteogram: false } },
   { name: 'daytime bolt', stars: 'hazard', factor: 'storm', flags: 1 | 4, raw: { ...calm, 'precip-rate': 5, 'cape-jkg': 1500, 'storm-level': 3 },
     views: { card: ['storm'], strip: 'hazard', launch: 'hazard', route: 'storm', readout: ['storm'], windgram: 3, meteogram: true },

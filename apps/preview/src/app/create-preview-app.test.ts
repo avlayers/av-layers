@@ -12,6 +12,7 @@ import { overlayStatus } from '../features/controls/notices-model';
 import { pointLaunchHref } from '../features/point/point-card';
 import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
+import { PRESENTED_WAIT_MS } from '../platform/trace';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
@@ -1285,6 +1286,19 @@ it.each(['wind-only (field=0)', 'coarse-only field'])('triggers startup pack aut
 
     await vi.advanceTimersByTimeAsync(4_000);
     expect(mocks.packSync).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('falls back after PRESENTED_WAIT_MS when the startup forecast fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
+    test.requests[0]!.reject(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS - 1);
+    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 });
 

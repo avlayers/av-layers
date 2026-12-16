@@ -8,6 +8,7 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { HAZARD_CASES, reasonCode, type HazardCase } from '~tests/hour-fixture';
 import { SiteHazards } from '../sites/site-hazards';
 import { hazardGlyphs } from './hazard-items';
+import { verdictItems } from './point-widgets';
 import { createPointForecast } from '../../../../../packages/windgram/src/from-av-profile';
 import { renderMeteogram } from '../../../../../packages/windgram/src/meteogram';
 
@@ -90,7 +91,7 @@ describe('one hour, every view', () => {
   it.each(HAZARD_CASES.map(c => [c.name, c] as const))('%s', async (_name, c) => {
     const frame = sampled(c), hour = assessHour(frame, build);
     expect({
-      card: hazardGlyphs(pointCardValues(frame, build).stars!), strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
+      card: verdictItems(pointCardValues(frame, build).stars!).map(item => item.glyph), strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
       readout: c.stars === 'hazard' ? hazardGlyphs(hour) : null, ...charted(frame, build)
     }).toEqual(c.views);
   });

@@ -118,7 +118,8 @@ Write tests so markup, styling, and copy can change without test edits:
 
 - Assert behaviour through data, roles, and values. Leave markup, class names,
   CSS text, copy, and config literals out of assertions.
-- Use one shared fake per seam, kept in `tests/`.
+- Use one shared fake per seam, kept in `tests/` and imported as
+  `~tests/<file>.js` from any workspace, so moving a test needs no import edits.
 - Cover one representative per grid kind or upstream protocol.
 - Drive retries and timeouts with fake clocks.
 
