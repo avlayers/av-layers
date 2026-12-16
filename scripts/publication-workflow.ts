@@ -4,7 +4,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
-import { MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type Health, type ManifestV5 } from '@av/contracts';
+import { MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity } from '../apps/batch/src/identity.js';
 import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -274,8 +274,8 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
   }, store);
 }
 
-/** Verify the deployed API reads this manifest format and product, returning the `/healthz` payload. */
-async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, phase: 'plan' | 'commit', signal: AbortSignal): Promise<Health> {
+/** Verify the deployed API reads this manifest format and product. */
+async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, phase: 'plan' | 'commit', signal: AbortSignal): Promise<void> {
   const planning = phase === 'plan', expected = await readerDigest(product);
   const options = planning ? { signal, retries: 0 } : { signal, ...HEALTH_RETRY };
   const next = planning ? 're-dispatch this forecast' : 'resume this build';
@@ -285,7 +285,6 @@ async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, 
     if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds — deploy it, then ${next}`);
     if (reader === undefined) throw new Error(`The deployed API reports no reader for ${product.modelId} — deploy it, then ${next}`);
     if (reader !== expected) throw new Error(`The deployed API reads ${product.modelId} builds differently from this publisher — deploy it, then ${next}`);
-    return health;
   };
   // During deployment the old Worker can answer successfully. Share the planning retries across transport and reader checks.
   return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();

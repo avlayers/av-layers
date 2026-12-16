@@ -35,9 +35,9 @@ function reported(path) {
   return execFileSync(path, ['-version'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-function installedVersion(path = binaryPath) {
+function installedVersion() {
   try {
-    return reported(path).split('\n')[0];
+    return reported(binaryPath).split('\n')[0];
   } catch {
     return null;
   }
@@ -59,11 +59,7 @@ async function download(url) {
 }
 
 function extract(archive, destination) {
-  if (archive.endsWith('.zip')) {
-    execFileSync('unzip', ['-q', '-o', archive, '-d', destination], { stdio: 'inherit', timeout: 120_000 });
-  } else {
-    execFileSync('tar', ['-xzf', archive, '-C', destination], { stdio: 'inherit', timeout: 120_000 });
-  }
+  execFileSync('tar', ['-xzf', archive, '-C', destination], { stdio: 'inherit', timeout: 120_000 });
   const candidate = join(destination, name);
   if (!existsSync(candidate)) fail(`archive does not contain a ${name} binary at its root`);
   return candidate;
