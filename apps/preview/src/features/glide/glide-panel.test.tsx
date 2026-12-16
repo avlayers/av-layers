@@ -2,6 +2,67 @@ import { Window } from 'happy-dom';
 import { render } from 'preact';
 import { expect, it, vi } from 'vitest';
 import { GlidePanel } from './glide-panel';
+import type { footprint, inspectGlide } from './glide-view';
+
+const baseSettings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5 };
+const baseArea = {
+  areas: [0, 0, 12.4e6],
+  limit: 15_000,
+  sw: { lat: 45.9, lon: 5.9 },
+  ne: { lat: 46.1, lon: 6.1 },
+  image: { width: 1, height: 1, data: new Uint8ClampedArray(4) }
+} as unknown as ReturnType<typeof footprint>;
+
+const reachableHit = {
+  at: { lat: 46.02, lon: 6.02 },
+  groundM: 400,
+  stillM: 220,
+  missing: '',
+  flight: {
+    arrival: 250,
+    distance: 3200,
+    loss: 400,
+    path: [
+      { lat: 46, lon: 6, distance: 0, altitude: 810, ground: 800 },
+      { lat: 46.01, lon: 6.01, distance: 1600, altitude: 680, ground: 550 },
+      { lat: 46.02, lon: 6.02, distance: 3200, altitude: 650, ground: 400 }
+    ]
+  }
+} as unknown as ReturnType<typeof inspectGlide>;
+
+const unreachableHit = {
+  at: { lat: 46.05, lon: 6.05 },
+  groundM: 900,
+  stillM: null,
+  missing: 'Out of reach',
+  flight: null
+} as unknown as ReturnType<typeof inspectGlide>;
+
+function baseProps(overrides: Partial<Parameters<typeof GlidePanel>[0]> = {}): Parameters<typeof GlidePanel>[0] {
+  return {
+    at: { name: 'North ridge', lat: 46, lon: 6 },
+    settings: baseSettings,
+    ground: 800,
+    minArrival: 0,
+    mode: 'Forecast',
+    pinned: false,
+    units: 'metric',
+    hit: null,
+    status: null,
+    returning: false,
+    pending: false,
+    onForecast: vi.fn(),
+    onChange: vi.fn(),
+    onMinimum: vi.fn(),
+    onClose: vi.fn(),
+    onMode: vi.fn(),
+    onProbe: vi.fn(),
+    onRetry: vi.fn(),
+    onRelease: vi.fn(),
+    onFit: vi.fn(),
+    ...overrides
+  };
+}
 
 it('shows the chosen launch directly and keeps the wing controls behind one button', async () => {
   const win = new Window();
@@ -9,12 +70,8 @@ it('shows the chosen launch directly and keeps the wing controls behind one butt
   const host = document.createElement('div');
   const at = { name: 'North ridge', lat: 46, lon: 6 };
   const onForecast = vi.fn(), onChange = vi.fn();
-  const settings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5 };
   try {
-    render(<GlidePanel at={at} settings={settings} ground={800} minArrival={0} mode="Forecast" pinned={false}
-      units="metric" hit={null} status={null} returning={false} pending={false} onForecast={onForecast}
-      onChange={onChange} onMinimum={vi.fn()} onClose={vi.fn()} onMode={vi.fn()} onProbe={vi.fn()}
-      onRetry={vi.fn()} onRelease={vi.fn()} onFit={vi.fn()} />, host);
+    render(<GlidePanel {...baseProps({ at, onForecast, onChange })} />, host);
     expect(host.textContent).toContain(at.name);
     expect(host.querySelector('select, input')).toBeNull();
     host.querySelector<HTMLButtonElement>('[aria-label="Launch forecast"]')!.click();
@@ -25,7 +82,56 @@ it('shows the chosen launch directly and keeps the wing controls behind one butt
     const slider = host.querySelector<HTMLInputElement>('[aria-label="Extra sink"]')!;
     slider.value = '0';
     slider.dispatchEvent(new win.Event('input') as unknown as Event);
-    expect(onChange).toHaveBeenCalledWith({ ...settings, extraSinkMs: 0 });
+    expect(onChange).toHaveBeenCalledWith({ ...baseSettings, extraSinkMs: 0 });
+  } finally {
+    render(null, host);
+    vi.unstubAllGlobals();
+    await win.happyDOM.close();
+  }
+});
+
+it('omits the Pick arrival prompt and keeps legend and reading layout stable across states', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div');
+  try {
+    // Unpinned with area ready: no Pick arrival prompt or .glide-empty, inline limit in legend
+    render(<GlidePanel {...baseProps({ at: { lat: 46, lon: 6 }, area: baseArea })} />, host);
+    expect(host.textContent).not.toContain('Pick arrival');
+    expect(host.querySelector('.glide-empty')).toBeNull();
+    expect(host.querySelector('.glide-head strong')!.textContent).toBe('810 m MSL');
+    expect(host.querySelector('.glide-key .glide-limit')?.textContent).toContain('15.0 km');
+
+    // Reachable pinned arrival: renders profile inside .glide-section
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true })} />, host);
+    expect(host.querySelector('.glide-reading .glide-section:not([data-empty]) .glide-profile')).not.toBeNull();
+
+    // Unreachable pinned arrival: reserves .glide-section slot to avoid height jump
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: unreachableHit, pinned: true })} />, host);
+    expect(host.querySelector('.glide-reading .glide-section[data-empty]')).not.toBeNull();
+    expect(host.querySelector('.glide-profile')).toBeNull();
+
+    // Transient wind reload while area is retained: keeps Legend and Inspection mounted, no .glide-status row
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, status: 'Loading wind', pending: true })} />, host);
+    expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('true');
+    expect(host.querySelector('.glide-status')).toBeNull();
+    expect(host.querySelector('.glide-key')).not.toBeNull();
+    expect(host.querySelector('.glide-reading')).not.toBeNull();
+    expect(host.querySelector('.glide-adjust [role="status"]')?.textContent).toBe('Loading wind');
+
+    // Terminal missing wind: clears busy state and shows Retry button
+    const onRetry = vi.fn();
+    render(<GlidePanel {...baseProps({ area: undefined, hit: null, pinned: true, status: 'No wind data', pending: false, onRetry })} />, host);
+    expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
+    expect(host.querySelector('.glide-status')?.textContent).toContain('No wind data');
+    const retry = host.querySelector<HTMLButtonElement>('.glide-status button');
+    expect(retry?.textContent).toBe('Retry');
+    retry!.click();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    // Even if a stale area is passed alongside a terminal No ... status, aria-busy does not stay true
+    render(<GlidePanel {...baseProps({ area: baseArea, hit: reachableHit, pinned: true, status: 'No wind data', pending: false })} />, host);
+    expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
   } finally {
     render(null, host);
     vi.unstubAllGlobals();

@@ -50,7 +50,10 @@ function Legend({ area, mode, units, hit }: Pick<PanelProps, 'area' | 'mode' | '
     </div>)}
   </div>;
   return <div class="glide-key">
-    <div class="glide-row"><b>Arrival AGL · {units === 'metric' ? 'm' : 'ft'}</b><span>{areaText(area.areas[2]!, units)}</span></div>
+    <div class="glide-row">
+      <b>Arrival AGL · {units === 'metric' ? 'm' : 'ft'}</b>
+      <span>{areaText(area.areas[2]!, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
+    </div>
     <div class="glide-ramp">
       <div style={{ '--glide-gradient': gradient }}>
         {hit?.flight && <i style={{ '--glide-x': arrivalPosition(hit.flight.arrival) }} />}
@@ -84,7 +87,7 @@ function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, 
     onProbe(probe?.at ?? null, clearance);
   }, [onProbe, probe?.at, clearance]);
   useLayoutEffect(() => () => onProbe(null), [onProbe]);
-  if (!hit) return <div class="glide-empty"><Glyph id="aim" width={20} height={20} />Pick arrival</div>;
+  if (!hit) return null;
   const { groundM, stillM } = hit;
   const duration = flight ? Math.round(flight.loss / sinkMs(settings) / 60) : 0;
   const difference = (m: number) => (m < 0 ? '−' : '+') + formatClearance(Math.abs(m), units);
@@ -105,7 +108,7 @@ function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, 
       </button>}
       {pinned && <button type="button" aria-label="Clear arrival" title="Clear arrival" onClick={onRelease}><Glyph id="trash" width={16} height={16} /></button>}
     </div>}
-    {flight && <div class="glide-section">
+    {flight ? <div class="glide-section">
       {plot}
       {probe && <i style={{ '--glide-x': fraction! * 100 + '%' }} />}
       <input type="range" min="0" max="1000" value={(fraction ?? 1) * 1000} aria-label="Glide profile"
@@ -118,7 +121,7 @@ function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, 
         onInput={event => setFraction(event.currentTarget.valueAsNumber / 1000)}
         onPointerLeave={event => { if (event.pointerType === 'mouse') setFraction(null); }}
         onBlur={() => setFraction(null)} />
-    </div>}
+    </div> : <div class="glide-section" data-empty="" aria-hidden="true" />}
     {probe ? <div class="glide-row glide-caption">
       <span>Ground <b>{formatAltitude(probe.ground, units)}</b></span>
       <b>{formatAltitude(probe.altitude, units)} MSL</b>
@@ -147,10 +150,10 @@ export function GlidePanel(props: PanelProps) {
     </label>;
   const airspeed = speed(settings.speedKmh / 3.6, units);
   const windLabel = wind && windText(wind, units);
-  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending}>
+  return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending || (!!area && !!status && !status.startsWith('No '))}>
     <div class="glide-row glide-head">
       <button type="button" aria-label="Launch forecast" title="Launch forecast" onClick={() => props.onForecast(at)}><Glyph id="launch" width={24} height={24} /></button>
-      <strong>{at.name || at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°'}</strong>
+      <strong>{at.name || (start !== null ? formatAltitude(start, units) + ' MSL' : at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°')}</strong>
       <button type="button" aria-label="Fit glide" title="Fit glide" onClick={props.onFit}><Glyph id="fit" width={18} height={18} /></button>
       <button type="button" aria-label={props.returning ? 'Back to route' : 'Close glide'} title={props.returning ? 'Back to route' : 'Close glide'} onClick={props.onClose}>
         {props.returning ? <Glyph id="undo" width={19} height={19} /> : <Glyph id="close" width={12} height={12} />}
@@ -164,7 +167,7 @@ export function GlidePanel(props: PanelProps) {
       <button type="button" class="glide-row" aria-label="Wing settings" aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>
         <b>Wing · {settings.ratio}:1{settings.extraSinkMs ? ' ↓' + formatClimbRate(settings.extraSinkMs, units) : ''}</b>
         <span>{props.minArrival > 0 ? '≥ ' + formatAltitude(props.minArrival, units) : '+' + formatAltitude(settings.extraM, units)}</span>
-        {props.pending ? <span role="status">Updating…</span> : windLabel ? <b class="glide-wind" title={formatAltitude(Math.max(10, settings.extraM), units) + ' AGL'}>
+        {status && area ? <span role="status">{status}</span> : props.pending ? <span role="status">Updating…</span> : windLabel ? <b class="glide-wind" title={formatAltitude(Math.max(10, settings.extraM), units) + ' AGL'}>
           <Glyph id="wind" width={16} height={16} />{windLabel}</b> : <span>{airspeed}</span>}
         <Glyph id={adjust ? 'minus' : 'plus'} width={13} height={13} />
       </button>
@@ -178,11 +181,10 @@ export function GlidePanel(props: PanelProps) {
           <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
       </>}
     </div>
-    {status && <div class="glide-status" role="status">{status}
+    {status && !area && <div class="glide-status" role="status">{status}
       {status.startsWith('No ') && <button type="button" onClick={props.onRetry}>Retry</button>}
     </div>}
     <Legend area={area} units={units} mode={mode} hit={props.hit} />
-    {area?.limit && <div class="glide-limit">Map limit · ±{distanceText(area.limit, units)}</div>}
     {area && <Inspection {...props} />}
   </section>;
 }

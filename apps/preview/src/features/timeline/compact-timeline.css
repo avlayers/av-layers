@@ -72,7 +72,7 @@
     --groove: color-mix(in srgb, var(--av-ink) 8%, var(--av-surface));
     grid-area: rail;
     display: grid;
-    grid-template-rows: var(--ct-days) 44px;
+    grid-template-rows: var(--ct-days) 34px;
     gap: var(--ct-gap);
     min-width: 0;
     position: relative;
@@ -130,13 +130,14 @@
 
   .ct-track {
     position: relative;
-    height: 44px;
+    height: 34px;
     min-width: 0;
     overflow: visible;
     cursor: pointer;
     touch-action: none;
     -webkit-touch-callout: none;
   }
+  .ct-track::before { content: ''; position: absolute; inset: -5px 0; }
   .ct-track[aria-disabled="true"] { cursor: default; }
   .ct-cells { position: absolute; inset: 0 0 auto; z-index: 1; height: 34px; }
   .ct-band, .ct-cap, .ct-cell { position: absolute; top: 0; box-sizing: border-box; height: 34px; border: 1px solid transparent; border-radius: 6px; }
@@ -162,11 +163,11 @@
 
   .ct-playhead, .ct-progress, .ct-loupe, .ct-ghost { position: absolute; pointer-events: none; }
   .ct-playhead {
-    z-index: 3;
-    top: 35px;
-    width: 8px;
-    height: 8px;
-    margin-left: -4px;
+    z-index: 5;
+    bottom: -3px;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
     border-radius: 50%;
     background: var(--av-playhead);
     box-shadow: 0 0 0 1.5px var(--av-surface);

@@ -5,7 +5,7 @@
     z-index: var(--av-z-chrome);
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
-    bottom: calc(6px + env(safe-area-inset-bottom));
+    bottom: calc(4px + env(safe-area-inset-bottom));
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -19,7 +19,7 @@
     gap: 8px;
     flex: 0 1 820px;
     width: min(820px, 100%);
-    padding: 8px;
+    padding: 6px 8px;
     align-items: center;
     border-radius: 13px;
     border: 1px solid var(--av-border);

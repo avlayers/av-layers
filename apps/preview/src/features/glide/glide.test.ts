@@ -4,18 +4,33 @@ import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
 import { expect, it, vi } from 'vitest';
 import { installGlide } from './glide';
+import { launchHours } from './glide-hours';
 import { glideMap } from './glide-map';
+import { loadTerrain } from './glide-terrain';
 
 vi.mock('./glide-map', () => ({
   glideMap: vi.fn(() => ({
-    launch: vi.fn(), clear: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn()
+    launch: vi.fn(), clear: vi.fn(), draw: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn(),
+    probe: vi.fn(), separateLabels: vi.fn()
   }))
 }));
+vi.mock('./glide-terrain', async importOriginal => {
+  const actual = await importOriginal<typeof import('./glide-terrain')>();
+  return { ...actual, loadTerrain: vi.fn(actual.loadTerrain) };
+});
+vi.mock('./glide-hours', async importOriginal => {
+  const actual = await importOriginal<typeof import('./glide-hours')>();
+  return { ...actual, launchHours: vi.fn(actual.launchHours) };
+});
 
 it('restores launch after interrupted drags and consumes map clicks without editing pins during Peek', async () => {
   const win = new Window(), controller = new AbortController();
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', win.document);
+  vi.stubGlobal('ImageData', class {
+    data: Uint8ClampedArray;
+    constructor(public width: number, public height: number) { this.data = new Uint8ClampedArray(width * height * 4); }
+  });
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   try {
@@ -106,6 +121,72 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     // Aborting unmounts glide and disposes the active launch's WindDataSource.
     controller.abort();
     expect(sources[1]!.dispose).toHaveBeenCalledOnce();
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+    await win.happyDOM.close();
+  }
+});
+
+it('clears cached area and shows Retry when transitioning from a loaded hour to No wind data', async () => {
+  const win = new Window(), controller = new AbortController();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('ImageData', class {
+    data: Uint8ClampedArray;
+    constructor(public width: number, public height: number) { this.data = new Uint8ClampedArray(width * height * 4); }
+  });
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+  const ground = new Float32Array([500, 500, 500, 500, 900, 500, 500, 500, 500]);
+  const grid = {
+    ground, size: 3, stepM: 100,
+    at: (i: number) => ({ lat: 46 + (1 - Math.floor(i / 3)) * 0.001, lon: 6 + (i % 3 - 1) * 0.001 }),
+    index: () => 4,
+    corners: [[5.999, 46.001], [6.001, 46.001], [6.001, 45.999], [5.999, 45.999]] as [[number, number], [number, number], [number, number], [number, number]]
+  };
+  const wind = { size: 3, stepM: 100, levels: [0, 1000], east: new Float32Array(18), north: new Float32Array(18), maxWindMs: 0 };
+  const winds = new Map([['h1', wind]]);
+  const read = vi.fn(async (hour: string) => hour === 'h1' ? wind : null);
+
+  vi.mocked(loadTerrain).mockResolvedValueOnce({ grid, height: () => 900, preview: () => grid });
+  vi.mocked(launchHours).mockReturnValueOnce({
+    frames: [{ id: 'h1' }, { id: 'h2' }] as never,
+    read, winds, arrivals: new Map(), dispose: vi.fn()
+  });
+
+  try {
+    const root = document.createElement('div');
+    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    root.innerHTML = '<div id="map-controls"></div>';
+    const at = { name: 'Ridge', lat: 46, lon: 6 };
+    const frame = signal<string | null>('h1');
+    const build = signal({ manifest: { mapData: {} } } as never);
+    const glide = installGlide({
+      root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
+      units: signal('metric'), build, frame, resolving: signal(false), groundTile: async () => null,
+      source: vi.fn(), forecast: vi.fn(), close: vi.fn()
+    }, at);
+
+    glide.open(at);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Hour 1 loaded: area is rendered and cached in lastArea
+    expect(root.querySelector('.glide-key')).not.toBeNull();
+    expect(root.querySelector('.glide-status')).toBeNull();
+    expect(root.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
+
+    // Transition to Hour 2 where wind data is missing
+    frame.value = 'h2';
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(root.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
+    expect(root.querySelector('.glide-status')?.textContent).toContain('No wind data');
+    expect(root.querySelector('.glide-status button')?.textContent).toBe('Retry');
+    expect(root.querySelector('.glide-key')).toBeNull();
   } finally {
     controller.abort();
     vi.unstubAllGlobals();

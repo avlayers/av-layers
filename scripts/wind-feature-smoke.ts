@@ -543,12 +543,12 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px body has horizontal overflow`);
         assert(layout.appTop === 0, `${width}px app starts at ${layout.appTop}px`);
         assert(layout.rail !== null && layout.trigger !== null, `${width}px wind rail or #toggle-wind is missing`);
-        // Day chips (26px) and a 4px gap sit on the 44px hour track.
-        // Phone: 28px readout + 8px gap + 74px rail + 16px padding + 2px border = 128.
+        // Day chips (26px) and a 4px gap sit on the 34px hour track (with 44px ::before touch target).
+        // Phone: 28px readout + 8px gap + 64px rail + 12px padding + 2px border = 114.
         const dockCap = width >= 721 ? 100 : 132;
         assert(layout.dock !== null && layout.dock.height <= dockCap, `${width}px capsule dock height is ${layout.dock?.height}, cap ${dockCap}`);
         assert(layout.track !== null && layout.track.top >= layout.dock.top - 0.5 && layout.track.bottom <= layout.dock.bottom + 0.5, `${width}px hour rail is outside the dock`);
-        assert(layout.track.height >= 44, `${width}px hour rail is ${layout.track.height}px tall`);
+        assert(layout.track.height >= 34, `${width}px hour rail is ${layout.track.height}px tall`);
         assert(layout.timeline !== null, `${width}px timeline is missing`);
         const sized = layout.windBackings.filter(backing => backing.width > 100 && backing.height > 100);
         const parked = layout.windBackings.filter(backing => backing.width === 1 && backing.height === 1);
