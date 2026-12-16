@@ -1,4 +1,3 @@
-import { vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
@@ -94,7 +93,7 @@ export function createPackNetwork(tileJsonUrl: string) {
     const seen: string[] = [], past: string[] = [];
     // The chunks of each run over the network's area, planned once.
     const plans = new WeakMap<object, ReturnType<typeof packTiles>>();
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const url = String(input);
       seen.push(url);
       if (init?.cache === 'no-store') past.push(url);
@@ -161,7 +160,7 @@ export function createPackNetwork(tileJsonUrl: string) {
       if (url === tileJsonUrl) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
       if (url.startsWith(API)) return new Response(null, { status: 404 });
       return new Response('asset');
-    });
+    };
     return { fetchImpl, seen, past };
   };
 }
