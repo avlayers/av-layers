@@ -356,10 +356,47 @@
   .u2-sheet .more-swatch { width: 30px; height: 30px; }
   .u2-sheet .u2-fold > summary { list-style: none; cursor: pointer; }
   .u2-sheet .u2-fold > summary::-webkit-details-marker { display: none; }
-  .u2-key .ribbon-key-body { position: static; width: auto; max-height: none; padding: 0 8px; border: 0; background: none; box-shadow: none; }
-  .u2-key .legend-shortcuts { display: none; }
+  /*
+   * The Field's key, today's key body laid out as this shell's sheets are: what the Field is, its ramp with numbers, then rows
+   * (opacity, the Field's own switches), then a captioned block for each overlay in view. AGL | MSL lives by the wind column.
+   */
+  .u2-key { display: flex; flex-direction: column; padding: 0 8px; }
+  .u2-key :is(.ribbon-key-body, .capsule-popover-controls) { display: contents; }
+  .u2-key :is(.capsule-popover-row, .legend-shortcuts, kbd) { display: none; }
+  /* Its notes (what it is, its grid) lead; the isobars' line, which is an overlay's key, stays below. */
+  .u2-key .ribbon-key-body > p { order: -3; margin: 0 0 6px; font-size: var(--u2-t2); line-height: 1.4; color: var(--av-text-soft); }
+  .u2-key .ribbon-key-body > p:has(strong) { order: 0; margin: 14px 0 0; }
+  .u2-key .capsule-popover-scale { order: -2; margin: 6px 0 4px; }
+  .u2-key .ribbon-title { position: static; width: auto; height: auto; margin: 0 0 6px; overflow: visible; clip-path: none; }
+  .u2-key .ribbon-scale { height: 36px; padding: 0; }
+  .u2-key .ribbon-stop span:first-child { height: 14px; }
+  .u2-key .ribbon-stop:first-child span:first-child { border-radius: 7px 0 0 7px; }
+  .u2-key .ribbon-stop:last-child span:first-child { border-radius: 0 7px 7px 0; }
+  .u2-key .ribbon-stop span:last-child { top: 20px; font-size: var(--u2-t1); }
+  .u2-key .mini-chip { gap: 6px; font-size: var(--u2-t2); }
+  .u2-key .mini-chip i { width: 18px; height: 12px; border-radius: 4px; }
+  .u2-key .ribbon-veil { margin: 2px 0 0; }
+  .u2-key :is(.capsule-opacity-row, .more-row) {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 0; border-bottom: 1px solid var(--av-border-subtle);
+    font: inherit; font-size: var(--u2-t3); font-weight: 650; color: var(--av-text-strong);
+  }
+  .u2-key .capsule-opacity-title { flex: none; font: inherit; color: inherit; }
+  .u2-key .more-row > .glyph { display: none; }
+  .u2-key > :last-child { border-bottom: 0; }
+  .u2-key .opacity { flex: 1; }
+  .u2-key .opacity-readout { min-width: 3em; font-size: var(--u2-t2); }
+  .u2-key .capsule-opacity-row:not(.opacity-label) { justify-content: space-between; cursor: pointer; }
+  /* The checkbox, drawn as the switch the other rows carry. */
+  .u2-key .capsule-opacity-row:not(.opacity-label) input { position: relative; order: 1; flex: none; width: 34px; height: 20px; margin: 0; appearance: none; border-radius: 10px; background: var(--av-surface-track); cursor: pointer; transition: background var(--u2-fast) var(--u2-ease); }
+  .u2-key .capsule-opacity-row:not(.opacity-label) input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--av-halo); box-shadow: var(--av-shadow-raised); transition: transform var(--u2-fast) var(--u2-ease); }
+  .u2-key .capsule-opacity-row:not(.opacity-label) input:checked { background: var(--av-accent); }
+  .u2-key .capsule-opacity-row:not(.opacity-label) input:checked::after { transform: translateX(14px); }
+  .u2-key .mini-scale-block { margin: 14px 0 0; padding: 0; border: 0; }
+  .u2-key .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--u2-t2); color: var(--av-text-soft); }
+  .u2-key .mini-scale-row { gap: 6px 12px; }
   /* Help: what is on the screen, group by group; each row is its mark, its name, what it does and its keys. */
-  .u2-help h3 { display: flex; align-items: baseline; gap: 8px; margin: 14px 8px 4px; font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .u2-help h3, .u2-key :is(.ribbon-title, .mini-scale-label) { font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .u2-help h3 { display: flex; align-items: baseline; gap: 8px; margin: 14px 8px 4px; }
   .u2-help section:first-child h3 { margin-top: 0; }
   .u2-help h3 > span { font-weight: 500; letter-spacing: 0; text-transform: none; }
   .u2-help-row { display: grid; grid-template-columns: 30px auto 1fr auto; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; font-size: var(--u2-t2); }

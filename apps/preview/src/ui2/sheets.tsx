@@ -83,8 +83,6 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
       {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
-      {shown === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave)) : null}
-      {shown === 'bl-convergence' ? switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, null, () => commands.setAscentOnly(!intent.ascentOnly)) : null}
       <div class="more-row" role="group" aria-label="Wind style">
         <Glyph id="wind" width={20} height={20} /><span class="more-row-label">Wind</span>
         <span class="more-choices">
@@ -102,13 +100,20 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
   );
 }
 
-/** The drawn Field's key: its ramp with numbers, opacity, what it shows here, and the overlays' keys. */
+/**
+ * The drawn Field's key: what it is, its ramp with numbers, then its own switches as rows (opacity, Ascent only, and
+ * Convergence's Terrain and wave), and the keys of the overlays in view. Today's key body, laid out by ui2.css.
+ */
 export function KeySheet({ store, commands, onClose }: Props) {
-  const requested = store.view.intent.value.requestedLayer ?? 'lift', record = fieldButton(requested), detail = record.detail(store.view.forecast.value.build);
+  const intent = store.view.intent.value, forecast = store.view.forecast.value;
+  const requested = intent.requestedLayer ?? 'lift';
   return (
-    <Sheet id="key-sheet" title={record.title} onClose={onClose}>
-      {detail ? <p class="u2-sheet-note">{detail}</p> : null}
-      <div class="u2-key"><LayerKey store={store} commands={commands} /></div>
+    <Sheet id="key-sheet" title={fieldButton(requested).title} onClose={onClose}>
+      <div class="u2-key">
+        <LayerKey store={store} commands={commands} />
+        {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave,
+          forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave)) : null}
+      </div>
     </Sheet>
   );
 }
