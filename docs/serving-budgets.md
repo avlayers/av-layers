@@ -79,9 +79,9 @@ bucket read, cold / repeat p50 ms over 20 trials (Node 22.23.4, 2026-12-15):
 Grouping 1 / 2 / 4 map frames per profile object cut 40-frame cold reads from 47
 to 27 / 17 (cold TTFB 134 / 102 / 89 ms; selected hour flat at 7 reads). Parallel
 72-frame paging in [client-point.ts](../packages/client/src/client-point.ts)
-completed in 106 / 99 / 94 ms cold (5.3 / 4.5 / 3.3 ms warm), so the current
-layout stays pending publisher memory trials
-([capacity.ts](../apps/batch/src/whole-domain/capacity.ts)).
+completed in 106 / 99 / 94 ms cold (5.3 / 4.5 / 3.3 ms warm). Production
+measurements keep the shard layout
+([decision 0007](decisions/0007-profile-groups-follow-shards.md)).
 
 ## Flying sites
 
