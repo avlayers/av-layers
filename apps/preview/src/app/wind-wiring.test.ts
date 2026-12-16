@@ -6,7 +6,8 @@ import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { WindHeight } from '../features/wind/wind-model';
-import { createPreviewStore, emptyOverlay } from '../stores/app-store';
+import { createPreviewStore } from '../stores/app-store';
+import { createStartup } from './startup';
 import { frameIntent } from './frame-intent';
 import { WIND_FRAME_PREPARED_BYTES } from './memory-budget';
 
@@ -101,18 +102,10 @@ function fortyFrameBuild() {
 function harness() {
   const build = fortyFrameBuild();
   const frames = renderedFrames(build.manifest).map(frame => frame.id);
+  const base = createStartup('', null).initial;
   const store = createPreviewStore({
-    intent: {
-      model: 'auto', reference: 'agl', customLayer: null, opacityChoices: {}, units: 'metric',
-      windStyle: 'trails', windVisible: true, windPaused: false, windHeight: 'surface', fixedWindHeight: 500,
-      pointHorizon: 'day', requestedTime: null
-    },
-    forecast: { build, selectedFrame: frames[0]!, pendingModel: null, resolving: false, expired: false, mapReady: true, mapFailed: false, layers: [], timeZone: 'UTC', mapCenter: null },
-    overlay: emptyOverlay,
-    wind: { status: 'unavailable', overview: false, displayed: false, supported: true },
-    point: { open: false, location: '', busy: false, status: '', wind: '' },
-    location: { message: '', detail: '', busy: false },
-    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 0, scaleText: '', airspaceFar: false, basemapDown: false }
+    ...base, intent: { ...base.intent, fixedWindHeight: 500 }, wind: { ...base.wind, supported: true },
+    forecast: { ...base.forecast, build, selectedFrame: frames[0]!, mapReady: true }
   });
   let shownHour: { build: typeof build; frame: string } | null = { build, frame: frames[0]! };
   const raster = {
