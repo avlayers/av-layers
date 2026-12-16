@@ -46,11 +46,11 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     if (next !== height || !intent.windVisible) commands.setWind({ style: intent.windStyle, visible: true, paused: intent.windPaused, height: next });
     commands.showReticle?.();
   };
-  // The ladder's rungs are evenly spaced, as on the current slider: the low stops pilots use most get the room.
+  // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
   const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
   const index = typeof height === 'number' ? Math.max(0, stops.indexOf(height)) : -1;
   const fromPointer = (event: PointerEvent) => {
-    // The rungs sit 8 px inside the track's ends (ui2.css).
+    // The rungs sit 8 px inside the track's ends (shell.css).
     const box = track.current!.getBoundingClientRect(), share = 1 - (event.clientY - box.top - 8) / Math.max(1, box.height - 16);
     set(stops[Math.max(0, Math.min(stops.length - 1, Math.round(share * (stops.length - 1))))]!);
   };
@@ -63,7 +63,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const status = on ? WIND_STATUS_LABELS[wind.status] : '';
   const channel = WEATHER_CHANNELS.wind;
   return (
-    <div class="u2-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''}>
+    <div class="u2-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''} data-status={wind.status}>
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
       <output class="u2-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
         title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>

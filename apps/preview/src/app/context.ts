@@ -11,7 +11,7 @@ import type { LiftSurface } from '../channels/lift-surface';
 import type { SiteCatalog } from '../features/sites/site-catalog';
 import type { SitesChannel } from '../features/sites/sites-layer';
 import type { SkyComposite } from '../features/sky/sky-composite';
-import type { CompactTimeline } from '../features/timeline/timeline-controller';
+import type { CompactTimeline } from '../features/timeline/timeline-types';
 import { createPreviewStore } from '../stores/app-store';
 import type { PackWiring } from './pack-wiring';
 import type { PointWiring } from './point-wiring';

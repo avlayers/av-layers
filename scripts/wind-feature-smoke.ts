@@ -116,47 +116,48 @@ async function settleFrames(page: Page): Promise<void> {
   }));
 }
 
-const isOpen = (page: Page, selector: string): Promise<boolean> =>
-  page.locator(selector).evaluate(details => (details as HTMLDetailsElement).open);
-
-/** Opens or closes a `<details>` popover by clicking its summary, the way a user does. */
-async function setPopover(page: Page, selector: string, open: boolean): Promise<void> {
-  if (await isOpen(page, selector) !== open) await page.locator(`${selector} > summary`).click();
-  await page.waitForFunction(([target, want]) => (document.querySelector(target) as HTMLDetailsElement | null)?.open === want, [selector, open] as const);
+/** Opens a sheet from its button and waits for it; a second call with the sheet open is a no-op. */
+async function openSheet(page: Page, button: string, sheet: string): Promise<void> {
+  if (await page.locator(sheet).count() === 0) await page.locator(button).click();
+  await page.locator(sheet).waitFor({ state: 'visible' });
 }
 
-/** The ⋯ menu's wind style row: Trails, Barbs, Both and pause. */
+/** Closes whichever sheet is open. */
+async function closeSheet(page: Page): Promise<void> {
+  const close = page.locator('.u2-sheet .u2-sheet-close');
+  if (await close.count() > 0) await close.click();
+  await page.locator('.u2-sheet').waitFor({ state: 'detached' });
+}
+
+/** The Layers sheet's wind style row: Trails, Barbs, Both and pause. */
 async function openWindStyle(page: Page) {
-  await setPopover(page, '#more-menu', true);
-  const group = page.locator('#more-menu .more-pop').getByRole('group', { name: 'Wind style', exact: true });
+  await openSheet(page, '#layers-open', '#layers-sheet');
+  const group = page.locator('#layers-sheet').getByRole('group', { name: 'Wind style', exact: true });
   await group.waitFor({ state: 'visible' });
   return group;
 }
 
-const closeMoreMenu = (page: Page): Promise<void> => setPopover(page, '#more-menu', false);
-
-/** The pressed wind style in the ⋯ menu (Trails, Barbs or Both), read without opening it. */
+/** The pressed wind style (Trails, Barbs or Both), read from the open Layers sheet. */
 const windStyle = (page: Page): Promise<string | undefined> =>
-  page.evaluate(() => document.querySelector('#more-menu [aria-label="Wind style"] .more-choices [aria-pressed="true"]')?.textContent ?? undefined);
+  page.evaluate(() => document.querySelector('#layers-sheet [aria-label="Wind style"] .more-choices [aria-pressed="true"]')?.textContent ?? undefined);
 
-/** Opens the wind height chip; its rail drops down beneath it. */
-async function openWindHeight(page: Page): Promise<void> {
-  await setPopover(page, '#wind-height', true);
-  await page.locator('#wind-height .wind-controls-rail').waitFor({ state: 'visible' });
-}
-
-async function chooseStyle(page: Page, label: 'Trails' | 'Barbs' | 'Both'): Promise<void> {
+/** Chooses a wind style and returns the one then pressed. */
+async function chooseStyle(page: Page, label: 'Trails' | 'Barbs' | 'Both'): Promise<string | undefined> {
   const group = await openWindStyle(page);
   await group.getByRole('button', { name: label, exact: true }).click();
-  await closeMoreMenu(page);
+  const pressed = await windStyle(page);
+  await closeSheet(page);
+  return pressed;
 }
 
 async function setUnits(page: Page, units: 'metric' | 'imperial'): Promise<void> {
-  await setPopover(page, '#more-menu', true);
+  await openSheet(page, '#settings-open', '#settings-sheet');
   await page.locator(`#units-${units}`).click();
   assert(await page.locator(`#units-${units}`).getAttribute('aria-pressed') === 'true', `${units} units are not pressed`);
-  await closeMoreMenu(page);
+  await closeSheet(page);
 }
+
+const windReady = (page: Page, timeoutMs: number) => page.waitForFunction(() => document.querySelector('.u2-wind')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
 
 const pointOpen = (page: Page): Promise<boolean> => page.evaluate(() => !(document.querySelector('#point-summary') as HTMLElement | null)?.hidden);
 const windgramExpanded = (page: Page): Promise<boolean> =>
@@ -173,7 +174,7 @@ async function pointWind(page: Page, unit: 'km/h' | 'mph', timeoutMs: number): P
   try {
     await page.waitForFunction(want => (document.querySelector('#point-wind')?.textContent ?? '').includes(` ${want}`), unit, { timeout: timeoutMs });
   } catch {
-    throw new SmokeFailure(`Point wind never read ${unit}: ${await page.evaluate(() => [document.querySelector('#point-wind')?.outerHTML, document.querySelector('#point-summary')?.outerHTML.slice(0, 300), location.href, document.querySelector('.wind-controls')?.outerHTML.slice(0, 300)].join(' || '))}`);
+    throw new SmokeFailure(`Point wind never read ${unit}: ${await page.evaluate(() => [document.querySelector('#point-wind')?.outerHTML, document.querySelector('#point-summary')?.outerHTML.slice(0, 300), location.href, document.querySelector('.u2-wind')?.outerHTML.slice(0, 300)].join(' || '))}`);
   }
   return (await page.locator('#point-wind').textContent()) ?? '';
 }
@@ -232,41 +233,29 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
   try {
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
     await page.locator('#toggle-wind').waitFor({ state: 'visible', timeout: timeoutMs });
-    await page.locator('#wind-height > summary.wind-chip').waitFor({ state: 'visible', timeout: timeoutMs });
-
-    await run('wind controls and rail are visible', async () => {
-      const trigger = page.locator('#toggle-wind');
-      const rail = page.locator('#wind-height .wind-controls-rail');
-      assert(await trigger.isVisible(), 'Wind toggle in the field row is not visible');
-      assert(await trigger.evaluate(el => el.matches('#field-row .row-toggle')), '#toggle-wind is not a #field-row toggle');
-      assert(!(await rail.isVisible()), 'Wind height rail is visible before its chip is opened');
-      await openWindHeight(page);
-      assert(await rail.isVisible(), 'Wind height rail is not visible');
+    await page.locator('.u2-wind [role="slider"]').waitFor({ state: 'visible', timeout: timeoutMs });
+    await run('the wind column and its switch are visible', async () => {
+      const trigger = page.locator('#toggle-wind'), column = page.locator('.u2-wind');
+      assert(await trigger.isVisible(), 'The wind switch is not visible');
+      assert(await trigger.evaluate(el => !!el.closest('.u2-wind')), '#toggle-wind is not in the wind column');
       const label = await trigger.getAttribute('aria-label');
       assert(label?.startsWith('Wind') === true, `Unexpected wind channel label: ${label}`);
-      const chip = await page.locator('#wind-height > summary.wind-chip').getAttribute('aria-label');
-      assert(chip?.startsWith('Wind height: ') === true, `Unexpected wind height chip label: ${chip}`);
-      assert((await rail.locator('.wind-controls-rail-tag').textContent())?.trim() === 'WIND', 'WIND rail header tag is missing');
-      assert((await rail.locator('.wind-controls-surface-title').textContent())?.trim() === 'ground', 'ground stop label is missing');
-      assert(await rail.locator('.wind-controls-lift').isVisible(), 'Top of lift stop is not visible');
-      assert(await rail.locator('.wind-controls-range').isVisible(), 'Wind height slider is not visible');
+      assert((await column.getByRole('slider', { name: 'Wind height' }).getAttribute('aria-valuetext'))?.length, 'The wind height has no value text');
+      assert(await column.getByRole('button', { name: 'Wind at top of lift', exact: true }).isVisible(), 'The top of lift stop is not visible');
+      assert(await column.getByRole('button', { name: 'Wind at the surface', exact: true }).isVisible(), 'The surface stop is not visible');
     });
 
     await run('fixture wind field loads through the API', async () => {
-      await page.waitForFunction(() => document.querySelector('.ct-track') !== null, undefined, { timeout: timeoutMs });
+      await page.waitForFunction(() => document.querySelector('.ck-track') !== null, undefined, { timeout: timeoutMs });
       await waitForNumeric(page, numericRequests, 1, timeoutMs);
       await waitForNumericSchema(page, numericRequests, timeoutMs);
-      await page.waitForFunction(() => {
-        const root = document.querySelector('.wind-controls');
-        return root?.getAttribute('data-status') === 'ready';
-      }, undefined, { timeout: timeoutMs });
+      await windReady(page, timeoutMs);
       await waitForMatchingRaster(page, timeoutMs);
     });
 
     await run('barbs layer mounts on a sized map', async () => {
-      await chooseStyle(page, 'Barbs');
-      assert(await windStyle(page) === 'Barbs', 'Barbs style did not select');
-      await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
+      assert(await chooseStyle(page, 'Barbs') === 'Barbs', 'Barbs style did not select');
+      await windReady(page, timeoutMs);
       await waitForMatchingRaster(page, timeoutMs);
       await settleFrames(page);
       const canvas = await readWindCanvas(page);
@@ -295,63 +284,46 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(await pause.getAttribute('aria-pressed') === 'false', 'Play wind did not resume trails');
       await group.getByRole('button', { name: 'Barbs', exact: true }).click();
       assert(await windStyle(page) === 'Barbs', 'Barbs style did not reselect');
-      await closeMoreMenu(page);
+      await closeSheet(page);
       await settleFrames(page);
       assert(numericRequests.length === before, `Style changes made ${numericRequests.length - before} numeric requests`);
     });
 
-    await run('ground, AGL and lift heights reuse the resident field', async () => {
-      const root = page.locator('.wind-controls');
-      const rail = page.locator('#wind-height .wind-controls-rail');
-      const scale = rail.locator('.wind-controls-scale');
-      const range = rail.getByRole('slider', { name: 'Wind height' });
+    await run('surface, AGL and lift heights reuse the resident field', async () => {
+      const column = page.locator('.u2-wind'), range = column.getByRole('slider', { name: 'Wind height' });
       const before = numericRequests.length;
-      await openWindHeight(page);
-      await rail.getByRole('button', { name: 'Ground', exact: true }).click();
-      assert(await scale.getAttribute('data-height') === 'surface', 'Ground height did not select');
-      await range.evaluate(element => {
-        const input = element as HTMLInputElement;
-        input.value = '8';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      assert(await scale.getAttribute('data-height') === 'fixed', 'AGL height did not select');
-      assert(await range.inputValue() === '8', 'AGL range did not retain 3000 m');
+      await column.getByRole('button', { name: 'Wind at the surface', exact: true }).click();
+      assert(await range.getAttribute('aria-valuenow') === '0', 'The surface did not select');
+      await range.focus();
+      for (let step = 0; step < 8; step++) await page.keyboard.press('ArrowUp');
+      assert(await range.getAttribute('aria-valuenow') === '8', 'Eight steps up did not reach the eighth rung');
       assert((await range.getAttribute('aria-valuetext'))?.includes('AGL') === true, 'AGL value text is missing');
-      await rail.getByRole('button', { name: /^Top of lift/ }).click();
-      assert(await scale.getAttribute('data-height') === 'lift', 'Top of lift height did not select');
-      assert(await range.inputValue() === '9', 'Top of lift did not park the thumb at the top');
-      await rail.getByRole('button', { name: 'Ground', exact: true }).click();
-      assert(await range.inputValue() === '0', 'Ground did not park the thumb at the bottom');
-      assert(await page.locator('#wind-height > summary.wind-chip').getAttribute('aria-label') === 'Wind height: ground', 'Wind height chip does not read ground');
-      assert(await root.getAttribute('data-visible') !== null, 'Wind visibility changed with height selection');
+      assert(await column.locator('.u2-wind-pill').isVisible(), 'The pill does not show a height between the ends');
+      await column.getByRole('button', { name: 'Wind at top of lift', exact: true }).click();
+      assert(await range.getAttribute('aria-valuenow') === await range.getAttribute('aria-valuemax'), 'Top of lift did not select the top of the ladder');
+      await column.getByRole('button', { name: 'Wind at the surface', exact: true }).click();
+      assert(await range.getAttribute('aria-valuetext') === 'Surface', 'The height does not read Surface');
+      assert(await column.getAttribute('data-off') === null, 'Wind visibility changed with height selection');
       await settleFrames(page);
       assert(numericRequests.length === before, `Height changes made ${numericRequests.length - before} numeric requests`);
     });
 
-    await run('wind style menu stays clear without scrolling', async () => {
+    await run('the Layers sheet opens without moving the wind switch or scrolling', async () => {
       const trigger = page.locator('#toggle-wind');
-      await setPopover(page, '#wind-height', false);
       const beforeTrigger = await trigger.boundingBox();
       const beforeScroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
       const group = await openWindStyle(page);
       const afterTrigger = await trigger.boundingBox();
       const afterScroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
-      assert(JSON.stringify(beforeTrigger) === JSON.stringify(afterTrigger), 'Opening the ⋯ menu moved the wind toggle');
-      assert(afterScroll.x === beforeScroll.x && afterScroll.y === beforeScroll.y, 'Opening the ⋯ menu scrolled the page');
-      const triggerRect = rectOf(afterTrigger, 'Wind toggle');
-      const menuRect = rectOf(await page.locator('#more-menu .more-pop').boundingBox(), '⋯ menu');
+      assert(JSON.stringify(beforeTrigger) === JSON.stringify(afterTrigger), 'Opening the Layers sheet moved the wind switch');
+      assert(afterScroll.x === beforeScroll.x && afterScroll.y === beforeScroll.y, 'Opening the Layers sheet scrolled the page');
+      const sheetRect = rectOf(await page.locator('#layers-sheet').boundingBox(), 'Layers sheet');
       const groupRect = rectOf(await group.boundingBox(), 'Wind style row');
-      assert(!intersects(menuRect, triggerRect), '⋯ menu overlaps the wind toggle');
-      assert(groupRect.top >= menuRect.top - 0.5 && groupRect.bottom <= menuRect.bottom + 0.5, 'Wind style row is outside the ⋯ menu');
+      assert(groupRect.top >= sheetRect.top - 0.5 && groupRect.bottom <= sheetRect.bottom + 0.5, 'Wind style row is outside the Layers sheet');
       const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
-      assert(menuRect.left >= 0 && menuRect.right <= viewport.width, '⋯ menu crosses the viewport edge');
-      assert(menuRect.bottom <= viewport.height, '⋯ menu crosses the bottom viewport edge');
-      const railColumn = await page.locator('#right-rail').boundingBox();
-      if (railColumn) assert(!intersects(menuRect, rectOf(railColumn, 'Right column')), '⋯ menu overlaps the right column');
-      const timelineBox = await page.locator('.ct-track').boundingBox();
-      if (timelineBox) assert(!intersects(menuRect, rectOf(timelineBox, 'Timeline')), '⋯ menu overlaps the timeline');
-      await closeMoreMenu(page);
+      assert(sheetRect.left >= 0 && sheetRect.right <= viewport.width, 'The Layers sheet crosses the viewport edge');
+      assert(sheetRect.bottom <= viewport.height, 'The Layers sheet crosses the bottom viewport edge');
+      await closeSheet(page);
     });
 
     await run('point card, Windgram and close preserve marker lifecycle', async () => {
@@ -399,19 +371,17 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(!(await marker.isVisible()), 'Point marker dot remained visible after the close buttons');
     }, false);
 
-    await run('unit switch updates map wind labels', async () => {
-      const unit = page.locator('.wind-controls-unit');
-      // Role queries skip the closed chip's content.
-      const range = page.locator('#wind-height .wind-controls-range');
+    await run('unit switch updates the wind height label', async () => {
+      const column = page.locator('.u2-wind'), range = column.getByRole('slider', { name: 'Wind height' }), unit = column.locator('.u2-wind-pill > span');
       const before = numericRequests.length;
+      await range.focus();
+      await page.keyboard.press('ArrowUp');
       await setUnits(page, 'metric');
-      assert((await unit.textContent())?.trim() === 'm AGL', 'Metric rail label is not m AGL');
-      const metricValue = await range.inputValue();
+      assert((await unit.textContent())?.trim() === 'm AGL', 'The metric height does not read m AGL');
+      const metricValue = await range.getAttribute('aria-valuenow');
       await setUnits(page, 'imperial');
-      await openWindHeight(page);
-      assert((await unit.textContent())?.trim() === 'ft AGL', 'Imperial rail label is not ft AGL');
-      assert(await range.inputValue() === metricValue, 'Unit switch changed the physical height');
-      await setPopover(page, '#wind-height', false);
+      assert((await unit.textContent())?.trim() === 'ft AGL', 'The imperial height does not read ft AGL');
+      assert(await range.getAttribute('aria-valuenow') === metricValue, 'Unit switch changed the physical height');
       await settleFrames(page);
       assert(numericRequests.length === before, `Unit changes made ${numericRequests.length - before} numeric requests`);
     });
@@ -427,15 +397,13 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       const imperial = await pointWind(page, 'mph', timeoutMs);
       assert(!imperial.includes('km/h'), `Point wind is not imperial: ${imperial}`);
     }, false);
-    await setPopover(page, '#more-menu', false);
+    await closeSheet(page);
     await closePointIfOpen(page);
     await setUnits(page, 'metric');
 
     await run('time change redraws wind for the selected hour', async () => {
-      if (await windStyle(page) !== 'Barbs') {
-        await chooseStyle(page, 'Barbs');
-      }
-      await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
+      await chooseStyle(page, 'Barbs');
+      await windReady(page, timeoutMs);
       await settleFrames(page);
       const mapEl = page.locator('#map');
       const mapBox = await mapEl.boundingBox();
@@ -447,58 +415,34 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         height: Math.round(mapBox.height * 0.5)
       };
       const beforePixels = await page.screenshot({ clip });
-      const track = page.locator('.ct-track');
-      const selected = await track.getAttribute('aria-valuenow');
-      const max = Number(await track.getAttribute('aria-valuemax'));
+      const tape = page.locator('#compact-timeline [role="slider"]');
+      const selected = await tape.getAttribute('aria-valuenow');
+      const max = Number(await tape.getAttribute('aria-valuemax'));
       // Step one frame, then check the map redrew.
-      await track.focus();
+      await tape.focus();
       await page.keyboard.press(Number(selected) >= max ? 'ArrowLeft' : 'ArrowRight');
-      await page.waitForFunction(before => document.querySelector('.ct-track')?.getAttribute('aria-valuenow') !== before, selected, { timeout: timeoutMs });
-      await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
+      await page.waitForFunction(before => document.querySelector('#compact-timeline [role="slider"]')?.getAttribute('aria-valuenow') !== before, selected, { timeout: timeoutMs });
+      await windReady(page, timeoutMs);
       await settleFrames(page);
       const afterPixels = await page.screenshot({ clip });
       assert(Buffer.compare(beforePixels, afterPixels) !== 0, 'Rendered WebGL map pixels did not update on time change');
     });
 
-    await run('320, 390 and 1200 px keep rail, right column, capsule dock and timeline clear', async () => {
-      // Each right-column control other than the wind chip's drop-down, by its box.
-      const column = () => page.evaluate(() => Array.from(document.querySelectorAll('#right-rail > *')).flatMap(el => {
-        const box = (el.id === 'wind-height' ? el.querySelector('summary') : el)?.getBoundingClientRect();
-        return box && box.width > 0 ? [{ id: el.id, left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height }] : [];
-      }));
+    await run('320, 390 and 1200 px keep the wind column, right column, Field dock and Clock clear', async () => {
       for (const width of [320, 390, 1200]) {
         await page.setViewportSize({ width, height: viewportHeight(width) });
-        await setPopover(page, '#wind-height', false);
         await settleFrames(page);
-        const closed = await column();
-        await openWindHeight(page);
-        await settleFrames(page);
-        const opened = await column();
-        assert(JSON.stringify(closed) === JSON.stringify(opened), `${width}px opening #wind-height shifted the right column: ${JSON.stringify(closed)} -> ${JSON.stringify(opened)}`);
-        const chip = opened.find(box => box.id === 'wind-height');
-        assert(chip, `${width}px wind height chip is missing`);
-        const railBox = rectOf(await page.locator('#wind-height .wind-controls-rail').boundingBox(), `${width}px wind rail`);
-        assert(railBox.top >= chip.bottom - 0.5, `${width}px wind rail does not drop below its chip`);
-        for (const box of opened) {
-          if (box.bottom <= chip.bottom + 0.5) assert(!intersects(railBox, box), `${width}px wind rail overlaps #${box.id}`);
-        }
         const layout = await page.evaluate(() => {
           // A named function in this callback is rewritten to call __name, which the page does not define.
           const targets = [
-            ['rail', '#wind-height .wind-controls-rail'],
+            ['column', '.u2-wind-col'],
             ['trigger', '#toggle-wind'],
-            ['dock', '#map-dock'],
-            // The timeline host is `display: contents`; the day chips and hour rail stand in for its box.
-            ['timeline', '.ct-rail'],
-            ['track', '.ct-track'],
-            ['key', '#legend'],
-            ['keyTrigger', '#legend-key-toggle'],
-            ['attribution', '.maplibregl-ctrl-attrib']
+            ['rail', '#right-rail'],
+            ['dock', '#field-row'],
+            ['clock', '#compact-timeline'],
+            ['tape', '#compact-timeline [role="slider"]']
           ] as const;
-          const boxes = {
-            rail: null, trigger: null, dock: null, timeline: null, track: null,
-            key: null, keyTrigger: null, attribution: null
-          } as Record<(typeof targets)[number][0], Rect | null>;
+          const boxes = { column: null, trigger: null, rail: null, dock: null, clock: null, tape: null } as Record<(typeof targets)[number][0], Rect | null>;
           for (const [name, selector] of targets) {
             const el = document.querySelector(selector);
             if (!el) continue;
@@ -508,8 +452,6 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             if (r.width <= 0) continue;
             boxes[name] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
           }
-          const { rail, trigger, dock, timeline, track, key, keyTrigger, attribution } = boxes;
-          const unit = document.querySelector('.wind-controls-unit');
           const windBackings: Array<{ width: number; height: number }> = [];
           let mapBacking: { width: number; height: number } | null = null;
           for (const canvas of Array.from(document.querySelectorAll<HTMLCanvasElement>('#map canvas'))) {
@@ -525,16 +467,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             appTop: document.querySelector('#app')?.getBoundingClientRect().top,
             documentWidth: document.documentElement.scrollWidth,
             bodyWidth: document.body.scrollWidth,
-            rail,
-            trigger,
-            dock,
-            timeline,
-            track,
-            key,
-            keyTrigger,
-            attribution,
+            ...boxes,
             hasStatusDom: Boolean(document.querySelector('#frame-status')),
-            unit: unit ? { scrollWidth: unit.scrollWidth, clientWidth: unit.clientWidth } : null,
             windBackings,
             mapBacking
           };
@@ -542,50 +476,35 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(layout.documentWidth <= layout.innerWidth + 1, `${width}px page has horizontal overflow`);
         assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px body has horizontal overflow`);
         assert(layout.appTop === 0, `${width}px app starts at ${layout.appTop}px`);
-        assert(layout.rail !== null && layout.trigger !== null, `${width}px wind rail or #toggle-wind is missing`);
-        // Day chips (26px) and a 4px gap sit on the 34px hour track (with 44px ::before touch target).
-        // Phone: 28px readout + 8px gap + 64px rail + 12px padding + 2px border = 114.
-        const dockCap = width >= 721 ? 100 : 132;
-        assert(layout.dock !== null && layout.dock.height <= dockCap, `${width}px capsule dock height is ${layout.dock?.height}, cap ${dockCap}`);
-        assert(layout.track !== null && layout.track.top >= layout.dock.top - 0.5 && layout.track.bottom <= layout.dock.bottom + 0.5, `${width}px hour rail is outside the dock`);
-        assert(layout.track.height >= 34, `${width}px hour rail is ${layout.track.height}px tall`);
-        assert(layout.timeline !== null, `${width}px timeline is missing`);
+        assert(layout.column !== null && layout.trigger !== null, `${width}px wind column or #toggle-wind is missing`);
+        assert(layout.dock !== null && layout.clock !== null && layout.tape !== null && layout.rail !== null, `${width}px Field dock, Clock or right column is missing`);
+        assert(layout.tape.height >= 34, `${width}px Clock tape is ${layout.tape.height}px tall`);
         const sized = layout.windBackings.filter(backing => backing.width > 100 && backing.height > 100);
         const parked = layout.windBackings.filter(backing => backing.width === 1 && backing.height === 1);
         const mapDrawsWind = sized.length === 0 && (layout.mapBacking?.width ?? 0) > 100 && (layout.mapBacking?.height ?? 0) > 100;
         assert((sized.length > 0 || mapDrawsWind) && sized.length + parked.length === layout.windBackings.length, `${width}px wind canvas backing is ${layout.windBackings.map(backing => `${backing.width}x${backing.height}`).join(', ')}`);
-        assert(Math.abs(layout.rail.width - 48) <= 1, `${width}px rail width is ${layout.rail.width}`);
-        const expectedHeight = width >= 721 ? 252 : 226;
-        assert(Math.abs(layout.rail.height - expectedHeight) <= 2, `${width}px rail height is ${layout.rail.height}, expected ${expectedHeight}`);
-        for (const [name, rect] of [['rail', layout.rail], ['dock', layout.dock], ['timeline', layout.timeline], ['key', layout.key]] as const) {
-          if (!rect) continue;
+        for (const [name, rect] of [['wind column', layout.column], ['Field dock', layout.dock], ['Clock', layout.clock], ['right column', layout.rail]] as const) {
           assert(rect.left >= -0.5 && rect.right <= layout.innerWidth + 0.5, `${width}px ${name} crosses the viewport edge`);
           assert(rect.top >= -0.5 && rect.bottom <= layout.innerHeight + 0.5, `${width}px ${name} crosses the vertical viewport edge`);
         }
-        assert(!intersects(layout.rail, layout.dock), `${width}px rail overlaps the bottom dock`);
-        if (layout.key) {
-          if (width >= 721) {
-            assert(!intersects(layout.key, layout.timeline), `${width}px key overlaps the timeline`);
-          } else if (layout.track) {
-            assert(!intersects(layout.key, layout.track), `${width}px mobile key chip overlaps the scrub track`);
-          }
-          assert(layout.keyTrigger !== null, `${width}px capsule key trigger is missing`);
-        }
-        // Skipped: MapLibre opens compact attribution across the capsule key at 320px (`key overlaps attribution`).
-
+        assert(!intersects(layout.column, layout.clock), `${width}px wind column overlaps the Clock`);
+        assert(!intersects(layout.column, layout.rail), `${width}px wind column overlaps the right column`);
+        assert(!intersects(layout.column, layout.dock), `${width}px wind column overlaps the Field dock`);
+        assert(!intersects(layout.rail, layout.clock), `${width}px right column overlaps the Clock`);
+        assert(!intersects(layout.dock, layout.clock), `${width}px Field dock overlaps the Clock`);
         assert(layout.hasStatusDom, `${width}px forecast status region is missing`);
-        assert(layout.unit !== null && layout.unit.scrollWidth <= layout.unit.clientWidth + 1, `${width}px rail unit label is clipped`);
-        const timelineFloor = width >= 721 ? 560 : width - 40;
-        assert(layout.timeline.width >= timelineFloor, `${width}px timeline width is ${layout.timeline.width}`);
+        const clockFloor = width >= 761 ? 560 : width - 40;
+        assert(layout.clock.width >= clockFloor, `${width}px Clock width is ${layout.clock.width}`);
       }
 
-      // Open the capsule key popover at 1200 px and verify the opacity slider inside it is accessible and bounded.
+      // Open the Field's key at 1200 px and verify the opacity slider inside it is accessible and bounded.
       await page.setViewportSize({ width: 1200, height: viewportHeight(1200) });
       await settleFrames(page);
-      await page.locator('#legend-key-toggle').click();
+      await page.locator('#layer-picker [aria-pressed="true"]').click();
+      await page.locator('#key-sheet').waitFor({ state: 'visible' });
       const opacityBox = await page.locator('#opacity').boundingBox();
-      assert(opacityBox !== null && opacityBox.width >= 24, 'Capsule key opacity slider is missing when opened');
-      await page.keyboard.press('Escape');
+      assert(opacityBox !== null && opacityBox.width >= 24, 'The opacity slider is missing from the key');
+      await closeSheet(page);
     });
 
     checks.push(...await runCompactViewportSmoke(browser, pageUrl, timeoutMs, pageErrors));

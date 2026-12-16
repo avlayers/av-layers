@@ -3,8 +3,6 @@
 /** The one phone breakpoint: at or below this width the app uses its phone layout. */
 export const PHONE_MAX_WIDTH = 760;
 export const PHONE_MEDIA = `(max-width: ${PHONE_MAX_WIDTH}px)`;
-/** Short landscape screens: a held press's enlarged preview would cover most of the map. */
-export const LOUPE_HIDDEN_MEDIA = '(max-height: 560px)';
 /** A finger is the main pointer. */
 export const COARSE_MEDIA = '(pointer: coarse)';
 /** A finger is the only pointer: phones and tablets (DESIGN.md `touch`). */

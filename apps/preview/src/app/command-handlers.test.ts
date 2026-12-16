@@ -76,7 +76,7 @@ function setupFieldSwitch() {
       camera: { zoneReady: Promise.resolve() },
       channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
       sky: { select: vi.fn(), prepare: vi.fn() },
-      wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
+      wind: { set: windSet, session: { update: vi.fn() } },
       timeline: { cancelGesture: vi.fn() },
       locationController: { clear: locationClear }
     },

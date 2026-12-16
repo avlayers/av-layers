@@ -2,7 +2,7 @@ import { localMs, nextDay } from '@av/client';
 import { starSwatch } from '../layers/bands';
 import { localTimeFromMs, nearestFrameIndexForDay } from '../features/timeline/day-scale';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
-import type { CompactTimeline, CompactTimelineOptions, StarPaint } from '../features/timeline/timeline-controller';
+import type { CompactTimeline, CompactTimelineOptions, StarPaint } from '../features/timeline/timeline-types';
 import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
 import { prefersReducedMotion } from '../platform/layout';
 

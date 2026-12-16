@@ -35,7 +35,7 @@ export async function checkShell(origin: string, api: string, revision: string, 
       read(path => path.startsWith(`/tiles/${model}/`) || path.startsWith(`/v1/models/${model}/runs/`) && path.includes('/data/')),
       open(`/?lat=${lat}&lon=${lon}&z=7&model=${model}`)
     ]);
-    await page.locator('.ct-track').first().waitFor();
+    await page.locator('.ck-track').first().waitFor();
     const base = `/v1/models/${model}/runs/${run}`;
     await Promise.all([
       read(path => path === base), read(path => path === base + '/sample'),

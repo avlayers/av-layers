@@ -13,7 +13,6 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
-import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
 import { overlayStatus } from './notices-model';
 import { fieldOf, referenceOff } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
@@ -274,55 +273,6 @@ const RIM = LIGHTNING_RIM_PX * Math.SQRT2 / LIGHTNING_DIAMOND_PX, BOLT_SPAN = LI
 const DIAMOND_FACE = `0.5,${RIM} ${1 - RIM},0.5 0.5,${1 - RIM} ${RIM},0.5`;
 const DIAMOND_BOLT = `translate(${(1 - BOLT_SPAN) / 2} ${(1 - BOLT_SPAN) / 2}) scale(${BOLT_SPAN})`;
 
-function CapsuleLegendChrome(props: ResolvedDockProps) {
-  const { model } = props;
-  const opacityPct = `${Math.round(props.opacity * 100)}%`;
-  const rangeText = model ? legendRangeSummary(model.stops) : '';
-  const gradient = model ? spectrumGradientCss(model.stops) : 'transparent';
-
-  return (
-    <aside id="legend" class="capsule-legend" hidden={!model}>
-      <div
-        class="capsule-spectrum-lip"
-        data-muted={props.liftVisible && !props.drawsNothing ? undefined : ''}
-        style={{ '--swatch-bg': gradient }}
-        aria-hidden="true"
-      />
-      <div class="capsule-inline-controls">
-        <details id="legend-key" class="pop ribbon-key capsule-key">
-          <summary id="legend-key-toggle" class="capsule-key-trigger" title={props.drawsNothing ? props.fieldNote : 'Layer key and opacity'} aria-label={`Layer key${rangeText ? ` ${rangeText}` : ''}${props.drawsNothing ? `, ${props.fieldNote}` : ''}, opacity ${opacityPct}`}>
-            {/* The layer's own colour ramp is the icon; the label lives in aria-label and the tooltip. */}
-            <span class="capsule-key-swatch" style={{ '--swatch-bg': gradient }} aria-hidden="true" />
-          </summary>
-          <LayerKeyBody {...props} />
-        </details>
-        {(
-          // Both references stay visible with the active one filled, so it reads as a two-way switch; off the Lift field it stays, dimmed.
-          <div class="capsule-ref-seg" role="group" aria-label="Altitude reference">
-            {props.referenceOff ? <span id="reference-off" class="sr-only">{props.referenceOff}</span> : null}
-            {(['agl', 'msl'] as const).map(reference => (
-              <button
-                key={reference}
-                type="button"
-                class="capsule-ref-option"
-                aria-pressed={props.reference === reference}
-                aria-disabled={props.referenceOff ? 'true' : undefined}
-                aria-describedby={props.referenceOff ? 'reference-off' : undefined}
-                disabled={props.disabled}
-                title={props.referenceOff ?? (reference === 'agl' ? 'Above ground level (A)' : 'Above mean sea level (A)')}
-                onPointerEnter={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onFocus={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onPointerDown={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onClick={() => { if (props.referenceOff) props.onHint?.(props.referenceOff); else if (props.reference !== reference) props.onReference(reference); }}
-              >{reference.toUpperCase()}</button>
-            ))}
-          </div>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 let legendCache: {
   build: PinnedBuild;
   layer: LayerId;
@@ -406,26 +356,4 @@ function dockProps(store: PreviewStore, commands: PreviewCommands): ResolvedDock
 /** The layer key alone (ramp stops, opacity, notes, the overlay keys), for a host with its own trigger. */
 export function LayerKey({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   return <LayerKeyBody {...dockProps(store, commands)} />;
-}
-
-/** The map scale, the layer key, AGL/MSL, the timeline host and, while the Windgram is open, its bar and day switch. */
-export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, resolved = dockProps(store, commands);
-  const expanded = store.view.point.value.expanded;
-
-  return (
-    <div id="map-controls" class="map-controls">
-      <div id="map-dock" class="map-dock">
-        <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${resolved.scaleWidth}px` }}>{resolved.scaleText}</p>
-        <CapsuleLegendChrome {...resolved} />
-        {/* The Windgram fills this with its bar (Models, back to Top of Lift, key). */}
-        <div id="windgram-bar" class="windgram-bar" hidden={!expanded} />
-        <DayViewSwitch mode={intent.pointViewMode} hidden={!expanded} onMode={commands.setPointViewMode} />
-        <footer class="timebar">
-          <div id="compact-timeline" class="compact-timeline-host" />
-        </footer>
-        <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={resolved.quality}>{resolved.frameStatus}</p>
-      </div>
-    </div>
-  );
 }

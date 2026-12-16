@@ -24,7 +24,7 @@ function fieldRamp(store: PreviewStore, field: Choice): string | null {
   return legend ? spectrumGradientCss(legend.stops) : null;
 }
 
-/** The chosen Field's ramp along the Clock's top edge, low to high, as on today's dock; faint while the Field is hidden. */
+/** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden. */
 export function ClockRamp({ store }: { store: PreviewStore }) {
   const intent = store.view.intent.value, fill = fieldRamp(store, intent.requestedLayer ?? 'lift');
   return <i class="u2-clock-ramp" data-muted={intent.liftVisible && !intent.peeking ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;

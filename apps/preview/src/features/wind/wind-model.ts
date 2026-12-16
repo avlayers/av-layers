@@ -5,7 +5,7 @@ import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 export type { WindReference };
 export type WindStyle = 'trails' | 'barbs' | 'hybrid';
 export type WindHeight = 'surface' | number | 'lift';
-export type WindUnits = 'metric' | 'imperial';
+type WindUnits = 'metric' | 'imperial';
 export type WindStatus = 'ready' | 'loading' | 'unavailable' | 'below-terrain';
 
 export interface WindControlState {
@@ -33,7 +33,7 @@ const METRES_PER_FOOT = 0.3048;
 const isWindStyle = (value: unknown): value is WindStyle => WIND_STYLES.includes(value as WindStyle);
 const isWindReference = (value: unknown): value is WindReference => value === 'agl' || value === 'msl';
 
-export function snapWindHeight(value: unknown, reference: WindReference = 'agl'): number | undefined {
+function snapWindHeight(value: unknown, reference: WindReference = 'agl'): number | undefined {
   const stops = windStopsFor(reference);
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? stops.reduce((best, stop) => Math.abs(stop - value) < Math.abs(best - value) ? stop : best)

@@ -381,36 +381,8 @@
       --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
     }
     .app:has(.point-card:not([hidden], [data-collapsed])) { --row-clearance: var(--dock-clearance, 200px); }
-    .app:has(.point-card:not([hidden], [data-collapsed])) .field-row { display: none; }
-    .point-summary {
-      left: max(8px, env(safe-area-inset-left));
-      /* In from the right edge where its top would reach the right column. */
-      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-clearance, var(--summary-height)) + 8px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
-      top: auto;
-      bottom: calc(var(--row-clearance) + 4px);
-      width: auto;
-      height: var(--summary-height);
-      padding-bottom: 5px;
-      transform: none;
-    }
-    .point-summary .point-summary-tail { display: none; }
     .point-cue { top: auto; bottom: calc(100% + 4px); }
     .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
-    /*
-     * The card and its ✕ stay clear of the right column: under it while that leaves 300 px, else beside it at full height.
-     * `--card-beside` (on `.app` above, for the toasts too) is 0 under the column and large beside it.
-     */
-    .point-card {
-      --card-height: min(56dvh, 100dvh - var(--row-clearance) - 64px, max(var(--card-room), var(--card-beside)));
-      --av-wg-chart-max-height: min(390px, max(130px, var(--card-height) - 52px));
-      top: auto;
-      left: max(8px, env(safe-area-inset-left));
-      right: max(8px, env(safe-area-inset-right), min(var(--card-beside), var(--rail-inset) + 8px));
-      bottom: calc(var(--row-clearance) + 4px);
-      width: auto;
-      margin-inline: 0;
-      max-height: var(--card-height);
-    }
     /* ←, ✕, ★ and ⓘ keep inside the screen's edge. */
     .point-card-back { left: -4px; }
     .point-card-close { right: -4px; }

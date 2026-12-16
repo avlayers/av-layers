@@ -64,7 +64,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
         rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
       for (const channel of live.channels) channel.update(display);
-      live.wind?.syncHostVisibility();
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
     },
@@ -240,7 +239,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     setUnits(units) {
       writer.intent({ units });
       ctx.startup.preferences.setUnits(units);
-      live.wind?.setUnits(units);
       ops.syncChannels();
       live.point?.relabel(units);
       ops.updateScale(); live.point?.feature.syncSelection();

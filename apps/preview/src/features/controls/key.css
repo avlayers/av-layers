@@ -1,6 +1,5 @@
 @layer features {
   /* The Key popover above the dock: opacity, AGL/MSL, the colour scale and the overlay keys. */
-  .capsule-legend[hidden] { display: none; }
   .ribbon-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ribbon-scale { display: flex; height: 23px; padding-top: 2px; }
   .ribbon-stop { flex: 1 1 0; position: relative; min-width: 0; }
@@ -10,7 +9,6 @@
   .ribbon-stop span:last-child { position: absolute; top: 10px; left: 0; font-size: 0.56rem; line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .ribbon-stop:last-child span:last-child { left: auto; right: 0; }
   .ribbon-scale[data-banded] .ribbon-stop:last-child span:last-child { left: 0; right: auto; }
-  .ribbon-key { font-size: 0.75rem; line-height: 1.4; }
   .ribbon-key-body {
     left: 0;
     bottom: calc(100% + 8px);
@@ -19,8 +17,6 @@
     max-height: min(62dvh, 420px, calc(100dvh - var(--dock-clearance, 0px) - 16px));
     padding: 10px 11px;
   }
-  .ribbon-key p { margin: 0 0 7px; font-size: 0.72rem; }
-  .ribbon-key p:last-child { margin-bottom: 0; }
   .mini-scale-block { margin: 6px 0 8px; padding-top: 6px; border-top: 1px solid var(--av-border-subtle); }
   .mini-scale-block .mini-scale-label { margin: 0 0 4px; font-size: 0.66rem; font-weight: 650; color: var(--av-text-muted); }
   .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px; }

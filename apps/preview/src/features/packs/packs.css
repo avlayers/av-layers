@@ -129,5 +129,5 @@
    */
   .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
   [data-packs] :is(.map-controls, .topbar) { display: none; }
-  [data-packs] :is(.peek-button, .wind-height, .route-button, .shortcut-help) { visibility: hidden; }
+  [data-packs] :is(.peek-button, .route-button, .shortcut-help) { visibility: hidden; }
 }

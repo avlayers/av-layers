@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import type { DayPreviewSource } from '../features/timeline/day-previews';
+import type { DayPreviewSource } from '../features/timeline/timeline-types';
 import { createTapeTimeline } from './clock';
 
 const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 13, CENTRE = 195;

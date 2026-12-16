@@ -6,7 +6,7 @@ import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { Glyph, type GlyphId } from '../ui/glyphs';
 
 /** One thing on the screen: its mark as drawn there (a glyph, or the text it carries), its name and its keys. */
-export interface HelpRow {
+interface HelpRow {
   readonly glyph?: GlyphId; readonly mark?: string; readonly name: string; readonly keys?: string;
   /** Reached by its keys alone, so a touch screen leaves the row out. */
   readonly keyed?: true;

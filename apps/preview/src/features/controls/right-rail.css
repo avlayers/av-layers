@@ -1,39 +1,29 @@
 @layer features {
-  /* The right column: the north compass beside its top, search, locate, peek, route, `?`, wind height. `--rail-inset` is the room it takes from the right edge. */
+  /* The right column: the north compass beside its top, search, zoom, Settings and Help (shell.css places and sizes it). `--rail-inset` is the room it takes from the right edge. */
   .app { --rail-inset: calc(max(12px, env(safe-area-inset-right)) + 56px); }
   .right-rail {
     position: absolute;
     z-index: var(--av-z-chrome);
-    top: 12px;
-    right: max(12px, env(safe-area-inset-right));
-    width: 48px;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
     pointer-events: none;
   }
   .right-rail > * { pointer-events: auto; }
-  .wind-controls-host[hidden] { display: none; }
 
-  /* The column's buttons share one size; the wind chip is a little taller for its height label. */
+  /* The column's buttons share one size. */
   .rail-button, .north-compass {
-    position: relative; display: grid; place-items: center; width: 48px; height: 34px; padding: 0; list-style: none;
+    position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; list-style: none;
     border: 1px solid var(--av-border); border-radius: 8px;
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text); cursor: pointer;
   }
   .rail-button::-webkit-details-marker { display: none; }
-  /* Coarse-pointer and phone widths: 48×42 px buttons with 4 px gap give a 46 px exclusive vertical pitch. */
-  @media (max-width: 760px), (pointer: coarse) {
-    .right-rail { gap: 4px; }
-    .rail-button { height: 42px; }
-  }
   @media (hover: hover) { :is(.rail-button, .north-compass, .map-zoom-btn):hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
-  .rail-button[aria-pressed="true"], [open] > .rail-button:not(.wind-chip) { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
+  .rail-button[aria-pressed="true"], [open] > .rail-button { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
   /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */
   .north-compass {
-    position: absolute; top: 0; right: calc(100% + 6px); width: 34px; border-radius: 50%; color: var(--av-text-muted);
+    position: absolute; top: 0; right: calc(100% + 6px); width: 34px; height: 34px; border-radius: 50%; color: var(--av-text-muted);
     opacity: 0; visibility: hidden; transition: opacity 250ms 300ms, visibility 0s 550ms;
   }
   .north-compass[data-shown] { opacity: 1; visibility: inherit; transition: opacity 150ms; }
@@ -42,25 +32,12 @@
   .compass-north { fill: var(--av-hazard); }
   .locate[aria-busy="true"] svg { animation: location-search 1.2s linear infinite; }
   @keyframes location-search { to { transform: rotate(360deg); } }
-
-  .wind-chip { height: 46px; align-content: center; gap: 1.5px; }
-  .wind-chip-height { font-size: 0.66rem; font-weight: 750; letter-spacing: 0.02em; line-height: 1; }
-  .wind-chip-ref { font-size: 0.46rem; font-weight: 750; letter-spacing: 0.04em; line-height: 1; color: var(--av-text-muted); }
-  .wind-height { position: relative; }
-  .wind-height[hidden] { display: none; }
-  .wind-height[data-dimmed] > .wind-chip { color: var(--av-text-muted); }
-  .wind-height[open] > .wind-chip { border-color: var(--av-accent); box-shadow: 0 0 0 1px var(--av-accent), var(--av-shadow-card); }
-  /* The height slider drops down under the chip, over the map: nothing in the column moves. */
-  .wind-pop { position: absolute; z-index: var(--av-z-pop); top: calc(100% + 6px); right: 0; }
-  /* Short and on its side, the slider opens beside the column from its top, so it ends above the screen's foot. */
-  @media (max-height: 560px) and (orientation: landscape) { .wind-height { position: static; } .wind-pop { top: 0; right: calc(100% + 6px); } }
   .right-rail:has([open], .site-search-panel) { z-index: var(--av-z-open); }
 
   /* Desktop-only +/− map zoom control; touch devices pinch. */
   .map-zoom {
-    display: flex; flex-direction: column; width: 48px;
-    border: 1px solid var(--av-border); border-radius: 8px;
-    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
+    display: flex; flex-direction: column; width: 44px; border-radius: 14px;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
   }
   .map-zoom-btn {
     display: grid; place-items: center; width: 100%; height: 32px; padding: 0;
@@ -72,17 +49,10 @@
   .map-zoom-btn:last-child::before { top: 0; }
   @media (max-width: 760px), (hover: none) and (pointer: coarse) { .map-zoom { display: none; } }
 
-  /* The `?` shortcut list at the foot of the column, opening leftwards. Touch-only screens have no keys. */
+  /* Help at the foot of the column. Touch-only screens have no keys. */
   .shortcut-help { position: relative; }
   .shortcut-help-toggle { font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); }
   @media (hover: none) and (pointer: coarse) { .shortcut-help { display: none; } }
-  .shortcut-help-body {
-    right: calc(100% + 8px); top: 0; width: min(300px, calc(100vw - 80px));
-    max-height: min(520px, calc(100dvh + 22px - var(--rail-clearance, 0px))); padding: 10px 12px; font-size: 0.75rem;
-  }
-  .shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
-  .shortcut-help-body dl { margin: 6px 0 0; display: grid; gap: 3px; }
-  .shortcut-help-body dl > div { display: grid; grid-template-columns: 104px 1fr; gap: 6px; align-items: baseline; }
-  .shortcut-help-body dl > div[data-off] { opacity: var(--av-disabled); }
-  .shortcut-help-body dt, .shortcut-help-body dd { margin: 0; }
+  /* A download that stopped short marks Settings until it is retried. */
+  .packs-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border: 2px solid var(--av-surface-popover); border-radius: 50%; background: var(--av-text-warn); }
 }

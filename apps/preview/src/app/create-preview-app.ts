@@ -1,5 +1,5 @@
 import { computed, effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -9,7 +9,6 @@ import { createLocationController } from '../features/location/location-controll
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
 import { installNorthCompass } from '../features/map/north-compass';
-import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import type { ChannelView, MapChannel } from '../channels/channel';
 import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
@@ -23,7 +22,8 @@ import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
 import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
-import { createCompactTimeline } from '../features/timeline/timeline-controller';
+import { createTapeTimeline } from '../shell/clock';
+import { hoverHtml } from '../shell/hover';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
 import { createRailStars } from './rail-stars';
@@ -86,10 +86,6 @@ export function createPreviewApp(options: {
   routePlanner?: () => Promise<RoutePlannerModule>;
   /** Where a bare first visit opens (`first-visit.ts`). */
   firstVisit?: FirstVisitArea | null;
-  /** Another timeline for `#compact-timeline`; the compact rail by default. */
-  timeline?: typeof createCompactTimeline;
-  /** The hover readout's markup from the Field and wind under the pointer; the Field's value alone by default. */
-  hover?: (parts: ReturnType<typeof reticleParts>, units: UnitSystem) => string;
 } = {}): PreviewApp {
   const ctx = createPreviewContext(options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
@@ -138,7 +134,7 @@ export function createPreviewApp(options: {
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
-    for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
+    if (!root.querySelector('#compact-timeline')) throw new Error('Missing element #compact-timeline');
     let map: maplibregl.Map;
     try { map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true }); }
     catch (error) {
@@ -171,7 +167,7 @@ export function createPreviewApp(options: {
     let sites: SitesChannel | null = null;
     let readout: MapReadout | null = null, reticle: MapReticle | null = null;
     const wind = live.wind = createWindWiring({
-      root, map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
+      map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
       raster: () => live.overlay,
       sky: () => live.sky,
@@ -300,10 +296,9 @@ export function createPreviewApp(options: {
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
     /** The wind drawn on the map at the rail height, or null while it is hidden or not ready for the shown hour. */
     const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
-    const hover = options.hover;
     readout = installMapReadout(map, {
       read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards,
-      html: hover && ((reading, lat, lon) => hover(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units))
+      html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units)
     });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
@@ -332,13 +327,6 @@ export function createPreviewApp(options: {
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
 
-    /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */
-    const previewCard = (index: number) => {
-      const current = ctx.build(), requested = view.overlay.value.requested, frame = current ? renderedFrames(current.manifest)[index] : undefined;
-      return current && frame && requested?.build === current && ctx.intent().liftVisible ? { build: current, layer: requested.layer, frame: frame.id } : null;
-    };
-    const geography = createPreviewGeography(map, () => ctx.intent().theme, () => live.timeline?.refreshPreviews?.(), () => ctx.intent().liftVisible);
-    ctx.lifecycle.signal.addEventListener('abort', () => geography.destroy(), { once: true });
     let preferredIndices: readonly number[] = [];
     const applyPreferred = (indices: readonly number[]) => {
       preferredIndices = indices;
@@ -351,7 +339,7 @@ export function createPreviewApp(options: {
       live.sky?.preferFrames(intent.frames);
       convergence.preferFrames(intent.frames);
     };
-    live.timeline = (options.timeline ?? createCompactTimeline)(root.querySelector<HTMLElement>('#compact-timeline')!, {
+    live.timeline = createTapeTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
       onSelect: (index, mode = 'replace') => {
@@ -367,20 +355,8 @@ export function createPreviewApp(options: {
       // A marked chip opens where the rail read its mark, so its Windgram shows the same change.
       onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? railStars.sampled() : undefined)).catch(() => {}); },
       onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
-      // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
+      // The hours the Clock shows, so their pictures are prepared first.
       preview: {
-        draw(index, target, width, height) {
-          const card = previewCard(index);
-          if (!card) return 'unavailable';
-          geography.drawBase(target, width, height);
-          const drawn = overlay.drawPreview(card.build, card.layer, card.frame, target, width, height);
-          if (drawn === 'ready') geography.drawLines(target, width, height);
-          return drawn;
-        },
-        key(index) {
-          const card = previewCard(index), surface = card ? overlay.previewKey(card.build, card.layer, card.frame) : null;
-          return surface === null ? null : `${card!.build.manifest.buildId}|${surface}|${ctx.intent().theme}|${geography.version}`;
-        },
         prefer(indices) { applyPreferred(indices); }
       }
     });

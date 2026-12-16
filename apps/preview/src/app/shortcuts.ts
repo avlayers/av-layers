@@ -66,7 +66,7 @@ export function installShortcuts(options: ShortcutOptions): void {
     if (!popover) return;
     popover.open = !popover.open;
     // The help list takes focus itself, so a stray Space cannot flip its switch.
-    if (popover.open) (popover.querySelector<HTMLElement>('.shortcut-help-body, [aria-pressed="true"], button, input') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
+    if (popover.open) (popover.querySelector<HTMLElement>('[aria-pressed="true"], button, input') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
   };
   /** Single-character shortcuts; true when the key was one. */
   const character = (event: KeyboardEvent): boolean => {

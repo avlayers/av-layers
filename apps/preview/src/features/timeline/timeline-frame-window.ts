@@ -1,17 +1,19 @@
 import { sunriseSunsetInRange } from '@av/solar';
-import { zoneDateKey } from '@av/client';
+import { localMs, nextDay, zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
-import { buildHourScale, localMs, nextDay, type DayLight, type HourScale } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
 import type { OutlookLabel } from './timeline-outlook';
-import type { StarPaint } from './timeline-view';
+import type { StarPaint } from './timeline-types';
 import { lruSet } from '../../platform/lru';
 
 /**
  * The frames the timeline offers, grouped into local days, with the selected frame, the frame last
  * delivered to the scene, and the map centre that places each day's night caps.
  */
-export interface FrameWindow {
+/** A day's sunrise and sunset, in ms. */
+interface DayLight { readonly sunrise: number; readonly sunset: number }
+
+interface FrameWindow {
   readonly frames: readonly TimelineFrame[];
   /** Each frame's valid time in ms, ascending with `frames`. */
   readonly framesMs: readonly number[];
@@ -54,7 +56,6 @@ export interface FrameWindow {
   centerKey(): string;
   /** Sunrise and sunset at the centre on `day`; null when the whole day is open (polar, or no centre). */
   dayLight(day: string): DayLight | null;
-  hourScale(width: number): HourScale;
   clearSolar(): void;
 }
 
@@ -154,10 +155,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
         ? { sunrise: Math.max(start, span.sunrise), sunset: Math.min(end, span.sunset) } : null;
       lruSet(lightCache, key, light, SOLAR_CACHE_DAYS);
       return light;
-    },
-    hourScale(width) {
-      const selected = win.selectedIndex >= 0 ? framesMs[win.selectedIndex] ?? null : null;
-      return buildHourScale(width, days, timeZone, win.dayLight, framesMs, selected);
     },
     clearSolar: () => { lightCache.clear(); }
   };

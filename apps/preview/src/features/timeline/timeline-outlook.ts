@@ -1,9 +1,8 @@
-import { classifyForecastDays, outlookDayFigure, outlookDayName, zoneClock, type OutlookShift, type OutlookShiftKit } from '@av/client';
+import { classifyForecastDays, outlookDayFigure, outlookDayName, zoneClock, type OutlookShift, nextDay, type OutlookShiftKit } from '@av/client';
 import type { DayGroup } from './day-scale';
-import { nextDay } from './hour-scale';
 import type { Chip } from './timeline-frame-window';
 import type { TimelineFrame } from './timeline-model';
-import type { StarPaint } from './timeline-view';
+import type { StarPaint } from './timeline-types';
 
 /** A regional day whose afternoon the map covers holds a frame at or after this local minute (16:00). */
 const COVERED_MINUTE = 16 * 60;

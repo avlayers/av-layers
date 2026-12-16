@@ -9,9 +9,3 @@ export function spectrumGradientCss(stops: readonly LegendStop[]): string {
   });
   return `linear-gradient(90deg, ${parts.join(', ')})`;
 }
-
-export function legendRangeSummary(stops: readonly LegendStop[]): string {
-  const labeled = stops.map(stop => stop.label.trim()).filter(Boolean);
-  if (labeled.length >= 2) return `${labeled[0]}–${labeled.at(-1)}`;
-  return labeled[0] ?? '';
-}

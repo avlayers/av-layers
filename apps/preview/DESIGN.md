@@ -17,6 +17,7 @@ both pages:
 | `base` | focus ring, element defaults, reduced motion | `styles/base.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
 | `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
+| `shell` | where the views sit on screen and the shell's own controls | `shell/shell.css` |
 | `utilities` | single-purpose classes (`.glass`, `.sr-only`) | `styles/utilities.css` |
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
@@ -46,7 +47,7 @@ islands write the same markup. A primitive lands with its first caller.
 |---|---|---|---|
 | Glyph | `svg.glyph` from [`ui/glyphs.ts`](src/ui/glyphs.ts) | `width`, `height` | `aria-hidden` |
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
-| Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into; the wind slider brings its own surface | `open` |
+| Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into | `open` |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
@@ -113,9 +114,9 @@ with `:has([open])`. Chrome keeps clear of the right column with
   and calls `PreviewCommands`. `app.tsx` only lays the views out.
 - DOM side effects of a choice (closing its popover) belong to the dismiss
   stack.
-- Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
-  `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`, `north-compass.ts`) stay imperative where
-  per-frame cost matters. Only the first five set `innerHTML`
+- Imperative islands (`shell/clock.ts`, `map-reticle.ts`, `map-readout.ts`,
+  `route-editor.ts`, `north-compass.ts`) stay imperative where
+  per-frame cost matters. Only `map-reticle.ts`, `map-readout.ts` and `route-editor.ts` set `innerHTML`
   ([ESLint](../../eslint.config.mjs)).
 
 ## Rules

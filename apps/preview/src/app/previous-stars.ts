@@ -1,5 +1,5 @@
 import { comparableRuns, outlookShiftKit as kit, pointHourStars, previousRun, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
-import type { StarPaint } from '../features/timeline/timeline-controller';
+import type { StarPaint } from '../features/timeline/timeline-types';
 import { lruSet } from '../platform/lru';
 
 /** The previous run's stars at one place, beside the build they compare with (`StarPaint.previous`). */

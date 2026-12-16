@@ -6,18 +6,15 @@ import './features/install/capture';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
-import { ui2Enabled } from './ui2/flag';
 import './styles/index.css';
 import './ui/toast.css';
 import './ui/switch.css';
 import './app-layout.css';
 import './features/controls/model-picker.css';
-import './features/controls/field-row.css';
 import './features/controls/right-rail.css';
 import './features/sites/site-search.css';
 import './features/location/location.css';
 import './features/controls/dock.css';
-import './features/controls/key.css';
 import './features/point/point-card.css';
 import './features/lift-map/reticle.css';
 
@@ -58,12 +55,8 @@ try {
   const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
   const handoff = startDiscovery(services, model, autoHint, queryRun(params));
   // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
-  // The redesigned shell (`?ui=2`) loads in place of the current one, with its Clock as the timeline.
-  const ui2 = ui2Enabled(params);
-  if (ui2) root.dataset.ui = '2';
   const [[createPreviewApp, App], firstVisit] = await Promise.all([
-    ui2 ? import('./ui2').then(module => [module.createPreviewApp2, module.App2] as const)
-      : Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./app').then(module => module.App)]),
+    Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./shell/app').then(module => module.App)]),
     bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
   const app = createPreviewApp({
     services, handoff, firstVisit,

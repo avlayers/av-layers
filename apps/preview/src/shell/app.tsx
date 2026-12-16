@@ -1,6 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
-import { Freshness } from '../app';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
 import { DayViewSwitch } from '../features/controls/bottom-dock';
@@ -16,9 +15,13 @@ import { SiteSearch } from '../features/sites/site-search-box';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 import { ClockRamp, FieldDock } from './field-dock';
-import { HelpSheet, KeySheet, LayersSheet, SettingsSheet } from './sheets';
 import { WindColumn } from './wind-column';
-import './ui2.css';
+import './shell.css';
+
+/** The run's freshness for screen readers; its own component, so a notices change re-renders only this line. */
+function Freshness({ store }: { store: PreviewStore }) {
+  return <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>;
+}
 
 type SheetId = 'layers' | 'key' | 'settings' | 'help';
 /** A drag on the Place sheet's grip this far switches between the glance and the charts. */
@@ -26,7 +29,7 @@ const GRIP_PX = 24;
 
 /**
  * The conventional settings gear: Feather's `settings` outline (MIT, THIRD_PARTY_NOTICES.txt). Drawn here and not in the
- * glyph table, which both entry pages load, until this shell is the default.
+ * glyph table, which the launch pages load too.
  */
 const Gear = () => (
   <svg class="glyph" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -37,7 +40,7 @@ const Gear = () => (
 
 /**
  * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key opens
- * `#shortcut-help` as it does today's list (shortcuts.ts), and that opens the Help sheet.
+ * `#shortcut-help` (shortcuts.ts), and that opens the Help sheet.
  */
 function TopRight({ store, commands, help, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; onSettings: () => void; onHelp: (open: boolean) => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
@@ -78,7 +81,7 @@ function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewC
   );
 }
 
-/** The Place sheet: today's point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
+/** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
 function PlaceSheet({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, intent = store.view.intent.value;
   const grip = useRef<{ y: number; id: number } | null>(null);
@@ -125,14 +128,17 @@ function useWide(): boolean {
 }
 
 /**
- * The redesigned shell (`?ui=2`) on the same store and commands as `App`: model top left, Search and Settings top
+ * The page layout: each view reads its own slice of `store` and calls `commands`. Model top left, Search and Settings top
  * right, map tools at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
- * sheet and Clock. A wide screen has no thumb to serve: its Field dock stands beside the model, as today, so nothing
- * moves when the charts open. The controllers find their hosts by the ids `App` gives them.
+ * sheet and Clock. A wide screen has no thumb to serve: its Field dock stands beside the model, so nothing
+ * moves when the charts open. The controllers find their hosts by the ids given here.
  */
-export function App2({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const close = useCallback(() => setSheet(null), []);
+  // The sheets and their styles load on the first open.
+  const [sheets, setSheets] = useState<Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'LayersSheet' | 'SettingsSheet'> | null>(null);
+  useEffect(() => { if (sheet && !sheets) void import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }), close); }, [sheet, sheets, close]);
   const notices = store.view.notices.value, point = store.view.point.value, wide = useWide();
   const dock = <FieldDock store={store} commands={commands} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
   return (
@@ -155,11 +161,10 @@ export function App2({ store, commands }: { store: PreviewStore; commands: Previ
         </div>
       </div>
       {/* The wind controller's own slider host; the wind column drives the same commands. */}
-      <div hidden><div id="wind-controls" /></div>
-      {sheet === 'layers' ? <LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
-      {sheet === 'key' ? <KeySheet store={store} commands={commands} onClose={close} /> : null}
-      {sheet === 'settings' ? <SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
-      {sheet === 'help' ? <HelpSheet onClose={close} /> : null}
+      {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
+      {sheets && sheet === 'key' ? <sheets.KeySheet store={store} commands={commands} onClose={close} /> : null}
+      {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
+      {sheets && sheet === 'help' ? <sheets.HelpSheet onClose={close} /> : null}
       <Toasts store={store} commands={commands} />
       <Freshness store={store} />
       <div id="route-host" />

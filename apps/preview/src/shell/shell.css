@@ -1,9 +1,9 @@
 /*
- * The redesigned shell (`?ui=2`), scoped to `.app[data-ui="2"]`. One scale: type 11/13/15/17/22 px (`--u2-t1`…`t5`), radii 24/14/8,
+ * The shell: where each view sits and the shell's own controls. One scale: type 11/13/15/17/22 px (`--u2-t1`…`t5`), radii 24/14/8,
  * one card shadow, 44 px targets, 16 px edge margin, one motion curve. Colours come from tokens.css.
  */
-@layer features {
-  .app[data-ui="2"] {
+@layer shell {
+  .app {
     --u2-edge: 16px;
     --u2-ease: cubic-bezier(.22, 1, .36, 1);
     --u2-fast: 180ms;
@@ -21,39 +21,38 @@
   }
 
   /* Top: the model chip left; Search over Settings right. */
-  .app[data-ui="2"] .topbar { top: max(12px, env(safe-area-inset-top)); left: max(var(--u2-edge), env(safe-area-inset-left)); }
-  .app[data-ui="2"] .right-rail { top: max(12px, env(safe-area-inset-top)); right: max(var(--u2-edge), env(safe-area-inset-right)); width: 44px; gap: 8px; }
-  .app[data-ui="2"] :is(.rail-button, .map-zoom) { width: 44px; border: 0; border-radius: 14px; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
-  .app[data-ui="2"] .rail-button { height: 44px; }
+  .topbar { top: max(12px, env(safe-area-inset-top)); left: max(var(--u2-edge), env(safe-area-inset-left)); }
+  .right-rail { top: max(12px, env(safe-area-inset-top)); right: max(var(--u2-edge), env(safe-area-inset-right)); width: 44px; gap: 8px; }
+  .app .rail-button { border: 0; border-radius: 14px; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
   /* The search host stands as tall as its button, so Settings clears it. */
-  .app[data-ui="2"] .site-search { height: 44px; }
-  .app[data-ui="2"] .north-compass { top: 5px; }
+  .site-search { height: 44px; }
+  .north-compass { top: 5px; }
   /* A phone on its side has no height for a column of buttons above the wind's: Search and Settings stand side by side. */
-  @media (max-height: 560px) and (orientation: landscape) { .app[data-ui="2"] .right-rail { flex-direction: row-reverse; width: auto; } }
-  .app[data-ui="2"] .rail-button .packs-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--av-hazard); }
-  .app[data-ui="2"] .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); }
+  @media (max-height: 560px) and (orientation: landscape) { .right-rail { flex-direction: row-reverse; width: auto; } }
+  .rail-button .packs-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--av-hazard); }
+  .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); }
   /* A wide screen's Field dock stands in the top row, beside the model. */
-  .app[data-ui="2"] .topbar-row { gap: 8px; }
+  .topbar-row { gap: 8px; }
   .topbar .u2-dock { margin: 0; }
   /* The model chip and its list, and the search box and its results, in the sheets' language: a glass pill, a rounded card, 44 px rows, the accent on the choice. */
-  .app[data-ui="2"] .model-selected { width: 224px; min-height: 44px; padding: 0 10px 0 12px; gap: 8px; border-radius: var(--av-radius-pill); background: var(--av-surface-glass); color: var(--av-text); box-shadow: var(--av-shadow-card); font-size: var(--u2-t2); }
-  .app[data-ui="2"] .model-selected .model-emblem { width: 18px; height: 18px; color: var(--model-color); opacity: 1; }
-  .app[data-ui="2"] .model-selected .model-run { font-size: var(--u2-t1); color: var(--av-text-muted); }
-  .app[data-ui="2"] .model-selected .model-res-badge { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font-size: var(--u2-t1); }
-  .app[data-ui="2"] :is(.models, .site-search-panel) { border: 0; border-radius: 18px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); }
-  .app[data-ui="2"] .models { top: calc(100% + 8px); min-width: 264px; padding: 6px; }
-  .app[data-ui="2"] .model-run-meta, .app[data-ui="2"] .site-search-title { padding: 8px 10px 4px; font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
-  .app[data-ui="2"] .model-button { min-height: 44px; border-radius: 12px; font-size: var(--u2-t2); }
-  .app[data-ui="2"] .model-choice-sub { font-size: var(--u2-t1); }
-  .app[data-ui="2"] .model-choice-km { border: 0; border-radius: 6px; font-size: var(--u2-t1); }
-  .app[data-ui="2"] .site-search-panel { right: 52px; }
-  .app[data-ui="2"] .site-search-panel input { height: 44px; padding: 0 16px; font-size: var(--u2-t3); }
-  .app[data-ui="2"] .site-search-results { padding: 0 6px 6px; }
-  .app[data-ui="2"] .site-result { min-height: 44px; border-radius: 12px; font-size: var(--u2-t2); }
-  .app[data-ui="2"] .site-result-name small, .app[data-ui="2"] .site-result-away { font-size: var(--u2-t1); }
+  .model-selected { width: 224px; min-height: 44px; padding: 0 10px 0 12px; gap: 8px; border-radius: var(--av-radius-pill); background: var(--av-surface-glass); color: var(--av-text); box-shadow: var(--av-shadow-card); font-size: var(--u2-t2); }
+  .model-selected .model-emblem { width: 18px; height: 18px; color: var(--model-color); opacity: 1; }
+  .model-selected .model-run { font-size: var(--u2-t1); color: var(--av-text-muted); }
+  .model-selected .model-res-badge { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font-size: var(--u2-t1); }
+  .app :is(.models, .site-search-panel) { border: 0; border-radius: 18px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); }
+  .models { top: calc(100% + 8px); min-width: 264px; padding: 6px; }
+  .model-run-meta, .site-search-title { padding: 8px 10px 4px; font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .model-button { min-height: 44px; border-radius: 12px; font-size: var(--u2-t2); }
+  .model-choice-sub { font-size: var(--u2-t1); }
+  .model-choice-km { border: 0; border-radius: 6px; font-size: var(--u2-t1); }
+  .site-search-panel { right: 52px; }
+  .site-search-panel input { height: 44px; padding: 0 16px; font-size: var(--u2-t3); }
+  .site-search-results { padding: 0 6px 6px; }
+  .site-result { min-height: 44px; border-radius: 12px; font-size: var(--u2-t2); }
+  .site-result-name small, .site-result-away { font-size: var(--u2-t1); }
 
   /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
-  .app[data-ui="2"] .u2-bottom { inset: auto 0 0; }
+  .u2-bottom { inset: auto 0 0; }
   .u2-stack { display: flex; flex: 1 1 100%; flex-direction: column; align-items: center; min-width: 0; pointer-events: none; }
   .u2-stack > * { pointer-events: auto; }
   .u2-float {
@@ -63,37 +62,37 @@
   }
   .u2-float > * { pointer-events: auto; }
   .u2-tools { display: flex; flex-direction: column; gap: 8px; }
-  .app[data-ui="2"] .distance-scale { position: static; flex: none; align-self: flex-end; margin: 0 auto 2px 0; visibility: visible; }
+  .distance-scale { position: static; flex: none; align-self: flex-end; margin: 0 auto 2px 0; visibility: visible; }
   /* A wide screen's charts, or a sideways phone's sheet, are a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
   @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) { .u2-float { bottom: var(--u2-clock); } }
-  @media (min-width: 761px) { .app[data-ui="2"] .u2-bottom[data-place="detail"] .distance-scale { visibility: hidden; } }
-  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .app[data-ui="2"] .u2-bottom[data-place] .distance-scale { visibility: hidden; } }
+  @media (min-width: 761px) { .u2-bottom[data-place="detail"] .distance-scale { visibility: hidden; } }
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .u2-bottom[data-place] .distance-scale { visibility: hidden; } }
   /* A small phone on its side has the dock where the scale would lie. */
-  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .app[data-ui="2"] .distance-scale { display: none; } }
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .distance-scale { display: none; } }
   /* The charts take the screen: the map's own controls step aside and return with the glance. */
   @media (max-width: 760px) {
     .u2-bottom[data-place="detail"] :is(.u2-float, .u2-dock) { opacity: 0; visibility: hidden; transition: opacity var(--u2-fast) var(--u2-ease), visibility 0s var(--u2-fast); }
     .u2-bottom[data-place="detail"] .u2-dock { position: absolute; }
   }
-  /* Glide draws its own picture: the Fields step aside, as on the current shell, and its tools replace the map's. */
-  .app[data-ui="2"][data-glide] :is(.u2-tools, .u2-dock) { display: none; }
-  .app[data-ui="2"][data-packs] .u2-float { visibility: hidden; }
+  /* Glide draws its own picture: the Fields step aside, and its tools replace the map's. */
+  .app[data-glide] :is(.u2-tools, .u2-dock) { display: none; }
+  .app[data-packs] .u2-float { visibility: hidden; }
   /* Route takes a phone's foot, upright or on its side: locate, peek, the route switch and the wind stay, above its strip. */
   @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
-    .app[data-ui="2"][data-route] .u2-bottom { display: flex; }
-    .app[data-ui="2"][data-route] .u2-stack { display: none; }
-    .app[data-ui="2"][data-route] .u2-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 8px); }
-    .app[data-ui="2"][data-route] .distance-scale { visibility: hidden; }
+    .app[data-route] .u2-bottom { display: flex; }
+    .app[data-route] .u2-stack { display: none; }
+    .app[data-route] .u2-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 8px); }
+    .app[data-route] .distance-scale { visibility: hidden; }
   }
   /* On its side the planner is a 380 px panel down the left: the tools stand at the foot beside it. The scale leaves the row, so the wind column fits a 568 px screen. */
   @media (max-height: 560px) and (orientation: landscape) {
-    .app[data-ui="2"][data-route] .u2-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
-    .app[data-ui="2"][data-route] .distance-scale { display: none; }
+    .app[data-route] .u2-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
+    .app[data-route] .distance-scale { display: none; }
     /* A short window's shortcut button makes room for the wind column; `?` still opens the list. */
-    .app[data-ui="2"] .shortcut-help:not([open]) { display: none; }
+    .shortcut-help:not([open]) { display: none; }
   }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
-  @media (max-width: 760px) { .app[data-ui="2"][data-glide] .u2-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--u2-edge), env(safe-area-inset-right)); --u2-track: 110px; } }
+  @media (max-width: 760px) { .app[data-glide] .u2-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--u2-edge), env(safe-area-inset-right)); --u2-track: 110px; } }
 
   /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
   .u2-dock {
@@ -181,7 +180,7 @@
     }
     .u2-bottom[data-place="detail"] .u2-ref { right: max(0px, calc(100% + 6px) - var(--u2-narrow)); bottom: max(2px, min(calc(100% + 6px), var(--u2-narrow))); }
     /* Under 600 px of height that stack reaches the shortcut button, which steps aside; `?` still opens the list. */
-    .app[data-ui="2"]:has(.u2-bottom[data-place="detail"]) .shortcut-help:not([open]) { max-height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
+    .app:has(.u2-bottom[data-place="detail"]) .shortcut-help:not([open]) { max-height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
     .u2-bottom[data-place="detail"] .u2-wind-pill {
       right: max(0px, calc(100% + 6px) - var(--u2-narrow));
       bottom: max(calc(82px + var(--at) * (var(--u2-track) - 16px)), min(calc(100% + 52px), var(--u2-narrow)));
@@ -203,7 +202,7 @@
   .u2-wind[data-off] :is(.u2-wind-track, .u2-wind-end, .u2-wind-pill) { opacity: .45; }
   .u2-wind :is(button, .u2-wind-track):focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. */
-  @media (max-height: 560px) { .u2-wind { --u2-track: 16px; } .u2-wind-track { display: none; } .app[data-ui="2"] .map-zoom { display: none; } }
+  @media (max-height: 560px) { .u2-wind { --u2-track: 16px; } .u2-wind-track { display: none; } .map-zoom { display: none; } }
 
   /* Place sheet: the glance, then the charts, one surface on the Clock. */
   .u2-place {
@@ -220,102 +219,102 @@
   /* A phone on its side has no height for charts above the Clock: they take its room and the top row's, and both return with the glance. */
   @media (max-height: 560px) and (orientation: landscape) {
     .u2-bottom[data-place="detail"] :is(.u2-clock, .u2-dock, .u2-float) { display: none; }
-    .app[data-ui="2"]:has(.u2-bottom[data-place="detail"]) .topbar:not(:has([open], .topbar-hover-card)) { visibility: hidden; }
-    .app[data-ui="2"] .u2-bottom[data-place="detail"] .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 124px); }
+    .app:has(.u2-bottom[data-place="detail"]) .topbar:not(:has([open])) { visibility: hidden; }
+    .u2-bottom[data-place="detail"] .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 124px); }
   }
   @keyframes u2-rise { from { transform: translateY(24px); opacity: 0; } }
   .u2-grip { display: grid; place-items: center; width: 100%; height: 18px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
   .u2-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
-  .app[data-ui="2"] .point-summary {
+  .point-summary {
     position: relative; inset: auto; width: auto; height: auto; min-height: 104px; padding: 0 4px 4px; transform: none;
     border-radius: 0; background: none; box-shadow: none;
   }
-  .app[data-ui="2"] .point-summary .point-summary-tail { display: none; }
-  .app[data-ui="2"] .point-summary-place { font-size: var(--u2-t4); }
+  .point-summary .point-summary-tail { display: none; }
+  .point-summary-place { font-size: var(--u2-t4); }
   /* The Clock under the sheet says the hour. */
-  .app[data-ui="2"] .point-summary-time { display: none; }
-  .app[data-ui="2"] .point-head-tools { margin-left: auto; }
+  .point-summary-time { display: none; }
+  .point-head-tools { margin-left: auto; }
   /* The Clock's ribbon is the day strip. */
-  .app[data-ui="2"] .point-summary .point-day { display: none; }
-  .app[data-ui="2"] .point-summary-head { height: 36px; }
+  .point-summary .point-day { display: none; }
+  .point-summary-head { height: 36px; }
   /* At the screen's foot the card's popovers open upwards. */
   @media (max-width: 760px) {
-    .app[data-ui="2"] .point-more-body { top: auto; bottom: calc(100% + 4px); }
-    .app[data-ui="2"] .point-cue { top: auto; bottom: calc(100% + 4px); }
-    .app[data-ui="2"] .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
+    .point-more-body { top: auto; bottom: calc(100% + 4px); }
+    .point-cue { top: auto; bottom: calc(100% + 4px); }
+    .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
   }
   /*
-   * A wide screen keeps today's card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
+   * A wide screen keeps the card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
    * map, the dock and the thumbs' controls stay where they were. The sheet then holds only the charts, laid out unseen until they open.
    */
   @media (min-width: 761px) {
-    .app[data-ui="2"] .point-summary {
+    .point-summary {
       position: fixed; z-index: var(--av-z-card); inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
       border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
     }
-    .app[data-ui="2"] .point-summary .point-summary-tail { display: block; }
+    .point-summary .point-summary-tail { display: block; }
     .u2-place { animation-name: u2-fade; }
     .u2-bottom[data-place="glance"] .u2-place { padding: 0; background: none; box-shadow: none; animation: none; }
     .u2-bottom[data-place="glance"] .u2-grip { display: none; }
     /* The card no longer covers the map's foot, so the value under the mouse stays while a place is open. */
-    .app[data-ui="2"]:has(.point-summary:not([hidden])) .map-readout:not([hidden]) { display: flex; }
+    .app:has(.point-summary:not([hidden])) .map-readout:not([hidden]) { display: flex; }
   }
-  .app[data-ui="2"] .point-card {
+  .point-card {
     --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 150px);
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
     position: relative; inset: auto; width: auto; max-height: none; margin: -6px 0 0; padding: 0;
     border: 0; border-radius: 0; background: none; box-shadow: none;
   }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */
-  .app[data-ui="2"] .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
-  .app[data-ui="2"] .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 96px); --av-wg-chart-max-height: max(140px, var(--card-height)); top: auto; }
+  .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
+  .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--u2-clock) - max(12px, env(safe-area-inset-top)) - 96px); --av-wg-chart-max-height: max(140px, var(--card-height)); top: auto; }
   /* Each value on the card keeps its place as the hours go by: the ground heights sit before the lift top, whose width changes. */
-  .app[data-ui="2"] .point-summary .point-line > .ceiling-terrain { order: -1; }
-  .app[data-ui="2"] .point-summary .point-line > :is(.tol-badge, .point-line-lead) { order: -2; }
-  .app[data-ui="2"] .point-summary .point-line:has(.point-sheared) { gap: 5px; }
-  .app[data-ui="2"] .point-summary .point-line:has(.point-sheared) .point-line-lead { width: 36px; }
-  .app[data-ui="2"] .point-summary .point-stars { min-width: 36px; }
-  .app[data-ui="2"] .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
+  .point-summary .point-line > .ceiling-terrain { order: -1; }
+  .point-summary .point-line > :is(.tol-badge, .point-line-lead) { order: -2; }
+  .point-summary .point-line:has(.point-sheared) { gap: 5px; }
+  .point-summary .point-line:has(.point-sheared) .point-line-lead { width: 36px; }
+  .point-summary .point-stars { min-width: 36px; }
+  .point-summary .point-line > .point-hazard:first-child { margin-left: 41px; }
   /* The charts' head is one row: back and the hour's lift top, then the place's facts (ground heights, details) and the card's actions. */
-  .app[data-ui="2"] .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
-  .app[data-ui="2"] .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
-  .app[data-ui="2"] .point-card > .point-body { margin-top: 6px; }
-  .app[data-ui="2"] .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; inset: auto; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; box-shadow: none; }
-  .app[data-ui="2"] .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
-  .app[data-ui="2"] .point-card .point-card-back { grid-column: 1; margin-left: 0; }
-  .app[data-ui="2"] .point-chart-ceiling { display: contents; }
-  .app[data-ui="2"] .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--u2-t3); font-weight: 700; line-height: 1.1; text-align: left; white-space: nowrap; }
+  .point-card:not([hidden]) { display: grid; grid-template: 30px auto / auto minmax(0, 1fr) repeat(5, auto); align-items: center; }
+  .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
+  .point-card > .point-body { margin-top: 6px; }
+  .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; inset: auto; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; box-shadow: none; }
+  .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
+  .point-card .point-card-back { grid-column: 1; margin-left: 0; }
+  .point-chart-ceiling { display: contents; }
+  .point-chart-ceiling > :not(.ceiling-terrain) { grid-area: 1 / 2; justify-self: start; min-width: 0; max-width: calc(100% - 10px); margin-left: 10px; font-size: var(--u2-t3); font-weight: 700; line-height: 1.1; text-align: left; white-space: nowrap; }
   /* The lift top over its caption, named as on the wind column: two short lines fit any phone, a long one does not. */
-  .app[data-ui="2"] .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
-  .app[data-ui="2"] .point-chart-ceiling .point-ref, .app[data-ui="2"] .point-chart-ceiling > span::after { font-size: var(--u2-t1); font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
-  .app[data-ui="2"] .point-chart-ceiling .point-ref::before { content: "TOL "; }
-  .app[data-ui="2"] .point-chart-ceiling > span::after { content: "TOL"; display: block; color: var(--av-text-muted); }
+  .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .point-chart-ceiling .point-ref, .point-chart-ceiling > span::after { font-size: var(--u2-t1); font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
+  .point-chart-ceiling .point-ref::before { content: "TOL "; }
+  .point-chart-ceiling > span::after { content: "TOL"; display: block; color: var(--av-text-muted); }
   /* Their popovers hang from the card's right edge, so neither leaves a narrow screen. */
-  .app[data-ui="2"] .point-card :is(.ceiling-terrain, .point-settings.point-info-tip) { position: static; grid-row: 1; }
-  .app[data-ui="2"] .point-card .ceiling-terrain { grid-column: 3; }
-  .app[data-ui="2"] .point-card .ceiling-terrain > summary { width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
-  .app[data-ui="2"] .point-card .ceiling-terrain[open] > summary { background: var(--av-accent); }
-  .app[data-ui="2"] .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
-  .app[data-ui="2"] .point-card .point-settings.point-info-tip { grid-column: 4; margin-left: 8px; }
-  .app[data-ui="2"] .point-card .point-info-trigger { position: relative; min-width: 30px; height: 30px; background: var(--av-surface-hover); box-shadow: none; line-height: 30px; }
-  .app[data-ui="2"] .point-card .point-card-save { grid-column: 5; }
-  .app[data-ui="2"] .point-card .point-card-full { grid-column: 6; }
-  .app[data-ui="2"] .point-card .point-card-close { grid-column: 7; }
-  .app[data-ui="2"] .point-card :is(.ceiling-levels, .point-settings-body) { top: 36px; right: 0; left: auto; bottom: auto; }
+  .point-card :is(.ceiling-terrain, .point-settings.point-info-tip) { position: static; grid-row: 1; }
+  .point-card .ceiling-terrain { grid-column: 3; }
+  .point-card .ceiling-terrain > summary { width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
+  .point-card .ceiling-terrain[open] > summary { background: var(--av-accent); }
+  .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
+  .point-card .point-settings.point-info-tip { grid-column: 4; margin-left: 8px; }
+  .point-card .point-info-trigger { position: relative; min-width: 30px; height: 30px; background: var(--av-surface-hover); box-shadow: none; line-height: 30px; }
+  .point-card .point-card-save { grid-column: 5; }
+  .point-card .point-card-full { grid-column: 6; }
+  .point-card .point-card-close { grid-column: 7; }
+  .point-card :is(.ceiling-levels, .point-settings-body) { top: 36px; right: 0; left: auto; bottom: auto; }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
-  .app[data-ui="2"] .u2-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); border-radius: 14px; }
+  .u2-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); border-radius: 14px; }
   /* The key's way to the sample Windgrams: a button, so it is found. */
-  .app[data-ui="2"] .wg-key-head .wg-key-examples { margin-left: auto; padding: 4px 10px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font-size: var(--u2-t1); font-weight: 700; text-decoration: none; }
-  .app[data-ui="2"] .wg-key-head .wg-key-examples::after { content: " ↗"; }
+  .wg-key-head .wg-key-examples { margin-left: auto; padding: 4px 10px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font-size: var(--u2-t1); font-weight: 700; text-decoration: none; }
+  .wg-key-head .wg-key-examples::after { content: " ↗"; }
   .u2-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
   .u2-place-bar[hidden] { display: none; }
-  .app[data-ui="2"] .u2-place-bar .windgram-bar { order: 2; }
+  .u2-place-bar .windgram-bar { order: 2; }
   .u2-place-bar:has(.av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
   /* While the charts are open the top chrome keeps only the model: Search and Settings return with the map. */
-  @media (max-width: 760px) { .app[data-ui="2"]:has(.u2-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; } }
+  @media (max-width: 760px) { .app:has(.u2-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; } }
 
   /* The value under the mouse: the Field, then the wind as the reticle says it. */
-  .app[data-ui="2"] .map-readout { gap: 8px; padding: 5px 10px; border-radius: var(--av-radius-pill); font-size: var(--u2-t2); }
+  .map-readout { gap: 8px; padding: 5px 10px; border-radius: var(--av-radius-pill); font-size: var(--u2-t2); }
   .u2-hover-wind, .u2-hover-field { display: inline-flex; align-items: center; gap: 6px; }
   .u2-hover-field { padding-left: 8px; border-left: 1px solid var(--av-border-inverse); }
   .u2-hover-arrow { flex: none; fill: none; stroke: var(--swatch-bg, currentColor); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
@@ -329,7 +328,7 @@
   .u2-clock-ramp { position: absolute; z-index: 1; inset: 0 24px auto; height: 3px; border-radius: 0 0 3px 3px; background: var(--swatch-bg, none); pointer-events: none; transition: opacity var(--u2-fast) var(--u2-ease); }
   .u2-clock-ramp[data-muted] { opacity: .25; }
   .u2-bottom:not([data-place]) .u2-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
-  .app[data-ui="2"] .compact-timeline-host { display: block; }
+  .compact-timeline-host { display: block; }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
   .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--u2-edge), env(safe-area-inset-right)) 0 max(var(--u2-edge), env(safe-area-inset-left)); box-sizing: border-box; }
@@ -358,8 +357,8 @@
   .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
   /* Glide's reach by hour: a bar under the ribbon for each hour of the chosen day, hatched where the glide falls short. */
   .ck-cells { position: absolute; inset: 32px 0 auto; height: 4px; pointer-events: none; }
-  .app[data-ui="2"] .ck-cells > .ct-cell { position: absolute; top: 0; height: 100%; padding: 0; background: none; }
-  .app[data-ui="2"] .ck-cells > .ct-cell::after { inset: 0; height: auto; }
+  .ck-cells > .ct-cell { position: absolute; top: 0; height: 100%; padding: 0; background: none; }
+  .ck-cells > .ct-cell::after { inset: 0; height: auto; }
   .ck-ribbon[data-loading] { animation: u2-pulse 1s ease-in-out infinite alternate; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
   .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }
@@ -389,89 +388,22 @@
   @media (prefers-reduced-motion: reduce) { .u2-place { animation: none; } .u2-wind-thumb, .u2-wind-pill { transition: none; } }
 
   /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls. */
-  .app[data-ui="2"] .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--u2-edge), env(safe-area-inset-left)); visibility: visible; }
-  .app[data-ui="2"] .map .maplibregl-ctrl-attrib.maplibregl-compact { margin: 0; }
-  .app[data-ui="2"] .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { right: auto; left: 0; padding: 2px 8px 2px 28px; }
-  .app[data-ui="2"] .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { right: auto; left: 0; }
-  .app[data-ui="2"] .map .maplibregl-ctrl-bottom-left { bottom: calc(var(--dock-clearance, 0px) + 150px); }
+  .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--u2-edge), env(safe-area-inset-left)); visibility: visible; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact { margin: 0; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { right: auto; left: 0; padding: 2px 8px 2px 28px; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { right: auto; left: 0; }
+  .map .maplibregl-ctrl-bottom-left { bottom: calc(var(--dock-clearance, 0px) + 150px); }
 
   /* Sheets: Layers, the Field key, Settings. */
-  .u2-sheet {
-    position: absolute; z-index: var(--av-z-open); inset: auto 0 0; margin-inline: auto; width: min(100%, 520px); max-height: min(78dvh, 640px); box-sizing: border-box;
-    display: flex; flex-direction: column; padding: 0 0 env(safe-area-inset-bottom); border-radius: 24px 24px 0 0; outline: 0;
-    background: var(--av-surface-popover); color: var(--av-text); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge);
-    animation: u2-rise var(--u2-mid) var(--u2-ease);
-  }
-  .u2-scrim { position: absolute; z-index: var(--av-z-open); inset: 0; background: color-mix(in srgb, var(--av-scrim) 35%, transparent); animation: u2-fade var(--u2-fast) var(--u2-ease); }
   @keyframes u2-fade { from { opacity: 0; } }
-  .u2-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 52px; padding: 0 8px 0 20px; }
-  .u2-sheet-head h2 { margin: 0; font-size: var(--u2-t4); font-weight: 750; }
-  .u2-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }
-  .u2-sheet-body { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
-  .u2-sheet-note { margin: 0 8px 10px; font-size: var(--u2-t2); line-height: 1.4; color: var(--av-text-soft); }
-  .u2-sheet .more-row { min-height: 48px; padding-inline: 8px; font-size: var(--u2-t3); }
-  .u2-sheet .more-choices button { min-height: 32px; padding-inline: 12px; font-size: var(--u2-t2); }
-  .u2-sheet .more-swatch { width: 30px; height: 30px; }
-  .u2-sheet .u2-fold > summary { list-style: none; cursor: pointer; }
-  .u2-sheet .u2-fold > summary::-webkit-details-marker { display: none; }
   /*
-   * The Field's key, today's key body laid out as this shell's sheets are: what the Field is, its ramp with numbers, then rows
+   * The Field's key, laid out as the other sheets are: what the Field is, its ramp with numbers, then rows
    * (opacity, the Field's own switches), then a captioned block for each overlay in view. AGL | MSL lives by the wind column.
    */
-  .u2-key { display: flex; flex-direction: column; padding: 0 8px; }
-  .u2-key :is(.ribbon-key-body, .capsule-popover-controls) { display: contents; }
-  .u2-key :is(.capsule-popover-row, .legend-shortcuts, kbd) { display: none; }
   /* Its notes (what it is, its grid) lead; the isobars' line, which is an overlay's key, stays below. */
-  .u2-key .ribbon-key-body > p { order: -3; margin: 0 0 6px; font-size: var(--u2-t2); line-height: 1.4; color: var(--av-text-soft); }
-  .u2-key .ribbon-key-body > p:has(strong) { order: 0; margin: 14px 0 0; }
-  .u2-key .capsule-popover-scale { order: -2; margin: 6px 0 4px; }
-  .u2-key .ribbon-title { position: static; width: auto; height: auto; margin: 0 0 6px; overflow: visible; clip-path: none; }
-  .u2-key .ribbon-scale { height: 36px; padding: 0; }
-  .u2-key .ribbon-stop span:first-child { height: 14px; }
-  .u2-key .ribbon-stop:first-child span:first-child { border-radius: 7px 0 0 7px; }
-  .u2-key .ribbon-stop:last-child span:first-child { border-radius: 0 7px 7px 0; }
-  .u2-key .ribbon-stop span:last-child { top: 20px; font-size: var(--u2-t1); }
-  .u2-key .mini-chip { gap: 6px; font-size: var(--u2-t2); }
-  .u2-key .mini-chip i { width: 18px; height: 12px; border-radius: 4px; }
-  .u2-key .ribbon-veil { margin: 2px 0 0; }
-  .u2-key :is(.capsule-opacity-row, .more-row) {
-    display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; padding: 0; border-bottom: 1px solid var(--av-border-subtle);
-    font: inherit; font-size: var(--u2-t3); font-weight: 650; color: var(--av-text-strong);
-  }
-  .u2-key .capsule-opacity-title { flex: none; font: inherit; color: inherit; }
-  .u2-key .more-row > .glyph { display: none; }
-  .u2-key > :last-child { border-bottom: 0; }
-  .u2-key .opacity { flex: 1; }
-  .u2-key .opacity-readout { min-width: 3em; font-size: var(--u2-t2); }
-  .u2-key .capsule-opacity-row:not(.opacity-label) { justify-content: space-between; cursor: pointer; }
   /* The checkbox, drawn as the switch the other rows carry. */
-  .u2-key .capsule-opacity-row:not(.opacity-label) input { position: relative; order: 1; flex: none; width: 34px; height: 20px; margin: 0; appearance: none; border-radius: 10px; background: var(--av-surface-track); cursor: pointer; transition: background var(--u2-fast) var(--u2-ease); }
-  .u2-key .capsule-opacity-row:not(.opacity-label) input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--av-halo); box-shadow: var(--av-shadow-raised); transition: transform var(--u2-fast) var(--u2-ease); }
-  .u2-key .capsule-opacity-row:not(.opacity-label) input:checked { background: var(--av-accent); }
-  .u2-key .capsule-opacity-row:not(.opacity-label) input:checked::after { transform: translateX(14px); }
-  .u2-key .mini-scale-block { margin: 14px 0 0; padding: 0; border: 0; }
-  .u2-key .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--u2-t2); color: var(--av-text-soft); }
-  .u2-key .mini-scale-row { gap: 6px 12px; }
   /* Help: what is on the screen, group by group; each row is its mark, its name, what it does and its keys. */
-  .u2-help h3, .u2-key :is(.ribbon-title, .mini-scale-label) { font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
-  .u2-help h3 { margin: 14px 8px 4px; }
-  .u2-help section:first-child h3 { margin-top: 0; }
-  .u2-help-row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: var(--u2-t2); }
-  .u2-help-mark { display: grid; place-items: center; color: var(--av-text-control); font-size: var(--u2-t1); font-weight: 750; letter-spacing: .03em; }
-  .u2-help-row > b { font-weight: 650; white-space: nowrap; }
-  .u2-help kbd { padding: 2px 6px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--u2-t1); font-weight: 650; white-space: nowrap; }
-  .u2-help kbd[data-off] { opacity: var(--av-disabled); }
-  .u2-help-keys { margin-top: 10px; border-top: 1px solid var(--av-border-subtle); }
   /* A finger has no keys. */
-  @media (hover: none) and (pointer: coarse) { .u2-help :is(kbd, .u2-help-keys, [data-keyed]) { display: none; } }
-  @media (prefers-reduced-motion: reduce) { .u2-sheet { animation: none; } }
   /* A wide screen's sheet drops from the row that opened it: under the top bar, or beside the right rail. */
-  @media (min-width: 761px) {
-    .u2-sheet {
-      inset: calc(var(--topbar-clearance, 64px) + 8px) auto auto max(var(--u2-edge), env(safe-area-inset-left)); margin: 0; border-radius: 24px;
-      max-height: min(640px, 100dvh - var(--topbar-clearance, 64px) - var(--u2-clock) - 24px); animation-name: u2-drop;
-    }
-    .u2-sheet[data-rail] { inset: max(12px, env(safe-area-inset-top)) var(--rail-inset) auto auto; max-height: min(640px, 100dvh - var(--u2-clock) - 28px); }
-  }
   @keyframes u2-drop { from { transform: translateY(-8px); opacity: 0; } }
 }

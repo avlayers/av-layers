@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
-import type { StarPaint } from '../features/timeline/timeline-controller';
+import type { StarPaint } from '../features/timeline/timeline-types';
 import { createRailStars } from './rail-stars';
 
 const prior = vi.hoisted(() => ({ get: vi.fn(), cancel: vi.fn(), create: vi.fn() }));

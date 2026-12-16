@@ -6,7 +6,7 @@ import { createStartup } from '../../app/startup';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createPreviewStore } from '../../stores/app-store';
 import { About, type ReportView } from './about';
-import { FieldRow } from './field-row';
+import { SettingsSheet } from '../../shell/sheets';
 
 describe('About', () => {
   let host: HTMLElement;
@@ -84,7 +84,7 @@ describe('About', () => {
   it('reads the active forecast at the press, including after the point closes', async () => {
     window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470&site=Home&route=abcd');
     const store = createPreviewStore(createStartup('', null, false).initial);
-    render(<FieldRow store={store} commands={{} as PreviewCommands} />, host);
+    render(<SettingsSheet store={store} commands={{} as PreviewCommands} onClose={() => undefined} onHelp={() => undefined} />, host);
     host.querySelector<HTMLDetailsElement>('.more-about')!.open = true;
     const report = await vi.waitFor(() => {
       const anchor = host.querySelector<HTMLAnchorElement>('.about-links a');

@@ -1,51 +1,16 @@
 @layer features {
-  /* Bottom dock: readout + Key and AGL/MSL, then the day chips and the hour rail. Height follows content; --dock-clearance publishes it. */
+  /* The bottom stack: place sheet, Field dock and Clock (shell.css lays it out). Its height is published as --dock-clearance. */
   .map-controls {
     position: absolute;
     z-index: var(--av-z-chrome);
-    left: max(8px, env(safe-area-inset-left));
-    right: max(8px, env(safe-area-inset-right));
-    bottom: calc(4px + env(safe-area-inset-bottom));
     display: flex;
     align-items: flex-end;
     justify-content: center;
     pointer-events: none;
   }
-  .map-dock {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "readout key" "rail rail";
-    gap: 8px;
-    flex: 0 1 820px;
-    width: min(820px, 100%);
-    padding: 6px 8px;
-    align-items: center;
-    border-radius: 13px;
-    border: 1px solid var(--av-border);
-    background: var(--av-surface-glass);
-    backdrop-filter: blur(10px);
-    box-shadow: var(--av-shadow-card);
-    color: var(--av-text);
-    pointer-events: auto;
-  }
-  /* Desktop and short landscape: readout and controls stacked beside the rail. */
-  @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
-    .map-dock {
-      grid-template-columns: 228px minmax(0, 1fr);
-      grid-template-areas: "readout rail" "key rail";
-      column-gap: 14px;
-      /* Separate the two 44px touch rows within the 74px rail. */
-      &:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { row-gap: 14px; }
-    }
-  }
+  /* The map's scale bar. */
   .distance-scale {
     width: var(--scale-width);
-    position: absolute;
-    z-index: 1;
-    left: 0;
-    bottom: calc(100% + 6px);
-    margin: 0;
     border: 1px solid var(--av-text-muted);
     border-top: 0;
     padding: 0 3px 1px;
@@ -55,96 +20,14 @@
     pointer-events: none;
   }
 
-  .capsule-legend { position: static; flex: none; }
-  .capsule-legend:not([hidden]) { grid-area: key; display: flex; align-items: center; }
-  @media (max-width: 760px) {
-    .capsule-legend:not([hidden]) { justify-self: end; }
-  }
-  .capsule-spectrum-lip {
-    position: absolute;
-    z-index: 3;
-    top: 0;
-    left: 11px;
-    right: 11px;
-    height: 3px;
-    border-radius: 0 0 999px 999px;
-    background: var(--swatch-bg);
-    opacity: 0.95;
-    pointer-events: none;
-    transition: opacity 0.15s ease;
-  }
-  .capsule-spectrum-lip[data-muted] { opacity: 0.25; }
-  .capsule-inline-controls {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  /* The Key button and AGL | MSL: 28 px pills with 44 px touch targets; the 6 px gap keeps neighbours from overlapping. */
-  .capsule-key-trigger, .capsule-ref-seg { height: 28px; border: 1px solid var(--av-border); border-radius: 8px; background: var(--av-surface-subtle); }
-  .capsule-key-trigger {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 7px;
-    color: var(--av-text-strong);
-    font-size: 0.75rem;
-    font-weight: 700;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    user-select: none;
-    touch-action: manipulation;
-  }
-  .capsule-key-trigger:hover, [open] > .capsule-key-trigger { background: var(--av-surface-hover); }
-  .capsule-key-trigger:focus-visible { outline-offset: var(--av-focus-inset); }
-  /* The layer's colour ramp, drawn as a small legend bar, is the Key button's icon. */
-  .capsule-key-swatch { display: inline-block; width: 22px; height: 12px; border-radius: 3px; background: var(--swatch-bg); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
-  /* AGL | MSL: both visible, the active one filled; off the Lift field it stays in place, dimmed, and says why. */
-  .capsule-ref-seg { display: inline-flex; padding: 2px; }
-  .capsule-ref-seg:has(> [aria-disabled="true"]) { opacity: var(--av-disabled); }
-  .capsule-ref-option {
-    position: relative;
-    min-width: 36px;
-    padding: 0 7px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--av-text-muted);
-    font: inherit;
-    font-size: 0.72rem;
-    font-weight: 700;
-    line-height: 1;
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  /* 44 px tall targets; each half's touch area widens to 44 px without changing the pill. */
-  .capsule-ref-option::before { content: ''; position: absolute; inset: -11px 0; }
-  .capsule-ref-option::after { content: ''; position: absolute; inset: -11px -4px; }
-  .capsule-ref-option[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: var(--av-shadow-raised); cursor: default; }
-  .capsule-ref-option:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  .capsule-ref-option:disabled { cursor: default; }
-  @media (max-width: 400px) { .capsule-ref-option { min-width: 32px; padding: 0 6px; } }
-
-  /*
-   * While the Windgram shows, the Windgram's bar (Models, back to Top of Lift, key) takes the map key's place, the
-   * day chips mark the shown days, and the 1 day | 3 days switch takes the readout's place (the card shows the time).
-   */
-  .windgram-bar { grid-area: key; justify-self: end; }
-  .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) .capsule-legend { display: none; }
-  /* An open popover in the dock (the Key, the Windgram's key) or the day loupe shows over the point card and toasts. */
-  .map-controls:has([open], .ct-day-loupe:not([hidden])) { z-index: var(--av-z-open); }
-  .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: 0; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); max-height: min(520px, 60dvh, calc(100dvh - var(--dock-clearance, 0px) - 16px)); }
-  .day-views { display: none; z-index: 4; grid-area: readout; justify-self: start; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); }
-  .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
-  .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])):has(> .day-views:not([hidden])) .ct-readout { display: none; }
+  /* An open popover in the stack (the Windgram's key) shows over the point card and toasts. */
+  .map-controls:has([open]) { z-index: var(--av-z-open); }
+  .day-views { display: none; z-index: 4; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); }
   .day-view { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border: 0; border-radius: var(--av-radius-pill); background: none; color: var(--av-text-muted); font-size: 0.75rem; font-weight: 750; white-space: nowrap; cursor: pointer; }
   /* 44 px tall targets; the two halves split the gap between them. */
   .day-view::before { inset: -10px -1px; }
   .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   /* Under Models either half returns to the days. */
-  .map-dock:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
   .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
   @media (max-width: 520px) {
     .windgram-bar:has(.wg-height:not([hidden])) ~ .day-views .day-view {
@@ -155,22 +38,4 @@
   }
   /* Room for the view switch beside it on the narrowest phones. */
   @media (max-width: 400px) { .day-view { padding: 0 8px; } .day-view > .glyph { display: none; } .windgram-bar .wg-view-btn { width: 28px; } }
-  @media (min-width: 761px) {
-    .windgram-bar { justify-self: start; }
-    .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: auto; left: 0; }
-  }
-
-  @media (max-height: 560px) and (orientation: landscape) {
-    .map-controls { right: var(--rail-inset); }
-    .capsule-legend:not([hidden]) { justify-self: start; }
-    .windgram-bar { justify-self: start; }
-    .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: auto; left: 0; }
-  }
-  /* Over the Field row where it sits above the dock. */
-  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .distance-scale { bottom: calc(100% + 56px); }
-  }
-  @media (max-width: 760px) {
-    .app:has(.point-summary:not([hidden])) .distance-scale { visibility: hidden; }
-  }
 }

@@ -103,7 +103,7 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {
-    files: ['apps/preview/src/features/{timeline/timeline-view,wind/wind-controls,lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'],
+    files: ['apps/preview/src/features/{lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   }
 );

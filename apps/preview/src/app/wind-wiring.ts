@@ -3,7 +3,6 @@ import { windFromComponents, type PinnedBuild, type PreparationBudget } from '@a
 import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LiftSurface } from '../channels/lift-surface';
-import type { WindControls } from '../features/wind/wind-controls';
 import { WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 import { translateWindHeight, type WindHeight, type WindReference, type WindStyle } from '../features/wind/wind-model';
 import { WindOverlay } from '../features/wind/wind-overlay';
@@ -19,7 +18,6 @@ type Scheduler = Parameters<typeof createWindSession>[0]['scheduler'];
 interface WindState { style: WindStyle; visible: boolean; paused: boolean; height: WindHeight }
 
 interface WindWiringOptions {
-  readonly root: HTMLElement;
   readonly map: MapLibreMap;
   readonly store: PreviewStore;
   readonly preferences: Preferences;
@@ -42,7 +40,7 @@ interface WindWiringOptions {
 
 /**
  * Wind: the GPU overlay, the data session that prepares fields for the selected frame and
- * height, the lazily loaded wind controls, and the memory the raster overlay must leave for wind.
+ * height, and the memory the raster overlay must leave for wind.
  */
 export interface WindWiring {
   readonly overlay: WindOverlay;
@@ -51,10 +49,9 @@ export interface WindWiring {
   readyFrames(): Set<string> | null;
   /** Bytes the raster overlay keeps free for the wind horizon. */
   protectedBytes(): number;
-  /** Mounts the controls and installs wind once the build carries map wind data. */
+  /** Installs wind once the build carries map wind data. */
   syncSupport(): void;
   syncReservation(): void;
-  syncHostVisibility(): void;
   /** Applies a wind control change; `commit` also saves it and writes the URL, and `'defer'` leaves intent, channels and URL to the caller. */
   set(state: WindState, commit?: boolean | 'defer'): void;
   /** Syncs an `AGL <-> MSL` reference change (and optional translated numeric height) across wind controls and session. */
@@ -63,19 +60,16 @@ export interface WindWiring {
   restore(state: Pick<WindState, 'style' | 'visible' | 'height'> & { previousReference?: WindReference }): void;
   /** Resident terrain elevation (m MSL) at `(lat, lon)` when already loaded by the installed wind source, else null. */
   groundAt(lat: number, lon: number): number | null;
-  setUnits(units: 'metric' | 'imperial'): void;
   /** The installed wind field when it matches the displayed raster frame. */
   pointWind(): PointWind | null;
   /** The installed wind at any height it holds, while the layer is on and shows the displayed raster frame. */
   launchWind(): LaunchWind | null;
-  destroyControls(): void;
 }
 
 export function createWindWiring(options: WindWiringOptions): WindWiring {
-  const { root, store: { writer, view }, cache, preferences } = options;
+  const { store: { writer, view }, cache, preferences } = options;
   const intent = () => view.intent.value;
   const build = () => view.forecast.value.build;
-  let controls: WindControls | null = null;
   let horizonPrepared = false;
 
   const relieve = (bytes: number): boolean => {
@@ -106,11 +100,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       horizonNumericRemainingBytes: session.staged ? session.horizonNumericRemaining : null
     });
   };
-  const syncHostVisibility = (): void => {
-    const host = root.querySelector<HTMLElement>('#wind-controls');
-    // With wind off or peeking the slider stays in its popover, dimmed, so the chip never opens onto nothing.
-    if (host) host.hidden = !build()?.manifest.mapData;
-  };
   const syncReservation = (): void => {
     const raster = options.raster();
     if (!raster) return;
@@ -129,8 +118,8 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     overlay: { setWindActive: (active, resident) => options.raster()?.setWindActive(active, resident) },
     field: overlay,
     publish: {
-      status: status => { writer.wind({ status }); controls?.setStatus(status); },
-      quality: overview => { writer.wind({ overview }); controls?.setQuality?.(overview); },
+      status: status => writer.wind({ status }),
+      quality: overview => writer.wind({ overview }),
       displayed: displayed => writer.wind({ displayed }),
       reservation: syncReservation,
       pointWind: () => {
@@ -140,7 +129,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
           if (ground !== null && Number.isFinite(ground) && (cur.fixedMslWindHeight === undefined || cur.fixedMslWindHeight <= ground)) {
             const nextFixed = translateWindHeight(cur.fixedWindHeight, 'agl', 'msl', ground) as number;
             writer.intent({ fixedMslWindHeight: nextFixed });
-            controls?.setState?.({ fixedMslHeight: nextFixed });
           }
         }
         options.pointWindChanged();
@@ -169,49 +157,14 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
         ...(commit && state.visible ? { peeking: false } : {})
       });
     }
-    if (commit) { controls?.setState?.({ ...state, reference: ref, fixedHeight: fixedWindHeight, ...(fixedMslWindHeight !== undefined ? { fixedMslHeight: fixedMslWindHeight } : {}) }); preferences.setWind(state, fixedWindHeight, fixedMslWindHeight, ref); }
+    if (commit) preferences.setWind(state, fixedWindHeight, fixedMslWindHeight, ref);
     if (commit !== 'defer') options.syncChannels();
-    syncHostVisibility();
     syncReservation();
     session.heightChanged(previousHeight, ref);
     session.update();
     options.pointWindChanged();
     if (commit === true) options.writeUrl();
   };
-
-  const mount = (factory: typeof import('../features/lazy')['createWindControls']): void => {
-    const host = root.querySelector<HTMLElement>('#wind-controls');
-    if (!host || options.destroyed()) return;
-    controls?.destroy();
-    const cur = intent();
-    controls = factory(host, {
-      initial: {
-        style: cur.windStyle, visible: cur.windVisible, paused: cur.windPaused, height: cur.windHeight,
-        reference: cur.reference, fixedHeight: cur.fixedWindHeight, fixedMslHeight: cur.fixedMslWindHeight
-      },
-      onChange: state => set(state, false),
-      onCommit: options.writeUrl
-    });
-    controls.setUnits(cur.units);
-    controls.setStatus(view.wind.value.status);
-    controls.setQuality?.(view.wind.value.overview);
-    syncHostVisibility();
-    syncReservation();
-  };
-  const mounted = (): boolean => {
-    const host = root.querySelector<HTMLElement>('#wind-controls');
-    return Boolean(controls && host && (!('childElementCount' in host) || host.childElementCount > 0));
-  };
-  const startControls = async (): Promise<void> => {
-    if (mounted() || options.destroyed()) return;
-    const { createWindControls } = await import('../features/lazy');
-    if (!mounted() && !options.destroyed()) mount(createWindControls);
-  };
-  if (import.meta.hot) {
-    import.meta.hot.accept('../features/lazy', mod => {
-      if (mod && 'createWindControls' in mod && build()?.manifest.mapData) mount((mod as unknown as typeof import('../features/lazy')).createWindControls);
-    });
-  }
 
   /** The installed wind when it shows the hour the map shows. */
   const shownInstalled = () => {
@@ -220,23 +173,17 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   };
 
   return {
-    overlay, session, protectedBytes, syncReservation, syncHostVisibility, set,
+    overlay, session, protectedBytes, syncReservation, set,
     readyFrames: () => wanted() ? readyAtHeight() : null,
     syncSupport() {
       const supported = Boolean(build()?.manifest.mapData);
-      syncHostVisibility();
       writer.wind({ supported });
-      if (supported) void startControls();
-      else session.clear();
+      if (!supported) session.clear();
       syncReservation();
     },
     setReference(reference, previousReference, nextHeight) {
       const cur = intent(), previousHeight = cur.windHeight, resolvedHeight = nextHeight ?? cur.windHeight;
       const nextFixedMsl = reference === 'msl' && typeof resolvedHeight === 'number' ? resolvedHeight : cur.fixedMslWindHeight;
-      const fixed = reference === 'msl'
-        ? nextFixedMsl
-        : (typeof resolvedHeight === 'number' ? resolvedHeight : cur.fixedWindHeight);
-      controls?.setReference?.(reference, resolvedHeight, fixed);
       preferences.setWind(
         { style: cur.windStyle, visible: cur.windVisible, paused: cur.windPaused, height: resolvedHeight },
         reference === 'agl' && typeof resolvedHeight === 'number' ? resolvedHeight : cur.fixedWindHeight,
@@ -256,9 +203,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
         windVisible: state.visible, windStyle: state.style, windHeight: state.height, fixedWindHeight,
         ...(fixedMslWindHeight !== undefined ? { fixedMslWindHeight } : {})
       });
-      controls?.setState?.({ ...state, reference: cur.reference, fixedHeight: fixedWindHeight, fixedMslHeight: fixedMslWindHeight });
       options.syncChannels();
-      syncHostVisibility();
       syncReservation();
       session.heightChanged(previousHeight, previousReference);
       session.update();
@@ -267,7 +212,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     groundAt(lat, lon) {
       return shownInstalled()?.source.groundAt?.(lat, lon) ?? null;
     },
-    setUnits(units) { controls?.setUnits(units); },
     pointWind() {
       const installed = shownInstalled();
       if (!installed) return null;
@@ -299,6 +243,6 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
         }
       };
     },
-    destroyControls() { controls?.destroy(); controls = null; }
+
   };
 }

@@ -2,7 +2,7 @@ import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type P
 import { inStarWindow } from '../features/point/day-strip';
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
-import type { StarPaint } from '../features/timeline/timeline-controller';
+import type { StarPaint } from '../features/timeline/timeline-types';
 import { lruSet } from '../platform/lru';
 
 /** The open point's hours, otherwise one background sample at the settled map centre. */

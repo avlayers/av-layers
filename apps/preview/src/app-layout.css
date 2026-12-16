@@ -23,10 +23,10 @@
     gap: 5px;
     pointer-events: none;
   }
-  .topbar:has([open], .topbar-hover-card) { z-index: var(--av-z-open); }
+  .topbar:has([open]) { z-index: var(--av-z-open); }
   .topbar > * { pointer-events: auto; }
   .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .timebar, .compact-timeline-host { display: contents; }
+  .compact-timeline-host { display: contents; }
   /* Toasts (ui/toast.css): top centre under the top bar, above the point card (`--av-z-*` in tokens.css). */
   .toasts {
     position: absolute; z-index: var(--av-z-toast); top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
@@ -85,4 +85,9 @@
   /* Until the app's first render (a cold load on a slow link), a slim bar along the top says it is loading. */
   .app:empty::before { content: ""; position: fixed; top: env(safe-area-inset-top, 0px); left: 0; width: 35%; height: 3px; background: var(--av-accent); animation: boot-progress 1.1s ease-in-out infinite; }
   @keyframes boot-progress { from { translate: -100% 0; } to { translate: 290% 0; } }
+  /* A phone on its side: the top row stays one line however narrow, and gives way before the map's height does. */
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) {
+    .topbar-row { flex-wrap: nowrap; align-self: stretch; max-width: 100%; pointer-events: none; }
+    .topbar-row > * { pointer-events: auto; }
+  }
 }

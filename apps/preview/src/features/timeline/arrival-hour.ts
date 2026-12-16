@@ -1,6 +1,6 @@
 import { sunriseSunsetInRange } from '@av/solar';
 import { localTimeFromMs } from './day-scale';
-import { localMs, nextDay } from './hour-scale';
+import { localMs, nextDay } from '@av/client';
 
 /** The hour a site pick moves to: 13:00 local, when thermals usually peak. */
 export const ARRIVAL_HOUR = 13;

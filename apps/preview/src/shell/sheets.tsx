@@ -19,6 +19,9 @@ import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
 import { Help } from './help';
+import '../features/controls/key.css';
+import '../features/controls/more.css';
+import './sheets.css';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
@@ -102,7 +105,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
 
 /**
  * The drawn Field's key: what it is, its ramp with numbers, then its own switches as rows (opacity, Ascent only, and
- * Convergence's Terrain and wave), and the keys of the overlays in view. Today's key body, laid out by ui2.css.
+ * Convergence's Terrain and wave), and the keys of the overlays in view. The key body is `LayerKey`, laid out by sheets.css.
  */
 export function KeySheet({ store, commands, onClose }: Props) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
