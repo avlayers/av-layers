@@ -24,6 +24,12 @@ interface R2StoreConfig {
 
 class ShortRead extends Error {}
 
+function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { name, code } = error as { name?: unknown; code?: unknown };
+  return name === 'AbortError' || code === 'ABORT_ERR';
+}
+
 function transient(error: Error): boolean {
   if (error instanceof S3ServiceException) {
     if (error.name === 'AccessDenied') return false;
@@ -99,8 +105,14 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
     return pRetry(async () => {
       const timeout = AbortSignal.timeout(attemptTimeoutMs);
       const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      try { return await run(attempt); }
-      finally { attempt.throwIfAborted(); }
+      try {
+        const result = await run(attempt);
+        attempt.throwIfAborted();
+        return result;
+      } catch (error) {
+        if (attempt.aborted && isAbortError(error)) attempt.throwIfAborted();
+        throw error;
+      }
     }, {
       signal, retries: maxAttempts - 1, minTimeout: retryBaseDelayMs, maxTimeout: 30_000, randomize: true,
       shouldRetry: ({ error }) => transient(error)

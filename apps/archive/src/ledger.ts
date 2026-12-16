@@ -45,6 +45,7 @@ export interface DrainLedgerResult {
   readonly confirmationsCopied: number;
   readonly gaps: readonly SequenceGap[];
   readonly builds: readonly BuildArchiveStatus[];
+  readonly checkpointSkipped?: 'size-limit';
 }
 
 const lostPrefix = (environment: Environment, model: ModelId) => `ledger/v1/${environment}/${model}/lost/`;
@@ -240,6 +241,10 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
       return ids.get(id)!;
     };
     for (const cursor of state.epochs) {
+      if (cursor !== active && cursor.entries.length > 0
+        && coverage(cursor).gaps.length === 0 && cursor.entries.every(([, , confirmed]) => confirmed)) {
+        continue;
+      }
       const segment = await drainEpoch(options, cursor, state.builds, observe, cursor === active ? pointer?.activations : undefined, now);
       const receipts = await confirmPending(options, cursor, state);
       segmentsWritten += segment.written;
@@ -260,10 +265,18 @@ export async function drainLedger(options: DrainOptions): Promise<DrainLedgerRes
         expiringSoon: status === 'recoverable' && !!expiresAt && Date.parse(expiresAt) - now < EXPIRY_WARN_MS,
         ...(status === 'permanently_lost' && { newlyPermanentlyLost: losses.has(buildId) }) });
     }
-    if (changed && !await appendCheckpoint(archiveStore, state, signal)) continue;
+    let checkpointSkipped: 'size-limit' | undefined;
+    if (changed) {
+      const outcome = await appendCheckpoint(archiveStore, state, signal);
+      if (outcome === 'conflict') continue;
+      if (outcome === 'skipped-limit') checkpointSkipped = 'size-limit';
+    }
     builds.sort((a, b) => a.buildId < b.buildId ? -1 : Number(a.buildId > b.buildId));
-    return { model, epoch: active?.epoch ?? null, highestContiguousSeq: active?.highestContiguousSeq ?? 0, segmentsWritten, confirmationsCopied,
-      gaps: active ? coverage(active, pointer?.nextSeq).gaps : [], builds };
+    return {
+      model, epoch: active?.epoch ?? null, highestContiguousSeq: active?.highestContiguousSeq ?? 0, segmentsWritten, confirmationsCopied,
+      gaps: active ? coverage(active, pointer?.nextSeq).gaps : [], builds,
+      ...(checkpointSkipped && { checkpointSkipped })
+    };
   }
   throw new Error('Concurrent ledger writers exhausted checkpoint retries');
 }

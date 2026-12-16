@@ -457,7 +457,7 @@ describe('immutable ledger checkpoints', () => {
     expect(get.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
-  it('keeps draining from the previous checkpoint if the next snapshot exceeds its budget', async () => {
+  it('keeps draining from the previous checkpoint and surfaces size-limit when the next snapshot exceeds its budget', async () => {
     const { archive, pointer, drain } = fixture();
     pointer(1, [activation(1)]);
     await drain();
@@ -465,11 +465,30 @@ describe('immutable ledger checkpoints', () => {
     const encode = vi.spyOn(contracts, 'encodeBoundedJson').mockImplementation((value, limit, ...rest) =>
       original(value, value && typeof value === 'object' && 'revision' in value ? 1 : limit, ...rest));
     pointer(1, [activation(2, BUILD_B)]);
-    expect(await drain()).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 1 });
+    expect(await drain()).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 1, checkpointSkipped: 'size-limit' });
     expect((await archive.list(`${root}checkpoints/`))).toHaveLength(1);
     encode.mockRestore();
-    expect(await drain()).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 0 });
+    const recovered = await drain();
+    expect(recovered).toMatchObject({ highestContiguousSeq: 2, segmentsWritten: 0 });
+    expect(recovered.checkpointSkipped).toBeUndefined();
     expect((await archive.list(`${root}checkpoints/`))).toHaveLength(2);
+  });
+
+  it('skips segment listing on closed gapless confirmed historical epochs', async () => {
+    const { archive, pointer, segment, receipt, drain, cold } = fixture();
+    await segment(1, 1);
+    await segment(1, 2);
+    await receipt(1, 1);
+    await receipt(1, 2);
+    await drain();
+    pointer(2, [activation(1, BUILD_B)]);
+    await drain();
+    const list = vi.spyOn(archive, 'list');
+    expect(await drain()).toMatchObject({ epoch: 2, highestContiguousSeq: 1, gaps: [] });
+    expect(list.mock.calls.map(([prefix]) => prefix)).not.toContain(`${root}segments/1-`);
+    expect(list.mock.calls.map(([prefix]) => prefix)).toContain(`${root}segments/2-`);
+    list.mockRestore();
+    expect(await drain()).toEqual(await cold());
   });
 
   it('rejects a checkpoint with a valid digest but an unrelated cursor', async () => {

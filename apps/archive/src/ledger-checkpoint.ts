@@ -76,25 +76,25 @@ export async function readCheckpoint(store: ArchiveWriteStore, environment: Envi
   return state;
 }
 
-/** False when another writer took this revision with a different snapshot. Rebase on its verified state. */
-export async function appendCheckpoint(store: ArchiveWriteStore, state: Checkpoint, signal?: AbortSignal): Promise<boolean> {
+/** Returns 'conflict' when another writer took this revision with a different snapshot. Rebase on its verified state. */
+export async function appendCheckpoint(store: ArchiveWriteStore, state: Checkpoint, signal?: AbortSignal): Promise<'written' | 'conflict' | 'skipped-limit'> {
   state.revision = seq.parse(state.revision + 1);
   const key = keyFor(state);
   let bytes: Uint8Array;
   try {
     bytes = zstdCompressSync(encodeBoundedJson(state, MAX_BYTES, MAX_TOKENS, MAX_ROWS));
-    if (bytes.byteLength > MAX_BYTES) return true;
+    if (bytes.byteLength > MAX_BYTES) return 'skipped-limit';
   } catch (error) {
     // Segments and markers are authoritative. Keep replaying the tail from the last snapshot that fit.
-    if (error instanceof ResourceLimitError) return true;
+    if (error instanceof ResourceLimitError) return 'skipped-limit';
     throw error;
   }
   try {
     await putImmutableVerified(store, key, bytes, 'application/zstd', signal);
-    return true;
+    return 'written';
   } catch (error) {
     signal?.throwIfAborted();
-    if (await store.head(key, signal)) return false;
+    if (await store.head(key, signal)) return 'conflict';
     throw error;
   }
 }
