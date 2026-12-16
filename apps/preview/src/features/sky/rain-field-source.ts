@@ -187,6 +187,20 @@ export class RainFieldSource {
     } finally { mosaic.release(); }
   }
 
+  /** Evicts offscreen leased rain fields (`key !== keepKey`) in LRU order until `requiredBytes` are freed. */
+  relievePressure(requiredBytes = 1, keepKey = ''): number {
+    if (requiredBytes <= 0) return 0;
+    let freed = 0;
+    for (const key of [...this.fieldCache.keys()]) {
+      if (freed >= requiredBytes) break;
+      if (key === keepKey) continue;
+      const bytes = this.leases.get(key)?.bytes ?? 0;
+      this.evict(key);
+      freed += bytes;
+    }
+    return freed;
+  }
+
   /** Drops every retained field and its budget lease. */
   release(): void {
     for (const key of [...this.fieldCache.keys()]) this.evict(key);

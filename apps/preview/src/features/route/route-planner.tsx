@@ -14,6 +14,7 @@ import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from 
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, pointAlong, unwrapped, type Turnpoint } from './route-model';
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from './route-hours';
+import { applyHazardSpans } from './route-hazards';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
@@ -208,7 +209,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         const p = points.value, ready = profile.value?.points === p && !profile.value.pending ? profile.value : null;
         editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         // The app's time follows the pilot along the route.
-        const eta = scrubAt === null || !ready ? null : etaAt(ready.samples, scrubAt), at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
+        const eta = scrubAt === null || !ready ? null : etaAt(ready.samples, scrubAt, ready.speedSpans, ready.startMs, ready.stallAtM), at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
         if (at && at !== frame.peek()) { followedMs = msOf(at); host.selectFrame(at); }
       });
     },
@@ -253,7 +254,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const length = p.cumulative.at(-1) ?? 0, ground = clearedGround(p, p.samples.map(sample => sample.atM));
     // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb. Climb needs no
     // ground: a covered stretch keeps its colour where the ground is unknown.
-    const climb = conditionRuns(p.samples, p.values.map((value, i) => segmentColour(value, condition(value, ground[i]!))), length);
+    const lineValues = p.pending ? p.values : applyHazardSpans(p.samples, p.values, length, p.hazardSpans);
+    const climb = conditionRuns(p.samples, lineValues.map((value, i) => segmentColour(value, condition(value, ground[i]!))), length);
     const hazard = hazardRuns(p.samples, p.values, length, p.hazardSpans, p.parent);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [
@@ -294,7 +296,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     shownMs = validMs;
     if (validMs === followedMs || validMs === departureMs.peek()) return;
     followedMs = null;
-    const p = profile.peek(), along = p && p.points === points.peek() ? distanceAt(p.samples, validMs) : null;
+    const p = profile.peek(), along = p && p.points === points.peek() ? distanceAt(p.samples, validMs, p.speedSpans, p.startMs) : null;
     if (along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
     editor.setCursor(pointAlong(p!.points, p!.cumulative, along));
   });

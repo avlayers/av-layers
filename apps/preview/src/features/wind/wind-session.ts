@@ -181,7 +181,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const numericFreed = options.cache.allocatedBytes < beforeNumeric;
     const sharedFreed = sharedBytes() < beforeShared;
     if (phase === 'preparation') {
-      preparationBlocked = !sharedFreed;
+      const displayRelieved = !sharedFreed && frame === state().selectedFrame && !!options.relieveDisplay?.();
+      preparationBlocked = !(sharedFreed || displayRelieved);
       blockedSharedBytes = sharedBytes();
       if (!preparationBlocked) schedulePreparation();
       return;
@@ -532,7 +533,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       request: options.scheduler.request,
       ...(import.meta.env.DEV && windBench && { onDecode: windBench.decode }),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
-      horizon: Math.max(1, horizonLimit(renderedFrames(target.manifest).length)), overviewForHorizon: true, coalesceSpans: true
+      horizon: Math.max(1, renderedFrames(target.manifest).length), overviewForHorizon: true, coalesceSpans: true
     });
   }
   function start(frame: string, foreground: boolean): void {
@@ -575,14 +576,14 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
   }
   function scheduleUpgrade(): void {
-    if (upgradeTimer !== null || upgrade || destroyed || admissionBlocked()) return;
+    if (upgradeTimer !== null || upgrade || destroyed || admissionBlocked() || constrainedNetwork()) return;
     const job = selected(), stride = job?.status === 'ready' ? job.source.overviewStride : null;
     if (!job || typeof stride !== 'number') return;
     const key = `${job.build.manifest.buildId}:${job.frame}:${stride}:${cameraBounds(map).join(',')}`;
     if (key === upgradeKey) return;
     upgradeTimer = setTimeout(() => {
       upgradeTimer = null;
-      if (destroyed || !active() || admissionBlocked() || selected() !== job) return;
+      if (destroyed || !active() || admissionBlocked() || constrainedNetwork() || selected() !== job) return;
       const current = selected();
       if (!current || current.source !== job.source) return;
       upgradeKey = key;

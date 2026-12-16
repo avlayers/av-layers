@@ -82,6 +82,7 @@ interface BuildPlan {
   /** Route block keys (`block@day`) omitted because the run exceeded `MAX_ROUTE_PACKS`. */
   readonly omittedRouteBlocks: readonly string[];
   readonly frames: readonly string[];
+  readonly pointFrames: number;
   readonly spans: readonly PackSpan[];
   readonly latest: Response;
   /** Raw chunk bytes of the whole run. */
@@ -241,7 +242,7 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   const route = routePackUrls(root, manifest, pack, now);
   return {
     build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
-    root, frames, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
+    root, frames, pointFrames: manifest.frames.length, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
     extras: route.reads,
     omittedRouteBlocks: route.omitted,
@@ -349,7 +350,7 @@ export function createEstimator(deps: EstimateDeps): (pack: EstimatePack, signal
       }
       if (uniquePoints.length) {
         for (const point of uniquePoints) {
-          if (!db || !(await hasPoint(db, buildId, point))) points += plan.frames.length * POINT_FRAME_BYTES;
+          if (!db || !(await hasPoint(db, buildId, point))) points += plan.pointFrames * POINT_FRAME_BYTES;
         }
       }
     }
@@ -765,8 +766,8 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       await download(missing.filter(([, asset]) => !isTerrain(asset.url)), step, signal);
       // Written after the tiles, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
-      const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds)));
-      if (fresh || tileJson.maxzoom !== maxzoom) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
+      const maxzoom = vectorZoom(packs, pack);
+      if (fresh || tileJson.maxzoom !== maxzoom) await putTileJson(cache, tileJson, maxzoom).catch(quota);
     },
     async terrain(step) {
       await download(missing.filter(([, asset]) => isTerrain(asset.url)), step, signal);
@@ -962,6 +963,17 @@ export async function createPack(store: PackStore, area: Pick<Pack, 'name' | 'bo
   return pack;
 }
 
+const vectorZoom = (packs: readonly Pack[], extra?: Pack) => Math.min(
+  ...(extra ? [vectorMaxZoom(extra.bounds)] : []),
+  ...packs.flatMap(item => item.id === extra?.id ? [] : [
+    ...(packMap(item) ? [vectorMaxZoom(item.bounds)] : []),
+    ...(item.moved && item.covered && item.builds.some(b => b.held) ? [vectorMaxZoom(item.covered)] : [])
+  ])
+);
+
+const putTileJson = (cache: Cache, tileJson: { tiles?: string[]; maxzoom?: number }, maxzoom: number) =>
+  cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } }));
+
 /**
  * Removes the pack `id`, and with `sweep` everything only it held. The sweep drops every run no pack lists, so beside a
  * download that is recording one it waits: the pack goes first, and the sweep, without an `id`, once the download ends.
@@ -977,10 +989,8 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
     const cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
     const tileJson = await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[]; maxzoom?: number } | undefined;
     if (cache && tileJson) {
-      const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.moved && pack.covered ? pack.covered : pack.bounds)));
-      if (tileJson.maxzoom !== maxzoom) {
-        await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(() => {});
-      }
+      const maxzoom = vectorZoom(packs);
+      if (Number.isFinite(maxzoom) && tileJson.maxzoom !== maxzoom) await putTileJson(cache, tileJson, maxzoom).catch(() => {});
       const tiles = tileJson.tiles?.[0];
       await dropAssets(cache, packs, deps.origin, tiles).catch(() => {});
     }

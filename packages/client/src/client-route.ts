@@ -1,7 +1,7 @@
 import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
-import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
+import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
@@ -67,9 +67,14 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
+  const precipMmHr = read('precip-rate');
+  const nativeGrid = build?.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
+  const rainCapMmHr = nativeGrid && gridSpacingM(nativeGrid) <= 4_500 ? 0.3 : 0.5;
   const weatherCap: RouteWeatherCap | null =
     hour.status !== 'valid' ? null
-      : hour.factor === 'rain' ? 'rain'
+      : (hour.factor === 'rain' && hour.stars !== null && hour.stars <= 2)
+        || hour.advisories.includes('wet')
+        || (precipMmHr !== null && precipMmHr >= rainCapMmHr) ? 'rain'
       : (hour.factor === 'gusts' || hour.factor === 'wind-low' || hour.factor === 'wind-aloft') && hour.stars !== null && hour.stars <= 2 ? hour.factor
       : null;
   return {
@@ -83,7 +88,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
-    lowCloudPercent: read('cloud-cover-low'), precipMmHr: read('precip-rate')
+    lowCloudPercent: read('cloud-cover-low'), precipMmHr
   };
 }
 

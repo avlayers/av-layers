@@ -5,6 +5,7 @@ import type { PinnedBuild, PointSeries } from '@av/client';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { starHour } from '../../../tests/hour-fixture';
 import type { StorageLike } from './platform/storage';
+import { resolveUnits } from './platform/units';
 
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
@@ -315,4 +316,57 @@ describe('standalone /launches boot under blocked or missing storage', () => {
       });
     });
   }
+
+  it('restores stored/default theme, chart style, and units on popstate back to URLs without overrides', async () => {
+    const store = new Map<string, string>([
+      ['preview-theme', 'stone'],
+      ['preview-windgram-theme', 'window']
+    ]);
+    const memoryStorage: StorageLike = {
+      getItem: key => store.get(key) ?? null,
+      setItem: (key, val) => { store.set(key, val); },
+      removeItem: key => { store.delete(key); }
+    };
+    const app = await bootAt(
+      'https://windmark.test/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs',
+      () => { Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: memoryStorage }); }
+    );
+
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const defaultUnits = resolveUnits(null, memoryStorage, win!.navigator.language ?? '', zone);
+    const defaultUnitLabel = defaultUnits === 'imperial' ? 'mi' : 'km';
+    const overrideUnits = defaultUnits === 'imperial' ? 'metric' : 'imperial';
+    const overrideUnitLabel = overrideUnits === 'imperial' ? 'mi' : 'km';
+
+    await vi.waitFor(() => {
+      expect(app.textContent).toContain('Col de la Forclaz');
+    });
+    expect(app.getAttribute('data-chrome')).toBeNull();
+    expect(app.getAttribute('data-wg-theme')).toBe('window');
+    const unitBtnsInitial = [...app.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Units"] button')];
+    expect(unitBtnsInitial.find(b => b.textContent === defaultUnitLabel)?.getAttribute('aria-pressed')).toBe('true');
+
+    // Simulate pushing an entry with URL query overrides (without mutating localStorage) and navigating via popstate
+    win!.history.pushState(null, '', `/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs&theme=slate&wg=navy&units=${overrideUnits}`);
+    win!.dispatchEvent(new win!.PopStateEvent('popstate'));
+
+    await vi.waitFor(() => {
+      expect(app.getAttribute('data-chrome')).toBe('dark');
+      expect(app.getAttribute('data-wg-theme')).toBe('navy');
+    });
+    const unitBtnsOverride = [...app.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Units"] button')];
+    expect(unitBtnsOverride.find(b => b.textContent === overrideUnitLabel)?.getAttribute('aria-pressed')).toBe('true');
+
+    // Simulate Back onto the default-themed URL (no theme/wg/units params)
+    win!.history.replaceState(null, '', '/launches/fr-haute-savoie-col-de-la-forclaz?model=gfs');
+    win!.dispatchEvent(new win!.PopStateEvent('popstate'));
+
+    await vi.waitFor(() => {
+      expect(app.getAttribute('data-chrome')).toBeNull();
+      expect(app.getAttribute('data-wg-theme')).toBe('window');
+    });
+    const unitBtnsRestored = [...app.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Units"] button')];
+    expect(unitBtnsRestored.find(b => b.textContent === defaultUnitLabel)?.getAttribute('aria-pressed')).toBe('true');
+    expect(win!.location.search).toBe('?model=gfs');
+  });
 });

@@ -330,4 +330,21 @@ describe('scheduled 3-hourly tail frames', () => {
       expect(nearestFrame(gfs, mid)).toBe(iv.id);
     }
   });
+
+  it('resolves etaAt and distanceAt across reached causal speedSpans before a mid-leg stallAtM', () => {
+    const samples = [
+      { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: 1_000_000, frame: 'f0' },
+      { atM: 40_000, lat: 0, lon: 0.36, leg: 0, etaMs: 5_000_000, frame: 'f1' },
+      { atM: 60_000, lat: 0, lon: 0.54, leg: 0, etaMs: Infinity, frame: null }
+    ];
+    const spans = [
+      { startM: 0, endM: 40_000, speedMps: 10 },
+      { startM: 40_000, endM: 50_000, speedMps: 10 },
+      { startM: 50_000, endM: 60_000, speedMps: null }
+    ];
+    expect(etaAt(samples, 46_000, spans, 1_000_000, 50_000)).toBe(5_600_000);
+    expect(etaAt(samples, 50_000, spans, 1_000_000, 50_000)).toBeNull();
+    expect(distanceAt(samples, 5_600_000, spans, 1_000_000)).toBe(46_000);
+    expect(distanceAt(samples, 6_100_000, spans, 1_000_000)).toBeNull();
+  });
 });

@@ -193,6 +193,7 @@ export class SiteCatalog {
 
   /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
   loadTile(key: number): Promise<readonly Site[]> {
+    if (!PUBLISHED.has(key)) return Promise.resolve([]);
     const known = this.tiles.get(key);
     if (known && typeof known === 'object' && 'name' in known) return Promise.resolve([...sitesIn(known)]);
     if (known instanceof Promise) return known;
