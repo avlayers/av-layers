@@ -167,7 +167,6 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
       expect(rafSpy).not.toHaveBeenCalled();
       animator.destroy();
     } finally {
-      vi.unstubAllGlobals();
     }
   });
 

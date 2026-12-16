@@ -4,7 +4,6 @@ import type { ApiClient, PinnedBuild } from '@av/client';
 import type { SynopticField } from './synoptic-sampler';
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.resetModules();
 });
 

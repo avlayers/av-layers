@@ -20,7 +20,6 @@ it('moves the route kept offline only with the pilot\'s edits of it', () => {
 describe('createPackWiring startup gating', () => {
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
     vi.resetModules();
   });
 

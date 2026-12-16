@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { renderToString } from 'preact-render-to-string';
@@ -41,7 +41,6 @@ function setup(hour = wind, model = 'rrfs') {
   return { latest, sample, samples, run, current, exact, api, child, request };
 }
 
-afterEach(() => vi.unstubAllGlobals());
 
 describe('nested parent check', () => {
   it('leads WRF-NOVA 0★ with the RRFS gust, compared run and actual forcing', async () => {

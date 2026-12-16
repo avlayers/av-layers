@@ -528,7 +528,7 @@ describe('SkyComposite selection identity', () => {
 });
 
 describe('SkyComposite rain warming', () => {
-  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('warms only the hour asked for, and stops the old hour\'s walk when the hour changes', () => {
     vi.useFakeTimers();

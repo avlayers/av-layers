@@ -104,7 +104,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const overview of live.splice(0)) overview.destroy();
-  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+  vi.clearAllTimers(); vi.useRealTimers();
 });
 
 it.each(['addSource', 'addLayer'] as const)('rolls back display admission when %s fails', async operation => {

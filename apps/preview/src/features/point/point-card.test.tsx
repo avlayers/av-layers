@@ -60,7 +60,6 @@ it('keeps an offline miss empty until the pilot opens the nearby profile, with B
     render(null, host);
     connection.value = wasOnline;
     vi.doUnmock('../packs/pack-panel');
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -293,7 +292,6 @@ it('opens Glide directly from the point card when the action is available', () =
     expect(glideFromHere).toHaveBeenCalledOnce();
   } finally {
     render(null, host);
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -897,7 +895,6 @@ it.each([760, 761])('uses the map rail for a docked card at %i px', width => {
     expect(host.querySelectorAll('.point-day')).toHaveLength(width <= 760 ? 0 : 1);
   } finally {
     render(null, host);
-    vi.unstubAllGlobals();
   }
 });
 

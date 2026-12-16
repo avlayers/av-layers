@@ -1,5 +1,5 @@
 import type { Map } from 'maplibre-gl';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
 import { airspaceFailedIn } from './airspace-layer';
@@ -42,7 +42,6 @@ async function shown(ids = BASEMAP) {
   return { map, channel };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); });
 
 /** Evaluates the subset of MapLibre expressions used by `airspace-layer.ts`. */
 function evalExpr(expr: unknown, zoom: number, props: Record<string, unknown>): unknown {

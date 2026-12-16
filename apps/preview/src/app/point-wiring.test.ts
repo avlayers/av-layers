@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PointSeriesController, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import { fixtureBuild } from '../../../../tests/forecast-fixture';
 
@@ -23,7 +23,6 @@ const LAUNCH = { name: 'Col de la Forclaz', lat: 45.8065, lon: 6.2456 };
 
 describe('point wiring history', () => {
   beforeAll(async () => { await import('@av/windgram'); await import('../features/lazy'); });
-  afterEach(() => vi.unstubAllGlobals());
 
   it('pushes a new point history entry when clicking a named launch without overwriting the map entry', async () => {
     const build = fixtureBuild();

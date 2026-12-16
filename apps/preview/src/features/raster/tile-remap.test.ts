@@ -78,18 +78,16 @@ describe('remapRgbaInPlace', () => {
     vi.stubGlobal('Worker', BrokenWorker);
     vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
     vi.stubGlobal('createImageBitmap', async () => ({ width: 4, height: 4, close: () => {} } as unknown as ImageBitmap));
-    try {
-      const [job1, job2, job3] = [0, 1, 2].map(() => remapTileToBitmap(new Uint8Array(64).buffer, 'stone'));
-      await expect(job1).rejects.toThrow(/Simulated fatal worker crash/);
-      await expect(job2).rejects.toThrow(/Simulated fatal worker crash/);
-      // The queued job3 drains through the fallback once every pool worker fails.
-      expect((await job3).width).toBe(4);
-      expect(terminated).toBe(2);
-      expect(postCalls).toBe(2);
-      // Later jobs run on the fallback without dispatching to dead workers.
-      expect((await remapTileToBitmap(new Uint8Array(64).buffer, 'stone')).width).toBe(4);
-      expect(postCalls).toBe(2);
-    } finally { vi.unstubAllGlobals(); }
+    const [job1, job2, job3] = [0, 1, 2].map(() => remapTileToBitmap(new Uint8Array(64).buffer, 'stone'));
+    await expect(job1).rejects.toThrow(/Simulated fatal worker crash/);
+    await expect(job2).rejects.toThrow(/Simulated fatal worker crash/);
+    // The queued job3 drains through the fallback once every pool worker fails.
+    expect((await job3).width).toBe(4);
+    expect(terminated).toBe(2);
+    expect(postCalls).toBe(2);
+    // Later jobs run on the fallback without dispatching to dead workers.
+    expect((await remapTileToBitmap(new Uint8Array(64).buffer, 'stone')).width).toBe(4);
+    expect(postCalls).toBe(2);
   });
 });
 
@@ -98,18 +96,14 @@ it('uses an empty AGL tile as the cleared MSL fallback without decoding ground c
   const clear = { width: 256, height: 256, close: vi.fn() } as unknown as ImageBitmap;
   const decode = vi.fn(async () => clear);
   vi.stubGlobal('createImageBitmap', decode);
-  try {
-    expect(await decodeAndRemapBitmap({} as RemapBitmapWorkspace, new ArrayBuffer(64), 'stone', new ArrayBuffer(44))).toBe(clear);
-    expect(decode).toHaveBeenCalledOnce();
-    expect((decode.mock.calls[0] as unknown as [Blob])[0].size).toBe(44);
-  } finally { vi.unstubAllGlobals(); }
+  expect(await decodeAndRemapBitmap({} as RemapBitmapWorkspace, new ArrayBuffer(64), 'stone', new ArrayBuffer(44))).toBe(clear);
+  expect(decode).toHaveBeenCalledOnce();
+  expect((decode.mock.calls[0] as unknown as [Blob])[0].size).toBe(44);
 });
 
 it('rejects a broken AGL mask and releases decoded MSL pixels', async () => {
   const close = vi.fn(), decode = vi.fn().mockResolvedValueOnce({ width: 256, height: 256, close }).mockRejectedValueOnce(new Error('Broken mask'));
   vi.stubGlobal('createImageBitmap', decode);
-  try {
-    await expect(decodeAndRemapBitmap({} as RemapBitmapWorkspace, new ArrayBuffer(64), 'stone', new ArrayBuffer(64))).rejects.toThrow('Broken mask');
-    expect(close).toHaveBeenCalledOnce();
-  } finally { vi.unstubAllGlobals(); }
+  await expect(decodeAndRemapBitmap({} as RemapBitmapWorkspace, new ArrayBuffer(64), 'stone', new ArrayBuffer(64))).rejects.toThrow('Broken mask');
+  expect(close).toHaveBeenCalledOnce();
 });

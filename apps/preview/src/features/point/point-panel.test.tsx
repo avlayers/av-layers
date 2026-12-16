@@ -44,7 +44,6 @@ describe('PointPanel', () => {
       expect(launchLink?.getAttribute('rel')).toBe('noopener');
     } finally {
       render(null, host);
-      vi.unstubAllGlobals();
       await win.happyDOM.close();
     }
   });

@@ -82,7 +82,6 @@ const opened: Array<{ session: { destroy(): void }; destroyControls(): void }> =
 afterEach(() => {
   for (const wiring of opened.splice(0)) { wiring.destroyControls(); wiring.session.destroy(); }
   wind.loads.length = 0; wind.sources.length = 0; wind.loadGate = null;
-  vi.unstubAllGlobals();
 });
 
 const until = (check: () => void) => vi.waitFor(check, { interval: 1, timeout: 5_000 });

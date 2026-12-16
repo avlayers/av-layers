@@ -127,7 +127,6 @@ it('inspects the incoming leg at a repeated goal and restores editing only to th
     expect(undo().disabled).toBe(true);
   } finally {
     session.restore(null, false);
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -178,7 +177,6 @@ it('appends to a suspended in-view route on fromPoint instead of wiping it, and 
     expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
   } finally {
     session.restore(null, false);
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -604,7 +602,6 @@ it.each([
     session.restore(null, false);
     read.mockRestore();
     terrain.mockRestore();
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });
@@ -733,7 +730,6 @@ describe('route planner parent warnings and known hazards across pack failures (
       readSpy.mockRestore();
       groundSpy.mockRestore();
       parentSpy.mockRestore();
-      vi.unstubAllGlobals();
       void win.happyDOM.close();
     }
   });
@@ -800,7 +796,6 @@ describe('route planner parent warnings and known hazards across pack failures (
       session.restore(null, false);
       readSpy.mockRestore();
       groundSpy.mockRestore();
-      vi.unstubAllGlobals();
       void win.happyDOM.close();
     }
   });

@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const overlay of live.splice(0)) overlay.destroy();
-  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+  vi.clearAllTimers(); vi.useRealTimers();
 });
 
 function fixture(options: RasterOverlayOptions = {}, synchronousSourceData = false) {

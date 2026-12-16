@@ -56,7 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const overlay of live.splice(0)) overlay.destroy();
-  vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals();
+  vi.clearAllTimers(); vi.useRealTimers();
 });
 
 it('prepares the sibling source before warming additional frames', async () => {

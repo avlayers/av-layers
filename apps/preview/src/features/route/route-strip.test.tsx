@@ -44,7 +44,6 @@ it('reprojects airspace when one terrain gap fills and another remains', async (
   } finally {
     render(null, host);
     read.mockRestore();
-    vi.unstubAllGlobals();
     void win.happyDOM.close();
   }
 });

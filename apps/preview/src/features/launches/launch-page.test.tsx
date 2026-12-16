@@ -420,22 +420,20 @@ describe('LaunchPage build expiry', () => {
       observe() {}
       disconnect = disconnect;
     });
-    try {
-      win.history.replaceState({ launchScroll: 850 }, '');
-      mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
-      mountPage({ now: () => BASE_TIME_MS });
-      await flushEffects();
-      const main = host.querySelector('main')!;
-      let height = 600, top = 0;
-      Object.defineProperty(main, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.min(height, value); } });
-      mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
-      await flushEffects();
-      expect(top).toBe(600);
-      height = 900;
-      resize();
-      expect(top).toBe(850);
-      expect(disconnect).toHaveBeenCalled();
-    } finally { vi.unstubAllGlobals(); }
+    win.history.replaceState({ launchScroll: 850 }, '');
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects();
+    const main = host.querySelector('main')!;
+    let height = 600, top = 0;
+    Object.defineProperty(main, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.min(height, value); } });
+    mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+    await flushEffects();
+    expect(top).toBe(600);
+    height = 900;
+    resize();
+    expect(top).toBe(850);
+    expect(disconnect).toHaveBeenCalled();
   });
 
   const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';

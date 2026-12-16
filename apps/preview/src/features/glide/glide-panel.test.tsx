@@ -85,7 +85,6 @@ it('shows the chosen launch directly and keeps the wing controls behind one butt
     expect(onChange).toHaveBeenCalledWith({ ...baseSettings, extraSinkMs: 0 });
   } finally {
     render(null, host);
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });
@@ -134,7 +133,6 @@ it('omits the Pick arrival prompt and keeps legend and reading layout stable acr
     expect(host.querySelector('.glide-panel')?.getAttribute('aria-busy')).toBe('false');
   } finally {
     render(null, host);
-    vi.unstubAllGlobals();
     await win.happyDOM.close();
   }
 });

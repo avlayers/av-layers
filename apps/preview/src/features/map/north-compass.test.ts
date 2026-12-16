@@ -1,7 +1,6 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { installNorthCompass } from './north-compass';
 
-afterEach(() => { vi.unstubAllGlobals(); });
 
 function setup({ bearing = 0, pitch = 0, keyboard = true, search = null as { disabled: boolean; focus: () => void } | null } = {}) {
   const handlers = new Map<string, () => void>(), camera = { bearing, pitch };

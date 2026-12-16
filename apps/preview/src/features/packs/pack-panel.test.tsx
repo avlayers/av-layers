@@ -224,7 +224,6 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.doUnmock('./packs');
-    vi.unstubAllGlobals();
     vi.resetModules();
   });
 

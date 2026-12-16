@@ -10,7 +10,7 @@ vi.mock('@av/client', async original => ({
 }));
 const { createModelComparison } = await import('./model-compare');
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); calls.length = 0; });
+afterEach(() => { vi.useRealTimers(); calls.length = 0; });
 
 const MIN = 60_000, DAY = '2026-12-13';
 const buildWithStarMethod = (methodId: string): PinnedBuild => ({

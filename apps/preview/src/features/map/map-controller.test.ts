@@ -120,7 +120,6 @@ it('caps the drawing buffer at 2x and leaves lower densities on devicePixelRatio
     return (vi.mocked(maplibregl.Map).mock.lastCall![0] as { pixelRatio?: number }).pixelRatio;
   };
   expect([pixelRatio(3), pixelRatio(2)]).toEqual([2, undefined]);
-  vi.unstubAllGlobals();
 });
 
 function camera(lng: number, lat = 40) {

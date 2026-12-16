@@ -120,7 +120,6 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const controls of created.splice(0)) controls.destroy();
-  vi.unstubAllGlobals();
 });
 
 describe('wind controls', () => {
