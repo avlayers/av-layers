@@ -16,7 +16,7 @@ import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEF
 import { departure, flightScore, planFlight, profileStart, readFlight, startHours } from './route-hours';
 import { evaluateSensitivity } from './route-sensitivity';
 import { applyHazardSpans } from './route-hazards';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, hazardRuns, legWinds, segmentColour, warnedParentByFrame } from './route-reading';
 import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type RouteMode, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -132,7 +132,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   // A different selection on the same row can reuse finished flights.
   const hourRun = computed(() => ({ key: startKey.value, points: points.value, speed: speedKmh.value, speedMode: speedMode.value, build: build.value, retry: retries.value }));
   const retryHours = signal(0);
-  const hourScores = signal<{ failed: boolean; run: ReturnType<typeof hourRun.peek>; conditions: ReturnType<typeof flightScore>['chip'][] } | null>(null);
+  const hourScores = signal<{
+    failed: boolean;
+    run: ReturnType<typeof hourRun.peek>;
+    conditions: ReturnType<typeof flightScore>['chip'][];
+    frames: (readonly string[] | undefined)[];
+  } | null>(null);
   const score = computed(() => {
     const p = profile.value;
     return p && !p.pending ? flightScore(p, p, p.speedMps, p.speedMode ?? 'air') : null;
@@ -143,12 +148,27 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const s = score.value, p = profile.value;
     if (!s || !p || !current.value) return hs.conditions;
     const own = profileStart(runFrames.value, hs.run.key.split(','), p.startMs);
-    if (own < 0) return hs.conditions;
-    const prev = hs.conditions[own];
-    if (prev && prev.condition === s.chip.condition && prev.hazard === s.chip.hazard) return hs.conditions;
-    const next = hs.conditions.slice();
-    next[own] = s.chip;
-    return next;
+    const warned = warnedParentByFrame(p.samples, p.parent);
+    let next: ReturnType<typeof flightScore>['chip'][] | null = null;
+    if (own >= 0) {
+      const prev = hs.conditions[own];
+      if (!prev || prev.condition !== s.chip.condition || prev.hazard !== s.chip.hazard) {
+        next = hs.conditions.slice();
+        next[own] = s.chip;
+      }
+    }
+    if (warned.size) {
+      for (let i = 0; i < hs.conditions.length; i++) {
+        if (i === own) continue;
+        const chip = hs.conditions[i];
+        if (!chip || (chip.condition === 'hazard' && chip.hazard)) continue;
+        const frames = hs.frames[i];
+        if (!frames || !frames.some(id => warned.has(id))) continue;
+        next ??= hs.conditions.slice();
+        next[i] = { condition: 'hazard', hazard: true };
+      }
+    }
+    return next ?? hs.conditions;
   });
   // The profile answers the route, start, speed, speed mode and build on screen; until a new read lands the head clears.
   const current = computed(() => {
@@ -377,16 +397,23 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const p = profile.peek()!, starts = key.split(','), frames = runFrames.peek();
     void retryHours.value;
     let incomplete = !!failed.peek();
-    const previous = hourScores.peek(), conditions = previous?.run === run && !previous.failed && !incomplete ? previous.conditions.slice() : [];
+    const previous = hourScores.peek(), reuse = previous?.run === run && !previous.failed && !incomplete;
+    const conditions = reuse ? previous.conditions.slice() : [];
+    const flightFrames = reuse ? previous.frames.slice() : [];
+    const sampleFrames = (samples: readonly { readonly frame: string | null; readonly etaMs: number }[]) =>
+      [...new Set(samples.flatMap(s => (s.frame && Number.isFinite(s.etaMs) ? [s.frame] : [])))];
     const own = profileStart(frames, starts, p.startMs);
-    if (own >= 0) conditions[own] = score.peek()!.chip;
+    if (own >= 0) {
+      conditions[own] = score.peek()!.chip;
+      flightFrames[own] = sampleFrames(p.samples);
+    }
     const held = new Set<string>(), lost = new Set<string>();
     const publish = () => {
       if (own >= 0 && profile.peek()?.samples === p.samples) {
         const latest = score.peek();
         if (latest) conditions[own] = latest.chip;
       }
-      hourScores.value = { run, conditions: conditions.slice(), failed: incomplete || lost.size > 0 };
+      hourScores.value = { run, conditions: conditions.slice(), frames: flightFrames.slice(), failed: incomplete || lost.size > 0 };
     };
     publish();
     const hourController = new AbortController(), { signal } = hourController;
@@ -402,6 +429,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           const flight = await readFlight(forecast, pinned, p.points, plan, signal, lost, undefined, held);
           if (signal.aborted) return;
           conditions[i] = flightScore(p, flight, p.speedMps, mode).chip;
+          flightFrames[i] = sampleFrames(flight.samples);
         } catch {
           if (signal.aborted) return;
           incomplete = true;

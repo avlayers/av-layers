@@ -111,7 +111,9 @@ export async function readFlight(
 /** The profile owns only a chip with the same departure instant. */
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
-type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans' | 'parent'>;
+type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans'> & {
+  readonly parent?: readonly (NonNullable<RouteProfile['parent']>[number] | undefined)[];
+};
 
 /** One verdict and chip for a departure, including its crossed hazards, parent warnings, and any mid-leg stall. */
 export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, parent }: Flight, speedMps: number, speedMode: SpeedMode = 'air') {
