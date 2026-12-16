@@ -123,18 +123,34 @@ describe('point map wind readout', () => {
     expect(test.sample).toHaveBeenCalledTimes(1);
   });
 
-  it('distinguishes below-terrain numeric wind from no-lift top-of-lift wind', async () => {
+  it('labels map wind height (surface, altitude, BL) and distinguishes below-terrain from no-lift', async () => {
     const test = await harness();
     const stamp = expectedStamp(test.build, 'f003');
     await test.feature.open(point);
 
+    test.setWind({ build: test.build, frame: 'f003', height: 'surface', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (surface) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 1000, sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (1,000 m) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (BL) · ${stamp} · 18 km/h`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 'surface', overview: true, sample: test.sample });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind overview (surface) · ${stamp} · 18 km/h`);
+
     test.setWind({ build: test.build, frame: 'f003', height: 1000, sample: () => ({ u: null, v: null, status: 'no-lift' }) });
     test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${stamp} · Below terrain`);
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (1,000 m) · ${stamp} · Below terrain`);
 
     test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: () => ({ u: null, v: null, status: 'no-lift' }) });
     test.feature.syncWind();
-    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${stamp} · No lift`);
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind (BL) · ${stamp} · No lift`);
     test.feature.dispose();
   });
 

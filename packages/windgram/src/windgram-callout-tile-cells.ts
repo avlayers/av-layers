@@ -2,6 +2,7 @@
 
 import { formatNumber } from '@av/client';
 import type { WindgramReading } from './scene-types.ts';
+import { SUBSIDENCE_MIN_MPS } from './windgram-atmosphere.ts';
 import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
   clamp,
@@ -197,7 +198,7 @@ export function paintClimbCell(
     }
   } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
     displayClimbMps = estimatedClimbMps;
-    if (shearedLift) {
+    if (shearedLift && estimatedClimbMps >= 0.2) {
       climbCaption = '▲ Sheared lift';
       climbSubClass = 'wg-tile-sub is-caution';
     } else {
@@ -208,9 +209,9 @@ export function paintClimbCell(
     climbCaption = '△ Model ascent';
     climbSubClass = 'wg-tile-sub is-wave';
     waveMode = 'up';
-  } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps <= -0.6) {
+  } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps <= -SUBSIDENCE_MIN_MPS) {
     displayClimbMps = reading.waveVelocityMps;
-    climbCaption = '▽ Model descent';
+    climbCaption = '▽ Subsidence';
     climbSubClass = 'wg-tile-sub is-caution';
     waveMode = 'down';
   } else if (inConvectiveTower) {

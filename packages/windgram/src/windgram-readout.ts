@@ -236,7 +236,7 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
       : `RH ${Math.round(reading.relativeHumidityPercent)}%`,
     reading.verticalVelocityPaS === null
       ? reading.verticalVelocityUnavailableReason
-      : `Vertical motion ${reading.verticalVelocityPaS.toFixed(2)} Pa/s (${reading.verticalVelocityPaS < 0 ? 'ascent' : reading.verticalVelocityPaS > 0 ? 'descent' : 'neutral'}${reading.waveVelocityMps != null && Number.isFinite(reading.waveVelocityMps) ? `, ~${formatClimbRate(Math.abs(reading.waveVelocityMps), system).replace(/^\+/, '')}` : ''}; ${reading.verticalVelocitySource === 'model-level' ? 'model level' : 'interpolated'})`,
+      : `Vertical motion ${reading.verticalVelocityPaS.toFixed(2)} Pa/s (${reading.verticalVelocityPaS < 0 ? 'ascent' : reading.verticalVelocityPaS > 0 ? 'subsidence' : 'neutral'}${reading.waveVelocityMps != null && Number.isFinite(reading.waveVelocityMps) ? `, ~${formatClimbRate(Math.abs(reading.waveVelocityMps), system).replace(/^\+/, '')}` : ''}; ${reading.verticalVelocitySource === 'model-level' ? 'model level' : 'interpolated'})`,
     reading.cloudSpanCount && reading.cloudSpanCount > 1 ? `${reading.cloudSpanCount} cloud layers` : null,
     depth && span ? `${name} ${depth} · ${height(span.baseM)}–${height(span.topM)} MSL` : reading.cloud === null ? null : cloudLabels[reading.cloud],
     layer?.topTempC != null ? `Cloud top ${formatQuantity(layer.topTempC, 'temperature', 0, system)}` : null,

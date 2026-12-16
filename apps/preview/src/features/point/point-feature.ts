@@ -1,5 +1,5 @@
 import {
-  type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
+  formatAltitude, type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import type { ChartAirspace } from '@av/windgram/airspace';
@@ -141,7 +141,11 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     const noLiftLabel = typeof wind.height === 'number' ? 'Below terrain' : 'No lift';
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
       : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
-    const label = wind.overview ? 'Map wind overview' : 'Map wind';
+    const heightLabel = wind.height === 'surface' ? 'surface'
+      : wind.height === 'lift' ? 'BL'
+      : typeof wind.height === 'number' ? formatAltitude(wind.height, units) : '';
+    const base = wind.overview ? 'Map wind overview' : 'Map wind';
+    const label = heightLabel ? `${base} (${heightLabel})` : base;
     options.publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
   }
 

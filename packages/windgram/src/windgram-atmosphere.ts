@@ -26,6 +26,9 @@ import { hourX } from './windgram-time-axis.ts';
 /** Minimum resolved statically stable upward vertical velocity (m/s, ~120 / ~295 ft/min) contoured as model ascent aloft. */
 export const WAVE_ASCENT_MIN_MPS = 0.6;
 const WAVE_ASCENT_STRONG_MPS = 1.5;
+/** Minimum resolved statically stable downward vertical velocity magnitude (m/s) contoured as subsidence above the convective BL. */
+export const SUBSIDENCE_MIN_MPS = 0.35;
+const SUBSIDENCE_STRONG_MPS = 0.7;
 /** Filter near-adiabatic convective chimneys (<= -2.45 °C/1kft) and light-wind (<12 kt) plumes on background ascent contours. */
 const WAVE_MIN_LAPSE_C_PER_1000FT = -2.45;
 const WAVE_MIN_WIND_KT = 12;
@@ -66,6 +69,105 @@ export function waveVelocityMps(
   const wind = windFromComponents(finiteScalar(level.uWindMps), finiteScalar(level.vWindMps));
   if (wind.speedMps === null || mpsToKnots(wind.speedMps) < WAVE_MIN_WIND_KT) return 0;
   return omegaToVerticalVelocityMps(level.omegaPaS, level.temperatureC, level.pressureHpa, level.heightM) ?? NaN;
+}
+
+/**
+ * Drawn subsidence speed (m/s, positive downward) of one level: NaN without omega,
+ * 0 inside or at the convective BL top, in unstable air, or during ascent (omega <= 0).
+ */
+function subsidenceVelocityMps(
+  level: PublishedForecastHour['levels'][number] & { heightM: number },
+  convectiveBlTopM: number,
+  lapseNodes: readonly FieldNode[],
+): number {
+  if (level.omegaPaS === null || !Number.isFinite(level.omegaPaS)) return NaN;
+  if (level.omegaPaS <= 0) return 0;
+  if (level.heightM <= convectiveBlTopM + 20) return 0;
+  const localLapse = lapseNodes.length ? sampleHeight(lapseNodes, level.heightM) : null;
+  if (localLapse === null || !Number.isFinite(localLapse) || localLapse <= WAVE_MIN_LAPSE_C_PER_1000FT) return 0;
+  const w = omegaToVerticalVelocityMps(level.omegaPaS, level.temperatureC, level.pressureHpa, level.heightM);
+  return w === null ? NaN : Math.max(0, -w);
+}
+
+type VelocityProfile = { readonly nodes: readonly FieldNode[]; readonly gaps: readonly (readonly [number, number])[] };
+
+function contourVerticalVelocityGrid(args: {
+  profiles: readonly (VelocityProfile | null)[];
+  hours: readonly { x: number }[];
+  scale: WindgramScale;
+  columnWidth: number;
+  leftBound?: number;
+  rightBound?: number;
+  thresholds: readonly number[];
+  classNames: readonly string[];
+}): Record<string, string> {
+  const { profiles, hours, scale, columnWidth, leftBound, rightBound, thresholds, classNames } = args;
+  const { top: plotTop, bottom: plotBottom } = scale;
+  const minThreshold = thresholds[0]!;
+  if (plotBottom <= plotTop || !profiles.some(p => p !== null && p.nodes.some(n => Number.isFinite(n.value) && n.value >= minThreshold))) {
+    return {};
+  }
+  const plotH = plotBottom - plotTop;
+  const rows = Math.max(6, Math.ceil(plotH / 4));
+  const zAtRow = new Float64Array(rows + 1);
+  for (let r = 0; r <= rows; r++) zAtRow[r] = yToHeight(scale, plotTop + (r / rows) * plotH);
+  const n = hours.length;
+  const lBound = leftBound ?? hourX(hours, -0.5, columnWidth);
+  const rBound = rightBound ?? hourX(hours, n - 0.5, columnWidth);
+  const subCols = Math.max(6, n * 6);
+  const stride = subCols + 1;
+  const xs = new Float64Array(stride);
+  const gridValues = new Float32Array((rows + 1) * stride);
+  const sampleHourW = (idx: number, z: number) => {
+    const prof = profiles[clamp(idx, 0, n - 1)];
+    if (!prof) return 0;
+    const { nodes, gaps } = prof;
+    if (z < nodes[0]!.altitudeM || z > nodes.at(-1)!.altitudeM) return 0;
+    for (let g = 0; g < gaps.length; g++) {
+      if (z > gaps[g]![0] && z < gaps[g]![1]) return NaN;
+    }
+    const sampled = sampleHeight(nodes, z);
+    return sampled === null ? NaN : sampled;
+  };
+  for (let c = 0; c <= subCols; c++) {
+    const t = -0.5 + (n * c) / subCols;
+    xs[c] = clamp(hourX(hours, t, columnWidth), lBound, rBound);
+    for (let r = 0; r <= rows; r++) {
+      const z = zAtRow[r]!;
+      let wVal: number;
+      if (t <= 0) {
+        const edge = clamp((t + 0.5) / 0.5, 0, 1);
+        wVal = sampleHourW(0, z) * (0.65 + 0.35 * edge);
+      } else if (t >= n - 1) {
+        const edge = clamp((n - 0.5 - t) / 0.5, 0, 1);
+        wVal = sampleHourW(n - 1, z) * (0.65 + 0.35 * edge);
+      } else {
+        const lo = Math.floor(t);
+        const f = t - lo;
+        const a = sampleHourW(lo, z);
+        const b = sampleHourW(lo + 1, z);
+        wVal = !Number.isFinite(a) && !Number.isFinite(b)
+          ? NaN
+          : !Number.isFinite(a)
+            ? (f >= 0.5 ? b : NaN)
+            : !Number.isFinite(b)
+              ? (f <= 0.5 ? a : NaN)
+              : a * (1 - f) + b * f;
+      }
+      const rowEdge = Math.min(1, r / 1.5, (rows - r) / 1.5);
+      gridValues[r * stride + c] = wVal * rowEdge;
+    }
+  }
+  return contourGridIsobands({
+    values: gridValues,
+    xs,
+    rows,
+    cols: subCols,
+    plotTop,
+    plotBottom,
+    thresholds,
+    classNames,
+  });
 }
 
 /** Clips an ordered altitude field to `scale` bounds and projects heights into pixel offsets from plot bottom. */
@@ -111,10 +213,11 @@ export function buildInversionAndCloudDeckPaths(args: {
 }): {
   inversionFields: { className: string; path: string }[];
   waveFields: { className: string; path: string }[];
+  subsidenceFields: { className: string; path: string }[];
   cloudDeckFields: { className: string; path: string }[];
 } {
   const { sourceHours, sampling, hours, scale, columnWidth, leftBound, rightBound } = args;
-  if (!hours.length) return { inversionFields: [], waveFields: [], cloudDeckFields: [] };
+  if (!hours.length) return { inversionFields: [], waveFields: [], subsidenceFields: [], cloudDeckFields: [] };
   const { floorM, top: plotTop, bottom: plotBottom } = scale;
 
   const stabilityPixelNodes = sampling.map(s => stabilityPixelNodesForHour(s, scale));
@@ -134,90 +237,62 @@ export function buildInversionAndCloudDeckPaths(args: {
     : {};
 
   // Resolved statically stable model vertical velocity w_ω aloft (preserving missing-height gaps)
-  const wProfilesByHour = hours.map((vh, i) => {
-    const src = sourceHours?.[i];
-    if (!src?.levels.length) return null;
-    if (!src.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))) return null;
+  const wProfilesByHour: (VelocityProfile | null)[] = [];
+  const subProfilesByHour: (VelocityProfile | null)[] = [];
+  for (let i = 0; i < hours.length; i++) {
+    const vh = hours[i]!, src = sourceHours?.[i];
+    if (!src?.levels.length || !src.levels.some(l => l.omegaPaS !== null && Number.isFinite(l.omegaPaS))) {
+      wProfilesByHour.push(null);
+      subProfilesByHour.push(null);
+      continue;
+    }
     const precip = finiteScalar(src.surface.precipitationMmHr);
-    if (precip !== null && precip >= 0.08) return null;
+    if (precip !== null && precip >= 0.08) {
+      wProfilesByHour.push(null);
+      subProfilesByHour.push(null);
+      continue;
+    }
     const lapseNodes = sampling[i]?.lapseCPer1000Ft ?? [];
     const thermalCeilingM = effectiveHourUsableLiftTopM(src, vh.usableLiftTopM) ?? effectiveHourGroundM(src) ?? floorM;
+    const convectiveBlTopM = Math.max(thermalCeilingM, finiteScalar(src.thermalTopM) ?? -Infinity);
     const gaps = profileHeightGaps(src.levels);
-    const rawNodes = src.levels
+    const levels = src.levels
       .filter((l): l is typeof l & { heightM: number } => l.heightM !== null && Number.isFinite(l.heightM))
-      .sort((a, b) => a.heightM - b.heightM)
-      .map(l => ({ altitudeM: l.heightM, value: waveVelocityMps(l, thermalCeilingM, lapseNodes) }));
-    const nodes = withHeightGaps(rawNodes, gaps, altitudeM => ({ altitudeM, value: NaN }));
-    return nodes.length ? { nodes, gaps } : null;
-  });
+      .sort((a, b) => a.heightM - b.heightM);
+    const waveNodes = withHeightGaps(
+      levels.map(l => ({ altitudeM: l.heightM, value: waveVelocityMps(l, thermalCeilingM, lapseNodes) })),
+      gaps,
+      altitudeM => ({ altitudeM, value: NaN }),
+    );
+    const subNodes = withHeightGaps(
+      levels.map(l => ({ altitudeM: l.heightM, value: subsidenceVelocityMps(l, convectiveBlTopM, lapseNodes) })),
+      gaps,
+      altitudeM => ({ altitudeM, value: NaN }),
+    );
+    wProfilesByHour.push(waveNodes.length ? { nodes: waveNodes, gaps } : null);
+    subProfilesByHour.push(subNodes.length ? { nodes: subNodes, gaps } : null);
+  }
 
-  const hasWaveAscent = wProfilesByHour.some(
-    prof => prof !== null && prof.nodes.some(n => Number.isFinite(n.value) && n.value >= WAVE_ASCENT_MIN_MPS),
-  );
-  const waveMap: Record<string, string> = (() => {
-    if (!hasWaveAscent || plotBottom <= plotTop) return {};
-    const plotH = plotBottom - plotTop;
-    const rows = Math.max(6, Math.ceil(plotH / 4));
-    const zAtRow = new Float64Array(rows + 1);
-    for (let r = 0; r <= rows; r++) zAtRow[r] = yToHeight(scale, plotTop + (r / rows) * plotH);
-    const n = hours.length;
-    const lBound = leftBound ?? hourX(hours, -0.5, columnWidth);
-    const rBound = rightBound ?? hourX(hours, n - 0.5, columnWidth);
-    const subCols = Math.max(6, n * 6);
-    const stride = subCols + 1;
-    const xs = new Float64Array(stride);
-    const gridValues = new Float32Array((rows + 1) * stride);
-    const sampleHourW = (idx: number, z: number) => {
-      const prof = wProfilesByHour[clamp(idx, 0, n - 1)];
-      if (!prof) return 0;
-      const { nodes, gaps } = prof;
-      if (z < nodes[0]!.altitudeM || z > nodes.at(-1)!.altitudeM) return 0;
-      for (let g = 0; g < gaps.length; g++) {
-        if (z > gaps[g]![0] && z < gaps[g]![1]) return NaN;
-      }
-      const sampled = sampleHeight(nodes, z);
-      return sampled === null ? NaN : sampled;
-    };
-    for (let c = 0; c <= subCols; c++) {
-      const t = -0.5 + (n * c) / subCols;
-      xs[c] = clamp(hourX(hours, t, columnWidth), lBound, rBound);
-      for (let r = 0; r <= rows; r++) {
-        const z = zAtRow[r]!;
-        let wVal: number;
-        if (t <= 0) {
-          const edge = clamp((t + 0.5) / 0.5, 0, 1);
-          wVal = sampleHourW(0, z) * (0.65 + 0.35 * edge);
-        } else if (t >= n - 1) {
-          const edge = clamp((n - 0.5 - t) / 0.5, 0, 1);
-          wVal = sampleHourW(n - 1, z) * (0.65 + 0.35 * edge);
-        } else {
-          const lo = Math.floor(t);
-          const f = t - lo;
-          const a = sampleHourW(lo, z);
-          const b = sampleHourW(lo + 1, z);
-          wVal = !Number.isFinite(a) && !Number.isFinite(b)
-            ? NaN
-            : !Number.isFinite(a)
-              ? (f >= 0.5 ? b : NaN)
-              : !Number.isFinite(b)
-                ? (f <= 0.5 ? a : NaN)
-                : a * (1 - f) + b * f;
-        }
-        const rowEdge = Math.min(1, r / 1.5, (rows - r) / 1.5);
-        gridValues[r * stride + c] = wVal * rowEdge;
-      }
-    }
-    return contourGridIsobands({
-      values: gridValues,
-      xs,
-      rows,
-      cols: subCols,
-      plotTop,
-      plotBottom,
-      thresholds: [WAVE_ASCENT_MIN_MPS, WAVE_ASCENT_STRONG_MPS],
-      classNames: ['wg-wave-lift', 'wg-wave-strong'],
-    });
-  })();
+  const waveMap = contourVerticalVelocityGrid({
+    profiles: wProfilesByHour,
+    hours,
+    scale,
+    columnWidth,
+    leftBound,
+    rightBound,
+    thresholds: [WAVE_ASCENT_MIN_MPS, WAVE_ASCENT_STRONG_MPS],
+    classNames: ['wg-wave-lift', 'wg-wave-strong'],
+  });
+  const subsidenceMap = contourVerticalVelocityGrid({
+    profiles: subProfilesByHour,
+    hours,
+    scale,
+    columnWidth,
+    leftBound,
+    rightBound,
+    thresholds: [SUBSIDENCE_MIN_MPS, SUBSIDENCE_STRONG_MPS],
+    classNames: ['wg-subsidence-light', 'wg-subsidence-medium'],
+  });
 
   const dots: string[] = [];
   const decks = args.cloudAnalyses.map(({ layers, moisture }, i) => {
@@ -261,6 +336,7 @@ export function buildInversionAndCloudDeckPaths(args: {
   return {
     inversionFields: Object.entries(inversionMap).map(([className, path]) => ({ className, path })),
     waveFields: Object.entries(waveMap).map(([className, path]) => ({ className, path })),
+    subsidenceFields: Object.entries(subsidenceMap).map(([className, path]) => ({ className, path })),
     cloudDeckFields: Object.entries(cloudDeckMap).map(([className, path]) => ({ className, path })),
   };
 }

@@ -92,10 +92,10 @@ export function paintWeatherCell(
     const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
     return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');
   }
-  if (reading.warmLayerAloft) return hazard('Warm aloft');
   if (!inSaturatedCloud && displayClimbMps !== null && displayClimbMps >= 0.2 && shearedLift) {
     return hazard(`B/S ${Math.max(1, Math.round(reading.buoyancyShearRatio! * 10))} · Sheared`, 'caution');
   }
+  if (reading.warmLayerAloft) return hazard('Warm aloft');
   if (inInversion) return hazard('Inversion');
   const dry = Number.isFinite(precipMm);
   if (count >= 2) return hazard(dry ? `Dry · ${count} layers` : `${count} cloud layers`);

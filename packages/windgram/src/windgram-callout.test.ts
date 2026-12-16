@@ -185,11 +185,17 @@ describe('Windgram callout', () => {
     t.paint(readWindgram(scene, 1, 2650), '1,150 m AGL', '2,650 m MSL');
     expect(t.texts('tile-climb-sub', 'tile-sky-code', 'tile-cloud-text', 'tile-hazard'))
       .toEqual(['☁ In Cu tower', 'SCT Cu', 'Cu ↕ 1,250 m', '⚠ Cloud suck']);
-    // e) Sheared thermal under high cirrus only.
-    t.paint(readWindgram(scene, 2, 1900), '400 m AGL', '1,900 m MSL');
+    // e) Sheared thermal under high cirrus only; B/S Sheared outranks neutral Warm aloft and gates on climb >= 0.2 m/s.
+    const shearedReading = readWindgram(scene, 2, 1900);
+    t.paint(shearedReading, '400 m AGL', '1,900 m MSL');
     expect(t.texts('tile-sky-code', 'tile-cloud-text', 'tile-climb-sub', 'tile-hazard'))
       .toEqual(['HI 95%', 'Clear · High cirrus', '▲ Sheared lift', 'B/S 3 · Sheared']);
     expect(t.cls('tile-okta="0"')).toContain('is-high');
+    t.paint({ ...shearedReading, warmLayerAloft: true }, '400 m AGL', '1,900 m MSL');
+    expect(t.text('tile-hazard')).toBe('B/S 3 · Sheared');
+    t.paint({ ...shearedReading, estimatedClimbMps: 0.15 }, '400 m AGL', '1,900 m MSL');
+    expect(t.text('tile-climb-sub')).toBe('▲ Thermal');
+    expect(t.text('tile-hazard')).not.toContain('Sheared');
   });
 
   it('counts touching and overlapping layers once and measures only a sampled gap', () => {

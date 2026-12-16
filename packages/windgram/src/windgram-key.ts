@@ -123,6 +123,11 @@ export function renderWindgramKey(
     `<rect x="2" y="12" width="28" height="6" fill="var(--wg-inversion)" fill-opacity=".75"/>` +
     '<ellipse cx="16" cy="6.5" rx="10" ry="3.2" fill="#38bdf8" fill-opacity=".42" stroke="none"/>',
   );
+  const subsidenceIcon = icon(
+    plot +
+    `<rect x="2" y="12" width="28" height="6" fill="var(--wg-inversion)" fill-opacity=".75"/>` +
+    '<ellipse cx="16" cy="6.5" rx="10" ry="3.2" fill="#64748b" fill-opacity=".42" stroke="none"/>',
+  );
 
   return (
     `<div class="windgram-legend">` +
@@ -146,6 +151,7 @@ export function renderWindgramKey(
     (storms ? item(storm, 'Storm') : '') +
     item(cloudDeck, 'Moisture', `RH ≥ ${CLOUD_SCT_RH_PERCENT}%`) +
     item(ascentIcon, 'Ascent aloft') +
+    item(subsidenceIcon, 'Subsidence') +
     item(freezing, formatQuantity(0, 'temperature', undefined, system)) +
     item(missing, 'No data') +
     `</div>` +

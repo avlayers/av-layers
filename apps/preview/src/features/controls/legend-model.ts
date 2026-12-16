@@ -92,7 +92,7 @@ function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: n
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
 function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
-  if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, theme);
+  if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, units, theme);
   if (bands) return bandLegend(build, layer, bands, units, theme, ascentOnly, linesVisible);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
   const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
@@ -113,11 +113,12 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
 }
 
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
-function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
+function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
   const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(theme, scalarLayer(layer)!);
+  const cutoff = layer === 'star-rating' ? `Gust limit ${units === 'imperial' ? '22 mph' : '36 km/h'} · window-adjusted` : '';
   return {
-    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
+    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff, banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
