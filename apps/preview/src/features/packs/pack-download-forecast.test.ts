@@ -15,7 +15,7 @@ import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { SITE_TILES } from '../sites/site-tiles';
 import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, PackQuotaError, packRetained, packWhole, readTiles, trimPacks, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, buildMissing, hasPoint, heldBuilds, openPackStore, packAge, PackQuotaError, packRetained, packWhole, readPoint, readTiles, servedBuilds, storedTiles, trimPacks, type PackBuildMissing, type PackStore } from './pack-store';
 
 vi.mock('../../app/services', () => ({ get apiBaseUrl() { return API; } }));
 vi.mock('../airspace/airspace-release', () => ({ AIRSPACE_TAG: '', AIRSPACE_MIN_ZOOM: 7 }));
@@ -605,4 +605,218 @@ it('syncLaunchPack stores a standalone launch forecast, map tiles, and box route
   expect(packWhole(done, NOW)).toBe(true);
   expect(await hasPoint(db, A, launch)).toBe(true);
   expect(net.seen.some(url => url.includes('/route-pack'))).toBe(true);
+});
+
+it('keeps complete build A active and intact across all replacement fault-injection modes and repairs B cleanly on healthy retry', async () => {
+  const point = { lat: 45.5, lon: 6.5 };
+  const cycleB = '2026-10-30T06:00:00.000Z';
+  const manifestA = manifestOf(A), tilesA = packTiles(layoutOf(manifestA), gridsOf(manifestA), BOUNDS);
+  const manifestB = manifestOf(B, cycleB), tilesB = packTiles(layoutOf(manifestB), gridsOf(manifestB), BOUNDS);
+  const frame0 = manifestA.frames[0]!.id;
+  const f006 = manifestB.frames.find(f => f.id === 'f006')?.id ?? manifestB.frames[2]!.id;
+  const sampleLayer = manifestA.layers[0]!;
+  const overviewTileA = tilesA.find(t => t.kind.startsWith('overview-'))!;
+  const precipTileA = tilesA.find(t => t.kind.startsWith('field-'))!;
+  const liftTileA = tilesA.find(t => t.kind.startsWith('lift-'))!;
+  const overviewTileB = tilesB.find(t => t.kind.startsWith('overview-'))!;
+  const precipTileB = tilesB.find(t => t.kind.startsWith('field-'))!;
+  const liftTileB = tilesB.find(t => t.kind.startsWith('lift-'))!;
+  const FAULT_AT = NOW + 60_000, REPAIR_AT = NOW + 120_000;
+
+  const scenarios: ReadonlyArray<{
+    readonly name: string;
+    readonly status?: (url: string) => number | undefined;
+    readonly abortAtPoint?: boolean;
+    readonly expectMissing?: (missing: PackBuildMissing | undefined) => void;
+    readonly expectRepair: (seen: readonly string[]) => void;
+  }> = [
+    {
+      name: '404-overview-and-precip',
+      status: url => /\/(?:overview-\d+|field-[a-z0-9-]+)\//.test(url) ? 404 : undefined,
+      expectMissing: missing => {
+        expect(missing?.overview?.length).toBeGreaterThan(0);
+        expect(missing?.field?.length).toBeGreaterThan(0);
+        expect(missing?.lift).toBeUndefined();
+        expect(missing?.fine).toBeUndefined();
+      },
+      expectRepair: seen => {
+        const data = seen.filter(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url));
+        expect(data.length).toBeGreaterThan(0);
+        expect(data.some(url => /overview-\d+/.test(url))).toBe(true);
+        expect(data.some(url => /field-/.test(url))).toBe(true);
+        expect(data.every(url => /(?:overview-\d+|field-)/.test(url) && !/(?:^|[,/])(?:fine|lift-\d+|wind)/.test(url))).toBe(true);
+      }
+    },
+    {
+      name: '404-single-hour-f006',
+      status: url => url.includes(`/data/${f006}/`) ? 404 : undefined,
+      expectMissing: missing => {
+        const keys = Object.values(missing ?? {}).flatMap(list => list ?? []);
+        expect(keys.length).toBeGreaterThan(0);
+        expect(keys.every(key => key.startsWith(`${f006}/`))).toBe(true);
+      },
+      expectRepair: seen => {
+        const data = seen.filter(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url));
+        expect(data.length).toBeGreaterThan(0);
+        expect(data.every(url => url.includes(`/data/${f006}/`))).toBe(true);
+      }
+    },
+    {
+      name: '404-all-lift',
+      status: url => /\/lift-\d+\//.test(url) ? 404 : undefined,
+      expectMissing: missing => {
+        expect(missing?.lift?.length).toBeGreaterThan(0);
+        expect(missing?.fine).toBeUndefined();
+        expect(missing?.overview).toBeUndefined();
+        expect(missing?.field).toBeUndefined();
+      },
+      expectRepair: seen => {
+        const data = seen.filter(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url));
+        expect(data.length).toBeGreaterThan(0);
+        expect(data.every(url => /lift-\d+/.test(url) && !/(?:^|[,/])(?:fine|overview-|field-|wind)/.test(url))).toBe(true);
+      }
+    },
+    {
+      name: '404-point-sample',
+      status: url => url.includes('/sample?') ? 404 : undefined,
+      expectMissing: missing => {
+        expect(missing?.points).toEqual(['45.5,6.5']);
+        expect(missing?.lift).toBeUndefined();
+        expect(missing?.fine).toBeUndefined();
+        expect(missing?.overview).toBeUndefined();
+        expect(missing?.field).toBeUndefined();
+      },
+      expectRepair: seen => {
+        expect(seen.some(url => url.includes('/sample?'))).toBe(true);
+        expect(seen.some(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url))).toBe(false);
+      }
+    },
+    {
+      name: 'abort-at-point-stage',
+      abortAtPoint: true,
+      expectRepair: seen => {
+        expect(seen.some(url => url.includes('/sample?'))).toBe(true);
+        expect(seen.some(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url))).toBe(false);
+      }
+    }
+  ];
+
+  for (const scenario of scenarios) {
+    const caches = cacheStorage();
+    const pack = await createPack(db, { id: `fault-${scenario.name}`, name: 'Alps', bounds: BOUNDS, points: [point] }, NOW);
+    const initial = await syncPack(deps(network({ buildId: A }).fetchImpl, caches), pack.id, live);
+    expect(initial.whole).toBe(true);
+    expect(initial.syncedAt).toBe(NOW);
+    expect(await hasPoint(db, A, point)).toBe(true);
+
+    if (scenario.abortAtPoint) {
+      const controller = new AbortController();
+      const base = network({ buildId: B, cycle: cycleB });
+      const abortingFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes(`${B}/sample?`) || url.includes(`${B}/profile?`)) {
+          controller.abort(new DOMException('Aborted', 'AbortError'));
+          throw controller.signal.reason;
+        }
+        return base.fetchImpl(input, init);
+      }) as unknown as typeof fetch;
+      await expect(syncPack({ ...deps(abortingFetch, caches), now: () => FAULT_AT }, pack.id, controller.signal)).rejects.toThrow();
+    } else {
+      const faulty = network({ buildId: B, cycle: cycleB, status: scenario.status });
+      const afterFault = await syncPack({ ...deps(faulty.fetchImpl, caches), now: () => FAULT_AT }, pack.id, live);
+      expect(afterFault.whole, scenario.name).toBe(false);
+      expect(packWhole(afterFault, FAULT_AT), scenario.name).toBe(false);
+      expect(afterFault.checkedAt, scenario.name).toBe(FAULT_AT);
+    }
+
+    // Build A remains the sole active/served build with its tiles, point payload, and syncedAt intact; B stays staged (held: false).
+    const storedPack = (await db.get('packs', pack.id))!;
+    const buildA = storedPack.builds.find(b => b.buildId === A);
+    const buildB = storedPack.builds.find(b => b.buildId === B);
+    expect(storedPack.syncedAt, scenario.name).toBe(NOW);
+    expect(buildA?.held, scenario.name).toBe(true);
+    expect(buildB?.held, scenario.name).toBe(false);
+    scenario.expectMissing?.(buildB?.missing);
+    const held = await heldBuilds(db, FAULT_AT);
+    expect(held.latest.get('gfs')?.buildId, scenario.name).toBe(A);
+    expect([...held.builds.keys()], scenario.name).toEqual([A]);
+    expect(await hasPoint(db, A, point), scenario.name).toBe(true);
+    expect(await hasPoint(db, B, point), scenario.name).toBe(false);
+    expect(await readPoint(db, A, 'sample', point, [frame0], [sampleLayer]), scenario.name).not.toBeNull();
+    expect((await readTiles(db, A, frame0, overviewTileA.kind, overviewTileA.tile, overviewTileA.tile))?.length, scenario.name).toBe(overviewTileA.bytes);
+    expect((await readTiles(db, A, frame0, precipTileA.kind, precipTileA.tile, precipTileA.tile))?.length, scenario.name).toBe(precipTileA.bytes);
+    expect((await readTiles(db, A, frame0, liftTileA.kind, liftTileA.tile, liftTileA.tile))?.length, scenario.name).toBe(liftTileA.bytes);
+    expect((await readTiles(db, A, f006, liftTileA.kind, liftTileA.tile, liftTileA.tile))?.length, scenario.name).toBe(liftTileA.bytes);
+
+    // Subsequent healthy sync repairs only what B lacks, promotes B to whole, and sweeps A's cache, tiles, and points.
+    const healthy = network({ buildId: B, cycle: cycleB });
+    const repaired = await syncPack({ ...deps(healthy.fetchImpl, caches), now: () => REPAIR_AT }, pack.id, live);
+    expect(repaired.whole, scenario.name).toBe(true);
+    expect(repaired.syncedAt, scenario.name).toBe(REPAIR_AT);
+    expect(packWhole(repaired, REPAIR_AT), scenario.name).toBe(true);
+    expect(repaired.builds, scenario.name).toHaveLength(1);
+    expect(repaired.builds[0], scenario.name).toMatchObject({ buildId: B, held: true });
+    expect(repaired.builds[0]!.missing, scenario.name).toBeUndefined();
+    expect((await heldBuilds(db, REPAIR_AT)).latest.get('gfs')?.buildId, scenario.name).toBe(B);
+    expect(await hasPoint(db, B, point), scenario.name).toBe(true);
+    expect(await readPoint(db, B, 'sample', point, [frame0], [sampleLayer]), scenario.name).not.toBeNull();
+    expect((await readTiles(db, B, frame0, overviewTileB.kind, overviewTileB.tile, overviewTileB.tile))?.length, scenario.name).toBe(overviewTileB.bytes);
+    expect((await readTiles(db, B, frame0, precipTileB.kind, precipTileB.tile, precipTileB.tile))?.length, scenario.name).toBe(precipTileB.bytes);
+    expect((await readTiles(db, B, f006, liftTileB.kind, liftTileB.tile, liftTileB.tile))?.length, scenario.name).toBe(liftTileB.bytes);
+    expect(caches.stores.has(buildCache(A)), scenario.name).toBe(false);
+    expect((await storedTiles(db, A)).size, scenario.name).toBe(0);
+    expect(await hasPoint(db, A, point), scenario.name).toBe(false);
+    expect(await readPoint(db, A, 'sample', point, [frame0], [sampleLayer]), scenario.name).toBeNull();
+    scenario.expectRepair(healthy.seen);
+
+    await deletePack(deps(healthy.fetchImpl, caches), pack.id);
+  }
+});
+
+it('records missing.points on cold install so a point-incomplete build cannot displace a complete build on another pack', async () => {
+  const point = { lat: 45.5, lon: 6.5 };
+  const caches = cacheStorage();
+  const existing = await createPack(db, { id: 'complete-a', name: 'Alps A', bounds: BOUNDS, points: [point] }, NOW);
+  await syncPack(deps(network({ buildId: A }).fetchImpl, caches), existing.id, live);
+
+  // Cold-install a second pack on newer build B while /sample returns 404.
+  const cold = await createPack(db, { id: 'cold-b', name: 'Alps B', bounds: BOUNDS, points: [point] }, NOW);
+  const point404 = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z', status: url => url.includes('/sample?') ? 404 : undefined });
+  const incomplete = await syncPack(deps(point404.fetchImpl, caches), cold.id, live);
+
+  expect(incomplete.whole).toBe(false);
+  expect(incomplete.builds).toHaveLength(1);
+  expect(incomplete.builds[0]).toMatchObject({ buildId: B, held: true, missing: { points: ['45.5,6.5'] } });
+  expect(buildMissing(incomplete.builds[0]!)).toBe(true);
+  // Because B records missing.points, servedBuilds keeps serving complete build A rather than displacing it with point-incomplete B.
+  const packs = await db.getAll('packs');
+  expect(servedBuilds(packs, NOW).get('gfs')).toBe(A);
+  expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(A);
+
+  // Healthy retry on cold-b fetches only the missing point and clears missing.points.
+  const repairNet = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z' });
+  const repaired = await syncPack(deps(repairNet.fetchImpl, caches), cold.id, live);
+  expect(repaired.whole).toBe(true);
+  expect(repaired.builds[0]!.missing).toBeUndefined();
+  expect(repairNet.seen.some(url => url.includes('/sample?'))).toBe(true);
+  expect(repairNet.seen.some(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url))).toBe(false);
+});
+
+it('quarantines withdrawn build A unconditionally even when replacement B is incomplete', async () => {
+  const caches = cacheStorage();
+  const pack = await createPack(db, { id: 'rollback-incomplete', name: 'Alps', bounds: BOUNDS }, NOW);
+  await syncPack(deps(network({ buildId: A }).fetchImpl, caches), pack.id, live);
+
+  const withdrawnNet = network({
+    buildId: B,
+    cycle: '2026-10-30T06:00:00.000Z',
+    rolledBackFrom: [A],
+    status: url => /\/lift-\d+\//.test(url) ? 404 : undefined
+  });
+  const after = await syncPack(deps(withdrawnNet.fetchImpl, caches), pack.id, live);
+  expect(after.whole).toBe(false);
+  expect(after.builds.map(b => b.buildId)).toEqual([B]);
+  expect((await heldBuilds(db, NOW)).latest.get('gfs')?.buildId).toBe(B);
+  expect(await db.get('meta', 'withdrawn')).toContain(A);
+  expect(caches.stores.has(buildCache(A))).toBe(false);
 });

@@ -2,7 +2,7 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './pack-assets';
 import { readStored, writeStored } from '../../platform/storage';
-import { flagPacks } from './pack-flag';
+import { flagPacks } from './pack-shell';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';

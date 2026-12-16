@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { onPolicyChange, syncPolicy } from './pack-policy';
 import { autoDownload, online } from '../../platform/network';
 import { launchPacks } from './browser-packs';
-import { SHELL_CACHE } from './pack-flag';
+import { SHELL_CACHE } from './pack-shell';
 import { launchPack } from './pack-ids';
 import { hasPoint, keptUntil, openPackStore, pointKey, servedBuilds, type Pack } from './pack-store';
 import { SITE_TILES } from '../sites/site-tiles';
