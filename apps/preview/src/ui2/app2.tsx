@@ -46,14 +46,14 @@ function TopRight({ store, commands, help, onSettings, onHelp }: { store: Previe
     <aside id="right-rail" class="right-rail u2-rail" aria-label="Search and settings">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
       <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
-      <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-label="Settings" title="Settings" onClick={onSettings}>
-        <Gear />
-        {alert ? <span class="packs-badge" /> : null}
-      </button>
       <div class="map-zoom glass" role="group" aria-label="Map zoom">
         <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={forecast.mapFailed || forecast.atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
         <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
       </div>
+      <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-label="Settings" title="Settings" onClick={onSettings}>
+        <Gear />
+        {alert ? <span class="packs-badge" /> : null}
+      </button>
       <details id="shortcut-help" class="shortcut-help" open={help} onToggle={event => onHelp(event.currentTarget.open)}>
         <summary class="shortcut-help-toggle rail-button glass" aria-haspopup="dialog" aria-label="Help" aria-keyshortcuts="?" title="Help (?)">?</summary>
       </details>

@@ -423,13 +423,11 @@
   .u2-key .mini-scale-row { gap: 6px 12px; }
   /* Help: what is on the screen, group by group; each row is its mark, its name, what it does and its keys. */
   .u2-help h3, .u2-key :is(.ribbon-title, .mini-scale-label) { font-size: var(--u2-t1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
-  .u2-help h3 { display: flex; align-items: baseline; gap: 8px; margin: 14px 8px 4px; }
+  .u2-help h3 { margin: 14px 8px 4px; }
   .u2-help section:first-child h3 { margin-top: 0; }
-  .u2-help h3 > span { font-weight: 500; letter-spacing: 0; text-transform: none; }
-  .u2-help-row { display: grid; grid-template-columns: 30px auto 1fr auto; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; font-size: var(--u2-t2); }
+  .u2-help-row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: var(--u2-t2); }
   .u2-help-mark { display: grid; place-items: center; color: var(--av-text-control); font-size: var(--u2-t1); font-weight: 750; letter-spacing: .03em; }
   .u2-help-row > b { font-weight: 650; white-space: nowrap; }
-  .u2-help-note { min-width: 0; color: var(--av-text-soft); }
   .u2-help kbd { padding: 2px 6px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--u2-t1); font-weight: 650; white-space: nowrap; }
   .u2-help kbd[data-off] { opacity: var(--av-disabled); }
   .u2-help-keys { margin-top: 10px; border-top: 1px solid var(--av-border-subtle); }

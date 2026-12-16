@@ -120,7 +120,7 @@ export function KeySheet({ store, commands, onClose }: Props) {
 
 /** What is on the screen, group by group, and the keys that reach it. */
 export function HelpSheet({ store, onClose }: Pick<Props, 'store' | 'onClose'>) {
-  return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help build={store.view.forecast.value.build} /></Sheet>;
+  return <Sheet id="help-sheet" title="Help" rail onClose={onClose}><Help /></Sheet>;
 }
 
 /** One home for how the app looks and behaves: units, map and chart themes, offline areas, help, about. */
