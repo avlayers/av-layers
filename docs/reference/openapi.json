@@ -231,6 +231,10 @@
               {
                 "const": 5,
                 "type": "number"
+              },
+              {
+                "const": 6,
+                "type": "number"
               }
             ]
           },
@@ -387,7 +391,9 @@
                     "bl-w",
                     "star-rating",
                     "star-rating-reason",
-                    "storm-level"
+                    "storm-level",
+                    "cloud-cover-mid",
+                    "cloud-cover-high"
                   ],
                   "type": "string"
                 },
@@ -544,7 +550,9 @@
                         "bl-w",
                         "star-rating",
                         "star-rating-reason",
-                        "storm-level"
+                        "storm-level",
+                        "cloud-cover-mid",
+                        "cloud-cover-high"
                       ],
                       "type": "string"
                     },
@@ -912,11 +920,13 @@
                 "bl-w",
                 "star-rating",
                 "star-rating-reason",
-                "storm-level"
+                "storm-level",
+                "cloud-cover-mid",
+                "cloud-cover-high"
               ],
               "type": "string"
             },
-            "maxItems": 27,
+            "maxItems": 29,
             "minItems": 1,
             "type": "array"
           },
@@ -1338,11 +1348,13 @@
                       "bl-w",
                       "star-rating",
                       "star-rating-reason",
-                      "storm-level"
+                      "storm-level",
+                      "cloud-cover-mid",
+                      "cloud-cover-high"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 27,
+                  "maxItems": 29,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -1993,6 +2005,10 @@
               {
                 "const": 5,
                 "type": "number"
+              },
+              {
+                "const": 6,
+                "type": "number"
               }
             ]
           },
@@ -2455,6 +2471,14 @@
                             "maximum": 9007199254740991,
                             "type": "integer"
                           },
+                          "rolledBackFrom": {
+                            "items": {
+                              "pattern": "^[A-Za-z0-9._-]{1,128}$",
+                              "type": "string"
+                            },
+                            "maxItems": 256,
+                            "type": "array"
+                          },
                           "surfaces": {
                             "items": {
                               "additionalProperties": false,
@@ -2533,11 +2557,13 @@
                                       "bl-w",
                                       "star-rating",
                                       "star-rating-reason",
-                                      "storm-level"
+                                      "storm-level",
+                                      "cloud-cover-mid",
+                                      "cloud-cover-high"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 27,
+                                  "maxItems": 29,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -2815,6 +2841,14 @@
                           },
                           "maxItems": 256,
                           "minItems": 1,
+                          "type": "array"
+                        },
+                        "rolledBackFrom": {
+                          "items": {
+                            "pattern": "^[A-Za-z0-9._-]{1,128}$",
+                            "type": "string"
+                          },
+                          "maxItems": 256,
                           "type": "array"
                         },
                         "version": {
@@ -3816,6 +3850,9 @@
                           "derived": {
                             "additionalProperties": false,
                             "properties": {
+                              "belowGroundBridgeExceeded": {
+                                "type": "boolean"
+                              },
                               "blMeanWindDirDeg": {
                                 "type": [
                                   "number",
@@ -5037,11 +5074,13 @@
                                 "bl-w",
                                 "star-rating",
                                 "star-rating-reason",
-                                "storm-level"
+                                "storm-level",
+                                "cloud-cover-mid",
+                                "cloud-cover-high"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 27,
+                            "maxItems": 29,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -5431,11 +5470,13 @@
                                           "bl-w",
                                           "star-rating",
                                           "star-rating-reason",
-                                          "storm-level"
+                                          "storm-level",
+                                          "cloud-cover-mid",
+                                          "cloud-cover-high"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 27,
+                                      "maxItems": 29,
                                       "minItems": 1,
                                       "type": "array"
                                     }

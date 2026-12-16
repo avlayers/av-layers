@@ -1,6 +1,6 @@
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
-import { lruGet } from '../../platform/lru';
-import { clampOpacity, previewRasterLayer } from '@av/client';
+import { clampOpacity, previewRasterLayer, type PreparationBudget } from '@av/client';
+import { BudgetedBitmapCache } from './bitmap-cache';
 import type { PrecipField } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import type { ChannelStyles } from '../../themes/theme';
@@ -21,22 +21,29 @@ const MAX_CUFF_CACHE = 48;
 
 /** Owns the `av-rain-cuff` image source and raster layer: renders the inner vignette per field into cached pixels. */
 export class RainCuffLayer {
-  private readonly cache = new Map<string, CachedRainCuff>();
+  private readonly cache: BudgetedBitmapCache<CachedRainCuff>;
   private shownKey = '';
   private dryHidden = false;
   private lastStyleSig = '';
   /** Over a Field the fill draws lighter (`skyOverField`). */
   fill = 1;
 
-  constructor(private readonly map: MapLibreMap) {}
+  constructor(private readonly map: MapLibreMap, budget?: PreparationBudget) {
+    this.cache = new BudgetedBitmapCache(MAX_CUFF_CACHE, 'sky-rain-cuff-bitmap', budget);
+  }
 
   paint(field: PrecipField, styles: ChannelStyles, opacity: number, visible: boolean): void {
-    const cuffKey = `${field.key}:${styles.rainEdge.cuffRgb.join(',')}:${styles.rainEdge.cuffMaxAlpha}`;
-    // MapLibre uploads the pixels and keeps its own reference, so an evicted entry needs no release.
-    const entry = lruGet(this.cache, cuffKey, MAX_CUFF_CACHE, (): CachedRainCuff => {
+    const cuffKey = `${field.key}:${styles.darkChrome ? 1 : 0}:${styles.rainEdge.cuffRgb.join(',')}:${styles.rainEdge.cuffMaxAlpha}`;
+    // MapLibre uploads the pixels and keeps its own reference, so an evicted entry only releases its budget lease.
+    let entry = this.cache.get(cuffKey);
+    if (!entry) {
       const image = new ImageData(field.cols, field.rows);
-      return { image: renderRainInnerVignetteRgba(field, styles, image.data) ? image : null, coordinates: [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]] };
-    });
+      entry = {
+        image: renderRainInnerVignetteRgba(field, styles, image.data) ? image : null,
+        coordinates: [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]]
+      };
+      this.cache.set(cuffKey, entry, this.shownKey);
+    }
 
     if (!entry.image) {
       // Keep any mounted cuff source intact at opacity 0 instead of removing/re-adding layers on dry<->wet scrubs.
@@ -79,6 +86,11 @@ export class RainCuffLayer {
     if (sig === this.lastStyleSig) return;
     this.lastStyleSig = sig;
     if (hasLayer) this.map.setPaintProperty(RAIN_CUFF_SOURCE_ID, 'raster-opacity', cuffOpacity);
+  }
+
+  /** Evicts offscreen cached rain cuff bitmaps to free at least `requiredBytes`, keeping the shown bitmap. */
+  relievePressure(requiredBytes = 1): number {
+    return this.cache.relievePressure(requiredBytes, this.shownKey);
   }
 
   /** Removes the layer and source, and drops the cache. */

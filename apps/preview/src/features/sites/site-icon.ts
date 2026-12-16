@@ -38,3 +38,26 @@ export function starIcon(ink: string, halo: string, doc: Document = document): I
   }
   return g.getImageData(0, 0, 64, 64);
 }
+
+/** A full warning disc or an interrupted ring for missing weather. */
+export function weatherIcon(warning: boolean): ImageData {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const g = canvas.getContext('2d')!;
+  g.arc(32, 32, 27, 0, 2 * Math.PI);
+  g.fillStyle = warning ? '#b3261e' : '#fff';
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = '#fff';
+  g.stroke();
+  if (!warning) {
+    g.strokeStyle = '#444d57';
+    g.setLineDash([14, 7.2]);
+    g.stroke();
+  }
+  g.fillStyle = warning ? '#fff' : '#333b45';
+  g.textAlign = 'center';
+  g.font = 'bold 46px sans-serif';
+  g.fillText(warning ? '!' : '?', 32, 48);
+  return g.getImageData(0, 0, 64, 64);
+}

@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
+import { runCompactViewportSmoke } from './compact-viewport-smoke.js';
 
 export interface WindFeatureSmokeOptions {
   baseUrl: string;
@@ -385,7 +386,9 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await summary.waitFor({ state: 'hidden', timeout: timeoutMs });
       assert(!(await marker.isVisible()), 'Point marker dot remained visible after Escape closed the card');
 
-      await page.mouse.click(map.x + map.width / 2, map.y + map.height / 2);
+      // Opening the bottom-docked Windgram above pans the selected point into the upper band;
+      // click there so reopening stays inside the fixture domain without panning south again.
+      await page.mouse.click(map.x + map.width / 2, map.y + map.height * 0.25);
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });
       await summary.press('Enter');
       await page.waitForFunction(() => !document.querySelector('#point-card')?.hasAttribute('data-collapsed'), undefined, { timeout: timeoutMs });
@@ -417,7 +420,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       await setUnits(page, 'metric');
       const map = await page.locator('#map').boundingBox();
       assert(map !== null, 'Map element is missing');
-      await page.mouse.click(map.x + map.width - 325, map.y + map.height / 2);
+      await page.mouse.click(map.x + map.width - 325, map.y + map.height * 0.25);
       await page.locator('#point-summary').waitFor({ state: 'visible', timeout: timeoutMs });
       await pointWind(page, 'km/h', timeoutMs);
       await setUnits(page, 'imperial');
@@ -540,12 +543,12 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px body has horizontal overflow`);
         assert(layout.appTop === 0, `${width}px app starts at ${layout.appTop}px`);
         assert(layout.rail !== null && layout.trigger !== null, `${width}px wind rail or #toggle-wind is missing`);
-        // Day chips (26px) and a 4px gap sit on the 44px hour track.
-        // Phone: 28px readout + 8px gap + 74px rail + 16px padding + 2px border = 128.
+        // Day chips (26px) and a 4px gap sit on the 34px hour track (with 44px ::before touch target).
+        // Phone: 28px readout + 8px gap + 64px rail + 12px padding + 2px border = 114.
         const dockCap = width >= 721 ? 100 : 132;
         assert(layout.dock !== null && layout.dock.height <= dockCap, `${width}px capsule dock height is ${layout.dock?.height}, cap ${dockCap}`);
         assert(layout.track !== null && layout.track.top >= layout.dock.top - 0.5 && layout.track.bottom <= layout.dock.bottom + 0.5, `${width}px hour rail is outside the dock`);
-        assert(layout.track.height >= 44, `${width}px hour rail is ${layout.track.height}px tall`);
+        assert(layout.track.height >= 34, `${width}px hour rail is ${layout.track.height}px tall`);
         assert(layout.timeline !== null, `${width}px timeline is missing`);
         const sized = layout.windBackings.filter(backing => backing.width > 100 && backing.height > 100);
         const parked = layout.windBackings.filter(backing => backing.width === 1 && backing.height === 1);
@@ -584,6 +587,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(opacityBox !== null && opacityBox.width >= 24, 'Capsule key opacity slider is missing when opened');
       await page.keyboard.press('Escape');
     });
+
+    checks.push(...await runCompactViewportSmoke(browser, pageUrl, timeoutMs, pageErrors));
 
     if (pageErrors.length) {
       checks.push({ name: 'page has no runtime errors', status: 'fail', detail: pageErrors[0] });

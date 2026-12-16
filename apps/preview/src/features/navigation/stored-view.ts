@@ -1,12 +1,9 @@
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ModelId } from '@av/contracts/publication';
+import { safeStorage, type StorageLike } from '../../platform/storage';
 import { queryCamera, queryModel } from './query-model';
 
-export interface StorageLike {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem?(key: string): void;
-}
+export { safeStorage, type StorageLike };
 
 /** The view the pilot last looked at, as the URL wrote it, and the model Auto had on screen there. */
 const VIEW_KEY = 'av.view.v1';
@@ -16,10 +13,6 @@ interface StoredView {
   readonly camera: { center: [number, number]; zoom: number };
   /** The model Auto showed at this view; absent unless the model was Auto. */
   readonly auto: ModelId | null;
-}
-
-export function safeStorage(): StorageLike | null {
-  try { return window.localStorage; } catch { return null; }
 }
 
 /** A URL that names no camera, model, site or route: it opens on the stored view. */
@@ -47,4 +40,9 @@ export function storeView(storage: StorageLike | null, params: URLSearchParams, 
   const lat = params.get('lat'), lon = params.get('lon'), z = params.get('z');
   if (lat === null || lon === null || z === null) return;
   try { storage?.setItem(VIEW_KEY, JSON.stringify({ lat, lon, z, ...(auto ? { auto } : {}) })); } catch { /* storage full or blocked: the next open starts as a bare one does */ }
+}
+
+/** Removes the saved camera so the next bare open does not resume there. */
+export function clearStoredView(storage: StorageLike | null): void {
+  try { storage?.removeItem?.(VIEW_KEY); } catch { /* ignore */ }
 }

@@ -1,13 +1,51 @@
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import { act } from 'preact/test-utils';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { SITE_TILES } from '../sites/site-tiles';
+import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
-import { routeSectionSvg } from '@av/windgram/route-section';
-import { clearedGround, crux, verdict as routeVerdict, type Verdict } from './route-reading';
-import type { RouteProfile } from './route-profile';
+import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
+import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from './route-reading';
+import { cumulativeM, planSamples, type RouteFrame } from './route-model';
+import { ownHour, hourCondition } from './route-hours';
+import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
+import * as airspace from '../airspace/airspace-query';
+import { RouteProfileChart, chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+
+it('reprojects airspace when one terrain gap fills and another remains', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div');
+  const read = vi.spyOn(airspace, 'airspaceAlong').mockResolvedValue({ zones: [], unknown: [] });
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const draw = (ground: Float32Array) => {
+    const profile: RouteProfile = {
+      points, cumulative: [0, 9000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10],
+      legs: [], samples: [], values: [], groundAt: [0, 3000, 6000, 9000], ground, groundLow: ground, groundMid: ground, turnpointGround: []
+    };
+    render(<RouteProfileChart profile={profile} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
+      timeZone="UTC" airspace loading={false} onScrub={() => {}} />, host);
+  };
+  try {
+    draw(Float32Array.of(900, NaN, NaN, 900));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    act(() => draw(Float32Array.of(900, NaN, NaN, 900)));
+    draw(Float32Array.of(900, 2100, NaN, 900));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read.mock.calls[1]![1].ground[1]).toBe(2100);
+  } finally {
+    render(null, host);
+    read.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
@@ -136,18 +174,22 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   }
 });
 
-it('prints the same least clearance in the head and on the chart, at the gap the chart draws', () => {
+it.each([undefined, { atM: 39_855, m: 2320 }])('draws the least clearance from terrain to ceiling with approach %j', approach => {
   // 40 km over a 2,430 m crest at 26 km; the ceiling falls from 2,600 m to 2,300 m across it, so the least room lies between samples.
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.36 }], groundAt = Array.from({ length: 81 }, (_, i) => i * 500);
   const ground = Float32Array.from(groundAt, atM => 600 + 1830 * Math.max(0, 1 - Math.abs(atM - 26_000) / 9000));
   const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => ({ atM, lat: 0, lon: atM / 111_000, leg: 0, etaMs: 0, frame: 'f13' }));
   const values = [2600, 2600, 2600, 2300, 2300].map(liftMslM => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM, climbMps: 2, wStarMps: 2.5 }));
+  if (approach) ground[ground.length - 1] = approach.m;
   const profile: RouteProfile = {
     points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, approach, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
-  expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
+  expect(chartGround(profile).at(-1)).toEqual({ atM: 40_000, m: 600 });
+  expect(least).toEqual(approach
+    ? { atM: approach.atM, groundM: approach.m, clearanceM: -20, drawn: true }
+    : { atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
   for (const units of ['metric', 'imperial'] as const) {
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
@@ -157,7 +199,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
     const svg = routeSectionSvg({
       width: 390, height: 300, lengthM: 40_000, system: units, southern: false, crux: least,
       columns: samples.map((item, i) => ({ ...values[i]!, atM: item.atM, groundM: ground[item.atM / 500]! })),
-      ground: groundAt.map((atM, i) => ({ atM, m: ground[i]! })), turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:06' }]
+      ground: chartGround(profile), turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:06' }]
     });
     const figure = html.match(/class="route-verdict" data-tone="below"[^>]*>.*?<\/svg>([^<]*)</)![1];
     expect(figure).toBe(units === 'metric' ? '−50 m' : '−100 ft');
@@ -190,6 +232,9 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   // A long ground keeps its last point.
   const long = 1000, many = { ...profile, groundAt: Array.from({ length: long }, (_, i) => i), ground: new Float32Array(long).fill(1000).map((v, i) => v + i) };
   expect(peekShape(many)!.ground.endsWith('L180 18Z')).toBe(true);
+  // Unreached storm downstream of a stall does not draw a red hazard bar on the folded peek handle.
+  const stalled = peekShape({ ...profile, values: [covered, null, null], unreached: [null, null, { ...covered, hazard: 'storm' } as never] })!;
+  expect(stalled.hazards).toEqual([]);
 });
 
 it('marks an arrival timed over a long stretch without forecast, and offers a retry after a failed read', () => {
@@ -215,6 +260,10 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   // Under 5 % of the route: no mark.
   const known = { ...profile, samples: samples.map(sample => ({ ...sample, frame: 'f13' })), values: samples.map(() => ({ ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 })) };
   expect(draw(null, known)).not.toContain('≈');
+  expect(draw(null, { ...profile, unforecastM: 0 })).not.toContain('≈');
+  const short = { ...known, points: [points[0]!, { lat: 0, lon: 30_100 / 111_195 }], cumulative: [0, 30_100] };
+  expect(draw(null, { ...short, unforecastM: 2910 })).toMatch(/no forecast for 2.9 km.*≈/s);
+  expect(draw(null, { ...short, unforecastM: 16_000 })).toMatch(/→ <\/span>—/);
   // A route of `km` sampled each kilometre, its last `gapKm` past the run: 2 km, or 5 % up to 10 km, marks it
   // rough, and past half of it there is no arrival.
   const gap = (km: number, gapKm: number) => {
@@ -238,4 +287,523 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   expect(draw('terrain')).toContain('route-verdict');
   expect(draw('terrain')).toContain("Terrain didn't load: retry");
   expect(draw('terrain')).toContain('≈15:46');
+});
+
+it('renders a 3h step cadence cue when spanning 3-hourly frames and omits it on hourly-only or stale routes', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-09T12:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  };
+  const draw = (stepHours?: number, current = true) => renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f036"
+    hours={{ day: '2026-12-09', days: [], hours: [] }} hourConditions={null} hoursStale={false} stepHours={stepHours} actions={{} as RouteActions}
+  />);
+  expect(draw(3)).toContain('class="route-step"');
+  expect(draw(3)).toContain('3h step');
+  expect(draw(1)).not.toContain('route-step');
+  expect(draw(undefined)).not.toContain('route-step');
+  expect(draw(3, false)).not.toContain('route-step');
+});
+
+it('shows an explicit route-start timezone badge and warns on UTC fallback', () => {
+  const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  };
+  const draw = (timeZone: string, timeZoneFallback = false) => renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone={timeZone} timeZoneFallback={timeZoneFallback} drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
+    hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions}
+  />);
+  const zurich = draw('America/Denver', false);
+  expect(zurich).toContain('class="route-tz"');
+  expect(zurich).toContain('MST');
+  expect(zurich).toContain('Route start time zone (America/Denver)');
+  expect(zurich).not.toContain('data-fallback');
+
+  const fallback = draw('UTC', true);
+  expect(fallback).toContain('class="route-tz" data-fallback');
+  expect(fallback).toContain('UTC');
+  expect(fallback).toContain('Timezone unavailable — showing UTC');
+  expect(fallback).toContain('(UTC fallback)');
+});
+
+it('terminal retime detects later headwind stall across summary head, map line, profile strip, and ownHour', async () => {
+  const HOUR = 3_600_000;
+  const points = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
+  const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
+  const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+  const startMs = Date.parse('2026-10-30T06:30:00.000Z'); // 10:30 AMT (Asia/Yerevan, UTC+4)
+  const frames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => {
+    const h = i + 6;
+    return { id: `f${String(h).padStart(3, '0')}`, validMs: cycleMs + h * HOUR };
+  });
+  const baseSample = { ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM: 2200, climbMps: 2, wStarMps: 2.5 };
+  const sampleValue = (frame: string | null) => {
+    if (!frame) return null;
+    const h = Number(frame.slice(1));
+    const windMps = h <= 9 ? 0.1 : h <= 12 ? 1 : h === 13 ? 4 : 5;
+    return { ...baseSample, windFromDeg: 180, windMps };
+  };
+
+  const buildProfile = async (speedKmh: number) => {
+    const speedMps = speedKmh / 3.6;
+    const plan = { startMs, speedMps, minSpacingM: 3000, perFrame: 40, frames };
+    const still = planSamples(points, plan), stillValues = still.map(s => sampleValue(s.frame));
+    const final = await integrateRoute(
+      points, plan, { samples: still, values: stillValues },
+      async moved => moved.map(s => sampleValue(s.frame))
+    );
+    const groundAt = [0, length], ground = new Float32Array([500, 500]);
+    const profile: RouteProfile = {
+      points, cumulative, startMs, speedMps, buildId: 'b', ...final,
+      groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [500, 500, 500]
+    };
+    const cleared = clearedGround(profile, profile.samples.map(s => s.atM));
+    const verdict = routeVerdict(profile.samples, profile.values, cleared, profile.legs, length, speedMps, crux(profile, profile.samples, profile.values));
+    return { profile, verdict, cleared };
+  };
+
+  const { profile, verdict, cleared } = await buildProfile(20);
+  expect(profile.stallAtM).not.toBeNull();
+  expect(verdict).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+
+  // 1. Summary head suppresses 18:13 arrival (-> —) and renders the headwind badge.
+  const html = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={20} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
+    hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(html).toContain('10:30 → </span>—');
+  expect(html).not.toContain('18:13');
+  expect(html).toContain('Headwind 18 km/h on leg 2');
+  expect(html).toContain('−18');
+
+  // 2. Profile strip: stallAlong starts at stallAtM (inclusive), upstream turnpoint keeps its clock, goal turnpoint
+  // clock is —, boundary-layer barbs stop strictly before stallAtM, and cursor describe() at stallAtM says Not reached.
+  expect(stallAlong(profile)).toBe(profile.stallAtM);
+  expect(stallInclusive(profile)).toBe(true);
+  const tpClocks = points.map((_, i) => clockText(turnpointEtaMs(profile, i), 'Asia/Yerevan', startMs));
+  expect(tpClocks[0]).toBe('10:30');
+  expect(tpClocks[1]).not.toBe('—');
+  expect(tpClocks[2]).toBe('—');
+  const sectionInput = {
+    width: 720, height: 260, lengthM: length, system: 'metric' as const, southern: false,
+    unreachedAtM: stallAlong(profile), unreachedInclusive: stallInclusive(profile),
+    columns: profile.samples.map((s, i) => ({
+      ...(profile.values[i] ?? profile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
+      ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
+    })),
+    ground: [{ atM: 0, m: 500 }, { atM: length, m: 500 }],
+    turnpoints: points.map((_, i) => ({ atM: cumulative[i]!, time: tpClocks[i]! }))
+  };
+  const svg = routeSectionSvg(sectionInput);
+  expect(svg).not.toContain('18:13');
+  expect(svg).toContain(tpClocks[1]!);
+  const stallX = routeSectionLayout(sectionInput).x(profile.stallAtM!);
+  const barbXs = [...svg.matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].map(([, at]) => Number(at));
+  expect(barbXs.length).toBeGreaterThan(0);
+  expect(barbXs.every(x => x < stallX)).toBe(true);
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  try {
+    const host = document.createElement('div');
+    const cursor = mountRouteSection(host, sectionInput);
+    expect(cursor.describe(cursor.near({ atM: profile.stallAtM!, heightM: 1200, snap: null })!)).toMatch(/^Not reached, /);
+    expect(cursor.describe(cursor.near({ atM: 0, heightM: 1200, snap: null })!)).toMatch(/^10:30, /);
+  } finally {
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+
+  // 2b. Goal-sample Pass-3 stall (stallAtM === length): goal Lift w* and Gnd temp read — (not still-air unreached values).
+  const goalOnlyProfile: RouteProfile = {
+    ...profile,
+    stallAtM: length,
+    samples: profile.samples.map((s, i) => i === profile.samples.length - 1 ? { ...s, etaMs: Infinity, frame: null } : { ...s, etaMs: startMs + i * 300_000, frame: 'f013' }),
+    values: profile.samples.map((_, i) => i === profile.samples.length - 1 ? null : { ...baseSample, wStarMps: 2.5, surfaceTempC: 22 }),
+    unreached: profile.samples.map((_, i) => i === profile.samples.length - 1 ? { ...baseSample, wStarMps: 3.4, surfaceTempC: 28, windFromDeg: 180, windMps: 5 } : null)
+  };
+  expect(stallAlong(goalOnlyProfile)).toBe(length);
+  expect(stallInclusive(goalOnlyProfile)).toBe(true);
+  expect(clockText(turnpointEtaMs(goalOnlyProfile, 2), 'Asia/Yerevan', startMs)).toBe('—');
+  const goalSvg = routeSectionSvg({
+    width: 720, height: 260, lengthM: length, system: 'metric', southern: false,
+    unreachedAtM: stallAlong(goalOnlyProfile), unreachedInclusive: stallInclusive(goalOnlyProfile),
+    columns: goalOnlyProfile.samples.map((s, i) => ({
+      ...(goalOnlyProfile.values[i] ?? goalOnlyProfile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
+      ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
+    })),
+    ground: [{ atM: 0, m: 500 }, { atM: length, m: 500 }],
+    turnpoints: points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(turnpointEtaMs(goalOnlyProfile, i), 'Asia/Yerevan', startMs) }))
+  });
+  const goalLifts = [...goalSvg.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift);
+  expect(goalLifts.at(-1)).toBe('—');
+  expect(goalSvg).not.toContain('>28°<');
+
+  // 3. Map line: climb runs and wind barbs stop before stallAtM.
+  const met = profile.values.map((v, i) => condition(v, cleared[i]!));
+  const climbRuns = conditionRuns(profile.samples, met.map((k, i) => k === 'none' && !profile.values[i]?.covered ? 'none' : k), length);
+  expect(climbRuns.at(-1)?.[2]).toBe('none');
+  expect(profile.samples.every((s, i) => s.atM < profile.stallAtM! || profile.values[i] === null)).toBe(true);
+
+  // 4. ownHour rates the profile's own start hour as 'low' when stalled mid-leg.
+  expect(ownHour({ condition: 'good', hazard: false }, verdict, profile.legSpeedMps.includes(null) || profile.stallAtM != null))
+    .toEqual({ condition: 'low', hazard: false });
+
+  // 5. Airspeed edit 20 -> 25 km/h restores arrival cleanly in summary head and profile strip.
+  const faster = await buildProfile(25);
+  expect(faster.profile.stallAtM).toBeNull();
+  const fasterHtml = renderToString(<RouteStrip
+    points={points} profile={faster.profile} verdict={faster.verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
+    hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(fasterHtml).not.toContain('10:30 → </span>—');
+  expect(clockText(turnpointEtaMs(faster.profile, 2), 'Asia/Yerevan', startMs)).not.toBe('—');
+});
+
+it('leaves hour chips unpressed when selectedFrame is null for an off-frame departure minute', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const makeProfile = (iso: string): RouteProfile => ({
+    points, cumulative: [0, 10000], startMs: Date.parse(iso), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  });
+  const hours = { day: '2026-07-11', days: [{ key: '2026-07-11', weekday: 6, frame: 'f006' }], hours: [{ frame: 'f006', hour: 10, minute: 0 }, { frame: 'f007', hour: 11, minute: 0 }] };
+  const draw = (iso: string, selectedFrame: string | null) => renderToString(<RouteStrip
+    points={points} profile={makeProfile(iso)} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame={selectedFrame}
+    hours={hours} hourConditions={[{ condition: 'good', hazard: false }, { condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  const offChip = draw('2026-07-11T10:30:00Z', null);
+  expect(offChip).toContain('10:30 → ');
+  expect(offChip).toContain('class="route-hour-chip" aria-pressed="false"');
+  expect(offChip).not.toContain('class="route-hour-chip" aria-pressed="true"');
+
+  const onChip = draw('2026-07-11T10:00:00Z', 'f006');
+  expect(onChip).toContain('10:00 → ');
+  expect(onChip).toContain('class="route-hour-chip" aria-pressed="true"');
+});
+
+it('flags an out-of-horizon departure and offers an explicit dated action without showing shifted forecast times', () => {
+  const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+  const askedMs = Date.parse('2026-04-03T09:00:00Z'); // Apr 3 11:00 CEST (Europe/Paris)
+  const suggested = { frame: 'h33', ms: Date.parse('2026-03-31T09:00:00Z') }; // Mar 31 11:00 CEST
+  const html = renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false}
+    taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="Europe/Paris" drawing={false} adding={false} canUndo={false} sheet="half"
+    selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale
+    outOfHorizon={{ askedMs, suggested }} actions={{} as RouteActions}
+  />);
+  expect(html).toContain('Apr 3');
+  expect(html).toContain('Outside coverage');
+  expect(html).toContain('Switch to Mar 31 11:00');
+  expect(html).toContain('→ Mar 31 11:00');
+  expect(html).not.toContain('route-times');
+  expect(html).not.toContain('aria-busy="true"');
+
+  // DST transition label (Sydney AEDT -> AEST) keeps the local clock time across the shift.
+  const dstHtml = renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false}
+    taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="Australia/Sydney" drawing={false} adding={false} canUndo={false} sheet="half"
+    selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale
+    outOfHorizon={{ askedMs: Date.parse('2026-04-03T00:00:00Z'), suggested: { frame: 'h13', ms: Date.parse('2026-04-06T01:00:00Z') } }}
+    actions={{} as RouteActions}
+  />);
+  expect(dstHtml).toContain('Apr 3 11:00');
+  expect(dstHtml).toContain('Switch to Apr 6 11:00');
+
+  // Clicking either dated switch button confirms the shift with the exact suggested timestamp and frame.
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const actions = { shiftDeparture: vi.fn(), sheet: vi.fn() } as unknown as RouteActions;
+  try {
+    render(<RouteStrip
+      points={points} profile={null} verdict={null} current={false}
+      taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="Europe/Paris" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale
+      outOfHorizon={{ askedMs, suggested }} actions={actions}
+    />, host);
+    host.querySelector<HTMLButtonElement>('.route-shift')!.click();
+    host.querySelector<HTMLButtonElement>('.route-ooh-action')!.click();
+    expect(actions.shiftDeparture).toHaveBeenNthCalledWith(1, suggested.ms, suggested.frame);
+    expect(actions.shiftDeparture).toHaveBeenNthCalledWith(2, suggested.ms, suggested.frame);
+    expect(actions.sheet).not.toHaveBeenCalled();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('renders instability advisory cue and never unqualified good for zero-rain CAPE 900 J/kg storms-limited segment (#557)', () => {
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.6);
+  const rating = finishStarRating(rateStarColumn({
+    daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 60,
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
+  }, model), 0, 0);
+  expect(rating).toMatchObject({ status: 'valid', factor: 'storms' });
+
+  const cell = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const sampleVal = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(0), 'star-rating': cell(rating.stars!), 'star-rating-reason': cell(starReasonCode(rating)!)
+  } });
+  expect(sampleVal).toMatchObject({ covered: true, hazard: null, precipMmHr: 0, advisories: ['unstable', 'storm-risk'] });
+  expect(condition(sampleVal, 500)).toBe('unstable');
+
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const samples = [
+    { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: Date.parse('2026-12-08T13:00:00Z'), frame: 'f13' },
+    { atM: 10_000, lat: 0, lon: 0.1, leg: 0, etaMs: Date.parse('2026-12-08T13:16:00Z'), frame: 'f13' }
+  ];
+  const values = [sampleVal, sampleVal];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values,
+    groundAt: [0, 10_000], ground: new Float32Array([500, 500]), groundLow: new Float32Array([500, 500]), groundMid: new Float32Array([500, 500]), turnpointGround: [500, 500]
+  };
+  const v = routeVerdict(samples, values, [500, 500], profile.legs, 10_000, 10, crux(profile, samples, values));
+  expect(v).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
+  const computed = hourCondition(values, [500, 500]);
+  expect(computed).toEqual({ condition: 'unstable', hazard: false });
+  const own = ownHour(computed, v, false);
+  expect(own).toEqual({ condition: 'unstable', hazard: false });
+
+  const html = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+    hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(html).toContain('class="route-verdict" data-tone="warn" title="Storm risk"');
+  expect(html).not.toContain('data-tone="good"');
+  expect(html).not.toContain('data-tone="hazard"');
+  expect(html).toContain('data-condition="unstable"');
+  expect(html).not.toContain('data-condition="good"');
+  expect(html).not.toContain('data-hazard=""');
+  expect(html).toContain('Start 13:00, unstable air');
+
+  // Unstable-only advisory and direct storm hazard remain distinct in the verdict badge.
+  const unstableHtml = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'unstable', advisory: 'unstable' }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+    hourConditions={[{ condition: 'unstable', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(unstableHtml).toContain('class="route-verdict" data-tone="warn" title="Unstable air"');
+
+  const hazardHtml = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'hazard', factor: 'storm' }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+    hourConditions={[{ condition: 'hazard', hazard: true }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(hazardHtml).toContain('class="route-verdict" data-tone="hazard" title="Storm"');
+});
+
+it('withholds the green offline check when route blocks are missing and shows it once complete', () => {
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
+  const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+  const completePack: Pack = {
+    id: 'route',
+    name: 'Route',
+    bounds: [8, 46, 9, 47],
+    detail: [],
+    line: points,
+    createdAt: now - 60_000,
+    whole: true,
+    airspaceTag: AIRSPACE_TAG,
+    siteVersion: SITE_TILES.version,
+    builds: [{ model: 'gfs', buildId: 'gfs-1', cycle: '2026-12-08T06:00:00.000Z', throughMs: now + 86_400_000, held: true, heldAt: now - 60_000 }]
+  };
+  const missingRoutePack: Pack = {
+    ...completePack,
+    whole: false,
+    builds: [{ ...completePack.builds[0]!, missing: { route: ['0,0@0'] } }]
+  };
+  const statusFor = (pack: Pack) => packWhole(pack, now, servedBuilds([pack], now)) ? 'whole' as const : 'stopped' as const;
+  const renderOffline = (pack: Pack) => renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false}
+    taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale={false}
+    offlineSupported offline packable offlinePack={{ status: statusFor(pack) }}
+    actions={{} as RouteActions}
+  />);
+
+  const incompleteHtml = renderOffline(missingRoutePack);
+  expect(statusFor(missingRoutePack)).toBe('stopped');
+  expect(incompleteHtml).not.toContain('data-status="whole"');
+  expect(incompleteHtml).not.toContain('aria-label="Downloaded"');
+  expect(incompleteHtml).toContain('data-status="stopped"');
+  expect(incompleteHtml).toContain('Retry offline download');
+
+  const completeHtml = renderOffline(completePack);
+  expect(statusFor(completePack)).toBe('whole');
+  expect(completeHtml).toContain('data-status="whole"');
+  expect(completeHtml).toContain('aria-label="Downloaded"');
+  expect(completeHtml).not.toContain('Retry offline download');
+});
+
+it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges while keeping direct hazards red (#697)', () => {
+  const instantModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const hourlyModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 1, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.6);
+  const baseColumn = {
+    daylight: true, terrainM: 350, reliefM: 0, ridgeM: 350, thermalTopM: 2200, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2200, surfaceLclM: 2100, mixedLayerLclM: 2600, saturatedLayerM: 0, thermalTopRhPercent: 55,
+    surfacePressureHpa: 970, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+  };
+  const cell = (value: number | null, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const toSample = (rating: ReturnType<typeof finishStarRating>, liftMslM = 1254, precipMmHr = 0) => routeSampleValues({ layers: {
+    'usable-lift-msl': cell(liftMslM), 'usable-lift-agl': cell(liftMslM - 350), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(precipMmHr),
+    'star-rating': cell(rating.status === 'hazard' ? null : rating.stars, rating.status === 'hazard' ? 'hazard' : 'valid'),
+    'star-rating-reason': cell(starReasonCode(rating)!)
+  } });
+
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const samples = [
+    { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: Date.parse('2026-12-08T13:00:00Z'), frame: 'f13' },
+    { atM: 10_000, lat: 0, lon: 0.1, leg: 0, etaMs: Date.parse('2026-12-08T13:16:00Z'), frame: 'f13' }
+  ];
+  const renderCase = (sampleVal: ReturnType<typeof routeSampleValues>) => {
+    const values = [sampleVal, sampleVal];
+    const profile: RouteProfile = {
+      points, cumulative: [0, 10_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+      legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values,
+      groundAt: [0, 10_000], ground: new Float32Array([350, 350]), groundLow: new Float32Array([350, 350]), groundMid: new Float32Array([350, 350]), turnpointGround: [350, 350]
+    };
+    const v = routeVerdict(samples, values, [350, 350], profile.legs, 10_000, 10, crux(profile, samples, values));
+    const computed = hourCondition(values, [350, 350]);
+    const own = ownHour(computed, v, false);
+    const html = renderToString(<RouteStrip
+      points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+      hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
+    />);
+    return { v, computed, own, html };
+  };
+
+  // 1. 0.8 mm/h rain alone and beneath a 95% low-cloud deck: monotonic from 'weak' to warn-tier Precip (never green Top 1,254 m).
+  const lowCloud = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0, 0), 1254, 0));
+  expect(lowCloud.v).toEqual({ kind: 'weak' });
+  expect(lowCloud.own).toEqual({ condition: 'weak', hazard: false });
+
+  for (const rainRating of [
+    finishStarRating(rateStarColumn(baseColumn, instantModel), 0.8, 0),
+    finishStarRating(rateStarColumn({ ...baseColumn, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0.8, 0)
+  ]) {
+    const out = renderCase(toSample(rainRating, 1254, 0.8));
+    expect(out.v).toEqual({ kind: 'advisory', factor: 'rain' });
+    expect(out.own).toEqual({ condition: 'advisory', hazard: false });
+    expect(out.html).toContain('class="route-verdict" data-tone="warn" title="Precip"');
+    expect(out.html).not.toContain('data-tone="good"');
+    expect(out.html).not.toContain('Top of lift');
+    expect(out.html).toContain('data-condition="advisory"');
+    expect(out.html).toContain('Start 13:00, weather advisory');
+  }
+
+  // 2. 43 km/h instant gust (½★) and 37 km/h 1-hour gust (2★) produce warn-tier Gusts; 45 km/h gust and 1.1 mm/h rain stay red hazards.
+  for (const gustRating of [
+    finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 43 / 3.6 }, instantModel), 0, 0),
+    finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 37 / 3.6 }, hourlyModel), 0, 0)
+  ]) {
+    const out = renderCase(toSample(gustRating, 2000, 0));
+    expect(out.v).toEqual({ kind: 'advisory', factor: 'gusts' });
+    expect(out.own).toEqual({ condition: 'advisory', hazard: false });
+    expect(out.html).toContain('class="route-verdict" data-tone="warn" title="Gusts"');
+    expect(out.html).not.toContain('data-tone="good"');
+  }
+
+  const gust45 = renderCase(toSample(finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 45 / 3.6 }, instantModel), 0, 0), 2000, 0));
+  expect(gust45.v).toEqual({ kind: 'hazard', factor: 'gusts' });
+  expect(gust45.html).toContain('class="route-verdict" data-tone="hazard" title="Gusts"');
+
+  const rain11 = renderCase(toSample(finishStarRating(rateStarColumn(baseColumn, instantModel), 1.1, 0), 2000, 1.1));
+  expect(rain11.v).toEqual({ kind: 'hazard', factor: 'rain' });
+  expect(rain11.html).toContain('class="route-verdict" data-tone="hazard" title="Precip"');
+
+  // 3. Sub-hazard wind-low / wind-aloft (<= 2★) render Low-level wind / Wind aloft with tone: 'warn'; spreading-out surfaces 'weak'.
+  const windLow = renderCase(toSample({ status: 'valid', stars: 2, factor: 'wind-low', flags: 0, checks: 0 }, 2000, 0));
+  expect(windLow.v).toEqual({ kind: 'advisory', factor: 'wind-low' });
+  expect(windLow.html).toContain('class="route-verdict" data-tone="warn" title="Low-level wind"');
+
+  const windAloft = renderCase(toSample({ status: 'valid', stars: 2, factor: 'wind-aloft', flags: 0, checks: 0 }, 2000, 0));
+  expect(windAloft.v).toEqual({ kind: 'advisory', factor: 'wind-aloft' });
+  expect(windAloft.html).toContain('class="route-verdict" data-tone="warn" title="Wind aloft"');
+
+  const spreadingOut = renderCase(toSample({ status: 'valid', stars: 2, factor: 'spreading-out', flags: 0, checks: 0 }, 2000, 0));
+  expect(spreadingOut.v).toEqual({ kind: 'weak' });
+  expect(spreadingOut.own).toEqual({ condition: 'weak', hazard: false });
+  expect(spreadingOut.html).toContain('class="route-verdict" data-tone="weak" title="Weak lift"');
+});
+
+it('surfaces parent conflict, keeps known child hazards across pack failures, and avoids clear badges on unchecked inputs (#862)', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples: [], values: [],
+    groundAt: [0, 10_000], ground: new Float32Array([500, 500]), groundLow: new Float32Array([500, 500]), groundMid: new Float32Array([500, 500]), turnpointGround: [500, 500]
+  };
+  const renderStrip = (verdict: Verdict, failed: 'forecast' | 'terrain' | null = null) => {
+    const chip = ownHour({ condition: 'good', hazard: false }, verdict, false);
+    const html = renderToString(<RouteStrip
+      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+      hourConditions={[chip]} hoursStale={false} failed={failed} actions={{} as RouteActions}
+    />);
+    return { chip, html };
+  };
+
+  // 1. Parent gust warning suppresses affirmative good badge and "workable lift" chip.
+  const parent = renderStrip({ kind: 'parent-hazard', model: 'RRFS', factor: 'gusts' });
+  expect(parent.chip).toEqual({ condition: 'hazard', hazard: true });
+  expect(parent.html).toContain('class="route-verdict" data-tone="hazard" title="RRFS Gusts"');
+  expect(parent.html).toContain('>RRFS</span>');
+  expect(parent.html).not.toContain('data-tone="good"');
+  expect(parent.html).not.toContain('workable lift');
+  expect(parent.html).toContain('data-condition="hazard"');
+
+  // 2. Known child storm survives an unrelated forecast pack failure alongside the retry button.
+  const stormFailed = renderStrip({ kind: 'hazard', factor: 'storm' }, 'forecast');
+  expect(stormFailed.html).toContain('class="route-verdict" data-tone="hazard" title="Storm"');
+  expect(stormFailed.html).toContain('Storm');
+  expect(stormFailed.html).toContain("Forecast didn't load: retry");
+  // Parent hazard also survives a forecast pack failure.
+  const parentFailed = renderStrip({ kind: 'parent-hazard', model: 'RRFS', factor: 'gusts' }, 'forecast');
+  expect(parentFailed.html).toContain('class="route-verdict" data-tone="hazard" title="RRFS Gusts"');
+  expect(parentFailed.html).toContain("Forecast didn't load: retry");
+
+  // 3. Partial/unchecked hazard checks render a muted Incomplete badge and never claim good / "workable lift".
+  const unchecked = renderStrip({ kind: 'unchecked', m: 2000 });
+  expect(unchecked.chip).toEqual({ condition: 'none', hazard: false });
+  expect(unchecked.html).toContain('class="route-verdict" data-tone="muted" title="Incomplete · 2,000 m"');
+  expect(unchecked.html).not.toContain('data-tone="good"');
+  expect(unchecked.html).not.toContain('workable lift');
+  expect(unchecked.html).not.toContain('data-condition="good"');
 });

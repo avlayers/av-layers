@@ -1,5 +1,6 @@
 // Maps chart coordinates and event targets onto an inspectable hour and height.
 
+import { cloudsAtHeight } from './windgram-inspector.ts';
 import { clamp } from './windgram-format.ts';
 import { panelContainingX } from './windgram-panels.ts';
 import { heightToY, yToHeight } from './windgram-vertical.ts';
@@ -75,13 +76,16 @@ export function resolveChartPointer(
     return position.y >= 0 && position.y <= view.height ? { hourIndex, snapTol: true } : null;
   }
   const tolM = visibleTolM(view, hourIndex);
-  if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
-    return { hourIndex, heightM: tolM, snapTol: true };
-  }
-  const minFloorM = minInspectHeightM(view, hourIndex);
   const rawM = yToHeight(view, position.y);
-  const heightM = rawM <= minFloorM
-    ? minFloorM
-    : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
+  const minFloorM = minInspectHeightM(view, hourIndex);
+  const heightM = rawM <= minFloorM ? minFloorM : clamp(Math.round(rawM / 2) * 2, minFloorM, view.topM);
+  if (tolM !== null && Math.abs(position.y - heightToY(view, tolM)) <= TOL_SNAP_PX) {
+    // The deck takes priority inside overlapping cloud. Compare the actual readings at both heights.
+    const { cloudGap, activeCloudLayer } = cloudsAtHeight(view, hourIndex, heightM);
+    const lift = cloudsAtHeight(view, hourIndex, tolM);
+    const sameSpan = cloudGap ? cloudGap.baseM === lift.cloudGap?.baseM
+      : !activeCloudLayer || activeCloudLayer === lift.activeCloudLayer;
+    if (sameSpan || Math.abs(rawM - tolM) <= 1) return { hourIndex, heightM: tolM, snapTol: true };
+  }
   return { hourIndex, heightM, snapTol: false };
 }

@@ -415,6 +415,21 @@ it('paints star colours per hour, hatches hazards and clears stale values and ac
   timeline.destroy();
 });
 
+it('breaks point windows at missed steps and clears them on loading or close', () => {
+  const { root, timeline } = weekRail();
+  const stars = new Map([['13-9', 3], ['13-12', 4], ['13-15', 3]]);
+  const windowSteps = new Map([['13-9', 10800000], ['13-12', 10800000], ['13-15', 3600000]]);
+  const paint = { stars, windowSteps, palette: { colors: ['a'], hatch: null } };
+  timeline.setStars?.({ ...paint, state: 'ready' });
+  expect(named(root, 'ct-window')).toHaveLength(2);
+  expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).toContain('3+ star window');
+  timeline.setStars?.({ ...paint, state: 'loading' });
+  expect(named(root, 'ct-window')).toHaveLength(0);
+  timeline.setStars?.(null);
+  expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).not.toContain('window');
+  timeline.destroy();
+});
+
 it('marks the days the Windgram shows', () => {
   const { root, timeline } = weekRail();
   timeline.setHighlightedDays?.(['2026-11-13', '2026-11-14']);

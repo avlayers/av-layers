@@ -11,6 +11,8 @@ export interface Fix {
 }
 
 const FIX_KEY = 'av.fix.v1';
+/** A stored fix expires after 24 h so stale coordinates do not seed Nearby or warm jumps indefinitely. */
+export const MAX_FIX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A fix this tight lands on screen at the jump zoom; a wider one is a desktop IP fix. */
 const ON_SCREEN_M = 10_000;
 /** A fix stamped later than this ahead of the clock is a bad device clock. */
@@ -21,6 +23,12 @@ export const fixOf = (position: GeolocationPosition): Fix =>
   ({ lon: position.coords.longitude, lat: position.coords.latitude, accuracy: position.coords.accuracy, atMs: position.timestamp });
 
 export const onScreen = (fix: Fix): boolean => fix.accuracy <= ON_SCREEN_M;
+
+/** How old a stored fix is, terse for a status toast (`just now`, `12 min ago`, `3 h ago`). */
+export function formatFixAge(fix: Fix, nowMs: number): string {
+  const minutes = Math.max(0, (nowMs - fix.atMs) / 60_000);
+  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
+}
 
 /** Flat-earth metres between two fixes, fine at these spans. */
 const metres = (a: Fix, b: Fix): number => METRES_PER_DEGREE * Math.hypot(
@@ -41,23 +49,31 @@ export interface FixStore {
   forget(): void;
 }
 
-export function createFixStore(storage: StorageLike | null, now: () => number = Date.now): FixStore {
+export function createFixStore(storage: StorageLike | null, now: () => number = Date.now, maxAgeMs = MAX_FIX_AGE_MS): FixStore {
   let held: Fix | null = null;
-  const read = (): Fix | null => {
-    if (held) return held;
-    try {
-      const stored = JSON.parse(storage?.getItem(FIX_KEY) ?? 'null') as unknown;
-      return stored && typeof stored === 'object' && valid(stored, now()) ? held = stored : null;
-    } catch { return null; }
-  };
+  const expired = (fix: Fix, nowMs: number): boolean => nowMs - fix.atMs > maxAgeMs;
   const forget = (): void => {
     held = null;
     try { storage?.removeItem?.(FIX_KEY); } catch { /* blocked storage holds nothing */ }
   };
+  const read = (): Fix | null => {
+    const nowMs = now();
+    if (held) {
+      if (expired(held, nowMs)) { forget(); return null; }
+      return held;
+    }
+    try {
+      const stored = JSON.parse(storage?.getItem(FIX_KEY) ?? 'null') as unknown;
+      if (!stored || typeof stored !== 'object' || !valid(stored, nowMs)) return null;
+      if (expired(stored, nowMs)) { forget(); return null; }
+      return held = stored;
+    } catch { return null; }
+  };
   return {
     last: read,
     remember(fix) {
-      if (!valid(fix, now())) return;
+      const nowMs = now();
+      if (!valid(fix, nowMs) || expired(fix, nowMs)) return;
       const old = read();
       if (old && (fix.atMs < old.atMs || (fix.atMs === old.atMs && fix.accuracy > old.accuracy) || (onScreen(old) && !onScreen(fix) && inside(old, fix)))) return;
       // About 11 m: the jump zoom shows ~100 m a pixel.

@@ -118,6 +118,75 @@ it('reads OpenStreetMap written directions: points, words, O by language, degree
   expect(writtenSectors(null)).toBe(0);
 });
 
+it('retains the name, point and source id of a closed launch without a wind mark', () => {
+  const name = 'Lower Ripley - CLOSED DO NOT FLY';
+  const collection = { schema_version: '2', generated_utc: '', sites: [
+    site('takeoff', 46.12345, 7.12345, { name, source_id: '123', wind: { N: 'good' } })
+  ] };
+  const tile = siteTiles(collection, () => ({ altitudeM: 700, wind: 2 })).get(tileKey(46, 7));
+  const point = { name: [name], lat: [4612345], lon: [712345] };
+  expect(tile?.pge).toEqual({ ...point, ref: [123] });
+  expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
+});
+
+it('withholds sourced and terrain sectors for denied access, retired takeoffs and closure titles', () => {
+  for (const source of [
+    { tags: { access: 'no' } }, { tags: { status: 'inactive' } }, { tags: { disused: 'yes' } },
+    { tags: { 'disused:free_flying:site': 'takeoff' } }, { tags: { abandoned: 'yes' } },
+    { tags: { 'abandoned:leisure': 'pitch' } }, { name: 'Abington (Site Closed!)' },
+    { name: 'Mynydd Llangorse [closed]' }, { name: 'Sola, Vigdel. Er stengt for all flyving' }
+  ]) {
+    for (const wind of [undefined, { N: 'good' }, { direction: 'S' }]) {
+      expect(launchWind({ ...source, wind }, { altitudeM: 100, wind: 2 })).toEqual({ code: 0, estimated: false });
+    }
+  }
+});
+
+it('withholds sourced and terrain sectors for paragliding-excluded titles and tags while keeping the site inspectable', () => {
+  for (const source of [
+    { name: 'Fort Funston (no PG)' },
+    { name: 'Yosemite (Glacier point) (no PG)' },
+    { name: 'Ridge (no-PG)' },
+    { name: 'Cliff Launch (no paragliding)' },
+    { name: 'Ridge Launch (HG only)' },
+    { name: 'Ridge Launch (HG-only)' },
+    { name: 'Ridge Launch (hang-gliding only)' },
+    { name: 'Ridge Launch (PG prohibited)' },
+    { tags: { paragliding: 'no' } },
+    { tags: { ' Paragliding ': ' NO ' } },
+    { tags: { 'free_flying:paragliding': 'false' } },
+    { tags: { 'sport:paragliding': '0' } },
+    { tags: { 'paragliding:takeoff': 'prohibited' } },
+    { tags: { sport: 'hang_gliding' } }
+  ]) {
+    for (const wind of [undefined, { N: 'good' }, { direction: 'S' }]) {
+      expect(launchWind({ ...source, wind }, { altitudeM: 100, wind: 2 })).toEqual({ code: 0, estimated: false });
+    }
+  }
+  const name = 'Yosemite (Glacier point) (no PG)';
+  const collection = { schema_version: '2', generated_utc: '', sites: [
+    site('takeoff', 37.7308, -119.5736, { name, source_id: '18706', wind: { N: 'good' }, tags: { paragliding: 'no' } })
+  ] };
+  const tile = siteTiles(collection, () => ({ altitudeM: 2190, wind: 2 })).get(tileKey(37.7308, -119.5736));
+  const point = { name: [name], lat: [3773080], lon: [-11957360] };
+  expect(tile?.pge).toEqual({ ...point, ref: [18706] });
+  expect(siteIndex(collection, () => null, []).pge).toMatchObject(point);
+});
+
+it('keeps wind at sites with unrelated restrictions or mixed hang-gliding and paragliding tags', () => {
+  for (const name of ['Closeburn', 'Cow Close',
+    'Geiranger (om Dalsnibba er stengt)', 'Bunyola Do Not Land']) {
+    expect(launchWind({ name, tags: { access: 'private', 'disused:highway': 'path', paragliding: 'yes' }, wind: { N: 'possible' } }, undefined).code).toBe(1);
+  }
+  for (const tags of [
+    { sport: 'hang_gliding;paragliding' },
+    { sport: 'hang_gliding; free_flying' },
+    { sport: 'hang_gliding', paragliding: 'yes' }
+  ]) {
+    expect(launchWind({ name: 'Mixed Ridge', tags, wind: { N: 'possible' } }, undefined).code).toBe(1);
+  }
+});
+
 it('widens every good sector to its neighbours, takes written directions, then the terrain, marking only the terrain as estimated', () => {
   const terrain = { altitudeM: 900, wind: 2 << 8 };
   expect(levels(launchWind({ wind: { W: 'good', NW: 'unsuitable', SW: 'unsuitable', S: 'possible' } }, terrain).code)).toEqual([0, 0, 0, 0, 1, 1, 2, 1]);

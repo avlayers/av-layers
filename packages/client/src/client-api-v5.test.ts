@@ -15,7 +15,7 @@ const buildId = '20261101T000000Z-12345678-1234-4234-8234-123456789abc';
 const prefix = `builds/gfs/${buildId}`;
 const hash = (char: string) => char.repeat(64);
 const gridHash = hash('1');
-const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT);
+const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT, { legacyLiftDelivery: true });
 
 const manifest: ManifestV5 = manifestV5Schema.parse({
   version: 5, model: 'gfs', buildId, cycle: created, createdAt: created, expiresAt,
@@ -55,7 +55,7 @@ function latestPayload() {
 function nativeLatestPayload(includeTemplate = false) {
   const payload = latestPayload(), extended = structuredClone(manifest);
   const product = { ...INDEXED_PRODUCT, layers: [...INDEXED_PRODUCT.layers, 'thermal-velocity' as const] };
-  extended.descriptors = createWholeDomainDescriptors(product);
+  extended.descriptors = createWholeDomainDescriptors(product, { legacyLiftDelivery: true });
   extended.layers.push('thermal-velocity');
   extended.method.id = [...new Set(extended.layers.map(layer => extended.descriptors.layers[layer].methodId))].join('+');
   const native = extended.surfaces.find(surface => surface.kind === 'native')!;
@@ -141,7 +141,7 @@ interface ExtendedManifest {
 
 function appendScalar(source: { manifest?: unknown }, mode: 'shared' | 'own') {
   const payload = structuredClone(source) as { manifest: ExtendedManifest };
-  const manifest = payload.manifest, id = 'cloud-cover-mid';
+  const manifest = payload.manifest, id = 'visibility-m';
   const precipMethod = manifest.descriptors.layers['precip-rate']!.methodId;
   const methodId = mode === 'own' ? 'native-middle-cloud-v1' : precipMethod;
   if (mode === 'own') manifest.descriptors.methods[methodId] = { ...structuredClone(manifest.descriptors.methods[precipMethod]!), id: methodId, outputs: [id] };
@@ -221,11 +221,11 @@ describe('ApiClient v5 pinning', () => {
     const fetchImpl = extendedFetch(payload, profile);
     const api = apiWith(fetchImpl);
     const catalog = await api.catalog();
-    expect(JSON.stringify(catalog)).not.toContain('cloud-cover-mid');
+    expect(JSON.stringify(catalog)).not.toContain('visibility-m');
     const build = await api.latest('gfs');
     expect(build.manifest.layers).toContain('precip-rate');
-    expect(build.manifest.layers).not.toContain('cloud-cover-mid');
-    expect(build.extraScalars?.[0]).toMatchObject({ id: 'cloud-cover-mid', surfaceId: 'native' });
+    expect(build.manifest.layers).not.toContain('visibility-m');
+    expect(build.extraScalars?.[0]).toMatchObject({ id: 'visibility-m', surfaceId: 'native' });
     if (mode === 'own') {
       expect(build.publication?.method.id).toContain('native-middle-cloud-v1');
       expect(build.manifest.method.id).not.toContain('native-middle-cloud-v1');
@@ -257,7 +257,7 @@ describe('ApiClient v5 pinning', () => {
   it('rejects an extended publication whose original dimensions or method identity are wrong', async () => {
     const payload = appendScalar(latestPayload(), 'own');
     const api = apiWith(vi.fn(async () => jsonResponse(payload)));
-    expect((await api.latest('gfs')).publication?.surfaces.find(surface => surface.kind === 'native')?.layers).toContain('cloud-cover-mid');
+    expect((await api.latest('gfs')).publication?.surfaces.find(surface => surface.kind === 'native')?.layers).toContain('visibility-m');
     const fine = payload.manifest.surfaces.find(surface => surface.kind === 'fine')!;
     fine.samples.channelCount = 999999;
     await expect(api.latest('gfs')).rejects.toBeInstanceOf(InvalidApiResponseError);
@@ -275,10 +275,10 @@ describe('ApiClient v5 pinning', () => {
 
   it('rejects an extra descriptor or method that does not match its key', async () => {
     const cases = [
-      (manifest: ExtendedManifest) => { manifest.descriptors.layers['cloud-cover-mid']!.id = 'cloud-cover-high'; },
+      (manifest: ExtendedManifest) => { manifest.descriptors.layers['visibility-m']!.id = 'visibility-km'; },
       (manifest: ExtendedManifest) => { manifest.descriptors.methods['native-middle-cloud-v1']!.outputs = []; },
       (manifest: ExtendedManifest) => { manifest.descriptors.methods['native-middle-cloud-v1']!.id = 'other-method'; },
-      (manifest: ExtendedManifest) => { manifest.descriptors.methods['native-middle-cloud-v1'] = { outputs: ['cloud-cover-mid'] }; },
+      (manifest: ExtendedManifest) => { manifest.descriptors.methods['native-middle-cloud-v1'] = { outputs: ['visibility-m'] }; },
       (manifest: ExtendedManifest) => { manifest.descriptors.methods['native-middle-cloud-v1']!.outputs = ['precip-rate']; },
       (manifest: ExtendedManifest) => { manifest.method.id = `${manifest.method.id}+not-published`; }
     ];
@@ -301,14 +301,14 @@ describe('ApiClient v5 pinning', () => {
     native().layers.push('totally-unpublished-field');
     await expect(api.sample(build, request)).rejects.toThrow(/surfaces/);
     body = extendedSample(payload.manifest, ['precip-rate']);
-    native().layers = native().layers.filter(id => id !== 'cloud-cover-mid');
-    fine().layers.push('cloud-cover-mid');
+    native().layers = native().layers.filter(id => id !== 'visibility-m');
+    fine().layers.push('visibility-m');
     await expect(api.sample(build, request)).rejects.toThrow(/surfaces/);
     body = extendedSample(payload.manifest, ['precip-rate']);
-    native().layers = native().layers.filter(id => id !== 'cloud-cover-mid');
+    native().layers = native().layers.filter(id => id !== 'visibility-m');
     await expect(api.sample(build, request)).rejects.toThrow(/surfaces/);
     body = extendedSample(payload.manifest, ['precip-rate']);
-    native().layers.push('cloud-cover-mid');
+    native().layers.push('visibility-m');
     await expect(api.sample(build, request)).rejects.toThrow(/surfaces/);
   });
 

@@ -156,8 +156,17 @@ it('answers 404 without a copy, after a copy is removed, and 503 for a copy that
 
   expect((await serving(stored.objects, (key, bytes) => { if (key.endsWith('fine/0/0-0.bin')) bytes[0]! ^= 1; return bytes; }).call('/series/pack?runs=fine:0:0')).status).toBe(503);
   expect((await serving(stored.objects, (key, bytes) => { if (key.endsWith('fine/0/0.idx')) bytes[0]! ^= 1; return bytes; }).call('/series/pack?runs=fine:0:0')).status).toBe(503);
-  const other = new Map(stored.objects), index = JSON.parse(Buffer.from(other.get(`${prefix}/index.json`)!).toString()) as { mapData: { sha256: string } };
+  const other = new Map(stored.objects), index = JSON.parse(Buffer.from(other.get(`${prefix}/index.json`)!).toString()) as { mapData: { sha256: string }; kinds: Array<{ kind: string; pages: unknown[] }> };
   index.mapData.sha256 = 'b'.repeat(64);
   other.set(`${prefix}/index.json`, encodeJson(index));
   expect((await serving(other).call('/series')).status).toBe(503);
+
+  // Serves a large v6 series index whose structural tokens exceed the 8,192 default metadata cap.
+  const large = new Map(stored.objects), largeIndex = JSON.parse(Buffer.from(large.get(`${prefix}/index.json`)!).toString()) as { kinds: Array<{ kind: string; pages: unknown[] }> };
+  const sampleOverview = largeIndex.kinds.find(kind => kind.kind === 'overview-2')!;
+  while (JSON.stringify(largeIndex).replace(/"[^"]*"/g, '').replace(/[^[\]{},:]/g, '').length <= 9_000) {
+    sampleOverview.pages.push(sampleOverview.pages[0]!);
+  }
+  large.set(`${prefix}/index.json`, encodeJson(largeIndex));
+  expect((await serving(large).call('/series')).status).toBe(200);
 });

@@ -66,8 +66,9 @@ push to `main`. Every device stops the worker, **deletes its offline packs**
 List the retained builds and read a build's last map hour:
 
 ```sh
-curl -s https://API/v1/models/gfs/runs
-curl -s https://API/v1/models/gfs/runs/BUILD_ID \
+api=https://windy-av-api-production.jdorrance.workers.dev
+curl -s "$api/v1/models/gfs/runs"
+curl -s "$api/v1/models/gfs/runs/BUILD_ID" \
   | jq -r '.frames[(.mapFrameCount // (.frames | length)) - 1].validTime'
 ```
 
@@ -79,9 +80,8 @@ gh workflow run maintenance.yml --ref main -f environment=production -f model=gf
   -f action=rollback -f build-id=RETAINED_BUILD_ID
 ```
 
-Then check that the maintenance run finished: a forecast dispatched meanwhile
-can displace it. The next scheduled cycle publishes over the rollback, so if
-code caused the bad forecast, revert it first.
+Then check that the maintenance run finished. The next scheduled cycle publishes
+over the rollback, so if code caused the bad forecast, revert it first.
 
 ## Launch weeks
 

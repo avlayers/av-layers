@@ -20,6 +20,7 @@ import { ForecastCapacityError, schedulerFetchBudget } from './client-request-sc
 
 const JSON_PARSED_ESTIMATE_PER_BYTE = 16;
 const JSON_UTF16_BYTES_PER_BYTE = 2;
+const DEVICE_HEADER = 'x-av-device';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -172,10 +173,10 @@ function pointPath(build: PinnedBuild, route: 'sample' | 'samples' | 'profile' |
   return `/v1/models/${encodeURIComponent(build.manifest.model)}/runs/${encodeURIComponent(build.manifest.buildId)}/${route}`;
 }
 
-export class ApiClient {
+export class ForecastClient {
   readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
-  private readonly now: () => number;
+  protected readonly now: () => number;
   private readonly requestTimeoutMs: number;
   private readonly retryDelayMs: number;
   private readonly onMetric: ApiClientOptions['onMetric'];
@@ -193,15 +194,15 @@ export class ApiClient {
     if (!(this.requestTimeoutMs > 0) || !Number.isFinite(this.requestTimeoutMs) || this.retryDelayMs < 0 || !Number.isFinite(this.retryDelayMs)) throw new RangeError('Invalid request timing budget');
   }
 
-  private getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown) => T, priority: RequestPriority = 'foreground'): Promise<T> {
+  protected getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown, response: Response) => T, priority: RequestPriority = 'foreground'): Promise<T> {
     return this.get(route, path, signal, 'application/json', async (response, aborted) => {
       const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, priority);
-      try { return validate(result.value); } finally { result.release(); }
+      try { return validate(result.value, response); } finally { result.release(); }
     }, priority);
   }
 
   /** GET `path` within a per-attempt deadline, retrying network, rate-limit and gateway failures once across `Retry-After`. */
-  private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
+  protected async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
@@ -257,7 +258,8 @@ export class ApiClient {
   }
 
   async latest(model: ModelId, options: RequestOptions & { requireLive?: boolean } = {}): Promise<PinnedBuild> {
-    const parsed = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal, value => clientLatestSchema.safeParse(value), options.priority);
+    const { parsed, fromDevice } = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal,
+      (value, response) => ({ parsed: clientLatestSchema.safeParse(value), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     if (!parsed.success) throw new InvalidApiResponseError('latest response does not match contract schema');
     const raw = parsed.data;
     const pointer = raw.pointer;
@@ -281,14 +283,16 @@ export class ApiClient {
       expiresAtMs: expiryTime(manifestRaw.expiresAt),
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
       publication: projected.publication,
-      retained: pointer.retained
+      retained: pointer.retained,
+      ...(pointer.rolledBackFrom?.length ? { rolledBackFrom: pointer.rolledBackFrom } : {}),
+      ...(fromDevice ? { fromDevice: true } : {})
     };
   }
 
   /** Loads the exact retained run in a shared briefing; unavailable and expired runs stay unavailable. */
   async run(model: ModelId, buildId: string, options: RequestOptions = {}): Promise<PinnedBuild> {
-    const projected = await this.getJson('run', `/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(requireString(buildId, 'buildId'))}`, options.signal,
-      value => admit(() => projectClientManifest(value), 'run manifest does not match contract schema'), options.priority);
+    const { projected, fromDevice } = await this.getJson('run', `/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(requireString(buildId, 'buildId'))}`, options.signal,
+      (value, response) => ({ projected: admit(() => projectClientManifest(value), 'run manifest does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     const manifest = projected.manifest;
     if (manifest.model !== model || manifest.buildId !== buildId) throw new InvalidApiResponseError('run manifest does not match requested model and build');
     try { getProvenanceReference(manifest); } catch { throw new InvalidApiResponseError('manifest provenance is inconsistent'); }
@@ -296,7 +300,8 @@ export class ApiClient {
     const templates: PinnedBuild['templates'] = {};
     for (const layer of renderedLayers(manifest.layers, manifest.descriptors.layers)) templates[layer] = `${this.baseUrl}/tiles/${model}/${buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`;
     return { manifest, templates, expiresAtMs: expiryTime(manifest.expiresAt), publication: projected.publication,
-      ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}) };
+      ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
+      ...(fromDevice ? { fromDevice: true } : {}) };
   }
 
   /** Terrain for an open point; always foreground, and shared loads are deduplicated across callers. */
@@ -344,11 +349,99 @@ export class ApiClient {
     if (build.expiresAtMs <= this.now()) throw new ExpiredBuildError(build.manifest.expiresAt);
     if (!parsed.success) throw new InvalidApiResponseError('sample response does not match contract schema');
     const payload = parsed.data;
-    this.validateSampleSurfaces(this.sampleSurfaces(build), payload);
-    this.validateSample(build, request, expectedFrames, layers, payload);
+    validateSampleSurfaces(sampleSurfaces(build), payload);
+    validateSample(build, request, expectedFrames, layers, payload);
     return payload;
   }
 
+  async profile(build: PinnedBuild, request: SampleRequest): Promise<ProfileResponse> {
+    assertNotExpired(build.manifest.expiresAt, request.now ?? this.now());
+    validatePoint(request);
+    const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
+    if (!native?.profiles) throw new RangeError('Build has no native profiles');
+    const { expectedFrames, layers, frameQuery } = sampleSelection(build, request, native.layers, 1, false);
+    if (layers.some(layer => !native.layers.includes(layer))) throw new RangeError('Profile layers must belong to the native surface');
+    if (estimateProfileResponseBytes(expectedFrames.length, native.profiles.levelCount, layers.length) > MAX_POINT_RESPONSE_BYTES) throw new RangeError('Selected profile response exceeds byte budget');
+    const params = new URLSearchParams({ lat: String(request.lat), lon: String(request.lon), frame: frameQuery, layers: layers.join(',') });
+    const parsed = await this.getJson('profile', `${pointPath(build, 'profile')}?${params}`, request.signal, value => profileResponseSchema.safeParse(value), request.priority);
+    assertNotExpired(build.manifest.expiresAt, this.now());
+    if (!parsed.success) throw new InvalidApiResponseError('profile response does not match contract schema');
+    const payload = parsed.data;
+    if (payload.cycle !== build.manifest.cycle || payload.createdAt !== build.manifest.createdAt) throw new InvalidApiResponseError('profile run timestamps differ from pinned build');
+    const cell = payload.cell;
+    if (cell) {
+      const position = gridToGeographic(native.grid, cell.index % native.grid.width, Math.floor(cell.index / native.grid.width));
+      if (cell.surfaceId !== native.id || cell.index >= native.grid.width * native.grid.height || !position || Math.abs(position.lat - cell.lat) > 1e-6 || Math.abs(position.lon - cell.lon) > 1e-6) {
+        throw new InvalidApiResponseError('profile cell differs from the pinned native grid');
+      }
+    }
+    validateSample(build, request, expectedFrames, layers, payload);
+    for (const frame of payload.frames) {
+      if (frame.profile.levels.length > native.profiles.levelCount || (cell === null ? frame.profile.status !== 'outside-domain' || frame.profile.modelTerrainM !== null : frame.profile.status === 'outside-domain') ||
+        layers.some(layer => frame.layers[layer].interpolated || (cell === null ? frame.layers[layer].status !== 'outside-domain' : frame.layers[layer].status === 'outside-domain'))) {
+        throw new InvalidApiResponseError('profile coverage or levels differ from selected native cell');
+      }
+    }
+    return payload;
+  }
+}
+
+function sampleSurfaces(build: PinnedBuild): string {
+  return JSON.stringify(build.manifest.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })));
+}
+
+function validateSampleSurfaces(expected: string, payload: SamplePayload): void {
+  if (JSON.stringify(payload.surfaces) !== expected) throw new InvalidApiResponseError('sample surfaces do not match pinned build');
+}
+
+function validateSample(build: PinnedBuild, request: GeoPoint, expectedFrames: readonly string[], layers: readonly LayerId[], payload: Omit<SamplePayload, 'version' | 'surfaces'>): void {
+  if (payload.model !== build.manifest.model || payload.buildId !== build.manifest.buildId) {
+    throw new InvalidApiResponseError('sample does not match pinned build');
+  }
+  if (!sampleEchoMatches(payload, request)) {
+    throw new InvalidApiResponseError('sample coordinates do not match requested point');
+  }
+  const method = build.publication?.method ?? build.manifest.method;
+  // The pinned build's expiry is the deadline: a device holding the run moves it to its last stored hour.
+  if (payload.method.id !== method.id || payload.method.hash !== method.hash) {
+    throw new InvalidApiResponseError('sample method does not match pinned build');
+  }
+  for (const key of ['provider', 'provenanceKey', 'provenanceSha256'] as const) {
+    if (payload.source[key] !== build.manifest.source[key]) throw new InvalidApiResponseError('sample source does not match pinned build');
+  }
+  const receivedFrames = new Set(payload.frames.map(frame => frame.id));
+  if (receivedFrames.size !== payload.frames.length || receivedFrames.size !== expectedFrames.length || expectedFrames.some(id => !receivedFrames.has(id))) {
+    throw new InvalidApiResponseError('sample frames do not match the requested selection');
+  }
+  const expectedById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
+  const owners = layers.map(layer => ({ layer, spec: build.manifest.descriptors.layers[layer],
+    surfaceId: build.manifest.surfaces.find(surface => surface.layers.includes(layer))?.id }));
+  for (const frame of payload.frames) {
+    const expected = expectedById.get(frame.id)!;
+    if (frame.validTime !== expected.validTime || frame.intervalStart !== expected.intervalStart || frame.intervalEnd !== expected.intervalEnd) {
+      throw new InvalidApiResponseError(`sample frame ${frame.id} times do not match pinned build`);
+    }
+    if (Object.keys(frame.layers).length !== layers.length || layers.some(layer => !Object.hasOwn(frame.layers, layer))) {
+      throw new InvalidApiResponseError(`sample frame ${frame.id} layers do not match the requested selection`);
+    }
+    for (const { layer, spec, surfaceId } of owners) {
+      const cell = frame.layers[layer];
+      if (cell.surfaceId !== surfaceId) throw new InvalidApiResponseError(`sample frame ${frame.id} has an invalid ${layer} surface`);
+      if (cell.support < 0 || cell.support > SUPPORT_MASK || (cell.support & ~SUPPORT_MASK) !== 0 || (!spec.supportsLiftFlags && cell.support !== 0) ||
+          (cell.status === 'valid' && cell.value === null) ||
+          ((cell.status === 'no-usable-lift' || cell.status === 'not-evaluated' || cell.status === 'hazard') && (!spec.supportsNoLift || cell.value !== spec.noLiftSampleValue)) ||
+          (cell.status === 'not-evaluated' && !isConvergenceLayer(layer)) ||
+          (cell.status === 'hazard' && layer !== 'star-rating') ||
+          ((cell.status === 'unavailable' || cell.status === 'outside-domain') && cell.value !== null) ||
+          (cell.status === 'outside-domain' && cell.support !== 0)) {
+        throw new InvalidApiResponseError(`sample frame ${frame.id} has inconsistent ${layer} value/status/support`);
+      }
+    }
+  }
+}
+
+/** The map also requests route packs, long field series and groups of points. */
+export class ApiClient extends ForecastClient {
   async fieldSeries(build: PinnedBuild, request: SampleRequest & { layers: readonly LayerId[] }): Promise<SamplePayload> {
     const frames = sampleSelection(build, { ...request, frames: request.frames ?? 'all' }, build.manifest.layers, 1, false).expectedFrames;
     const pages = fieldSeriesPages(frames, request.layers.length, build.manifest.descriptors.maxSampleValues);
@@ -398,96 +491,11 @@ export class ApiClient {
     if (payload.model !== build.manifest.model || payload.buildId !== build.manifest.buildId || payload.points.length !== request.points.length) {
       throw new InvalidApiResponseError('multi-point sample does not match pinned build or requested points');
     }
-    const surfaces = this.sampleSurfaces(build);
+    const surfaces = sampleSurfaces(build);
     for (const { index, sample } of payload.points) {
-      this.validateSampleSurfaces(surfaces, sample);
-      this.validateSample(build, request.points[index], expectedFrames, layers, sample);
+      validateSampleSurfaces(surfaces, sample);
+      validateSample(build, request.points[index], expectedFrames, layers, sample);
     }
     return payload;
-  }
-
-  async profile(build: PinnedBuild, request: SampleRequest): Promise<ProfileResponse> {
-    assertNotExpired(build.manifest.expiresAt, request.now ?? this.now());
-    validatePoint(request);
-    const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
-    if (!native?.profiles) throw new RangeError('Build has no native profiles');
-    const { expectedFrames, layers, frameQuery } = sampleSelection(build, request, native.layers, 1, false);
-    if (layers.some(layer => !native.layers.includes(layer))) throw new RangeError('Profile layers must belong to the native surface');
-    if (estimateProfileResponseBytes(expectedFrames.length, native.profiles.levelCount, layers.length) > MAX_POINT_RESPONSE_BYTES) throw new RangeError('Selected profile response exceeds byte budget');
-    const params = new URLSearchParams({ lat: String(request.lat), lon: String(request.lon), frame: frameQuery, layers: layers.join(',') });
-    const parsed = await this.getJson('profile', `${pointPath(build, 'profile')}?${params}`, request.signal, value => profileResponseSchema.safeParse(value), request.priority);
-    assertNotExpired(build.manifest.expiresAt, this.now());
-    if (!parsed.success) throw new InvalidApiResponseError('profile response does not match contract schema');
-    const payload = parsed.data;
-    if (payload.cycle !== build.manifest.cycle || payload.createdAt !== build.manifest.createdAt) throw new InvalidApiResponseError('profile run timestamps differ from pinned build');
-    const cell = payload.cell;
-    if (cell) {
-      const position = gridToGeographic(native.grid, cell.index % native.grid.width, Math.floor(cell.index / native.grid.width));
-      if (cell.surfaceId !== native.id || cell.index >= native.grid.width * native.grid.height || !position || Math.abs(position.lat - cell.lat) > 1e-6 || Math.abs(position.lon - cell.lon) > 1e-6) {
-        throw new InvalidApiResponseError('profile cell differs from the pinned native grid');
-      }
-    }
-    this.validateSample(build, request, expectedFrames, layers, payload);
-    for (const frame of payload.frames) {
-      if (frame.profile.levels.length > native.profiles.levelCount || (cell === null ? frame.profile.status !== 'outside-domain' || frame.profile.modelTerrainM !== null : frame.profile.status === 'outside-domain') ||
-        layers.some(layer => frame.layers[layer].interpolated || (cell === null ? frame.layers[layer].status !== 'outside-domain' : frame.layers[layer].status === 'outside-domain'))) {
-        throw new InvalidApiResponseError('profile coverage or levels differ from selected native cell');
-      }
-    }
-    return payload;
-  }
-
-  private sampleSurfaces(build: PinnedBuild): string {
-    return JSON.stringify(build.manifest.surfaces.map(({ id, kind, layers, coverage }) => ({ id, kind, layers, coverage })));
-  }
-
-  private validateSampleSurfaces(expected: string, payload: SamplePayload): void {
-    if (JSON.stringify(payload.surfaces) !== expected) throw new InvalidApiResponseError('sample surfaces do not match pinned build');
-  }
-
-  private validateSample(build: PinnedBuild, request: GeoPoint, expectedFrames: readonly string[], layers: readonly LayerId[], payload: Omit<SamplePayload, 'version' | 'surfaces'>): void {
-    if (payload.model !== build.manifest.model || payload.buildId !== build.manifest.buildId) {
-      throw new InvalidApiResponseError('sample does not match pinned build');
-    }
-    if (!sampleEchoMatches(payload, request)) {
-      throw new InvalidApiResponseError('sample coordinates do not match requested point');
-    }
-    const method = build.publication?.method ?? build.manifest.method;
-    // The pinned build's expiry is the deadline: a device holding the run moves it to its last stored hour.
-    if (payload.method.id !== method.id || payload.method.hash !== method.hash) {
-      throw new InvalidApiResponseError('sample method does not match pinned build');
-    }
-    for (const key of ['provider', 'provenanceKey', 'provenanceSha256'] as const) {
-      if (payload.source[key] !== build.manifest.source[key]) throw new InvalidApiResponseError('sample source does not match pinned build');
-    }
-    const receivedFrames = new Set(payload.frames.map(frame => frame.id));
-    if (receivedFrames.size !== payload.frames.length || receivedFrames.size !== expectedFrames.length || expectedFrames.some(id => !receivedFrames.has(id))) {
-      throw new InvalidApiResponseError('sample frames do not match the requested selection');
-    }
-    const expectedById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
-    const owners = layers.map(layer => ({ layer, spec: build.manifest.descriptors.layers[layer],
-      surfaceId: build.manifest.surfaces.find(surface => surface.layers.includes(layer))?.id }));
-    for (const frame of payload.frames) {
-      const expected = expectedById.get(frame.id)!;
-      if (frame.validTime !== expected.validTime || frame.intervalStart !== expected.intervalStart || frame.intervalEnd !== expected.intervalEnd) {
-        throw new InvalidApiResponseError(`sample frame ${frame.id} times do not match pinned build`);
-      }
-      if (Object.keys(frame.layers).length !== layers.length || layers.some(layer => !Object.hasOwn(frame.layers, layer))) {
-        throw new InvalidApiResponseError(`sample frame ${frame.id} layers do not match the requested selection`);
-      }
-      for (const { layer, spec, surfaceId } of owners) {
-        const cell = frame.layers[layer];
-        if (cell.surfaceId !== surfaceId) throw new InvalidApiResponseError(`sample frame ${frame.id} has an invalid ${layer} surface`);
-        if (cell.support < 0 || cell.support > SUPPORT_MASK || (cell.support & ~SUPPORT_MASK) !== 0 || (!spec.supportsLiftFlags && cell.support !== 0) ||
-            (cell.status === 'valid' && cell.value === null) ||
-            ((cell.status === 'no-usable-lift' || cell.status === 'not-evaluated' || cell.status === 'hazard') && (!spec.supportsNoLift || cell.value !== spec.noLiftSampleValue)) ||
-            (cell.status === 'not-evaluated' && !isConvergenceLayer(layer)) ||
-            (cell.status === 'hazard' && layer !== 'star-rating') ||
-            ((cell.status === 'unavailable' || cell.status === 'outside-domain') && cell.value !== null) ||
-            (cell.status === 'outside-domain' && cell.support !== 0)) {
-          throw new InvalidApiResponseError(`sample frame ${frame.id} has inconsistent ${layer} value/status/support`);
-        }
-      }
-    }
   }
 }

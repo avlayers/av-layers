@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { routeSectionLayout, routeSectionSvg, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
-  atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
-  noLift: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null,
+  atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false, lowCloud: false,
+  noLift: false, night: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
   surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> = {}): RouteSectionInput => ({
@@ -12,6 +12,16 @@ const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> =
 });
 
 describe('routeSectionSvg', () => {
+  it('breaks terrain at missing samples and preserves the known edges of each run', () => {
+    const data = input([600, 800, NaN, 1000, 900].map((groundM, i) => column(i * 10_000, { groundM })));
+    const { groundAt } = routeSectionLayout(data);
+    expect([5000, 10_000, 30_000, 35_000].map(groundAt)).toEqual([700, 800, 1000, 950]);
+    for (const at of [15_000, 20_000, 25_000]) expect(groundAt(at)).toBeNaN();
+    const svg = routeSectionSvg(data);
+    expect(svg.match(/class="route-section-ground"/g)).toHaveLength(2);
+    expect(svg).not.toContain('NaN');
+  });
+
   it('draws wind rows by height in place of the boundary-layer barbs, and the night after sunset', () => {
     const winds = [0, 20_000, 40_000].flatMap(atM => [1000, 1800, 2600].map(heightM => ({ atM, heightM, fromDeg: 270, mps: 8 })));
     const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)], { height: 220, winds, sunsetAtM: 30_000 }));
@@ -28,6 +38,11 @@ describe('routeSectionSvg', () => {
     // The goal past the stall reads no lift; the start keeps its own.
     const rows = routeSectionSvg(input([column(0, { wStarMps: 1.7 }), column(20_000, { wStarMps: 3.1 }), column(40_000, { wStarMps: 3.1 })], { unreachedAtM: 0 }));
     expect([...rows.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['1.7', '—', '—']);
+    // Inclusive mid-leg / goal cutoff suppresses the barb and lift row at unreachedAtM itself.
+    const inclusive = input([0, 10_000, 20_000, 30_000, 40_000].map(atM => column(atM)), { width: 720, unreachedAtM: 20_000, unreachedInclusive: true });
+    expect([...routeSectionSvg(inclusive).matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].every(([, at]) => Number(at) < edge)).toBe(true);
+    const goalStall = routeSectionSvg(input([column(0, { wStarMps: 1.7 }), column(20_000, { wStarMps: 2.2 }), column(40_000, { wStarMps: 3.1 })], { unreachedAtM: 40_000, unreachedInclusive: true }));
+    expect([...goalStall.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['1.7', '2.2', '—']);
   });
 
   it('draws the Windgram dome, top of lift, barbs and the turnpoint marks', () => {

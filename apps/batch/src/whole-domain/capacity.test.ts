@@ -68,6 +68,15 @@ describe('forecastShardGroups', () => {
     }
   });
 
+  it('shards RRFS 84 h into 28 three-frame groups under GitHub Actions concurrency cap', () => {
+    const product = getProduct('rrfs')!, groups = forecastShardGroups(product, product.frameHours);
+    expect(product.execution.shards).toBe(28);
+    expect(product.execution.parallelism).toBe(28);
+    expect(groups).toHaveLength(28);
+    expect(groups.every(group => group.length === 3)).toBe(true);
+    expect(groups.flat()).toEqual(product.frameHours);
+  });
+
   it('refuses a tail that leaves the map no shard', () => {
     expect(() => forecastShardGroups({ ...twoRate, execution: { ...twoRate.execution, shards: 8 } }, twoRate.frameHours)).toThrow('Invalid forecast shard count');
   });

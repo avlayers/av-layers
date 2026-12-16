@@ -11,7 +11,7 @@ import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
 import { isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
-import { airspaceRows, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, FL_FLOOR_NOTE, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
 type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
@@ -40,12 +40,15 @@ export interface RouteCursor {
 /** Labels for the snapped levels, in the tile's header. */
 const SNAP_LABEL: Record<Exclude<RouteSnap, 'tol'>, string> = { ground: 'Ground', base: 'Cu base', lcl: 'Cond. level', top: 'Cloud top' };
 const ROUND_M = 2;
-/** A wind profile reads this far (m) above its highest sampled height, one read step; higher has no wind. */
-const WIND_ABOVE_TOP_M = 250;
+const NO_WIND = { speedKt: null, directionDeg: null };
+
+export const reached = (input: RouteSectionInput, atM: number) =>
+  input.unreachedAtM == null || (input.unreachedInclusive ? atM < input.unreachedAtM : atM <= input.unreachedAtM);
 
 /** The levels of one column, lowest first, inside the chart and at or above its ground. */
 function levels(column: RouteSectionColumn, layout: RouteSectionLayout): { snap: RouteSnap; m: number }[] {
-  const ground = Number.isFinite(column.groundM) ? column.groundM : layout.scale.floorM, out: { snap: RouteSnap; m: number }[] = [{ snap: 'ground', m: ground }];
+  const known = Number.isFinite(column.groundM), ground = known ? column.groundM : layout.scale.floorM;
+  const out: { snap: RouteSnap; m: number }[] = known ? [{ snap: 'ground', m: ground }] : [];
   if (column.pending || !column.covered) return out;
   const add = (snap: RouteSnap, m: number | null) => { if (m !== null && m > ground + 20 && m <= layout.scale.topM) out.push({ snap, m }); };
   add('tol', column.liftMslM);
@@ -57,34 +60,34 @@ function levels(column: RouteSectionColumn, layout: RouteSectionLayout): { snap:
   return out.sort((a, b) => a.m - b.m);
 }
 
-/**
- * Wind at `heightM` over `atM`: the nearest wind profile, interpolated by height (the lowest height's below it);
- * the boundary-layer wind up to the top of lift before it arrives; none above either.
- */
-function windAt(winds: readonly RouteSectionWind[] | undefined, column: RouteSectionColumn, heightM: number): { speedKt: number | null; directionDeg: number | null } {
-  if (winds?.length) {
-    const atM = winds.reduce((best, wind) => Math.abs(wind.atM - column.atM) < Math.abs(best - column.atM) ? wind.atM : best, winds[0]!.atM);
-    const profile = winds.filter(wind => wind.atM === atM).sort((a, b) => a.heightM - b.heightM);
-    if (heightM > profile.at(-1)!.heightM + WIND_ABOVE_TOP_M) return { speedKt: null, directionDeg: null };
-    const upper = profile.findIndex(wind => wind.heightM >= heightM);
-    const a = profile[Math.max(0, upper < 0 ? profile.length - 1 : upper - 1)]!, b = profile[upper < 0 ? profile.length - 1 : upper]!;
-    const t = b.heightM === a.heightM ? 0 : Math.min(1, Math.max(0, (heightM - a.heightM) / (b.heightM - a.heightM)));
-    // Interpolate the vector, so a veer reads through its turn.
-    const vector = (w: RouteSectionWind) => [-w.mps * Math.sin(w.fromDeg * Math.PI / 180), -w.mps * Math.cos(w.fromDeg * Math.PI / 180)] as const;
-    const [ua, va] = vector(a), [ub, vb] = vector(b), wind = windFromComponents(ua + (ub - ua) * t, va + (vb - va) * t);
-    return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
+// The section pins one forecast frame per distance. Only that column can bracket the cursor.
+function windAt(input: RouteSectionInput, column: RouteSectionColumn, heightM: number) {
+  if (!column.covered || column.pending || !reached(input, column.atM)) return NO_WIND;
+  let a: RouteSectionWind | undefined, b: RouteSectionWind | undefined;
+  for (const wind of input.winds ?? []) {
+    if (wind.atM !== column.atM) continue;
+    if (wind.heightM <= heightM && (!a || wind.heightM > a.heightM)) a = wind;
+    if (wind.heightM >= heightM && (!b || wind.heightM < b.heightM)) b = wind;
   }
-  if (column.liftMslM === null || heightM > column.liftMslM) return { speedKt: null, directionDeg: null };
-  return { speedKt: column.windMps === null ? null : mpsToKnots(column.windMps), directionDeg: column.windFromDeg };
+  if (!a && !b) {
+    // Only a column without a profile can use its boundary-layer mean.
+    if (column.windMps === null || column.liftMslM === null || heightM > column.liftMslM) return NO_WIND;
+    return { speedKt: mpsToKnots(column.windMps), directionDeg: column.windFromDeg };
+  }
+  if (!a || !b) return NO_WIND;
+  const t = a === b ? 0 : (heightM - a.heightM) / (b.heightM - a.heightM);
+  const vector = (w: RouteSectionWind) => [-w.mps * Math.sin(w.fromDeg * Math.PI / 180), -w.mps * Math.cos(w.fromDeg * Math.PI / 180)] as const;
+  const [ua, va] = vector(a), [ub, vb] = vector(b), wind = windFromComponents(ua + (ub - ua) * t, va + (vb - va) * t);
+  return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
 }
 
 /** The Windgram's reading at one point of the route, from what the route reads; the rest stays empty. */
-function routeReading(column: RouteSectionColumn, heightM: number, winds: readonly RouteSectionWind[] | undefined, index: number): WindgramReading {
+function routeReading(column: RouteSectionColumn, heightM: number, input: RouteSectionInput, index: number): WindgramReading {
   const ground = Number.isFinite(column.groundM) ? column.groundM : null, agl = ground === null ? null : Math.max(0, heightM - ground);
   // On the ground there is no climb to read; the climb cell then shows the column's peak.
   const climb = agl !== null && agl < 1 ? { estimatedClimbMps: null, peakClimbMps: estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps).peakClimbMps }
     : estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
-  const wind = windAt(winds, column, heightM);
+  const wind = windAt(input, column, heightM);
   const cover = column.cloudCoverPercent;
   const cuTopM = column.cloudBaseM === null ? null : Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM);
   const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null || cuTopM === null || cover === null ? null : {
@@ -111,7 +114,10 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
 
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
-  const { columns, system } = input, { x, y, scale } = layout;
+  const { system, ground } = input, { x, y, scale, groundAt } = layout;
+  // The nearest crest can be known at the edge of a gap in the terrain line.
+  const columns = ground.length && ground.every(point => Number.isFinite(point.m)) ? input.columns
+    : input.columns.map(column => Number.isFinite(groundAt(column.atM)) ? column : { ...column, groundM: NaN });
   const parts = cursorParts(svg), tile = tile2x2Renderer.bind(svg), temp = svg?.querySelector('[data-tile-temp]') ?? null;
   const box = svg?.querySelector<SVGGElement>('[data-cursor-box]') ?? null;
   // The airspace over each column's span, found once per column; its rows go under the tile.
@@ -123,6 +129,8 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
       found = routeZonesAt(scale, input.airspace ?? [], from, to);
       // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
       if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.unshift({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
+      const parent = columns[index]?.parent;
+      if (parent) found.unshift({ tag: parent.label, nogo: parent.warning, floor: null, ceiling: null, above: false });
       zones.set(index, found);
     }
     return found;
@@ -135,7 +143,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const column = columns[index]!, ground = groundOf(column);
     const level = snap ? levels(column, layout).find(item => item.snap === snap) : undefined;
     const m = level ? level.m : Math.min(scale.topM, Math.max(ground, Math.round(heightM / ROUND_M) * ROUND_M));
-    return { index, atM: column.atM, heightM: m, snap: level ? level.snap : m <= ground ? 'ground' : null };
+    return { index, atM: column.atM, heightM: m, snap: level ? level.snap : m === column.groundM ? 'ground' : null };
   };
   const nearestIndex = (atM: number) => columns.reduce((best, column, i) => Math.abs(column.atM - atM) < Math.abs(columns[best]!.atM - atM) ? i : best, 0);
 
@@ -173,7 +181,8 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   // A column timed `—` (no arrival to give) leads the tile and the description with nothing rather than a dash.
   const timeOf = (column: { readonly time?: string }) => column.time === '—' ? '' : column.time ?? '';
   const header = (p: RoutePick) => {
-    const column = columns[p.index]!, agl = p.heightM - groundOf(column);
+    const column = columns[p.index]!, agl = p.heightM - column.groundM;
+    if (!Number.isFinite(agl)) return '';
     const height = `${formatQuantity(Math.max(0, agl), 'elevation', undefined, system)} AGL`;
     if (p.snap === 'tol' && column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) return `Dry top ${height}`;
     return p.snap === 'ground' ? SNAP_LABEL.ground : p.snap && p.snap !== 'tol' ? `${SNAP_LABEL[p.snap]} ${height}` : height;
@@ -202,7 +211,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
         const size = tile.paint({
           aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
           telemetry: { compactTime: timeOf(column) },
-          reading: routeReading(column, p.heightM, input.winds, p.index), unitSystem: system
+          reading: routeReading(column, p.heightM, input, p.index), unitSystem: system
         });
         // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
         if (temp) temp.textContent = '';
@@ -217,14 +226,15 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const hide = () => { for (const node of [parts.group, parts.tolRing, box]) node?.setAttribute('visibility', 'hidden'); };
 
   const describe = (p: RoutePick) => {
-    const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
+    const column = columns[p.index]!, reading = routeReading(column, p.heightM, input, p.index);
     const climb = reading.estimatedClimbMps;
     const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
-    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zoneName(zone.tag)).sort((a, b) => Number(b === hot) - Number(a === hot));
-    const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
+    const airspace = zonesAt(p.index).filter(zone => !zone.above)
+      .sort((a, b) => Number(b.tag === hot) - Number(a.tag === hot))
+      .map(zone => zone.flFloor ? `${zoneName(zone.tag)}, ${FL_FLOOR_NOTE}` : zoneName(zone.tag));
     // AGL counts from the highest ground in the column's stretch: said in full, as the tile has no room for it.
     const said = header(p).replace(/ AGL$/, ' above the highest ground');
-    return [unreached ? 'Not reached' : timeOf(column), p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${said}` : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
+    return [reached(input, column.atM) ? timeOf(column) : 'Not reached', p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${said}`.trim() : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');
   };
 

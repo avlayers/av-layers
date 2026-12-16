@@ -39,25 +39,12 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Ensure browser for release checks
+        run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
       # The two newest published `airspace-*` releases of the app's tile format go out at /airspace/<tag>/: the newer for
       # this build, the older for pages opened before it (docs/operations.md).
       - name: Fetch airspace
-        run: |
-          set -o pipefail
-          format=$(node --input-type=module --import tsx -e "console.log((await import('./apps/preview/src/features/airspace/airspace-format.ts')).TILE_FORMAT)")
-          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.draft | not) | select(.tag_name | startswith(\"airspace-\")) | select(any(.assets[]; .name == \"tiles-v$format.tgz\"))] | sort_by(.published_at) | reverse | .[:2][].tag_name")
-          if [ -z "$tags" ]; then echo "::warning::No published airspace release in tile format $format: the site deploys without airspace"; exit 0; fi
-          for tag in $tags; do
-            dest="apps/preview/public/airspace/$tag"
-            mkdir -p "$dest"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "tiles-v$format.tgz" --output - | tar -xz -C "$dest" --strip-components=1
-            [ "$(jq length "$dest/tiles.json")" -gt 0 ] || { echo "::error::Airspace $tag holds no tiles"; exit 1; }
-          done
-          tag=$(head -n1 <<< "$tags")
-          days=$(( ($(date -u +%s) - $(date -u -d "${tag:9:10}" +%s)) / 86400 ))
-          [ "$days" -le 21 ] || echo "::warning::Airspace $tag is $days days old"
-          echo "VITE_AIRSPACE=$tag" >> "$GITHUB_ENV"
-          echo "Airspace: $(tr '\n' ' ' <<< "$tags")" >> "$GITHUB_STEP_SUMMARY"
+        run: node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace
       - name: Run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
-import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { fixtureBuild, fixtureManifestV5, rasterFreeManifest } from '../tests/forecast-fixture.js';
 import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); });
@@ -508,7 +508,7 @@ it.each([false, true])('pages native profiles and records tile metrics with fron
   const legacy = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const product = DEFAULT_PRODUCT, nativeLayers = product.layers.filter(layer => layerSurface(layer) === 'native');
   const frames = product.frameHours.map(hour => ({ ...legacy.frames[0]!, id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(Date.parse(legacy.cycle) + hour * 3_600_000).toISOString() }));
-  const manifest = { ...legacy, version: 5, layers: product.layers, descriptors: createWholeDomainDescriptors(product), frames, mapFrameCount: 24,
+  const manifest = { ...legacy, version: 5, layers: product.layers, descriptors: createWholeDomainDescriptors(product, { legacyLiftDelivery: true }), frames, mapFrameCount: 24,
     surfaces: [{ id: 'native', kind: 'native', layers: nativeLayers, profiles: { levelCount: 21 } },
       { id: 'fine', kind: 'fine', layers: ['usable-lift-msl', 'usable-lift-agl'] }] } as unknown as ManifestV5;
   const build = latestBuild(manifest);
@@ -583,5 +583,49 @@ describe('API health read', () => {
   it('propagates the caller abort', async () => {
     const controller = new AbortController(); controller.abort(new Error('stop'));
     await expect(apiHealth(base, { signal: controller.signal, fetchImpl: vi.fn(async () => { throw controller.signal.reason; }) as unknown as typeof fetch })).rejects.toThrow('stop');
+  });
+});
+
+describe('raster-free publication smoke checks', () => {
+  const validWindFrame = (frame: string) => {
+    const shard = { bytes: 4, count: 1, sha256: 'a'.repeat(64), indexSha256: 'b'.repeat(64) };
+    return JSON.stringify({
+      version: 5, frame, levels: 3, tileSize: 16, fineTileSize: 64,
+      windMask: 'AQ==', fineMask: 'AQ==',
+      wind: [shard], fine: [shard],
+      lift: [{ stride: 4, mask: 'AQ==', shards: [shard] }],
+      overview: [{ stride: 4, shards: [shard] }]
+    });
+  };
+
+  it('probes map-data instead of /tiles/ when renderedLayers is empty', async () => {
+    const manifest = rasterFreeManifest();
+    latestBuild(manifest);
+    vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => ({
+      version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
+      frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(request.layers!.map(layer => [layer, { surfaceId: layerSurface(layer) === 'fine' ? manifest.surfaces[1]!.id : manifest.surfaces[0]!.id, value: 1, status: 'valid' as const, support: 0, interpolated: false }])) }]
+    }));
+    const paths: string[] = [];
+    const fetchImpl = servedApi(manifest, path => {
+      paths.push(path);
+      if (path.endsWith(`/data/${manifest.frames[0]!.id}`)) return new Response(validWindFrame(manifest.frames[0]!.id), { headers: { 'content-type': 'application/json' } });
+      if (path.endsWith('/overview-4/0')) return new Response(Uint8Array.of(1, 2, 3, 4), { headers: { 'content-type': 'application/octet-stream' } });
+      return new Response('unexpected', { status: 404 });
+    });
+    await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl })).resolves.toMatchObject({ buildId: manifest.buildId });
+    expect(paths.some(path => path.startsWith('/tiles/'))).toBe(false);
+    expect(paths).toContain(`/v1/models/${manifest.model}/runs/${manifest.buildId}/data/${manifest.frames[0]!.id}`);
+    expect(paths).toContain(`/v1/models/${manifest.model}/runs/${manifest.buildId}/data/${manifest.frames[0]!.id}/overview-4/0`);
+  });
+
+  it('fails when neither rendered raster layers nor map-data is present', async () => {
+    const manifest = rasterFreeManifest();
+    delete manifest.mapData;
+    latestBuild(manifest);
+    vi.spyOn(ApiClient.prototype, 'sample').mockImplementation(async (_build, request) => ({
+      version: 5, model: manifest.model, buildId: manifest.buildId, lat: request.lat, lon: request.lon, method: manifest.method, source: manifest.source, surfaces: [], expiresAt: manifest.expiresAt,
+      frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(request.layers!.map(layer => [layer, { surfaceId: layerSurface(layer) === 'fine' ? manifest.surfaces[1]!.id : manifest.surfaces[0]!.id, value: 1, status: 'valid' as const, support: 0, interpolated: false }])) }]
+    }));
+    await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl: servedApi(manifest) })).rejects.toThrow('Publication has no rendered layer or map-data');
   });
 });

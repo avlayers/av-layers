@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
+import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 import {
-  climbBandForNet, displayedGustSpeed, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
+  cappedPeakNetClimbMps, climbBandForNet, displayedGustSpeed, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
 } from './units.ts';
 
 it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zero', () => {
@@ -43,4 +43,28 @@ it('gives the peak net climb of w*, none at or below zero, and maps net climb ba
 it('calls a gust out 5 kt over the wind, 4 kt from yellow-tier gusts up', () => {
   expect([[10, 14], [10, 15], [13, 16.9], [13, 17.5], [10, null], [null, 20]].map(([wind, gust]) => gustStandsOut(wind ?? null, gust ?? null)))
     .toEqual([false, true, false, true, false, false]);
+});
+
+it('clips peak net climb to the accessible subcloud LCL envelope', () => {
+  // w* giving +2.44 m/s unconstrained peak over a 2,400 m dry convective depth (peak at 750 m AGL).
+  const wStar = thermalVelocityForNetClimb(2.44), groundM = 500, dryMslM = groundM + 2400;
+  // Shallow marine/fog LCL at 3.83 m AGL yields negative net climb -> null.
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 2400, groundM + 3.83)).toBeNull();
+  // Cloud base at or below ground -> null.
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 2400, groundM)).toBeNull();
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 2400, groundM - 50)).toBeNull();
+  // Intermediate 150 m AGL LCL clips climb to Lenschow(150/2400).
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 2400, groundM + 150))
+    .toBeCloseTo(wStar * lenschowNormalizedUpdraft(150 / 2400) - SINK_RATE_MPS, 9);
+  // Deep 1,009 m AGL LCL (> 750 m peak) preserves the full +2.44 m/s peak.
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 2400, groundM + 1009)).toBeCloseTo(2.44, 9);
+  // No cloud base (blue sky) preserves the full peak.
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 2400, null)).toBeCloseTo(2.44, 9);
+  // Weak thermal (unitCrit < 1) reconstructs dry convective depth before computing zetaMax.
+  const weakW = 1.0, unitCrit = usableLiftDepthM(1, weakW)!, dryAglM = 2400 * unitCrit;
+  expect(cappedPeakNetClimbMps(weakW, groundM + dryAglM, dryAglM, groundM + 150))
+    .toBeCloseTo(weakW * lenschowNormalizedUpdraft(150 / 2400) - SINK_RATE_MPS, 9);
+  // Incomplete ground datum falls back to unconstrained dry peak; zero/negative liftAglM returns null.
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, null, groundM + 3.83)).toBeCloseTo(2.44, 9);
+  expect(cappedPeakNetClimbMps(wStar, dryMslM, 0, null)).toBeNull();
 });

@@ -1,0 +1,2991 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import { Window } from 'happy-dom';
+import { ExpiredBuildError, pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
+import type { ModelId } from '@av/contracts/publication';
+import { STAR_FLAG_STORM } from '@av/soaring';
+import type { ChartAirspace } from '@av/windgram/airspace';
+import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { starHour } from '../../../../../tests/hour-fixture';
+import { createStartup } from '../../app/startup';
+import { createPreviewStore } from '../../stores/app-store';
+import { bandSwatches, starSwatch } from '../../layers/bands';
+import { PointCard } from '../point/point-card';
+import { assessedHourPresentation } from '../point/point-widgets';
+import type { Site } from '../sites/site-catalog';
+import { LaunchCatalog } from '../sites/site-slug';
+import { LaunchDirectory } from './launch-directory';
+import { LaunchPage, type LaunchPageProps } from './launch-page';
+import { parseLaunchRoute, type LaunchRoute } from './launch-route';
+import { searchSites } from '../sites/site-search';
+
+const mocks = vi.hoisted(() => ({
+  catalog: vi.fn(),
+  hasPacks: vi.fn(() => false),
+  openPackStore: vi.fn(),
+  latest: vi.fn(),
+  run: vi.fn(),
+  sample: vi.fn(),
+  resolveAutoBuild: vi.fn(),
+  seriesDispose: vi.fn(),
+  seriesLoad: vi.fn(),
+  deckMount: vi.fn(),
+  deckStep: vi.fn(),
+  deckDispose: vi.fn(),
+  deckRefresh: vi.fn(),
+  comparison: vi.fn(),
+  compareClose: vi.fn(),
+  compareShow: vi.fn(),
+  compareRefresh: vi.fn(),
+  airspaceAt: vi.fn<(lat: number, lon: number) => Promise<ChartAirspace[]>>(async () => []),
+  resetAirspacePresence: vi.fn(),
+  useRealSlugIndex: false,
+  airspaceTag: ''
+}));
+
+vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true }));
+vi.mock('../packs/launch-offline', async () => ({
+  openPackStore: mocks.openPackStore,
+  withdrawn: (await import('../packs/pack-store')).withdrawn
+}));
+
+vi.mock('@av/client', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/client')>();
+  class MockForecastClient {
+    catalog = mocks.catalog;
+    latest = mocks.latest;
+    run = mocks.run;
+    sample = mocks.sample;
+  }
+  class MockPointSeriesController {
+    current: { build: PinnedBuild; point: { lat: number; lon: number } } | null = null;
+    frameId: string | null = null;
+    open(build: PinnedBuild, point: { lat: number; lon: number }) { this.current = { build, point }; }
+    followMapFrame(frameId: string | null) { this.frameId = frameId; }
+    load(
+      horizon: string,
+      frameId: string | null,
+      callbacks: {
+        onLoading?: () => void;
+        onProgress: (series: PointSeries, total: number, loading: boolean) => void;
+        onError?: (message: string) => void;
+      }
+    ) {
+      return mocks.seriesLoad(this.current?.build ?? null, frameId, callbacks, horizon);
+    }
+    dispose() { this.current = null; mocks.seriesDispose(); }
+  }
+  return {
+    ...actual,
+    ForecastClient: MockForecastClient,
+    PointSeriesController: MockPointSeriesController,
+    resolveAutoBuild: mocks.resolveAutoBuild
+  };
+});
+
+vi.mock('@av/windgram/launch-deck', () => ({
+  mountLaunchDeck: (
+    hosts: unknown,
+    data: { frames: PointSeries['frames']; siteTerrain: number | null },
+    build: PinnedBuild,
+    opts: unknown
+  ) => {
+    mocks.deckMount(hosts, data, build, opts);
+    return {
+      refresh: (nextData: { frames: PointSeries['frames']; siteTerrain: number | null }, nextOpts: unknown) =>
+        mocks.deckRefresh(nextData, nextOpts),
+      dispose: mocks.deckDispose,
+      stepHour: mocks.deckStep,
+      selectDay: () => {},
+      snapToTol: () => {}
+    };
+  }
+}));
+
+vi.mock('../airspace/airspace-query', () => ({
+  airspaceAt: (lat: number, lon: number) => mocks.airspaceAt(lat, lon),
+  UNKNOWN_AIRSPACE: { tag: '?', kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true }
+}));
+
+vi.mock('../airspace/airspace-tiles', () => ({
+  resetAirspacePresence: () => mocks.resetAirspacePresence()
+}));
+
+vi.mock('../airspace/airspace-release', () => ({
+  get AIRSPACE_TAG() {
+    return mocks.airspaceTag;
+  },
+  AIRSPACE_MIN_ZOOM: 7
+}));
+
+vi.mock('../point/model-compare', () => ({
+  createModelComparison: ({ api }: { api: unknown }) => {
+    mocks.comparison(api);
+    return { show: mocks.compareShow, refresh: mocks.compareRefresh, close: mocks.compareClose };
+  }
+}));
+
+vi.mock('../sites/site-slug', async importOriginal => {
+  const actual = await importOriginal<typeof import('../sites/site-slug')>();
+  return {
+    ...actual,
+    catalogSlugIndex: (catalog: LaunchCatalog) => (
+      mocks.useRealSlugIndex
+        ? actual.catalogSlugIndex(catalog)
+        : {
+          find: () => SITE,
+          slugFor: () => 'annecy'
+        }
+    )
+  };
+});
+
+const SITE: Site = {
+  name: 'Col de la Forclaz',
+  country: 'France',
+  region: 'Haute-Savoie',
+  lat: 45.806,
+  lon: 6.246,
+  altitude: 1260
+};
+
+const BASE_TIME_MS = Date.parse('2026-10-30T10:00:00.000Z');
+
+function makeBuild(buildId: string, expiresAtMs: number, model: ModelId = 'gfs'): PinnedBuild {
+  return fixtureBuild({
+    model,
+    buildId,
+    createdAt: new Date(BASE_TIME_MS - 3_600_000).toISOString(),
+    expiresAt: new Date(expiresAtMs).toISOString()
+  });
+}
+
+function makeSeries(
+  build: PinnedBuild,
+  metrics: { stars?: number; liftAglM?: number; liftMslM?: number; climbMps?: number; windMps?: number; gustMps?: number } = {}
+): PointSeries {
+  const {
+    stars = 3.5,
+    liftAglM = 1500,
+    liftMslM = 2700,
+    climbMps = 2.1,
+    windMps = 3.5,
+    gustMps = 5.0
+  } = metrics;
+  return {
+    model: build.manifest.model,
+    buildId: build.manifest.buildId,
+    point: { lat: SITE.lat, lon: SITE.lon },
+    siteTerrain: 1200,
+    frames: build.manifest.frames.map(frame => ({
+      ...starHour(stars, 'climb', 0, {
+        'usable-lift-agl': liftAglM,
+        'usable-lift-msl': liftMslM,
+        'thermal-velocity': climbMps,
+        'wind-speed-10m': windMps,
+        'wind-gust-10m': gustMps
+      }),
+      id: frame.id,
+      validTime: frame.validTime,
+      intervalStart: frame.intervalStart,
+      intervalEnd: frame.intervalEnd
+    }))
+  } as unknown as PointSeries;
+}
+
+function makeCatalog(): LaunchCatalog {
+  return {
+    worldLoaded: true,
+    resolveSlug: async () => SITE,
+    loadWorld: () => Promise.resolve(),
+    loadTile: () => Promise.resolve(),
+    at: () => SITE,
+    launchAt: () => SITE,
+    named: () => [SITE]
+  } as unknown as LaunchCatalog;
+}
+
+function makeRoute(overrides: Partial<LaunchRoute> = {}): LaunchRoute {
+  return {
+    kind: 'launch',
+    slug: 'annecy',
+    spot: null,
+    country: null,
+    region: null,
+    query: '',
+    model: 'gfs',
+    run: null,
+    reference: 'agl',
+    validTime: null,
+    span: '1d',
+    theme: null,
+    wgTheme: null,
+    units: null,
+    ...overrides
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+async function flushEffects(turns = 4): Promise<void> {
+  for (let i = 0; i < turns; i++) {
+    await vi.advanceTimersByTimeAsync(100);
+    await Promise.resolve();
+  }
+}
+
+describe('LaunchPage build expiry', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+  let clipboardWrite: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.resolveAutoBuild.mockReset();
+    mocks.sample.mockReset();
+    mocks.airspaceTag = '';
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    clipboardWrite = vi.fn(() => Promise.resolve());
+    Object.defineProperty(win.navigator, 'clipboard', {
+      value: { writeText: clipboardWrite },
+      configurable: true
+    });
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(props: Partial<LaunchPageProps> = {}) {
+    const fullProps: LaunchPageProps = {
+      route: makeRoute(),
+      apiBaseUrl: 'https://api.test',
+      catalog: makeCatalog(),
+      savedList: [],
+      saved: () => false,
+      onToggleSaved: () => {},
+      theme: 'stone',
+      wgTheme: 'paper',
+      units: 'metric',
+      onThemeChange: () => {},
+      onWgThemeChange: () => {},
+      onUnitsChange: () => {},
+      onNavigate: () => {},
+      ...props
+    };
+    render(<LaunchPage {...fullProps} />, host);
+  }
+
+  function copyButton(): HTMLButtonElement {
+    return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;
+  }
+
+  function mapLink(): HTMLAnchorElement {
+    return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+  }
+
+  it('switches altitude on the page and its map link without reloading the forecast', async () => {
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 60_000));
+    mountPage({ route: makeRoute({ reference: 'msl' }) });
+    await flushEffects(8);
+    const [agl, msl] = host.querySelectorAll<HTMLButtonElement>('[aria-label="Altitude reference"] button');
+    expect(msl!.getAttribute('aria-pressed')).toBe('true');
+    expect(new URL(win.location.href).searchParams.get('ref')).toBe('msl');
+    agl!.click();
+    await flushEffects(8);
+    expect(agl!.getAttribute('aria-pressed')).toBe('true');
+    expect(msl!.getAttribute('aria-pressed')).toBe('false');
+    expect(new URL(win.location.href).searchParams.has('ref')).toBe(false);
+    expect(new URL(mapLink().href).searchParams.get('ref')).toBe('agl');
+    expect(mocks.latest).toHaveBeenCalledOnce();
+    expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+  });
+
+  it('shares the active catalog with comparison across cancellation and resume', async () => {
+    const first = deferred<{ model: string; available: boolean }[]>();
+    const models = [{ model: 'gfs', available: true }];
+    mocks.catalog.mockReturnValueOnce(first.promise);
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    const [api] = mocks.comparison.mock.lastCall!;
+    const controller = new AbortController();
+    void api.catalog({ signal: controller.signal });
+    controller.abort();
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(false);
+    first.resolve(models);
+    await flushEffects();
+    expect(await api.catalog()).toBe(models);
+    expect(mocks.catalog).toHaveBeenCalledOnce();
+    const next = [{ model: 'icon', available: true }];
+    mocks.catalog.mockResolvedValueOnce(next);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(await api.catalog()).toBe(next);
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a fresh comparison read after a failed poll', async () => {
+    mocks.catalog.mockRejectedValueOnce(new TypeError('offline'));
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    const [api] = mocks.comparison.mock.lastCall!;
+    const retry = api.catalog();
+    expect(api.catalog()).toBe(retry);
+    await retry;
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the time bar outside the focusable chart scroller', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    mountPage({ now: () => BASE_TIME_MS });
+    await flushEffects();
+    const charts = host.querySelector<HTMLElement>('.launch-forecast > main')!;
+    expect(charts.tabIndex).toBe(0);
+    expect(charts.nextElementSibling?.classList.contains('launch-time-dock')).toBe(true);
+    expect(charts.querySelectorAll('.launch-wg-panel, .launch-mg-panel, .launch-snd-panel, .launch-models-panel')).toHaveLength(4);
+  });
+
+  it('saves a scroll before navigation, even without scrollend', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+    const onNavigate = vi.fn(() => window.history.state?.launchScroll);
+    mountPage({ now: () => BASE_TIME_MS, onNavigate });
+    await flushEffects();
+    mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+    await flushEffects();
+    const main = host.querySelector('main')!;
+    main.scrollTop = 450;
+    main.dispatchEvent(new win.Event('scroll') as unknown as Event);
+    await flushEffects();
+    expect(window.history.state?.launchScroll).toBe(450);
+    main.scrollTop = 800;
+    host.querySelector<HTMLElement>('.launch-back')!.click();
+    expect(onNavigate).toHaveReturnedWith(800);
+  });
+
+  it('uses window.history.back() on ← Launches when history.state.fromDirectory is set', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000004', BASE_TIME_MS + 300_000));
+    win.history.replaceState({ fromDirectory: true }, '');
+    const backSpy = vi.spyOn(win.history, 'back').mockImplementation(() => {});
+    const onNavigate = vi.fn();
+
+    mountPage({ now: () => BASE_TIME_MS, onNavigate });
+    await flushEffects();
+
+    host.querySelector<HTMLElement>('.launch-back')!.click();
+    expect(backSpy).toHaveBeenCalledOnce();
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('restores the last row as models arrive', async () => {
+    let resize!: () => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    try {
+      win.history.replaceState({ launchScroll: 850 }, '');
+      mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000));
+      mountPage({ now: () => BASE_TIME_MS });
+      await flushEffects();
+      const main = host.querySelector('main')!;
+      let height = 600, top = 0;
+      Object.defineProperty(main, 'scrollTop', { get: () => top, set: (value: number) => { top = Math.min(height, value); } });
+      mocks.deckMount.mock.calls[0]![3].onVisibleDaysChange(['2026-10-30']);
+      await flushEffects();
+      expect(top).toBe(600);
+      height = 900;
+      resize();
+      expect(top).toBe(850);
+      expect(disconnect).toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+  const run06 = '20261030T060000Z-00000000-0000-4000-8000-000000000002';
+
+  it.each(['outside', 'fine', 'native', 'offline', 'catalog error', 'publication error', 'latest error'] as const)('distinguishes %s coverage during Auto discovery', async result => {
+    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    const site = { name: 'Baimachang', lat: 25.9018, lon: 99.9092 };
+    const build = fixtureBuild({ layers: ['usable-lift-agl', 'usable-lift-msl', 'star-rating'] });
+    const validTime = build.manifest.frames[3]!.validTime;
+    const layer = (id: string) => (id === 'star-rating' ? 'native' : 'fine') === result
+      ? { value: 2, status: 'valid' } : { value: null, status: 'outside-domain' };
+    if (result === 'offline') Object.defineProperty(win.navigator, 'onLine', { value: false });
+    if (result === 'catalog error') mocks.catalog.mockRejectedValue(new TypeError('offline'));
+    if (result === 'publication error') mocks.catalog.mockResolvedValue([{ model: 'gfs', available: false, error: 'publication-unavailable' }]);
+    if (result === 'latest error') mocks.latest.mockRejectedValue(new Error('HTTP 503'));
+    else mocks.latest.mockResolvedValue(build);
+    mocks.sample.mockImplementation(async (_build, { layers: [id] }) => ({ frames: [{ layers: { [id]: layer(id) } }] }));
+    mocks.seriesLoad.mockImplementation(async (_build, _id, { onProgress }) => {
+      const frames = build.manifest.frames;
+      onProgress({ frames: [{ ...frames[0], layers: { 'star-rating': { status: 'outside-domain' } } }] }, frames.length, true);
+      const layers = { 'star-rating': layer('star-rating'), 'usable-lift-agl': layer('usable-lift-agl') };
+      onProgress({ frames: frames.map(frame => ({ ...frame, layers })) }, frames.length, false);
+    });
+    mountPage({
+      route: makeRoute({ slug: '@25.9018,99.9092', spot: site, model: 'auto', validTime }),
+      catalog: Object.assign(makeCatalog(), { at: () => site })
+    });
+    await flushEffects(8);
+    expect(mocks.catalog).toHaveBeenCalledOnce();
+    if (result === 'offline' || result.endsWith('error')) {
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain('Forecast unavailable');
+      expect(host.querySelector('[role="alert"] button')?.textContent).toBe('Retry');
+    } else if (result === 'outside') {
+      expect(mocks.sample).toHaveBeenCalledWith(build, expect.objectContaining({ lat: site.lat, lon: site.lon }));
+      expect(mocks.latest).toHaveBeenCalledOnce();
+      expect(host.textContent).toContain('No forecast available');
+      expect(host.textContent).not.toContain('Retry');
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
+      select.value = 'gfs';
+      select.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+      await flushEffects();
+      expect(mocks.seriesLoad).toHaveBeenCalledOnce();
+      expect(host.textContent).toContain('No forecast available');
+      expect(host.textContent).not.toContain('Retry');
+      expect(host.querySelector('.launch-summary, .launch-chart-host:not([hidden]), .launch-time-dock')).toBeNull();
+      expect(mocks.deckMount).not.toHaveBeenCalled();
+    } else {
+      expect(host.textContent).not.toContain('No forecast available');
+      expect(mocks.deckMount).toHaveBeenCalledOnce();
+      expect(host.querySelector('.launch-time-dock')).not.toBeNull();
+    }
+  });
+
+  it.each(['visibilitychange', 'pagehide'])('keeps discovery alive on %s during Auto', async event => {
+    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    const pending = deferred<{ model: string; available: boolean }[]>();
+    mocks.catalog.mockImplementationOnce(({ signal }) => {
+      signal.addEventListener('abort', () => pending.reject(signal.reason));
+      return pending.promise;
+    });
+    mountPage({ route: makeRoute({ model: 'auto' }) });
+    await flushEffects();
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
+    (event === 'pagehide' ? win : win.document).dispatchEvent(new win.Event(event));
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: false });
+    win.dispatchEvent(new win.Event('pageshow'));
+    expect(mocks.catalog).toHaveBeenCalledOnce();
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(false);
+    pending.resolve([{ model: 'gfs', available: false }]);
+    await flushEffects();
+    expect(mocks.latest).not.toHaveBeenCalled();
+  });
+
+  it('refreshes comparison only when a new withdrawal arrives', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    mocks.compareRefresh.mockClear();
+    mocks.catalog.mockResolvedValue([{ model: 'icon', available: true, rolledBackFrom: [run06] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.compareRefresh).toHaveBeenCalledOnce();
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.compareRefresh).toHaveBeenCalledOnce();
+  });
+
+  it('drops a pending catalog on pagehide before checking the restored page', async () => {
+    const stale = deferred<never[]>();
+    mocks.catalog.mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    mocks.run.mockResolvedValueOnce(makeBuild(run06, BASE_TIME_MS + 3_600_000));
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    win.dispatchEvent(new win.Event('pagehide'));
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(true);
+    stale.resolve([]);
+    await flushEffects();
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
+  });
+
+  it('blocks a withdrawn pin while its first request is pending or unreachable', async () => {
+    const pending = deferred<PinnedBuild>();
+    mocks.run.mockReturnValueOnce(pending.promise);
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    const alert = () => host.querySelector('[role="alert"]')!;
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
+    expect(mapLink().hasAttribute('href')).toBe(false);
+    expect(alert().querySelector('button')?.disabled).toBe(false);
+    pending.reject(new TypeError('offline'));
+    await flushEffects();
+    expect(alert().textContent).toContain('Forecast withdrawn');
+    mocks.latest.mockResolvedValueOnce(makeBuild(run06, BASE_TIME_MS + 3_600_000))
+      .mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 3_600_000));
+    alert().querySelector('button')!.click();
+    await flushEffects();
+    expect(alert().textContent).toContain('Run not ready');
+    alert().querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+  });
+
+  it.each([true, false])('finds another tab’s withdrawal offline, with a stored restoration: %s', async complete => {
+    const displaced = makeBuild(run06, BASE_TIME_MS + 3_600_000);
+    mocks.latest.mockResolvedValueOnce(displaced);
+    mountPage();
+    await flushEffects();
+    expect(copyButton().disabled).toBe(false);
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    const close = vi.fn();
+    const catalog = JSON.stringify({ models: [{ model: 'gfs', latestBuildId: run00, rolledBackFrom: [run06] }] });
+    mocks.hasPacks.mockReturnValueOnce(true);
+    mocks.openPackStore.mockResolvedValueOnce({
+      close,
+      get: async (_table: string, key: string) => key === 'withdrawn' ? JSON.stringify([[run06, displaced.expiresAtMs]]) : complete ? catalog : undefined
+    });
+    if (complete) mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00 }]);
+    else mocks.catalog.mockRejectedValueOnce(new TypeError('offline'));
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: false });
+    win.dispatchEvent(new win.Event('pageshow'));
+    await vi.dynamicImportSettled();
+    await flushEffects();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, displaced.expiresAtMs));
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await flushEffects();
+    if (complete) expect(copyButton().disabled).toBe(false);
+    else expect(host.querySelector('[role="alert"]')?.textContent).toContain('Run not ready');
+  });
+
+  it('withdraws an unexpired linked run on resume, even after stale catalog and latest responses', async () => {
+    const displaced = makeBuild(run06, BASE_TIME_MS + 3_600_000);
+    // The device's cached latest omits rollback provenance.
+    const restored = makeBuild(run00, displaced.expiresAtMs);
+    win.history.replaceState(null, '', `?model=gfs&run=${run06}`);
+    mocks.run.mockResolvedValueOnce(displaced);
+    mocks.latest.mockResolvedValueOnce(displaced).mockResolvedValueOnce(restored);
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    expect(copyButton().disabled).toBe(false);
+
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    const alert = () => host.querySelector('[role="alert"]');
+    expect(alert()?.textContent).toContain('Forecast withdrawn');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(mapLink().hasAttribute('href')).toBe(false);
+    const copy = host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')!;
+    expect(copy.disabled).toBe(true);
+    copy.click();
+    expect(clipboardWrite).not.toHaveBeenCalled();
+
+    alert()!.querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()?.textContent).toContain('Run not ready');
+    expect(win.location.search).toContain(`run=${run06}`);
+    alert()!.querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    expect(mapLink().getAttribute('href')).not.toContain('run=');
+
+    // A lagging catalog cannot offer the displaced build again.
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: displaced.manifest.cycle, latestBuildId: run06 }]);
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+
+    // An update to a new publication must also reject the displaced intermediate pointer.
+    const run12 = '20261030T120000Z-00000000-0000-4000-8000-000000000003';
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: displaced.manifest.cycle, latestBuildId: run12 }]);
+    mocks.latest.mockResolvedValueOnce(displaced);
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    expect(alert()?.textContent).toContain('Run not ready');
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(mapLink().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('notices an Auto replacement on the five-minute poll and stops polling after unmount', async () => {
+    const shown = makeBuild(run00, BASE_TIME_MS + 3_600_000), next = makeBuild(run06, shown.expiresAtMs);
+    mocks.resolveAutoBuild.mockResolvedValueOnce({ build: shown, frame: shown.manifest.frames[0] })
+      .mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0] });
+    mountPage({ route: makeRoute({ model: 'auto' }) });
+    await flushEffects();
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: next.manifest.cycle, latestBuildId: run06 }]);
+    await vi.advanceTimersByTimeAsync(300_000);
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('Updated GFS run');
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: shown.manifest.cycle, latestBuildId: run00 }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Run superseded"]')?.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    render(null, host);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(mocks.catalog).toHaveBeenCalledTimes(3);
+  });
+
+  it('expires a live build when its timer fires, suppresses summary/sharing while refreshing, and restores on fresh build', async () => {
+    let clock = BASE_TIME_MS;
+    const first = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000);
+    const second = makeBuild('20261030T060000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 240_000);
+    const reload = deferred<PinnedBuild>();
+    mocks.latest.mockResolvedValueOnce(first).mockImplementationOnce(() => reload.promise);
+
+    mountPage({ now: () => clock });
+    await flushEffects();
+
+    expect(host.querySelector('section.launch-summary')?.textContent).toContain('3½★');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    expect(mapLink().getAttribute('href')).toContain('lat=45.8060');
+    expect(mapLink().getAttribute('aria-disabled')).toBeNull();
+
+    // Advance to expiry deadline so the expiry timer fires.
+    clock = BASE_TIME_MS + 60_000;
+    vi.advanceTimersByTime(60_000);
+    await flushEffects();
+
+    // While live reload is in flight: expired alert is shown, hero summary and sharing are suppressed.
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Forecast expired');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(host.querySelector('aside.launch-time-dock')).toBeNull();
+    expect(copyButton().disabled).toBe(true);
+    copyButton().click();
+    expect(clipboardWrite).not.toHaveBeenCalled();
+    expect(mapLink().getAttribute('href')).toBeNull();
+    expect(mapLink().getAttribute('aria-disabled')).toBe('true');
+    expect(mocks.latest).toHaveBeenCalledTimes(2);
+
+    // Complete refresh with a fresh build -> live summary and sharing return.
+    reload.resolve(second);
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    expect(mapLink().getAttribute('href')).toContain('lat=45.8060');
+    expect(mapLink().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it.each(['visibilitychange', 'pageshow'] as const)('expires on %s resume after background suspension past expiresAt and refreshes live view', async eventName => {
+    let clock = BASE_TIME_MS;
+    const first = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000);
+    const second = makeBuild('20261030T060000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000);
+    const reload = deferred<PinnedBuild>();
+    mocks.latest.mockResolvedValueOnce(first).mockImplementationOnce(() => reload.promise);
+
+    mountPage({ now: () => clock });
+    await flushEffects();
+
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(mocks.latest).toHaveBeenCalledTimes(1);
+
+    // Simulate background tab suspension: wall clock advances past expiresAt without timers firing.
+    clock = BASE_TIME_MS + 120_000;
+    vi.setSystemTime(clock);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+
+    // Tab resumes via visibilitychange (document) or pageshow (window).
+    const target = eventName === 'visibilitychange' ? win.document : win;
+    target.dispatchEvent(new win.Event(eventName));
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Forecast expired');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(copyButton().disabled).toBe(true);
+    expect(mapLink().getAttribute('aria-disabled')).toBe('true');
+    expect(mocks.latest).toHaveBeenCalledTimes(2);
+
+    reload.resolve(second);
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    expect(mapLink().getAttribute('href')).toContain('lat=45.8060');
+  });
+
+  it('keeps expired state with a Reload action when live refresh fails, then recovers on manual reload', async () => {
+    let clock = BASE_TIME_MS;
+    const first = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 60_000);
+    const second = makeBuild('20261030T060000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000);
+    mocks.latest
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(second);
+
+    mountPage({ now: () => clock });
+    await flushEffects();
+
+    clock = BASE_TIME_MS + 90_000;
+    vi.setSystemTime(clock);
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Forecast expired');
+    const reloadBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
+    expect(reloadBtn?.textContent).toBe('Reload');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(copyButton().disabled).toBe(true);
+
+    reloadBtn!.click();
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+  });
+
+  it('preserves a pinned ?run= historical view on expiry without auto-reloading until Latest is clicked', async () => {
+    let clock = BASE_TIME_MS;
+    const pinnedId = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+    const pinned = makeBuild(pinnedId, BASE_TIME_MS + 60_000);
+    const latest = makeBuild('20261030T060000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000);
+    mocks.run.mockResolvedValueOnce(pinned);
+    mocks.latest.mockResolvedValueOnce(latest);
+
+    mountPage({ route: makeRoute({ model: 'gfs', run: pinnedId }), now: () => clock });
+    await flushEffects();
+
+    expect(mocks.run).toHaveBeenCalledWith('gfs', pinnedId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(mocks.latest).not.toHaveBeenCalled();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+
+    // Simulate background suspension past expiresAt and resume.
+    clock = BASE_TIME_MS + 120_000;
+    vi.setSystemTime(clock);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+
+    // Pinned run stays expired without automatically replacing it with latest.
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    expect(mocks.latest).not.toHaveBeenCalled();
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Forecast expired');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(copyButton().disabled).toBe(true);
+    expect(mapLink().getAttribute('aria-disabled')).toBe('true');
+
+    // User can explicitly leave the pinned run via Latest.
+    const latestBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
+    expect(latestBtn?.textContent).toBe('Latest');
+    latestBtn!.click();
+    await flushEffects();
+
+    expect(mocks.latest).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+  });
+});
+
+describe('LaunchPage model switching', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const METRICS = {
+    gfs: { stars: 3.5, liftAglM: 1500, liftMslM: 2700, climbMps: 2.1, windMps: 3.5, gustMps: 5.0 },
+    'icon-eu': { stars: 4, liftAglM: 2400, liftMslM: 3600, climbMps: 3.2, windMps: 4.5, gustMps: 6.5 },
+    icon: { stars: 2, liftAglM: 900, liftMslM: 2100, climbMps: 1.2, windMps: 2.5, gustMps: 4.0 }
+  } as const;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.airspaceTag = '';
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([
+      { model: 'gfs', available: true },
+      { model: 'icon-eu', available: true },
+      { model: 'icon', available: true }
+    ]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) {
+        const model = build.manifest.model as keyof typeof METRICS;
+        callbacks.onProgress(makeSeries(build, METRICS[model]), build.manifest.frames.length, false);
+      }
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(props: Partial<LaunchPageProps> = {}) {
+    const fullProps: LaunchPageProps = {
+      route: makeRoute({ model: 'gfs', span: '1d' }),
+      apiBaseUrl: 'https://api.test',
+      catalog: makeCatalog(),
+      savedList: [],
+      saved: () => false,
+      onToggleSaved: () => {},
+      theme: 'stone',
+      wgTheme: 'paper',
+      units: 'metric',
+      onThemeChange: () => {},
+      onWgThemeChange: () => {},
+      onUnitsChange: () => {},
+      onNavigate: () => {},
+      now: () => BASE_TIME_MS,
+      ...props
+    };
+    render(<LaunchPage {...fullProps} />, host);
+  }
+
+  function modelSelect(): HTMLSelectElement {
+    return host.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
+  }
+
+  function switchModel(model: ModelId) {
+    const select = modelSelect();
+    select.value = model;
+    select.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+  }
+
+  function lastMountedChart(): { model: ModelId; buildId: string; liftAglM: number } {
+    const mountCall = mocks.deckMount.mock.calls.at(-1);
+    expect(mountCall).toBeDefined();
+    const [, mountData, mountBuild] = mountCall as [unknown, { frames: PointSeries['frames'] }, PinnedBuild];
+    const refreshCall = mocks.deckRefresh.mock.calls.at(-1);
+    const activeFrames = refreshCall && mocks.deckRefresh.mock.invocationCallOrder.at(-1)! > mocks.deckMount.mock.invocationCallOrder.at(-1)!
+      ? (refreshCall[0] as { frames: PointSeries['frames'] }).frames
+      : mountData.frames;
+    return {
+      model: mountBuild.manifest.model,
+      buildId: mountBuild.manifest.buildId,
+      liftAglM: activeFrames[0]!.layers['usable-lift-agl']!.value!
+    };
+  }
+
+  function expectCommittedView(expected: { model: ModelId; label: string; stars: string; ceiling: string; liftAglM: number }) {
+    expect(modelSelect().value).toBe(expected.model);
+    expect(host.querySelector('.launch-meta')?.textContent).toContain(expected.label);
+    const summary = host.querySelector('section.launch-summary')!;
+    expect(summary.hasAttribute('data-stale')).toBe(false);
+    expect(summary.textContent).toContain(expected.stars);
+    expect(summary.textContent).toContain(expected.ceiling);
+    expect(host.querySelector('.av-windgram-host')?.hasAttribute('data-stale')).toBe(false);
+    const chart = lastMountedChart();
+    expect(chart.model).toBe(expected.model);
+    expect(chart.liftAglM).toBe(expected.liftAglM);
+  }
+
+  it('labels Auto with its resolved model only while Auto is active', async () => {
+    const wrf = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'wrf-va-1km');
+    const resolved = { build: wrf, frame: wrf.manifest.frames[0] };
+    const next = deferred<typeof resolved>();
+    mocks.resolveAutoBuild.mockResolvedValueOnce(resolved).mockReturnValueOnce(next.promise);
+    mocks.latest.mockResolvedValueOnce(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
+    const label = () => modelSelect().querySelector('option[value="auto"]')?.textContent;
+
+    mountPage({ route: makeRoute({ model: null }) });
+    await flushEffects();
+    expect(label()).toBe('Auto (WRF-NOVA)');
+    switchModel('gfs');
+    await flushEffects();
+    expect(modelSelect().value).toBe('gfs');
+    expect(label()).toBe('Auto');
+    expect(mocks.latest).toHaveBeenCalledTimes(1);
+    expect(mocks.resolveAutoBuild).toHaveBeenCalledTimes(1);
+
+    switchModel('auto');
+    await flushEffects();
+    expect(label()).toBe('Auto');
+    next.resolve(resolved);
+    await flushEffects();
+    expect(label()).toBe('Auto (WRF-NOVA)');
+  });
+
+  it('A -> B (fail): marks A stale and suppresses verdict while loading, reverts selector to A on failure, and retries B', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    const pendingB = deferred<PinnedBuild>();
+    const retryB = deferred<PinnedBuild>();
+
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'gfs') return Promise.resolve(buildA);
+      if (model === 'icon-eu') {
+        const iconEuCalls = mocks.latest.mock.calls.filter(([m]) => m === 'icon-eu').length;
+        return iconEuCalls === 1 ? pendingB.promise : retryB.promise;
+      }
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+
+    mountPage();
+    await flushEffects();
+
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    // Switch A -> B while B is still in flight
+    switchModel('icon-eu');
+    await flushEffects();
+
+    expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('section.launch-summary .point-stars')).toBeNull();
+    expect(host.querySelector('aside.launch-time-dock')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('aside.launch-time-dock .point-stars')).toBeNull();
+    expect(host.querySelector('.av-windgram-host')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS');
+    expect(lastMountedChart().model).toBe('gfs');
+
+    // B fails -> selector reverts to A, A's summary/verdict/charts all agree, Retry banner stays visible
+    pendingB.reject(new TypeError('Failed to fetch'));
+    await flushEffects();
+
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('ICON-EU unavailable');
+    const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
+    expect(retryBtn?.textContent).toBe('Retry');
+
+    // Retry re-requests B (not A), marks A stale again, and commits B atomically on success
+    retryBtn!.click();
+    await flushEffects();
+
+    expect(mocks.latest.mock.calls.filter(([m]) => m === 'icon-eu')).toHaveLength(2);
+    expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('section.launch-summary .point-stars')).toBeNull();
+
+    retryB.resolve(buildB);
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+
+  it('3d full-horizon failure does not enter an infinite loadFullHorizon retry loop and recovers on Retry', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(buildA);
+    let forecastHorizonAttempts = 0;
+    let shouldFailFullHorizon = true;
+    mocks.seriesLoad.mockImplementation((
+      build: PinnedBuild | null,
+      _frameId: string | null,
+      callbacks: { onLoading?: () => void; onProgress: (series: PointSeries, total: number, loading: boolean) => void; onError?: (msg: string) => void },
+      horizon: string
+    ) => {
+      if (!build) return Promise.resolve();
+      if (horizon === 'forecast') {
+        forecastHorizonAttempts++;
+        callbacks.onLoading?.();
+        if (shouldFailFullHorizon) {
+          callbacks.onError?.('Full horizon unavailable');
+          return Promise.resolve();
+        }
+      }
+      callbacks.onProgress(makeSeries(build, METRICS.gfs), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '3d' }) });
+    await flushEffects();
+    await flushEffects();
+
+    expect(forecastHorizonAttempts).toBe(1);
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Full horizon unavailable');
+
+    shouldFailFullHorizon = false;
+    alert?.querySelector<HTMLButtonElement>('button.launch-chip')?.click();
+    await flushEffects();
+
+    expect(forecastHorizonAttempts).toBe(2);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('A -> B (series fail): does not partially commit B build when B series fails, reverts to A, and preserves retry', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    mocks.latest.mockImplementation((model: ModelId) => Promise.resolve(model === 'gfs' ? buildA : buildB));
+
+    let failIconEuSeries = true;
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void; onError?: (msg: string) => void }) => {
+      if (!build) return Promise.resolve();
+      if (build.manifest.model === 'icon-eu' && failIconEuSeries) {
+        callbacks.onError?.('Series unavailable');
+        return Promise.resolve();
+      }
+      const model = build.manifest.model as keyof typeof METRICS;
+      callbacks.onProgress(makeSeries(build, METRICS[model]), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountPage();
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    switchModel('icon-eu');
+    await flushEffects();
+
+    // B's build resolved, but series failed -> selector, header, hero, and charts all remain on A
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Series unavailable');
+
+    failIconEuSeries = false;
+    alert!.querySelector<HTMLButtonElement>('button.launch-chip')!.click();
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+
+  it('A -> B -> C: aborts B, ignores late B response, and commits C atomically', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    const buildC = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000003', BASE_TIME_MS + 300_000, 'icon');
+    const pendingB = deferred<PinnedBuild>();
+    const pendingC = deferred<PinnedBuild>();
+    let signalB: AbortSignal | undefined;
+
+    mocks.latest.mockImplementation((model: ModelId, opts?: { signal?: AbortSignal }) => {
+      if (model === 'gfs') return Promise.resolve(buildA);
+      if (model === 'icon-eu') {
+        signalB = opts?.signal;
+        return pendingB.promise;
+      }
+      if (model === 'icon') return pendingC.promise;
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+
+    mountPage();
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    // A -> B
+    switchModel('icon-eu');
+    await flushEffects();
+    expect(signalB?.aborted).toBe(false);
+
+    // B -> C before B settles
+    switchModel('icon');
+    await flushEffects();
+    expect(signalB?.aborted).toBe(true);
+
+    // Late B resolves after C started -> must be ignored
+    pendingB.resolve(buildB);
+    await flushEffects();
+    expect(modelSelect().value).toBe('icon');
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS');
+    expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('section.launch-summary .point-stars')).toBeNull();
+    expect(lastMountedChart().model).toBe('gfs');
+
+    // C resolves -> selector, header, hero, and charts all agree on C
+    pendingC.resolve(buildC);
+    await flushEffects();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon', label: 'ICON', stars: '2★', ceiling: '840 m ↑ Launch', liftAglM: 900 });
+  });
+
+  it('ignores delayed series callbacks from A arriving after switching to B', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    const pendingB = deferred<PinnedBuild>();
+
+    let capturedACallbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void; onError?: (msg: string) => void } | null = null;
+    mocks.latest.mockImplementation((model: ModelId) => (model === 'gfs' ? Promise.resolve(buildA) : pendingB.promise));
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void; onError?: (msg: string) => void }) => {
+      if (!build) return Promise.resolve();
+      if (build.manifest.model === 'gfs') {
+        capturedACallbacks = callbacks;
+        callbacks.onProgress(makeSeries(build, METRICS.gfs), build.manifest.frames.length, true);
+        return new Promise<void>(() => {});
+      }
+      callbacks.onProgress(makeSeries(build, METRICS['icon-eu']), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountPage();
+    await flushEffects();
+    expect(capturedACallbacks).not.toBeNull();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    // Switch A -> B
+    switchModel('icon-eu');
+    await flushEffects();
+    expect(mocks.seriesDispose).toHaveBeenCalled();
+
+    // Delayed A series update arrives while B is still loading -> ignored
+    const delayedSeriesA = makeSeries(buildA, { stars: 1, liftAglM: 600, liftMslM: 1800, climbMps: 0.8, windMps: 2.0, gustMps: 3.0 });
+    capturedACallbacks!.onProgress(delayedSeriesA, buildA.manifest.frames.length, false);
+    await flushEffects();
+    expect(host.querySelector('section.launch-summary')?.hasAttribute('data-stale')).toBe(true);
+    expect(host.querySelector('section.launch-summary')?.textContent).toContain('1,440 m ↑ Launch');
+    expect(host.querySelector('section.launch-summary')?.textContent).not.toContain('540 m ↑ Launch');
+
+    // B commits
+    pendingB.resolve(buildB);
+    await flushEffects();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+
+    // Delayed A series progress and error arrive AFTER B is committed -> ignored
+    capturedACallbacks!.onProgress(delayedSeriesA, buildA.manifest.frames.length, false);
+    capturedACallbacks!.onError?.('Late GFS failure');
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+
+  it('1d -> A -> B (fail) -> 3d: restores full-horizon loading for reverted A without committing under B', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    let failB = true;
+
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'gfs') return Promise.resolve(buildA);
+      if (model === 'icon-eu') return failB ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(buildB);
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }, horizon: string) => {
+      if (!build) return Promise.resolve();
+      const model = build.manifest.model as keyof typeof METRICS;
+      const metrics = model === 'gfs' && horizon === 'forecast'
+        ? { ...METRICS.gfs, liftAglM: 1650 }
+        : METRICS[model];
+      callbacks.onProgress(makeSeries(build, metrics), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d' }) });
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    // Switch A -> B (fail) -> reverts to A
+    switchModel('icon-eu');
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    // Switch reverted A from 1d to 3d -> must load full horizon for A and stay under model A (not B)
+    host.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="3"]')!.click();
+    await flushEffects();
+
+    const forecastCalls = mocks.seriesLoad.mock.calls.filter(([, , , horizon]) => horizon === 'forecast');
+    expect(forecastCalls).toHaveLength(1);
+    expect((forecastCalls[0]![0] as PinnedBuild).manifest.model).toBe('gfs');
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1650 });
+
+    // Retry still targets failed model B and commits B on success
+    failB = false;
+    const retryBtn = host.querySelector<HTMLButtonElement>('[role="alert"] button.launch-chip');
+    expect(retryBtn?.textContent).toBe('Retry');
+    retryBtn!.click();
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+
+  it('A (expired) -> B (fail): reverts selector to A so selector and expired header agree, and Retry retries B', async () => {
+    let clock = BASE_TIME_MS;
+    const pinnedId = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+    const buildA = makeBuild(pinnedId, BASE_TIME_MS + 60_000, 'gfs');
+    const buildB = makeBuild('20261030T060000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    let failB = true;
+
+    mocks.run.mockResolvedValueOnce(buildA);
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'icon-eu') return failB ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(buildB);
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+
+    mountPage({ route: makeRoute({ model: 'gfs', run: pinnedId, span: '1d' }), now: () => clock });
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,440 m ↑ Launch', liftAglM: 1500 });
+
+    // Expire pinned A
+    clock = BASE_TIME_MS + 120_000;
+    vi.setSystemTime(clock);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS · Expired');
+    expect(modelSelect().value).toBe('gfs');
+
+    // Switch expired A -> B (fail): selector must revert to gfs to agree with GFS · Expired header
+    switchModel('icon-eu');
+    await flushEffects();
+
+    expect(modelSelect().value).toBe('gfs');
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS · Expired');
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Forecast expired');
+    expect(alert?.textContent).toContain('ICON-EU unavailable');
+    const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
+    expect(retryBtn?.textContent).toBe('Retry');
+
+    // Clicking Retry retries B and restores live ICON-EU view
+    failB = false;
+    retryBtn!.click();
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,340 m ↑ Launch', liftAglM: 2400 });
+  });
+});
+
+describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
+  let win: Window;
+  let launchHost: HTMLDivElement;
+  let cardHost: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.airspaceTag = '';
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    launchHost = doc.createElement('div');
+    cardHost = doc.createElement('div');
+    doc.body.appendChild(launchHost);
+    doc.body.appendChild(cardHost);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+  });
+
+  afterEach(() => {
+    render(null, launchHost);
+    render(null, cardHost);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function makeAssessedFrame(
+    manifestFrame: PinnedBuild['manifest']['frames'][number],
+    spec: {
+      readonly stars: number | 'hazard' | null;
+      readonly factor?: StarFactor | null;
+      readonly flags?: number;
+      readonly wind?: boolean;
+    }
+  ): PointFrame {
+    const extra: Record<string, number> = {
+      'usable-lift-agl': 1500,
+      'usable-lift-msl': 2700,
+      'thermal-velocity': 2.1,
+      ...(spec.wind === false ? {} : { 'wind-10m-u': 5, 'wind-10m-v': 0, 'wind-gust-10m': 9 })
+    };
+    const base = spec.stars === null
+      ? {
+        id: manifestFrame.id,
+        validTime: manifestFrame.validTime,
+        layers: Object.fromEntries(Object.entries(extra).map(([layer, value]) => [layer, { status: 'valid', value, surfaceId: 'gfs-native' }]))
+      }
+      : starHour(spec.stars, spec.factor ?? 'climb', spec.flags ?? 0, extra);
+    return {
+      ...base,
+      id: manifestFrame.id,
+      validTime: manifestFrame.validTime,
+      intervalStart: manifestFrame.intervalStart,
+      intervalEnd: manifestFrame.intervalEnd
+    } as unknown as PointFrame;
+  }
+
+  function readSurface(container: HTMLElement) {
+    const rose = container.querySelector<SVGElement>('.point-rose');
+    const ring = rose?.querySelector<SVGElement>('.rose-ring');
+    const starsEl = container.querySelector<HTMLElement>('.point-stars');
+    const hazardEl = container.querySelector<HTMLElement>('.point-hazard');
+    return {
+      ringHazard: ring?.hasAttribute('data-hazard') ?? false,
+      ariaLabel: rose?.getAttribute('aria-label') ?? null,
+      starsText: starsEl?.textContent ?? null,
+      verdictHazard: hazardEl?.hasAttribute('data-hazard') ?? false,
+      verdictLabel: hazardEl?.getAttribute('aria-label') ?? null
+    };
+  }
+
+  const cases = [
+    {
+      name: 'valid + storm-ring',
+      spec: { stars: 2.5 as const, factor: 'climb' as const, flags: STAR_FLAG_STORM, wind: true },
+      expected: {
+        status: 'valid' as const,
+        ringHazard: true,
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        starsText: '2½★',
+        verdictHazard: false,
+        verdictLabel: 'Storm nearby'
+      }
+    },
+    {
+      name: 'valid + missing wind',
+      spec: { stars: 3.5 as const, factor: 'climb' as const, flags: 0, wind: false },
+      expected: {
+        status: 'valid' as const,
+        ringHazard: false,
+        ariaLabel: 'Ground wind unavailable',
+        starsText: '3½★',
+        verdictHazard: false,
+        verdictLabel: null
+      }
+    },
+    {
+      name: 'hazard',
+      spec: { stars: 'hazard' as const, factor: 'gusts' as const, flags: 0, wind: true },
+      expected: {
+        status: 'hazard' as const,
+        ringHazard: true,
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        starsText: null,
+        verdictHazard: true,
+        verdictLabel: 'Gusts'
+      }
+    },
+    {
+      name: 'null assessment',
+      spec: { stars: null, wind: true },
+      expected: {
+        status: null,
+        ringHazard: false,
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        starsText: null,
+        verdictHazard: false,
+        verdictLabel: null
+      }
+    }
+  ] as const;
+
+  function mountLaunch(route: LaunchRoute, now: () => number) {
+    render(
+      <LaunchPage
+        route={route}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={now}
+      />,
+      launchHost
+    );
+  }
+
+  it('returns to the map at the searched launch and hour after a failed switch, sleep and retry', async () => {
+    let clock = BASE_TIME_MS;
+    const gfs = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', clock + 60_000);
+    const icon = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', clock + 300_000, 'icon');
+    const { validTime, id } = gfs.manifest.frames[3]!;
+    const run = gfs.manifest.buildId;
+    const site = searchSites([SITE], [], 'forclaz', { lat: 46, lon: 6 })[0]!.hits[0]!;
+    const spot = { lat: site.lat, lon: site.lon };
+    function frames(build: PinnedBuild) {
+      const hour = build === gfs
+        ? starHour(2.5, 'climb', STAR_FLAG_STORM, { 'wind-10m-u': 5, 'wind-10m-v': 0, 'wind-gust-10m': 9 })
+        : starHour(4, 'climb', 0, { 'wind-10m-u': -5, 'wind-10m-v': 0, 'wind-gust-10m': 9 });
+      return build.manifest.frames.map(frame => ({ ...(frame.id === id ? hour : starHour(1, 'climb')), ...frame }));
+    }
+    function openCard(search: string) {
+      const { initial, query } = createStartup(search, null);
+      const build = initial.intent.model === 'gfs' ? gfs : icon;
+      const store = createPreviewStore(initial);
+      const frame = frames(build).find(item => item.validTime === initial.intent.requestedTime)!;
+      store.writer.forecast({ build, selectedFrame: frame.id });
+      store.writer.point({ open: true, location: site.name, site: query.site ?? site, validMs: Date.parse(frame.validTime), card: pointCardValues(frame, build) });
+      render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+      const anchor = cardHost.querySelector<HTMLAnchorElement>('a.point-place-edit')!;
+      expect(anchor.getAttribute('aria-label')).toBe(`${site.name}, open launch page`);
+      return parseLaunchRoute(anchor.pathname, anchor.search);
+    }
+    function expectWind(host: HTMLElement, build: PinnedBuild) {
+      const east = build === icon;
+      expect(host.querySelector('.rose-wedge')?.getAttribute('transform')).toBe(`rotate(${east ? 90 : 270}.0 32 32)`);
+      expect(readSurface(host).ariaLabel).toBe(east ? 'Wind from the east, 18 km/h, gusts 33 (3h max)' : 'Wind from the west, 18 km/h, gusts 33');
+    }
+
+    const route = openCard(`?model=gfs&run=${run}&t=${validTime}&units=metric`);
+    expect(route).toMatchObject({ spot, model: 'gfs', run, validTime });
+    expectWind(cardHost, gfs);
+    const storm = readSurface(cardHost);
+    expect(storm).toMatchObject({ ringHazard: true, starsText: '2½★', verdictLabel: 'Storm nearby' });
+    render(null, cardHost);
+
+    const pending = deferred<PinnedBuild>();
+    mocks.catalog.mockResolvedValue(['gfs', 'icon'].map(model => ({ model, available: true })));
+    mocks.run.mockResolvedValue(gfs);
+    mocks.latest.mockReturnValue(pending.promise);
+    mocks.seriesLoad.mockImplementation(async (build: PinnedBuild, _frame, { onProgress }) => {
+      onProgress({ frames: frames(build) }, build.manifest.frames.length, false);
+    });
+    mountLaunch(route, () => clock);
+    await flushEffects();
+    const map = () => launchHost.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+    function expectRun(build: PinnedBuild, pinned: string | null) {
+      expect(mocks.seriesLoad).toHaveBeenCalledWith(build, id, expect.anything(), 'day');
+      expect(mocks.deckMount.mock.lastCall?.[2]).toBe(build);
+      expect(map().pathname).toBe('/');
+      expect(createStartup(map().search, null).query).toMatchObject({ site: spot, model: build.manifest.model, run: pinned, validTime });
+      expectWind(launchHost, build);
+    }
+    expect(mocks.run).toHaveBeenCalledWith('gfs', run, expect.anything());
+    expectRun(gfs, run);
+    expect(readSurface(launchHost)).toEqual(storm);
+
+    const select = launchHost.querySelector<HTMLSelectElement>('select[aria-label="Forecast model"]')!;
+    select.value = 'icon';
+    select.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
+    await flushEffects();
+    expectRun(gfs, run);
+    expect(launchHost.querySelector('.launch-summary[data-stale]')).not.toBeNull();
+    expect(readSurface(launchHost)).toMatchObject({ ringHazard: false, starsText: null, verdictLabel: null });
+    pending.reject(new TypeError('offline'));
+    await flushEffects();
+    const alert = () => launchHost.querySelector('[role="alert"]')!;
+    expect(alert().textContent).toContain('ICON unavailable');
+    expectRun(gfs, run);
+    expect(readSurface(launchHost)).toEqual(storm);
+
+    clock += 120_000;
+    vi.setSystemTime(clock);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(alert().textContent).toContain('Forecast expired');
+    expect(launchHost.querySelector('.point-rose, .point-hazard, .launch-time-dock')).toBeNull();
+    expect(map().hasAttribute('href')).toBe(false);
+    expect(map().getAttribute('aria-disabled')).toBe('true');
+
+    const retry = alert().querySelector('button')!;
+    expect(retry.textContent).toBe('Retry');
+    mocks.latest.mockResolvedValue(icon);
+    retry.click();
+    await flushEffects();
+    expect(mocks.latest).toHaveBeenLastCalledWith('icon', expect.anything());
+    expectRun(icon, null);
+    const recovered = readSurface(launchHost);
+    expect(recovered).toMatchObject({ ringHazard: false, starsText: '4★', verdictLabel: null });
+    expect(openCard(map().search)).toMatchObject({ spot, model: 'icon', run: null, validTime });
+    expectWind(cardHost, icon);
+    expect(readSurface(cardHost)).toEqual(recovered);
+  });
+
+  it.each(cases)('matches data-hazard, aria-label, and status across LaunchPage and PointCard for $name', async ({ spec, expected }) => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const frames = build.manifest.frames.map(manifestFrame => makeAssessedFrame(manifestFrame, spec));
+    const values = pointCardValues(frames[0]!, build);
+
+    const presentation = assessedHourPresentation({
+      values,
+      units: 'metric',
+      sectors: SITE.wind,
+      sectorsEstimated: SITE.windEstimated
+    });
+    expect(presentation.status).toBe(expected.status);
+    expect(presentation.hazard).toBe(expected.ringHazard);
+    expect(presentation.ariaLabel).toBe(expected.ariaLabel);
+
+    const series: PointSeries = {
+      model: build.manifest.model,
+      buildId: build.manifest.buildId,
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: 1200,
+      frames
+    } as unknown as PointSeries;
+
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation((_b: PinnedBuild | null, _fid: string | null, callbacks: { onProgress: (s: PointSeries, total: number, loading: boolean) => void }) => {
+      callbacks.onProgress(series, frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountLaunch(makeRoute(), () => BASE_TIME_MS);
+    await flushEffects();
+
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.point({
+      open: true,
+      location: SITE.name,
+      elevationM: SITE.altitude,
+      site: { lat: SITE.lat, lon: SITE.lon, altitude: SITE.altitude, wind: SITE.wind, windEstimated: SITE.windEstimated },
+      card: values
+    });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+
+    const launchSummary = launchHost.querySelector<HTMLElement>('.launch-summary')!;
+    const launchSurface = readSurface(launchSummary);
+    const cardSurface = readSurface(cardHost);
+
+    if (expected.verdictHazard) {
+      const dock = launchHost.querySelector<HTMLElement>('.launch-time-dock')!;
+      for (const panel of [launchSummary, dock]) {
+        const badge = panel.querySelector<HTMLElement>('summary.point-hazard')!;
+        badge.click();
+        expect(panel.querySelector('details[open] .point-cue')?.textContent).toContain('Gusts 33 km/h');
+        badge.click();
+        expect(panel.querySelector('details[open] .point-cue')).toBeNull();
+      }
+    }
+    expect(launchSurface).toEqual(cardSurface);
+    expect(launchSurface).toEqual({
+      ringHazard: expected.ringHazard,
+      ariaLabel: expected.ariaLabel,
+      starsText: expected.starsText,
+      verdictHazard: expected.verdictHazard,
+      verdictLabel: expected.verdictLabel
+    });
+  });
+
+  it('suppresses assessment status and hazard when suppressAssessment is true', () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const values = pointCardValues(makeAssessedFrame(build.manifest.frames[0]!, { stars: 2.5, factor: 'climb', flags: STAR_FLAG_STORM, wind: true }), build);
+
+    const suppressed = assessedHourPresentation({
+      values,
+      units: 'metric',
+      sectors: SITE.wind,
+      sectorsEstimated: SITE.windEstimated,
+      suppressAssessment: true
+    });
+    expect(suppressed.stars).toBeNull();
+    expect(suppressed.status).toBeNull();
+    expect(suppressed.hazard).toBe(false);
+    expect(suppressed.ariaLabel).toBe('Wind from the west, 18 km/h, gusts 33');
+  });
+});
+
+describe('LaunchPage shared horizon timestamps (#687)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const CYCLE_ISO = '2026-10-30T00:00:00.000Z';
+  const CYCLE_MS = Date.parse(CYCLE_ISO);
+
+  function buildFrames(hours: readonly number[]) {
+    return hours.map((hour, index) => {
+      const prevHour = index > 0 ? hours[index - 1]! : Math.max(0, hour - 1);
+      return {
+        id: `f${String(hour).padStart(3, '0')}`,
+        validTime: new Date(CYCLE_MS + hour * 3_600_000).toISOString(),
+        intervalStart: new Date(CYCLE_MS + prevHour * 3_600_000).toISOString(),
+        intervalEnd: new Date(CYCLE_MS + hour * 3_600_000).toISOString()
+      };
+    });
+  }
+
+  // 40 map frames (1..24 hourly + 27..72 3-hourly) plus 3-hourly outlook tail through f168 (7 days).
+  const GFS_HOURS = [
+    ...Array.from({ length: 24 }, (_, i) => i + 1),
+    ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)
+  ];
+  const SHORT_HOURS = [
+    ...Array.from({ length: 24 }, (_, i) => i + 1),
+    ...Array.from({ length: 16 }, (_, i) => 27 + i * 3)
+  ];
+
+  function makeOutlookBuild(model: ModelId, hours: readonly number[], mapFrameCount: number): PinnedBuild {
+    return fixtureBuild({
+      model,
+      buildId: `20261030T000000Z-00000000-0000-4000-8000-000000000${model === 'gfs' ? '101' : '102'}`,
+      cycle: CYCLE_ISO,
+      createdAt: new Date(BASE_TIME_MS - 3_600_000).toISOString(),
+      expiresAt: new Date(BASE_TIME_MS + 3_600_000).toISOString(),
+      frames: buildFrames(hours),
+      mapFrameCount,
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'star-rating']
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.airspaceTag = '';
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.sample.mockResolvedValue({
+      frames: [{ layers: { 'star-rating': { status: 'valid', value: 3.5 } } }]
+    });
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  const catalog = makeCatalog();
+  catalog.named = () => [SITE, { ...SITE, name: 'Nearby', lat: SITE.lat + 0.01 }];
+  const now = () => BASE_TIME_MS;
+
+  function mountPage(route: LaunchRoute) {
+    render(
+      <LaunchPage
+        route={route}
+        apiBaseUrl="https://api.test"
+        catalog={catalog}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={now}
+      />,
+      host
+    );
+  }
+
+  it('selects f132 beyond mapFrameCount = 40 for concrete ?model=gfs&t=<day-6-iso>, loads forecast horizon once, and keeps ?t= after 300 ms URL sync', async () => {
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const day6Frame = gfsBuild.manifest.frames.find(f => f.id === 'f132')!;
+    expect(day6Frame).toBeDefined();
+
+    win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${encodeURIComponent(day6Frame.validTime)}`);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(gfsBuild);
+
+    mountPage(makeRoute({ model: 'gfs', validTime: day6Frame.validTime, span: '3d' }));
+    await flushEffects(6);
+
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    const [loadedBuild, loadedFrameId, , loadedHorizon] = mocks.seriesLoad.mock.calls[0]!;
+    expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
+    expect(loadedFrameId).toBe('f132');
+    expect(loadedHorizon).toBe('forecast');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+
+    // Advance past the 300 ms debounced URL sync and verify ?t= is preserved.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day6Frame.validTime);
+  });
+
+  it('resolves a covering 7-day point model in Auto (?t=<day-5-iso>, model omitted) when map-horizon Auto returns null', async () => {
+    const iconEuBuild = makeOutlookBuild('icon-eu', SHORT_HOURS, 40);
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const day5Frame = gfsBuild.manifest.frames.find(f => f.id === 'f120')!;
+    expect(day5Frame).toBeDefined();
+
+    win.history.replaceState(null, '', `/launches/annecy?t=${encodeURIComponent(day5Frame.validTime)}`);
+    mocks.catalog.mockResolvedValue([
+      { model: 'icon-eu', available: true },
+      { model: 'gfs', available: true }
+    ]);
+    mocks.resolveAutoBuild.mockResolvedValue(null);
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'icon-eu') return Promise.resolve(iconEuBuild);
+      if (model === 'gfs') return Promise.resolve(gfsBuild);
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+
+    mountPage(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
+    await flushEffects(6);
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.textContent).not.toContain('Forecast unavailable');
+    expect(mocks.sample).toHaveBeenCalledWith(
+      gfsBuild,
+      expect.objectContaining({
+        lat: SITE.lat,
+        lon: SITE.lon,
+        layers: ['star-rating'],
+        frames: ['f120']
+      })
+    );
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    const [loadedBuild, loadedFrameId, , loadedHorizon] = mocks.seriesLoad.mock.calls[0]!;
+    expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
+    expect(loadedFrameId).toBe('f120');
+    expect(loadedHorizon).toBe('forecast');
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(day5Frame.validTime);
+  });
+
+  it('skips a finer model whose native star-rating probe returns outside-domain in Auto point-horizon fallback', async () => {
+    const iconEuBuild = makeOutlookBuild('icon-eu', GFS_HOURS, 40);
+    const gfsBuild = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const day5Frame = gfsBuild.manifest.frames.find(f => f.id === 'f120')!;
+
+    mocks.catalog.mockResolvedValue([
+      { model: 'icon-eu', available: true },
+      { model: 'gfs', available: true }
+    ]);
+    mocks.resolveAutoBuild.mockResolvedValue(null);
+    mocks.latest.mockImplementation((model: ModelId) => (
+      model === 'icon-eu' ? Promise.resolve(iconEuBuild) : Promise.resolve(gfsBuild)
+    ));
+    mocks.sample.mockImplementation((build: PinnedBuild) => Promise.resolve({
+      frames: [{
+        layers: {
+          'star-rating': {
+            status: build.manifest.model === 'icon-eu' ? 'outside-domain' : 'valid',
+            value: build.manifest.model === 'icon-eu' ? null : 3.5
+          }
+        }
+      }]
+    }));
+
+    mountPage(makeRoute({ model: null, validTime: day5Frame.validTime, span: '3d' }));
+    await flushEffects(6);
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    const [loadedBuild, loadedFrameId, , loadedHorizon] = mocks.seriesLoad.mock.calls[0]!;
+    expect((loadedBuild as PinnedBuild).manifest.model).toBe('gfs');
+    expect(loadedFrameId).toBe('f120');
+    expect(loadedHorizon).toBe('forecast');
+  });
+
+  const instant = (hour: number) => new Date(CYCLE_MS + hour * 3_600_000).toISOString();
+  const offered = () => host.querySelector<HTMLButtonElement>('.launches-error-row button')!;
+  const link = (selector: string) => new URL(host.querySelector<HTMLAnchorElement>(selector)!.href);
+
+  it.each(['gfs', null] as const)('offers the last hour on an out-of-range %s link and waits for consent', async model => {
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const validTime = instant(216);
+    win.history.replaceState(null, '', `/launches/annecy?${model ? 'model=gfs&' : ''}t=${validTime}`);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValue(build);
+    mocks.resolveAutoBuild.mockImplementation(async (_api, opts) => opts.validTimeMs === undefined ? { build, frame: build.manifest.frames[0] } : null);
+
+    mountPage(makeRoute({ model, validTime }));
+    await flushEffects(8);
+    expect(offered().textContent).toContain('-48 h');
+    expect(host.querySelector('.launch-summary')).toBeNull();
+    expect(host.querySelector('.launch-meta')?.textContent).not.toContain('☀');
+    expect(mocks.seriesLoad).not.toHaveBeenCalled();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(validTime);
+    offered().click();
+    await flushEffects(7);
+    expect(mocks.seriesLoad.mock.calls[0]?.[1]).toBe('f168');
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(instant(168));
+  });
+
+  it.each([120, 10])('keeps requested f%s on GFS → regional → GFS and every share destination', async hour => {
+    const validTime = instant(hour), gfs = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    const regional = makeOutlookBuild('icon-eu', [1, 8, 14, 72], 4);
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(win.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }, { model: 'icon-eu', available: true }]);
+    const pending = deferred<PinnedBuild>();
+    mocks.latest.mockImplementation(async model => model === 'gfs' ? gfs : pending.promise);
+    mountPage(makeRoute({ model: 'gfs', validTime }));
+    await flushEffects(8);
+    const picker = host.querySelector<HTMLSelectElement>('[aria-label="Forecast model"]')!;
+    const choose = (model: string) => {
+      picker.value = model;
+      picker.dispatchEvent(new win.Event('change') as unknown as Event);
+      return flushEffects(7);
+    };
+    const before = win.location.href;
+    await choose('icon-eu');
+    expect(host.querySelector('.launch-time-dock')!.hasAttribute('inert')).toBe(true);
+    win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    expect(mocks.deckStep).not.toHaveBeenCalled();
+    mocks.deckMount.mock.calls[0]![3].onFrame('f001');
+    await flushEffects();
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(validTime);
+    mocks.compareClose.mockClear();
+    mocks.compareRefresh.mockClear();
+    pending.resolve(regional);
+    await flushEffects();
+    expect(mocks.compareClose).toHaveBeenCalled();
+    expect(mocks.compareRefresh).not.toHaveBeenCalled();
+    expect(offered().textContent).toContain(hour === 120 ? '-48 h' : '-2 h');
+    host.querySelector<HTMLButtonElement>('[aria-label="Copy link"]')!.click();
+    for (const url of [link('.launch-nearby-chip'), link('.launch-map-btn'), new URL(writeText.mock.calls[0]![0])]) {
+      expect(url.searchParams.get('t')).toBe(validTime);
+      expect(url.searchParams.get('model')).toBe('icon-eu');
+    }
+    expect(win.location.href).toBe(before);
+    await choose('gfs');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.seriesLoad.mock.calls.at(-1)?.[1]).toBe(hour === 120 ? 'f120' : 'f010');
+  });
+
+  it.each([120, 216])('drops the previous forecast or offer at f%s on Back, including a failed request and Retry', async hour => {
+    const pending = deferred<PinnedBuild>();
+    const build = makeOutlookBuild('gfs', GFS_HOURS, 40);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.latest.mockResolvedValueOnce(build).mockReturnValueOnce(pending.promise).mockResolvedValueOnce(build);
+    mountPage(makeRoute({ validTime: instant(hour) }));
+    await flushEffects(7);
+    expect(host.querySelector(hour === 120 ? '.launch-time-dock' : '.launches-error-row')).not.toBeNull();
+    win.history.replaceState(null, '', `/launches/annecy?model=gfs&t=${instant(10)}`);
+    mountPage(makeRoute({ validTime: instant(10) }));
+    await flushEffects(7);
+    expect(host.querySelector('.launch-time-dock, .point-stars, [role="alert"]')).toBeNull();
+    expect(link('.launch-nearby-chip').searchParams.get('t')).toBe(instant(10));
+    pending.reject(new TypeError('Failed to fetch'));
+    await flushEffects();
+    expect(host.querySelector('.launch-time-dock, .point-stars')).toBeNull();
+    expect(offered().textContent).toBe('Retry');
+    offered().click();
+    await flushEffects(7);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(mocks.seriesLoad.mock.calls.at(-1)?.[1]).toBe('f010');
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(10));
+  });
+
+  it('offers a later hour before a pinned run starts and reuses the pinned build', async () => {
+    const build = makeOutlookBuild('gfs', SHORT_HOURS, 40);
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.run.mockResolvedValue(build);
+    mountPage(makeRoute({ run: 'pinned', validTime: instant(-1) }));
+    await flushEffects(7);
+    expect(offered().textContent).toContain('+2 h');
+    offered().click();
+    await flushEffects(7);
+    expect(mocks.run).toHaveBeenCalledTimes(1);
+    expect(mocks.latest).not.toHaveBeenCalled();
+    expect(mocks.seriesLoad.mock.calls[0]?.[1]).toBe('f001');
+    expect(link('.launch-map-btn').searchParams.get('run')).toBe('pinned');
+  });
+
+  it('keeps the expired-run notice alongside the closest available hour', async () => {
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.run.mockRejectedValueOnce(new ExpiredBuildError(CYCLE_ISO));
+    mocks.latest.mockResolvedValue(makeOutlookBuild('gfs', SHORT_HOURS, 40));
+    mountPage(makeRoute({ run: 'old', validTime: instant(120) }));
+    await flushEffects(7);
+    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('run expired');
+    expect(offered().textContent).toContain('-48 h');
+    expect(link('.launch-map-btn').searchParams.has('run')).toBe(false);
+    expect(link('.launch-map-btn').searchParams.get('t')).toBe(instant(120));
+  });
+});
+
+describe('LaunchPage index load failure and retry (#688)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const WOODSTOCK_WORLD = {
+    regions: [['Virginia', 'US']],
+    places: { name: [], lat: [], lon: [] },
+    pge: {
+      name: ['Woodstock'],
+      lat: [Math.round(38.878 * 1e5)],
+      lon: [Math.round(-78.445 * 1e5)],
+      rg: [0],
+      alt: [560]
+    }
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.airspaceTag = '';
+    mocks.useRealSlugIndex = true;
+
+    win = new Window({ url: 'https://windmark.test/launches/us-virginia-woodstock' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    mocks.useRealSlugIndex = false;
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(route: LaunchRoute, catalog: LaunchCatalog) {
+    render(
+      <LaunchPage
+        route={route}
+        apiBaseUrl="https://api.test"
+        catalog={catalog}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('starts Woodstock weather, tile and airspace from one shard before the world index arrives', async () => {
+    const world = deferred<typeof WOODSTOCK_WORLD>();
+    const slug = 'us-virginia-woodstock';
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('index.json')) return world.promise;
+      if (url.includes('/slug-')) return { [slug]: [3887800, -7844500, 560, 'Woodstock', 'Virginia', 'US'] };
+      return { pge: { ...WOODSTOCK_WORLD.pge, ref: [123], wind: [5] } };
+    });
+    const catalog = new LaunchCatalog(fetcher);
+    mocks.latest.mockResolvedValue(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
+    mountPage(makeRoute({ slug, model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+    expect(fetcher.mock.calls.filter(([url]) => url.includes('/slug-'))).toHaveLength(1);
+    expect(catalog.worldLoaded).toBe(false);
+    expect(catalog.launchAt({ lat: 38.878, lon: -78.445 })?.ref).toBe(123);
+    expect(mocks.catalog).toHaveBeenCalled();
+    expect(mocks.airspaceAt).toHaveBeenCalledWith(38.878, -78.445);
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    world.resolve(WOODSTOCK_WORLD);
+    await flushEffects();
+    expect(catalog.worldLoaded).toBe(true);
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders "Launch failed to load" with Retry when index.json fails, then resolves Woodstock on Retry with ?model=, ?run=, and ?t= intact', async () => {
+    const pinnedRunId = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+    const build = makeBuild(pinnedRunId, BASE_TIME_MS + 300_000, 'gfs');
+    const targetFrame = build.manifest.frames[2]!;
+    expect(targetFrame).toBeDefined();
+
+    win.history.replaceState(
+      null,
+      '',
+      `/launches/us-virginia-woodstock?model=gfs&run=${encodeURIComponent(pinnedRunId)}&t=${encodeURIComponent(targetFrame.validTime)}`
+    );
+    mocks.run.mockResolvedValue(build);
+
+    let failIndex = true;
+    const fetcher = vi.fn((url: string) => {
+      if (url.endsWith('/index.json')) {
+        return failIndex ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(WOODSTOCK_WORLD);
+      }
+      return Promise.reject(new Error('404'));
+    });
+    const catalog = new LaunchCatalog(fetcher);
+
+    mountPage(
+      makeRoute({
+        slug: 'us-virginia-woodstock',
+        model: 'gfs',
+        run: pinnedRunId,
+        validTime: targetFrame.validTime,
+        span: '1d'
+      }),
+      catalog
+    );
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(false);
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Launch failed to load');
+    expect(host.textContent).not.toContain('Launch not found');
+    const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-btn');
+    expect(retryBtn?.textContent).toBe('Retry');
+    expect(mocks.run).not.toHaveBeenCalled();
+
+    // Allow the next index fetch to succeed and click Retry.
+    failIndex = false;
+    retryBtn!.click();
+    await flushEffects(6);
+
+    expect(catalog.worldLoaded).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    expect(host.textContent).not.toContain('Launch failed to load');
+    expect(host.textContent).not.toContain('Launch not found');
+    expect(mocks.run).toHaveBeenCalledWith('gfs', pinnedRunId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
+    expect(mocks.seriesLoad.mock.calls[0]![1]).toBe(targetFrame.id);
+
+    // Advance past the 300 ms debounced URL sync and confirm ?model=, ?run=, and ?t= are all preserved.
+    await vi.advanceTimersByTimeAsync(400);
+    const params = new URL(win.location.href).searchParams;
+    expect(params.get('model')).toBe('gfs');
+    expect(params.get('run')).toBe(pinnedRunId);
+    expect(params.get('t')).toBe(targetFrame.validTime);
+  });
+
+  it('retries index resolution automatically when the browser fires online', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    let failIndex = true;
+    const catalog = new LaunchCatalog(url => {
+      if (url.endsWith('/index.json')) {
+        return failIndex ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(WOODSTOCK_WORLD);
+      }
+      return Promise.reject(new Error('404'));
+    });
+
+    mountPage(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(false);
+    expect(host.textContent).toContain('Launch failed to load');
+
+    failIndex = false;
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects(6);
+
+    expect(catalog.worldLoaded).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    expect(host.textContent).not.toContain('Launch failed to load');
+  });
+
+  it('keeps genuine unknown slugs rendering "Launch not found" when world index loads', async () => {
+    const catalog = new LaunchCatalog(url => (
+      url.endsWith('/index.json') ? Promise.resolve(WOODSTOCK_WORLD) : Promise.reject(new Error('404'))
+    ));
+
+    mountPage(makeRoute({ slug: 'us-virginia-does-not-exist', model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(true);
+    expect(host.querySelector('h1')?.textContent).toBe('Launch not found');
+    expect(host.textContent).not.toContain('Launch failed to load');
+    expect(host.querySelector('a.launch-btn')?.textContent).toBe('Browse launches');
+  });
+
+  it('preserves /launches/@lat,lon coordinate resolution even when index.json fails', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    const catalog = new LaunchCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
+
+    mountPage(
+      makeRoute({
+        slug: '@38.87800,-78.44500',
+        spot: { lat: 38.878, lon: -78.445 },
+        model: 'gfs',
+        span: '1d'
+      }),
+      catalog
+    );
+    await flushEffects();
+
+    expect(catalog.worldLoaded).toBe(false);
+    expect(host.textContent).not.toContain('Launch failed to load');
+    expect(host.textContent).not.toContain('Launch not found');
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+  });
+
+  it('exposes full data credits, Source, and Notices on /launches/<slug> including OSM sites without site.ref', async () => {
+    mocks.airspaceTag = 'airspace-2026-12-14-7';
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    const osmWorld = {
+      regions: [['Virginia', 'US']],
+      places: { name: [], lat: [], lon: [] },
+      osm: {
+        name: ['Ridge Launch'],
+        lat: [Math.round(38.878 * 1e5)],
+        lon: [Math.round(-78.445 * 1e5)],
+        rg: [0],
+        alt: [560]
+      }
+    };
+    const catalog = new LaunchCatalog(url => (
+      url.endsWith('/index.json') ? Promise.resolve(osmWorld) : Promise.reject(new Error('404'))
+    ));
+
+    mountPage(makeRoute({ slug: 'us-virginia-ridge-launch', model: 'gfs', span: '1d' }), catalog);
+    await flushEffects();
+
+    expect(host.querySelector('h1')?.textContent).toContain('Ridge Launch');
+    const credits = host.querySelector('.launch-display-credits');
+    expect(credits).not.toBeNull();
+    const text = credits!.textContent ?? '';
+    expect(text).toContain('NOAA');
+    expect(text).toContain('DWD');
+    expect(text).toContain('ECCC');
+    expect(text).toContain('WRF');
+    expect(text).toContain('Copernicus DEM GLO-90/30');
+    expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+    expect(text).toContain('© OpenStreetMap contributors');
+    expect(text).toContain('openAIP (CC BY-NC 4.0), 2026-12-14');
+
+    const hrefs = Array.from(credits!.querySelectorAll<HTMLAnchorElement>('a')).map(a => a.getAttribute('href'));
+    expect(hrefs).toEqual(expect.arrayContaining([
+      'https://www.noaa.gov/',
+      'https://opendata.dwd.de/',
+      'https://eccc-msc.github.io/open-data/',
+      'https://www2.mmm.ucar.edu/wrf/users/',
+      'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',
+      'https://www.paragliding.earth/',
+      'https://www.openstreetmap.org/copyright',
+      'https://www.openaip.net/',
+      'https://github.com/avlayers/av-layers',
+      '/THIRD_PARTY_NOTICES.txt'
+    ]));
+  });
+
+  it('exposes full data credits, Source, and Notices on /launches/@lat,lon', async () => {
+    mocks.airspaceTag = 'airspace-2026-12-14-7';
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    const catalog = new LaunchCatalog(() => Promise.reject(new TypeError('Failed to fetch')));
+    mountPage(
+      makeRoute({
+        slug: '@38.87800,-78.44500',
+        spot: { lat: 38.878, lon: -78.445 },
+        model: 'gfs',
+        span: '1d'
+      }),
+      catalog
+    );
+    await flushEffects();
+
+    const credits = host.querySelector('.launch-display-credits');
+    expect(credits).not.toBeNull();
+    const text = credits!.textContent ?? '';
+    expect(text).toContain('ParaglidingEarth (CC BY-SA 3.0)');
+    expect(text).toContain('© OpenStreetMap contributors');
+    expect(text).toContain('openAIP (CC BY-NC 4.0), 2026-12-14');
+    expect(text).toContain('Copernicus DEM GLO-90/30');
+    expect(credits!.querySelector('a[href="https://github.com/avlayers/av-layers"]')).not.toBeNull();
+    expect(credits!.querySelector('a[href="/THIRD_PARTY_NOTICES.txt"]')).not.toBeNull();
+  });
+});
+
+describe('LaunchPage Copy link canonical URL (#694)', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+  let clipboardWrite: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    win.setTimeout = globalThis.setTimeout.bind(globalThis) as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout.bind(globalThis) as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    clipboardWrite = vi.fn(() => Promise.resolve());
+    Object.defineProperty(win.navigator, 'clipboard', {
+      value: { writeText: clipboardWrite },
+      configurable: true
+    });
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function mountPage(props: Partial<LaunchPageProps> = {}) {
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+        {...props}
+      />,
+      host
+    );
+  }
+
+  async function flushMicrotasks(turns = 6): Promise<void> {
+    for (let i = 0; i < turns; i++) await Promise.resolve();
+  }
+
+  function copyButton(): HTMLButtonElement {
+    return host.querySelector<HTMLButtonElement>('button[aria-label="Copy link"], button[aria-label="Link copied"], button[aria-label="Forecast expired"]')!;
+  }
+
+  function mapLink(): HTMLAnchorElement {
+    return host.querySelector<HTMLAnchorElement>('a.launch-map-btn')!;
+  }
+
+  function latestOnFrame(): (id: string) => void {
+    const refreshCall = mocks.deckRefresh.mock.calls.at(-1);
+    const mountCall = mocks.deckMount.mock.calls.at(-1);
+    const opts = (refreshCall
+      ? refreshCall[1]
+      : mountCall?.[3]) as { onFrame: (id: string) => void } | undefined;
+    expect(opts?.onFrame).toBeTypeOf('function');
+    return opts!.onFrame;
+  }
+
+  it('copies the newly displayed hour canonical URL matching mapHref at 0 ms and 100 ms before the 300 ms debounce fires, and flushes replaceState', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const [frame0, frame1, frame2] = build.manifest.frames;
+    expect(frame0).toBeDefined();
+    expect(frame1).toBeDefined();
+    expect(frame2).toBeDefined();
+
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
+    await flushEffects(6);
+
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+
+    const replaceSpy = vi.spyOn(win.history, 'replaceState');
+
+    // Select frame1 via onFrame and click Copy link immediately at 0 ms (before the 300 ms debounce timer fires).
+    latestOnFrame()(frame1!.id);
+    await flushMicrotasks();
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+
+    const mapT1 = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(mapT1).toBe(frame1!.validTime);
+
+    copyButton().click();
+    await flushMicrotasks();
+
+    expect(clipboardWrite).toHaveBeenCalledTimes(1);
+    const copied1 = new URL(clipboardWrite.mock.calls[0]![0] as string);
+    expect(copied1.origin).toBe(win.location.origin);
+    expect(copied1.pathname).toBe('/launches/annecy');
+    expect(copied1.searchParams.get('t')).toBe(frame1!.validTime);
+    expect(copied1.searchParams.get('t')).toBe(mapT1);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame1!.validTime);
+
+    // Select frame2 via onFrame, advance 100 ms (< 300 ms debounce), and click Copy link.
+    replaceSpy.mockClear();
+    latestOnFrame()(frame2!.id);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame1!.validTime);
+
+    const mapT2 = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(mapT2).toBe(frame2!.validTime);
+
+    copyButton().click();
+    await flushMicrotasks();
+
+    expect(clipboardWrite).toHaveBeenCalledTimes(2);
+    const copied2 = new URL(clipboardWrite.mock.calls[1]![0] as string);
+    expect(copied2.origin).toBe(win.location.origin);
+    expect(copied2.pathname).toBe('/launches/annecy');
+    expect(copied2.searchParams.get('t')).toBe(frame2!.validTime);
+    expect(copied2.searchParams.get('t')).toBe(mapT2);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame2!.validTime);
+
+    // Letting the 300 ms timer fire afterwards is a no-op since location is already in sync.
+    await vi.advanceTimersByTimeAsync(300);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('still copies the newly displayed hour canonical URL matching mapHref when history.replaceState throws', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const [frame0, frame1] = build.manifest.frames;
+    expect(frame0).toBeDefined();
+    expect(frame1).toBeDefined();
+
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
+    await flushEffects(6);
+
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+
+    const replaceSpy = vi.spyOn(win.history, 'replaceState').mockImplementation(() => {
+      throw new Error('Safari replaceState rate limit');
+    });
+
+    latestOnFrame()(frame1!.id);
+    await flushMicrotasks();
+
+    const mapT1 = new URL(mapLink().getAttribute('href')!, win.location.origin).searchParams.get('t');
+    expect(mapT1).toBe(frame1!.validTime);
+
+    copyButton().click();
+    await flushMicrotasks();
+
+    // replaceState threw so window.location.href stays stale, but clipboard receives the canonical URL.
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+    expect(clipboardWrite).toHaveBeenCalledTimes(1);
+    const copied = new URL(clipboardWrite.mock.calls[0]![0] as string);
+    expect(copied.origin).toBe(win.location.origin);
+    expect(copied.pathname).toBe('/launches/annecy');
+    expect(copied.searchParams.get('t')).toBe(frame1!.validTime);
+    expect(copied.searchParams.get('t')).toBe(mapT1);
+
+    // Flush pending Preact effects and debounce timer (still throwing) cleanly before unmount.
+    await vi.advanceTimersByTimeAsync(400);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame0!.validTime);
+  });
+
+  it('preserves the 300 ms debounce on window.history.replaceState when scrubbing hours', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const [frame0, frame1, frame2] = build.manifest.frames;
+    mocks.latest.mockResolvedValue(build);
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d', validTime: frame0!.validTime }) });
+    await flushEffects(6);
+
+    const replaceSpy = vi.spyOn(win.history, 'replaceState');
+
+    latestOnFrame()(frame1!.id);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    latestOnFrame()(frame2!.id);
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(replaceSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    expect(new URL(win.location.href).searchParams.get('t')).toBe(frame2!.validTime);
+  });
+});
+
+describe('Launch titles and links', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs&units=imperial' });
+    // Route happy-dom timers through Vitest fake timers so debounced replaceState fires deterministically.
+    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) callbacks.onProgress(makeSeries(build), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  it('titles the launch and keeps imperial units out of its links', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d', units: 'imperial' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="imperial"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+
+    await flushEffects();
+    await vi.advanceTimersByTimeAsync(400);
+
+    expect(document.title).toBe(`${SITE.name} · AV Layers`);
+    expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-back')?.getAttribute('href')).not.toContain('units=');
+  });
+
+  it('matches the directory title to the shell and keeps imperial units out of its links', async () => {
+    win.history.replaceState(null, '', '/launches?country=FR&units=imperial');
+    const catalog = {
+      worldLoaded: true,
+      resolveSlug: async () => SITE,
+      loadWorld: () => Promise.resolve(),
+      loadTile: () => Promise.resolve(),
+      at: () => SITE,
+      launchAt: () => SITE,
+      named: () => [{ ...SITE, country: 'FR' }],
+      places: () => []
+    } as unknown as LaunchCatalog;
+
+    render(
+      <LaunchDirectory
+        catalog={catalog}
+        savedPlaces={[]}
+        initialCountry="FR"
+        initialQuery=""
+        theme="classic"
+        wgTheme="navy"
+        units="imperial"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+      />,
+      host
+    );
+
+    await flushEffects();
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(document.title).toBe('Launches · AV Layers');
+    expect(readFileSync(new URL('../../../launches.html', import.meta.url), 'utf8')).toContain(`<title>${document.title}</title>`);
+    expect(new URL(win.location.href).searchParams.has('units')).toBe(false);
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href')).not.toContain('units=');
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-card-link')?.getAttribute('href')).not.toContain('units=');
+    expect(host.querySelector<HTMLAnchorElement>('a.launch-card-map')?.getAttribute('href')).not.toContain('units=');
+  });
+});
+
+describe('LaunchPage Peak shortcut', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+    mocks.airspaceTag = '';
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+  });
+
+  afterEach(() => {
+    render(null, host);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function makeSeriesFromStars(
+    build: PinnedBuild,
+    starForFrame: (frameId: string) => number | 'hazard' | 'unavailable'
+  ): PointSeries {
+    return {
+      model: build.manifest.model,
+      buildId: build.manifest.buildId,
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: 1200,
+      frames: build.manifest.frames.map(frame => {
+        const stars = starForFrame(frame.id);
+        return {
+          ...starHour(
+            stars,
+            stars === 'hazard' ? 'gusts' : stars === 'unavailable' ? null : 'climb',
+            0,
+            {
+              'usable-lift-agl': stars === 'unavailable' ? null : 1200,
+              'usable-lift-msl': stars === 'unavailable' ? null : 2400,
+              'thermal-velocity': typeof stars === 'number' && stars >= 0.5 ? 1.5 : 0,
+              'wind-speed-10m': 3.5,
+              'wind-gust-10m': stars === 'hazard' ? 15 : 5.0
+            }
+          ),
+          id: frame.id,
+          validTime: frame.validTime,
+          intervalStart: frame.intervalStart,
+          intervalEnd: frame.intervalEnd
+        };
+      })
+    } as unknown as PointSeries;
+  }
+
+  function mountWithSeries(build: PinnedBuild, series: PointSeries, validTime: string) {
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation((_b: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (s: PointSeries, total: number, loading: boolean) => void }) => {
+      callbacks.onProgress(series, build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d', validTime })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('keeps the hazard dot swatch on the day chip while omitting Peak when all 06..21 frames are hazard', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const series = makeSeriesFromStars(build, () => 'hazard');
+
+    mountWithSeries(build, series, middayFrame.validTime);
+    await flushEffects();
+
+    const activeDayBtn = host.querySelector<HTMLButtonElement>('button.launch-day-btn[aria-pressed="true"]');
+    expect(activeDayBtn).not.toBeNull();
+    const dot = activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot');
+    expect(dot).not.toBeNull();
+    expect(dot?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('stone')));
+    expect(activeDayBtn?.querySelector('.launch-day-stars')).toBeNull();
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
+
+  it.each([
+    ['all zero-star', () => 0 as const],
+    ['all null-star', () => 'unavailable' as const],
+    ['mixed zero and null', (id: string) => (id === 'f006' || id === 'f012' ? 0 : 'unavailable')]
+  ] as const)('omits Peak when all 06..21 frames have %s ratings', async (_label, starForFrame) => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const middayFrame = build.manifest.frames.find(f => f.id === 'f012')!;
+    const series = makeSeriesFromStars(build, starForFrame);
+
+    mountWithSeries(build, series, middayFrame.validTime);
+    await flushEffects();
+
+    expect(host.querySelector('button.launch-day-btn[aria-pressed="true"]')).not.toBeNull();
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
+
+  it('jumps to the 1★ hour when clicking Peak on a day with one 1★ hour alongside hazard hours', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
+    const ratedFrame = build.manifest.frames.find(f => f.id === 'f015')!;
+    const series = makeSeriesFromStars(build, id => (id === ratedFrame.id ? 1 : 'hazard'));
+
+    mountWithSeries(build, series, morningFrame.validTime);
+    await flushEffects();
+
+    const peakBtn = host.querySelector<HTMLButtonElement>('button.launch-peak-btn');
+    expect(peakBtn).not.toBeNull();
+    expect(peakBtn?.textContent).toBe('Peak');
+
+    peakBtn!.click();
+    await flushEffects();
+
+    const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href');
+    expect(new URL(mapHref!, win.location.origin).searchParams.get('t')).toBe(ratedFrame.validTime);
+    expect(host.querySelector('section.launch-summary')?.textContent).toContain('1★');
+    expect(host.querySelector('button.launch-peak-btn')).toBeNull();
+  });
+});
+
+describe('LaunchPage selected hour', () => {
+  let win: Window;
+  let host: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  const TMA_D: ChartAirspace = {
+    tag: 'TMA GENEVE D FL065–FL115',
+    kind: 'ctl',
+    cls: 'D',
+    floor: { m: 1981, fl: 65, text: 'FL065' },
+    ceiling: { m: 3505, fl: 115, text: 'FL115' }
+  };
+
+  const RADIO_RMZ: ChartAirspace = {
+    tag: 'RMZ ANNECY SFC–3500',
+    kind: 'radio',
+    cls: '',
+    floor: null,
+    ceiling: { m: 1067, text: '3500' }
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+    mocks.useRealSlugIndex = false;
+    mocks.airspaceTag = '';
+    mocks.airspaceAt.mockResolvedValue([]);
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
+    win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    host = doc.createElement('div');
+    doc.body.appendChild(host);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }) => {
+      if (build) {
+        callbacks.onProgress(
+          { ...makeSeries(build), siteTerrain: { status: 'valid', elevationM: 1200, source: 'dem' } } as unknown as PointSeries,
+          build.manifest.frames.length,
+          false
+        );
+      }
+      return Promise.resolve();
+    });
+  });
+
+  afterEach(() => {
+    render(null, host);
+    mocks.airspaceAt.mockResolvedValue([]);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function renderLaunch() {
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      host
+    );
+  }
+
+  it('reveals terrain above the time dock on open and when model ground arrives', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000);
+    mocks.latest.mockResolvedValue(build);
+    renderLaunch();
+    await flushEffects();
+
+    const panel = host.querySelector<HTMLElement>('#launch-terrain')!;
+    panel.scrollIntoView = vi.fn();
+    const details = panel.closest('details')!;
+    details.open = true;
+    await flushEffects();
+    expect(panel.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(panel.textContent).not.toContain('Model ground');
+
+    const series = makeSeries(build);
+    const profile = { modelTerrainM: 1100, surfacePressureHpa: null, status: 'unavailable', levels: [] };
+    mocks.seriesLoad.mock.calls[0]![2].onProgress({
+      ...series, siteTerrain: { status: 'valid', elevationM: 1200, source: 'dem' },
+      frames: series.frames.map(frame => ({ ...frame, profile }))
+    }, series.frames.length, false);
+    await flushEffects();
+    expect(panel.textContent).toContain('Model ground');
+    expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+    details.open = false;
+    await flushEffects();
+    expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders ? badge on LaunchPage summary when airspaceAt rejects, then retries on online and updates summary', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.airspaceAt
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([TMA_D]);
+
+    renderLaunch();
+    await flushEffects();
+
+    const unknownBadge = host.querySelector('.launch-summary .point-airspace');
+    expect(unknownBadge).not.toBeNull();
+    expect(unknownBadge?.textContent?.trim()).toBe('?');
+    expect(unknownBadge?.getAttribute('aria-label')).toBe("Airspace didn't load");
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+    expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
+
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+
+    expect(mocks.resetAirspacePresence).toHaveBeenCalledTimes(1);
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(2);
+    expect(mocks.airspaceAt).toHaveBeenLastCalledWith(SITE.lat, SITE.lon);
+
+    const resolvedBadge = host.querySelector('.launch-summary .point-airspace');
+    expect(resolvedBadge).not.toBeNull();
+    expect(resolvedBadge?.textContent).toContain('D');
+    expect(resolvedBadge?.textContent).toContain('FL115');
+    expect(resolvedBadge?.textContent).toContain('FL065');
+    expect(resolvedBadge?.getAttribute('aria-label')).toContain('TMA GENEVE D FL065–FL115');
+
+    // Once resolved, subsequent online/visibilitychange events do not re-fetch airspace.
+    win.dispatchEvent(new win.Event('online'));
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries failed airspaceAt on visibilitychange when visible and online, clearing badge for uncontrolled sky', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.airspaceAt
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce([]);
+
+    renderLaunch();
+    await flushEffects();
+
+    expect(host.querySelector('.launch-summary .point-airspace')?.textContent?.trim()).toBe('?');
+    expect(host.querySelector('.launch-summary .point-airspace')?.getAttribute('aria-label')).toBe("Airspace didn't load");
+
+    // Hidden tab does not trigger retry.
+    Object.defineProperty(win.document, 'visibilityState', { value: 'hidden', configurable: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+    expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
+
+    // Visible but offline does not trigger retry.
+    Object.defineProperty(win.document, 'visibilityState', { value: 'visible', configurable: true });
+    Object.defineProperty(win.navigator, 'onLine', { value: false, configurable: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+
+    // Visible and online retries and clears the badge when uncontrolled sky loads cleanly.
+    Object.defineProperty(win.navigator, 'onLine', { value: true, configurable: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+
+    expect(mocks.resetAirspacePresence).toHaveBeenCalledTimes(1);
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('.launch-summary .point-airspace')).toBeNull();
+  });
+
+  it('keeps summary badge hidden when airspace loads cleanly with no counting zone', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000003', BASE_TIME_MS + 300_000, 'gfs');
+    mocks.latest.mockResolvedValue(build);
+    mocks.airspaceAt.mockResolvedValueOnce([RADIO_RMZ]);
+
+    renderLaunch();
+    await flushEffects();
+
+    expect(host.querySelector('.launch-summary .point-airspace')).toBeNull();
+    win.dispatchEvent(new win.Event('online'));
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(mocks.airspaceAt).toHaveBeenCalledTimes(1);
+    expect(mocks.resetAirspacePresence).not.toHaveBeenCalled();
+  });
+});

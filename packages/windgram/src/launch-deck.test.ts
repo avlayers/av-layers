@@ -1,0 +1,104 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import { mountLaunchDeck } from './launch-deck.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
+import { level, merged, set } from '../../../tests/windgram-harness.ts';
+
+function createHosts() {
+  const root = document.createElement('div');
+  const windgram = document.createElement('div');
+  const windgramTools = document.createElement('div');
+  const windgramKey = document.createElement('div');
+  const meteogram = document.createElement('div');
+  const meteogramKey = document.createElement('div');
+  const sounding = document.createElement('div');
+  const soundingHour = document.createElement('span');
+  const soundingReadout = document.createElement('p');
+  const soundingKey = document.createElement('div');
+  root.append(windgram, windgramTools, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingReadout, soundingKey);
+  return { root, windgram, windgramTools, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingReadout, soundingKey };
+}
+
+describe('mountLaunchDeck', () => {
+  it('changes only the Windgram height on a stitched launch page', () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 20, 38, 39, 62, 68]);
+    const frames = merged({ sample, profile });
+    set(frames[3], { 'thermal-top-msl': 7300 });
+    frames[3].profile.levels.push(level(300, 9000, -36, -45, 8, 5));
+    const onFrame = vi.fn(), onViewModeChange = vi.fn(), onRequestFullHorizon = vi.fn();
+    const deck = mountLaunchDeck(hosts, { frames }, build, {
+      point, frameId: 'f039', unitSystem: 'metric', theme: 'paper', viewMode: '3d', onFrame, onViewModeChange, onRequestFullHorizon,
+    });
+    const toggle = hosts.windgramTools.querySelector('button')!;
+    const sounding = hosts.sounding.firstElementChild, meteogram = hosts.meteogram.firstElementChild;
+    expect(toggle.hidden).toBe(false);
+    expect(hosts.windgram.querySelector('[data-cloud-overflow]')).not.toBeNull();
+    toggle.click();
+    expect(toggle.ariaPressed).toBe('true');
+    expect(hosts.windgram.querySelector('[data-cloud-overflow]')).toBeNull();
+    expect(hosts.windgram.querySelectorAll('[data-windgram-day]')).toHaveLength(3);
+    expect(hosts.sounding.firstElementChild).toBe(sounding);
+    expect(hosts.meteogram.firstElementChild).toBe(meteogram);
+    toggle.click();
+    expect(hosts.windgram.querySelector('[data-cloud-overflow]')).not.toBeNull();
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(onViewModeChange).not.toHaveBeenCalled();
+    expect(onRequestFullHorizon).not.toHaveBeenCalled();
+    deck.dispose();
+    expect(hosts.windgramTools.firstElementChild).toBeNull();
+  });
+
+  it('mounts Windgram, Meteogram and Skew-T Sounding together and steps hours in lockstep', () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile });
+    const onFrame = vi.fn();
+    const onVisibleDaysChange = vi.fn();
+    const onSoundingAvailable = vi.fn();
+
+    const deck = mountLaunchDeck(hosts, { frames }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: frames.length, onFrame, onVisibleDaysChange, onSoundingAvailable,
+    });
+
+    expect(hosts.windgram.querySelector('svg.windgram')).not.toBeNull();
+    expect(hosts.meteogram.querySelector('svg')).not.toBeNull();
+    expect(hosts.sounding.querySelector('svg')).not.toBeNull();
+    expect(hosts.windgramKey.innerHTML).not.toBe('');
+    expect(hosts.meteogramKey.innerHTML).not.toBe('');
+    expect(hosts.soundingKey.innerHTML).not.toBe('');
+    expect(hosts.soundingHour.textContent).not.toBe('');
+    expect(onSoundingAvailable).toHaveBeenCalledWith(true);
+    expect(onVisibleDaysChange).toHaveBeenCalledWith([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)]);
+
+    deck.stepHour(1);
+    expect(onFrame).toHaveBeenCalledWith('f015');
+
+    deck.refresh({ frames }, {
+      point, frameId: 'f015', unitSystem: 'imperial', theme: 'navy', viewMode: '1d',
+      totalFrames: frames.length, onFrame, onVisibleDaysChange, onSoundingAvailable,
+    });
+    expect(hosts.windgram.querySelector('svg.windgram')?.getAttribute('data-wg-theme')).toBe('navy');
+    expect(hosts.meteogram.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
+    expect(hosts.sounding.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
+
+    deck.dispose();
+  });
+
+  it('requests full horizon in 1d mode when the active day only holds partial map frames', async () => {
+    const hosts = createHosts();
+    const full = fixture([10, 11, 12, 16, 19]);
+    const partialFrames = merged({ sample: full.sample, profile: full.profile }).slice(0, 3);
+    const onRequestFullHorizon = vi.fn();
+
+    const deck = mountLaunchDeck(hosts, { frames: partialFrames }, full.build, {
+      point, frameId: 'f011', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: 5, loading: false, onFrame: vi.fn(), onRequestFullHorizon,
+    });
+
+    await Promise.resolve();
+    expect(onRequestFullHorizon).toHaveBeenCalled();
+    deck.dispose();
+  });
+});

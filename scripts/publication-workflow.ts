@@ -3,14 +3,14 @@ import { appendFileSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { getProduct } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
+import { getProduct, type ModelDefinition } from '@av/contracts/models';
+import { MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import { buildIdentity } from '../apps/batch/src/identity.js';
 import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
 import { workflowAuthority, workflowContext, type PublicationAuthority } from '../apps/batch/src/authority.js';
 import { failureReason } from '../apps/batch/src/failure.js';
-import { cleanup, publish, readPointer, type CleanupSummary } from '../apps/batch/src/publication.js';
+import { assertUsefulHorizon, cleanup, publish, readPointer, SMOKE_VERIFY_RESERVE_MS, type CleanupSummary, type RecordedActivation } from '../apps/batch/src/publication.js';
 import { buildObjects } from '../apps/batch/src/publication-objects.js';
 import { getForecastProvider } from '../apps/batch/src/providers.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/source.js';
@@ -18,9 +18,11 @@ import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
 import { type ValidatedBuild } from '../apps/batch/src/validate.js';
+import { probeCandidate, recoverPublication, type Candidate } from './candidate-probe.js';
+import { confirmActivation } from './activation-confirm.js';
 import { apiHealth, ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { parseWorkflowEnv } from './workflow-env.js';
-import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
+import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal, systemClock, type WorkflowClock } from './forecast-control.js';
 import pRetry from 'p-retry';
 import * as z from 'zod';
 
@@ -76,11 +78,11 @@ type ForecastEvent = {
   | { event: 'forecast-published'; r2UploadWallMs?: number; casCommitWallMs?: number }
 );
 
-function logForecastEvent(authority: PublicationAuthority, started: number, detail: ForecastEvent): void {
+function logForecastEvent(authority: PublicationAuthority, started: number, detail: ForecastEvent, nowMs = Date.now()): void {
   const attempt = process.env.GITHUB_RUN_ATTEMPT;
   const entry = JSON.stringify({ model: authority.model, environment: authority.environment,
     runId: authority.runId, attempt: /^\d+$/.test(attempt ?? '') ? attempt : undefined, ...detail,
-    elapsedMs: Date.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024 });
+    elapsedMs: nowMs - started, peakRssBytes: process.resourceUsage().maxRSS * 1024 });
   if (detail.event === 'forecast-failure') console.error(entry);
   else console.log(entry);
 }
@@ -90,10 +92,10 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
   root: string; signal: AbortSignal; store: ObjectStorage; model: string;
   identifyBuild(buildId: string): void;
   commit(manifest: ManifestV5, path: string, resumedFromRun?: string, validated?: ValidatedBuild, options?: { deadlineAt?: string; receiptsOnly?: boolean; committedOnly?: boolean; publishNumericWind?: boolean }): Promise<void>;
-}) => Promise<T>, store?: ObjectStorage): Promise<T> {
+}) => Promise<T>, store?: ObjectStorage, clock: WorkflowClock = systemClock): Promise<T> {
   const { revision } = workflowContext();
   const authority = workflowAuthority(), root = 'output', controller = new AbortController(), storage = store ?? r2Storage();
-  const workflowStarted = Date.now();
+  const workflowStarted = clock.now();
   const abort = (): void => controller.abort(new Error('Publication interrupted'));
   process.once('SIGINT', abort); process.once('SIGTERM', abort);
   let publicationPath: string | undefined, committed = false, publicationAttempted = false;
@@ -102,53 +104,73 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
     const result = await work({ root, signal: controller.signal, store: storage, model: authority.model, identifyBuild(id) { buildId = id; }, async commit(manifest, path, resumedFromRun, validated, options) {
       buildId = manifest.buildId;
       phase = 'publish';
-      if (options?.deadlineAt && Date.now() >= Date.parse(options.deadlineAt)) throw new Error('Forecast publication deadline exceeded');
-      const signal = options?.deadlineAt ? AbortSignal.any([controller.signal, AbortSignal.timeout(Math.max(1, Date.parse(options.deadlineAt) - Date.now()))]) : controller.signal;
+      if (options?.deadlineAt && clock.now() >= Date.parse(options.deadlineAt)) throw new Error('Forecast publication deadline exceeded');
+      const signal = options?.deadlineAt ? AbortSignal.any([controller.signal, clock.timeout(Math.max(1, Date.parse(options.deadlineAt) - clock.now()))]) : controller.signal;
       signal.throwIfAborted();
       const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
       const budget = checkPerformance(manifest);
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
       // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
-      const health = await apiHealth(apiUrl, { signal, ...HEALTH_RETRY });
-      if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) {
-        throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
-      }
-      // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
-      const reader = health.readers?.[manifest.model];
-      if (reader === undefined) throw new Error(`The deployed API reports no reader for ${manifest.model}; deploy it, then resume this build`);
-      if (reader !== await readerDigest(getProduct(manifest.model)!)) {
-        throw new Error(`The deployed API reads ${manifest.model} builds differently from this publisher; deploy it, then resume this build`);
-      }
-      const started = Date.now(), validationReused = validated !== undefined;
+      const product = getProduct(manifest.model);
+      if (!product) throw new Error(`No forecast product for ${manifest.model}`);
+      await assertCompatibleApiReader(apiUrl, product, 'commit', signal);
+      const started = clock.now(), validationReused = validated !== undefined;
       publicationPath = join(dirname(path), 'publication.json');
       publicationAttempted = true;
       await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'publishing', publication: 'unconfirmed', buildId: manifest.buildId, resumedFromRun, startedAt: new Date(started).toISOString() }, null, 2));
       const timings: { r2UploadWallMs?: number; casCommitWallMs?: number } = {};
-      await publish(storage, root, manifest, { authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings });
+      let recordedActivation: RecordedActivation | undefined;
+      const context = { store: storage, authority, signal, apiBaseUrl: apiUrl.origin };
+      let candidate: Candidate | undefined;
+      await publish(storage, root, manifest, {
+        authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings,
+        preflight: async (manifest, entry, digest) => {
+          candidate = { manifest, entry, digest };
+          await probeCandidate(context, candidate);
+        },
+        onActivation(recorded) { recordedActivation = recorded; }
+      });
       committed = true;
-      await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'committed', publication: 'committed', buildId: manifest.buildId, resumedFromRun, elapsedMs: Date.now() - started, publicationWallMs: Date.now() - started, ...timings, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024, validationReused }, null, 2));
-      logForecastEvent(authority, started, { event: 'forecast-published', phase, buildId, publication: 'committed', ...timings });
+      const committedAt = clock.now();
+      await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'committed', publication: 'committed', buildId: manifest.buildId, resumedFromRun, ...(recordedActivation ? { epoch: recordedActivation.epoch, seq: recordedActivation.activation.seq } : {}), elapsedMs: committedAt - started, publicationWallMs: committedAt - started, ...timings, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024, validationReused }, null, 2));
+      logForecastEvent(authority, started, { event: 'forecast-published', phase, buildId, publication: 'committed', ...timings }, committedAt);
       // Record commit first; cancellation, serving or maintenance failure must never masquerade as failed publication.
       // Serving verification runs first so housekeeping can neither block nor delay the live check of the new build.
       let servingError: unknown, maintenanceError: unknown;
       const cancelled = (status: string) => ({ status, publication: 'committed', reason: 'cancelled-after-commit' });
       phase = 'serving';
       const servingPath = join(dirname(path), 'serving.json');
-      const smokeStarted = Date.now();
+      const smokeStarted = clock.now();
       if (signal.aborted) {
         await writeFile(servingPath, JSON.stringify({ ...cancelled('not-attempted'), model: manifest.model, buildId: manifest.buildId }, null, 2));
       } else {
         try {
-          await verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal });
-          await writeFile(servingPath, JSON.stringify({ status: 'verified', publication: 'committed', smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+          if (recordedActivation) {
+            const outcome = await confirmActivation({
+              store: storage, environment: authority.environment, model: manifest.model, recorded: recordedActivation,
+              apiBaseUrl: apiUrl.origin, signal, probe: () => verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal })
+            });
+            if (outcome.receiptError) console.warn(JSON.stringify({ event: 'activation-confirm-warning', model: manifest.model, buildId: manifest.buildId, error: outcome.receiptError }));
+            if (outcome.status === 'failed' || outcome.status === 'slow') throw outcome.probeError ?? new Error(`Activation confirmation ${outcome.status}`);
+            await writeFile(servingPath, JSON.stringify({ status: outcome.status, publication: 'committed', epoch: recordedActivation.epoch, seq: recordedActivation.activation.seq, smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+          } else {
+            await verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal });
+            await writeFile(servingPath, JSON.stringify({ status: 'verified', publication: 'committed', smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+          }
         } catch (error) {
           // Cancellation or the run deadline cut the check short; that is not evidence the build serves badly.
           // A check that only ran out of time on a slow reach is not evidence the build serves badly either: the run stays green
           // with a warning, and the hourly health probe reads the same routes.
           const slow = !signal.aborted && error instanceof ServingSlow;
           const record = signal.aborted ? { ...cancelled('not-attempted'), error: String(error) } : { status: slow ? 'slow' : 'failed', publication: 'committed', error: String(error) };
-          await writeFile(servingPath, JSON.stringify({ ...record, smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId }, null, 2)).catch(() => {});
+          let recovery;
+          if (!signal.aborted && !slow && recordedActivation && candidate) {
+            try { recovery = await recoverPublication(context, recordedActivation, candidate); }
+            catch (failure) { recovery = { failed: recordedActivation, status: 'unresolved', error: String(failure) }; }
+            if (recovery) console.error(JSON.stringify({ event: 'publication-recovery', model: manifest.model, ...recovery }));
+          }
+          await writeFile(servingPath, JSON.stringify({ ...record, recovery, smokeVerifyWallMs: clock.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId }, null, 2)).catch(() => {});
           if (slow) {
             const note = `Published ${manifest.buildId}; ${error.message}`.replace(/\s+/g, ' ');
             console.log(`::warning::${note.replaceAll('%', '%25')}`);
@@ -161,13 +183,13 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       } else {
         phase = 'maintenance';
         let summary: CleanupSummary | undefined;
-        const maintenanceStarted = Date.now();
+        const maintenanceStarted = clock.now();
         try {
           await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'running', publication: 'committed', summary: null, authority }, null, 2));
-          const deletedObjects = await cleanup(storage, manifest.model, authority, Date.now(), report => { summary = report; }, signal);
-          await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'complete', publication: 'committed', maintenanceWallMs: Date.now() - maintenanceStarted, deletedObjects, summary: summary ?? null, authority }, null, 2));
+          const deletedObjects = await cleanup(storage, manifest.model, authority, clock.now(), report => { summary = report; }, signal);
+          await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'complete', publication: 'committed', maintenanceWallMs: clock.now() - maintenanceStarted, deletedObjects, summary: summary ?? null, authority }, null, 2));
         } catch (error) {
-          await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'failed', publication: 'committed', maintenanceWallMs: Date.now() - maintenanceStarted, error: String(error), summary: summary ?? null, authority }, null, 2)).catch(() => {});
+          await writeFile(join(dirname(path), 'maintenance.json'), JSON.stringify({ status: 'failed', publication: 'committed', maintenanceWallMs: clock.now() - maintenanceStarted, error: String(error), summary: summary ?? null, authority }, null, 2)).catch(() => {});
           maintenanceError = error;
         }
       }
@@ -180,15 +202,16 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       signal.throwIfAborted();
     } });
     logForecastEvent(authority, workflowStarted, { event: 'forecast-stage', phase: operation, buildId,
-      publication: committed ? 'committed' : 'not-attempted', outcome: operation === 'plan' && result === null ? 'skipped' : 'complete' });
+      publication: committed ? 'committed' : 'not-attempted', outcome: operation === 'plan' && result === null ? 'skipped' : 'complete' }, clock.now());
     return result;
   } catch (error) {
     const publication = committed ? 'committed' : publicationAttempted ? 'unconfirmed' : 'not-attempted';
     const cancelled = controller.signal.aborted;
-    logForecastEvent(authority, workflowStarted, { event: 'forecast-failure', phase, buildId, publication, cancelled, error: failureReason(error) });
+    const failedAt = clock.now();
+    logForecastEvent(authority, workflowStarted, { event: 'forecast-failure', phase, buildId, publication, cancelled, error: failureReason(error) }, failedAt);
     try {
       await mkdir(root, { recursive: true });
-      await writeFile(join(root, 'failure.json'), JSON.stringify({ at: new Date().toISOString(), revision, authority, phase, publication, publicationPath, cancelled, error: String(error) }, null, 2));
+      await writeFile(join(root, 'failure.json'), JSON.stringify({ at: new Date(failedAt).toISOString(), revision, authority, phase, publication, publicationPath, cancelled, error: String(error) }, null, 2));
     } catch {}
     throw error;
   } finally {
@@ -251,14 +274,24 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
   }, store);
 }
 
-/** True when the API at `baseUrl` advertises `capability`; a `/healthz` unreadable after `HEALTH_RETRY` reads as false. */
-async function apiHasCapability(baseUrl: URL, capability: string, signal: AbortSignal): Promise<boolean> {
-  try { return (await apiHealth(baseUrl, { signal, ...HEALTH_RETRY })).capabilities?.includes(capability) ?? false; }
-  catch (error) { signal.throwIfAborted(); console.warn(String(error)); return false; }
+/** Verify the deployed API reads this manifest format and product. */
+async function assertCompatibleApiReader(apiUrl: URL, product: ModelDefinition, phase: 'plan' | 'commit', signal: AbortSignal): Promise<void> {
+  const planning = phase === 'plan', expected = await readerDigest(product);
+  const options = planning ? { signal, retries: 0 } : { signal, ...HEALTH_RETRY };
+  const next = planning ? 're-dispatch this forecast' : 'resume this build';
+  const check = async () => {
+    const health = await apiHealth(apiUrl, options);
+    const reader = health.readers?.[product.modelId];
+    if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds — deploy it, then ${next}`);
+    if (reader === undefined) throw new Error(`The deployed API reports no reader for ${product.modelId} — deploy it, then ${next}`);
+    if (reader !== expected) throw new Error(`The deployed API reads ${product.modelId} builds differently from this publisher — deploy it, then ${next}`);
+  };
+  // During deployment the old Worker can answer successfully. Share the planning retries across transport and reader checks.
+  return planning ? pRetry(check, { retries: HEALTH_RETRY.retries, minTimeout: HEALTH_RETRY.delayMs, factor: 1, maxRetryTime: 60_000, signal }) : check();
 }
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
-export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | null> {
+export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): Promise<BuildPlan | null> {
   return publicationWorkflow('plan', async ({ root, signal, store, model, identifyBuild }) => {
     const cacheDir = `.cache/${model}`;
     console.error(JSON.stringify({ phase: 'cycle-discovery', model, state: 'started' }));
@@ -277,13 +310,22 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
         return null;
       }
     }
+    const product = getProduct(model);
+    if (!product) throw new Error(`No forecast product for ${model}`);
+    const renderedEndHour = product.mapEndHour ?? product.frameHours.at(-1)!;
+    const renderedEndValidTime = new Date(Date.parse(cycle) + renderedEndHour * 3_600_000).toISOString();
+    assertUsefulHorizon(
+      { model, cycle, frames: [{ id: `f${String(renderedEndHour).padStart(3, '0')}`, validTime: renderedEndValidTime, intervalStart: renderedEndValidTime, intervalEnd: renderedEndValidTime }] },
+      nowMs + SMOKE_VERIFY_RESERVE_MS
+    );
     const { createForecastPlan } = await import('../apps/batch/src/parallel.js');
     const wholeDomain = configuredWholeDomain(model, process.env, store);
     const numericWind = parseWorkflowEnv(['AV_NUMERIC_WIND']).AV_NUMERIC_WIND;
-    // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
-    const coarseRaster = numericWind && await apiHasCapability(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, ARTIFACT_MAX_ZOOM_CAPABILITY, signal);
-    const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
-      ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
+    if (!numericWind) throw new Error('Forecast publication requires numeric map-data');
+    const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
+    await assertCompatibleApiReader(apiUrl, product, 'plan', signal);
+    const plan = await createForecastPlan(model, { out: root, cycle, signal, store, numericWind,
+      ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), ...(pinned?.forcingModel ? { forcingModel: pinned.forcingModel } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
     await writeFile(join(root, 'plan-metrics.json'), JSON.stringify({ planWallMs: Date.now() - Date.parse(plan.createdAt), rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024 }));
     return plan;
@@ -363,15 +405,15 @@ async function shardMetrics(shard: number): Promise<{ phasesMs?: Record<string, 
 }
 
 /** Only the complete, validated shard set can enter the existing publication protocol. */
-export async function finalizeAndPublish(store?: ObjectStorage): Promise<void> {
+export async function finalizeAndPublish(store?: ObjectStorage, clock: WorkflowClock = systemClock): Promise<void> {
   await publicationWorkflow('finalize', async ({ root, signal, store, model, identifyBuild, commit }) => {
     await assertPlannedModel(model);
     const { finalizeForecastBuild, readBuildPlan } = await import('../apps/batch/src/parallel.js');
     const plan = await readBuildPlan(join(root, 'plan.json'));
     identifyBuild(plan.buildId);
-    await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal));
+    await downloadForecastControlReceipts(store, root, plan, forecastPlanSignal(plan, signal, clock));
     await finalizeForecastBuild(join(root, 'plan.json'), { out: root, signal, store, onValidated: (validated, path) => commit(validated.manifest, path, undefined, validated, { deadlineAt: plan.deadlineAt, receiptsOnly: true, publishNumericWind: plan.numericWind }) });
-  }, store);
+  }, store, clock);
 }
 
 function record(value: unknown, name: string): Record<string, unknown> {
@@ -436,7 +478,7 @@ export async function assertV5ResumeIdentity(manifest: ManifestV5, plan: BuildPl
 }
 
 /** Revalidate an existing artifact under the same authority, without repeating acquisition or science. */
-export async function resumePublication(sourceRevision: string, store?: ObjectStorage): Promise<void> {
+export async function resumePublication(sourceRevision: string, store?: ObjectStorage, clock: WorkflowClock = systemClock): Promise<void> {
   await publicationWorkflow('resume', async ({ root, signal, store, model, identifyBuild, commit }) => {
     const runId = process.env.RESUME_RUN_ID;
     if (!/^\d+$/.test(runId ?? '')) throw new Error('Invalid resume workflow identity');
@@ -466,15 +508,15 @@ export async function resumePublication(sourceRevision: string, store?: ObjectSt
       throw new Error('Resume plan differs from the retained whole-domain manifest');
     }
     const planDeadline = Date.parse(plan.deadlineAt);
-    const committedOnly = Date.now() >= planDeadline;
+    const committedOnly = clock.now() >= planDeadline;
     if (committedOnly) {
       const pointer = (await readPointer(store, model, signal)).pointer;
       const retained = pointer?.retained.find(item => item.buildId === manifest.buildId);
       if (pointer?.latestBuildId !== manifest.buildId || retained?.manifestKey !== `builds/${model}/${manifest.buildId}/manifest.json` || retained.cycle !== manifest.cycle || retained.expiresAt !== manifest.expiresAt) throw new Error('Forecast publication deadline exceeded');
     }
-    const deadline = committedOnly ? Date.now() + 5 * 60_000 : planDeadline;
+    const deadline = committedOnly ? clock.now() + 5 * 60_000 : planDeadline;
     const deadlineAt = new Date(deadline).toISOString();
-    const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]);
+    const deadlineSignal = AbortSignal.any([signal, clock.timeout(Math.max(1, deadline - clock.now()))]);
     let receiptsOnly = false;
     try {
       for (const object of await buildObjects(root, manifest)) {
@@ -489,7 +531,7 @@ export async function resumePublication(sourceRevision: string, store?: ObjectSt
     await assertV5ResumeIdentity(manifest, plan, root, deadlineSignal, receiptsOnly);
     deadlineSignal.throwIfAborted();
     await commit(manifest, path, runId, undefined, { deadlineAt, receiptsOnly, committedOnly, publishNumericWind: plan.numericWind });
-  }, store);
+  }, store, clock);
 }
 
 /** Artifact names alone do not establish that a build came from the authorized publisher. */

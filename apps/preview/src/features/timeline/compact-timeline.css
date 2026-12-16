@@ -3,7 +3,7 @@
   .compact-timeline {
     display: contents;
     color: var(--av-text);
-    font: 12px/1 var(--av-font-sans);
+    font: 0.75rem/1 var(--av-font-sans);
   }
   .compact-timeline > * { user-select: none; }
 
@@ -21,15 +21,15 @@
     min-height: 28px;
     color: var(--av-text);
   }
-  .ct-date { flex: none; font-size: 13px; font-weight: 650; white-space: nowrap; }
+  .ct-date { flex: none; font-size: 0.81rem; font-weight: 650; white-space: nowrap; }
   /* UTC wraps onto a clipped second line when it does not fit whole. */
-  .ct-time { flex: 0 1 auto; overflow: hidden; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; height: 1lh; font-size: 19px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ct-time { flex: 0 1 auto; overflow: hidden; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; height: 1lh; font-size: 1.19rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .ct-time-local { flex: none; font-weight: 750; letter-spacing: -0.01em; }
-  .ct-time-utc { flex: none; color: var(--av-text-muted); font-size: 12px; font-weight: 550; }
+  .ct-time-utc { flex: none; color: var(--av-text-muted); font-size: 0.75rem; font-weight: 550; }
   /* Where `(04:00 UTC)` would wrap out of sight (timeline-view.ts measures it), it reads `04Z` (`data-utc-short`). */
   .ct-time[data-utc-short] .ct-time-utc { font-size: 0; }
-  .ct-time[data-utc-short] .ct-time-utc::after { content: attr(data-short); font-size: 11px; }
-  .ct-note { min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .ct-time[data-utc-short] .ct-time-utc::after { content: attr(data-short); font-size: 0.69rem; }
+  .ct-note { min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.78rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   /* The note takes the UTC time's place rather than adding a line, so the dock never changes height. */
   .ct-readout:has(.ct-note:not([hidden])) .ct-time-utc { display: none; }
   /* The note shortens before the selected time does. */
@@ -38,9 +38,9 @@
 
   /* Narrow phones: smaller readout type so date, time and UTC stay on one line beside Key and AGL/MSL. */
   @media (max-width: 400px) {
-    .ct-date { font-size: 12px; }
-    .ct-time { font-size: 17px; column-gap: 4px; }
-    .ct-time-utc { font-size: 11px; }
+    .ct-date { font-size: 0.75rem; }
+    .ct-time { font-size: 1.06rem; column-gap: 4px; }
+    .ct-time-utc { font-size: 0.69rem; }
     .ct-readout { column-gap: 6px; }
   }
   /* Enlarged day preview: shown while a touch is held on another day; left is set to the finger by script. */
@@ -63,7 +63,7 @@
   /* Opacity only, so the wait pulse stays on the compositor. */
   .ct-day-loupe-canvas[aria-busy] { animation: ct-loupe-wait 1.2s ease-in-out infinite alternate; }
   @keyframes ct-loupe-wait { from { opacity: 1; } to { opacity: 0.45; } }
-  .ct-day-loupe-title { display: block; padding: 6px 10px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
+  .ct-day-loupe-title { display: block; padding: 6px 10px; font-size: 0.81rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
 
   /* Day chips over the selected day's hours. --ct-days and --ct-gap lift the bubbles clear of the chips. */
   .ct-rail {
@@ -72,7 +72,7 @@
     --groove: color-mix(in srgb, var(--av-ink) 8%, var(--av-surface));
     grid-area: rail;
     display: grid;
-    grid-template-rows: var(--ct-days) 44px;
+    grid-template-rows: var(--ct-days) 34px;
     gap: var(--ct-gap);
     min-width: 0;
     position: relative;
@@ -87,7 +87,7 @@
     border-radius: 7px;
     background: var(--groove);
     color: var(--av-text-soft);
-    font-size: 11.5px;
+    font-size: 0.72rem;
     font-weight: 700;
     line-height: 20px;
     text-align: center;
@@ -101,7 +101,7 @@
   .ct-chip[data-selected] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: var(--av-shadow-raised); }
   .ct-chip[data-empty] { background: transparent; color: var(--av-text-faint); outline: 1px dashed var(--av-border); outline-offset: -1px; cursor: default; }
   /* Outlook chip: a hollow button with a solid border and a thin inset lane, apart from empty (dashed), loading (dimmed) and unavailable. */
-  .ct-chip[data-outlook] { box-sizing: border-box; padding: 0 0 6px; border: 1px solid var(--av-border); background: transparent; color: var(--av-text-soft); font: inherit; font-size: 11.5px; font-weight: 700; line-height: 18px; appearance: none; }
+  .ct-chip[data-outlook] { box-sizing: border-box; padding: 0 0 6px; border: 1px solid var(--av-border); background: transparent; color: var(--av-text-soft); font: inherit; font-size: 0.72rem; font-weight: 700; line-height: 18px; appearance: none; }
   .ct-chip[data-outlook]:hover { background: transparent; }
   @media (hover: hover) { .ct-chip[data-outlook]:hover { background: var(--av-surface-hover); } }
   /* The link to GFS's days: as wide as its label, no lane; dimmed while the rail is off. */
@@ -114,14 +114,14 @@
   .ct-chip[data-outlook] .ct-lane { left: 3px; right: 3px; bottom: 2px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--av-border) 60%, transparent); }
   /* The afternoon link, in the empty track of the day the map ends. */
   /* Sized to its label: the track around it still scrubs and the night cap stays clear. */
-  .ct-more { position: absolute; top: calc(var(--ct-days) + var(--ct-gap)); z-index: 2; box-sizing: border-box; overflow: hidden; height: 34px; padding: 0 6px; border: 0; background: none; color: var(--av-text-soft); font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .ct-more { position: absolute; top: calc(var(--ct-days) + var(--ct-gap)); z-index: 2; box-sizing: border-box; overflow: hidden; height: 34px; padding: 0 6px; border: 0; background: none; color: var(--av-text-soft); font: inherit; font-size: 0.72rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .ct-more::after { content: ' ›' / ''; }
   .ct-more[hidden] { display: none; }
   @media (hover: hover) { .ct-more:hover { color: var(--av-text); } }
   .ct-chip-label { display: block; overflow: hidden; }
   /* A changed outlook day: its direction, muted, in the corner. The name and title say it in words. The chip's
      aria-label is its name, so the glyph is never read and needs no alt text, which older Safari would drop the rule for. */
-  .ct-chip[data-shift]::after { content: attr(data-shift); position: absolute; top: 1px; right: 2px; color: var(--av-text-faint); font-size: 10px; line-height: 10px; pointer-events: none; }
+  .ct-chip[data-shift]::after { content: attr(data-shift); position: absolute; top: 1px; right: 2px; color: var(--av-text-faint); font-size: 0.63rem; line-height: 10px; pointer-events: none; }
   .ct-chip[data-shift][data-selected]::after { color: inherit; opacity: 0.75; }
   .ct-lane { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
   .ct-chip[data-selected] .ct-lane { left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 2px; }
@@ -130,13 +130,14 @@
 
   .ct-track {
     position: relative;
-    height: 44px;
+    height: 34px;
     min-width: 0;
     overflow: visible;
     cursor: pointer;
     touch-action: none;
     -webkit-touch-callout: none;
   }
+  .ct-track::before { content: ''; position: absolute; inset: -5px 0; }
   .ct-track[aria-disabled="true"] { cursor: default; }
   .ct-cells { position: absolute; inset: 0 0 auto; z-index: 1; height: 34px; }
   .ct-band, .ct-cap, .ct-cell { position: absolute; top: 0; box-sizing: border-box; height: 34px; border: 1px solid transparent; border-radius: 6px; }
@@ -149,7 +150,7 @@
     overflow: hidden;
     background: var(--swatch-bg, var(--groove));
     color: var(--swatch-ink, var(--av-text-soft));
-    font-size: 11.5px;
+    font-size: 0.72rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
@@ -162,15 +163,29 @@
 
   .ct-playhead, .ct-progress, .ct-loupe, .ct-ghost { position: absolute; pointer-events: none; }
   .ct-playhead {
-    z-index: 3;
-    top: 35px;
-    width: 8px;
-    height: 8px;
-    margin-left: -4px;
+    z-index: 5;
+    bottom: -3px;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
     border-radius: 50%;
     background: var(--av-playhead);
     box-shadow: 0 0 0 1.5px var(--av-surface);
     transition: transform 0.1s ease;
+  }
+  .ct-window { display: none; }
+  @media (max-width: 760px) {
+    .ct-window {
+      display: block;
+      position: absolute;
+      z-index: 3;
+      top: 2px;
+      height: 5px;
+      border: solid var(--av-ink);
+      border-width: 2px 2px 0;
+      border-radius: 3px 3px 0 0;
+      pointer-events: none;
+    }
   }
   .ct-playhead[hidden] { display: none; }
   .compact-timeline[data-scrubbing] .ct-playhead { transform: scale(1.22); }
@@ -184,7 +199,7 @@
     border-radius: var(--av-radius-pill);
     background: color-mix(in srgb, var(--av-text-strong) 95%, transparent);
     color: var(--av-surface-popover);
-    font-size: 11px;
+    font-size: 0.69rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -200,7 +215,7 @@
     border-radius: var(--av-radius-pill);
     background: color-mix(in srgb, var(--av-text-strong) 70%, transparent);
     color: var(--av-surface-popover);
-    font-size: 10.5px;
+    font-size: 0.66rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

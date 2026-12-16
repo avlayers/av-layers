@@ -5,9 +5,13 @@ import { pointAlong } from './route-model';
 
 /** Decoded tiles kept between edits; each is 512 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 8;
-/** A tile the host lacks: open sea, at 0 m. */
-const SEA = new Int16Array(0);
+/** Consecutive 404 fetches allowed per tile before treating it as absent until `releaseGround`. */
+const MAX_MISSING_ATTEMPTS = 2;
+/** Bounded negative cache of 404 attempt counts, separate from `tiles` so missing tiles never evict decoded ones. */
+const MAX_MISSING_KEYS = 64;
 const tiles = new Map<string, Promise<Int16Array | null>>();
+const missingAttempts = new Map<string, number>();
+let generation = 0;
 
 /**
  * Ground height (m MSL, NaN where unknown) at each point, from Terrarium tiles at the finest zoom a pack holds
@@ -16,9 +20,9 @@ const tiles = new Map<string, Promise<Int16Array | null>>();
 export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal): Promise<Float32Array> {
   const pixels = groundPixels(points);
   const keys = [...new Set(pixels.map(p => p.key))];
-  const decoded = new Map(await Promise.all(keys.map(async key => [key, await tile(key, signal)] as const)));
+  const decoded = new Map(await Promise.all(keys.map(async key => [key, await groundTile(key, signal)] as const)));
   const out = new Float32Array(points.length).fill(Number.NaN);
-  pixels.forEach((p, i) => { const data = decoded.get(p.key); if (data) out[i] = data === SEA ? 0 : data[p.y * SIZE + p.x]!; });
+  pixels.forEach((p, i) => { const data = decoded.get(p.key); if (data) out[i] = data[p.y * SIZE + p.x]!; });
   return out;
 }
 
@@ -37,6 +41,8 @@ export function groundPixels(points: readonly { lat: number; lon: number }[]): {
 export interface GroundEnvelope {
   /** The highest ground the line crosses within half an entry's spacing: what a ceiling must clear. */
   readonly high: Float32Array;
+  /** Highest terrain in the final half-spacing before the touchdown pixel. */
+  readonly approach?: { readonly atM: number; readonly m: number };
   /** The lowest ground there: what an airspace floor counts AGL from. */
   readonly low: Float32Array;
   /** Ground under the entry's own point. */
@@ -61,27 +67,33 @@ export async function groundEnvelope(points: readonly { lat: number; lon: number
   const midPixels = groundAt.map(atM => read(pointAlong(points, cumulative, atM))), turnpointPixels = points.map(read);
   const visits: { key: string; x: number; y: number; atM: number }[] = [];
   walk(points, cumulative, n, (px, py, atM) => { const at = pixelIn(px, py, n); keys.add(at.key); visits.push({ ...at, atM }); });
-  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await tile(key, signal)] as const)));
+  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await groundTile(key, signal)] as const)));
   let failed = false;
   const height = ({ key, x, y }: { key: string; x: number; y: number }) => {
     const data = decoded.get(key);
     if (!data) { failed = true; return NaN; }
-    return data === SEA ? 0 : data[y * SIZE + x]!;
+    return data[y * SIZE + x]!;
   };
   const mid = Float32Array.from(midPixels, height), high = Float32Array.from(mid), low = Float32Array.from(mid), count = groundAt.length;
   const step = count > 1 ? length / (count - 1) : 0;
-  for (const visit of visits) {
+  const goal = turnpointPixels.at(-1)!;
+  const lastApproach = visits.findLastIndex(p => p.x !== goal.x || p.y !== goal.y || p.key !== goal.key);
+  let approach: GroundEnvelope['approach'];
+  for (let i = 0; i < visits.length; i++) {
+    const visit = visits[i]!;
     const m = height(visit);
+    if (i <= lastApproach && visit.atM >= length - step / 2 && (!approach || m > approach.m || Number.isNaN(m))) {
+      approach = { atM: visit.atM, m };
+    }
     // The entries whose half-spacing holds this pixel; one on a boundary counts for both, a route with no length for all.
     const from = step > 0 ? Math.max(0, Math.ceil(visit.atM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.atM / step + 0.5 + 1e-9)) : count - 1;
     for (let j = from; j <= to; j++) {
       // NaN sticks: an entry with any unknown pixel is unknown.
-      if (Number.isNaN(m) || Number.isNaN(high[j]!)) { high[j] = low[j] = NaN; continue; }
-      if (m > high[j]!) high[j] = m;
-      if (m < low[j]!) low[j] = m;
+      high[j] = Math.max(high[j]!, m);
+      low[j] = Math.min(low[j]!, m);
     }
   }
-  return { high, low, mid, turnpoints: Float32Array.from(turnpointPixels, height), failed };
+  return { high, low, mid, approach, turnpoints: Float32Array.from(turnpointPixels, height), failed };
 }
 
 /** How many tiles the route's line crosses at `zoom`. */
@@ -110,7 +122,11 @@ function walk(points: readonly { lat: number; lon: number }[], cumulative: reado
       let t1 = k / steps, p1 = at(t1);
       while (Math.max(Math.abs(p1.px - p0.px), Math.abs(p1.py - p0.py)) > 1 && t1 - t0 > 1e-9) { t1 = (t0 + t1) / 2; p1 = at(t1); }
       const atM = from + span * t1;
-      if (p1.px !== p0.px && p1.py !== p0.py) { visit(p1.px, p0.py, atM); visit(p0.px, p1.py, atM); }
+      if (p1.px !== p0.px && p1.py !== p0.py) {
+        // The two cells clipped on the final step precede touchdown.
+        const cornerM = t1 === 1 && leg === points.length - 2 ? from + span * (t0 + t1) / 2 : atM;
+        visit(p1.px, p0.py, cornerM); visit(p0.px, p1.py, cornerM);
+      }
       visit(p1.px, p1.py, atM);
       t0 = t1; p0 = p1;
       if (t1 < k / steps) k--;
@@ -129,9 +145,11 @@ function pixelIn(px: number, py: number, n: number) {
   return { key: `${zoom}/${Math.floor(x / SIZE)}/${Math.floor(y / SIZE)}`, x: x % SIZE, y: y % SIZE };
 }
 
-/** Frees decoded tiles when the planner closes. */
+/** Frees decoded tiles and missing-tile retry state when the planner closes. */
 export function releaseGround(): void {
+  generation += 1;
   tiles.clear();
+  missingAttempts.clear();
 }
 
 function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
@@ -141,29 +159,43 @@ function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
   return { key: `${zoom}/${Math.floor(px / SIZE)}/${Math.floor(py / SIZE)}`, x: px % SIZE, y: py % SIZE };
 }
 
-function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
+/** Shared Terrarium z/x/y tile in whole metres MSL, or null where unavailable. */
+export function groundTile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
   const cached = tiles.get(key);
   if (cached) { lruSet(tiles, key, cached, MAX_TILES); return cached; }
+  const misses = missingAttempts.get(key) ?? 0;
+  if (misses >= MAX_MISSING_ATTEMPTS) {
+    lruSet(missingAttempts, key, misses, MAX_MISSING_KEYS);
+    return Promise.resolve(null);
+  }
   if (signal.aborted) return Promise.resolve(null);
   const [z, x, y] = key.split('/');
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
+  const gen = generation;
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
   const load = fetch(url, { mode: 'cors', priority: 'low' } as RequestInit).then(async response => {
-    // A missing tile is open sea: the host covers all land to zoom 12, and the service worker answers 404 only finer
-    // than a pack's zoom, which this never reads. Any other failure is read again on the next edit.
-    if (response.status === 404) return SEA;
-    if (!response.ok) { tiles.delete(key); return null; }
+    if (response.status === 404) {
+      if (tiles.get(key) === load) tiles.delete(key);
+      // Bound retries for genuinely absent open-ocean tiles while letting transient 404s recover.
+      if (gen === generation) lruSet(missingAttempts, key, (missingAttempts.get(key) ?? 0) + 1, MAX_MISSING_KEYS);
+      return null;
+    }
+    if (!response.ok) { if (tiles.get(key) === load) tiles.delete(key); return null; }
     const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(SIZE, SIZE) : Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
     const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-    if (!context) return null;
+    if (!context) { bitmap.close(); if (tiles.get(key) === load) tiles.delete(key); return null; }
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
     const rgba = context.getImageData(0, 0, SIZE, SIZE).data, heights = new Int16Array(SIZE * SIZE);
-    // Whole metres; the sea floor reads as the sea surface: a pilot's ground is never below 0 m.
-    for (let i = 0; i < heights.length; i++) heights[i] = Math.max(0, rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32768);
+    // Whole metres; preserves below-sea-level land basins (e.g. Death Valley, Dead Sea) while reading ocean bathymetry as 0 m.
+    for (let i = 0; i < heights.length; i++) {
+      const m = rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32768;
+      heights[i] = m < -500 ? 0 : m;
+    }
+    if (gen === generation) missingAttempts.delete(key);
     return heights;
-  }).catch(() => { tiles.delete(key); return null; });
+  }).catch(() => { if (tiles.get(key) === load) tiles.delete(key); return null; });
   lruSet(tiles, key, load, MAX_TILES);
   return load;
 }

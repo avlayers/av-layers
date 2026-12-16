@@ -1,13 +1,14 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { PinnedBuild, PointCardValues, PointHorizon, UnitSystem } from '@av/client';
+import type { GeoPoint, PinnedBuild, PointCardValues, PointHorizon, UnitSystem } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
 import { DEFAULT_CHART_THEME } from '../themes/windgram';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
+import type { ParentRequest } from '../features/point/parent-forecast';
 import type { PointHour } from '../features/point/point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
 import type { LayerOption } from '../features/forecast/forecast-model';
@@ -43,6 +44,7 @@ export interface PreviewIntent {
   readonly windPaused: boolean;
   readonly windHeight: WindHeight;
   readonly fixedWindHeight: number;
+  readonly fixedMslWindHeight?: number;
   readonly pointHorizon: PointHorizon;
   readonly pointViewMode: PointViewMode;
   /** Chart theme for the Windgram and the route section. Kept in the browser, not the link. */
@@ -64,9 +66,13 @@ interface ForecastView {
   readonly expired: boolean;
   readonly mapReady: boolean;
   readonly mapFailed: boolean;
+  readonly atMinZoom?: boolean;
+  readonly atMaxZoom?: boolean;
   readonly layers: readonly LayerOption[];
   /** IANA zone of the map clock: the map centre's civil zone, or the browser's before the camera follows a place. */
   readonly timeZone: string;
+  /** True when the map clock fell back to UTC because timezone lookup was unavailable. */
+  readonly timeZoneFallback?: boolean;
   readonly mapCenter: { readonly lat: number; readonly lng: number } | null;
 }
 
@@ -78,6 +84,7 @@ interface WindView {
 }
 
 interface PointView {
+  readonly at?: GeoPoint | null;
   readonly open: boolean;
   readonly location: string;
   readonly detailLocation?: string;
@@ -94,6 +101,7 @@ interface PointView {
   readonly full?: boolean;
   /** The selected hour's values on the card; null while they load. */
   readonly card?: PointCardValues | null;
+  readonly parent?: Pick<ParentRequest, 'api' | 'point'> | null;
   /** The card's hour, which shows on the map's clock like the dock's. */
   readonly validMs?: number | null;
   /** The series failed before any value arrived. */
@@ -114,6 +122,8 @@ interface LocationView {
 
 interface NoticeView {
   readonly error: string;
+  /** Optional action link shown in the error toast (e.g. standalone launches on WebGL2 failure). */
+  readonly errorLink?: { readonly href: string; readonly label: string } | null;
   readonly horizon: string;
   /** A short note on why a shortcut did nothing; clears itself. */
   readonly hint: string;
@@ -240,7 +250,14 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     wind(update) { applyPatch(wind, update); },
     point(update) { applyPatch(point, update); },
     location(update) { applyPatch(location, update); },
-    notices(update) { applyPatch(notices, update); }
+    notices(update) {
+      applyPatch(
+        notices,
+        'error' in update && !('errorLink' in update) && notices.value.errorLink != null
+          ? { ...update, errorLink: null }
+          : update
+      );
+    }
   };
 
   return {

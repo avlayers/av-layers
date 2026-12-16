@@ -42,6 +42,7 @@ export function buildViewportSpawnDistribution(
     const row = r * field.cols;
     for (let c = c0; c <= c1; c++) {
       const idx = row + c;
+      if (!field.valid[idx]) continue;
       const v = field.mmh[idx]!;
       if (v >= MIN_RAIN_MMH) {
         const w = weights ? weights[idx]! : mmhWeight(v);

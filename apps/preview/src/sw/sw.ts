@@ -3,26 +3,28 @@
 import { setCacheNameDetails } from 'workbox-core';
 import { getCacheKeyForURL, matchPrecache, precache } from 'workbox-precaching';
 import { SHELL_CACHE_PARTS } from '../features/packs/pack-flag';
-import { clearPackStore, openPackStore, PACK_CHANNEL, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
+import { clearPackStore, openPackStore, PACK_DATABASE, type PackStore } from '../features/packs/pack-store';
+import { PACK_CHANNEL } from '../platform/discovery';
 import { createHeldResponder } from './held';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
-const SHELL = '/index.html', SHELL_WAIT_MS = 2_500, KILL_DELAY_MS = 2_000;
+const SHELL = '/index.html', KILL_DELAY_MS = 2_000;
 setCacheNameDetails(SHELL_CACHE_PARTS);
 precache(self.__WB_MANIFEST);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
-const held = createHeldResponder({ store: () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; }), caches, fetch: (input, init) => fetch(input, init) });
+const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
+const held = createHeldResponder({ store: open, caches, fetch: (input, init) => fetch(input, init) });
 new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
 
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
-  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
+  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.disable().catch(() => {})]));
 });
 
-// The page asks a waiting worker to take over while it is hidden (worker-control.ts), then reloads into the new shell.
+// The page asks a waiting worker to take over at startup or while hidden (worker-control.ts), then reloads into the new shell.
 // Only once no other window is in front: the old shell's lazy files go with the old worker.
 self.addEventListener('message', event => {
   if (event.data !== 'skip-waiting') return;
@@ -45,7 +47,7 @@ async function killSwitch(): Promise<void> {
     off = true;
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
     try {
-      const db = await (store ??= openPackStore(() => { store = undefined; }));
+      const db = await open();
       await clearPackStore(db);
       await held.refresh();
       db.close(); store = undefined;
@@ -57,17 +59,13 @@ async function killSwitch(): Promise<void> {
   } catch { /* unreachable or not JSON: the worker stays */ }
 }
 
-/** The page from the network, so a deploy shows on the next load; the precached shell on a network failure, a 5xx or after `SHELL_WAIT_MS`. */
-async function shell(event: FetchEvent): Promise<Response> {
-  const network = (async () => (await event.preloadResponse as Response | undefined) ?? fetch(event.request))();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const response = await Promise.race([network, new Promise<null>(resolve => { timer = setTimeout(resolve, SHELL_WAIT_MS, null); })]);
-    // Redirects (opaque to the worker) and client errors are the server's answer.
-    if (response && (response.type === 'opaqueredirect' || response.status < 500)) return response;
-  } catch { /* offline or unreachable */ }
-  finally { clearTimeout(timer); }
-  return (await matchPrecache(SHELL).catch(() => undefined)) ?? network;
+/**
+ * The precached shell matched to this worker's hashed assets, falling back to the network only on a precache miss.
+ * New deploys install a new worker in the background and activate via `worker-control.ts`, never overwriting this
+ * worker's precached page in place.
+ */
+async function shell(request: Request): Promise<Response> {
+  return (await matchPrecache(SHELL).catch(() => undefined)) ?? fetch(request);
 }
 
 self.addEventListener('fetch', event => {
@@ -80,16 +78,23 @@ self.addEventListener('fetch', event => {
     return;
   }
   // Basemap, terrain and font hosts, and the app's own launch and airspace files: stored copies while a pack is held.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/sites/') || url.pathname.startsWith('/airspace/')) {
+  if (url.origin !== self.location.origin || /^\/(sites|airspace)\//.test(url.pathname)) {
     if (request.mode !== 'navigate' && held.holdsAsset(request.url)) event.respondWith(held.asset(request));
     return;
   }
   if (request.mode === 'navigate') {
-    if (url.pathname !== '/' && url.pathname !== SHELL) return;
-    const page = shell(event);
+    const wait = () => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)).then(killSwitch);
+    const launch = /^\/launches\/(?:[\da-z-]+|(?:@|%40)-?\d+(?:\.\d+)?(?:,|%2c)-?\d+(?:\.\d+)?)\/?$/i.test(url.pathname);
+    if (!launch && url.pathname !== '/' && url.pathname !== SHELL) {
+      event.waitUntil(wait());
+      return;
+    }
+    const page = launch
+      ? fetch(request).catch(async error => { const cached = await matchPrecache('/launches.html'); if (!cached) throw error; return cached; })
+      : shell(request);
     event.respondWith(page);
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
-    event.waitUntil(page.then(() => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)), () => {}).then(killSwitch));
+    event.waitUntil(page.then(wait, wait));
   } else if (getCacheKeyForURL(url.pathname)) {
     event.respondWith(matchPrecache(url.pathname).catch(() => undefined).then(hit => hit ?? fetch(request)));
   }

@@ -41,9 +41,9 @@ vi.mock('./validate.js', async importOriginal => {
     const result = await actual.validateBuild(...args); metricsHooks.afterValidate?.(); return result;
   } };
 });
-vi.mock('./raster-pool.js', async importOriginal => ({
-  ...await importOriginal<typeof import('./raster-pool.js')>(),
-  rasterWorkerCount: () => 0
+vi.mock('./ts-worker.js', async importOriginal => ({
+  ...await importOriginal<typeof import('./ts-worker.js')>(),
+  deriveWorkerCount: () => 0
 }));
 const terrainReader = vi.hoisted(() => ({
   opened: 0, close() {},
@@ -114,7 +114,7 @@ describe('whole-domain parallel receipt integrity', () => {
     const storage = new TerrainTestStorage(), catalogRef = seedTerrainCatalog(storage), fine = fineCoverage();
     const description = describeSparseCoverage(fine, wholeProduct);
     const wholeDomain = { storage, catalogRef, fine: { mask: fine, descriptor: description.descriptor, bytes: description.bytes, hash: description.hash } };
-    plan = await createBuildPlan({ out: receiptRoot, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: source.provider, wholeDomain, shards: 2 });
+    plan = await createBuildPlan({ out: receiptRoot, cycle: CYCLE, product: wholeProduct, mask: wholeMask, provider: source.provider, wholeDomain, shards: 2, numericWind: true });
     for (let shard = 0; shard < plan.groups.length; shard++) {
       await buildShard({ plan, shard, out: receiptRoot, product: wholeProduct, mask: wholeMask, provider: source.provider });
     }
@@ -148,7 +148,8 @@ describe('whole-domain parallel receipt integrity', () => {
     finally { clock.mockRestore(); }
     expect(manifest.version).toBe(5);
     expect(manifest.layers).toContain('precip-rate');
-    expect(manifest.artifacts.map(artifact => artifact.layer)).toEqual(manifest.frames.flatMap(() => ['usable-lift-msl', 'usable-lift-agl']));
+    expect(manifest.artifacts).toEqual([]);
+    expect(manifest.mapData).toBeDefined();
     expect(manifest.metrics.phasesMs).toMatchObject({ preparationMs: plan.preparation!.elapsedMs, assemblyMs: expect.any(Number), validateMs: expect.any(Number) });
     const phases = manifest.metrics.phasesMs as { assemblyMs: number; validateMs: number };
     expect(phases.assemblyMs).toBeGreaterThanOrEqual(25);
@@ -263,12 +264,7 @@ describe('whole-domain parallel receipt integrity', () => {
     ['provenance-duplicate', receipt => { receipt.provenance.push(structuredClone(receipt.provenance[0]!)); }, /provenance/],
     ['provenance-hour', receipt => { receipt.provenance[0]!.hour += 1; }, /provenance/],
     ['provenance-key', receipt => { receipt.provenance[0]!.key = 'builds/other/provenance/f002.json'; }, /provenance/],
-    ['artifact-missing', receipt => { receipt.artifacts.pop(); }, /artifact count/],
-    ['artifact-duplicate', receipt => { receipt.artifacts.push(structuredClone(receipt.artifacts[0]!)); }, /artifact count/],
-    ['artifact-order', receipt => { receipt.artifacts.reverse(); }, /artifact record/],
-    ['artifact-key', receipt => { receipt.artifacts[0]!.tilesKey = 'builds/tampered/tampered/x.pmtiles'; }, /artifact record/],
-    ['artifact-layer', receipt => { receipt.artifacts[0]!.layer = receipt.artifacts[1]!.layer; }, /artifact record/],
-    ['artifact-frame', receipt => { receipt.artifacts[0]!.frame = 'f999'; }, /artifact record/],
+    ['artifact-extra', receipt => { receipt.artifacts.push({ layer: 'usable-lift-msl', frame: 'f002', tilesKey: 'builds/tampered/tampered/x.pmtiles', tilesSha256: 'a'.repeat(64) }); }, /artifacts/],
     ['metric-frames', receipt => { receipt.metrics.frames = { f999: {} }; }, /metric frames/],
     ['surface-missing', receipt => { receipt.surfaces.pop(); }, /surface set/],
     ['surface-duplicate', receipt => { receipt.surfaces = [receipt.surfaces[0]!, structuredClone(receipt.surfaces[0]!)]; }, /surface set/],

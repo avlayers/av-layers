@@ -21,7 +21,7 @@ interface SiteSearchProps {
 }
 
 /** Each mark's style name and words: read after the name by screen readers, and the hover title. */
-const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' }, [FIT_OFF]: { name: 'off', words: 'Wind off' }, [FIT_SOAR]: { name: 'soar', words: 'Soarable' } };
+const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Check' }, [FIT_OFF]: { name: 'off', words: 'Wind off' }, [FIT_SOAR]: { name: 'soar', words: 'Soarable' } };
 
 const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}°`;
 
@@ -73,8 +73,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const marksVersion = open ? siteMarksVersion.value : 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `marksVersion` re-reads marks that `onMarks` holds outside React
   const marks = useMemo(() => open ? onMarks() : null, [open, marksVersion, onMarks]);
-  const markOf = (hit: SiteHit) => hit.name && marks ? marks.mark(hit) : 0;
-  const hazardOf = (hit: SiteHit) => hit.name ? marks?.hazard?.(hit) ?? null : null;
+  const markOf = (hit: SiteHit) => hit.name && !hit.place && marks ? marks.mark(hit) : 0;
+  const hazardOf = (hit: SiteHit) => hit.name && !hit.place ? marks?.hazard?.(hit) ?? null : null;
   const hourGroup = marks ? groups.find(group => group.hits.some(hit => markOf(hit) || hazardOf(hit))) : undefined;
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
   const pick = (index: number) => {
@@ -84,7 +84,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   // A failed index says so and offers to try again, also beside the matches loaded map tiles still give.
   const lost = mine === 'none' && nearMe, retry = !loading && failed && !lost;
   const status = lost ? 'Location unavailable' : retry ? "Couldn't load launches"
-    : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
+    : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch or place found')
     : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : '';
   useEffect(() => { if (open) box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, chosen]);
   let row = 0;
@@ -92,7 +92,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   return (
     <div id="site-search" class="site-search" ref={box}>
       <button
-        id="site-search-open" class="site-search-open rail-button glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
+        id="site-search-open" class="site-search-open rail-button glass" ref={opener} type="button" aria-label="Search launches, towns, or coordinates" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
         onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
       >
         <Glyph id="search" width={18} height={18} />
@@ -100,9 +100,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
       {open ? (
         <div id="site-search-panel" class="site-search-panel pop-body">
           <input
-            ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
+            ref={input} type="search" role="combobox" aria-label="Search launches, towns, or coordinates" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
-            placeholder="Launch or place" value={query}
+            placeholder="Launch, town, or coordinates" value={query}
             onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); asked.current++; }}
             onKeyDown={event => {
               if (event.isComposing) return;
@@ -115,20 +115,20 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
               }
             }}
           />
-          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
+          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches and places" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
             {groups.map(group => (
               <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, ${marks!.hour}` : group.title}>
                 <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · {marks!.hour}</span> : null}</p>
                 {group.hits.map(hit => {
-                  const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', shown = MARKS[markOf(hit)], hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null;
+                  const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null, shown = warning ? undefined : MARKS[markOf(hit)];
                   return (
                     <button
                       key={index} id={`site-result-${index}`} type="button" role="option" tabIndex={-1} aria-selected={index === chosen}
                       class="site-result" onPointerMove={() => setActive(index)} onClick={() => pick(index)}
                     >
                       <span class="site-result-name">
-                        {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
-                        {warning ? <span class="site-result-hazard" data-hazard={hazard} role="img" aria-label={warning} title={warning}>{hazard === 'hazard' ? <Glyph id="warn" width={12} height={12} /> : '◌'}</span> : null}
+                        {hit.name && !hit.place ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
+                        {warning ? <span class="site-result-hazard" data-hazard={hazard} role="img" aria-label={warning} title={warning}>{hazard === 'hazard' ? <Glyph id="warn" width={12} height={12} /> : '?'}</span> : null}
                         {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}<small>{place || '\u00a0'}</small>
                       </span>
                       <span class="site-result-away">{formatAway(hit, units)}</span>

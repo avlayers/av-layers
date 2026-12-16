@@ -3,15 +3,18 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Environment } from '@av/contracts/models';
+import { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson } from '@av/contracts';
+import { getProduct, type Environment } from '@av/contracts/models';
 import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
-import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
+import { seriesWorkflowAuthority, workflowAuthority, type PublicationAuthority } from '../apps/batch/src/authority.js';
+import type { RecordedActivation } from '../apps/batch/src/publication.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
-import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
+import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials, type ObjectStorage } from '../apps/batch/src/storage.js';
+import { confirmActivation } from './activation-confirm.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
+import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -27,7 +30,15 @@ export interface PublicationEnvironment {
 const wranglerSchema = z.object({ env: z.record(z.string(), z.object({
   name: z.string().optional(), r2_buckets: z.array(z.object({ binding: z.string(), bucket_name: z.string() })).optional() })).optional() });
 const workerDeploymentSchema = z.object({ versions: z.array(z.object({ version_id: z.string().min(1), percentage: z.number() })) });
-const pagesProjectSchema = z.object({ success: z.literal(true), result: z.object({ name: z.string(), production_branch: z.string(), subdomain: z.string() }) });
+const pagesDeployment = z.object({
+  id: z.string().regex(/^[\w-]+$/), environment: z.string(),
+  deployment_trigger: z.object({ metadata: z.object({ commit_message: z.string().optional() }) }),
+  latest_stage: z.object({ status: z.string() })
+});
+const pagesProjectSchema = z.object({ success: z.literal(true), result: z.object({
+  name: z.string(), production_branch: z.string(), subdomain: z.string(),
+  canonical_deployment: pagesDeployment.nullable(), latest_deployment: pagesDeployment.nullish()
+}) });
 
 /** Deployment and publication use the same checked-in destination definitions as Wrangler. */
 export function loadWranglerConfig(path = fileURLToPath(new URL('../apps/api/wrangler.json', import.meta.url))): WranglerConfig {
@@ -40,12 +51,15 @@ export function loadWranglerConfig(path = fileURLToPath(new URL('../apps/api/wra
   return { staging: read('staging'), production: read('production') };
 }
 
+function workerOrigin(url: URL, workerName: string) {
+  if (url.hostname.endsWith('.workers.dev') && !url.hostname.startsWith(`${workerName}.`)) throw new Error(`API_BASE_URL must name Worker ${workerName}`);
+  return url.origin;
+}
+
 export function validateCiEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): CiEnvironment {
   const { TARGET_ENV: targetEnv, CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: apiToken, PAGES_PROJECT_NAME: pagesProjectName, API_BASE_URL: url }
     = parseWorkflowEnv(['TARGET_ENV', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN', 'PAGES_PROJECT_NAME', 'API_BASE_URL'], env);
-  const workerName = config[targetEnv].name;
-  if (url.hostname.endsWith('.workers.dev') && !url.hostname.startsWith(`${workerName}.`)) throw new Error(`API_BASE_URL must name Worker ${workerName}`);
-  return { targetEnv, accountId, apiToken, pagesProjectName, apiBaseUrl: url.origin };
+  return { targetEnv, accountId, apiToken, pagesProjectName, apiBaseUrl: workerOrigin(url, config[targetEnv].name) };
 }
 
 export function validatePublicationEnvironment(env: NodeJS.ProcessEnv, config = loadWranglerConfig()): PublicationEnvironment {
@@ -65,16 +79,36 @@ export function validateShardEnvironment(env: NodeJS.ProcessEnv, config = loadWr
   return { targetEnv, accountId, r2Bucket: config[targetEnv].bucket, credentialKey };
 }
 
-/** Query the canonical Pages hostname, including Cloudflare's possible collision suffix. */
-export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeof fetch = fetch): Promise<{ url: string }> {
-  const response = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${env.accountId}/pages/projects/${env.pagesProjectName}`, {
-    headers: { authorization: `Bearer ${env.apiToken}` }, signal: AbortSignal.timeout(30_000)
+async function pagesRequest(env: CiEnvironment, fetchImpl: typeof fetch, rollback?: string) {
+  const path = rollback ? `/deployments/${encodeURIComponent(rollback)}/rollback` : '';
+  const response = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${env.accountId}/pages/projects/${env.pagesProjectName}${path}`, {
+    method: rollback ? 'POST' : 'GET', redirect: 'error', headers: { authorization: `Bearer ${env.apiToken}` }, signal: AbortSignal.timeout(30_000)
   });
-  if (!response.ok) { await response.body?.cancel(); throw new Error(`Reading Pages project failed with status ${response.status}`); }
-  const body = pagesProjectSchema.safeParse(JSON.parse(new TextDecoder().decode(await readResponseBytes(response))));
+  if (!response.ok) { await response.body?.cancel(); throw new Error(`Pages project returned status ${response.status}`); }
+  return JSON.parse(new TextDecoder().decode(await readResponseBytes(response))) as unknown;
+}
+
+/** Read the active production deployment. A preview can be newer. */
+export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeof fetch = fetch) {
+  const body = pagesProjectSchema.safeParse(await pagesRequest(env, fetchImpl));
   const project = body.data?.result;
   if (!project || project.name !== env.pagesProjectName || project.production_branch !== 'main' || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.pages\.dev$/.test(project.subdomain)) throw new Error('Pages project must match the configured name, main branch and canonical pages.dev hostname');
-  return { url: `https://${project.subdomain}` };
+  const active = project.canonical_deployment, latest = project.latest_deployment;
+  if (active && active.environment !== 'production') throw new Error('Invalid canonical Pages deployment');
+  return {
+    url: `https://${project.subdomain}`, id: active?.id ?? null, revision: active?.deployment_trigger.metadata.commit_message,
+    latest: latest?.environment === 'production' ? {
+      id: latest.id, status: latest.latest_stage.status, revision: latest.deployment_trigger.metadata.commit_message
+    } : undefined
+  };
+}
+
+const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
+export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
+
+/** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
+export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string): string[] {
+  return targetEnv === 'production' ? [pagesUrl, PRODUCTION_PAGES_URL] : [pagesUrl];
 }
 
 export function deploymentMarker(expectedDeploymentId: string): string {
@@ -96,12 +130,17 @@ export async function verifyPagesRevision(options: RetryOptions & {
     if (!/(?:^|;)\s*frame-ancestors 'none'/.test(policy) || !connect.includes(new URL(options.apiBaseUrl).origin)) {
       throw new Error('served HTML lacks the Content-Security-Policy for this API');
     }
-    const script = /\/assets\/[^"'\s]+\.js/.exec(html)?.[0];
-    if (!script) throw new Error('served HTML references no /assets/*.js bundle');
-    const asset = await (options.fetchImpl ?? fetch)(new URL(script, options.url), { signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
-    await asset.body?.cancel();
-    if (!asset.ok) throw new Error(`asset status ${asset.status}`);
-    if (!asset.headers.get('cache-control')?.includes('immutable')) throw new Error('hashed assets are not served immutable');
+    if (response.headers.get('referrer-policy')?.trim().toLowerCase() !== 'strict-origin-when-cross-origin') {
+      throw new Error('served HTML lacks Referrer-Policy: strict-origin-when-cross-origin');
+    }
+    const assets = new Set(html.match(/\/assets\/[\w.-]+\.(?:js|css)\b/g));
+    if (![...assets].some(path => path.endsWith('.js'))) throw new Error('served HTML references no /assets/*.js bundle');
+    for (const path of assets) {
+      const asset = await (options.fetchImpl ?? fetch)(new URL(path, options.url), { method: 'HEAD', signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
+      await asset.body?.cancel();
+      if (!asset.ok || asset.headers.get('content-type')?.includes('text/html')) throw new Error(`asset ${path} status ${asset.status}`);
+      if (!asset.headers.get('cache-control')?.includes('immutable')) throw new Error('hashed assets are not served immutable');
+    }
   }, options);
 }
 
@@ -169,6 +208,140 @@ export async function deployApi(environment: Environment, steps: ApiDeploySteps)
   }
 }
 
+type Pages = Awaited<ReturnType<typeof verifyPagesProduction>>;
+
+interface PairSteps extends Omit<ApiDeploySteps, 'deploy'> {
+  deploy(): Promise<string>;
+  pages(): Promise<Pages>;
+  revision(): Promise<string>;
+  compatible(revision: string, local: boolean): Promise<void>;
+  promote(): Promise<void>;
+  verifyPages(revision: string): Promise<void>;
+  restore(id: string): Promise<void>;
+  superseded(): Promise<boolean>;
+  report(stage: string, pages: string | null, worker: LiveWorker, revision?: string): void;
+  retry?: RetryOptions;
+}
+
+/** A release owns both writes until a different version or production deployment appears. */
+export async function deployPair(environment: Environment, revision: string, steps: PairSteps): Promise<boolean> {
+  const prior = await steps.pages(), worker = await steps.live();
+  const old = prior.id ? await steps.revision() : undefined;
+  steps.report('before', prior.id, worker, old);
+  const skipped = new Error('Deployment superseded');
+  const replaced = new Error('Deployment ownership changed');
+  let candidate: string | undefined, pagesId: string | undefined;
+  const sameWorker = (a: LiveWorker, b: LiveWorker) =>
+    typeof a === 'object' ? typeof b === 'object' && a.version === b.version : a === b;
+  const newerWorker = (live: LiveWorker, expected: LiveWorker) =>
+    typeof live === 'object' && !sameWorker(live, expected) && (typeof worker !== 'object' || live.version !== worker.version);
+  const newerPages = (current: Pages, expected: string | null) =>
+    current.id !== null && current.id !== expected && current.id !== prior.id;
+  const pendingPages = (current: Pages) =>
+    Boolean(current.latest && !['failure', 'success', 'canceled'].includes(current.latest.status));
+  const checkLive = async (id: string | null, version: LiveWorker) => {
+    const live = await steps.live();
+    const current = await steps.pages();
+    if (pendingPages(current)) throw new Error('Pending Pages deployment');
+    const workerMatch = sameWorker(version, live), pagesMatch = current.id === id;
+    if (!workerMatch || !pagesMatch) {
+      const onlyNewer = (workerMatch || newerWorker(live, version)) && (pagesMatch || newerPages(current, id));
+      throw onlyNewer ? replaced : new Error('Deployment ownership changed');
+    }
+  };
+  const owned = async (id: string | null, version: LiveWorker) => {
+    if (await steps.superseded()) throw skipped;
+    await checkLive(id, version);
+  };
+  const isReplaced = (error: unknown) =>
+    error === replaced || (error instanceof AggregateError && error.errors.includes(replaced));
+  const rollback = async (version: string) => {
+    if (!candidate) throw new Error('Unknown candidate Worker');
+    const live = await steps.live();
+    if (!sameWorker({ version: candidate }, live)) {
+      throw newerWorker(live, { version: candidate }) ? replaced : new Error('Deployment ownership changed');
+    }
+    await steps.rollback(version);
+    await retryProbe('Restore Worker', async () => {
+      const restored = await steps.live();
+      if (typeof restored !== 'object' || restored.version !== version) throw new Error('Previous Worker is not active');
+    }, steps.retry);
+    if (old && (await steps.pages()).id === prior.id) await steps.compatible(old, false);
+  };
+  const readCandidate = async (reconcile = false) => {
+    const current = await steps.pages();
+    const latest = current.latest;
+    if (reconcile && current.id === prior.id && latest?.status === 'failure' && latest.revision === revision
+      && latest.id !== prior.latest?.id) return;
+    if (!current.id || current.id === prior.id || current.revision !== revision) {
+      throw new Error('Cannot confirm candidate Pages deployment');
+    }
+    pagesId = current.id;
+  };
+  const recover = async (attempted: boolean) => {
+    if (!candidate) throw new Error('Unknown candidate Worker');
+    if (attempted && !pagesId) {
+      // Wrangler can time out while promotion is still running. Wait for a terminal result.
+      await retryProbe('Reconcile Pages', () => readCandidate(true), steps.retry);
+    }
+    if (pagesId) {
+      if (!prior.id || !old) throw new Error('First Pages deploy has no recovery target');
+      const current = await steps.pages();
+      if (pendingPages(current)) throw new Error('Pending Pages deployment');
+      if (current.id !== pagesId) {
+        throw newerPages(current, pagesId) ? replaced : new Error('Deployment ownership changed');
+      }
+      try { await steps.restore(prior.id); }
+      catch (failure) { console.warn('Pages rollback needs reconciliation', failure); }
+      await retryProbe('Restore Pages', async () => {
+        if ((await steps.pages()).id !== prior.id) throw new Error('Previous Pages deployment is not active');
+      }, steps.retry);
+      await steps.verifyPages(old);
+    }
+    if (typeof worker === 'object') await rollback(worker.version);
+  };
+  try {
+    if (typeof worker === 'object') await steps.compatible(revision, true);
+    await deployApi(environment, {
+      ...steps, live: async () => worker, rollback,
+      deploy: async () => {
+        await owned(prior.id, worker);
+        candidate = await steps.deploy();
+      }
+    });
+    if (!candidate) throw new Error('Unknown candidate Worker');
+    let attempted = false;
+    try {
+      if (old) await steps.compatible(old, false);
+      await checkLive(prior.id, { version: candidate });
+      attempted = true;
+      await steps.promote();
+      await retryProbe('Candidate Pages', readCandidate, steps.retry);
+      await steps.verifyPages(revision);
+      await checkLive(pagesId!, { version: candidate });
+      return true;
+    } catch (error) {
+      if (error === replaced) throw error;
+      try {
+        await recover(attempted);
+      } catch (recovery) {
+        throw new AggregateError([error, recovery], `Release failed (${String(error)}), recovery unresolved (${String(recovery)})`);
+      }
+      throw error;
+    }
+  } catch (error) {
+    if (error === skipped) return false;
+    if (isReplaced(error)) {
+      try { if (await steps.superseded()) return false; }
+      catch { /* Preserve the original deployment error if superseded() throws. */ }
+    }
+    throw error;
+  } finally {
+    const [current, live] = await Promise.all([steps.pages().catch(() => null), steps.live().catch(() => 'unknown' as const)]);
+    steps.report('after', current ? current.id : 'unknown', live, current?.revision);
+  }
+}
+
 export function forecastPlanReport(plan: Pick<BuildPlan, 'model' | 'cycle' | 'groups'> | null, model: string) {
   if (!plan) return { shards: [], summary: `## ${model}\n\nThe selected cycle is already published; no batches needed.\n` };
   const shards = plan.groups.map((hours, id) => ({ id, hours: hours.map(hour => `f${String(hour).padStart(3, '0')}`).join(', ') }));
@@ -182,10 +355,10 @@ const OPERATION_HELP = `${OPERATION_USAGE}\n\nEnvironment:\n${Object.entries(OPE
 /** Check every variable `command` reads before it starts, reporting all problems at once. */
 export function validateOperationInputs(command: string, env: NodeJS.ProcessEnv = process.env): asserts command is Operation {
   if (!Object.hasOwn(OPERATION_ENV, command)) throw new Error(OPERATION_USAGE);
-  const parsed: { RESUME_RUN_ID?: string; ACTION?: 'rollback' | 'cleanup'; BUILD_ID?: string } = parseWorkflowEnv(OPERATION_ENV[command as Operation], env);
+  const parsed: { RESUME_RUN_ID?: string; ACTION?: 'rollback' | 'cleanup' | 'report'; BUILD_ID?: string } = parseWorkflowEnv(OPERATION_ENV[command as Operation], env);
   if (command.startsWith('forecast') && command !== 'forecast' && env.RESUME_RUN_ID) throw new Error('Only forecast accepts resume-run-id');
   if (parsed.ACTION === 'rollback' && !parsed.BUILD_ID) throw new Error('Rollback requires BUILD_ID');
-  if (parsed.ACTION === 'cleanup' && parsed.BUILD_ID) throw new Error('Only rollback accepts a build ID');
+  if (parsed.ACTION !== 'rollback' && parsed.BUILD_ID) throw new Error('Only rollback accepts a build ID');
 }
 
 /**
@@ -228,6 +401,31 @@ async function superseded(): Promise<boolean> {
   return true;
 }
 
+function rollbackCheck(store: ObjectStorage, { model, environment }: PublicationAuthority) {
+  if (!process.env.API_BASE_URL) {
+    console.warn(JSON.stringify({ event: 'rollback-confirmation-skipped', model, reason: 'API_BASE_URL unset' }));
+    return;
+  }
+  const apiBaseUrl = workerOrigin(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, loadWranglerConfig()[environment].name);
+  return async (recorded: RecordedActivation, signal: AbortSignal) => {
+    const { buildId, cycle, seq } = recorded.activation;
+    const { status, probeError, receiptWritten, receiptError } = await confirmActivation({
+      store, environment, model, recorded, apiBaseUrl, signal,
+      async probe() {
+        const object = await store.get(`builds/${model}/${buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES, signal);
+        if (!object) throw new Error('Rollback manifest missing');
+        const manifest = manifestV5Schema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS));
+        if (manifest.model !== model || manifest.buildId !== buildId || manifest.cycle !== cycle) throw new Error('Rollback manifest does not match activation');
+        await verifyPublishedForecast({ baseUrl: apiBaseUrl, manifest, signal });
+      }
+    });
+    console.log(JSON.stringify({ event: 'rollback-confirmation', model, buildId, epoch: recorded.epoch, seq, status, receiptWritten, receiptError }));
+    if (status === 'failed') throw probeError ?? new Error('Rollback serving check failed');
+    if (status !== 'verified') console.log(`::warning::Rollback serving check ${status} for ${model} ${buildId}`);
+    return status;
+  };
+}
+
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
@@ -245,7 +443,7 @@ export async function runOperation(command: string): Promise<void> {
     const store = r2ShardStorage({ CLOUDFLARE_ACCOUNT_ID: config.accountId, R2_BUCKET: config.r2Bucket,
       FORECAST_SHARD_CREDENTIAL_KEY: config.credentialKey }, plan, envelope);
     delete process.env.FORECAST_SHARD_CREDENTIAL_KEY;
-    await pnpm(['tools:pmtiles']);
+    if (!getProduct(plan.model)) throw new Error('Forecast shard requires a configured model');
     await runForecastShard(parseWorkflowEnv(['SHARD_ID']).SHARD_ID, store);
     return;
   }
@@ -290,7 +488,11 @@ export async function runOperation(command: string): Promise<void> {
     } else {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);
-      console.log(JSON.stringify(await maintenanceWorkflow({ action, model, buildId, authority: workflowAuthority(), store })));
+      const authority = workflowAuthority();
+      const confirmServing = action === 'rollback' ? rollbackCheck(store, authority) : undefined;
+      const receipt = await maintenanceWorkflow({ action, model, buildId, authority, store, confirmServing });
+      console.log(JSON.stringify(receipt));
+      if (receipt.report && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, (await import('../apps/batch/src/storage-report.js')).storageSummary(receipt.report));
     }
     return;
   }
@@ -304,24 +506,59 @@ export async function runOperation(command: string): Promise<void> {
   if (await superseded()) return;
   // Every wrangler call names the Worker by the same package, working directory and environment as the deploy.
   const wrangler = (args: string[], capture = false) => pnpm(['--filter', '@av/api', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
-  await deployApi(cloud.targetEnv, {
+  const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);
+  const deployed = await deployPair(cloud.targetEnv, deploymentId, {
+    pages: () => verifyPagesProduction(cloud),
+    revision: async () => {
+      const response = await fetch(pages.url, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+      const marker = /name="build-deployment" content="([^"]+)"/.exec(new TextDecoder().decode(await readResponseBytes(response)))?.[1];
+      if (!response.ok || !marker) throw new Error('Missing prior Pages revision');
+      deploymentMarker(marker);
+      return marker;
+    },
+    superseded,
+    compatible: async (revision, local) => {
+      const { checkShell } = await import('./check-shell.js');
+      await checkShell(pages.url, cloud.apiBaseUrl, revision, local);
+    },
+    promote: async () => {
+      await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName,
+        '--branch', 'main', '--commit-hash', GITHUB_SHA, '--commit-message', deploymentId]);
+    },
+    verifyPages: async revision => {
+      for (const origin of pagesUrls) for (const path of PAGES_VERIFICATION_PATHS) {
+        await verifyPagesRevision({ url: new URL(path, origin).href, expectedDeploymentId: revision, apiBaseUrl: cloud.apiBaseUrl });
+      }
+    },
+    restore: async id => {
+      z.object({ success: z.literal(true) }).parse(await pagesRequest(cloud, fetch, id));
+    },
+    report: (stage, pages, worker, revision) => {
+      const entry = JSON.stringify({ stage, target: cloud.targetEnv, pages, worker, revision });
+      console.log(entry);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n    ${entry}\n`);
+    },
     live: () => wrangler(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => {
       if (FIRST_DEPLOY.test(String(error))) return 'first-deploy' as const;
       console.warn(`Deployment: no live Worker version read (${String(error)})`);
       return 'unknown' as const;
     }),
     available: required => availableModels({ baseUrl: cloud.apiBaseUrl, required }),
-    deploy: () => wrangler(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`]).then(() => {}),
+    deploy: async () => {
+      const output = await wrangler(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`], true);
+      const id = /Current Version ID:\s*([a-f\d-]{36})/i.exec(output)?.[1];
+      if (!id) throw new Error('Missing Worker version in Wrangler output');
+      return id;
+    },
     verify: availableBefore => verifyApiDeployment({ baseUrl: cloud.apiBaseUrl, expectedDeploymentId: deploymentId, availableBefore }),
     rollback: async version => {
       await wrangler(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']);
       await verifyWorkerReadiness({ url: `${cloud.apiBaseUrl}/healthz` });
     }
   });
-  await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName, '--branch', 'main']);
-  await verifyPagesRevision({ url: pages.url, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
-  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pages.url}`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pages.url}\n`);
+  if (!deployed) return;
+  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pagesUrls.join(', ')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pagesUrls.join(', ')}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

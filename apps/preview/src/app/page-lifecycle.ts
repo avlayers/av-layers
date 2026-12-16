@@ -1,7 +1,31 @@
 import { maplibregl } from '../features/map/map-controller';
-import type { ModelId } from '@av/contracts/publication';
+import { appendLaunchParams, launchSpotUrl } from '../features/launches/launch-link';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
+
+function mapFailureLink(ctx: PreviewContext): { readonly href: string; readonly label: string } {
+  const { query } = ctx.startup, intent = ctx.intent();
+  const display = { theme: intent.theme, wgTheme: intent.windgramTheme, units: query.units };
+  const point = query.site ?? (query.camera && Math.abs(query.camera.center[1]) <= 85
+    ? { lat: query.camera.center[1], lon: query.camera.center[0] }
+    : null);
+  if (point) {
+    return {
+      href: launchSpotUrl(point, {
+        ...display,
+        model: intent.model,
+        run: intent.requestedRun,
+        reference: intent.reference,
+        validTime: query.validTime
+      }),
+      label: 'Open forecast'
+    };
+  }
+  const params = new URLSearchParams();
+  appendLaunchParams(params, display);
+  const search = params.toString();
+  return { href: search ? `/launches?${search}` : '/launches', label: 'Launches' };
+}
 
 function cleanup(releases: readonly (() => void)[]): void {
   for (const release of releases) {
@@ -12,7 +36,6 @@ function cleanup(releases: readonly (() => void)[]): void {
 /** Back/forward-cache suspension, map failure and permanent disposal, each releasing in reverse build order. */
 export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
   const { writer } = ctx.store, { live, state, services } = ctx;
-  let resumeModel: ModelId | null = null;
 
   function disposePermanently(): void {
     if (state.destroyed) return;
@@ -37,7 +60,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       if (!event.persisted) { disposePermanently(); return; }
       const pointInterrupted = live.point?.feature.pending;
       cleanup([
-        () => { resumeModel = ctx.forecastSession.suspend(); }, () => live.clock?.cancel(),
+        () => ctx.forecastSession.suspend(), () => live.clock?.cancel(),
         () => live.wind?.session.clear(), services.clearCaches, () => live.locationController?.reset(),
         () => {
           live.point?.marker.clear();
@@ -50,9 +73,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
     },
 
     pageShow(event: PageTransitionEvent): void {
-      if (!event.persisted) return;
-      if (resumeModel !== null) { const model = resumeModel; resumeModel = null; ctx.forecastSession.resume(model); return; }
-      if (ctx.build() && ctx.forecastSession.ensureLive()) { ops.updateTimeUi(); ops.updateOverlay(); ops.refreshSeam(); ops.updateFreshness(); }
+      if (event.persisted && ctx.forecastSession.resume()) { ops.updateTimeUi(); ops.updateOverlay(); ops.refreshSeam(); ops.updateFreshness(); }
     },
 
     showMapFailure(error: unknown): void {
@@ -61,6 +82,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
         error: error instanceof maplibregl.GPUInitializationError
           ? 'Map needs WebGL2'
           : `Map failed: ${error instanceof Error ? error.message : String(error)}`,
+        errorLink: mapFailureLink(ctx),
         freshness: '', runAge: ''
       });
       live.point?.marker.clear();

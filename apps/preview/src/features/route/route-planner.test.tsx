@@ -1,0 +1,740 @@
+import { routeSampleValues, type RouteSampleValues } from '@av/client';
+import { SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
+import { starReasonCode } from '@av/soaring';
+import { describe, expect, it, vi } from 'vitest';
+import { Window } from 'happy-dom';
+import { northbound, departureBuild, delayedStorm } from '../../../../../tests/route-flight-fixture';
+import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { createStartup } from '../../app/startup';
+import { createPreviewStore } from '../../stores/app-store';
+import type { PreviewContext } from '../../app/context';
+import { encodeRoute } from './route-model';
+import { RouteForecast } from './route-forecast';
+import { CONDITION_COLOUR } from './route-reading';
+import * as routeExport from './route-export';
+import * as routeGround from './route-ground';
+import * as routeParents from './route-parents';
+import { createRouteSession } from './route-planner';
+
+const HOUR = 3_600_000;
+
+function makeBuild(model: 'gfs' | 'icon-eu', fromIso: string, hours: number, buildId: string) {
+  const start = Date.parse(fromIso);
+  const frames = Array.from({ length: hours }, (_, h) => {
+    const validTime = new Date(start + h * HOUR).toISOString();
+    return { id: `h${h}`, validTime, intervalStart: new Date(start + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+  });
+  return fixtureBuild({ model, buildId, frames, layers: ['usable-lift-msl'] });
+}
+
+function mockMap(container: HTMLElement) {
+  const noop = () => {};
+  const toggle = () => ({ isEnabled: () => false, enable: noop, disable: noop, disableRotation: noop, enableRotation: noop });
+  return {
+    getContainer: () => container,
+    getCanvasContainer: () => container,
+    getCanvas: () => ({ style: { cursor: '' } }),
+    dragPan: toggle(),
+    dragRotate: toggle(),
+    touchZoomRotate: toggle(),
+    touchPitch: toggle(),
+    keyboard: toggle(),
+    on: noop, off: noop, once: noop,
+    getBearing: () => 0, getPitch: () => 0, getZoom: () => 9,
+    easeTo: noop, fitBounds: noop,
+    getBounds: () => ({ contains: () => true }),
+    isStyleLoaded: () => false,
+    getSource: () => undefined,
+    getLayer: () => undefined,
+    addSource: noop, removeSource: noop, addLayer: noop, removeLayer: noop,
+    hasImage: () => true, addImage: noop, removeImage: noop,
+    project: ([lon, lat]: [number, number]) => ({ x: lon * 10, y: lat * 10 }),
+    unproject: ([x, y]: [number, number]) => ({ lat: y / 10, lng: x / 10, wrap: () => ({ lat: y / 10, lng: x / 10 }) })
+  };
+}
+
+it('inspects the incoming leg at a repeated goal and restores editing only to the suspended route', () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('Node', win.Node);
+  vi.stubGlobal('requestAnimationFrame', win.requestAnimationFrame.bind(win));
+  vi.stubGlobal('cancelAnimationFrame', win.cancelAnimationFrame.bind(win));
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div>';
+  document.body.appendChild(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: {} },
+    live: { map: mockMap(root), channels: [] }
+  } as unknown as PreviewContext;
+  const writeUrl = vi.fn(), openGlide = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, openGlide,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 };
+    const start = encodeRoute([a, b]), loop = encodeRoute([a, b, a]);
+    const briefing = { routeAt: '2026-03-30T09:30:00.000Z', routeSpeed: 33 };
+    const fit = vi.spyOn(ctx.live.map!, 'fitBounds');
+    session.restore(start, true, briefing, () => false);
+    expect(session.encoded()).toBeNull();
+    expect(writeUrl).not.toHaveBeenCalled();
+    session.restore(start, true, briefing, () => true);
+    expect(writeUrl).toHaveBeenCalledExactlyOnceWith('push');
+    expect(writeUrl).toHaveBeenCalledBefore(fit);
+    session.fromPoint({ ...a, name: 'Ridge', altitude: 1400 });
+    const inspect = () => {
+      for (const type of ['pointerdown', 'pointerup']) {
+        root.dispatchEvent(new win.PointerEvent(type, { pointerType: 'touch', bubbles: true, clientX: 80, clientY: 450 }) as unknown as Event);
+      }
+      root.querySelector<HTMLButtonElement>('[data-act="glide"]')!.click();
+      expect(openGlide).toHaveBeenCalledWith(b, { ...a, name: 'Ridge', launchAltM: 1400 });
+      openGlide.mockClear();
+    };
+    inspect();
+    const back = session.suspend()!;
+    expect(writeUrl).toHaveBeenLastCalledWith('push');
+    expect(ctx.live.channels).toHaveLength(0);
+    expect(session.encoded()).toBeNull();
+    back();
+    expect(session.encoded()).toBe(loop);
+    expect(session.briefing()).toEqual(briefing);
+    inspect();
+    const undo = () => root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+    undo().click();
+    expect(session.encoded()).toBe(start);
+    back();
+    expect(session.encoded()).toBe(start);
+    session.fromPoint(a);
+    const stale = session.suspend()!;
+    session.restore(loop, false, { routeSpeed: 24 });
+    expect(session.briefing().routeSpeed).toBe(24);
+    undo().click();
+    expect(session.encoded()).toBe(start);
+    stale();
+    expect(session.encoded()).toBe(start);
+    session.fromPoint(a);
+    writeUrl.mockClear();
+    session.suspend(false);
+    expect(writeUrl).not.toHaveBeenCalled();
+    session.restore(start, false);
+    session.restore(loop, false);
+    expect(undo().disabled).toBe(true);
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
+it('appends to a suspended in-view route on fromPoint instead of wiping it, and closes with replace instead of push', async () => {
+  const win = new Window();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div><button id="route-button"></button>';
+  document.body.append(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.value,
+    build: () => null, selectedFrame: () => null, state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: {} },
+    live: { map: mockMap(root), channels: [] }
+  } as unknown as PreviewContext;
+  const writeUrl = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 }, c = { lat: 45.7, lon: 8.7 };
+    const initial = encodeRoute([a, b]);
+    const appended = encodeRoute([a, b, c]);
+    session.restore(initial, false);
+    session.suspend(false);
+    expect(session.encoded()).toBeNull();
+
+    writeUrl.mockClear();
+    session.fromPoint({ ...c, name: 'Peak' });
+    expect(session.encoded()).toBe(appended);
+
+    // Undo removes the appended turnpoint, proving the suspended route was restored with its turnpoints intact.
+    const undo = () => root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+    await vi.waitFor(() => expect(undo().disabled).toBe(false));
+    undo().click();
+    expect(session.encoded()).toBe(initial);
+
+    // Closing via toggle uses replace (never pushes a closed entry).
+    writeUrl.mockClear();
+    session.toggle();
+    expect(session.encoded()).toBeNull();
+    expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
+describe('route planner model switch and date shift', () => {
+  it('keeps out-of-horizon departure unshifted across model switch, restores on switch-back, and binds strip and URL on explicit shift', async () => {
+    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+    const win = new Window();
+    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
+    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+    globalThis.cancelAnimationFrame = id => clearTimeout(id);
+    try {
+      const root = document.createElement('div');
+      const host = document.createElement('div');
+      host.id = 'route-host';
+      root.appendChild(host);
+      document.body.appendChild(root);
+
+      const longBuild = makeBuild('gfs', '2026-03-30T00:00:00Z', 6 * 24, '20260330T000000Z-00000000-0000-4000-8000-000000000001');
+      const shortBuild = makeBuild('icon-eu', '2026-03-30T00:00:00Z', 48, '20260330T000000Z-00000000-0000-4000-8000-000000000002');
+      const startup = createStartup('', null, false);
+      const store = createPreviewStore(startup.initial);
+      const apr3Iso = '2026-04-03T09:00:00.000Z'; // Apr 3 11:00 CEST (Europe/Paris)
+      store.writer.forecast({ build: longBuild, selectedFrame: 'h105', timeZone: 'Europe/Paris' });
+      store.writer.intent({ requestedTime: apr3Iso });
+
+      const map = mockMap(root);
+      const writeUrl = vi.fn();
+      const selectFrame = vi.fn((id: string) => {
+        const currentBuild = store.view.forecast.peek().build!;
+        const frame = currentBuild.manifest.frames.find(f => f.id === id);
+        store.writer.forecast({ selectedFrame: id });
+        if (frame) store.writer.intent({ requestedTime: frame.validTime });
+      });
+
+      const ctx = {
+        store,
+        aborted: () => false,
+        intent: () => store.view.intent.peek(),
+        state: { routeRun: false },
+        services: {
+          api: { routePack: () => new Promise(() => {}) },
+          windCache: {},
+          forecastScheduler: { fetch: () => new Promise(() => {}) }
+        },
+        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
+      } as unknown as PreviewContext;
+
+      const session = createRouteSession(ctx, { writeUrl }, {
+        root, hint: vi.fn(), snap: () => null, launch: () => null,
+        selectFrame, openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+      });
+
+      const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+      const encoded = encodeRoute(points);
+      session.restore(encoded, false, { routeAt: apr3Iso, validTime: apr3Iso });
+
+      expect(session.encoded()).toBe(encoded);
+      expect(session.briefing().routeAt).toBe(apr3Iso);
+      expect(host.querySelector('.route-shift')).toBeNull();
+
+      // Switch to shorter-horizon model (Mar 30-31): departure stays unshifted, geometry intact, explicit dated action offered.
+      store.writer.forecast({ build: shortBuild, selectedFrame: 'h33', timeZone: 'Europe/Paris' });
+      await flush();
+      expect(session.encoded()).toBe(encoded);
+      expect(session.briefing().routeAt).toBe(apr3Iso);
+      expect(host.querySelector('.route-shift')?.textContent).toBe('→ Mar 31 11:00');
+      expect(host.querySelector('.route-ooh-action')?.textContent).toContain('Switch to Mar 31 11:00');
+      expect(host.querySelector('.route-times')).toBeNull();
+
+      // Switch back to longer-horizon model: original Apr 3 departure is restored and out-of-horizon state clears.
+      store.writer.forecast({ build: longBuild, selectedFrame: 'h105', timeZone: 'Europe/Paris' });
+      await flush();
+      expect(session.encoded()).toBe(encoded);
+      expect(session.briefing().routeAt).toBe(apr3Iso);
+      expect(host.querySelector('.route-shift')).toBeNull();
+
+      // Switch to shorter-horizon model again and explicitly accept the dated shift.
+      store.writer.forecast({ build: shortBuild, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
+      await flush();
+      writeUrl.mockClear();
+      selectFrame.mockClear();
+      host.querySelector<HTMLButtonElement>('.route-shift')!.click();
+      await flush();
+
+      const mar31Iso = '2026-03-31T09:00:00.000Z';
+      expect(selectFrame).toHaveBeenCalledWith('h33');
+      expect(writeUrl).toHaveBeenCalledWith('replace');
+      expect(session.briefing().routeAt).toBe(mar31Iso);
+      expect(host.querySelector('.route-shift')).toBeNull();
+      expect(session.encoded()).toBe(encoded);
+
+      // DST transition with custom minute offset: Mar 27 11:30 CET (10:30Z) -> Mar 30 11:30 CEST (09:30Z).
+      // Accepting keeps the :30 offset even when selectFrame updates the map to the whole-hour frame h9 (09:00Z).
+      session.restore(encoded, false, { routeAt: '2026-03-27T10:30:00.000Z' });
+      await flush();
+      expect(session.briefing().routeAt).toBe('2026-03-27T10:30:00.000Z');
+      expect(host.querySelector('.route-shift')?.textContent).toBe('→ Mar 30 11:30');
+      selectFrame.mockClear();
+      host.querySelector<HTMLButtonElement>('.route-shift')!.click();
+      await flush();
+      expect(selectFrame).toHaveBeenCalledWith('h9');
+      expect(session.briefing().routeAt).toBe('2026-03-30T09:30:00.000Z');
+      expect(host.querySelector('.route-shift')).toBeNull();
+
+      session.restore(null, false);
+      await flush();
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCancelRaf;
+      void win.happyDOM.close();
+    }
+  });
+});
+
+describe('route planner export elevation provenance', () => {
+  it('blocks task export and omits elevation for a valley waypoint 300 m from a cliff launch when DEM is missing, while keeping exact launches', async () => {
+    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 20));
+    const win = new Window();
+    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
+    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+    globalThis.cancelAnimationFrame = id => clearTimeout(id);
+    const groundSpy = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async points => new Float32Array(points.length).fill(Number.NaN));
+    const downloadSpy = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
+    try {
+      const root = document.createElement('div');
+      const host = document.createElement('div');
+      host.id = 'route-host';
+      root.appendChild(host);
+      document.body.appendChild(root);
+
+      const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
+      const startup = createStartup('', null, false);
+      const store = createPreviewStore(startup.initial);
+      store.writer.forecast({ build, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
+
+      const map = mockMap(root);
+      const hint = vi.fn();
+      const cliffLaunch = { lat: 45.8427, lon: 6.23, name: 'Cliff Launch', altitude: 1570 };
+      const goalLaunch = { lat: 45.9, lon: 6.3, name: 'Goal Launch', altitude: 900 };
+      const launch = vi.fn((at: { lat: number; lon: number }, radiusM: number) => {
+        const dLat = (cliffLaunch.lat - at.lat) * 111_320;
+        const dLon = (cliffLaunch.lon - at.lon) * 111_320 * Math.cos(at.lat * Math.PI / 180);
+        if (Math.hypot(dLat, dLon) <= radiusM) return cliffLaunch;
+        const gLat = (goalLaunch.lat - at.lat) * 111_320;
+        const gLon = (goalLaunch.lon - at.lon) * 111_320 * Math.cos(at.lat * Math.PI / 180);
+        if (Math.hypot(gLat, gLon) <= radiusM) return goalLaunch;
+        return null;
+      });
+
+      const ctx = {
+        store,
+        aborted: () => false,
+        intent: () => store.view.intent.peek(),
+        state: { routeRun: false },
+        services: {
+          api: { routePack: () => new Promise(() => {}) },
+          windCache: {},
+          forecastScheduler: { fetch: () => new Promise(() => {}) }
+        },
+        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
+      } as unknown as PreviewContext;
+
+      const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+        root, hint, snap: () => null, launch,
+        selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+      });
+
+      // Valley waypoint ~300 m south of cliffLaunch, plus goalLaunch; DEM missing.
+      const valleyRoute = encodeRoute([{ lat: 45.84, lon: 6.23 }, { lat: goalLaunch.lat, lon: goalLaunch.lon }]);
+      session.restore(valleyRoute, false);
+      await flush();
+
+      const button = (label: string) => [...host.querySelectorAll('button')].find(el => el.textContent === label) as HTMLButtonElement;
+
+      // Task export (.xctsk) must block (#526) instead of substituting the 300 m cliff launch's 1570 m altitude.
+      button('.xctsk').click();
+      await flush();
+      expect(downloadSpy).not.toHaveBeenCalled();
+      expect(hint).toHaveBeenCalledWith('No ground heights');
+      expect(button('.xctsk').disabled).toBe(true);
+
+      // GPX export proceeds without fabricating <ele>1570</ele> for the valley waypoint.
+      button('.gpx').click();
+      await flush();
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      const gpxText = downloadSpy.mock.calls[0]![0].text;
+      expect(gpxText).toContain('<wpt lat="45.840000" lon="6.230000"><name>TP01</name></wpt>');
+      expect(gpxText).not.toContain('<ele>1570</ele>');
+      expect(gpxText).toContain('<ele>900</ele>');
+
+      // Exact-launch turnpoints explicitly selected still export task heights when DEM is missing.
+      downloadSpy.mockClear();
+      hint.mockClear();
+      session.restore(encodeRoute([{ lat: cliffLaunch.lat, lon: cliffLaunch.lon }, { lat: goalLaunch.lat, lon: goalLaunch.lon }]), false);
+      await flush();
+      expect(button('.xctsk').disabled).toBe(false);
+      button('.xctsk').click();
+      await flush();
+      expect(hint).not.toHaveBeenCalledWith('No ground heights');
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      const xctsk = JSON.parse(downloadSpy.mock.calls[0]![0].text);
+      expect(xctsk.turnpoints.map((tp: { waypoint: { altSmoothed?: number } }) => tp.waypoint.altSmoothed)).toEqual([1570, 900]);
+
+      session.restore(null, false);
+      await flush();
+    } finally {
+      groundSpy.mockRestore();
+      downloadSpy.mockRestore();
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCancelRaf;
+      void win.happyDOM.close();
+    }
+  });
+});
+
+describe('route planner map line subcloud climb colouring (#695)', () => {
+  it('colours route map segments from accessible subcloud climb, preserves missing-DEM climb colour, and keeps hazard overlays', async () => {
+    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 25));
+    const win = new Window();
+    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
+    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+    globalThis.cancelAnimationFrame = id => clearTimeout(id);
+
+    const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 2000, climbMps: 2.0, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.25, windFromDeg: null, windMps: null,
+      hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+    });
+    const cell = (v: number, support = 0) => ({ value: v, status: 'valid' as const, support, interpolated: false, surfaceId: 'gfs-native' });
+    const zeroStarCloudLow = starReasonCode({ status: 'valid', stars: 0, factor: 'cloud-too-low', checks: 0, flags: 0 })!;
+    const cloudOnGround = routeSampleValues({ layers: {
+      'usable-lift-msl': cell(2400), 'usable-lift-agl': cell(2000),
+      'thermal-velocity': cell(2.25, SUPPORT_CUMULUS),
+      'surface-lcl-msl': cell(400),
+      'star-rating': cell(0), 'star-rating-reason': cell(zeroStarCloudLow)
+    } } as never);
+    const shallowCap = baseValue({ wStarMps: thermalVelocityForNetClimb(2.94), climbMps: 0.40, cloudBaseM: 700 });
+    const missingHazard = baseValue({ covered: true, hazard: 'hazard-data-missing', climbMps: 2.5 });
+    const uncoveredHazard = baseValue({ covered: false, hazard: 'unknown', climbMps: null });
+    const goodClimb = baseValue({ climbMps: 2.0 });
+
+    let currentSamples: (RouteSampleValues | null)[] = [];
+    let currentGround = 400;
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) =>
+      samples.map((_, i) => currentSamples[Math.min(i, currentSamples.length - 1)] ?? null));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _cumulative, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(currentGround),
+      low: new Float32Array(groundAt.length).fill(currentGround),
+      mid: new Float32Array(groundAt.length).fill(currentGround),
+      turnpoints: new Float32Array(points.length).fill(currentGround),
+      failed: false
+    }));
+
+    try {
+      const root = document.createElement('div');
+      const host = document.createElement('div');
+      host.id = 'route-host';
+      root.appendChild(host);
+      document.body.appendChild(root);
+
+      const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000004');
+      const startup = createStartup('', null, false);
+      const store = createPreviewStore(startup.initial);
+      store.writer.forecast({ build, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
+
+      let latestReading: GeoJSON.Feature[] = [];
+      const readingSource = { setData: vi.fn((fc: GeoJSON.FeatureCollection) => { latestReading = fc.features; }) };
+      const map = {
+        ...mockMap(root),
+        getSource: (id: string) => id === 'av-route-reading' ? readingSource : undefined
+      };
+      const ctx = {
+        store,
+        aborted: () => false,
+        intent: () => store.view.intent.peek(),
+        state: { routeRun: false },
+        services: {
+          api: { routePack: () => new Promise(() => {}) },
+          windCache: {},
+          forecastScheduler: { fetch: () => new Promise(() => {}) }
+        },
+        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
+      } as unknown as PreviewContext;
+
+      const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+        root, hint: vi.fn(), snap: () => null, launch: () => null,
+        selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+      });
+
+      const lineFeatures = () => latestReading.filter(f => f.geometry.type === 'LineString').map(f => f.properties);
+
+      // Case 1: Cloud base meets terrain -> dashed grey nolift (never Good #f58220 or Zero-sink #3b82c4).
+      currentSamples = [cloudOnGround];
+      currentGround = 400;
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.05 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ colour: CONDITION_COLOUR.nolift, dash: true }]);
+
+      // Case 2: Shallow subcloud cap (climbMps = 0.40 under 2.94 m/s dry peak) -> solid Zero-sink (#3b82c4).
+      currentSamples = [shallowCap];
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.06 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ colour: CLIMB_BANDS[0].color, dash: false }]);
+
+      // Case 3: hazard-data-missing emits no climb segment; uncovered hazard emits only red overlay dashes.
+      currentSamples = [missingHazard, uncoveredHazard];
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.07 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ dash: true, over: true }]);
+
+      // Case 4: Unknown DEM (NaN) on a valid covered stretch retains climbBandForNet(value.climbMps).
+      currentSamples = [goodClimb];
+      currentGround = Number.NaN;
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.08 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ colour: climbBandForNet(2.0)!.color, dash: false }]);
+
+      session.restore(null, false);
+      await flush();
+    } finally {
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCancelRaf;
+      void win.happyDOM.close();
+    }
+  });
+});
+
+it.each([
+  ['waits for the causal scan at km 7 and keeps its storm when selected', 'scan'],
+  ['recovers background packs when shown without reloading the selected flight', 'pack'],
+  ['recomputes the row after terrain recovers on another departure', 'terrain']
+])('%s', async (_, scenario) => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div>';
+  document.body.appendChild(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build: departureBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+    live: { map: mockMap(root), channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+  } as unknown as PreviewContext;
+  const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+    openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  let waiting = false, missing = scenario !== 'scan';
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples, signal, priority, _part, lost) => {
+    if (scenario === 'pack' && missing && priority === 'background') {
+      lost!.add('lost');
+      return samples.map(() => null);
+    }
+    if (scenario === 'scan' && priority === 'background' && samples.length > 1 && samples[0]!.atM > 0) {
+      waiting = true;
+      await gate;
+      signal.throwIfAborted();
+    }
+    return samples.map(delayedStorm);
+  });
+  const terrain = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
+    const failed = scenario === 'terrain' && missing;
+    const high = new Float32Array(groundAt.length).fill(failed ? NaN : 500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed };
+  });
+  const first = () => root.querySelector<HTMLButtonElement>('.route-hour-chip')!;
+  try {
+    session.restore(encodeRoute(northbound), false);
+    if (missing) {
+      const other = () => root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3]!;
+      await vi.waitFor(() => expect(other().dataset.condition).toBe('none'));
+      missing = false;
+      if (scenario === 'terrain') first().click();
+      else document.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
+      await vi.waitFor(() => expect(other().dataset.condition).toBe('good'));
+      expect(terrain).toHaveBeenCalledTimes(scenario === 'terrain' ? 2 : 1);
+      return;
+    }
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    expect(first().getAttribute('aria-busy')).toBe('true');
+    expect(first().hasAttribute('data-condition')).toBe(false);
+    resume();
+    await vi.waitFor(() => expect(first().dataset.condition).toBe('hazard'));
+    expect(first().getAttribute('aria-pressed')).toBe('false');
+    first().click();
+    await vi.waitFor(() => {
+      expect(first().getAttribute('aria-pressed')).toBe('true');
+      expect(first().dataset.condition).toBe('hazard');
+    });
+  } finally {
+    resume();
+    session.restore(null, false);
+    read.mockRestore();
+    terrain.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
+
+describe('route planner parent warnings and known hazards across pack failures (#862)', () => {
+  it('suppresses workable-lift badge/chip when parent gust warning arrives while keeping child climb inspectable, and preserves child storm headline on pack failure', async () => {
+    const win = new Window();
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="route-host"></div>';
+    document.body.appendChild(root);
+
+    const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2.0, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null,
+      hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+    });
+
+    const start = Date.parse('2026-03-30T10:00:00Z');
+    const frames = Array.from({ length: 6 }, (_, h) => {
+      const validTime = new Date(start + h * HOUR).toISOString();
+      return { id: `f${h}`, validTime, intervalStart: new Date(start + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    });
+    const wrfBuild = fixtureBuild({ model: 'av-wrf', buildId: '20260330T060000Z-00000000-0000-4000-8000-000000000862', frames, layers: ['usable-lift-msl'] });
+    wrfBuild.manifest.source = { ...wrfBuild.manifest.source, forcingModel: 'rrfs', forcingCycle: '2026-03-30T06:00:00Z' };
+
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build: wrfBuild, selectedFrame: 'f2', timeZone: 'UTC' });
+
+    let latestReading: GeoJSON.Feature[] = [];
+    const readingSource = { setData: vi.fn((fc: GeoJSON.FeatureCollection) => { latestReading = fc.features; }) };
+    const map = {
+      ...mockMap(root),
+      getSource: (id: string) => id === 'av-route-reading' ? readingSource : undefined
+    };
+    const ctx = {
+      store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+      services: { api: { routePack: () => new Promise(() => {}) }, windCache: {}, forecastScheduler: { fetch: () => new Promise(() => {}) } },
+      live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'UTC', fallback: false }) } }
+    } as unknown as PreviewContext;
+
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null, selectFrame: vi.fn(),
+      openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+
+    let scenario: 'parent-gust' | 'storm-pack-fail' = 'parent-gust';
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples, _signal, _priority, _part, lost) => {
+      if (scenario === 'storm-pack-fail') {
+        lost?.add('unrelated-pack');
+        return samples.map((_, i) => i === 0 ? baseValue({ hazard: 'storm' }) : null);
+      }
+      return samples.map(() => baseValue());
+    });
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _cumulative, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(500),
+      low: new Float32Array(groundAt.length).fill(500),
+      mid: new Float32Array(groundAt.length).fill(500),
+      turnpoints: new Float32Array(points.length).fill(500),
+      failed: false
+    }));
+    const parentSpy = vi.spyOn(routeParents, 'readParent').mockImplementation(async (_api, _child, locations) => {
+      if (scenario !== 'parent-gust') return [];
+      const f2Ms = Date.parse(frames[2]!.validTime);
+      return locations.map(loc => loc.validMs === f2Ms ? ({
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        gustType: 'Max gust', state: 'warning' as const,
+        assessment: {
+          status: 'hazard' as const, stars: null, factor: 'gusts' as const, limit: 'gusts' as const,
+          hazards: [{ id: 'gusts' as const }], advisories: [], missing: [], windChecks: 'read' as const, lowCloud: false,
+          gust: { state: 'value' as const, kmh: 37 }, rain: { state: 'value' as const, mmPerHour: 0 },
+          cape: { state: 'value' as const, jkg: 50 }, stormLevel: { kind: 'level' as const, level: 0 as const }
+        }
+      }) : ({
+        model: 'RRFS', child: 'WRF', forcing: '2026-03-30T06:00:00Z', cycle: '2026-03-30T06:00:00Z',
+        gustType: 'Max gust', state: 'clear' as const, assessment: null
+      }));
+    });
+
+    try {
+      // 1. Calm nested WRF child + exact-hour RRFS parent gust warning -> hazard badge & chip, child climb kept on map.
+      session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.5, lon: 44.7 }]), false);
+      await vi.waitFor(() => {
+        const badge = root.querySelector<HTMLElement>('.route-verdict');
+        expect(badge?.dataset.tone).toBe('hazard');
+        expect(badge?.getAttribute('title')).toBe('RRFS Gusts');
+      });
+      await vi.waitFor(() => {
+        const selectedChip = root.querySelector<HTMLButtonElement>('.route-hour-chip[aria-pressed="true"]');
+        expect(selectedChip?.dataset.condition).toBe('hazard');
+        expect(selectedChip?.getAttribute('aria-label')).not.toContain('workable lift');
+      });
+      const lineProps = latestReading.filter(f => f.geometry.type === 'LineString').map(f => f.properties);
+      expect(lineProps).toEqual([
+        { colour: climbBandForNet(2.0)!.color, dash: false },
+        { dash: true, over: true }
+      ]);
+
+      // Switching to the next departure hour (f3, clear parent) must preserve f2's confirmed parent-hazard chip.
+      const chips = () => [...root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')];
+      const f2Index = chips().findIndex(c => c.getAttribute('aria-pressed') === 'true');
+      expect(f2Index).toBeGreaterThanOrEqual(0);
+      chips()[f2Index + 1]!.click();
+      await vi.waitFor(() => {
+        expect(chips()[f2Index + 1]!.getAttribute('aria-pressed')).toBe('true');
+        expect(chips()[f2Index + 1]!.dataset.condition).toBe('good');
+        expect(chips()[f2Index]!.dataset.condition).toBe('hazard');
+      });
+
+      // 2. Known child storm + unrelated failed pack -> Storm headline survives alongside retry button.
+      scenario = 'storm-pack-fail';
+      session.restore(encodeRoute([{ lat: 40.4, lon: 44.7 }, { lat: 40.55, lon: 44.7 }]), false);
+      await vi.waitFor(() => {
+        const badge = root.querySelector<HTMLElement>('.route-verdict');
+        expect(badge?.dataset.tone).toBe('hazard');
+        expect(badge?.getAttribute('title')).toBe('Storm');
+        expect(root.querySelector('.route-retry')).not.toBeNull();
+      });
+    } finally {
+      session.restore(null, false);
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
+      parentSpy.mockRestore();
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
+});

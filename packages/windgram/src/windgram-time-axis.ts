@@ -2,14 +2,14 @@
 // Keeps `timeAxis` (which includes unavailable daylight ticks) distinct from
 // `hours` and `sampling` (which contain real forecast source data).
 
-import { sunriseSunsetInRange } from '@av/solar';
-import { localDateKey, localInstantMs, type SiteForecast } from './internal-meteo.ts';
+import { siteDay } from '@av/client';
+import { localDateKey, type SiteForecast } from './internal-meteo.ts';
 import type { WindgramHourFilterOptions } from './scene-types.ts';
 import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-presentation.ts';
 
 type ProfileHour = SiteForecast['hours'][number];
 const DAYLIGHT_CACHE_LIMIT = 16;
-const daylightCache = new Map<string, ReturnType<typeof sunriseSunsetInRange>>();
+const daylightCache = new Map<string, ReturnType<typeof siteDay>['sun']>();
 
 export interface WindgramTimeTick {
   validAt: string;
@@ -18,7 +18,7 @@ export interface WindgramTimeTick {
   hourIndex: number | null;
 }
 
-export function median(values: readonly number[]): number {
+function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -56,7 +56,7 @@ export function daylightForDate(profile: SiteForecast, dateKey: string, timeZone
   const cached = daylightCache.get(key);
   if (cached !== undefined) return cached;
   // Resolve both midnights locally: DST days can have 23 or 25 hours.
-  const daylight = sunriseSunsetInRange(latitude, longitude, localInstantMs(dateKey, 0, timeZone), localInstantMs(dateKey, 24, timeZone));
+  const daylight = siteDay(dateKey, timeZone, { lat: latitude, lon: longitude }).sun;
   if (daylightCache.size >= DAYLIGHT_CACHE_LIMIT) daylightCache.delete(daylightCache.keys().next().value!);
   daylightCache.set(key, daylight);
   return daylight;
@@ -102,21 +102,38 @@ export function formatWindgramHourLabel(validAtOrMs: string | number, labelTime:
 export const formatWindgramClock = (validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string =>
   labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').padStart(5, '0');
 
+// Preserve cadence changes. A step over three hours or 1.5× both neighbours breaks the series.
+export function hourSteps(axisMs: readonly number[]) {
+  const step = (i: number) => i > 0 && i < axisMs.length ? axisMs[i]! - axisMs[i - 1]! : null;
+  const gapBefore = axisMs.map((_, i) => {
+    const d = step(i);
+    if (d === null) return false;
+    const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
+    return d > 3 * 3_600_000 || (around > 0 && d > 1.5 * around);
+  });
+  return { step, gapBefore };
+}
+
+export function windgramCadence(profile: SiteForecast, { hours, daySource }: ReturnType<typeof selectWindgramHours>) {
+  const stepSource = hours.length > 1 ? hours : daySource && daySource.length > 1 ? daySource : profile.hours;
+  const steps = stepSource
+    .slice(1)
+    .map((hour, i) => Date.parse(hour.validAt) - Date.parse(stepSource[i].validAt))
+    .filter(step => step > 0);
+  return steps.length ? median(steps) : 3_600_000;
+}
+
 /**
  * Computes daylight-aware horizontal layout and `timeAxis` ticks (including empty pre/post
  * daylight columns outside the run's coverage at every screen width).
  */
 export function buildWindgramTimeLayout(
   profile: SiteForecast,
-  { hours, daySource, daylight }: ReturnType<typeof selectWindgramHours>,
+  selection: ReturnType<typeof selectWindgramHours>,
   presentation: WindgramPresentation,
+  cadence = windgramCadence(profile, selection),
 ) {
-  const stepSource = hours.length > 1 ? hours : daySource && daySource.length > 1 ? daySource : profile.hours;
-  const steps = stepSource
-    .slice(1)
-    .map((hour, i) => Date.parse(hour.validAt) - Date.parse(stepSource[i].validAt))
-    .filter(step => step > 0);
-  const cadence = steps.length ? median(steps) : 3_600_000;
+  const { hours, daySource, daylight } = selection;
   const firstTime = Date.parse(hours[0]?.validAt ?? '');
   const lastTime = Date.parse(hours.at(-1)?.validAt ?? '');
   const overlapsDaylight = Boolean(daylight && firstTime <= daylight.sunset && lastTime >= daylight.sunrise);

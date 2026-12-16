@@ -30,9 +30,12 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   let globe = false;
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
   const run = vi.fn(async (_model: string, _buildId: string) => builds[0]!);
-  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; outlookFrames?: number }[]);
+  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; rolledBackFrom?: string[]; outlookFrames?: number }[]);
+  const sample = vi.fn(async (_build: unknown, req: { layers: readonly string[] }) => ({
+    frames: [{ layers: Object.fromEntries(req.layers.map(id => [id, { status: 'valid' }])) }]
+  }));
   const session = createForecastSession({
-    api: { latest, run, catalog } as unknown as ApiClient, handoff,
+    api: { latest, run, catalog, sample } as unknown as ApiClient, handoff,
     writer: {
       forecast: update => { calls.push(`forecast:${JSON.stringify(update)}`); },
       intent: update => { current = { ...current, ...update }; calls.push(`intent:${JSON.stringify(update)}`); },
@@ -57,7 +60,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
     }
   });
   return {
-    session, calls, latest, run, catalog, builds, setRun: (requestedRun: string | null) => { current = { ...current, requestedRun }; }, current: () => current,
+    session, calls, latest, run, catalog, sample, builds, setRun: (requestedRun: string | null) => { current = { ...current, requestedRun }; }, current: () => current,
     setCenter(next: typeof center) { center = next; },
     setGlobe(next: boolean) { globe = next; }
   };
@@ -240,10 +243,46 @@ describe('forecast session', () => {
     const test = harness();
     test.latest.mockImplementationOnce(() => new Promise(() => undefined));
     void test.session.load('gfs');
-    const resumed = test.session.suspend();
-    expect(resumed).toBe('gfs');
-    test.session.resume(resumed!);
+    test.session.suspend();
+    expect(test.session.resume()).toBe(false);
     expect(test.latest).toHaveBeenCalledTimes(2);
+  });
+
+  it('resumes a staged model choice without applying the previous model’s URL pin', async () => {
+    const test = harness(), pin = test.builds[0]!.manifest.buildId;
+    test.setRun(pin);
+    await test.session.load('gfs');
+    const committed = test.session.build;
+    test.latest.mockImplementationOnce(() => new Promise(() => undefined)).mockRejectedValueOnce(new TypeError('offline'));
+    void test.session.load('icon-eu', undefined, true);
+    test.session.suspend();
+    test.session.resume();
+    await vi.waitFor(() => expect(test.session.pendingModel).toBeNull());
+    expect(test.run).toHaveBeenCalledTimes(1);
+    expect(test.latest).toHaveBeenCalledTimes(2);
+    expect(test.session.build).toBe(committed);
+    expect(test.current().requestedRun).toBe(pin);
+    expect(test.current().model).toBe('gfs');
+    test.session.dispose();
+  });
+
+  it('drops a pre-suspend poll that resolves after the resumed replacement check', async () => {
+    const test = harness();
+    await test.session.load('gfs');
+    let finish!: (entries: []) => void;
+    test.catalog.mockImplementationOnce(() => new Promise<[]>(resolve => { finish = resolve; }));
+    const pending = test.session.checkNewRun();
+    expect(await test.session.checkNewRun()).toBe(false);
+    expect(test.catalog).toHaveBeenCalledTimes(1);
+    test.session.suspend();
+    test.session.resume();
+    test.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: '2026-10-30T06:00:00Z', outlookFrames: 32 }]);
+    expect(await test.session.checkNewRun()).toBe(true);
+    expect(test.calls.at(-1)).toContain('New GFS run');
+    finish([]);
+    expect(await pending).toBe(false);
+    expect(test.session.outlook('gfs')).toBe(true);
+    expect(test.calls.at(-1)).toContain('New GFS run');
   });
 
   it('notices a newer cycle of the pinned model without reloading, throttles the check and adopts it on update', async () => {
@@ -348,6 +387,82 @@ describe('forecast session', () => {
       test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: pinned.cycle, latestBuildId: '99991231T000000Z-00000000-0000-4000-8000-000000000010' }]);
       later(); await test.session.checkNewRun();
       expect(test.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('offers and adopts a rolled-back build for fixed-model and Auto sessions while ignoring older builds without matching rolledBackFrom', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const hour = 3_600_000, iso = (ms: number) => new Date(ms).toISOString();
+      const baseMs = Date.parse('2026-10-30T06:00:00.000Z');
+      vi.setSystemTime(baseMs + 7 * hour);
+      const makeFrames = (cycleMs: number, count: number) => Array.from({ length: count }, (_, index) => {
+        const at = cycleMs + (index + 1) * 3 * hour;
+        return { id: `f${String((index + 1) * 3).padStart(3, '0')}`, validTime: iso(at), intervalStart: iso(at - 3 * hour), intervalEnd: iso(at) };
+      });
+      const buildC = fixtureBuild({
+        buildId: '20261030T120000Z-00000000-0000-4000-8000-00000000000c',
+        cycle: iso(baseMs + 6 * hour),
+        createdAt: iso(baseMs + 6 * hour),
+        expiresAt: iso(baseMs + 48 * hour),
+        frames: makeFrames(baseMs + 6 * hour, 6)
+      });
+      const buildB = fixtureBuild({
+        buildId: '20261030T060000Z-00000000-0000-4000-8000-00000000000b',
+        cycle: iso(baseMs),
+        createdAt: iso(baseMs),
+        expiresAt: iso(baseMs + 48 * hour),
+        frames: makeFrames(baseMs, 8)
+      });
+      const buildBRolledBack = { ...buildB, rolledBackFrom: [buildC.manifest.buildId] };
+      const otherId = '20261030T180000Z-00000000-0000-4000-8000-00000000000e';
+      const sharedTime = iso(baseMs + 12 * hour);
+      const later = () => vi.setSystemTime(Date.now() + 5 * 60_000);
+
+      // Fixed-model session on C: ignores B when rolledBackFrom is absent or excludes C.
+      const fixed = harness();
+      fixed.latest.mockResolvedValueOnce(buildC);
+      await fixed.session.load('gfs');
+      fixed.session.commitFrame('f006', sharedTime);
+      fixed.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [otherId] }]);
+      later(); await fixed.session.checkNewRun();
+      expect(fixed.calls).not.toContainEqual(expect.stringMatching(/"newRun":"[^"]/));
+      fixed.latest.mockResolvedValueOnce({ ...buildB, rolledBackFrom: [otherId] });
+      await fixed.session.updateRun();
+      expect(fixed.session.build).toBe(buildC);
+
+      // When catalog and /latest list C in rolledBackFrom, checkNewRun offers Update and updateRun loads B while preserving requestedTime.
+      fixed.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [buildC.manifest.buildId] }]);
+      later(); await fixed.session.checkNewRun();
+      expect(fixed.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+      fixed.latest.mockResolvedValueOnce(buildBRolledBack);
+      await fixed.session.updateRun();
+      expect(fixed.session.build).toBe(buildBRolledBack);
+      expect(fixed.session.selectedFrame).toBe('f012');
+      expect(fixed.current().requestedTime).toBe(sharedTime);
+
+      // Auto session on C: ignores B when rolledBackFrom excludes C, then adopts B when rolledBackFrom includes C.
+      const auto = harness();
+      const frameC = buildC.manifest.frames.find(frame => frame.validTime === sharedTime)!;
+      const frameB = buildB.manifest.frames.find(frame => frame.validTime === sharedTime)!;
+      mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: buildC, frame: frameC });
+      await auto.session.load('auto');
+      auto.session.commitFrame(frameC.id, sharedTime);
+      auto.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [otherId] }]);
+      later(); await auto.session.checkNewRun();
+      expect(auto.calls).not.toContainEqual(expect.stringMatching(/"newRun":"[^"]/));
+      mocks.resolveAutoBuild.mockResolvedValueOnce({ build: { ...buildB, rolledBackFrom: [otherId] }, frame: frameB });
+      await auto.session.updateRun();
+      expect(auto.session.build).toBe(buildC);
+
+      auto.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: buildB.manifest.cycle, latestBuildId: buildB.manifest.buildId, rolledBackFrom: [buildC.manifest.buildId] }]);
+      later(); await auto.session.checkNewRun();
+      expect(auto.calls).toContain('notices:{"newRun":"Updated GFS run","newRunState":"offered"}');
+      mocks.resolveAutoBuild.mockResolvedValueOnce({ build: buildBRolledBack, frame: frameB });
+      await auto.session.updateRun();
+      expect(auto.session.build).toBe(buildBRolledBack);
+      expect(auto.session.selectedFrame).toBe(frameB.id);
+      expect(auto.current().requestedTime).toBe(sharedTime);
     } finally { vi.useRealTimers(); }
   });
 });
@@ -527,7 +642,7 @@ it('restores an exact run and keeps an unavailable run empty until the pilot cho
   expect(test.latest).toHaveBeenCalledTimes(1);
 });
 
-it('opens the latest run in place of a linked run that has gone, directly or through discovery', async () => {
+it('opens the latest run in place of a linked run that has gone, directly or through discovery, with a subtle notice', async () => {
   const { ExpiredBuildError } = await import('@av/client');
   const test = harness(), id = test.builds[0]!.manifest.buildId;
   test.setRun(id);
@@ -537,11 +652,63 @@ it('opens the latest run in place of a linked run that has gone, directly or thr
   expect(test.current().requestedRun).toBeNull();
   expect(test.latest).toHaveBeenCalledTimes(1);
   expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+  expect(test.calls).toContain('notices:{"hint":"Linked GFS run expired — showing latest"}');
   const handed = harness({ model: 'gfs', run: 'gone', result: Promise.reject(new ExpiredBuildError('2026-12-01T00:00:00Z')), controller: new AbortController() });
   handed.setRun('gone');
   await handed.session.load('gfs');
   await vi.waitFor(() => expect(handed.session.build).toBe(handed.builds[0]));
   expect(handed.current().requestedRun).toBeNull();
+  expect(handed.calls).toContain('notices:{"hint":"Linked GFS run expired — showing latest"}');
+  test.session.dispose();
+  handed.session.dispose();
+});
+
+it('shows a superseded notice when a shared pinned run is older than the catalog latest', async () => {
+  const test = harness();
+  const pinned = test.builds[0]!, newer = build('20261030T060000Z-00000000-0000-4000-8000-000000000009');
+  (newer.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
+  test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId }]);
+  test.setRun(pinned.manifest.buildId);
+  await test.session.load('gfs');
+  await test.session.checkNewRun();
+  expect(test.calls).toContain('notices:{"newRun":"Linked GFS run superseded","newRunState":"offered"}');
+});
+
+it('keeps the linked run when Update fails or the latest pointer still names it', async () => {
+  const test = harness(), current = test.builds[0]!;
+  test.setRun(current.manifest.buildId);
+  await test.session.load('gfs');
+  test.latest.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(current);
+  test.calls.length = 0;
+  for (let i = 0; i < 2; i++) {
+    const update = test.session.updateRun();
+    expect(test.current().requestedRun).toBe(current.manifest.buildId);
+    await update;
+    expect(test.session.build).toBe(current);
+    expect(test.current().requestedRun).toBe(current.manifest.buildId);
+    expect(test.calls).not.toContain('url:replace');
+  }
+});
+
+it('surfaces Linked superseded for a pinned ?run=C URL across rollback without rewriting until Update', async () => {
+  const test = harness();
+  const pinnedC = build('20261030T120000Z-00000000-0000-4000-8000-00000000000c');
+  const restoredB = { ...build('20261030T060000Z-00000000-0000-4000-8000-00000000000b'), rolledBackFrom: [pinnedC.manifest.buildId] };
+  (pinnedC.manifest as { cycle: string }).cycle = '2026-10-30T12:00:00.000Z';
+  (restoredB.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
+  test.run.mockResolvedValueOnce(pinnedC);
+  test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: restoredB.manifest.cycle, latestBuildId: restoredB.manifest.buildId, rolledBackFrom: [pinnedC.manifest.buildId] }]);
+  test.setRun(pinnedC.manifest.buildId);
+  await test.session.load('gfs');
+  await test.session.checkNewRun();
+  expect(test.calls).toContain('notices:{"newRun":"Linked GFS run superseded","newRunState":"offered"}');
+  expect(test.session.build).toBe(pinnedC);
+  expect(test.current().requestedRun).toBe(pinnedC.manifest.buildId);
+
+  test.latest.mockResolvedValueOnce(restoredB);
+  await test.session.updateRun();
+  expect(test.session.build).toBe(restoredB);
+  expect(test.current().requestedRun).toBeNull();
 });
 
 it('consumes discovery only when its exact run matches the briefing', async () => {
@@ -557,4 +724,280 @@ it('consumes discovery only when its exact run matches the briefing', async () =
   await stale.session.load('gfs');
   expect(controller.signal.aborted).toBe(true);
   expect(stale.run).toHaveBeenCalledTimes(1);
+});
+
+describe('staged model switches', () => {
+  it('preserves the committed build, label, and frame when switching to an unavailable model fails offline or on a weak link', async () => {
+    const { ApiError } = await import('@av/client');
+    const test = harness();
+    await test.session.load('gfs');
+    const committed = test.session.build, frame = test.session.selectedFrame;
+    test.calls.length = 0;
+
+    // Network/weak-link failure while online or offline leaves the committed build intact and surfaces a brief reason.
+    test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await test.session.load('icon-eu', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(committed);
+    expect(test.session.selectedFrame).toBe(frame);
+    expect(test.current().model).toBe('gfs');
+    expect(test.session.pendingModel).toBeNull();
+    expect(test.calls).not.toContain('forecast:{"build":null,"selectedFrame":null}');
+    expect(test.calls).not.toContain('timer:stop');
+    expect(test.calls).not.toContain('loading:icon-eu');
+    expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+    expect(test.calls).toContain('notices:{"hint":"ICON-EU unavailable — server unreachable"}');
+
+    // Missing model (404) also preserves the committed build and surfaces a brief reason.
+    test.calls.length = 0;
+    test.latest.mockRejectedValueOnce(new ApiError(404, 'not_found', 'Not found'));
+    expect(await test.session.load('rrfs', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(committed);
+    expect(test.current().model).toBe('gfs');
+    expect(test.calls).toContain('notices:{"hint":"RRFS unavailable"}');
+
+    // A later reachable switch commits normally and clears the previous hint.
+    const next = build('20261030T060000Z-00000000-0000-4000-8000-000000000005');
+    test.latest.mockResolvedValueOnce(next);
+    test.calls.length = 0;
+    expect(await test.session.load('icon-eu', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(next);
+    expect(test.current().model).toBe('icon-eu');
+    expect(test.calls).toContain('loading:icon-eu');
+    expect(test.calls).toContain('url:push');
+    expect(test.calls).toContain('notices:{"hint":""}');
+    test.session.dispose();
+  });
+
+  it('preserves a manual committed build when switching to Auto fails offline, then commits when Auto resolves', async () => {
+    const test = harness();
+    await test.session.load('gfs');
+    const committed = test.session.build, frame = test.session.selectedFrame;
+    test.calls.length = 0;
+
+    test.latest.mockRejectedValue(new TypeError('Failed to fetch'));
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: Pick<ApiClient, 'latest'>) => api.latest('icon-eu').then(() => null, () => null));
+    expect(await test.session.load('auto', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(committed);
+    expect(test.session.selectedFrame).toBe(frame);
+    expect(test.current().model).toBe('gfs');
+    expect(test.calls).not.toContain('forecast:{"build":null,"selectedFrame":null}');
+    expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+    expect(test.calls).toContain('notices:{"hint":"Auto unavailable — server unreachable"}');
+
+    const next = build('20261030T060000Z-00000000-0000-4000-8000-000000000006');
+    mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0]! });
+    test.calls.length = 0;
+    expect(await test.session.load('auto', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(next);
+    expect(test.current().model).toBe('auto');
+    expect(test.calls).toContain('url:push');
+    test.session.dispose();
+  });
+});
+
+describe('Auto candidate build cache keying', () => {
+  const HOUR_MS = 3_600_000;
+  const makeFrames = (cycleIso: string, hours: readonly number[]) => {
+    const start = Date.parse(cycleIso);
+    return hours.map(hour => {
+      const at = start + hour * HOUR_MS;
+      return {
+        id: `f${String(hour).padStart(3, '0')}`,
+        validTime: new Date(at).toISOString(),
+        intervalStart: new Date(at - 3 * HOUR_MS).toISOString(),
+        intervalEnd: new Date(at).toISOString()
+      };
+    });
+  };
+  const makeBuild = (model: 'icon-eu' | 'gfs', buildId: string, cycle: string, hours: readonly number[]) => fixtureBuild({
+    model,
+    buildId,
+    cycle,
+    createdAt: cycle,
+    expiresAt: '2026-11-01T00:00:00.000Z',
+    frames: makeFrames(cycle, hours)
+  });
+
+  it('selects an advertised fresher ICON-EU build immediately at 0 s, coalesces at 14.9 s, and stays stable at 16 s without catalog change', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { resolveAutoBuild: realResolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+      mocks.resolveAutoBuild.mockReset().mockImplementation(realResolveAutoBuild);
+      const t0 = Date.parse('2026-10-30T19:00:00.000Z');
+      vi.setSystemTime(t0);
+
+      const iconEu00z = makeBuild('icon-eu', '20261030T000000Z-00000000-0000-4000-8000-000000000001', '2026-10-30T00:00:00.000Z', [3, 6, 9, 12, 15, 18, 21, 24]);
+      const iconEu12z = makeBuild('icon-eu', '20261030T120000Z-00000000-0000-4000-8000-000000000002', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+      const gfs12z = makeBuild('gfs', '20261030T120000Z-00000000-0000-4000-8000-000000000003', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+
+      const test = harness();
+      test.setCenter({ lat: 47, lon: 11 });
+      test.latest.mockResolvedValueOnce(iconEu00z);
+      await test.session.load('icon-eu');
+      expect(test.session.build).toBe(iconEu00z);
+
+      test.latest.mockReset().mockImplementation(async (model: string) => (model === 'icon-eu' ? iconEu12z : gfs12z));
+      test.catalog.mockResolvedValue([
+        { model: 'icon-eu', available: true, cycle: iconEu12z.manifest.cycle, latestBuildId: iconEu12z.manifest.buildId },
+        { model: 'gfs', available: true, cycle: gfs12z.manifest.cycle, latestBuildId: gfs12z.manifest.buildId }
+      ]);
+
+      // 0 s: held 00Z ICON-EU must not shadow the catalog's advertised 12Z ICON-EU.
+      await test.session.load('auto');
+      expect(test.session.build).toBe(iconEu12z);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledWith('icon-eu', expect.anything());
+
+      // 14.9 s (no catalog change): coalesced within the 15 s TTL with zero extra fetches.
+      vi.setSystemTime(t0 + 14_900);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(iconEu12z);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledTimes(1);
+
+      // 16 s (no catalog change): catalog refreshes, active build already matches latestBuildId.
+      vi.setSystemTime(t0 + 16_000);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(iconEu12z);
+      expect(test.catalog).toHaveBeenCalledTimes(2);
+      expect(test.latest).toHaveBeenCalledTimes(1);
+      test.session.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('coalesces matching build IDs at 14.9 s and adopts a newly advertised ICON-EU build on catalog change at 16 s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { resolveAutoBuild: realResolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+      mocks.resolveAutoBuild.mockReset().mockImplementation(realResolveAutoBuild);
+      const t0 = Date.parse('2026-10-30T19:00:00.000Z');
+      vi.setSystemTime(t0);
+
+      const iconEu00z = makeBuild('icon-eu', '20261030T000000Z-00000000-0000-4000-8000-000000000011', '2026-10-30T00:00:00.000Z', [3, 6, 9, 12, 15, 18, 21, 24]);
+      const iconEu12z = makeBuild('icon-eu', '20261030T120000Z-00000000-0000-4000-8000-000000000012', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+      const gfs12z = makeBuild('gfs', '20261030T120000Z-00000000-0000-4000-8000-000000000013', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+
+      const test = harness();
+      test.setCenter({ lat: 47, lon: 11 });
+      test.latest.mockResolvedValueOnce(iconEu00z);
+      await test.session.load('icon-eu');
+
+      let currentIconEu = iconEu00z;
+      test.latest.mockReset().mockImplementation(async (model: string) => (model === 'icon-eu' ? currentIconEu : gfs12z));
+      test.catalog.mockResolvedValue([
+        { model: 'icon-eu', available: true, cycle: iconEu00z.manifest.cycle, latestBuildId: iconEu00z.manifest.buildId },
+        { model: 'gfs', available: true, cycle: gfs12z.manifest.cycle, latestBuildId: gfs12z.manifest.buildId }
+      ]);
+
+      // 0 s: catalog matches held late 00Z ICON-EU, so fresh 12Z GFS wins without refetching ICON-EU.
+      await test.session.load('auto');
+      expect(test.session.build).toBe(gfs12z);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledWith('gfs', expect.anything());
+
+      // 14.9 s (no catalog change): both catalog and cached 00Z ICON-EU hit cache; zero extra fetches.
+      vi.setSystemTime(t0 + 14_900);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(gfs12z);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledTimes(1);
+
+      // 16 s (catalog changes to advertise 12Z ICON-EU): fetches 12Z ICON-EU and adopts it immediately.
+      currentIconEu = iconEu12z;
+      test.catalog.mockResolvedValue([
+        { model: 'icon-eu', available: true, cycle: iconEu12z.manifest.cycle, latestBuildId: iconEu12z.manifest.buildId },
+        { model: 'gfs', available: true, cycle: gfs12z.manifest.cycle, latestBuildId: gfs12z.manifest.buildId }
+      ]);
+      vi.setSystemTime(t0 + 16_000);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(iconEu12z);
+      expect(test.catalog).toHaveBeenCalledTimes(2);
+      expect(test.latest).toHaveBeenCalledTimes(2);
+      expect(test.latest).toHaveBeenLastCalledWith('icon-eu', expect.anything());
+
+      // 16 s + 14.9 s: coalescing holds for the newly adopted 12Z ICON-EU build.
+      vi.setSystemTime(t0 + 30_900);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(iconEu12z);
+      expect(test.catalog).toHaveBeenCalledTimes(2);
+      expect(test.latest).toHaveBeenCalledTimes(2);
+      test.session.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('coalesces a lagging /latest pointer within 15 s and adopts the advertised build once TTL expires', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { resolveAutoBuild: realResolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+      mocks.resolveAutoBuild.mockReset().mockImplementation(realResolveAutoBuild);
+      const t0 = Date.parse('2026-10-30T19:00:00.000Z');
+      vi.setSystemTime(t0);
+
+      const iconEu00z = makeBuild('icon-eu', '20261030T000000Z-00000000-0000-4000-8000-000000000031', '2026-10-30T00:00:00.000Z', [3, 6, 9, 12, 15, 18, 21, 24]);
+      const iconEu12z = makeBuild('icon-eu', '20261030T120000Z-00000000-0000-4000-8000-000000000032', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+      const gfs12z = makeBuild('gfs', '20261030T120000Z-00000000-0000-4000-8000-000000000033', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+
+      const test = harness();
+      test.setCenter({ lat: 47, lon: 11 });
+      test.latest.mockResolvedValueOnce(iconEu00z);
+      await test.session.load('icon-eu');
+
+      let currentIconEu = iconEu00z;
+      test.latest.mockReset().mockImplementation(async (model: string) => (model === 'icon-eu' ? currentIconEu : gfs12z));
+      test.catalog.mockResolvedValue([
+        { model: 'icon-eu', available: true, cycle: iconEu12z.manifest.cycle, latestBuildId: iconEu12z.manifest.buildId },
+        { model: 'gfs', available: true, cycle: gfs12z.manifest.cycle, latestBuildId: gfs12z.manifest.buildId }
+      ]);
+
+      // 0 s: /catalog advertises 12Z ICON-EU, but /latest lags and returns 00Z; Auto falls back to fresh GFS.
+      await test.session.load('auto');
+      expect(test.session.build).toBe(gfs12z);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledTimes(2);
+
+      // 14.9 s: aliased (icon-eu, 12Z) entry coalesces scrubs without re-fetching /latest.
+      vi.setSystemTime(t0 + 14_900);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(gfs12z);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.latest).toHaveBeenCalledTimes(2);
+
+      // 16 s: TTL expires and /latest has caught up to 12Z ICON-EU.
+      currentIconEu = iconEu12z;
+      vi.setSystemTime(t0 + 16_000);
+      await test.session.loadAuto();
+      expect(test.session.build).toBe(iconEu12z);
+      expect(test.catalog).toHaveBeenCalledTimes(2);
+      expect(test.latest).toHaveBeenCalledTimes(3);
+      test.session.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('preserves offline Auto selection from cached builds when the catalog is unreachable', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { resolveAutoBuild: realResolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+      mocks.resolveAutoBuild.mockReset().mockImplementation(realResolveAutoBuild);
+      const t0 = Date.parse('2026-10-30T19:00:00.000Z');
+      vi.setSystemTime(t0);
+
+      const iconEu12z = makeBuild('icon-eu', '20261030T120000Z-00000000-0000-4000-8000-000000000022', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+      const gfs12z = makeBuild('gfs', '20261030T120000Z-00000000-0000-4000-8000-000000000023', '2026-10-30T12:00:00.000Z', [3, 6, 9, 12, 15, 18]);
+      const test = harness();
+      test.setCenter({ lat: 47, lon: 11 });
+      test.latest.mockResolvedValueOnce(iconEu12z).mockResolvedValueOnce(gfs12z);
+      await test.session.load('icon-eu');
+      await test.session.load('gfs');
+      expect(test.session.build).toBe(gfs12z);
+
+      test.catalog.mockRejectedValue(new TypeError('Failed to fetch'));
+      test.latest.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
+      expect(await test.session.load('auto')).toBe(true);
+      expect(test.current().model).toBe('auto');
+      expect(test.session.build).toBe(iconEu12z);
+      test.session.dispose();
+    } finally { vi.useRealTimers(); }
+  });
 });

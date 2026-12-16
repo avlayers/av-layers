@@ -3,20 +3,25 @@ import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { online } from '../../platform/network';
+import type { ParentReading } from '../point/parent-forecast';
+import { hazardItems } from '../point/hazard-items';
 import { cardHour, cardWeekday } from '../point/point-card';
-import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
+import { etaAt, flightMs, pointAlong, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
-import { crux, groundNear, type LegWind } from './route-reading';
+import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
+import { crux, groundNear, type GroundLine, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
-export interface RouteProfile {
+export interface RouteProfile extends GroundLine {
   readonly points: readonly Turnpoint[];
-  readonly cumulative: readonly number[];
   readonly startMs: number;
   readonly speedMps: number;
+  /** Reached distance timed without wind data, in metres. */
+  readonly unforecastM?: number;
   /** The build read. */
   readonly buildId: string;
+  readonly parent?: readonly ParentReading[];
   /** Each leg's ground speed (m/s), null where the pilot makes no progress: the ETAs fly at these (still air where absent). */
   readonly legSpeedMps: readonly (number | null)[];
   /** Each leg's wind: from the read at the ETAs, or from the still-air read on a leg with no progress. */
@@ -25,20 +30,31 @@ export interface RouteProfile {
   readonly values: readonly (RouteSampleValues | null)[];
   /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it; the head names the stall. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
-  /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
-  readonly groundAt: readonly number[];
+  /** Causal ground-speed intervals from `integrateRoute`, when available. */
+  readonly speedSpans?: readonly SpeedSpan[];
+  /** Distance (m) of the first Pass-3 retimed sample failing progress, or null when unblocked mid-leg. */
+  readonly stallAtM?: number | null;
+  /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
+  readonly hazardSpans?: readonly RouteHazardSpan[];
   /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
   /** The lowest ground there: airspace floors AGL count from it. */
   readonly groundLow: Float32Array;
   /** Ground under each entry's own point: winds pick their level from it. */
   readonly groundMid: Float32Array;
-  /** Ground at each turnpoint, for export. */
-  readonly turnpointGround: readonly number[];
   /** Samples still loading: the chart shows them filling in. */
   readonly pending?: ReadonlySet<number>;
   /** Wind at several heights along the route, once read. */
   readonly winds?: readonly RouteWind[];
+}
+
+export function chartGround({ groundAt, ground, approach, turnpointGround }: GroundLine) {
+  const points = groundAt.map((atM, i) => ({ atM, m: ground[i] ?? NaN }));
+  if (approach && Number.isFinite(approach.m)) {
+    points.at(-1)!.m = turnpointGround.at(-1) ?? NaN;
+    points.splice(-1, 0, approach);
+  }
+  return points;
 }
 
 type Section = typeof import('@av/windgram/route-section');
@@ -57,6 +73,17 @@ const NO_VALUES = routeSampleValues({ layers: {} });
 let sectionModule: Promise<Section> | null = null;
 export const loadSection = () => sectionModule ??= import('@av/windgram/route-section');
 const KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+
+type Terrain = Pick<RouteProfile, 'points' | 'cumulative' | 'groundAt' | 'ground' | 'groundLow'>;
+
+// A new departure rebuilds equal arrays. Keep the projection and tile retry alive until a height changes.
+function useTerrain({ points, cumulative, groundAt, ground, groundLow }: Terrain): Terrain {
+  const last = useRef<Terrain | null>(null), prev = last.current;
+  const same = (a: Float32Array | readonly number[], b: Float32Array | readonly number[]) => a === b || (a.length === b.length && a.every((m, i) => Object.is(m, b[i])));
+  if (prev?.points === points && same(groundAt, prev.groundAt) && same(ground, prev.ground) && same(groundLow, prev.groundLow)) return prev;
+  last.current = { points, cumulative, groundAt, ground, groundLow };
+  return last.current;
+}
 
 /**
  * The route's cross-section, drawn by the Windgram's route section: each column read at the time a pilot gets there.
@@ -81,14 +108,14 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     return () => { live = false; observer.disconnect(); };
   }, []);
 
-  // Airspace along the route, read once per route while the switch is on, and again once terrain that failed comes in.
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
-  const [zones, setZones] = useState<{ points: RouteProfile['points']; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
-  const [retry, setRetry] = useState(0), groundKnown = profile.ground.every(Number.isFinite);
+  const terrain = useTerrain(profile);
+  const [zones, setZones] = useState<{ terrain: Terrain; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
     let live = true, timer = 0, stopOnline = () => {};
-    const { points } = profile, again = () => { if (live) setRetry(n => n + 1); };
+    const again = () => { if (live) setRetry(n => n + 1); };
     const shown = () => { if (document.visibilityState === 'visible' && online.peek()) again(); };
     const later = () => {
       if (!live) return;
@@ -97,16 +124,15 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       stopOnline = online.subscribe(on => { if (on && !was) again(); was = on; });
       document.addEventListener('visibilitychange', shown);
     };
-    void import('../airspace/airspace-query').then(module => module.airspaceAlong(profile, profile))
+    void import('../airspace/airspace-query').then(module => module.airspaceAlong(terrain, terrain))
       .then(({ zones: list, unknown }) => {
         if (!live) return;
-        setZones({ points, list, unknown });
+        setZones({ terrain, list, unknown });
         if (unknown.length) later();
       }, later);
     return () => { live = false; clearTimeout(timer); stopOnline(); document.removeEventListener('visibilitychange', shown); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per route: a new hour or speed keeps its points and ground
-  }, [airspace, profile.points, groundKnown, retry]);
-  const shownZones = zones?.points === profile.points ? zones : null;
+  }, [airspace, terrain, retry]);
+  const shownZones = zones?.terrain === terrain ? zones : null;
 
   // The latest callback, read by effects that must not re-run when the parent passes a new closure.
   const scrub = useRef(onScrub);
@@ -123,23 +149,36 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     }
     // The chart marks the crux only under a ceiling line it draws.
     const least = profile.pending ? null : crux(profile, samples, values);
+    const ground = chartGround(profile);
+    const columnValues = profile.pending ? values : applyHazardSpans(samples, values, length, profile.hazardSpans);
+    const parentAt = (index: number) => {
+      const reading = profile.parent?.[index];
+      if (!reading || reading.state === 'clear' || !Number.isFinite(samples[index]?.etaMs)) return {};
+      const warning = reading.state === 'warning';
+      const hazard = warning && reading.assessment ? hazardItems(reading.assessment).map(h => h.word).join(' · ') : '?';
+      return { parent: { label: `${reading.model} ${hazard}`, warning } };
+    };
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...values[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
+        ...parentAt(i), ...columnValues[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: i === samples.length - 1 ? ground.at(-1)!.m : groundNear(profile.groundAt, profile.ground, sample.atM),
         // Times wait for the ground-speed read: until then they are still-air guesses.
         ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: profile.pending ? null : sunsetAlong(profile),
       unreachedAtM: stallAlong(profile),
+      unreachedInclusive: stallInclusive(profile),
       crux: least?.drawn ? least : null,
       theme,
       ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
       ...(shownZones?.unknown.length ? { airspaceUnknown: shownZones.unknown } : {}),
-      ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
+      ground,
       groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: profile.pending || (noArrival && i > 0) ? '' : clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
+      turnpoints: profile.points.map((_, i) => ({
+        atM: cumulative[i]!,
+        time: profile.pending || (noArrival && i > 0) ? '' : clockText(turnpointEtaMs(profile, i), timeZone, profile.startMs)
+      }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
@@ -219,22 +258,45 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
  * Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it); a
  * flight that stops progressing is searched up to its last known time.
  */
-function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | null {
+function sunsetAlong({ samples, points, cumulative, speedSpans, startMs, stallAtM }: RouteProfile): number | null {
   const lit = (atM: number) => {
-    const ms = etaAt(samples, atM), at = pointAlong(points, cumulative, atM);
+    const ms = etaAt(samples, atM, speedSpans, startMs, stallAtM), at = pointAlong(points, cumulative, atM);
     return ms !== null && solarPosition(at.lat, at.lon, ms).isDaylight;
   };
-  const length = samples.findLast(sample => Number.isFinite(sample.etaMs))?.atM ?? 0;
-  if (!samples.length || !lit(0) || lit(length)) return null;
+  const reachedSpanEnd = speedSpans?.findLast(span => span.speedMps !== null)?.endM;
+  const rawEnd = reachedSpanEnd !== undefined
+    ? (stallAtM != null ? Math.min(reachedSpanEnd, Math.max(0, stallAtM - 1)) : reachedSpanEnd)
+    : (samples.findLast(sample => Number.isFinite(sample.etaMs))?.atM ?? 0);
+  const length = Math.max(0, rawEnd);
+  if (!samples.length || length <= 0 || !lit(0) || lit(length)) return null;
   let lo = 0, hi = length;
   while (hi - lo > length / 200) { const mid = (lo + hi) / 2; if (lit(mid)) lo = mid; else hi = mid; }
   return hi;
 }
 
-/** Where the first leg with no progress starts, or null. */
-function stallAlong({ legSpeedMps, cumulative }: RouteProfile): number | null {
+/** Where the pilot first stops making progress (a stalled leg's start, or a mid-leg retimed stall), or null. */
+export function stallAlong({ legSpeedMps, cumulative, stallAtM }: RouteProfile): number | null {
   const leg = legSpeedMps.indexOf(null);
-  return leg < 0 ? null : cumulative[leg] ?? null;
+  const legAt = leg < 0 ? null : cumulative[leg] ?? null;
+  if (legAt === null) return stallAtM ?? null;
+  return stallAtM != null ? Math.min(legAt, stallAtM) : legAt;
+}
+
+/** Whether `stallAlong(profile)` itself is unreached (a mid-leg or goal Pass-3 stall that cuts off its own sample). */
+export function stallInclusive(profile: RouteProfile): boolean {
+  const at = stallAlong(profile);
+  if (at === null || profile.stallAtM == null || at !== profile.stallAtM) return false;
+  return profile.samples.length === 0 ? at > 0 : etaAt(profile.samples, at) === null;
+}
+
+/** Turnpoint `i` ETA (ms), or `Infinity` when cut off by a stalled leg or mid-leg `stallAtM`. */
+export function turnpointEtaMs(profile: RouteProfile, i: number): number {
+  const atM = profile.cumulative[i]!;
+  if (profile.stallAtM != null && i > 0) {
+    if (atM > profile.stallAtM) return Infinity;
+    if (atM === profile.stallAtM && stallInclusive(profile)) return Infinity;
+  }
+  return profile.startMs + flightMs(profile.cumulative, atM, profile.speedMps, profile.legSpeedMps);
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */

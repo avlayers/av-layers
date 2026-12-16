@@ -5,7 +5,7 @@
     z-index: var(--av-z-chrome);
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
-    bottom: calc(6px + env(safe-area-inset-bottom));
+    bottom: calc(4px + env(safe-area-inset-bottom));
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -19,7 +19,7 @@
     gap: 8px;
     flex: 0 1 820px;
     width: min(820px, 100%);
-    padding: 8px;
+    padding: 6px 8px;
     align-items: center;
     border-radius: 13px;
     border: 1px solid var(--av-border);
@@ -35,6 +35,8 @@
       grid-template-columns: 228px minmax(0, 1fr);
       grid-template-areas: "readout rail" "key rail";
       column-gap: 14px;
+      /* Separate the two 44px touch rows within the 74px rail. */
+      &:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { row-gap: 14px; }
     }
   }
   .distance-scale {
@@ -48,7 +50,7 @@
     border-top: 0;
     padding: 0 3px 1px;
     background: color-mix(in srgb, var(--av-surface-glass) 76%, transparent);
-    font-size: 9px;
+    font-size: 0.56rem;
     text-align: center;
     pointer-events: none;
   }
@@ -87,7 +89,7 @@
     gap: 5px;
     padding: 0 7px;
     color: var(--av-text-strong);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -111,7 +113,7 @@
     background: transparent;
     color: var(--av-text-muted);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.72rem;
     font-weight: 700;
     line-height: 1;
     cursor: pointer;
@@ -137,13 +139,20 @@
   .day-views { display: none; z-index: 4; grid-area: readout; justify-self: start; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])):has(> .day-views:not([hidden])) .ct-readout { display: none; }
-  .day-view { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border: 0; border-radius: var(--av-radius-pill); background: none; color: var(--av-text-muted); font-size: 12px; font-weight: 750; white-space: nowrap; cursor: pointer; }
+  .day-view { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border: 0; border-radius: var(--av-radius-pill); background: none; color: var(--av-text-muted); font-size: 0.75rem; font-weight: 750; white-space: nowrap; cursor: pointer; }
   /* 44 px tall targets; the two halves split the gap between them. */
   .day-view::before { inset: -10px -1px; }
   .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   /* Under Models either half returns to the days. */
   .map-dock:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
   .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  @media (max-width: 520px) {
+    .windgram-bar:has(.wg-height:not([hidden])) ~ .day-views .day-view {
+      padding: 0 4px;
+      & > * { display: none; }
+      &::after { content: attr(data-short); }
+    }
+  }
   /* Room for the view switch beside it on the narrowest phones. */
   @media (max-width: 400px) { .day-view { padding: 0 8px; } .day-view > .glyph { display: none; } .windgram-bar .wg-view-btn { width: 28px; } }
   @media (min-width: 761px) {

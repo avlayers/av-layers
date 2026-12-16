@@ -5,87 +5,69 @@
 ## Context
 
 Pilots open the map at launches with little or no signal. The app must start
-and draw forecasts it already downloaded there, while every feature keeps
-requesting the same URLs through the same client.
+and draw forecasts it already downloaded while every feature keeps requesting
+the same URLs through the same client.
 
-[vite-plugin-pwa](https://vite-pwa-org.netlify.app/) is the maintained way to
-add a Workbox service worker to a Vite app. Its `workbox-build` dependency
-adds about 265 packages, and its file globbing returns nothing under this
-repository's patched `minimatch` override.
+[vite-plugin-pwa](https://vite-pwa-org.netlify.app/) adds ~265 packages via
+`workbox-build`, and its file globbing returns nothing under this repository's
+patched `minimatch` override.
 
 ## Decision
 
-- [sw.ts](../../apps/preview/src/sw/sw.ts) is the only service worker.
-  `workbox-precaching` installs, versions and serves the shell.
+### Shell precaching and registration
+
+- [sw.ts](../../apps/preview/src/sw/sw.ts) is the only service worker;
+  `workbox-precaching` installs, versions, and serves the shell.
 - The `serviceWorker` plugin in [vite.config.ts](../../apps/preview/vite.config.ts)
-  builds it after the app and passes the precache list: the page, web manifest
-  and icons by content hash, and every hashed script and stylesheet.
-- The page comes from the network, so a deploy shows on the next load, and
-  from the precache on a network failure, a 5xx or after 2.5 s. Hashed assets
-  come from the precache.
-- A new worker waits while a page of the old one is in front. Each return to
-  the front checks for one; a waiting worker takes over once the page is
-  hidden, and the page reloads into the new shell when it is next shown, so a
-  home-screen app that is resumed for weeks stays current. On activation a
-  worker claims open pages, so the page that registered it is served without a
-  reload.
-- Only a device that holds a pack, or the installed app, runs the worker.
-  [worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)
-  registers it on the first download (or the first saved launch), on later
-  visits after the first forecast is drawn, and removes it with the last
-  pack outside the installed app. The installed app keeps it, so it starts
-  offline without a pack; it pays an update check at each return to the
-  front and the changed shell files of each deploy, on cellular too. A
-  device with neither has no worker, no precache download and no intercepted
-  request.
-- A waiting worker takes over only once every other window of the app is
-  hidden: an old window in front keeps its shell's lazy files.
-- The worker answers API requests only for runs held on the device
-  ([held.ts](../../apps/preview/src/sw/held.ts)), and basemap, terrain, font
-  and launch requests only for URLs a pack stored. Terrain over a stored tile
-  reads as a 404 when the network fails, answers 5xx or sends no headers
-  within 3 s, so the map draws the stored tile. On a slow link inside a pack
-  the map then shows stored terrain for 30 s, and keeps it on tiles already
-  shown until the view moves on. `/v1/catalog` and a model's `latest` come
-  from the network, and from the device when it fails or takes longer than
-  3 s. A failed request, or a stall on the 10 s wait or on terrain, marks its
-  host down for 30 s. What a held run lacks goes to the network untimed, and
-  reads as the API's 404 when the network fails. Downloads read past the
-  worker.
-- The device serves, of each model, the newest run every pack of the model
-  holds, or the run most hold when they share none. A pack keeps that run
-  beside its newest.
-- `/sw-off.json` with `{"off": true}` is the kill switch. The worker reads it
-  2 s after each load of the page it serves, stops answering, empties its
-  database and caches and unregisters. The page reads it before every download
-  and refresh: it deletes its packs, stores nothing, unregisters the worker
-  and stops registering it. The browser may run the unregistration late,
-  behind its own update check; nothing is stored or served meanwhile. A worker too broken to
-  do that is replaced by deploying an `sw.js` that unregisters on activation.
-- `/404.html` makes Cloudflare Pages answer 404 for a missing file in place of
-  the page, site-wide, so a precache install during a deploy fails cleanly and
-  retries. The app has one page, `/`.
-- Only `apps/preview/src/sw` and `apps/preview/src/features/packs` use
-  `caches`, `indexedDB` or `navigator.serviceWorker`; `pnpm lint` enforces it.
+  builds both map and launch pages before emitting the worker, precaching both
+  HTML shells, manifest, icons, and each reachable hashed asset once.
+- Shell and hashed assets serve precache-first (falling back to network on a
+  miss) so each worker serves `index.html` matched to its hashed chunks.
+- Only devices with a pack or the installed app run the worker
+  ([worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)):
+  it registers on first download (or after first forecast on return visits) and
+  unregisters when the last pack is removed outside the installed app. First
+  visits in a regular browser tab skip registration.
+- Waiting updates activate on a fresh navigation or once all app windows hide;
+  first installs claim open pages without reloading.
+
+### Routing, timeouts, and held runs
+
+- **Held builds & assets**: the worker serves API requests for held runs
+  ([held.ts](../../apps/preview/src/sw/held.ts)) and basemap, terrain, font, and
+  launch requests for URLs stored by a pack. Downloads bypass the worker.
+- **Stale / offline fallback**: `/v1/catalog` and `latest` try network first and
+  fall back to device storage on failure or > 3 s. Stored terrain tiles fall
+  back after 3 s or 5xx (holding stored terrain for 30 s on slow links). A
+  failed or stalled host is marked down for 30 s. Requests missing from a held
+  run go to network untimed (404 when offline).
+- **Run selection**: each model serves the newest run held by all packs of that
+  model (or the run most packs hold), keeping that run beside each pack's newest.
+- **404 & launch pages**: `/404.html` makes Cloudflare Pages return 404 for
+  missing files so precache installs fail cleanly during deploys. Launch detail
+  navigations try network first and fall back to precached `launches.html`
+  (resolving downloaded slugs from the pack before the catalog).
+
+### Kill switch and boundaries
+
+- Setting `/sw-off.json` to `{"off": true}` makes the worker (checked 2 s after
+  load) and page (checked before downloads/refreshes) delete packs, clear
+  caches/IndexedDB, and unregister. A broken worker can be replaced by deploying
+  an unregistering `sw.js`.
+- Only `apps/preview/src/sw` and `apps/preview/src/features/packs` may access
+  `caches`, `indexedDB`, or `navigator.serviceWorker` (enforced by `pnpm lint`).
 
 ## Consequences
 
-- The precache list is ours: everything the page's import graph reaches, the
-  worker scripts, the web manifest and icons. Another static file the shell
-  needs offline joins the list in the plugin.
-- Development (`vite`) runs without the worker and without the download
-  button. `pnpm smoke:packs` checks both against a production build of the
-  fixture: no worker without a pack, a download with its basemap (the
-  basemap hosts answered by the script), its forecast with the network cut,
-  and the kill switch with a saved launch.
-- The first visit after a download is the first one the precached shell can
-  serve offline: the worker installs while the pack downloads.
-- Only Chromium is exercised; the code guards the APIs Safari lacks before iOS 17 (`navigator.storage.estimate`, wake lock, compression streams). Safari deletes the storage of a site that is
-  not on the home screen after seven days without a visit; packs go with it
-  and download again on the next visit with a network.
+- The Vite plugin owns the precache list (reachable import graph, worker
+  scripts, manifest, icons).
+- `vite` dev runs without the worker or download button; `pnpm smoke:packs`
+  exercises registration, offline drawing, and `/sw-off.json` in Chromium.
+- Code guards APIs missing before iOS 17 (`navigator.storage.estimate`, wake
+  lock, compression streams). Safari clears non-home-screen site storage after
+  7 days of inactivity.
 
 ## Revisit when
 
-`workbox-build` works with the repository's dependency overrides and the
-install cost is acceptable, or the worker needs Workbox routing and strategies
-beyond precaching.
+`workbox-build` works with the repository's dependency overrides at acceptable
+install cost, or the worker needs Workbox routing strategies beyond precaching.

@@ -27,7 +27,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           actionlint: 'true'
-      - run: pnpm tools:pmtiles
       - name: Verify foundation
         run: pnpm verify:ci
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
@@ -35,6 +34,11 @@ jobs:
           AV_BUNDLE_REPORT: '1'
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
           VITE_AIRSPACE: airspace-2026-12-14-1
+      - name: Check airspace release manifest
+        if: github.repository == 'avlayers/av-layers'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/airspace-release.ts check --repo "$GITHUB_REPOSITORY"
   # The smokes build their own fixture stack, so they run beside verify.
   smoke:
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
@@ -52,7 +56,6 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm tools:pmtiles
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: '0.8.17'
@@ -72,6 +75,8 @@ jobs:
           wait $SMOKE_PID
       - name: Smoke the service worker on a built preview
         run: pnpm smoke:packs
+      - name: Smoke scrub bench at full wind quality
+        run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2
   integration:
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
     runs-on: >-
@@ -88,6 +93,5 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm tools:pmtiles
       - name: Integration tests
         run: pnpm test:integration

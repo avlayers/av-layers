@@ -1,5 +1,5 @@
 import { packsOpen } from './pack-wiring';
-import { asRowField, convergenceLayer, fieldOf, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
+import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
@@ -13,8 +13,10 @@ import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
+import { prefersReducedMotion } from '../platform/layout';
 // Eager: a lazy link builder saved 690 B gzip but left the ⋯ rows dead until its chunk loaded.
-import { googleMapsUrl, meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
+import { googleMapsLink, meteoblueLink, windyLink, type ElsewhereView } from '../features/point/elsewhere';
+import { translateWindHeight } from '../features/wind/wind-model';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -84,11 +86,24 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
-  /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
-  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>, mode: 'push' | 'replace' = 'push'): void => {
+  /** Routine layer, reference and ⋯ changes replace the current history entry; only view transitions push. */
+  let pairedWindStop: { agl: number; msl: number; groundM: number | null } | null = null;
+  const localGroundM = (): number | null => {
+    const point = ctx.store.view.point.value;
+    const pointElev = point.open ? (point.elevationM ?? point.site?.altitude ?? null) : null;
+    if (pointElev !== null && Number.isFinite(pointElev)) return pointElev;
+    const center = live.map?.getCenter();
+    return center ? (live.wind?.groundAt?.(center.lat, center.lng) ?? null) : null;
+  };
+  const showLayer = (
+    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible' | 'windHeight' | 'fixedWindHeight' | 'fixedMslWindHeight' | 'liftVisible'>>,
+    mode: 'push' | 'replace' = 'replace',
+    afterIntent?: () => void
+  ): void => {
     history.cancelRestore();
     live.timeline?.cancelGesture();
-    writer.intent({ ...patch, liftVisible: true, peeking: false });
+    writer.intent({ liftVisible: true, ...patch, peeking: false });
+    afterIntent?.();
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
     ops.updateOverlay(); ops.syncChannels(); ops.writeUrl(mode);
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
@@ -101,27 +116,79 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.timeline?.cancelGesture();
       history.cancelRestore();
       state.routeRun = false;
-      // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
+      // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
-      if (away) { state.pendingSite = null; state.arriving = false; }
+      const prevPendingSite = state.pendingSite, prevArriving = state.arriving;
+      if (away) { state.pendingSite = null; state.pendingPointView = null; state.arriving = false; }
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
-      const loading = ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
-      if (away) ops.focusRegion(model);
-      await loading;
+      const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
+      const committed = switched === true || (switched === undefined && ctx.intent().model === model);
+      if (away) {
+        if (committed) ops.focusRegion(model);
+        else if (state.pendingSite === null) { state.pendingSite = prevPendingSite; state.arriving = prevArriving; }
+      }
       await live.point?.settled();
     },
     modelInView: model => ops.inView(model),
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
-    selectReference(reference) { showLayer({ reference }); },
+    selectReference(reference) {
+      const cur = ctx.intent();
+      if (reference === cur.reference) return;
+      const previousReference = cur.reference;
+      let nextHeight = cur.windHeight;
+      let fixedWindHeight = cur.fixedWindHeight;
+      let fixedMslWindHeight = cur.fixedMslWindHeight;
+      const ground = localGroundM();
+      if (typeof cur.windHeight === 'number') {
+        if (reference === 'msl' && pairedWindStop?.agl === cur.windHeight && pairedWindStop.groundM === ground) {
+          nextHeight = pairedWindStop.msl;
+        } else if (reference === 'agl' && pairedWindStop?.msl === cur.windHeight && pairedWindStop.groundM === ground) {
+          nextHeight = pairedWindStop.agl;
+        } else {
+          const translated = translateWindHeight(cur.windHeight, previousReference, reference, ground) as number;
+          pairedWindStop = reference === 'msl'
+            ? { agl: cur.windHeight, msl: translated, groundM: ground }
+            : { agl: translated, msl: cur.windHeight, groundM: ground };
+          nextHeight = translated;
+        }
+        if (reference === 'msl') fixedMslWindHeight = nextHeight as number;
+        else fixedWindHeight = nextHeight as number;
+      } else if (reference === 'msl' && ground !== null && (fixedMslWindHeight === undefined || fixedMslWindHeight <= ground)) {
+        fixedMslWindHeight = translateWindHeight(fixedWindHeight, 'agl', 'msl', ground) as number;
+      }
+      const keepHidden = !cur.liftVisible && cur.windVisible;
+      showLayer(
+        {
+          reference,
+          windHeight: nextHeight,
+          fixedWindHeight,
+          ...(fixedMslWindHeight !== undefined ? { fixedMslWindHeight } : {}),
+          ...(keepHidden ? { liftVisible: false } : {})
+        },
+        'replace',
+        () => live.wind?.setReference?.(reference, previousReference, nextHeight)
+      );
+    },
     selectLayer(selected) {
       // Convergence draws as the Terrain and wave switch says, whichever of its layers was asked for.
       const layer = selected === 'lift' ? null : fieldOf(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
       const from = fieldOf(chosen()), to = fieldOf(layer);
       if (to !== from) { state.previousField = from; saveOverlays(); }
-      // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
-      showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer });
+      const cur = ctx.intent();
       // Each Field brings back the overlays it had when the pilot last left it.
-      if (to !== from) ops.showFieldOverlays(to);
+      const overlays = to !== from && to ? preferences.fields().sets[to] ?? DEFAULT_OVERLAYS[to] : null;
+      const windChanged = Boolean(overlays && overlays.wind !== cur.windVisible && live.wind && ctx.store.view.wind.value.supported);
+      // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
+      showLayer(
+        {
+          customLayer: validatedCustomLayer(ctx.build(), layer),
+          requestedLayer: layer,
+          ...(overlays ? overlayIntent(overlays) : {}),
+          ...(windChanged ? { windVisible: overlays!.wind } : {})
+        },
+        'replace',
+        windChanged ? () => live.wind!.set({ style: cur.windStyle, visible: overlays!.wind, paused: cur.windPaused, height: cur.windHeight }, 'defer') : undefined
+      );
       // A cold open returns to the row's Fields only.
       const last = asRowField(to);
       if (last) preferences.setFields({ ...preferences.fields(), last });
@@ -143,9 +210,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const view: ElsewhereView = {
         lat: at.lat, lon: lonNear(at.lon, 0), zoom: live.map?.getZoom() ?? 9, validMs: point.validMs ?? null, nowMs: Date.now(),
         model: ctx.build()?.manifest.model ?? intent.model, layer: intent.customLayer, wind: intent.windVisible ? intent.windHeight : null,
-        groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
+        reference: intent.reference, groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
       };
-      return { Windy: windyUrl(view), Meteoblue: meteoblueUrl(view), 'Google Maps': googleMapsUrl(view) };
+      return { Windy: windyLink(view), Meteoblue: meteoblueLink(view), 'Google Maps': googleMapsLink(view) };
     },
     selectPreviousField() {
       const previous = state.previousField;
@@ -271,11 +338,19 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     async openWindgramAt(at, opened) {
       if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
-      state.pendingSite = null; state.arriving = false;
+      state.pendingSite = null; state.pendingPointView = null; state.arriving = false;
       const feature = live.point.feature;
       await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
     locate() { live.locationController?.locate(); },
+    clearLocationData() {
+      live.locationController?.clear();
+      preferences.clearView();
+      preferences.clearRecentSites();
+      commands.hint('Location data cleared');
+    },
+    zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
+    zoomOut() { live.map?.zoomOut(prefersReducedMotion() ? { duration: 0 } : undefined); },
     prepareSiteSearch: async () => {
       await live.sites?.loadWorld();
       if (!live.sites?.worldLoaded) return false;
@@ -349,23 +424,42 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
       const at = { lat: site.lat, lon: site.lon };
-      // The download view only frames the site: no forecast opens over it.
-      const downloading = packsOpen.peek();
-      if (!downloading) { live.point.close(); state.pendingSite = at; state.arriving = true; }
+      // Broad places/towns and the download view only frame the map: no forecast opens over them.
+      const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
+      if (openCard) {
+        if (!ctx.intent().requestedTime) {
+          const validTime = ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+          if (validTime) writer.intent({ requestedTime: validTime });
+        }
+        live.point.close();
+        state.pendingSite = at;
+        state.pendingPointView = null;
+        state.arriving = true;
+      } else if (site.place && !downloading) {
+        live.point.close();
+        state.pendingSite = null;
+        state.pendingPointView = null;
+        state.arriving = false;
+      }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
-      map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
-      if (!downloading && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      map.jumpTo({ center: [at.lon, at.lat], zoom: site.place ? SITE_ZOOM : Math.max(map.getZoom(), SITE_ZOOM) });
+      if (openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }
       const at = live.point?.at();
       if (at) { live.route?.fromPoint(at); live.point?.close(); }
     },
-    toggleRoute() { live.route?.toggle(); },
+    toggleRoute() { if (!live.glide?.plan()) live.route?.toggle(); },
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
     closePoint() { live.point?.close(); },
-    togglePointFull() { writer.point({ full: !ctx.store.view.point.value.full }); },
+    collapsePoint() { live.point?.collapse(); },
+    togglePointFull() {
+      const next = !ctx.store.view.point.value.full;
+      writer.point({ full: next });
+      ops.writeUrl(next ? 'push' : 'replace');
+    },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };
   return commands;

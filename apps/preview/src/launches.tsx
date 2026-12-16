@@ -1,0 +1,225 @@
+import './styles/index.css';
+import './features/launches/launches.css';
+
+import { createForecastFetch, setNumberLanguage, type UnitSystem } from '@av/client';
+import type { WindgramTheme } from '@av/windgram';
+import { render, type ComponentType } from 'preact';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import { createDismissStack } from './app/dismiss-stack';
+import { LaunchDirectory } from './features/launches/launch-directory';
+import type { LaunchPageProps } from './features/launches/launch-page';
+import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
+import { createSavedPlaces, type SavedPlace } from './features/sites/saved-places';
+import { LaunchCatalog } from './features/sites/site-slug';
+import { reloadOnDeploy } from './platform/deploy-reload';
+import { readStored, safeStorage, writeStored } from './platform/storage';
+import { resolveUnits, UNITS_STORAGE_KEY } from './platform/units';
+import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
+import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
+
+const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
+const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+
+const THEME_STORAGE_KEY = 'preview-theme';
+const WG_THEME_STORAGE_KEY = 'preview-windgram-theme';
+
+function readRoute(): LaunchRoute {
+  return parseLaunchRoute(window.location.pathname, window.location.search, offlineFixture);
+}
+
+function resolveRouteTheme(routeTheme: MapTheme | null): MapTheme {
+  return routeTheme ?? parseMapTheme(readStored(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
+}
+
+function resolveRouteWgTheme(routeWgTheme: WindgramTheme | null): WindgramTheme {
+  return routeWgTheme ?? parseChartTheme(readStored(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
+}
+
+function resolveRouteUnits(routeUnits: UnitSystem | null): UnitSystem {
+  const language = typeof navigator === 'object' ? navigator.language ?? '' : '';
+  let zone = 'UTC';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* default UTC */ }
+  return resolveUnits(routeUnits, safeStorage(), language, zone);
+}
+
+const fetchJson = async (url: string): Promise<unknown> => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+};
+
+function LaunchesApp({ root }: { readonly root: HTMLElement }) {
+  const [route, setRoute] = useState<LaunchRoute>(() => readRoute());
+  const [theme, setThemeState] = useState<MapTheme>(() => resolveRouteTheme(route.theme));
+  const [wgTheme, setWgThemeState] = useState<WindgramTheme>(() => resolveRouteWgTheme(route.wgTheme));
+  const [units, setUnitsState] = useState<UnitSystem>(() => resolveRouteUnits(route.units));
+
+  const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
+  const [chunkFailed, setChunkFailed] = useState(false);
+  const [chunkAttempt, setChunkAttempt] = useState(0);
+  const scheduler = useMemo(() => route.kind === 'launch' ? createForecastFetch() : null, [route.kind]);
+  useEffect(() => () => scheduler?.dispose(), [scheduler]);
+  const catalog = useMemo(() => new LaunchCatalog(fetchJson), []);
+  const savedPlaces = useMemo(() => createSavedPlaces(safeStorage()), []);
+
+  // Unconditionally subscribe to savedPlaces signal so both LaunchPage and LaunchDirectory stay reactive
+  const savedList = savedPlaces.list.value;
+  useEffect(() => {
+    catalog.setSaved(savedList);
+  }, [catalog, savedList]);
+
+  // Mount the shared popover dismiss stack (Escape returns focus to summary, outside press swallows click)
+  useEffect(() => {
+    const ac = new AbortController();
+    reloadOnDeploy(ac.signal, () => false);
+    const popovers = createDismissStack(document, ac.signal);
+    document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && popovers.closeTop(event.target)) event.preventDefault();
+    }, { signal: ac.signal });
+    return () => ac.abort();
+  }, []);
+
+  useEffect(() => {
+    if (route.kind !== 'launch' || LaunchPageComp) return;
+    let active = true;
+    setChunkFailed(false);
+    import('./features/launches/launch-page').then(
+      mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
+      () => { if (active) setChunkFailed(true); }
+    );
+    return () => { active = false; };
+  }, [LaunchPageComp, chunkAttempt, route.kind]);
+
+  useEffect(() => {
+    const dark = themeOption(theme).darkChrome;
+    if (dark) root.setAttribute('data-chrome', 'dark');
+    else root.removeAttribute('data-chrome');
+  }, [root, theme]);
+
+  useEffect(() => {
+    root.setAttribute('data-wg-theme', wgTheme);
+  }, [root, wgTheme]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = readRoute();
+      setRoute(next);
+      setThemeState(resolveRouteTheme(next.theme));
+      setWgThemeState(resolveRouteWgTheme(next.wgTheme));
+      setUnitsState(resolveRouteUnits(next.units));
+    };
+    const onStorage = () => savedPlaces.reload();
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [savedPlaces]);
+
+  const setTheme = useCallback((next: MapTheme) => {
+    setThemeState(next);
+    writeStored(THEME_STORAGE_KEY, next);
+  }, []);
+
+  const setWgTheme = useCallback((next: WindgramTheme) => {
+    setWgThemeState(next);
+    writeStored(WG_THEME_STORAGE_KEY, next);
+  }, []);
+
+  const setUnits = useCallback((next: UnitSystem) => {
+    setUnitsState(next);
+    writeStored(UNITS_STORAGE_KEY, next);
+  }, []);
+
+  const navigate = useCallback((url: string, state?: unknown) => {
+    window.history.pushState(state ?? null, '', url);
+    setRoute(readRoute());
+    window.scrollTo(0, 0);
+  }, []);
+
+  const navigateFromDirectory = useCallback((url: string) => {
+    navigate(url, { fromDirectory: true });
+  }, [navigate]);
+
+  const toggleSaved = useCallback((place: SavedPlace) => {
+    savedPlaces.toggle(place);
+  }, [savedPlaces]);
+
+  const isSaved = useCallback((point: { lat: number; lon: number }) => savedPlaces.at(point) !== null, [savedPlaces]);
+
+  if (route.kind === 'launch') {
+    if (chunkFailed) {
+      return (
+        <main class="launches-main">
+          <section class="launch-missing">
+            <h1>Launch failed to load</h1>
+            <button type="button" class="launch-btn" onClick={() => setChunkAttempt(n => n + 1)}>Retry</button>
+          </section>
+        </main>
+      );
+    }
+    if (!LaunchPageComp) {
+      return (
+        <>
+          <nav class="launch-sticky-bar glass" aria-label="Launch controls">
+            <div class="launch-sticky-inner">
+              <div class="launch-sticky-left">
+                <span class="launch-back">← Launches</span>
+              </div>
+            </div>
+          </nav>
+          <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>
+        </>
+      );
+    }
+    return (
+      <LaunchPageComp
+        key={route.slug ?? ''}
+        route={route}
+        apiBaseUrl={apiBaseUrl}
+        fetchImpl={scheduler?.fetch}
+        catalog={catalog}
+        savedList={savedList}
+        saved={isSaved}
+        onToggleSaved={toggleSaved}
+        theme={theme}
+        wgTheme={wgTheme}
+        units={units}
+        onThemeChange={setTheme}
+        onWgThemeChange={setWgTheme}
+        onUnitsChange={setUnits}
+        onNavigate={navigate}
+      />
+    );
+  }
+
+  return (
+    <LaunchDirectory
+      catalog={catalog}
+      savedPlaces={savedList}
+      initialCountry={route.country}
+      initialRegion={route.region}
+      initialQuery={route.query}
+      theme={theme}
+      wgTheme={wgTheme}
+      units={units}
+      onThemeChange={setTheme}
+      onWgThemeChange={setWgTheme}
+      onUnitsChange={setUnits}
+      onNavigate={navigateFromDirectory}
+    />
+  );
+}
+
+const root = document.getElementById('app');
+if (root) {
+  if (typeof navigator === 'object' && navigator.language) setNumberLanguage(navigator.language);
+  root.classList.add('launches-shell');
+  const initialRoute = readRoute();
+  const initialTheme = resolveRouteTheme(initialRoute.theme);
+  if (themeOption(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
+  root.setAttribute('data-wg-theme', resolveRouteWgTheme(initialRoute.wgTheme));
+  render(<LaunchesApp root={root} />, root);
+}

@@ -1,0 +1,324 @@
+import { formatAltitude, formatNumber, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, METRES_PER_FOOT, windSpeedUnitLabel } from '@av/contracts/units';
+import { STAR_RATING_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
+import type { CardAirspace } from '@av/windgram/airspace';
+import { Glyph } from '../../ui/glyphs';
+import { themeOption, type MapTheme } from '../../themes/registry';
+import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
+import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, ROUGH_MPS, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
+import { formatWind } from '../sites/site-search';
+import { dayStrip, STRIP_HOURS } from './day-strip';
+import { hazardItems } from './hazard-items';
+import type { PointHour } from './point-session';
+import { windSwatch, type Swatch } from './tier-colours';
+
+const COMPASS_WORDS: Record<string, string> = {
+  N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
+};
+
+/** The card's hour, "15:00", on the site's clock. */
+export function cardHour(validMs: number, timeZone: string): string {
+  return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
+
+const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
+/** The dial's face once the launch gust puts launches off. */
+const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
+const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
+/** Short label for an interval-maximum gust window (`1h max`, `3h max`), or null for instantaneous gusts. */
+export function gustWindowLabel(hours: number | null | undefined): string | null {
+  if (hours == null || !Number.isFinite(hours) || hours <= 0) return null;
+  const rounded = Math.round(hours * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
+}
+
+/** Liquid-equivalent precipitation rate with interval length and total amount when known. */
+function precipCueText(
+  mmPerHour: number,
+  windowH: number | null | undefined,
+  outlook: boolean | undefined,
+  units: UnitSystem,
+): string {
+  const rate = units === 'imperial' ? `${(mmPerHour / 25.4).toFixed(2)} in/h` : `${mmPerHour.toFixed(1)} mm/h`;
+  if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
+  if (windowH === 0) return `Precip ${rate} (instant)`;
+  if (windowH <= 0) return `Precip ${rate}`;
+  const roundedH = Math.round(windowH * 10) / 10;
+  const h = Number.isInteger(roundedH) ? String(roundedH) : roundedH.toFixed(1);
+  const totalMm = mmPerHour * windowH;
+  const total = units === 'imperial' ? `${(totalMm / 25.4).toFixed(2)} in` : `${totalMm.toFixed(1)} mm`;
+  const kind = windowH > 1 && outlook ? `${h}h outlook mean` : `${h}h mean`;
+  return `Precip ${rate} (${kind}, ${total})`;
+}
+/** A height that may sit below its reference, with a true minus. */
+const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
+
+export const aboveLaunch = (m: number, units: UnitSystem) =>
+  `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
+
+// The launch page scrolls above the time dock. The profile or site index can add the third row.
+function revealTerrain(panel: Element | null) {
+  if (panel?.closest('.launch-page details[open]')) panel.scrollIntoView({ block: 'nearest' });
+}
+
+function Terrain({ id, units, launch, ground, model }: {
+  id: string; units: UnitSystem; launch?: number; ground: number; model?: number | null;
+}) {
+  const base = launch ?? ground;
+  const imperial = units === 'imperial';
+  const height = (m: number) => formatNumber(imperial ? m / METRES_PER_FOOT : m).replace('-', '−');
+  const row = (label: string, metres: number, icon: 'launch' | 'terrain' | 'step') => {
+    const delta = height(metres - base);
+    return <tr>
+      <th scope="row"><Glyph id={icon} width={16} height={16} />{label}</th>
+      <td>{height(metres)}</td>
+      <td>{metres > base && delta !== '0' ? '+' : ''}{delta}</td>
+    </tr>;
+  };
+  return (
+    <details class="pop ceiling-terrain" onToggle={event => revealTerrain(event.currentTarget.lastElementChild)}>
+      <summary class="point-close" aria-label="Terrain" aria-controls={id}><Glyph id="terrain" width={15} height={10} /></summary>
+      <div id={id} class="pop-body ceiling-levels" ref={model != null && launch != null ? revealTerrain : undefined}>
+        <table>
+          <thead><tr><th>Elevation ({imperial ? 'ft' : 'm'})</th><th>MSL</th><th>{launch != null ? 'Δ Launch' : 'Δ Ground'}</th></tr></thead>
+          <tbody>
+            {launch != null && row('Launch', launch, 'launch')}
+            {row('Ground', ground, 'terrain')}
+            {model != null && row('Model ground', model, 'step')}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
+export function Ceiling({ id, values, units, reference, launch, pending, ground, select }: {
+  id: string;
+  values?: PointCardValues | null;
+  units: UnitSystem;
+  reference: 'agl' | 'msl';
+  launch?: number;
+  pending?: boolean;
+  ground?: number | null;
+  select(reference: 'agl' | 'msl'): void;
+}) {
+  const msl = reference === 'msl';
+  const clearance = launch != null && values?.liftMslM != null ? values.liftMslM - launch : null;
+  const below = clearance !== null && clearance < 0;
+  const fromLaunch = launch != null || pending;
+  const height = msl ? values?.liftMslM : pending ? null : fromLaunch ? clearance : values?.liftAglM;
+  const over = msl && clearance !== null ? aboveLaunch(clearance, units) : undefined;
+  const model = values?.modelGroundM;
+  const mismatch = ground != null && ((model != null && Math.abs(ground - model) >= 5) || (launch != null && Math.abs(launch - ground) >= 5));
+  return <>
+    {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span> :
+      <button type="button" class="ceiling-button" title={msl ? fromLaunch ? 'Launch' : 'AGL' : 'MSL'} onClick={() => select(msl ? 'agl' : 'msl')}>
+        <span data-below-launch={below ? '' : undefined} title={over}>{signedAltitude(height ?? null, units)} <span class="point-ref">{below ? '↓ ' : ''}{msl ? 'MSL' : fromLaunch ? !pending && clearance !== null && clearance > 0 ? '↑ Launch' : 'Launch' : 'AGL'}</span>{over ? <span class="sr-only">, {over}</span> : null}</span>
+      </button>}
+    {mismatch && <Terrain id={id} units={units} launch={launch} ground={ground} model={model} />}
+  </>;
+}
+
+const NO_STORM_DATA = 'No storm data';
+const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
+const MIN_WIND_HAZARD_KMH = STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh;
+const MIN_WIND_CAP_KMH = STAR_RATING_ANCHORS.wind[0][0];
+
+/** Detailed tap readout for the point card's verdict line and hazard badge. */
+export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric') {
+  const details: string[] = [], unit = windSpeedUnitLabel(units);
+  const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id);
+  const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
+  const addBandWind = (id: 'wind-low' | 'wind-aloft', reading: { readonly mps: number; readonly fromDeg: number | null; readonly aglM: number } | null) => {
+    const isHazard = stars.hazards.some(h => h.id === id);
+    if ((!isHazard && stars.limit !== id) || !reading) return;
+    const kmh = reading.mps * KPH_PER_MPS;
+    if (isHazard ? kmh + 1e-6 < MIN_WIND_HAZARD_KMH : kmh <= MIN_WIND_CAP_KMH + 1e-6) return;
+    const level = reading.aglM === 10 ? '10 m' : `${formatAltitude(reading.aglM, units)} AGL`;
+    details.push(`${level} ${wind(reading.mps, reading.fromDeg)}`);
+  };
+  addBandWind('wind-low', values?.lowBandWind ?? (values?.windMps != null ? { mps: values.windMps, fromDeg: values.windFromDeg, aglM: 10 } : null));
+  addBandWind('wind-aloft', values?.aloftBandWind ?? (values?.aloft ? { mps: values.aloft.mps, fromDeg: values.aloft.fromDeg, aglM: 750 } : null));
+  if (has('gusts') && values?.gustMps != null) {
+    const w = values.gustWindowH;
+    details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
+  }
+  const mm = stars.rain.state === 'value' ? stars.rain.mmPerHour : 0;
+  if (mm >= 0.05 && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
+    details.push(precipCueText(mm, values?.precipWindowH, values?.precipOutlook, units));
+  }
+  if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);
+  return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
+}
+
+/** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
+export function Verdict({ stars, cue, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cue?: string | null; cueOpen?: boolean; onToggleCue?: () => void }) {
+  if (!stars) return null;
+  const hazard = stars.status === 'hazard', items = hazardItems(stars);
+  if (stars.missing.includes('storm') && stars.factor !== 'night'
+    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
+  const words = items.map(item => item.word).join(' · '), glyphs = items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />);
+  return (
+    <>
+      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
+      {items.length ? cue ? (
+        <details class="pop">
+          <summary class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words}>{glyphs}</summary>
+          <div class="point-cue pop-body" role="region" aria-label="Hazard">{cue}</div>
+        </details>
+      ) : onToggleCue ? (
+        <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words} title={words}
+          aria-expanded={cueOpen ? 'true' : 'false'} aria-controls={cueOpen ? 'point-cue' : undefined}
+          onClick={event => { event.stopPropagation(); onToggleCue(); }}>{glyphs}</button>
+      ) : <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>{glyphs}</span> : null}
+    </>
+  );
+}
+
+/** The airspace over the point, as a VFR chart prints it. */
+export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
+  const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
+  const limit = airspace.unknown ? (
+    <span class="point-airspace-badge">?</span>
+  ) : kind === 'radio' ? null : (
+    <>
+      <span class="point-airspace-badge" data-inside={inside ? '' : undefined} data-kind={kind}>
+        {kind === 'ctl' ? cls : <Glyph id="no-go" width={11} height={11} stroke-width="2.4" />}
+      </span>
+      <span class="point-airspace-box"><span>{top}</span><span>{bottom}</span></span>
+      {tags.length > 1 ? <span class="point-airspace-more">+{tags.length - 1}</span> : null}
+    </>
+  );
+  const equipment = airspace.equipment ?? [];
+  const content = <>{limit}{equipment.length > 0 && (
+    <span class="point-equipment">{[...new Set(equipment.map(item => item.code))].map(code => <span key={code}>{code}</span>)}</span>
+  )}</>;
+  const names = [...tags, ...equipment.map(item => item.tag)];
+  const title = airspace.unknown ? "Airspace didn't load" : names.join('\n');
+  const label = airspace.unknown ? title : `Airspace ${top ? `${top} over ${bottom}: ` : ''}${names.join(', ')}`;
+  const swatch = airspace.unknown ? 'var(--av-text-muted)' : kind === 'ctl' || kind === 'radio' ? airspaceControl : airspaceNoGo;
+  if (!onOpen) {
+    return <span class="point-airspace" title={title} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': swatch }} onClick={event => event.stopPropagation()}>{content}</span>;
+  }
+  return (
+    <button type="button" class="point-airspace" title={title} aria-label={label}
+      style={{ '--swatch-bg': swatch }} onClick={event => { event.stopPropagation(); onOpen(); }}>
+      {content}
+    </button>
+  );
+}
+
+/** The selected hour's local day, 06 to 21: a cell per hour in the map's star colours. */
+export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: (id: string, history: 'push' | 'replace') => void }) {
+  const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches(theme), { colors } = swatches;
+  const pick = (event: PointerEvent, history: 'push' | 'replace') => {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const id = strip.picks[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))];
+    if (id) onHour(id, history);
+  };
+  const step = (event: KeyboardEvent) => {
+    if (event.key === 'Home' || event.key === 'End') {
+      const id = event.key === 'Home' ? strip.selectable[0] : strip.selectable.at(-1);
+      if (id) { event.preventDefault(); event.stopPropagation(); onHour(id, 'replace'); }
+      return;
+    }
+    const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    for (let i = strip.from + by; by && i >= 0 && i < STRIP_HOURS; i += by) {
+      const id = strip.cells[i]?.id;
+      if (id) { event.preventDefault(); event.stopPropagation(); onHour(id, 'replace'); return; }
+    }
+  };
+  const fill = (stars: PointHour['stars']) => starSwatch(stars, swatches);
+  const at = (cell: number) => `${cell / STRIP_HOURS * 100}%`;
+  return (
+    <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={0} aria-valuemax={Math.max(0, strip.selectable.length - 1)}
+      aria-valuenow={strip.sliderValue} aria-valuetext={cardHour(validMs, timeZone)}
+      onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event, 'push'); }}
+      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event, 'replace'); }}
+      onKeyDown={step}>
+      {strip.windows.map(([first, last]) => <span key={first} class="point-day-window" style={{ '--at': at(first), '--span': at(last - first + 1), '--swatch-bg': colors[3] }} />)}
+      <span class="point-day-cells">
+        {strip.cells.map((cell, i) => <span key={i} class="point-day-cell" data-selected={i === strip.selected ? '' : undefined} style={{ '--swatch-bg': fill(cell.stars) }} />)}
+      </span>
+      <span class="point-day-hours" aria-hidden="true">
+        {strip.ticks.map(tick => <span key={tick.at} style={{ '--at': at(tick.at) }}>{tick.label}</span>)}
+      </span>
+    </div>
+  );
+}
+
+/** A value on the Windgram's colour for it. */
+export const TierPill = ({ text, swatch }: { text: string; swatch: Swatch | null }) =>
+  <span class="tier-pill" style={swatch ? { '--swatch-bg': swatch.bg, '--swatch-ink': swatch.ink } : undefined}>{text}</span>;
+
+function sectorPath(index: number): string {
+  const radius = 29, from = (index * 45 - 22.5 - 90) * Math.PI / 180, to = (index * 45 + 22.5 - 90) * Math.PI / 180;
+  const at = (angle: number) => `${(32 + radius * Math.cos(angle)).toFixed(1)} ${(32 + radius * Math.sin(angle)).toFixed(1)}`;
+  return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
+}
+
+/** Ground wind, gust, tailwind, lee or rough air aloft, and launch sectors. */
+export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
+  const point = from === null ? null : compassPoint(from);
+  const wind = mps === null ? 'Ground wind unavailable'
+    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}${gustWindow ? ` (${gustWindow})` : ''}`}`;
+  const site = { wind: sectors, windEstimated: sectorsEstimated }, aloft = values?.aloft;
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  const high = leeSide(site, aloft) ? 'Lee' : aloft && aloft.mps >= ROUGH_MPS ? 'Rough' : '';
+  const above = high && aloft ? `. ${high} aloft ${speed(aloft.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft.fromDeg) ?? ''}` : '';
+  return `${wind}${tail ? '. Tailwind' : ''}${above}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
+}
+
+/** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */
+export function assessedHourPresentation(options: {
+  readonly values: PointCardValues | null;
+  readonly units: UnitSystem;
+  readonly sectors?: number;
+  readonly sectorsEstimated?: boolean;
+  readonly suppressAssessment?: boolean;
+}) {
+  const { values, units, sectors, sectorsEstimated = false, suppressAssessment = false } = options;
+  const stars = suppressAssessment ? null : values?.stars ?? null;
+  const status = stars?.status ?? null;
+  const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
+  const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
+  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated);
+  return { stars, status, hazard, ariaLabel } as const;
+}
+
+/** The ground-wind dial with launch good/possible sectors around the rim. */
+export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
+  const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
+  const site = { wind: sectors, windEstimated: sectorsEstimated };
+  const lee = leeSide(site, values?.aloft);
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail;
+  const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
+  return (
+    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
+      <defs>
+        <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
+      </defs>
+      {sectors ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => {
+        const level = sectorLevel(sectors, i);
+        return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
+      }) : null}
+      <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard || lee ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
+      <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
+      <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
+      {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
+      <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
+      {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
+      {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
+      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text>
+        : gustWindow ? <text x="32" y="62" class="rose-num rose-gust-window" font-size="7.5">{gustWindow}</text> : null}
+    </svg>
+  );
+}

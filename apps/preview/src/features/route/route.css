@@ -10,7 +10,7 @@
   padding: 0 8px;
   border: 1px solid var(--av-border); border-radius: 13px;
   background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
-  color: var(--av-text); font-size: 12px;
+  color: var(--av-text); font-size: 0.75rem;
 }
 .route-strip:has([open]) { z-index: var(--av-z-open); }
 @media (max-width: 760px) {
@@ -21,7 +21,7 @@
   display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; height: 44px; padding: 0 4px;
   border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden;
 }
-.route-verdict { display: inline-flex; flex: none; align-items: center; gap: 4px; min-width: 28px; height: 26px; justify-content: center; padding: 0 7px; font-variant-numeric: tabular-nums; border-radius: 6px; background: var(--av-surface-subtle); font-size: 12.5px; font-weight: 750; }
+.route-verdict { display: inline-flex; flex: none; align-items: center; gap: 4px; min-width: 28px; height: 26px; justify-content: center; padding: 0 7px; font-variant-numeric: tabular-nums; border-radius: 6px; background: var(--av-surface-subtle); font-size: 0.78rem; font-weight: 750; }
 .route-verdict[data-tone="hazard"] { background: var(--av-hazard); color: var(--av-text-inverse); }
 .route-verdict[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
 .route-verdict[data-tone="weak"] { color: var(--av-text-warn); }
@@ -29,17 +29,25 @@
 .route-verdict[data-tone="below"] { color: var(--av-text-error); }
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
 .route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
-.route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.route-distance { flex: none; font-size: 0.94rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+.route-tz { margin-left: 4px; padding: 1px 4px; border-radius: 4px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 0.63rem; font-weight: 700; vertical-align: 1px; }
+.route-tz[data-fallback] { background: var(--av-warn); color: var(--av-ink); }
+.route-step { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 0.66rem; font-weight: 650; }
 /* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
 .route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
 .route-tool.route-retry { flex: none; margin-right: auto; color: var(--av-text-warn); }
-/* ↻ sits right after the arrival it stands for, not out with the tools. */
-.route-summary:has(+ .route-retry) { flex: 0 1 auto; }
+/* ↻ and the dated shift action sit right after the summary, not out with the tools. */
+.route-summary:has(+ .route-retry), .route-summary:has(+ .route-shift) { flex: 0 1 auto; }
+.route-shift {
+  flex: none; margin-right: auto; height: 28px; padding: 0 9px; border: 0; border-radius: 7px;
+  background: var(--av-accent); color: var(--av-accent-on); font: 700 0.75rem/1 var(--av-font-sans);
+  font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+}
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-tool {
   position: relative; display: grid; place-items: center; min-width: 40px; height: 36px; padding: 0 6px; list-style: none;
-  border: 0; border-radius: 8px; background: transparent; color: inherit; font: 700 12px/1 var(--av-font-sans); cursor: pointer;
+  border: 0; border-radius: 8px; background: transparent; color: inherit; font: 700 0.75rem/1 var(--av-font-sans); cursor: pointer;
 }
 .route-offline-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--av-accent); }
 .route-offline-dot[data-status="stopped"] { background: var(--av-text-warn); }
@@ -56,7 +64,7 @@
 }
 .route-pop > button, .route-pop-action {
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
-  border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
+  border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 0.81rem/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
 .route-pop > .route-send { position: relative; font-weight: 750; }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
@@ -68,10 +76,10 @@
 .route-offline[data-idle] { color: var(--av-text-muted); }
 .route-offline-toggle {
   display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px;
-  border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; cursor: pointer;
+  border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer;
 }
 .route-offline-label { flex: 1; }
-.route-offline-state { display: inline-flex; align-items: center; color: var(--av-text-muted); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.route-offline-state { display: inline-flex; align-items: center; color: var(--av-text-muted); font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .route-offline-state[data-status="whole"] { color: var(--av-accent); }
 .route-offline-retry {
   display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0;
@@ -80,31 +88,31 @@
 .route-row { display: flex; gap: 2px; }
 .route-row > button {
   flex: 1 1 0; min-height: 36px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent;
-  color: inherit; font: 600 13px/1 var(--av-font-sans); white-space: nowrap; cursor: pointer;
+  color: inherit; font: 600 0.81rem/1 var(--av-font-sans); white-space: nowrap; cursor: pointer;
 }
 @media (hover: hover) { .route-row > button:hover { background: var(--av-surface-hover); } }
 .route-pop hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--av-border); }
-.route-pop-label { color: var(--av-text-muted); font: 700 11px/1 var(--av-font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
+.route-pop-label { color: var(--av-text-muted); font: 700 0.69rem/1 var(--av-font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
 /* Speed: the figure between − and +, presets under it. */
 .route-speed { display: grid; gap: 6px; padding: 4px 4px 8px; }
 .route-speed-head { display: flex; align-items: center; gap: 6px; }
 .route-speed-head > .route-pop-label { flex: 1; }
-.route-speed-head > output { min-width: 72px; font: 800 17px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
-.route-speed-head > button { width: 36px; height: 32px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 16px/1 var(--av-font-sans); cursor: pointer; }
+.route-speed-head > output { min-width: 72px; font: 800 1.06rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; text-align: center; }
+.route-speed-head > button { width: 36px; height: 32px; border: 1px solid var(--av-border); border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 1rem/1 var(--av-font-sans); cursor: pointer; }
 .route-chips { display: flex; gap: 4px; }
-.route-chips > button { flex: 1; height: 30px; border: 0; border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 13px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.route-chips > button { flex: 1; height: 30px; border: 0; border-radius: 7px; background: var(--av-surface-subtle); color: inherit; font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
 .route-chips > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 /* Tools: a glyph over a word, four across. */
 .route-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 0; border-block: 1px solid var(--av-border); }
 .route-grid > button {
   display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 58px; padding: 6px 2px; border: 0; border-radius: 9px;
-  background: var(--av-surface-subtle); color: inherit; font: 650 11.5px/1 var(--av-font-sans); cursor: pointer;
+  background: var(--av-surface-subtle); color: inherit; font: 650 0.72rem/1 var(--av-font-sans); cursor: pointer;
 }
 .route-grid > button[data-danger] { color: var(--av-hazard); }
 @media (hover: hover) { .route-grid > button:hover:not(:disabled), .route-chips > button:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); } }
 .route-xctrack { display: flex; flex-direction: column; align-items: stretch; padding: 2px 0 4px; }
 .route-qr { display: block; margin: 2px auto 0; background: var(--av-halo); border-radius: 6px; }
-.route-pop-note { margin: 4px 6px; color: var(--av-text-muted); font-size: 12px; text-align: center; }
+.route-pop-note { margin: 4px 6px; color: var(--av-text-muted); font-size: 0.75rem; text-align: center; }
 /* Draw sits in the head on a wide screen and in ⋯ on a narrow one; a mouse adds by right-click, so Add is for fingers. */
 .route-tool.route-touch { display: none; }
 @media (pointer: coarse) { .route-tool.route-touch { display: grid; } }
@@ -118,9 +126,9 @@
 }
 @media (hover: hover) { .route-recent > button:hover { background: var(--av-surface-hover); } }
 .route-recent-start { grid-row: span 2; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--av-ink); color: var(--av-halo); }
-.route-recent-name { overflow: hidden; font: 700 13px/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
-.route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 11.5px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
-.route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 11.5px/1 var(--av-font-sans); }
+.route-recent-name { overflow: hidden; font: 700 0.81rem/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
+.route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
+.route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); }
 /* Undo top-left; close top-right, as on the app's other cards. */
 .route-top { display: flex; justify-content: space-between; height: 26px; margin: 0 -4px; }
 /* Folded, the handle between them opens the profile: the route's ground in thumbnail, its hazards in red. */
@@ -175,7 +183,7 @@
 /* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
 @media (max-width: 520px) { .route-start { display: none; } .route-tools { gap: 0; } .route-tool { min-width: 40px; } }
 @media (max-width: 400px) {
-  .route-distance { font-size: 14px; }
+  .route-distance { font-size: 0.88rem; }
   .route-summary { gap: 6px; }
 }
 .route-body { position: relative; }
@@ -190,13 +198,13 @@
 .route-day-pop {
   left: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; min-width: 72px; max-height: min(320px, 50dvh); padding: 4px;
 }
-.route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 13px/1 var(--av-font-sans); text-align: left; cursor: pointer; }
+.route-day-pop > button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: 650 0.81rem/1 var(--av-font-sans); text-align: left; cursor: pointer; }
 .route-day-pop > button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-hour-chips { display: flex; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 8px 5px; scroll-padding: 0 5px; }
 .route-hour-chip {
   position: relative; flex: none; min-width: 34px; height: 28px; padding: 0 3px;
   border: 0; border-radius: 6px; background: var(--swatch-bg, var(--av-surface-subtle)); color: var(--av-ink);
-  font: 700 12px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
+  font: 700 0.75rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
 }
 /* Chips 3 px apart split the gap; the 44 px target runs up and down. */
 .route-hour-chip::before { inset: -8px -1.5px; }
@@ -204,8 +212,7 @@
 .route-hour-chip[data-hazard] { box-shadow: inset 0 -5px 0 var(--av-hazard); }
 .route-hour-chip[data-hazard][aria-pressed="true"] { box-shadow: inset 0 -5px 0 var(--av-hazard), 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
 .route-hour-chip[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--av-halo), 0 0 0 3.5px var(--av-accent); }
-/* Colours for the route before the last edit stay, faded, until the new read lands. */
-.route-hours[data-stale] .route-hour-chips { opacity: 0.55; transition: opacity 0.2s 0.15s; }
+.route-hour-chip[aria-busy] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
 .route-body[hidden] { display: none; }
 /* Over the profile, so arming Draw adds no row. */
 .route-note {
@@ -218,6 +225,12 @@
 .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px)); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
+.route-out-of-horizon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
+.route-ooh-label { color: var(--av-text-muted); font: 650 0.81rem/1.3 var(--av-font-sans); font-variant-numeric: tabular-nums; }
+.route-ooh-action {
+  height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--av-accent); color: var(--av-accent-on);
+  font: 700 0.81rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
+}
 .route-section-host > svg { display: block; }
 /* Loading: a thin bar along the chart's foot, filling as each hour lands; it runs while a new read replaces the shown one. */
 .route-progress { position: absolute; left: 6px; right: 6px; bottom: 1px; height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--av-accent) 22%, transparent); pointer-events: none; }

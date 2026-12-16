@@ -27,8 +27,11 @@ async function get(url: string, headers: Record<string, string> = {}): Promise<R
 }
 
 async function main(dir: string) {
+  const key = process.env.OPENAIP_API_KEY?.trim();
+  if (process.env.REQUIRE_OPENAIP_API_KEY === '1' && !key) {
+    throw new Error('OPENAIP_API_KEY is required when REQUIRE_OPENAIP_API_KEY=1');
+  }
   await mkdir(dir, { recursive: true });
-  const key = process.env.OPENAIP_API_KEY;
   const short: string[] = [];
   let files = 0;
   for (const cc of COUNTRIES) {

@@ -139,7 +139,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   blueCuRampM: 200,
   weakThermalMps: 1.4,
   weakThermalRampMps: 0.4,
-  lowCloudMinimumSurfacePressureHpa: 820,
+  lowCloudPressureRampHpa: 50,
   missingHazardDataStars: 3,
   rainRadiusM: 5000,
   stormDilationRadiusM: 15000,

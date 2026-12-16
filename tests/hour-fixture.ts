@@ -47,9 +47,8 @@ export interface HazardCase {
 
 const calm: Raw = { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
 /**
- * TEST-01 part 1: one hour per case and what each view shows. Named footprint exceptions: the route reads no storm
- * level; the launch also reads raw gust and rain at its point and drops CAPE where the build has a storm level; the
- * readout and the day strip show status only; the Windgram and Meteogram show storms only.
+ * The route pack omits gusts. Launches skip CAPE on builds with a storm level. The map readout follows
+ * the hatched donor. The Windgram and Meteogram show storms only.
  */
 export const HAZARD_CASES: readonly HazardCase[] = [
   { name: 'ring hour', stars: 1, factor: 'storm-nearby', flags: 1, raw: calm,
@@ -61,8 +60,8 @@ export const HAZARD_CASES: readonly HazardCase[] = [
   { name: 'gust-only hazard', stars: 'hazard', factor: 'gusts', flags: 0, raw: { ...calm, 'wind-gust-10m': 15 },
     views: { card: 'Gusts', strip: 'hazard', launch: 'hazard', route: 'gusts', readout: ['gust'], windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: false } },
-  { name: 'raw launch gust past the hazard on a rated hour', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'wind-gust-10m': 15 },
-    views: { card: '', strip: 3, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
+  { name: 'sampled gust past the hazard on a rated hour', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'wind-gust-10m': 15 },
+    views: { card: 'Gusts', strip: 'hazard', launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: false } },
   // On a storm-level build the launch reads no CAPE, so missing CAPE under the cap reads as the stars read it; with CAPE in its set it is unknown.
   { name: 'missing CAPE below the 3-star cap', stars: 2, factor: 'climb', flags: 0, raw: { ...calm, 'cape-jkg': null },
@@ -82,23 +81,23 @@ export const HAZARD_CASES: readonly HazardCase[] = [
     cape: { launch: 'hazard', meteogram: true } },
   // Without the storm level there is no bolt: its CAPE and rain stay under the Meteogram's rule.
   { name: 'night bolt', night: true, stars: 0, factor: 'night', flags: 0, raw: { ...calm, 'precip-rate': 0.5, 'cape-jkg': 800, 'storm-level': 2 },
-    views: { card: 'Storm', strip: 0, launch: 'hazard', route: null, readout: null, windgram: 2, meteogram: true },
+    views: { card: 'Storm', strip: 0, launch: 'hazard', route: 'storm', readout: null, windgram: 2, meteogram: true },
     cape: { launch: 'clear', meteogram: false } },
   { name: 'night storm by the CAPE rule', night: true, stars: 0, factor: 'night', flags: 0, raw: { ...calm, 'precip-rate': 2, 'cape-jkg': 1500 },
-    views: { card: '', strip: 0, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
+    views: { card: 'Precip', strip: 'hazard', launch: 'hazard', route: 'rain', readout: null, windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: true } },
   { name: 'WET drizzle', stars: 3, factor: 'climb', flags: 4, raw: { ...calm, 'precip-rate': 0.8 },
-    views: { card: 'Rain', strip: 3, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
+    views: { card: 'Precip', strip: 3, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'clear', meteogram: false } },
   // Five stars show no limit, but the factor still decides: the route and launch read missing data, the Meteogram no CAPE storm.
   { name: '5 stars with hazard data missing', stars: 5, factor: 'hazard-data-missing', flags: 0, raw: calm,
     views: { card: '', strip: 5, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
     cape: { launch: 'unknown', meteogram: false } },
   { name: '5 stars under high CAPE and rain', stars: 5, factor: 'climb', flags: 0, raw: { ...calm, 'precip-rate': 2, 'cape-jkg': 1500 },
-    views: { card: '', strip: 5, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
+    views: { card: 'Precip', strip: 'hazard', launch: 'hazard', route: 'rain', readout: null, windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: false } },
-  // Code 20: factor index 20, past the 17 this client knows (a later writer's). The route reads it as missing data.
+  // Factor 20 is unknown to this client. Route and launch mark missing data.
   { name: 'unknown factor index', stars: 3, factor: 20, flags: 0, raw: calm,
-    views: { card: '', strip: 3, launch: 'clear', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
-    cape: { launch: 'clear', meteogram: false } }
+    views: { card: '', strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'unknown', meteogram: false } }
 ];

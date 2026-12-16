@@ -1,18 +1,35 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeoPoint, PinnedBuild } from '@av/client';
+import { assessHour, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
+import { nativeMethodId } from '@av/contracts/layers';
+import { finishStarRating, rateStarColumn, STAR_CHECK_WIND_PROFILE_MISSING, starReasonCode, type StarModel } from '@av/soaring';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
+import { FIT_CROSS, FIT_OFF, FIT_ON, launchFit } from './launch-fit';
 import { SiteHazards } from './site-hazards';
 import { gustReader, type GustLoad } from './launch-gust';
 
 const layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
-const build = { manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} } } } as unknown as PinnedBuild;
+const starBuild = (methodId: string) => ({ manifest: { buildId: 'b1', layers,
+  descriptors: { maxSampleValues: 256, layers: { 'star-rating': { methodId } } } } }) as unknown as PinnedBuild;
+const build = starBuild(nativeMethodId('star-rating'));
 const site = { lat: 46, lon: 7 };
 const frame = (id = 'f1', overrides: Record<string, { status: string; value: number | null }> = {}) => ({ id, layers: {
   ...Object.fromEntries(layers.map(layer => [layer, { status: 'valid', value: layer === 'star-rating' ? 5 : 0 }])), ...overrides
 } });
 const result = (hour = frame()) => ({ points: [{ index: 0, sample: { frames: [hour] } }] });
 afterEach(() => vi.useRealTimers());
+
+it.each([
+  [44, 0, 'hazard'], [44.28, 0, 'hazard'], [0, 1, 'hazard'], [0, 1.35, 'hazard'], [43.9, 0.99, 'clear']
+] as const)('checks a 5-star launch at %f km/h and %f mm/h', async (gust, rain, expected) => {
+  vi.useFakeTimers();
+  const hour = frame('f1', { 'wind-gust-10m': { status: 'valid', value: gust / 3.6 }, 'precip-rate': { status: 'valid', value: rain } });
+  const hazards = new SiteHazards({ samples: vi.fn().mockResolvedValue(result(hour)) }, vi.fn());
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe(expected);
+  hazards.cancel();
+});
 
 it('overlays a same-hour hazard, keeps direction separate and marks missing inputs unevaluated', async () => {
   vi.useFakeTimers();
@@ -32,6 +49,20 @@ it('overlays a same-hour hazard, keeps direction separate and marks missing inpu
   expect(hazards.mark(site)).toBe('hazard');
   expect(samples.mock.calls[0]![1]).toMatchObject({ points: [site], frames: ['f1'], layers, priority: 'background' });
   hazards.cancel();
+});
+
+it('withholds clear with finite samples but incomplete wind checks', async () => {
+  vi.useFakeTimers();
+  const missing = starReasonCode({ status: 'valid', stars: 5, factor: 'climb', flags: 0, checks: STAR_CHECK_WIND_PROFILE_MISSING });
+  for (const [source, reason] of [[starBuild('native-star-rating-v7'), 0], [build, missing]] as const) {
+    const hour = frame('f1', { 'star-rating-reason': { status: 'valid', value: reason } });
+    const hazards = new SiteHazards({ samples: vi.fn().mockResolvedValue(result(hour)) }, vi.fn());
+    hazards.update(source, 'f1', [site]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hazards.gust(site)).toBe(0);
+    expect(hazards.mark(site)).toBe('unknown');
+    hazards.cancel();
+  }
 });
 
 it('reads the storm bolt where the build publishes its level, in place of CAPE', async () => {
@@ -63,6 +94,161 @@ it('bounds a view batch by published value budgets and leaves unqueried launches
   expect((samples.mock.calls[0] as unknown as [unknown, { points: unknown[] }])[1].points).toHaveLength(51);
   expect(hazards.mark(site)).toBe('clear');
   expect(hazards.mark(sites[99]!)).toBe('unknown');
+  hazards.cancel();
+});
+
+it('excludes cached points before batch slicing so uncached launches make progress across passes', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, request: { points: GeoPoint[] }) => ({
+    points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1')] } }))
+  }));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 110 }, (_, i) => ({ lat: 46 + i / 1_000, lon: 7 }));
+
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(1);
+  expect((samples.mock.calls[0]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(0, 51));
+  expect(hazards.evaluated(sites[50]!)).toBe(true);
+  expect(hazards.evaluated(sites[51]!)).toBe(false);
+
+  // Subsequent pass with the same viewport excludes the 51 cached points before slicing.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(2);
+  expect((samples.mock.calls[1]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(51, 102));
+  expect(hazards.evaluated(sites[101]!)).toBe(true);
+  expect(hazards.evaluated(sites[102]!)).toBe(false);
+
+  // Third pass finishes the remaining 8 uncached points.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(3);
+  expect((samples.mock.calls[2]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(102, 110));
+  expect(hazards.evaluated(sites[109]!)).toBe(true);
+
+  // Once all visible launches are cached, no further batch is scheduled.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(3);
+  hazards.cancel();
+});
+
+it('prioritizes selected and saved launches ahead of nearer sites before batch slicing', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, request: { points: GeoPoint[] }) => ({
+    points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1')] } }))
+  }));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 60 }, (_, i) => ({ lat: 46 + i / 1_000, lon: 7 }));
+  const selected = sites[59]!;
+  const saved = [sites[55]!, sites[58]!];
+
+  hazards.update(build, 'f1', sites, null, { selected, saved });
+  await vi.advanceTimersByTimeAsync(600);
+  const firstBatch = (samples.mock.calls[0]![1] as { points: GeoPoint[] }).points;
+  expect(firstBatch).toHaveLength(51);
+  expect(firstBatch.slice(0, 3)).toEqual([selected, sites[55]!, sites[58]!]);
+  expect(firstBatch.slice(3)).toEqual(sites.slice(0, 48));
+  expect([hazards.evaluated(selected), hazards.evaluated(sites[55]!), hazards.evaluated(sites[58]!)]).toEqual([true, true, true]);
+  expect(hazards.evaluated(sites[48]!)).toBe(false);
+
+  // Next pass skips the cached selected/saved/nearest points and finishes the remaining 9.
+  hazards.update(build, 'f1', sites, null, { selected, saved });
+  await vi.advanceTimersByTimeAsync(600);
+  const secondBatch = (samples.mock.calls[1]![1] as { points: GeoPoint[] }).points;
+  expect(secondBatch).toEqual([
+    ...sites.slice(48, 55),
+    sites[56]!,
+    sites[57]!
+  ]);
+  hazards.cancel();
+});
+
+it('notifies changed() with samplesPending false on /samples rejection and schedules a re-entrant key change', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn()
+    .mockRejectedValueOnce(new Error('network'))
+    .mockResolvedValueOnce(result(frame('f2')));
+  const pendingDuringNotify: boolean[] = [];
+  let swapped = false;
+  const hazards: SiteHazards = new SiteHazards({ samples } as never, () => {
+    pendingDuringNotify.push(hazards.samplesPending);
+    if (!swapped) {
+      swapped = true;
+      // Re-entrant key change during notify must not be suppressed.
+      hazards.update(build, 'f2', [site]);
+    }
+  });
+  hazards.update(build, 'f1', [site]);
+  expect(hazards.samplesPending).toBe(true);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(pendingDuringNotify).toEqual([false]);
+  expect(hazards.samplesPending).toBe(true);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(2);
+  expect(hazards.mark(site)).toBe('clear');
+  expect(hazards.samplesPending).toBe(false);
+  hazards.cancel();
+});
+
+it('caps candidate scanning at 512 unique visible sites so large views do not thrash the LRU cache', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, request: { points: GeoPoint[] }) => ({
+    points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1')] } }))
+  }));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 600 }, (_, i) => ({ lat: 46 + i / 10_000, lon: 7 }));
+
+  // 10 batches of 51 (= 510) + 1 batch of 2 (= 512).
+  for (let pass = 0; pass < 11; pass++) {
+    hazards.update(build, 'f1', sites);
+    await vi.advanceTimersByTimeAsync(600);
+  }
+  expect(samples).toHaveBeenCalledTimes(11);
+  expect((samples.mock.calls[10]![1] as { points: GeoPoint[] }).points).toEqual(sites.slice(510, 512));
+  expect(hazards.evaluated(sites[0]!)).toBe(true);
+  expect(hazards.evaluated(sites[511]!)).toBe(true);
+  expect(hazards.evaluated(sites[512]!)).toBe(false);
+
+  // Additional passes do not fetch sites[512..] or evict any of the top 512 cached sites.
+  hazards.update(build, 'f1', sites);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(11);
+  expect(hazards.evaluated(sites[0]!)).toBe(true);
+  expect(hazards.evaluated(sites[511]!)).toBe(true);
+  hazards.cancel();
+});
+
+it('cancels an in-flight /samples batch when panning to a fully-cached viewport', async () => {
+  vi.useFakeTimers();
+  const viewA = [{ lat: 46.5, lon: 7.5 }];
+  const viewB = [{ lat: 46.0, lon: 7.0 }];
+  let viewASignal: AbortSignal | undefined;
+  const samples = vi.fn((_build: unknown, request: { points: GeoPoint[]; signal: AbortSignal }) => {
+    if (request.points[0] === viewA[0]) {
+      viewASignal = request.signal;
+      return new Promise(() => {});
+    }
+    return Promise.resolve(result(frame('f1')));
+  });
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+
+  // Populate cache with viewB.
+  hazards.update(build, 'f1', viewB);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.evaluated(viewB[0]!)).toBe(true);
+
+  // Start an in-flight batch for uncached viewA.
+  hazards.update(build, 'f1', viewA);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(viewASignal?.aborted).toBe(false);
+  expect(hazards.samplesPending).toBe(true);
+
+  // Pan back to fully-cached viewB: viewA's in-flight request must be aborted.
+  hazards.update(build, 'f1', viewB);
+  expect(viewASignal?.aborted).toBe(true);
+  expect(hazards.samplesPending).toBe(false);
   hazards.cancel();
 });
 
@@ -113,29 +299,57 @@ it('accumulates evaluated launches across pans and retries transient failures af
   hazards.cancel();
 });
 
-it('reads the launch gust in km/h, less the frame interval\'s excess for an interval maximum', async () => {
+it('enforces raw launch gust limits across instantaneous, 1h-max, and 3h-max products around 30, 36, and 44 km/h (#554)', async () => {
   vi.useFakeTimers();
+  const sw = { wind: 2 << 10 | 1 << 8 | 1 << 12 };
+  const ground = { mps: 15 / 3.6, fromDeg: 225 }, aloft = { mps: 5 / 3.6, fromDeg: 225 };
   const hour = (id: string, gust: { status: string; value: number | null }, hours = 1) => ({ ...frame(id, { 'wind-gust-10m': gust }),
     intervalStart: '2026-12-10T12:00:00Z', intervalEnd: new Date(Date.parse('2026-12-10T12:00:00Z') + hours * 3_600_000).toISOString() });
-  const samples = vi.fn().mockResolvedValueOnce(result(hour('f1', { status: 'valid', value: 10 })))
-    .mockResolvedValueOnce(result(hour('f1', { status: 'valid', value: 10 })))
-    .mockResolvedValueOnce(result(hour('f3', { status: 'valid', value: 10 }, 3)))
-    .mockResolvedValueOnce(result(hour('f2', { status: 'unavailable', value: null })));
-  const hazards = new SiteHazards({ samples } as never, vi.fn());
-  const maximum = { manifest: { ...build.manifest, buildId: 'b2', descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport: 'interval-maximum' } } } } } as unknown as PinnedBuild;
+  const buildFor = (id: string, timeSupport: string) => ({
+    manifest: { ...build.manifest, buildId: id, descriptors: { maxSampleValues: 256, layers: { ...build.manifest.descriptors.layers, 'wind-gust-10m': { timeSupport } } } }
+  }) as unknown as PinnedBuild;
+
   // Undefined with nothing to read (no build, or one without the five layers), null while unread.
+  const samples = vi.fn();
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
   expect(hazards.gust(site)).toBeUndefined();
   hazards.update({ manifest: { ...build.manifest, layers: ['star-rating'] } } as unknown as PinnedBuild, 'f1', [site]);
   expect(hazards.gust(site)).toBeUndefined();
   hazards.update(build, 'f1', [site]);
   expect(hazards.gust(site)).toBeNull();
+
+  const products = [
+    { name: 'instant', build: buildFor('inst', 'valid-time'), hours: 1 },
+    { name: '1h-max', build: buildFor('max1h', 'interval-maximum'), hours: 1 },
+    { name: '3h-max', build: buildFor('max3h', 'interval-maximum'), hours: 3 },
+  ] as const;
+  const cases = [
+    [29.9, FIT_ON, 'clear'],
+    [30.0, FIT_CROSS, 'clear'],
+    [32.0, FIT_CROSS, 'clear'],
+    [35.9, FIT_CROSS, 'clear'],
+    [36.0, FIT_OFF, 'clear'],
+    [43.9, FIT_OFF, 'clear'],
+    [44.0, FIT_OFF, 'hazard'],
+  ] as const;
+
+  let seq = 0;
+  for (const product of products) {
+    for (const [gustKmh, expectedFit, expectedHazard] of cases) {
+      const frameId = `f-${seq++}`;
+      samples.mockResolvedValueOnce(result(hour(frameId, { status: 'valid', value: gustKmh / 3.6 }, product.hours)));
+      hazards.update(product.build, frameId, [site]);
+      await vi.advanceTimersByTimeAsync(600);
+      const readGust = hazards.gust(site);
+      expect(readGust, `${product.name} ${gustKmh}`).toBeCloseTo(gustKmh, 9);
+      expect(launchFit(sw, ground, aloft, readGust), `${product.name} ${gustKmh} fit`).toBe(expectedFit);
+      expect(hazards.mark(site), `${product.name} ${gustKmh} hazard`).toBe(expectedHazard);
+    }
+  }
+
+  samples.mockResolvedValueOnce(result(hour('f-unavail', { status: 'unavailable', value: null }, 1)));
+  hazards.update(products[1].build, 'f-unavail', [site]);
   await vi.advanceTimersByTimeAsync(600);
-  expect(hazards.gust(site)).toBeCloseTo(36, 9);
-  hazards.update(maximum, 'f1', [site]); await vi.advanceTimersByTimeAsync(600);
-  expect(hazards.gust(site)).toBeCloseTo(33, 9);
-  hazards.update(maximum, 'f3', [site]); await vi.advanceTimersByTimeAsync(600);
-  expect(hazards.gust(site)).toBeCloseTo(30, 9);
-  hazards.update(maximum, 'f2', [site]); await vi.advanceTimersByTimeAsync(600);
   expect([hazards.gust(site), hazards.mark(site)]).toEqual([null, 'unknown']);
   hazards.cancel();
 });
@@ -348,4 +562,44 @@ describe('the map gust', () => {
     expect([hazards.pending, loader.mock.calls.length]).toEqual([false, 3]);
     hazards.cancel();
   });
+});
+
+it('agrees with assessHour on night hazards from star-rating v12', async () => {
+  vi.useFakeTimers();
+  const v12 = starBuild('native-star-rating-v12');
+  const model: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const nightFrame = (id: string, gustMps: number, lowWindMps: number, rainMmHr: number): FrameSample => {
+    const rating = finishStarRating(rateStarColumn({
+      daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 500, thermalVelocityMps: 0,
+      effectiveCloudLimitM: 500, surfaceLclM: 1200, mixedLayerLclM: 1200, saturatedLayerM: null,
+      thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 3, gust10mMps: gustMps,
+      blMeanWindMps: 3, crestWindMps: 0, lowWindMps, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0,
+      capeJkg: 0, lowCloudPercent: 0
+    }, model), rainMmHr, 0);
+    return frame(id, {
+      'star-rating': { status: rating.status, value: rating.status === 'hazard' ? null : rating.stars },
+      'star-rating-reason': { status: 'valid', value: starReasonCode(rating) },
+      'wind-gust-10m': { status: 'valid', value: gustMps },
+      'precip-rate': { status: 'valid', value: rainMmHr },
+      'cape-jkg': { status: 'valid', value: 0 }
+    }) as unknown as FrameSample;
+  };
+  const cases = [
+    { id: 'calm', frame: nightFrame('calm', 5, 3, 0), mark: 'clear' as const, ids: [] as string[] },
+    { id: 'gusts', frame: nightFrame('gusts', 15, 3, 0), mark: 'hazard' as const, ids: ['gusts'] },
+    { id: 'low-wind', frame: nightFrame('low-wind', 5, 14, 0), mark: 'hazard' as const, ids: ['wind-low'] },
+    { id: 'rain', frame: nightFrame('rain', 5, 3, 2), mark: 'hazard' as const, ids: ['rain'] },
+    { id: 'all', frame: nightFrame('all', 15, 14, 2), mark: 'hazard' as const, ids: ['rain', 'wind-low', 'gusts'] }
+  ];
+  const samples = vi.fn();
+  for (const c of cases) samples.mockResolvedValueOnce({ points: [{ index: 0, sample: { frames: [c.frame] } }] });
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  for (const c of cases) {
+    const assessed = assessHour(c.frame, v12);
+    expect(assessed.hazards.map(h => h.id)).toEqual(c.ids);
+    hazards.update(v12, c.id, [site]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hazards.mark(site)).toBe(c.mark);
+  }
+  hazards.cancel();
 });

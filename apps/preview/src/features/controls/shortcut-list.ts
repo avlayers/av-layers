@@ -6,12 +6,12 @@ import { AIRSPACE_TAG } from '../airspace/airspace-release';
  * Single-character keys can be turned off (WCAG 2.1.4); the rest always work.
  */
 export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: string; readonly character: boolean }[] = [
-  { keys: 'L / T / C / K', action: 'Field: Lift / Climb / Convergence / Stars', character: true },
+  { keys: 'L / T / C / K', action: 'Field: Lift / Dry climb / Convergence / Stars', character: true },
   { keys: 'V', action: 'The Field before this one', character: true },
   { keys: 'H', action: 'Hide or show the Field', character: true },
   { keys: 'N', action: 'Convergence lines', character: true },
   { keys: 'W / O / R / I', action: 'Wind / clouds / rain / isobars', character: true },
-  { keys: 'A', action: 'Lift above ground or sea level', character: true },
+  { keys: 'A', action: 'Above ground or sea level', character: true },
   { keys: 'S', action: 'Ascent only', character: true },
   ...AIRSPACE_TAG ? [{ keys: 'Z', action: 'Airspace', character: true }] : [],
   { keys: ', / .', action: 'Field opacity down / up', character: true },

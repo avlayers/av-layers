@@ -33,6 +33,34 @@ describe('airspace query', () => {
   ]);
   for (const [key, bytes] of tiles(result.areas, result.labels)) served.set(key, bytes);
 
+  it('keeps both class G equipment codes through tile encoding without inferring from names', async () => {
+    const source = build([5, 6, 20].map(type => ({
+      record: record({ _id: `t${type}`, type, icaoClass: 6, name: 'TEST' }), geometry: square(12, 45, 5)
+    })));
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const here = await airspaceAt(45, 12);
+    expect(here.map(zone => zone.equipment).sort()).toEqual(['RMZ', 'TMZ', undefined]);
+    expect(here.every(zone => zone.cls === 'G')).toBe(true);
+  });
+
+  it('reconciles legacy NZ CFZ and MBZ features in already-published tiles', async () => {
+    // Non-NZ country bypasses build-time reconciliation to produce legacy tile features (`k: 'ctl'`, `c: 'B'`/`'A'`).
+    const legacy = build([
+      { record: record({ _id: 'nz-cfz', country: 'XX', type: 0, icaoClass: 1, name: 'NZC776 QUEENSTOWN CFZ', lowerLimit: FT(0, 0), upperLimit: FT(6500) }), geometry: square(168.439, -44.721, 20) },
+      { record: record({ _id: 'nz-cta', country: 'XX', type: 0, icaoClass: 2, name: 'NZA742 QUEENSTOWN CTA', lowerLimit: FT(6500), upperLimit: FT(9500) }), geometry: square(168.439, -44.721, 20) },
+      { record: record({ _id: 'nz-mbz', country: 'XX', type: 0, icaoClass: 0, name: 'NZB978 WANAKA MBZ', lowerLimit: FT(0, 0), upperLimit: FT(4500) }), geometry: square(169.25, -44.72, 20) }
+    ]);
+    for (const [key, bytes] of tiles(legacy.areas, legacy.labels)) served.set(key, bytes);
+    // Lovers Leap: legacy NZC776 CFZ is dropped, leaving only NZA742 CTA C.
+    expect(await airspaceAt(-44.721, 168.439)).toEqual([
+      { tag: 'NZA742 QUEENSTOWN CTA C 6500ft', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1981.2, 3), text: '6500' }, ceiling: { m: expect.closeTo(2895.6, 3), text: '9500' } }
+    ]);
+    // Legacy NZB978 MBZ is reclassified to Class G RMZ.
+    expect(await airspaceAt(-44.72, 169.25)).toEqual([
+      { tag: 'RMZ NZB978 WANAKA MBZ G SFC–4500ft', kind: 'radio', cls: 'G', equipment: 'RMZ', floor: null, ceiling: { m: expect.closeTo(1371.6, 3), text: '4500' } }
+    ]);
+  });
+
   it('lists the airspace over a point lowest first, flight levels on pressure, holes left out', async () => {
     expect(await airspaceAt(45.93, 6.1)).toEqual([
       { tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1219.2, text: '4000' } },
@@ -56,19 +84,44 @@ describe('airspace query', () => {
   it('reads a route every ~100 m into stretches, AGL limits over the ground in reach of each, open over unknown ground', async () => {
     // 6.05 → 6.45 along 45.9: CTR (with its hole), TMA, then the R area; a 1,500 m peak stands between two ground samples in it.
     const ground = Array.from({ length: 41 }, (_, i) => i === 36 ? 1500 : 500);
-    expect(rounded(await along([{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.45 }], ground))).toEqual([
+    const zones = await along([{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.45 }], ground);
+    expect(rounded(zones)).toEqual([
       ['CTR ANNECY D SFC–4000ft', 0, 2.8, null, 1219],
       ['TMA ANNECY C FL65', 0, 18.8, 1400, 4110],
       ['CTR ANNECY D SFC–4000ft', 4.8, 13.8, null, 1219],
       ['R 99 500ft AGL', 24.1, 30.1, 652, 1805]
     ]);
+    expect(zones.map(zone => zone.flFloor ?? false)).toEqual([false, true, false, false]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
-    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
+    expect(r99).toMatchObject({ floorM: null, ceilingM: null, boxed: false });
+  });
+
+  it('withholds AGL projections across terrain gaps while keeping the published limits and tile coverage', async () => {
+    const agl = (value: number) => ({ value, unit: 0, referenceDatum: 0 });
+    const source = build([{ record: record({ lowerLimit: agl(150), upperLimit: agl(500) }), geometry: square(-81, 45, 5) }]);
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const route = [{ lat: 45, lon: -81 }, { lat: 45, lon: -80.99 }];
+    const gap = await read(route, [900, NaN, NaN, 900]);
+    expect(gap.unknown).toEqual([]);
+    expect(gap.zones).toMatchObject([{ tag: expect.stringContaining('150m AGL–500m AGL'), floorM: null, ceilingM: null, boxed: false }]);
+    expect(await along(route, [900, 2100, 1500, 900])).toMatchObject([{ floorM: 1050, ceilingM: 2600, boxed: true }]);
+    const fixed = [{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.07 }];
+    expect(await along(fixed, [900, NaN, NaN, 900])).toEqual(await along(fixed, [900, 2100, 1500, 900]));
   });
 
   it('counts AGL floors from the lowest ground and ceilings from the highest', async () => {
     const { zones: [r99] } = await read([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [900, 900], [300, 300]);
     expect(r99).toMatchObject({ floorM: expect.closeTo(452.4, 3), ceilingM: expect.closeTo(1204.8, 3) });
+  });
+
+  it('keeps the equipment label when only one AGL boundary has terrain', async () => {
+    const source = build([{ record: record({ type: 5, icaoClass: 6, lowerLimit: FT(500, 0), upperLimit: FT(1000, 0) }), geometry: square(-71, 45, 5) }]);
+    for (const [key, bytes] of tiles(source.areas, source.labels)) served.set(key, bytes);
+    const route = [{ lat: 45, lon: -71 }, { lat: 45, lon: -70.99 }];
+    const low = await read(route, [900, 900], [NaN, NaN]);
+    expect(low.zones[0]).toMatchObject({ equipment: 'TMZ', terrainMissing: true, floorM: null, ceilingM: expect.closeTo(1204.8, 3) });
+    const high = await read(route, [NaN, NaN], [300, 300]);
+    expect(high.zones[0]).toMatchObject({ equipment: 'TMZ', terrainMissing: true, floorM: expect.closeTo(452.4, 3), ceilingM: null });
   });
 
   it('marks the stretch of a tile that failed unknown, keeps the zones of the tiles that loaded, and never joins across it', async () => {

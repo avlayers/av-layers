@@ -1,7 +1,8 @@
 import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
-import { LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid, type LambertConformalGrid } from '@av/contracts';
-import { planSample, prepareGridSampling, publishedReduction, sampleCells, sampleGrid, samplingCovered, type Sample } from './sampler.js';
+import { CLOUD_SUPPORT_MASK, LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid, type LambertConformalGrid } from '@av/contracts';
+import { planSample, publishedReduction, sampleCells, sampleGrid, samplingCovered, type Sample } from './sampler.js';
+import { prepareGridSampling } from '../../../tests/prepared-grid.js';
 import { cellMask, emptySample, latlon } from '../../../tests/science-fixtures.js';
 const grid: Grid = latlon({ width: 2, height: 2, lat0: 1 });
 describe('scalar sampling', () => {
@@ -332,6 +333,35 @@ describe('point sampling', () => {
     expect(planSample(rotated, lat, lon)?.contributors.map(cell => cell.index)).toEqual([20]);
     rotated.southPoleLatDeg = 90;
     expect(planSample(rotated, lat, lon)).toBeNull();
+  });
+  it('matches reduceCells dominant-donor cloud support in reduceKnownQuad including antimeridian wrapping (#586)', () => {
+    const wrapGrid = latlon({ width: 4, height: 2, lon0: -180, lat0: 10, dx: 90, dy: -10, wrapLongitude: true });
+    const mask = coverage(wrapGrid);
+    const field = {
+      values: Float32Array.of(2500, 1500, 1500, 2000, 2500, 1500, 1500, 2000),
+      flags: Uint8Array.of(
+        STATUS_VALID | SUPPORT_PROFILE_TOP | SUPPORT_OVERDEVELOPED | SUPPORT_CUMULUS, STATUS_VALID, STATUS_VALID, STATUS_VALID | SUPPORT_PARCEL_CROSSING,
+        STATUS_VALID | SUPPORT_OVERDEVELOPED, STATUS_VALID, STATUS_VALID, STATUS_VALID
+      )
+    };
+    const lats = Float64Array.of(9.99, 5, 0.01);
+    const lons = Float64Array.of(90 + 90 * 0.001, 135, 90 + 90 * 0.999);
+    const prepared = prepareGridSampling(mask, lats, lons).bind(field, 'usable-lift-msl');
+    for (let y = 0; y < lats.length; y++) {
+      for (let x = 0; x < lons.length; x++) {
+        const fast = result();
+        prepared(x, y, fast);
+        const ref = sampleGrid(wrapGrid, field, lats[y]!, lons[x]!, 'usable-lift-msl', mask);
+        expect(fast).toEqual(ref);
+      }
+    }
+    const blueSide = result();
+    prepared(0, 0, blueSide);
+    expect(blueSide.support & CLOUD_SUPPORT_MASK).toBe(0);
+    expect(blueSide.support & (SUPPORT_PARCEL_CROSSING | SUPPORT_PROFILE_TOP)).toBe(SUPPORT_PARCEL_CROSSING | SUPPORT_PROFILE_TOP);
+    const odSide = result();
+    prepared(2, 0, odSide);
+    expect(odSide.support & CLOUD_SUPPORT_MASK).toBe(SUPPORT_OVERDEVELOPED | SUPPORT_CUMULUS);
   });
 });
 

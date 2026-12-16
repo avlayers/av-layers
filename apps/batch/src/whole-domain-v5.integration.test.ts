@@ -19,7 +19,7 @@ import { seedTerrainCatalog, TerrainTestStorage } from '../../../tests/terrain-f
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { admitWholeDomain, wholeDomainCapacityInput, wholeDomainSampleGroupLayouts } from './whole-domain/capacity.js';
 import { samplePackWriterBufferBytes } from './sample-pack-v5.js';
-import { rasterWorkerCount } from './raster-pool.js';
+import { deriveWorkerCount } from './ts-worker.js';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, checkPerformance } from './capacity.js';
 import { fixtureProvider, PublicationStore } from '../parallel-fixtures.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
@@ -33,8 +33,6 @@ import { assertValidatedBuild, validateBuild, validateSampleGroup, type Validate
 import { sha256, createLocalFileReader, readLocalFile } from './local-file.js';
 import { assertUsefulHorizon, cleanup, publish, rollback, type CleanupSummary } from './publication.js';
 import { forecastObjects } from './publication-objects.js';
-import type { ArchiveTarget } from './render.js';
-import { openArchive } from './archive-reader.js';
 import { temporaryRoots, testAuthority } from '../../../tests/batch-fixtures.js';
 
 const publicationPolicy = vi.hoisted(() => ({ minHorizonHours: 6 }));
@@ -46,7 +44,7 @@ vi.mock('@av/contracts/models', async importOriginal => {
   } };
 });
 const shardTarget = vi.hoisted(() => ({ bytes: 0 }));
-const resources = vi.hoisted(() => ({ writers: [] as Array<{ surface: string; close: () => Promise<void> }>, renderers: [] as Array<{ renderArchives: (targets: readonly ArchiveTarget[]) => Promise<void> }> }));
+const resources = vi.hoisted(() => ({ writers: [] as Array<{ surface: string; close: () => Promise<void> }> }));
 vi.mock('@av/forecast', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/forecast')>();
   return { ...actual, prepareShardedSamplePackLayout: (...args: Parameters<typeof actual.prepareShardedSamplePackLayout>) =>
@@ -68,15 +66,7 @@ vi.mock('./sample-pack-v5.js', async importOriginal => {
     return { ...writer, close };
   } };
 });
-vi.mock('./render.js', async importOriginal => {
-  const actual = await importOriginal<typeof import('./render.js')>();
-  return { ...actual, createRenderer: (...args: Parameters<typeof actual.createRenderer>) => {
-    const renderer = actual.createRenderer(...args), renderArchives = vi.fn(renderer.renderArchives);
-    resources.renderers.push({ renderArchives });
-    return { ...renderer, renderArchives };
-  } };
-});
-vi.mock('./raster-pool.js', async importOriginal => ({ ...await importOriginal<typeof import('./raster-pool.js')>(), rasterWorkerCount: vi.fn(() => 0) }));
+vi.mock('./ts-worker.js', async importOriginal => ({ ...await importOriginal<typeof import('./ts-worker.js')>(), deriveWorkerCount: vi.fn(() => 0) }));
 vi.mock('./terrain/source.js', async importOriginal => ({ ...await importOriginal<typeof import('./terrain/source.js')>(), verifyTerrainCatalogInventory: async () => undefined }));
 vi.mock('./terrain/reader.js', async importOriginal => ({
   ...await importOriginal<typeof import('./terrain/reader.js')>(),
@@ -104,7 +94,7 @@ async function sampleReader(store: PublicationStore, manifest: Awaited<ReturnTyp
       body: new Response(Uint8Array.from(bytes).buffer).body, arrayBuffer: async () => Uint8Array.from(bytes).buffer };
   } };
   const { model, buildId, cycle, expiresAt } = manifest;
-  const entry = { buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle, expiresAt };
+  const entry = { buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle, expiresAt, ...(manifest.mapData ? { mapData: manifest.mapData } : {}) };
   const pointerKey = `catalog/${model}/latest.json`;
   if (!store.objects.has(pointerKey)) store.objects.set(pointerKey, { bytes: Buffer.from(JSON.stringify({ version: 1, model, latestBuildId: buildId, retained: [entry] })), etag: 'pointer' });
   const apiPath = '../../api/src/index.js';
@@ -211,9 +201,9 @@ it('serves separate 1 km Lambert lift and native surfaces with serial and shard 
   const serialRoot = await root('wd-lambert-k1-serial'), out = await root('wd-lambert-k1-shards'), store = new PublicationStore();
   const elevationM = 175;
   const [serial, manifest] = await Promise.all([
-    (async () => readV5(await buildForecast({ ...options, out: serialRoot, wholeDomain: await syntheticWholeDomain(serialRoot, configured, elevationM) })))(),
+    (async () => readV5(await buildForecast({ ...options, out: serialRoot, wholeDomain: await syntheticWholeDomain(serialRoot, configured, elevationM), numericWind: true })))(),
     (async () => {
-      const plan = await createBuildPlan({ ...options, out, store, shards: 2, wholeDomain: await syntheticWholeDomain(out, configured, elevationM) });
+      const plan = await createBuildPlan({ ...options, out, store, shards: 2, wholeDomain: await syntheticWholeDomain(out, configured, elevationM), numericWind: true });
       await Promise.all(plan.groups.map((_, shard) => buildShard({ ...options, out, plan, shard, store })));
       const path = await finalizeBuild({ ...options, out, plan, store }), built = await readV5(path);
       await store.put(`builds/${built.model}/${built.buildId}/manifest.json`, await readFile(path), { ifNoneMatch: '*' });
@@ -375,26 +365,17 @@ describe('whole-domain v5 production', () => {
     expect(store.objects.has(rootKey)).toBe(true);
   }, 60_000);
 
-  it('keeps only a coarse raster pyramid when numeric map-data draws the detail', async () => {
-    const setup = await fixture(), out = await root('wd-numeric-coarse-raster');
+  it('preserves fine coverage zoom on numeric builds', async () => {
+    const setup = await fixture(), out = await root('wd-numeric-zoom');
     const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], maxNativeZoom: 2 };
     const tiles = Uint8Array.of(255, 255, 31);
     const mask = { ...nativeMask, maxZoom: 2, tiles }, fine = { ...setup.fine.mask, maxZoom: 2, tiles };
     setup.fine = { mask: fine, ...describeSparseCoverage(fine, configured) };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const full = await readV5(await buildForecast({ out: await root('wd-numeric-full-raster'), cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true }));
-    expect(full.mapData).toBeDefined();
-    expect(full.artifacts.every(artifact => artifact.maxZoom === undefined)).toBe(true);
-    const manifest = await readV5(await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true, coarseRaster: true }));
+    const manifest = await readV5(await buildForecast({ out, cycle, product: configured, mask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true }));
     expect(manifest.mapData).toBeDefined();
     expect(manifest.surfaces.find(surface => surface.kind === 'fine')!.coverage.maxZoom).toBe(2);
-    expect(manifest.artifacts.length).toBeGreaterThan(0);
-    expect(manifest.artifacts.every(artifact => artifact.maxZoom === 0)).toBe(true);
-    expect((manifest.metrics.capacity as { rasterMaxZoom: number }).rasterMaxZoom).toBe(0);
-    for (const artifact of manifest.artifacts) {
-      const archive = await openArchive(join(out, artifact.tilesKey));
-      try { expect((await archive.reader.getHeader()).maxZoom).toBe(0); } finally { await archive.close(); }
-    }
+    expect(manifest.artifacts).toEqual([]);
   }, 60_000);
 
   it('publishes a sealed build and refuses rollback to corrupted dependencies', async () => {
@@ -406,24 +387,25 @@ describe('whole-domain v5 production', () => {
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
     const authority = testAuthority();
     let published = false, sealed: ValidatedBuild | undefined;
-    const path = await buildForecast({ out, cycle, product: publishedProduct, mask: masterMask, provider: fixtureProvider().provider, wholeDomain: setup,
-      onValidated: async result => { sealed = result; await publish(store, out, result.manifest, { authority, validated: result }); published = true; } });
+    const path = await buildForecast({ out, cycle, product: publishedProduct, mask: masterMask, provider: fixtureProvider().provider, wholeDomain: setup, numericWind: true,
+      onValidated: async result => { sealed = result; await publish(store, out, result.manifest, { authority, validated: result, publishNumericWind: true }); published = true; } });
     expect(published).toBe(true);
     if (!sealed) throw new Error('Missing validation result');
     const proof = sealed;
     expect(() => assertValidatedBuild(out, proof.manifest, { ...proof })).toThrow('missing or changed');
     await expect(publish(store, out, proof.manifest, { authority, validated: proof, receiptsOnly: true })).rejects.toThrow('does not cover this remote store');
-    const manifest = await readV5(path), pointerKey = 'catalog/gfs/latest.json', pointer = store.objects.get(pointerKey)!.bytes.slice();
+    const manifest = await readV5(path), pointerKey = 'catalog/gfs/latest.json';
     expect(manifest.surfaces.every(surface => surface.coverage.maxZoom === 0)).toBe(true);
     await verifySampleServing(store, manifest, publishedProduct);
     const gets = vi.spyOn(store, 'get');
     await rollback(store, 'gfs', manifest.buildId, authority);
+    const pointer = store.objects.get(pointerKey)!.bytes.slice();
     const fine = surface(manifest, 'fine'), terrain = fine.terrain!;
     const terrainManifest = JSON.parse(Buffer.from(store.objects.get(terrain.key)!.bytes).toString()) as { files: { elevationM: Array<{ key: string }>; valid: Array<{ key: string }> } };
     const dependencies = [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), fine.coverage.maskKey.replace('manifest.json', 'tiles.bin'), terrain.key, terrainManifest.files.elevationM[0].key, terrainManifest.files.valid[0].key];
     for (const key of dependencies) expect(gets.mock.calls.filter(([read]) => read === key)).toHaveLength(1);
     gets.mockRestore();
-    const keys = [...dependencies, fine.samples.shards[0].key, manifest.artifacts[0].tilesKey];
+    const keys = [...dependencies, fine.samples.shards[0].key, `builds/gfs/${manifest.buildId}/map-data.json`];
     for (const key of keys) {
       const original = store.objects.get(key)!;
       store.objects.set(key, { ...original, bytes: Uint8Array.from(original.bytes, (value, index) => index === 0 ? value ^ 1 : value) });
@@ -493,21 +475,21 @@ describe('whole-domain v5 production', () => {
       const attempt = new PublicationStore();
       await attempt.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
       attempt.objects.set(shard, { ...original, metadata });
-      await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true })).rejects.toThrow(/metadata/);
+      await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow(/metadata/);
       expect(attempt.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
     }
     const ambiguous = new PublicationStore();
     await ambiguous.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
     ambiguous.failAfterPointer = true;
-    await expect(publish(ambiguous, out, manifest, { authority, validated: proof, allowSameCycle: true })).resolves.toBeUndefined();
+    await expect(publish(ambiguous, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).resolves.toBeUndefined();
     expect(modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString())).latestBuildId).toBe(manifest.buildId);
-    const both = modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString()));
+    const both = JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString()) as { latestBuildId: string };
     both.latestBuildId = oldId;
     await ambiguous.put(pointerKey, Buffer.from(JSON.stringify(both)), { ifMatch: ambiguous.objects.get(pointerKey)!.etag });
     ambiguous.failAfterPointer = true;
     await expect(rollback(ambiguous, 'gfs', manifest.buildId, authority)).resolves.toBeUndefined();
     expect(modelPointerSchema.parse(JSON.parse(Buffer.from(ambiguous.objects.get(pointerKey)!.bytes).toString())).latestBuildId).toBe(manifest.buildId);
-    for (const key of [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), terrain.key, terrainManifest.files.elevationM[0].key, shard, manifest.artifacts[0].tilesKey, manifest.source.provenanceKey]) {
+    for (const key of [fine.coverage.maskKey, fine.coverage.maskKey.replace('manifest.json', 'sparse.bin'), terrain.key, terrainManifest.files.elevationM[0].key, shard, `builds/gfs/${manifest.buildId}/map-data.json`, manifest.source.provenanceKey]) {
       const local = join(out, key), contents = await readFile(local);
       try {
         for (const missing of [false, true]) {
@@ -515,7 +497,7 @@ describe('whole-domain v5 production', () => {
           else await writeFile(local, Uint8Array.from(contents, (value, index) => index === 0 ? value ^ 1 : value));
           const attempt = new PublicationStore();
           await attempt.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
-          await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true })).rejects.toThrow();
+          await expect(publish(attempt, out, manifest, { authority, validated: proof, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow();
           expect(attempt.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
           await writeFile(local, contents);
         }
@@ -525,14 +507,14 @@ describe('whole-domain v5 production', () => {
       const partial = new PublicationStore();
       await partial.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
       partial.failKey = failKey;
-      await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true })).rejects.toThrow('injected upload failure');
+      await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow('injected upload failure');
       expect(partial.objects.get(pointerKey)!.bytes).toEqual(oldPointer);
       expect(partial.objects.has(`builds/gfs/${manifest.buildId}/manifest.json`)).toBe(false);
     }
     const partial = new PublicationStore();
     await partial.put(pointerKey, oldPointer, { ifNoneMatch: '*' });
     partial.failKey = shard;
-    await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true })).rejects.toThrow();
+    await expect(publish(partial, out, manifest, { authority, validated: sealed, allowSameCycle: true, publishNumericWind: true })).rejects.toThrow();
     const inProgress = `builds/gfs/${manifest.buildId}/in-progress.bin`, retained = `builds/gfs/${oldId}/retained.bin`;
     const orphan = 'builds/gfs/20200102T000000Z-12345678-1234-4234-8234-123456789abc/orphan.bin';
     for (const key of [inProgress, retained, orphan]) await partial.put(key, Uint8Array.of(1), { ifNoneMatch: '*' });
@@ -550,7 +532,7 @@ describe('whole-domain v5 production', () => {
     const setup = await fixture(), serialRoot = await root('wd-serial'), parallelRoot = await root('wd-parallel');
     const source = fixtureProvider(), configured = { ...product, frameHours: [2, 4, 8] };
     let sealed = false;
-    const serialPath = await buildForecast({ out: serialRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup,
+    const serialPath = await buildForecast({ out: serialRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, numericWind: true,
       onValidated: async result => { assertValidatedBuild(serialRoot, result.manifest, result); sealed = true; } });
     expect(sealed).toBe(true);
     const serial = await readV5(serialPath);
@@ -574,15 +556,14 @@ describe('whole-domain v5 production', () => {
     expect(surface(serial, 'native').layers).toEqual(['precip-rate']);
     expect(surface(serial, 'fine').layers).toEqual(['usable-lift-msl', 'usable-lift-agl']);
     expect(surface(serial, 'fine').terrain).toMatchObject({ coverageHash: surface(serial, 'fine').coverage.hash, layoutVersion: 1 });
-    expect(serial.metrics.capacity).toMatchObject({ rasterWorkers: 0 });
     expect((serial.metrics.capacity as { estimatedPeakBytes: number }).estimatedPeakBytes).toBeLessThan(BUILD_BUDGETS.workingSetBytes);
-    expect(checkPerformance(serial)).toMatchObject({ passed: true, observed: { tiles: 6 } });
+    expect(checkPerformance(serial)).toMatchObject({ passed: true, observed: { tiles: 0 } });
 
     // Midnight rollover: an 18Z parent run behind a 00Z regional cycle is the run the picker names.
     const forcingCycle = '2026-06-20T18:00:00.000Z';
-    await expect(createBuildPlan({ out: join(parallelRoot, 'late'), cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup,
+    await expect(createBuildPlan({ out: join(parallelRoot, 'late'), cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, numericWind: true,
       forcingCycle: '2026-06-21T01:00:00.000Z' })).rejects.toThrow('forcing cycle');
-    const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2, forcingCycle });
+    const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2, forcingCycle, numericWind: true });
     expect(plan.version).toBe(2);
     expect(plan.forcingCycle).toBe(forcingCycle);
     expect(plan.wholeDomain).toMatchObject({ k: 2, nativeCoverageHash: plan.coverageHash });
@@ -608,7 +589,8 @@ describe('whole-domain v5 production', () => {
     expect(source.observed.sessions).toBe(0);
     expect(source.observed.peakSessions).toBe(1);
     expect(parallel.frames.map(frame => frame.id)).toEqual(serial.frames.map(frame => frame.id));
-    expect(parallel.artifacts.map(artifact => [artifact.layer, artifact.frame])).toEqual(serial.artifacts.map(artifact => [artifact.layer, artifact.frame]));
+    expect(parallel.artifacts).toEqual([]);
+    expect(serial.artifacts).toEqual([]);
     for (const id of ['native', 'fine'] as const) {
       const a = await surfaceBytes(serialRoot, serial, id), b = await surfaceBytes(parallelRoot, parallel, id);
       const bytes = a[0]!;
@@ -619,12 +601,6 @@ describe('whole-domain v5 production', () => {
       expect(positive).toBeGreaterThan(0);
       expect(validFlags).toBe(bytes.length / 5);
     }
-    const parallelArtifacts = new Map(parallel.artifacts.map(artifact => [`${artifact.layer}/${artifact.frame}`, artifact]));
-    for (const artifact of serial.artifacts) {
-      const peer = parallelArtifacts.get(`${artifact.layer}/${artifact.frame}`);
-      if (!peer) throw new Error(`Missing parallel artifact ${artifact.layer}/${artifact.frame}`);
-      expect(await readFile(join(serialRoot, artifact.tilesKey))).toEqual(await readFile(join(parallelRoot, peer.tilesKey)));
-    }
     expect(coverageIndices(nativeMask).output.length).toBe(cells - 1);
     expect(plan.wholeDomain).toBeDefined();
   }, 60_000);
@@ -633,18 +609,18 @@ describe('whole-domain v5 production', () => {
     const setup = await fixture(), out = await root('wd-remote-seal'), store = new PublicationStore(), source = fixtureProvider();
     const configured: ProductDefinition = { ...product, modelId: 'gfs', frameHours: [12, 24], layers: [...product.layers, 'sfc-temp-c'] };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const plan = await createBuildPlan({ out, cycle, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2, store });
+    const plan = await createBuildPlan({ out, cycle, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2, store, numericWind: true });
     await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out, product: configured, mask: nativeMask, provider: source.provider, store })));
     let sealed: ValidatedBuild | undefined;
     const path = await finalizeBuild({ plan, out, product: configured, mask: nativeMask, provider: source.provider, store, onValidated: async result => { sealed = result; } });
     if (!sealed) throw new Error('Missing remote validation seal');
     const manifest = await readV5(path), authority = testAuthority();
     const other = new PublicationStore(), foreignRead = vi.spyOn(other, 'get');
-    await expect(publish(other, out, manifest, { authority, validated: sealed, receiptsOnly: true })).rejects.toThrow('does not cover this remote store');
+    await expect(publish(other, out, manifest, { authority, validated: sealed, receiptsOnly: true, publishNumericWind: true })).rejects.toThrow('does not cover this remote store');
     expect(foreignRead).not.toHaveBeenCalled();
     const head = vi.spyOn(store, 'head');
-    await publish(store, out, manifest, { authority, validated: sealed, receiptsOnly: true });
-    expect(head.mock.calls.filter(([key]) => key.endsWith('.bin') || key.endsWith('.pmtiles'))).toEqual([]);
+    await publish(store, out, manifest, { authority, validated: sealed, receiptsOnly: true, publishNumericWind: true });
+    expect(head.mock.calls.filter(([key]) => (key.endsWith('.bin') && !key.includes('/map-data/')) || key.endsWith('.pmtiles'))).toEqual([]);
     expect(store.objects.has('catalog/gfs/latest.json')).toBe(true);
     await verifySampleServing(store, manifest, configured);
   }, 60_000);
@@ -655,7 +631,7 @@ describe('whole-domain v5 production', () => {
   const plannedRss = () => rssPlan ??= (async () => {
     const out = await sharedRoot('wd-upload-rss-plan'), store = new PublicationStore();
     const plan = await createBuildPlan({ out, cycle: CYCLE, product: rssProduct, mask: nativeMask, provider: fixtureProvider().provider,
-      wholeDomain: await fixture(), shards: 1, store });
+      wholeDomain: await fixture(), shards: 1, store, numericWind: true });
     return { out, plan, objects: store.objects };
   })();
   it.each([false, true])('seals the full post-upload shard RSS peak and rejects excess=%s', async excess => {
@@ -687,7 +663,7 @@ describe('whole-domain v5 production', () => {
       expect(receipt.metrics.peakRssBytes).toBe(peak);
       expect(receipt.objects!.map(object => object.key)).toEqual([
         ...receipt.surfaces.flatMap(surface => [...surface.shards, ...surface.profiles?.shards ?? []].map(shard => shard.key)),
-        ...receipt.artifacts.map(artifact => artifact.tilesKey), ...receipt.provenance.map(item => item.key)]);
+        ...receipt.provenance.map(item => item.key)]);
       for (const object of receipt.objects!) expect(sha256(store.objects.get(object.key)!.bytes)).toBe(object.sha256);
     }
     expect(upload.mock.calls.some(([key]) => key.startsWith('builds/'))).toBe(true);
@@ -713,7 +689,7 @@ describe('whole-domain v5 production', () => {
     const setup = await fixture(), out = await root('wd-remote'), store = new PublicationStore(), source = fixtureProvider();
     const configured = { ...product, modelId: 'gfs', frameHours: hours };
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString();
-    const plan = await createBuildPlan({ out, cycle, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: hours.length, store });
+    const plan = await createBuildPlan({ out, cycle, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: hours.length, store, numericWind: true });
     expect(plan.groups).toEqual(hours.map(hour => [hour]));
     expect(plan.dependencies?.length).toBeGreaterThan(6);
     let nextShard = 0;
@@ -757,12 +733,12 @@ describe('whole-domain v5 production', () => {
     }
     const manifestBytes = await readFile(path);
     expect(() => parseBoundedJson(manifestBytes, MAX_METADATA_JSON_TOKENS)).not.toThrow();
-    expect(checkPerformance(manifest).observed.tiles).toBe(hours.length * surface(manifest, 'fine').layers.length);
+    expect(checkPerformance(manifest).observed.tiles).toBe(0);
     expect(manifest.metrics.frames).toBeUndefined();
     expect(manifest.metrics.acquisition).toBeUndefined();
     const privateReceipt = JSON.parse(await readFile(join(out, 'shards', String(hours.length - 1), 'receipt.json'), 'utf8'));
     expect(Object.keys(privateReceipt.metrics.frames)).toEqual([manifest.frames.at(-1)!.id]);
-    expect(privateReceipt.metrics.renderer.fine.tiles).toBe(2);
+    expect(privateReceipt.metrics.renderer.fine.tiles).toBe(0);
     store.objects.set(`builds/${manifest.model}/${manifest.buildId}/manifest.json`, { bytes: manifestBytes, etag: 'manifest' });
     await verifySampleServing(store, manifest, configured);
     const provenanceKey = manifest.source.provenanceKey!, provenanceBytes = await readFile(join(out, provenanceKey));
@@ -770,7 +746,7 @@ describe('whole-domain v5 production', () => {
     const inputs = { product: configured, mask: nativeMask, provider: source.provider };
     const getObject = store.get.bind(store);
     const get = vi.spyOn(store, 'get').mockImplementation(async (key, range) => {
-      if (key.startsWith('builds/')) throw new Error(`Receipt verification read forecast payload ${key}`);
+      if (key.startsWith('builds/') && !key.includes('/map-data/')) throw new Error(`Receipt verification read forecast payload ${key}`);
       return getObject(key, range);
     });
     const head = vi.spyOn(store, 'head');
@@ -811,8 +787,8 @@ describe('whole-domain v5 production', () => {
     expect(manifest.surfaces.every(surface => surface.samples.shards.every(shard => store.objects.has(shard.key)))).toBe(true);
     store.objects.set(manifestKey, { bytes: manifestBytes, etag: 'manifest' });
     const forged = structuredClone(manifest);
-    forged.artifacts[0].tilesSha256 = '0'.repeat(64);
-    await expect(verifyBuildReceipts(out, forged, store, undefined, inputs)).rejects.toThrow('Manifest forecast receipt mismatch');
+    forged.surfaces[0]!.samples.shards[0]!.sha256 = '0'.repeat(64);
+    await expect(verifyBuildReceipts(out, forged, store, undefined, inputs)).rejects.toThrow('Remote object receipt mismatch');
     const shard = manifest.surfaces[0].samples.shards[0], object = store.objects.get(shard.key)!;
     object.metadata = {};
     await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).rejects.toThrow('Remote object receipt mismatch');
@@ -835,7 +811,7 @@ describe('whole-domain v5 production', () => {
     const setup = await fixture(configured), fineMask = { ...setup.fine.mask, maxZoom: 1, tiles: Uint8Array.of(31) };
     setup.fine = { mask: fineMask, ...describeSparseCoverage(fineMask, configured) };
     const out = await root('wd-frozen-execution'), source = fixtureProvider(), store = new PublicationStore();
-    const plan = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask: master, provider: source.provider, wholeDomain: setup, store });
+    const plan = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask: master, provider: source.provider, wholeDomain: setup, store, numericWind: true });
     expect(plan.execution).toEqual({ zoom: 0, workers: 0 });
     expect(plan.wholeDomain!.fineCoverage.maxZoom).toBe(1);
     const changed = { ...configured, maxNativeZoom: 1, execution: { ...configured.execution, workers: 3 } };
@@ -844,8 +820,8 @@ describe('whole-domain v5 production', () => {
     const manifest = await readV5(path);
     expect(manifest.surfaces.every(surface => surface.coverage.maxZoom === 0)).toBe(true);
     expect(surface(manifest, 'fine').coverage.hash).toBe(setup.fine.hash);
-    expect(manifest.metrics.renderer).toEqual({ native: { tiles: 0 }, fine: { tiles: 4 } });
-    expect(manifest.metrics.capacity).toMatchObject({ rasterWorkers: 0, deriveWorkers: 0, tiles: 4 });
+    expect(manifest.metrics.renderer).toEqual({ native: { tiles: 0 }, fine: { tiles: 0 } });
+    expect(manifest.metrics.capacity).toMatchObject({ deriveWorkers: 0, tiles: 0 });
     const inputs = { product: changed, mask: master, provider: source.provider };
     await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).resolves.not.toHaveLength(0);
     for (let index = 0; index < manifest.surfaces.length; index++) {
@@ -1164,7 +1140,7 @@ describe('whole-domain v5 production', () => {
     const createdAt = new Date().toISOString();
     const controller = new AbortController(), clock = vi.spyOn(Date, 'now'), sort = vi.spyOn(Float64Array.prototype, 'sort');
     const samples = (surface: string) => join(out, 'builds', configured.modelId, buildId, 'surfaces', surface, 'samples');
-    resources.writers.length = 0; resources.renderers.length = 0;
+    resources.writers.length = 0;
     let calls = 0, yields = 0, nativeChannels = false, fineChannels = false;
     const deriveAsync = prepared.columns.deriveAsync;
     const columns = { ...prepared.columns, deriveAsync: async (...args: Parameters<typeof deriveAsync>) => {
@@ -1195,9 +1171,6 @@ describe('whole-domain v5 production', () => {
     expect(nativeChannels).toBe(true); expect(fineChannels).toBe(true);
     expect(resources.writers.map(writer => writer.surface)).toEqual(['native', 'fine']);
     for (const writer of resources.writers) expect(writer.close).toHaveBeenCalledTimes(1);
-    // Only the fine surface publishes image tiles, so there is one renderer.
-    expect(resources.renderers).toHaveLength(1);
-    expect(resources.renderers.map(renderer => vi.mocked(renderer.renderArchives).mock.calls.length)).toEqual([1]);
     expect(source.close).toHaveBeenCalledTimes(1);
     expect(await readdir(samples('native'))).toEqual([]);
     expect(await readdir(samples('fine'))).toEqual([]);
@@ -1205,7 +1178,7 @@ describe('whole-domain v5 production', () => {
 
   it('rejects frozen fine coverage tampering before opening the provider', async () => {
     const setup = await fixture(), out = await root('wd-tamper'), source = fixtureProvider();
-    const plan = await createBuildPlan({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 1 });
+    const plan = await createBuildPlan({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 1, numericWind: true });
     const tampered = structuredClone(plan) as BuildPlan;
     tampered.wholeDomain!.fineCoverage.gridHash = '0'.repeat(64);
     await expect(buildShard({ plan: tampered, shard: 0, out, product, mask: nativeMask, provider: source.provider })).rejects.toThrow(/recipe or source revision|Frozen fine coverage/);
@@ -1243,14 +1216,14 @@ describe('whole-domain v5 production', () => {
     expect(admitWholeDomain({ ...input, columns: { ...columns, byteLength: columns.byteLength + BUILD_BUDGETS.workingSetBytes } }).violations).toContain(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
     const layouts = wholeDomainSampleGroupLayouts(input);
     expect(admitted.workingSet.packBuffers).toBe(samplePackWriterBufferBytes(layouts.native!) + samplePackWriterBufferBytes(layouts.fine!));
-    vi.mocked(rasterWorkerCount).mockReturnValueOnce(3);
+    vi.mocked(deriveWorkerCount).mockReturnValueOnce(3);
     const threaded = admitWholeDomain(input), nativeCells = plan.native.width * plan.native.height, activeBytes = active.byteLength;
     expect(threaded.deriveWorkers).toBeGreaterThan(0);
     const copyBytes = activeBytes + nativeCells * 10;
     expect(threaded.workingSet.deriveSharedInputs).toBe(input.terrainBytes + fine.coverage.blockIds.byteLength
       + fine.coverage.offsets.byteLength + fine.coverage.output.byteLength + fine.coverage.halo.byteLength + activeBytes + copyBytes);
     expect(threaded.deriveFrameCopyBytes).toBe(copyBytes + BUILD_BUDGETS.workingSetBytes - threaded.estimatedPeakBytes);
-    expect(admitted.tiles).toBe(product.frameHours.length * 2);
+    expect(admitted.tiles).toBe(0);
     expect(admitted.estimatedPeakBytes).toBe(Object.values(admitted.workingSet).reduce((sum, value) => sum + value, 0));
     expect(fine.coverage.offsets[fine.coverage.blockIds.length]).toBe(180);
     expect(admitted.fineStoredCells).toBe((17 + 17 + 5) * 5);
@@ -1288,15 +1261,15 @@ describe('whole-domain v5 production', () => {
       nativeMask: { maxZoom: 9, tiles: tiles(340_000) }, fine: { ...fine, maxZoom: 9, tiles: tiles(250_000) },
       nativeMaskBytes: 0, frames, nativeLayers: 1, fineLayers: 2, maxLevels: 3, retainedGeometryFields: 0,
       columns: { byteLength: 1000, workspaceBufferBytes: 1000, workspaceObjectBudgetBytes: 1000, outputBufferBytes: 1000 }, terrainBytes: 0 };
-    expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles, violations: [] });
-    // Samples-only precip-rate renders no native tiles.
+    expect(admitWholeDomain(input)).toMatchObject({ tiles: 0, violations: [] });
+    // Samples-only layers render no raster tiles on either surface.
     setBit(input.nativeMask.tiles, 340_000);
-    expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles, violations: [] });
+    expect(admitWholeDomain(input)).toMatchObject({ tiles: 0, violations: [] });
     setBit(input.fine.tiles, 250_000);
-    expect(admitWholeDomain(input)).toMatchObject({ tiles: BUILD_BUDGETS.tiles + 2 * frames, violations: ['tile budget exceeded'] });
+    expect(admitWholeDomain(input)).toMatchObject({ tiles: 0, violations: [] });
   });
 
-  it('rejects full-product tile work during planning before opening any forecast shard', async () => {
+  it('rejects planning without numeric map-data before opening any forecast shard', async () => {
     const configured = { ...product, maxNativeZoom: 9, frameHours: Array.from({ length: 24 }, (_, i) => (i + 1) * 2) };
     const allTiles = new Uint8Array(Math.ceil((4 ** 10 - 1) / 3 / 8)).fill(255);
     const mask = { ...nativeMask, maxZoom: 9, tiles: allTiles };
@@ -1304,7 +1277,7 @@ describe('whole-domain v5 production', () => {
     const described = describeSparseCoverage(fineMask, configured);
     setup.fine = { mask: fineMask, ...described };
     const source = fixtureProvider(), out = await root('wd-full-tile-cap');
-    await expect(createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: setup, shards: 8 })).rejects.toThrow('tile budget exceeded');
+    await expect(createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: setup, shards: 8 })).rejects.toThrow('require numeric map-data');
     expect(source.open).not.toHaveBeenCalled();
     await expect(readFile(join(out, 'plan.json'))).rejects.toThrow('ENOENT');
   });
@@ -1316,16 +1289,16 @@ it('emits all native channels and profiles with serial/parallel parity and close
   const setup = await fixture(configured), source = fixtureProvider(), serialRoot = await root('wd-profiles-serial'), parallelRoot = await root('wd-profiles-parallel');
   const store = new PublicationStore(), inputs = { product: configured, mask: nativeMask, provider: source.provider };
   const [serial, parallel] = await Promise.all([
-    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup })))(),
+    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, numericWind: true })))(),
     (async () => {
-      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2, store });
+      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2, store, numericWind: true });
       await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out: parallelRoot, ...inputs, store })));
       return readV5(await finalizeBuild({ plan, out: parallelRoot, ...inputs, store }));
     })()
   ]);
-  expect(serial.artifacts).toHaveLength(6);
-  expect(new Set(serial.artifacts.map(artifact => artifact.layer))).toEqual(new Set(['usable-lift-msl', 'usable-lift-agl']));
-  expect(surface(serial, 'native').layers).toHaveLength(25);
+  expect(serial.artifacts).toEqual([]);
+  expect(parallel.artifacts).toEqual([]);
+  expect(surface(serial, 'native').layers).toHaveLength(27);
   expect(surface(serial, 'fine').profiles).toBeUndefined();
   const profiles = surface(serial, 'native').profiles!;
   expect(profiles).toMatchObject({ format: 'native-column-profile-v1', levelCount: 3, recordBytes: profileRecordBytes(3) });
@@ -1340,10 +1313,9 @@ it('emits all native channels and profiles with serial/parallel parity and close
   const grouped = surface(parallel, 'native').profiles!;
   expect(grouped.groups).toHaveLength(2);
   const numeric = [...surface(parallel, 'native').samples.shards, ...grouped.groups.flatMap(group => group.shards), ...surface(parallel, 'fine').samples.shards];
-  expect(forecastObjects(parallel)).toEqual([
-    ...numeric.map(shard => ({ key: shard.key, sha256: shard.sha256, bytes: shard.bytes, contentType: 'application/octet-stream' })),
-    ...parallel.artifacts.map(tile => ({ key: tile.tilesKey, sha256: tile.tilesSha256, contentType: 'application/vnd.pmtiles' }))
-  ]);
+  expect(forecastObjects(parallel)).toEqual(numeric.map(shard => ({
+    key: shard.key, sha256: shard.sha256, bytes: shard.bytes, contentType: 'application/octet-stream'
+  })));
   let firstFrame = 0;
   for (const group of grouped.groups) {
     const shard = group.shards[0];
@@ -1388,10 +1360,10 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   const inputs = { product: configured, mask: nativeMask, provider };
   const store = new PublicationStore();
   const [serial, reference, { later, parallel }] = await Promise.all([
-    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup })))(),
-    (async () => readV5(await buildForecast({ out: referenceRoot, cycle: CYCLE, ...inputs, product: { ...configured, frameHours: [24] }, wholeDomain: setup })))(),
+    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, numericWind: true })))(),
+    (async () => readV5(await buildForecast({ out: referenceRoot, cycle: CYCLE, ...inputs, product: { ...configured, frameHours: [24] }, wholeDomain: setup, numericWind: true })))(),
     (async () => {
-      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2, store });
+      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2, store, numericWind: true });
       await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out: parallelRoot, ...inputs, store })));
       const receipt = JSON.parse(await readFile(join(parallelRoot, 'shards/1/receipt.json'), 'utf8'));
       const built = await readV5(await finalizeBuild({ plan, out: parallelRoot, ...inputs, store }));
@@ -1404,10 +1376,10 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
     expect(() => assertUsefulHorizon({ ...serial, model: 'gfs' }, Date.parse(serial.cycle))).toThrow('useful forecast horizon');
     expect(() => assertUsefulHorizon({ ...serial, model: 'gfs', mapFrameCount: 3 }, Date.parse(serial.cycle))).not.toThrow();
   } finally { publicationPolicy.minHorizonHours = 6; }
-  expect(serial.artifacts).toHaveLength(2);
-  expect(surface(serial, 'native').samples.channelCount).toBe(125);
+  expect(serial.artifacts).toEqual([]);
+  expect(surface(serial, 'native').samples.channelCount).toBe(135);
   expect(surface(serial, 'fine').samples.channelCount).toBe(2);
-  expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 2 });
+  expect(serial.metrics.capacity).toMatchObject({ frames: 5, mapFrames: 1, tiles: 0 });
   for (const [index, hour] of configured.frameHours.entries()) {
     const frame = serial.frames[index]!;
     expect(Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)).toBe((hour >= 123 ? 3 : 1) * 3_600_000);
@@ -1415,10 +1387,9 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   expect(await surfaceBytes(serialRoot, serial, 'fine')).toEqual(await surfaceBytes(referenceRoot, reference, 'fine'));
   const nativeBytes = (await surfaceBytes(serialRoot, serial, 'native'))[0]!, referenceNativeBytes = (await surfaceBytes(referenceRoot, reference, 'native'))[0]!;
   for (let cell = 0; cell < surface(serial, 'native').samples.storedCells; cell++) {
-    expect(nativeBytes.subarray(cell * 125 * 5, cell * 125 * 5 + 25 * 5)).toEqual(referenceNativeBytes.subarray(cell * 25 * 5, (cell + 1) * 25 * 5));
+    expect(nativeBytes.subarray(cell * 135 * 5, cell * 135 * 5 + 27 * 5)).toEqual(referenceNativeBytes.subarray(cell * 27 * 5, (cell + 1) * 27 * 5));
   }
-  for (const artifact of reference.artifacts) expect(await readFile(join(referenceRoot, artifact.tilesKey)))
-    .toEqual(await readFile(join(serialRoot, serial.artifacts.find(item => item.layer === artifact.layer)!.tilesKey)));
+  expect(reference.artifacts).toEqual([]);
   const profiles = surface(serial, 'native').profiles!, profileBytes = await readFile(join(serialRoot, profiles.groups[0]!.shards[0]!.key));
   const first = readProfileRecord(profileBytes.subarray(0, profiles.recordBytes)), last = readProfileRecord(profileBytes.subarray(4 * profiles.recordBytes, 5 * profiles.recordBytes));
   expect(first.status).toBe('valid'); expect(last.status).toBe('valid');
@@ -1443,9 +1414,9 @@ it('builds maps that end before frames in map and tail shards with serial parity
   const serialRoot = await root('wd-tail-serial'), parallelRoot = await root('wd-tail-parallel'), store = new PublicationStore();
   const inputs = { product: configured, mask: nativeMask, provider: source.provider };
   const [serial, { plan, receipts, parallel }] = await Promise.all([
-    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup })))(),
+    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, numericWind: true })))(),
     (async () => {
-      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, store });
+      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, store, numericWind: true });
       await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out: parallelRoot, ...inputs, store })));
       const receipts = await Promise.all(plan.groups.map(async (_, shard) => JSON.parse(await readFile(join(parallelRoot, `shards/${shard}/receipt.json`), 'utf8'))));
       return { plan, receipts, parallel: await readV5(await finalizeBuild({ plan, out: parallelRoot, ...inputs, store })) };
@@ -1453,21 +1424,19 @@ it('builds maps that end before frames in map and tail shards with serial parity
   ]);
   expect(plan.groups).toEqual([[2], [4], [8, 12], [16, 20]]);
   await expect(createBuildPlan({ out: await root('wd-tail-override'), cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2 })).rejects.toThrow('without tail shards');
-  // The tail shards carry native samples and profiles only.
-  expect(receipts.map(receipt => receipt.artifacts.length > 0)).toEqual([true, true, false, false]);
+  // The tail shards carry native samples and profiles only; map shards carry numeric map-data and fine samples.
+  expect(receipts.map(receipt => receipt.artifacts.length)).toEqual([0, 0, 0, 0]);
+  expect(receipts.map(receipt => (receipt.numeric?.frames.length ?? 0) > 0)).toEqual([true, true, false, false]);
   expect(receipts.slice(2).map(receipt => receipt.surfaces.map((item: { id: string }) => item.id))).toEqual([['native'], ['native']]);
   for (const manifest of [serial, parallel]) {
     expect(manifest.mapFrameCount).toBe(2);
-    expect(new Set(manifest.artifacts.map(artifact => artifact.frame))).toEqual(new Set(['f002', 'f004']));
+    expect(manifest.artifacts).toEqual([]);
+    expect(manifest.mapData).toBeDefined();
     expect(surface(manifest, 'fine').samples.channelCount).toBe(2 * surface(manifest, 'fine').layers.length);
     expect(surface(manifest, 'native').samples.channelCount).toBe(6 * surface(manifest, 'native').layers.length);
   }
   expect(parallel.frames).toEqual(serial.frames);
   for (const id of ['native', 'fine'] as const) expect(await surfaceBytes(parallelRoot, parallel, id)).toEqual(await surfaceBytes(serialRoot, serial, id));
-  for (const artifact of serial.artifacts) {
-    const peer = parallel.artifacts.find(item => item.layer === artifact.layer && item.frame === artifact.frame)!;
-    expect(await readFile(join(parallelRoot, peer.tilesKey))).toEqual(await readFile(join(serialRoot, artifact.tilesKey)));
-  }
   const profiles = surface(serial, 'native').profiles!, grouped = surface(parallel, 'native').profiles!;
   expect(grouped.groups.map(group => [group.firstFrame, group.frameCount])).toEqual([[0, 1], [1, 1], [2, 2], [4, 2]]);
   const serialProfiles = await readFile(join(serialRoot, profiles.groups[0]!.shards[0]!.key)), frames = configured.frameHours.length;

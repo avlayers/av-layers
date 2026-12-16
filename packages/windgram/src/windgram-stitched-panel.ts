@@ -1,32 +1,11 @@
 // One cached day panel of a stitched windgram: time ticks, fields, marks, and series clipped to the panel.
 
-import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
-import { buildInversionAndCloudDeckPaths, stabilityPixelNodesForHour } from './windgram-atmosphere.ts';
-import { buildClimbDomeFieldPaths } from './windgram-climb.ts';
-import { analyzeHourCloudLayers, buildSkyCoverSpans, type HourCloudAnalysis, type SkyCoverSpan } from './windgram-clouds.ts';
+import type { SiteForecast } from './internal-meteo.ts';
 import type { UnitSystem } from './windgram-format.ts';
-import { temperatureContours } from './windgram-geometry.ts';
 import type { WindgramPresentation } from './windgram-presentation.ts';
-import { hourSampling, linearPath, type Point } from './windgram-sampling.ts';
-import { heightToY, type WindgramScale } from './windgram-vertical.ts';
-import {
-  buildWindgramTimeLayout,
-  formatWindgramHourLabel,
-  hourX,
-  median,
-  visibleWindgramHourIndices,
-  type selectWindgramHours,
-} from './windgram-time-axis.ts';
-import {
-  collectMissingFieldMaskPaths,
-  populateHourColumnMarks,
-  toWindgramHour,
-  type windgramSeriesDefinitions,
-  type WindgramBarb,
-  type WindgramCloud,
-  type WindgramHour,
-  type WindgramView,
-} from './windgram-view.ts';
+import type { WindgramScale } from './windgram-vertical.ts';
+import { windgramCadence, visibleWindgramHourIndices, type selectWindgramHours } from './windgram-time-axis.ts';
+import { buildWindgramDay } from './windgram-view.ts';
 
 /** Everything a panel depends on; the cache key covers each input that changes its output. */
 interface StitchedPanelInput {
@@ -39,94 +18,27 @@ interface StitchedPanelInput {
   readonly panelLeft: number;
   readonly panelWidth: number;
   readonly scale: WindgramScale;
-  readonly plotHeight: number;
   readonly labelTime: Intl.DateTimeFormat;
-  readonly seriesDefs: ReturnType<typeof windgramSeriesDefinitions>;
 }
 
-interface CachedStitchedPanel {
-  readonly hours: readonly ProfileHour[];
-  readonly colW: number;
-  readonly sampling: readonly HourSampling[];
-  readonly cloudAnalyses: readonly HourCloudAnalysis[];
-  readonly localViewHours: readonly WindgramHour[];
-  readonly rawTicks: readonly { validAt: string; label: string; x: number; localHourIndex: number | null }[];
-  readonly localVisibleTickOffsets: readonly number[];
-  readonly uncoveredSpans: readonly { readonly x: number; readonly width: number }[];
-  readonly fields: readonly { className: string; path: string }[];
-  readonly cloudDeckFields: readonly { className: string; path: string }[];
-  readonly skyCoverSpans: readonly SkyCoverSpan[];
-  readonly missingMasks: readonly string[];
-  readonly contours: WindgramView['contours'];
-  readonly localBarbs: readonly WindgramBarb[];
-  readonly localClouds: readonly WindgramCloud[];
-  readonly localFreezing: readonly { x: number; y: number; hourIndex: number }[];
-  readonly seriesSubPaths: ReadonlyMap<string, string>;
-}
+type CachedStitchedPanel = ReturnType<typeof buildStitchedPanel>;
 
 const MAX_STITCHED_PANEL_CACHE = 16;
 const stitchedPanelCache = new Map<string, CachedStitchedPanel>();
-
-function clipPolylineToBounds(points: readonly (Point | null)[], left: number, right: number): string {
-  const clipped: (Point | null)[] = [];
-  for (let i = 0; i < points.length; i++) {
-    const cur = points[i]!;
-    if (!cur) {
-      clipped.push(null);
-      continue;
-    }
-    const prev = i > 0 ? points[i - 1]! : null;
-    if (prev) {
-      let ax = prev.x, ay = prev.y, bx = cur.x, by = cur.y;
-      if (Math.max(ax, bx) < left || Math.min(ax, bx) > right) {
-        clipped.push(null);
-        continue;
-      }
-      const dx = bx - ax;
-      if (dx !== 0) {
-        if (ax < left) { ay += ((left - ax) / dx) * (by - ay); ax = left; }
-        else if (ax > right) { ay += ((right - ax) / dx) * (by - ay); ax = right; }
-        const dx2 = bx - ax;
-        if (dx2 !== 0) {
-          if (bx < left) { by = ay + ((left - ax) / dx2) * (by - ay); bx = left; }
-          else if (bx > right) { by = ay + ((right - ax) / dx2) * (by - ay); bx = right; }
-        }
-      }
-      const last = clipped.at(-1);
-      if (!last || Math.abs(last.x - ax) > 0.01 || Math.abs(last.y - ay) > 0.01) {
-        if (last) clipped.push(null);
-        clipped.push({ x: ax, y: ay });
-      }
-      clipped.push({ x: bx, y: by });
-    } else if (cur.x >= left && cur.x <= right) {
-      clipped.push(cur);
-    }
-  }
-  return linearPath(clipped);
-}
 
 /** Returns the cached panel for unchanged inputs and hours, building it otherwise. */
 export function stitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
   const { profile, dateKey, selection, timeZone, system, panelLeft, panelWidth, scale } = input;
   const { top, bottom, floorM, topM } = scale;
   const panelHours = selection.hours;
-  const stepSource = panelHours.length > 1
-    ? panelHours
-    : selection.daySource && selection.daySource.length > 1
-      ? selection.daySource
-      : profile.hours;
-  const steps = stepSource
-    .slice(1)
-    .map((h, i) => Date.parse(h.validAt) - Date.parse(stepSource[i]!.validAt))
-    .filter(s => s > 0);
-  const effCadence = steps.length ? median(steps) : 3_600_000;
+  const effCadence = windgramCadence(profile, selection);
   const rawAlign = Date.parse(profile.hours[0]?.validAt ?? '');
   const effAlign = Number.isFinite(rawAlign) ? ((rawAlign % effCadence) + effCadence) % effCadence : -1;
   const panelKey = `${profile.model}|${profile.site.latitude}|${profile.site.longitude}|${timeZone}|${dateKey}|${system}|${panelLeft}|${panelWidth}|${top}|${bottom}|${floorM}|${topM}|${effCadence}|${effAlign}`;
 
   const cached = stitchedPanelCache.get(panelKey);
-  if (cached && cached.hours.length === panelHours.length && cached.hours.every((h, i) => h === panelHours[i])) return cached;
-  const built = buildStitchedPanel(input);
+  if (cached && cached.sourceHours.length === panelHours.length && cached.sourceHours.every((h, i) => h === panelHours[i])) return cached;
+  const built = buildStitchedPanel(input, effCadence);
   if (!stitchedPanelCache.has(panelKey) && stitchedPanelCache.size >= MAX_STITCHED_PANEL_CACHE) {
     const oldest = stitchedPanelCache.keys().next().value;
     if (oldest !== undefined) stitchedPanelCache.delete(oldest);
@@ -136,43 +48,13 @@ export function stitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
   return built;
 }
 
-function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
-  const { profile, selection, system, presentation, panelLeft, panelWidth, scale, plotHeight, labelTime, seriesDefs } = input;
-  const { floorM, topM } = scale;
+function buildStitchedPanel(input: StitchedPanelInput, cadence: number) {
+  const { profile, selection, system, presentation, panelLeft, panelWidth, scale, labelTime } = input;
   const panelRight = panelLeft + panelWidth;
-  const panelHours = selection.hours;
-  const y = (z: number) => heightToY(scale, z);
-  const subPresentation = {
-    ...presentation,
-    left: panelLeft,
-    right: 0,
-    plotWidth: panelWidth,
-    width: panelLeft + panelWidth,
-  };
-  const subTime = buildWindgramTimeLayout(profile, selection, subPresentation);
-  const colW = subTime.columnWidth;
-  const panelSampling = panelHours.map(hourSampling);
-  const panelCloudAnalyses = panelHours.map((h, idx) => analyzeHourCloudLayers(h, panelSampling[idx], topM));
-  const localViewHours: WindgramHour[] = panelHours.map((h) =>
-    toWindgramHour(h, subTime.xAt(Date.parse(h.validAt)), labelTime),
-  );
-
-  const rawTicks = [
-    ...subTime.emptyTimes.map((t) => ({
-      validAt: new Date(t).toISOString(),
-      label: formatWindgramHourLabel(t, labelTime),
-      x: subTime.xAt(t),
-      localHourIndex: null as number | null,
-    })),
-    ...localViewHours.map(({ validAt, label, x }, localIdx) => ({
-      validAt,
-      label,
-      x,
-      localHourIndex: localIdx as number | null,
-    })),
-  ]
-    .filter((tick) => tick.x >= panelLeft && tick.x <= panelRight)
-    .sort((a, b) => a.x - b.x);
+  const day = buildWindgramDay(profile, selection, {
+    ...presentation, left: panelLeft, right: 0, plotWidth: panelWidth, width: panelRight,
+  }, scale, system, labelTime, cadence);
+  const { timeAxis: rawTicks, hours: localViewHours, columnWidth: colW } = day;
 
   const localVisibleTickOffsets = (() => {
     if (rawTicks.length <= 2) return rawTicks.map((_, idx) => idx);
@@ -216,130 +98,5 @@ function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
         ? [{ x: panelLeft, width: panelWidth }]
         : [];
 
-  const panelFields: { className: string; path: string }[] = [];
-  let panelCloudDecks: { className: string; path: string }[] = [];
-  let panelSkySpans: SkyCoverSpan[] = [];
-  let missingMasks: string[] = [];
-  let panelContours: WindgramView['contours'] = [];
-  const localBarbs: WindgramBarb[] = [];
-  const localClouds: WindgramCloud[] = [];
-  const localFreezing: { x: number; y: number; hourIndex: number }[] = [];
-  const seriesSubPaths = new Map<string, string>();
-
-  if (panelHours.length) {
-    const bounds = localViewHours.map((_, i) => {
-      const bLeft = Math.max(panelLeft, hourX(localViewHours, i - 0.5, colW));
-      const bRight = Math.min(panelRight, hourX(localViewHours, i + 0.5, colW));
-      return { left: bLeft, width: Math.max(0, bRight - bLeft) };
-    });
-
-    const stabilityPixelNodes = panelSampling.map((s) => stabilityPixelNodesForHour(s, scale));
-
-    const { inversionFields, waveFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({
-      sourceHours: panelHours,
-      sampling: panelSampling,
-      hours: localViewHours,
-      scale,
-      columnWidth: colW,
-      leftBound: panelLeft,
-      rightBound: panelRight,
-    });
-    panelFields.push(...inversionFields, ...waveFields);
-    panelCloudDecks = cloudDeckFields;
-    panelFields.push(
-      ...buildClimbDomeFieldPaths({
-        sourceHours: panelHours,
-        viewHours: localViewHours,
-        scale,
-        columnWidth: colW,
-        leftBound: panelLeft,
-        rightBound: panelRight,
-      }),
-    );
-    panelSkySpans = buildSkyCoverSpans({
-      sourceHours: panelHours,
-      sampling: panelSampling,
-      viewHours: localViewHours,
-      columnWidth: colW,
-      leftBound: panelLeft,
-      rightBound: panelRight,
-      highCloudOnly: panelCloudAnalyses.map(a => a.highCloudOnly),
-    });
-
-    missingMasks = collectMissingFieldMaskPaths({
-      stabilityPixelNodes,
-      sampling: panelSampling,
-      bounds,
-      scale,
-      plotHeight,
-    });
-
-    panelContours = temperatureContours(
-      {
-        ...scale,
-        plotHeight,
-        columnWidth: colW,
-        hours: localViewHours,
-        sampling: panelSampling,
-        leftBound: panelLeft,
-        rightBound: panelRight,
-      },
-      system,
-    );
-
-    const barbInset = Math.min(8, panelWidth * 0.1);
-    const barbHourIndices = new Set(
-      visibleWindgramHourIndices(
-        { hours: localViewHours, left: panelLeft + barbInset, plotWidth: Math.max(12, panelWidth - barbInset * 2) },
-        panelWidth < 140 ? 29 : 25,
-      ),
-    );
-
-    populateHourColumnMarks({
-      hours: panelHours,
-      sampling: panelSampling,
-      cloudAnalyses: panelCloudAnalyses,
-      viewHours: localViewHours,
-      bounds,
-      scale,
-      southernHemisphere: profile.site.latitude < 0,
-      panelLeft,
-      panelRight,
-      defaultColWidth: colW,
-      startHourIndex: 0,
-      includeBarbAt: (i) => barbHourIndices.has(i),
-      barbs: localBarbs,
-      freezing: localFreezing,
-      clouds: localClouds,
-    });
-
-    for (const [key, , , , heightFn] of seriesDefs) {
-      const pts = panelHours.map((hour, i): Point | null => {
-        const z = heightFn(hour, floorM);
-        return z === null || z < floorM || z > topM ? null : { x: localViewHours[i]!.x, y: y(z) };
-      });
-      const subPath = clipPolylineToBounds(pts, panelLeft, panelRight);
-      if (subPath) seriesSubPaths.set(key, subPath);
-    }
-  }
-
-  return {
-    hours: panelHours,
-    colW,
-    sampling: panelSampling,
-    cloudAnalyses: panelCloudAnalyses,
-    localViewHours,
-    rawTicks,
-    localVisibleTickOffsets,
-    uncoveredSpans,
-    fields: panelFields,
-    cloudDeckFields: panelCloudDecks,
-    skyCoverSpans: panelSkySpans,
-    missingMasks,
-    contours: panelContours,
-    localBarbs,
-    localClouds,
-    localFreezing,
-    seriesSubPaths,
-  };
+  return { ...day, localVisibleTickOffsets, uncoveredSpans };
 }

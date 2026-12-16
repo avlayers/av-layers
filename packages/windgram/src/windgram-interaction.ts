@@ -9,14 +9,12 @@ import {
   dayBannerKey,
   minInspectHeightM,
   resolveChartPointer,
-  TOL_SNAP_PX,
   visibleTolM,
 } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { bindAccessibleHost, createLiveReadout } from './windgram-live-readout.ts';
 import { panelContainingHour, panelContainingX, visiblePanelHourIndices } from './windgram-panels.ts';
 import { formatSnappedMapLiftAgl, formatWindgramHourStamp, formatWindgramHourTag, formatWindgramReading } from './windgram-readout.ts';
-import { heightToY } from './windgram-vertical.ts';
 import { readScreenGeometry, type ScreenGeometry } from './windgram-screen-geometry.ts';
 import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
@@ -28,7 +26,7 @@ export type WindgramInspector = (() => void) & {
   snapToTol(): void;
 };
 
-/** Inspect any height, snapping within `TOL_SNAP_PX` of Top of Lift. */
+/** Pointers snap near Top of Lift. Vertical keys stop on it once per crossing. */
 export function mountWindgramInspector(
   host: HTMLElement,
   readout: HTMLElement | null,
@@ -178,7 +176,8 @@ export function mountWindgramInspector(
       ? (hasAgl ? `${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${freeAglSuffix}` : '')
       : formatSnappedMapLiftAgl(lift, reading, system);
     const srAglText = !useTol ? aglText : formatSnappedMapLiftAgl(lift, reading, system, true);
-    const mslText = `${!useTol ? formatQuantity(reading.heightM, 'elevation', undefined, system) : formatMapLiftCell(lift.msl, system)} MSL`;
+    const cappedTol = useTol && lift.mslM !== null && reading.heightM < lift.mslM - 0.5;
+    const mslText = `${!useTol || cappedTol ? formatQuantity(reading.heightM, 'elevation', undefined, system) : formatMapLiftCell(lift.msl, system)} MSL`;
 
     const altHeadline = srAglText ? `${srAglText} · ${mslText}` : mslText;
     const title = `${when} · ${!useTol ? 'Inspected height' : 'Map usable lift'} · ${altHeadline}`;
@@ -429,13 +428,11 @@ export function mountWindgramInspector(
       const base = activeHeightM ?? view.hours[hourIndex].usableLiftTopM ?? minFloorM + 90;
       const nextH = clamp(base + (event.key === 'ArrowUp' ? 100 : -100), minFloorM, view.topM);
       const tolM = visibleTolM(view, hourIndex);
-      if (tolM !== null && Math.abs(heightToY(view, nextH) - heightToY(view, tolM)) <= TOL_SNAP_PX * 0.6) {
-        activeHeightM = tolM;
-        update(hourIndex, true, tolM, true);
-        return;
-      }
-      activeHeightM = nextH;
-      update(hourIndex, true, nextH, false);
+      // A 100 m step can fit inside the pointer magnet. Allow for roundoff on the return step.
+      const stopAtTol = tolM !== null && (
+        (base < tolM && nextH >= tolM - 1e-5) || (base > tolM && nextH <= tolM + 1e-5)
+      );
+      update(hourIndex, true, nextH, stopAtTol);
       return;
     }
     update(hourIndex, true, snappedToTol ? undefined : activeHeightM ?? undefined, snappedToTol);

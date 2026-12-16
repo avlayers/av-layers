@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, STAR_CHECK_GUSTS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
 const kmh = (x: number) => x / 3.6;
 const GROUND = 500;
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
 /** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `climb` higher up to the thermal top, `near` at ridge level. */
@@ -118,11 +118,11 @@ describe('star rating worked examples', () => {
       expect(capped(24).stars).toBeGreaterThan(4);
     }
   });
-  it('makes a daytime storm bolt the storm, and leaves night as night', () => {
+  it('makes a storm bolt the storm by day and at night', () => {
     expect(finishStarRating(rateStarColumn(input({ w: 2.4, h: 1500, cuPot: -700, cape: 3000 }), PARAMETERISED), 0.3, 0, true))
       .toMatchObject({ status: 'hazard', factor: 'storm', flags: STAR_FLAG_STORM });
     expect(finishStarRating(rateStarColumn(input({ w: 2.4, h: 1500, cuPot: -700, cape: 3000, daylight: false }), PARAMETERISED), 0.3, 0, true))
-      .toMatchObject({ status: 'valid', factor: 'night' });
+      .toMatchObject({ status: 'hazard', stars: 0, factor: 'storm', flags: STAR_FLAG_STORM });
   });
   it('makes interval-maximum gusts a hazard after the window support', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
@@ -143,8 +143,29 @@ describe('star rating worked examples', () => {
 });
 
 describe('star rating states', () => {
-  it('evaluates no hazard at night', () => {
-    expect(rate({ w: 0, h: 0, cuPot: -400, wlow: 80, cape: 3000, daylight: false }, 5)).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
+  it('evaluates wind, rain and storm hazards at night while preserving night and 0★ when calm', () => {
+    const night: Case = { w: 0, h: 0, cuPot: -400, daylight: false };
+    expect(rate(night, 0)).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
+    expect(rate({ ...night, g10: 54 }, 0))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS });
+    expect(rate({ ...night, wlow: 50.4 }, 0))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW });
+    expect(rate(night, 2))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'rain', flags: STAR_FLAG_WET, checks: 0 });
+    expect(rate({ ...night, g10: 54, wlow: 50.4 }, 2))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS });
+    expect(rate({ ...night, wlow: 80, cape: 3000 }, 5))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'showers', flags: STAR_FLAG_STORM | STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW });
+    // Storm ring keeps its flag under night; storm dilation is a hazard.
+    expect(rate(night, 0, PARAMETERISED, 1))
+      .toEqual({ status: 'valid', stars: 0, factor: 'night', flags: STAR_FLAG_STORM, checks: 0 });
+    expect(rate(night, 0, PARAMETERISED, 2))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'storm-nearby', flags: STAR_FLAG_STORM, checks: 0 });
+    // Dark columns never participate in wind holes.
+    const hole = rateStarColumn({ ...input(night), clearWindReachM: () => GROUND + 600 }, PARAMETERISED);
+    expect(windHoleTop(hole.bits, hole.checks, hole.reachM)).toBeNaN();
+    windHole(hole, GROUND + 3000);
+    expect(hole.checks).toBe(0);
   });
   it('is unavailable without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 2, h: 1000, cuPot: 0 }), thermalVelocityMps: null }, PARAMETERISED);
@@ -179,9 +200,14 @@ describe('star rating states', () => {
     windHole(hole, GROUND + 3000);
     expect(hole.checks).toBe(0);
   });
-  it('evaluates no hazard at night without core inputs', () => {
-    const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 60, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
-    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 }]);
+  it('keeps known hazards at night without core thermal inputs and is otherwise unavailable', () => {
+    const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 54, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
+    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([
+      'showers',
+      { status: 'hazard', stars: 0, factor: 'showers', flags: STAR_FLAG_STORM | STAR_FLAG_WET, checks: STAR_CHECK_GUSTS }
+    ]);
+    const calm = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
+    expect(finishStarRating(calm, 0, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 });
   });
   it('caps at 3 stars without rain or CAPE', () => {
     expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])
@@ -196,6 +222,31 @@ describe('star rating states', () => {
     expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks).toBe(0);
     expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, relief: 2000 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks)
       .toBe(STAR_CHECK_WIND_PROFILE_MISSING);
+  });
+  it('incomplete wind band preserves proven in-column gale hazard', () => {
+    const base = input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 });
+    // Proven 16 m/s (57.6 km/h) gale inside an incomplete band stays a wind-aloft hazard even with a sub-3★ low-cloud cap.
+    const gale = finishStarRating(rateStarColumn({
+      ...base, clearWindMps: 16, clearHazardWindMps: 16, lowCloudPercent: 100, saturatedLayerM: GROUND + 75, windProfileMissing: true
+    }, PARAMETERISED), 0, 0);
+    expect(gale).toMatchObject({ status: 'hazard', stars: 0, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING | STAR_CHECK_LOW_CLOUD });
+    // Observed moderate wind below the gale threshold still applies its wind cap alongside the missing-profile check.
+    const breezy = finishStarRating(rateStarColumn({
+      ...input({ w: 1.5, h: 2400, cuPot: 400, g10: 15 }), clearWindMps: 9, clearHazardWindMps: 9, windProfileMissing: true
+    }, PARAMETERISED), 0, 0);
+    expect(breezy.status).toBe('valid');
+    expect(breezy.stars).toBeLessThan(3);
+    expect(breezy).toMatchObject({ factor: 'wind-aloft', checks: STAR_CHECK_WIND_PROFILE_MISSING });
+    // Control: incomplete band with light 4 m/s winds stays valid, <= 3★, and emits wind-profile-missing.
+    const control = finishStarRating(rateStarColumn({
+      ...base, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: true
+    }, PARAMETERISED), 0, 0);
+    expect(control).toMatchObject({ status: 'valid', stars: 3, factor: 'hazard-data-missing', checks: STAR_CHECK_WIND_PROFILE_MISSING });
+    // True 0 m/s calm with complete bands stays complete.
+    const calm = finishStarRating(rateStarColumn({
+      ...base, lowWindMps: 0, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0, windProfileMissing: false
+    }, PARAMETERISED), 0, 0);
+    expect(calm).toMatchObject({ status: 'valid', stars: 5, checks: 0 });
   });
   it('fills a wind hole: a daylight cell without lift whose wind is a gale below a wind-aloft neighbour\'s top', () => {
     const reach = (r: number | null) => rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, wair: 10 }), clearWindReachM: () => r }, PARAMETERISED);
@@ -243,6 +294,26 @@ describe('star rating states', () => {
     expect(decodeStarReason(code)).toEqual({ factor: 'wind-low', flags: r.flags, checks: r.checks });
     expect(decodeStarReason(code & 255).checks).toBe(0);
     expect(decodeStarReason(4080)).toEqual({ factor: 'wind-low', flags: 7, checks: 15 });
+    expect(decodeStarReason(8176)).toEqual({ factor: 'wind-low', flags: 7, checks: 31 });
+  });
+  it('keeps starReasonCode within Int16 across every factor, flag and check combination', () => {
+    const factors = [
+      'night', 'no-thermals', 'cloud-too-low', 'climb', 'height', 'strong-thermals', 'wind-aloft', 'gusts',
+      'storms', 'spreading-out', 'rain', 'low-cloud', 'hazard-data-missing', 'storm-nearby', 'storm', 'showers', 'wind-low'
+    ] as const;
+    let maxCode = 0;
+    for (const factor of factors) {
+      for (let flags = 0; flags <= 7; flags++) {
+        for (let checks = 0; checks <= 31; checks++) {
+          const code = starReasonCode({ status: 'valid', stars: 1, factor, flags, checks })!;
+          expect(code).toBeLessThanOrEqual(8176);
+          expect(code).toBeLessThanOrEqual(32767);
+          expect(decodeStarReason(code)).toEqual({ factor, flags, checks });
+          if (code > maxCode) maxCode = code;
+        }
+      }
+    }
+    expect(maxCode).toBe(8176);
   });
   it('stores exact steps that never round above a cap', () => {
     expect([storedStars(3.49), shownStars(storedStars(3.49)), storedStars(1.9)]).toEqual([3.45, 3, 1.9]);
@@ -269,20 +340,27 @@ describe('star rating monotonicity', () => {
   });
 });
 
-describe('low cloud on high terrain (STAR-09)', () => {
+describe('low cloud on high terrain (STAR-09 / MET-01)', () => {
   // A blue, weak-thermal hour under full low cloud: the low-cloud cap leads wherever that cover counts.
   const column = (pressure: number): StarRatingInput => ({ ...input({ w: 1.2, h: 1500, cuPot: -300, low: 100 }), surfacePressureHpa: pressure });
   const stars = (pressure: number, model: StarModel) => finishStarRating(rateStarColumn(column(pressure), model), 0, 0);
-  const WRF: StarModel = { ...PARAMETERISED, lowCloudPressureBounded: false };
+  const TERRAIN_FOLLOWING: StarModel = { ...PARAMETERISED, lowCloudTopHpa: null };
 
-  it('drops ICON\'s pressure-layer cover above 820 hPa surface pressure and keeps it below', () => {
-    expect(stars(821, PARAMETERISED)).toMatchObject({ factor: 'low-cloud' });
-    expect(stars(819, PARAMETERISED).factor).not.toBe('low-cloud');
+  it('keeps NCEP fixed-pressure low cloud active across 820 -> 819 hPa and ramps it out smoothly to 642 hPa', () => {
+    expect(stars(820, PARAMETERISED)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    expect(stars(819, PARAMETERISED)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    // Smooth ramp from 692 hPa down to 642 hPa, then dropped below 642 hPa without a cliff.
+    const sweep = [700, 692, 680, 667, 650, 643, 642, 641, 620].map(p => stars(p, PARAMETERISED).stars!);
+    for (let i = 1; i < sweep.length; i++) expect(sweep[i]!).toBeGreaterThanOrEqual(sweep[i - 1]!);
+    expect(stars(692, PARAMETERISED)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    expect(stars(642, PARAMETERISED).factor).not.toBe('low-cloud');
+    expect(stars(641, PARAMETERISED).stars).toBe(stars(642, PARAMETERISED).stars);
   });
 
-  it('keeps av-wrf\'s terrain-following cover on high ground', () => {
-    expect(stars(819, WRF)).toMatchObject({ factor: 'low-cloud' });
-    expect(stars(819, WRF).stars).toBe(stars(821, PARAMETERISED).stars);
+  it('preserves terrain-following low cloud on high ground for ICON/WRF', () => {
+    for (const p of [820, 819, 642, 600]) {
+      expect(stars(p, TERRAIN_FOLLOWING)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    }
   });
 });
 
@@ -291,6 +369,7 @@ describe('strong thermals beneath a low deck', () => {
   const clear = input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 });
   const deck = { ...clear, lowCloudPercent: 100, saturatedLayerM: GROUND + 75 };
   const stars = (column: StarRatingInput, model = PARAMETERISED) => finishStarRating(rateStarColumn(column, model), 0, 0);
+  const TERRAIN_FOLLOWING: StarModel = { ...PARAMETERISED, lowCloudTopHpa: null };
 
   it('caps corroborated low cloud without lowering the LCL-only ceiling', () => {
     expect(stars(clear)).toMatchObject({ stars: 5 });
@@ -298,17 +377,80 @@ describe('strong thermals beneath a low deck', () => {
     expect(starLiftTopM(deck)).toBe(starLiftTopM(clear));
   });
 
-  it('keeps a single moist level or cloud amount from establishing a deck on a strong day', () => {
-    for (const column of [{ ...deck, saturatedLayerM: null }, { ...deck, lowCloudPercent: null },
-      { ...deck, lowCloudPercent: 10 }, { ...deck, saturatedLayerM: GROUND + 1200 }]) expect(stars(column).stars).toBe(5);
+  it('keeps a single moist level with confirmed clear low cloud or cloud amount alone from establishing a deck', () => {
+    for (const column of [{ ...deck, saturatedLayerM: null },
+      { ...deck, lowCloudPercent: 10 }, { ...deck, saturatedLayerM: GROUND + 1200 },
+      { ...clear, lowCloudPercent: null, saturatedLayerM: null }]) expect(stars(column).stars).toBe(5);
   });
 
-  it('uses the weaker evidence continuously and retains source low-cloud support', () => {
-    expect(stars({ ...deck, lowCloudPercent: 80 })).toMatchObject({ stars: 2, factor: 'low-cloud' });
-    expect(stars({ ...deck, saturatedLayerM: GROUND + 650 })).toMatchObject({ stars: 3, factor: 'low-cloud' });
-    expect(stars({ ...deck, surfacePressureHpa: 819 }).stars).toBe(5);
-    expect(stars({ ...deck, surfacePressureHpa: 819 }, { ...PARAMETERISED, lowCloudPressureBounded: false }))
-      .toMatchObject({ stars: 1, factor: 'low-cloud' });
+  it('withholds 5★ when saturated-layer deck evidence conflicts with unconfirmed low-band coverage', () => {
+    expect(stars({ ...deck, lowCloudPercent: null })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, lowCloudPercent: null }, TERRAIN_FOLLOWING)).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 642 })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 641 })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 640, lowCloudPercent: 0 })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...clear, surfacePressureHpa: 640, lowCloudPercent: 100 })).toMatchObject({ status: 'valid', stars: 5 });
+  });
+
+  it('sweeps 820 -> 819 hPa and around 642 hPa smoothly on 1,800 m high terrain without a 1★ -> 5★ cliff', () => {
+    const highTerrainDeck: StarRatingInput = { ...deck, terrainM: 1800, ridgeM: 1800, thermalTopM: 4200,
+      effectiveCloudLimitM: 4200, surfaceLclM: 3800, mixedLayerLclM: 4500, saturatedLayerM: 1875 };
+    // No cliff across 820 -> 819 hPa for either fixed-pressure (GFS/RRFS) or terrain-following (ICON/WRF).
+    for (const model of [PARAMETERISED, TERRAIN_FOLLOWING]) {
+      expect(stars({ ...highTerrainDeck, surfacePressureHpa: 820 }, model)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+      expect(stars({ ...highTerrainDeck, surfacePressureHpa: 819 }, model)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+    }
+    // Smooth 1 hPa sweep across 700 -> 630 hPa for GFS/RRFS: monotonic, <= 0.05★ per hPa, never jumps to 5★.
+    let prev = stars({ ...highTerrainDeck, surfacePressureHpa: 700 }, PARAMETERISED).stars!;
+    expect(prev).toBe(1);
+    for (let p = 699; p >= 630; p--) {
+      const cur = stars({ ...highTerrainDeck, surfacePressureHpa: p }, PARAMETERISED);
+      expect(cur.factor).toBe('low-cloud');
+      expect(cur.stars!).toBeGreaterThanOrEqual(prev);
+      expect(cur.stars! - prev).toBeLessThanOrEqual(0.051);
+      expect(cur.stars!).toBeLessThanOrEqual(3);
+      prev = cur.stars!;
+    }
+    expect(prev).toBe(3);
+    // Terrain-following models keep 1★ across the entire sweep.
+    expect(stars({ ...highTerrainDeck, surfacePressureHpa: 642 }, TERRAIN_FOLLOWING)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+    expect(stars({ ...highTerrainDeck, surfacePressureHpa: 630 }, TERRAIN_FOLLOWING)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+  });
+
+  it('uses the weaker evidence continuously', () => {
+    expect(stars({ ...deck, lowCloudPercent: 80 })).toMatchObject({ stars: 2, factor: 'low-cloud', checks: STAR_CHECK_LOW_CLOUD });
+    expect(stars({ ...deck, saturatedLayerM: GROUND + 650 })).toMatchObject({ stars: 3, factor: 'low-cloud', checks: 0 });
+  });
+
+  it('retains STAR_CHECK_LOW_CLOUD when lower or tying caps or hazards beat a corroborated low-cloud deck (#689)', () => {
+    // 95% low cloud + saturated layer at 475 m AGL => capF = 2★ (< 3★).
+    const stratus = { ...input({ w: 2.6, h: 2000, cuPot: 400, wair: 10, g10: 15, low: 95 }), saturatedLayerM: GROUND + 475 };
+    expect(stars(stratus)).toMatchObject({ status: 'valid', stars: 2, factor: 'low-cloud', checks: STAR_CHECK_LOW_CLOUD });
+    // Weak climb (1½★, factor 'climb') beats capF = 2★ while keeping STAR_CHECK_LOW_CLOUD.
+    const weakClimb = stars({ ...stratus, thermalVelocityMps: 1.1, effectiveCloudLimitM: GROUND + 1500, surfaceLclM: GROUND + 3000 - 400 });
+    expect(weakClimb.factor).toBe('climb');
+    expect(shownStars(weakClimb.stars!)).toBe(1.5);
+    expect(weakClimb.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Low dry depth (550–650 m AGL, factor 'height') beats capF = 2★ while keeping STAR_CHECK_LOW_CLOUD.
+    const lowHeight = stars({ ...stratus, thermalVelocityMps: 1.8, effectiveCloudLimitM: GROUND + 650 });
+    expect(lowHeight.factor).toBe('height');
+    expect(shownStars(lowHeight.stars!)).toBe(1.5);
+    expect(lowHeight.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Rain (0.6 mm/h, factor 'rain') beats capF = 2★ while keeping STAR_CHECK_LOW_CLOUD.
+    const rainy = finishStarRating(rateStarColumn(stratus, PARAMETERISED), 0.6, 0);
+    expect(rainy.factor).toBe('rain');
+    expect(rainy.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Gusts (38 km/h, factor 'gusts') beat capF = 2★ while keeping STAR_CHECK_LOW_CLOUD.
+    const gusty = stars({ ...stratus, gust10mMps: kmh(38) });
+    expect(gusty.factor).toBe('gusts');
+    expect(gusty.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Storm risk (CAPE 900 J/kg, factor 'storms') beats capF = 2★ while keeping STAR_CHECK_LOW_CLOUD.
+    const stormy = stars({ ...stratus, capeJkg: 900 });
+    expect(stormy.factor).toBe('storms');
+    expect(stormy.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Unconfirmed low-band coverage (capF === 3★) does not set STAR_CHECK_LOW_CLOUD.
+    expect(stars({ ...deck, lowCloudPercent: null }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    expect(stars({ ...deck, surfacePressureHpa: 642 }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
   });
 });
 

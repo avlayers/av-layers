@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+import type { GeoPoint } from '@av/client';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -6,23 +8,47 @@ const REPO = 'https://github.com/avlayers/av-layers';
 /** The deployed commit; empty in a dev server. */
 const revision = (): string => document.querySelector<HTMLMetaElement>('meta[name="build-deployment"]')?.content.replace(/^%.*/, '') ?? '';
 
-/** What a report pins so it reopens exactly: the model on screen, its run and hour; null fields stay as the URL has them. */
-interface ReportView { readonly model: string | null; readonly run: string | null; readonly time: string | null }
+/** The view at report time. Null fields keep their URL values. */
+export interface ReportView {
+  readonly model: string | null;
+  readonly run: string | null;
+  readonly time: string | null;
+  readonly point?: GeoPoint | null;
+}
 
-/** A GitHub issue form filled with the view on screen, read at the press so it is the view the pilot reports. */
-function reportUrl(template: string, view: ReportView): string {
+type ReportTemplate = 'bug.yml' | 'forecast.yml';
+
+const REPORT_QUERY_ALLOWLIST: Record<ReportTemplate, readonly string[]> = {
+  'bug.yml': ['model', 'run', 't', 'layer', 'ref', 'units', 'theme'],
+  'forecast.yml': ['lat', 'lon', 'z', 'model', 'run', 't', 'layer', 'ref']
+};
+
+/** A GitHub issue form filled with the allowlisted view on screen, read at the press so it is the view the pilot reports. */
+function reportUrl(template: ReportTemplate, view: ReportView): string {
   const link = new URL(location.href);
-  for (const [key, value] of [['model', view.model], ['run', view.run], ['t', view.time]] as const) if (value) link.searchParams.set(key, value);
+  const current = new URLSearchParams(link.search);
+  link.search = '';
+  link.hash = '';
+  const overrides: Partial<Record<string, string | null>> = { model: view.model, run: view.run, t: view.time };
+  if (template === 'forecast.yml' && view.point) {
+    overrides.lat = view.point.lat.toFixed(4);
+    overrides.lon = view.point.lon.toFixed(4);
+  }
+  for (const key of REPORT_QUERY_ALLOWLIST[template]) {
+    const value = overrides[key] || current.get(key);
+    if (value) link.searchParams.set(key, value);
+  }
   return `${REPO}/issues/new?${new URLSearchParams({ template, link: link.href, version: revision() })}`;
 }
 
 const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener">{text}</a>;
 
 /** The About rows inside ⋯: models and their grids, sources, privacy, reports and source code. Loaded on first open. */
-export function About({ view }: { view: () => ReportView }) {
+export function About({ view, onClearLocation }: { view: () => ReportView; onClearLocation?: () => void }) {
+  const [cleared, setCleared] = useState(false);
   // Set on every way a link opens (click, middle click, long press), so each carries the view.
-  const report = (template: string) => (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
-  const reportLink = (template: string, text: string) =>
+  const report = (template: ReportTemplate) => (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
+  const reportLink = (template: ReportTemplate, text: string) =>
     <a href={REPO} target="_blank" rel="noopener" onPointerDown={report(template)} onFocus={report(template)} onClick={report(template)}>{text}</a>;
   return (
     <div class="about">
@@ -43,16 +69,22 @@ export function About({ view }: { view: () => ReportView }) {
         <dd>{link('https://www.noaa.gov/', 'NOAA')} · {link('https://opendata.dwd.de/', 'DWD')} · {link('https://eccc-msc.github.io/open-data/', 'ECCC')} · {link('https://www2.mmm.ucar.edu/wrf/users/', 'WRF')}</dd>
         <dt>Map</dt>
         <dd>{link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} · {link('https://openfreemap.org/', 'OpenFreeMap')} · {link('https://mapterhorn.com/attribution', 'Mapterhorn')}</dd>
+        <dt>Terrain</dt>
+        <dd>{link('https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM', 'Copernicus DEM GLO-90/30')}</dd>
         <dt>Sites</dt>
         <dd>{link('https://www.paragliding.earth/', 'ParaglidingEarth')}</dd>
         {AIRSPACE_TAG ? <><dt>Airspace</dt><dd>{link('https://www.openaip.net/', 'openAIP')}</dd></> : null}
         <dt>Privacy</dt>
-        <dd>No cookies · No tracking</dd>
+        <dd>
+          No cookies · No tracking
+          {onClearLocation ? <> · <button type="button" class="about-clear" onClick={() => { onClearLocation(); setCleared(true); }}>{cleared ? 'Cleared' : 'Clear location data'}</button></> : null}
+        </dd>
       </dl>
       <p class="about-links">
         {reportLink('forecast.yml', 'Report forecast')}
         {reportLink('bug.yml', 'Report bug')}
         {link(REPO, 'Source')}
+        {link('/THIRD_PARTY_NOTICES.txt', 'Notices')}
       </p>
     </div>
   );

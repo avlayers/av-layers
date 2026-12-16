@@ -21,7 +21,7 @@ const DEFAULT_FRAMES: ManifestV5['frames'] = [3, 6, 9, 12, 15, 18, 21, 24].map(h
  * any more; the tests use it as the one native layer with tiles, to cover surface-owned tile zooms.
  */
 export function nativeTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<ManifestV5, 'descriptors'> {
-  const descriptors = createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!);
+  const descriptors = createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!, { legacyLiftDelivery: true });
   const { delivery: _delivery, ...rain } = descriptors.layers['precip-rate']!;
   return { descriptors: { ...descriptors, layers: { ...descriptors.layers, 'precip-rate': { ...rain, palette: 'rain' } }, palettes: [...descriptors.palettes, { ...PALETTES.rain, edges: [...PALETTES.rain.edges], colors: [...PALETTES.rain.colors] }] } };
 }
@@ -32,7 +32,6 @@ export function nativeTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<
  */
 export function rasterFreeManifest(overrides: Partial<ManifestV5> = {}): ManifestV5 {
   const descriptors = createWholeDomainDescriptors(getProduct(overrides.model ?? 'gfs') ?? getProduct('gfs')!);
-  for (const id of ['usable-lift-msl', 'usable-lift-agl'] as const) descriptors.layers[id] = { ...descriptors.layers[id]!, delivery: 'samples-only' };
   const manifest = fixtureManifestV5({ descriptors, mapData: { sha256: 'c'.repeat(64), bytes: 1024 }, ...overrides });
   if (manifest.artifacts.length || renderedLayers(manifest.layers, manifest.descriptors.layers).length) throw new Error('fixture renders raster tiles');
   return manifest;
@@ -52,8 +51,8 @@ export function fixtureManifestV5(overrides: Partial<ManifestV5> = {}): Manifest
   const frames = overrides.frames ?? structuredClone(DEFAULT_FRAMES);
   const layers = overrides.layers ?? ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'];
   const count = overrides.mapFrameCount ?? frames.length;
-  const descriptors = overrides.descriptors ?? createWholeDomainDescriptors(product);
-  const grids = planWholeDomainGrid(product.grid, 2);
+  const descriptors = overrides.descriptors ?? createWholeDomainDescriptors(product, { legacyLiftDelivery: true });
+  const grids = planWholeDomainGrid(product.grid, Math.min(product.terrainSubdivisionFactor ?? 2, 2));
   const surfaces = (['native', 'fine'] as const).flatMap(kind => {
     const selected = layers.filter(layer => layerSurface(layer) === kind);
     if (!selected.length) return [];

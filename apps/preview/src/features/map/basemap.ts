@@ -20,6 +20,33 @@ const TERRAIN_HILLSHADE_BASE_ID = 'terrain-hillshade-base';
 const TERRAIN_SOURCE_ID = 'terrain-dem';
 const WATER_FILL_ID = 'water';
 
+const HILLSHADE_DIRECTIONS = [315, 270, 355, 30] as const;
+const HILLSHADE_ALTITUDES = [30, 35, 35, 45] as const;
+const TOP_HILLSHADE_Z_LOW = 12;
+const TOP_HILLSHADE_Z_HIGH = 15;
+const TOP_SHADOW_HIGH_SCALE = 1.3;
+const TOP_SHADOW_HIGH_MAX_ALPHA = 0.68;
+const TOP_HIGHLIGHT_HIGH_SCALE = 1.35;
+const TOP_HIGHLIGHT_HIGH_MAX_ALPHA = 0.38;
+const TOP_EXAGGERATION_HIGH_BOOST = 0.22;
+const TOP_EXAGGERATION_MAX = 0.85;
+
+function scaleRgbaAlpha(color: string, scale: number, maxAlpha: number): string {
+  const match = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/.exec(color);
+  if (!match) return color;
+  const alpha = Math.min(maxAlpha, Number((Number(match[4]) * scale).toFixed(2)));
+  return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+}
+
+function multidirectionalColorRamp(color: string, highScale: number, maxAlpha: number): unknown[] {
+  const high = scaleRgbaAlpha(color, highScale, maxAlpha);
+  return [
+    'interpolate', ['linear'], ['zoom'],
+    TOP_HILLSHADE_Z_LOW, ['literal', [color, color, color, color]],
+    TOP_HILLSHADE_Z_HIGH, ['literal', [high, high, high, high]]
+  ];
+}
+
 const NAME_EXPR: ExpressionSpecification = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
 const LINE_GEOM: ExpressionSpecification = ['==', ['geometry-type'], 'LineString'];
 const POINT_GEOM: ExpressionSpecification = ['==', ['geometry-type'], 'Point'];
@@ -125,8 +152,8 @@ function terrainLayers(t: BasemapTokens): LayerSpecification[] {
       source: TERRAIN_SOURCE_ID,
       paint: {
         'hillshade-method': 'multidirectional',
-        'hillshade-illumination-direction': [315, 270, 355, 30] as never,
-        'hillshade-illumination-altitude': [30, 35, 35, 45] as never,
+        'hillshade-illumination-direction': [...HILLSHADE_DIRECTIONS] as never,
+        'hillshade-illumination-altitude': [...HILLSHADE_ALTITUDES] as never,
         'hillshade-shadow-color': [t.baseShadow, t.baseShadow, t.baseShadow, t.baseShadow] as never,
         'hillshade-highlight-color': [t.baseHighlight, t.baseHighlight, t.baseHighlight, t.baseHighlight] as never,
         'hillshade-accent-color': t.baseAccent,
@@ -146,13 +173,18 @@ function terrainLayers(t: BasemapTokens): LayerSpecification[] {
       type: 'hillshade',
       source: TERRAIN_SOURCE_ID,
       paint: {
-        'hillshade-method': 'standard',
-        'hillshade-illumination-direction': 315,
+        'hillshade-method': 'multidirectional',
+        'hillshade-illumination-direction': [...HILLSHADE_DIRECTIONS] as never,
+        'hillshade-illumination-altitude': [...HILLSHADE_ALTITUDES] as never,
         'hillshade-illumination-anchor': 'map',
-        'hillshade-shadow-color': t.topShadow,
-        'hillshade-highlight-color': t.topHighlight,
+        'hillshade-shadow-color': multidirectionalColorRamp(t.topShadow, TOP_SHADOW_HIGH_SCALE, TOP_SHADOW_HIGH_MAX_ALPHA) as never,
+        'hillshade-highlight-color': multidirectionalColorRamp(t.topHighlight, TOP_HIGHLIGHT_HIGH_SCALE, TOP_HIGHLIGHT_HIGH_MAX_ALPHA) as never,
         'hillshade-accent-color': t.topAccent,
-        'hillshade-exaggeration': t.topExaggeration
+        'hillshade-exaggeration': [
+          'interpolate', ['linear'], ['zoom'],
+          TOP_HILLSHADE_Z_LOW, t.topExaggeration,
+          TOP_HILLSHADE_Z_HIGH, Math.min(TOP_EXAGGERATION_MAX, Number((t.topExaggeration + TOP_EXAGGERATION_HIGH_BOOST).toFixed(2)))
+        ]
       }
     }
   ];

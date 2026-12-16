@@ -68,6 +68,10 @@ export interface Site extends GeoPoint {
 
 /** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
 export const TILE_ZOOM = 6;
+const PARAGLIDING_EXCLUDED_NAME = /\b(?:no[\s-]*(?:pg|paragliding|paragliders?)|(?:hg|hang[\s-]*gliding|hang[\s-]*gliders?)[\s-]*only|(?:pg|paragliding|paragliders?)[\s-]*(?:prohibited|banned|forbidden|not[\s-]+allowed))\b/i;
+
+/** Whether a launch title explicitly excludes paragliding (e.g. "(no PG)"). */
+export const paraglidingExcludedName = (name: string | null | undefined): boolean => PARAGLIDING_EXCLUDED_NAME.test(name ?? '');
 const N = 2 ** TILE_ZOOM;
 const PUBLISHED = new Set<number>(SITE_TILES.keys);
 const RAD = Math.PI / 180;
@@ -122,14 +126,14 @@ function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
   const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size), rf: new Uint32Array(size) };
   for (const section of sections) {
     eachRow(section, (i, lat, lon) => {
-      const row = tile.name.push(section.name[i]!) - 1;
-      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = section.wind?.[i] ?? 0; tile.est[row] = section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0; tile.rf[row] = section.rf?.[i] ?? 0;
+      const name = section.name[i]!, row = tile.name.push(name) - 1, excluded = paraglidingExcludedName(name);
+      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = excluded ? 0 : section.wind?.[i] ?? 0; tile.est[row] = excluded ? 0 : section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0; tile.rf[row] = excluded ? 0 : section.rf?.[i] ?? 0;
     });
   }
   return tile;
 }
 
-function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
+export function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
   const sites: Site[] = [], places: Site[] = [], regions = Array.isArray(body.regions) ? body.regions : [];
   const area = (section: SiteSection, i: number) => {
     const [region, country, regionEnglish] = regions[section.rg?.[i] ?? -1] ?? [];
@@ -159,18 +163,18 @@ function* sitesIn(tile: SiteTile): Generator<Site> {
  */
 export class SiteCatalog {
   /** A number is when a failed tile may be asked for again. */
-  private readonly tiles = new Map<number, SiteTile | 'loading' | number>();
+  private readonly tiles = new Map<number, SiteTile | Promise<readonly Site[]> | number>();
   private world: { readonly sites: readonly Site[]; readonly places: readonly Site[] } | null = null;
   private worldLoad: Promise<void> | null = null;
   private saved: readonly Site[] = [];
 
-  constructor(private readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
+  constructor(protected readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
 
   /** Updates the pilot's saved places; lookups fall back to them when no catalog launch exists at that spot. */
   setSaved(places: readonly SavedPlace[]): void {
     this.saved = places.map(place => ({
       name: place.name, lat: place.lat, lon: place.lon,
-      ...(place.wind ? { wind: place.wind, windEstimated: true as const } : {}),
+      ...(place.wind && !paraglidingExcludedName(place.name) ? { wind: place.wind, windEstimated: true as const } : {}),
       ...(place.own ? { own: true as const } : {})
     }));
   }
@@ -180,11 +184,11 @@ export class SiteCatalog {
     for (const key of keys) {
       const known = this.tiles.get(key);
       if (known !== undefined && !(typeof known === 'number' && known <= this.now())) continue;
-      this.tiles.set(key, 'loading');
       // A body that will not decode counts as a failed fetch.
-      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(body => decodeTile(body as Pick<SiteIndex, 'pge' | 'osm'>)).then(
-        tile => { this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
-        () => { this.tiles.set(key, this.now() + RETRY_MS); });
+      const pending = this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(body => decodeTile(body as Pick<SiteIndex, 'pge' | 'osm'>)).then(
+        tile => { this.tiles.set(key, tile); const list = [...sitesIn(tile)]; onTile(list); return list; },
+        () => { this.tiles.set(key, this.now() + RETRY_MS); return [] as Site[]; });
+      this.tiles.set(key, pending);
     }
   }
 
@@ -203,13 +207,25 @@ export class SiteCatalog {
   /** Whether the search index has arrived. */
   get worldLoaded(): boolean { return this.world !== null; }
 
+  /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
+  loadTile(key: number): Promise<readonly Site[]> {
+    if (!PUBLISHED.has(key)) return Promise.resolve([]);
+    const known = this.tiles.get(key);
+    if (known && typeof known === 'object' && 'name' in known) return Promise.resolve([...sitesIn(known)]);
+    if (known instanceof Promise) return known;
+    if (typeof known === 'number' && known > this.now()) return Promise.resolve([]);
+    this.want([key], () => {});
+    const started = this.tiles.get(key);
+    return started instanceof Promise ? started : Promise.resolve([]);
+  }
+
   /** Towns with a launch nearby, once the search index has loaded. */
   places(): readonly Site[] {
     return this.world?.places ?? [];
   }
 
   private *tileSites(): Generator<Site> {
-    for (const tile of this.tiles.values()) if (typeof tile === 'object') yield* sitesIn(tile);
+    for (const tile of this.tiles.values()) if (tile && typeof tile === 'object' && 'name' in tile) yield* sitesIn(tile);
   }
 
   /** Every launch of the loaded tiles, plus saved places not already in a loaded tile. */
@@ -232,7 +248,7 @@ export class SiteCatalog {
     let best: Site | null = null, bestD2 = (radiusM / EARTH_RADIUS_M) ** 2;
     for (const key of new Set([-1, 1].flatMap(sy => [-1, 1].map(sx => tileKey(point.lat + sy * latSpan, point.lon + sx * lonSpan))))) {
       const tile = this.tiles.get(key);
-      if (typeof tile !== 'object') continue;
+      if (!tile || typeof tile !== 'object' || !('name' in tile)) continue;
       for (let i = 0; i < tile.name.length; i++) {
         const dLat = tile.lat[i]! - point.lat;
         if (dLat > latSpan || dLat < -latSpan) continue;

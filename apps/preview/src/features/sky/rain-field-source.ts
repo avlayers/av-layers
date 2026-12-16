@@ -25,8 +25,8 @@ export function hasRain(build: PinnedBuild): boolean {
 /**
  * Rain rates on a `cols × rows` Mercator lattice over `bounds`, sampled at each cell centre from
  * the mosaic texel nearest to it. Cells the mosaic does not cover, or whose nearest texel is not
- * valid, are NaN (unknown: smoothing leaves them out, then draws them dry); with no valid texel at all
- * the crop's rain is unknown, and the result is null.
+ * valid, are NaN (unknown: smoothing leaves them out and `PrecipField.valid` marks them missing);
+ * with no valid texel at all the crop's rain is unknown, and the result is null.
  */
 export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds, cols: number, rows: number): Float32Array | null {
   const rates = new Float32Array(cols * rows).fill(Number.NaN), yNorth = mercY(bounds.north), ySouth = mercY(bounds.south), lons = new Float64Array(cols);
@@ -62,16 +62,23 @@ function planRainCrop(raw: ViewportBounds, mapZoom: number, maxzoom: number): Ra
  * Checks whether a cached `PrecipField` covers the viewport without over-coarsening relative to
  * the layer's native `maxzoom` (e.g., GFS `precip-rate` `maxzoom = 4..6`, where 1 tile spans 5.6°–22.5°).
  */
-function precipFieldCoversView(field: PrecipField, view: ViewportBounds, maxzoom: number): boolean {
+export function precipFieldCoversView(field: PrecipBounds, view: ViewportBounds, maxzoom: number): boolean {
   const raw = alignedTo(view, field);
-  const viewSpanLon = raw.east - raw.west;
-  if (viewSpanLon >= 145) return field.east - field.west >= 320;
-  if (raw.west < field.west || raw.east > field.east || raw.south < field.south || raw.north > field.north) {
+  if (raw.south < field.south || raw.north > field.north) {
     return false;
+  }
+  const fieldSpanLon = field.east - field.west;
+  const fullRevolution = fieldSpanLon >= 359.5;
+  if (!fullRevolution && (raw.west < field.west || raw.east > field.east)) {
+    return false;
+  }
+  const viewSpanLon = raw.east - raw.west;
+  if (viewSpanLon >= 145) {
+    return true;
   }
   const minNativeSpanDeg = (360 / Math.pow(2, Math.max(0, maxzoom))) * 2.25;
   const maxAllowedSpan = Math.max(minNativeSpanDeg, viewSpanLon * 2.75);
-  return (field.east - field.west) <= maxAllowedSpan;
+  return fieldSpanLon <= maxAllowedSpan;
 }
 
 /** A crop's geographic box, with `east` past `west` across the antimeridian. */
@@ -84,7 +91,7 @@ function cropBounds(crop: RasterCrop): PrecipBounds {
 const BOLT_BYTES = 256, STORM_TEXEL_BYTES = 64;
 
 function fieldBytes(field: PrecipField): number {
-  return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES + (field.bolts?.texels ?? 0) * STORM_TEXEL_BYTES;
+  return field.mmh.byteLength + field.valid.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES + (field.bolts?.texels ?? 0) * STORM_TEXEL_BYTES;
 }
 
 /**
@@ -178,6 +185,20 @@ export class RainFieldSource {
       this.retain(cacheKey, field, priority);
       return field;
     } finally { mosaic.release(); }
+  }
+
+  /** Evicts offscreen leased rain fields (`key !== keepKey`) in LRU order until `requiredBytes` are freed. */
+  relievePressure(requiredBytes = 1, keepKey = ''): number {
+    if (requiredBytes <= 0) return 0;
+    let freed = 0;
+    for (const key of [...this.fieldCache.keys()]) {
+      if (freed >= requiredBytes) break;
+      if (key === keepKey) continue;
+      const bytes = this.leases.get(key)?.bytes ?? 0;
+      this.evict(key);
+      freed += bytes;
+    }
+    return freed;
   }
 
   /** Drops every retained field and its budget lease. */

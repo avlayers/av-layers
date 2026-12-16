@@ -1,6 +1,7 @@
+import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
-import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
+import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -10,31 +11,50 @@ type Target =
   | { readonly type: 'latest'; readonly model: string }
   | { readonly type: 'catalog' };
 
-const RUN = /^\/v1\/models\/([^/]+)\/runs\/([^/]+)(?:\/(.+))?$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
+const MODEL = /^\/v1\/models\/([^/]+)\/(latest|runs\/([^/]+)(?:\/(.+))?)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, dec = decodeURIComponent;
+
+const tileReply = (bytes: Uint8Array): Response =>
+  new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
 
 function target(url: URL): Target | null {
   if (url.pathname === '/v1/catalog') return { type: 'catalog' };
-  const latest = LATEST.exec(url.pathname);
-  if (latest) return { type: 'latest', model: decodeURIComponent(latest[1]!) };
-  const run = RUN.exec(url.pathname);
-  if (!run) return null;
-  const model = decodeURIComponent(run[1]!), buildId = decodeURIComponent(run[2]!), rest = run[3];
+  const match = MODEL.exec(url.pathname);
+  if (!match) return null;
+  const model = dec(match[1]!);
+  if (match[2] === 'latest') return { type: 'latest', model };
+  const buildId = dec(match[3]!), rest = match[4];
   if (rest === 'sample' || rest === 'profile') {
-    const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon')), frames = url.searchParams.get('frame'), layers = url.searchParams.get('layers');
+    const q = url.searchParams, lat = Number(q.get('lat')), lon = Number(q.get('lon')), frames = q.get('frame'), layers = q.get('layers');
     // `frame=all` and a request without its point are not stored that way: the cache or the network answers.
     if (frames && frames !== 'all' && layers && Number.isFinite(lat) && Number.isFinite(lon)) return { type: 'point', model, buildId, route: rest, lat, lon, frames: frames.split(','), layers: layers.split(',') };
   }
   const tiles = rest ? TILES.exec(rest) : null;
   if (!tiles) return { type: 'build', model, buildId };
-  const first = Number(tiles[3]), last = tiles[4] === undefined ? first : Number(tiles[4]);
-  return last < first ? null : { type: 'tiles', model, buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
+  const first = +tiles[3]!, last = tiles[4] === undefined ? first : +tiles[4];
+  return last < first ? null : { type: 'tiles', model, buildId, frame: dec(tiles[1]!), kind: tiles[2]!, first, last };
 }
 
-/** A response the device made, marked with `header` so the page knows the API did not give it: a stored discovery copy by default. */
-const fromDevice = (body: unknown, header = DEVICE_HEADER, status = 200): Response =>
-  Response.json(body, { status, headers: { 'cache-control': 'no-store', [header]: '1', 'access-control-expose-headers': header } });
-/** The API's answer for a resource it does not have; the app's loaders already handle it. */
-const notFound = (): Response => fromDevice({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }, MISS_HEADER, 404);
+/** Reads `response` as UTF-8 text, cancelling the stream if `signal` aborts before it finishes. */
+async function readText(response: Response, signal: AbortSignal): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  const stop = () => { void reader.cancel(signal.reason).catch(() => {}); };
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) throw signal.reason;
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally { signal.removeEventListener('abort', stop); }
+}
+
+/** A stored discovery copy, marked so the page knows the API did not give it. */
+const fromDevice = (body: unknown): Response =>
+  Response.json(body, { headers: { 'cache-control': 'no-store', [DEVICE_HEADER]: '1', 'access-control-expose-headers': DEVICE_HEADER } });
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
@@ -62,61 +82,92 @@ interface HeldResponder {
  */
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number }): HeldResponder {
   const now = deps.now ?? Date.now;
-  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null;
+  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null, nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
   let loads = 0, assets: Map<string, string> | null = null;
+  const expiryOf = (build: PackBuild): number => (build.held ? keptUntil(build) : build.throughMs);
+  const track = (state: NonNullable<typeof held>): NonNullable<typeof held> => {
+    let earliest = Infinity;
+    for (const build of state.latest.values()) { const until = expiryOf(build); if (until < earliest) earliest = until; }
+    held = state; nextExpiry = earliest;
+    return state;
+  };
+  const current = (at = now()): typeof held => (held && at >= nextExpiry ? track(selectHeldBuilds(held.packs, at)) : held);
   // The latest call wins, whichever read finishes first.
   const load = async () => {
-    const turn = ++loads, db = await deps.store(), [next, packs, keys] = await Promise.all([heldBuilds(db, now()), db.count('packs'), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
+    const turn = ++loads, db = await deps.store(), [next, keys] = await Promise.all([heldBuilds(db, now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
     // The map is held apart from the forecasts: an area whose runs have all expired still draws what it stored of its map.
-    if (turn === loads) { held = next; assets = new Map(packs ? keys.map(key => [assetKey(key.url), key.url]) : []); }
+    if (turn === loads) { track(next); assets = new Map(next.packs.length ? keys.map(key => [assetKey(key.url), key.url]) : []); }
   };
-  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
+  let loading: Promise<unknown> = load().catch(() => { track({ builds: new Map(), latest: new Map(), packs: [] }); assets = new Map(); });
 
   const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets!.has(under); };
-  const isLive = (build: PackBuild | undefined, at = now()): build is PackBuild => Boolean(build && (build.held ? keptUntil(build) : build.throughMs) > at);
+  const isLive = (build: PackBuild | undefined, at = now()): build is PackBuild => Boolean(build && expiryOf(build) > at);
   const activeBuild = (state: Awaited<ReturnType<typeof heldBuilds>>, item: Extract<Target, { buildId: string }>, at = now()): PackBuild | undefined => {
     const build = state.builds.get(item.buildId);
     return build?.model === item.model && isLive(build, at) ? build : undefined;
   };
 
   /**
-   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx
-   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`. A timeout marks the host
-   * down when `downOnTimeout`.
+   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 429 or 5xx
+   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS` (or `Retry-After` on 429).
+   * When `json` is set, 2xx bodies are buffered and validated as a JSON object before the timeout is cleared.
+   * A timeout marks the host down when `downOnTimeout`.
    */
-  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false, downOnTimeout = wait > DISCOVERY_WAIT_MS): Promise<Response> {
+  async function network(
+    request: Request,
+    stored: () => Promise<Response>,
+    options: { wait?: number; okOnly?: boolean; downOnTimeout?: boolean; json?: boolean } = {}
+  ): Promise<Response> {
+    if (request.signal.aborted) throw request.signal.reason;
+    const wait = options.wait ?? DISCOVERY_WAIT_MS, okOnly = options.okOnly ?? false;
+    const downOnTimeout = options.downOnTimeout ?? wait > DISCOVERY_WAIT_MS, json = options.json ?? false;
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, wait), abort = () => controller.abort();
+    const abort = () => controller.abort(request.signal.reason), timer = setTimeout(() => { timedOut = true; controller.abort(); }, wait);
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
-      down.delete(host);
-      if (okOnly ? response.ok : response.status < 500) return response;
+      if (response.status === 429) {
+        void response.body?.cancel().catch(() => {});
+        const at = now(), retry = retryDelayMs(response.headers.get('retry-after'), 0, at);
+        down.set(host, Math.max(down.get(host) ?? 0, at + (retry > 0 ? retry : NETWORK_DOWN_MS)));
+      } else if (okOnly ? response.ok : response.status < 500) {
+        if (json && response.ok) {
+          const text = await readText(response, controller.signal);
+          const parsed: unknown = JSON.parse(text);
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new SyntaxError('Expected JSON object');
+          down.delete(host);
+          const headers = new Headers(response.headers);
+          headers.delete('content-encoding');
+          headers.delete('content-length');
+          return new Response(text, { status: response.status, statusText: response.statusText, headers });
+        }
+        down.delete(host);
+        return response;
+      } else {
+        void response.body?.cancel().catch(() => {});
+      }
     } catch (error) {
       if (request.signal.aborted) throw error;
       // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
-      if (!timedOut || downOnTimeout) down.set(host, now() + NETWORK_DOWN_MS);
+      if (!timedOut || downOnTimeout) down.set(host, Math.max(down.get(host) ?? 0, now() + NETWORK_DOWN_MS));
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }
 
+  const openBuild = (build: PackBuild) => deps.caches.open(buildCache(build.buildId));
   const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
-    const cache = await deps.caches.open(buildCache(build.buildId)), hit = await cache.match(url.href, { ignoreVary: true });
+    const cache = await openBuild(build), hit = await cache.match(url.href, { ignoreVary: true });
     if (hit) return hit;
-    const run = RUN.exec(url.pathname);
-    if (run && !run[3] && decodeURIComponent(run[1]!) === build.model && keptUntil(build) > now()) {
-      const latest = new URL(url); latest.pathname = `/v1/models/${encodeURIComponent(build.model)}/latest`; latest.search = '?expand=manifest';
-      const stored = await cache.match(latest.href, { ignoreVary: true });
-      if (stored?.ok) {
-        const body = await (await heldLatest(stored, build)).json() as { manifest: { buildId: string } };
-        if (body.manifest.buildId === build.buildId) return Response.json(body.manifest);
-      }
+    const run = MODEL.exec(url.pathname);
+    if (run && run[3] && !run[4] && dec(run[1]!) === build.model && keptUntil(build) > now()) {
+      const stored = await cache.match(`${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, { ignoreVary: true });
+      if (stored?.ok) return heldLatest(stored, build, true);
     }
     return undefined;
   };
@@ -124,49 +175,56 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   const legacyRoutePack = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
     if (!url.pathname.endsWith('/route-pack') || url.searchParams.get('version') !== '2') return undefined;
     const legacy = new URL(url); legacy.searchParams.delete('version');
-    return (await deps.caches.open(buildCache(build.buildId))).match(legacy.href, { ignoreVary: true });
+    return (await openBuild(build)).match(legacy.href, { ignoreVary: true });
   };
 
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
-  async function heldLatest(response: Response | undefined, build: PackBuild): Promise<Response> {
-    if (!response?.ok) return response ?? notFound();
-    const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { expiresAt: string } };
+  async function heldLatest(response: Response | undefined, build: PackBuild, manifestOnly = false): Promise<Response> {
+    if (!response?.ok) return response ?? deviceMiss();
+    const body = await response.json() as { pointer: { latestBuildId: string; retained: Array<{ buildId: string; expiresAt: string }>; rolledBackFrom?: unknown }; manifest: { buildId: string; expiresAt: string } };
+    if (body.manifest?.buildId !== build.buildId || body.pointer?.latestBuildId !== build.buildId) return deviceMiss();
     const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
+    if (manifestOnly) return fromDevice(body.manifest);
+    delete body.pointer.rolledBackFrom;
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
     return fromDevice(body);
   }
 
   async function catalog(): Promise<Response> {
     const text = await (await deps.store()).get('meta', 'catalog');
-    if (text === undefined) return notFound();
-    const body = JSON.parse(text) as { models: Array<{ model: string }> };
+    if (text === undefined) return deviceMiss();
+    const state = current()!, body = JSON.parse(text) as { models: Array<{ model: string }> };
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
-      const build = held!.latest.get(entry.model);
-      // The stored entry's freshness and error describe the run the API had, which may be another.
-      return build && keptUntil(build) > now() ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
+      const build = state.latest.get(entry.model);
+      // The stored entry's freshness, error and rollback provenance describe the run the API had, which may be another.
+      return build ? [{ ...entry, freshness: undefined, error: undefined, rolledBackFrom: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
     });
     return fromDevice({ ...body, models });
   }
 
   return {
     handles(url) {
-      if (!held) return target(url) !== null;
-      const item = target(url), at = now();
+      const at = now(), state = current(at);
+      if (!state) return target(url) !== null;
+      const item = target(url);
       if (!item) return false;
-      if (item.type === 'catalog') return [...held.latest.values()].some(build => isLive(build, at));
-      if (item.type === 'latest') return isLive(held.latest.get(item.model), at);
-      return activeBuild(held, item, at) !== undefined;
+      if (item.type === 'catalog') return state.latest.size > 0;
+      if (item.type === 'latest') return state.latest.has(item.model);
+      return activeBuild(state, item, at) !== undefined;
     },
     async respond(request, url) {
       await loading;
-      const item = target(url), state = held!, at = now();
-      if (item?.type === 'catalog' && [...state.latest.values()].some(build => isLive(build, at))) {
-        return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
+      const item = target(url), at = now(), state = current(at)!;
+      if (item?.type === 'catalog' && state.latest.size > 0) {
+        return network(request, catalog, { wait: [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS, json: true });
       }
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (isLive(build, at)) return network(request, async () => heldLatest(await cached(build, url), build), build.held ? undefined : BEGUN_WAIT_MS);
+        if (build) return network(request, async () => {
+          const live = current()!.latest.get(item.model);
+          return live ? heldLatest(await cached(live, url), live) : deviceMiss();
+        }, { wait: build.held ? undefined : BEGUN_WAIT_MS, json: true });
       }
       const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
       if (!build || !item) return deps.fetch(request);
@@ -174,7 +232,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try {
         if (item.type === 'tiles') {
           const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
-          if (bytes) return new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+          if (bytes) return tileReply(bytes);
         } else if (item.type === 'point') {
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
           if (body) return new Response(body, { headers: { 'content-type': 'application/json' } });
@@ -182,12 +240,12 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const hit = await cached(build, url);
           if (hit) return hit;
           const legacy = await legacyRoutePack(build, url);
-          if (legacy) return network(request, async () => legacy, DISCOVERY_WAIT_MS, true);
+          if (legacy) return network(request, async () => legacy, { okOnly: true });
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
       try { return await deps.fetch(request); }
-      catch (error) { if (request.signal.aborted) throw error; return notFound(); }
+      catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
     },
     holdsAsset: url => !assets || assets.has(assetKey(url)) || heldUnder(url),
     async asset(request) {
@@ -195,7 +253,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       const stored = assets!.get(assetKey(request.url)), hit = stored ? await (await deps.caches.open(ASSET_CACHE)).match(stored, { ignoreVary: true }).catch(() => undefined) : undefined;
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
-      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), DISCOVERY_WAIT_MS, false, true) : deps.fetch(request);
+      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), { downOnTimeout: true }) : deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
     refresh: () => loading = load().catch(() => {})

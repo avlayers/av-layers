@@ -9,7 +9,7 @@ import type { PublishedForecastHour } from './internal-meteo.ts';
 import { DRY_LAPSE, parcelLclM, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
 import { barbGeometry } from './wind-barb.ts';
 import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
-import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
+import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG, hourPilotCeiling } from './windgram-clouds.ts';
 import { compass16, convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup, boltPath, CLOUD_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, svgText as text, tolPathMarkup } from './windgram-markup.ts';
@@ -32,6 +32,10 @@ interface SoundingInput {
   readonly daylight: { readonly sunrise: number; readonly sunset: number } | null;
   /** The hour, e.g. `Sat 14:00`. */
   readonly label: string;
+  /** Multiplies source CAPE before comparing against `HIGH_INSTABILITY_CAPE_JKG` (1.5 for mixed-layer CAPE, 1 otherwise). */
+  readonly capeFactor?: number;
+  /** Prefixes the SVG's `<clipPath>` id, unique per document. */
+  readonly idPrefix?: string;
 }
 
 /** Values at one height: the height and wind as text, air and dew point as text for their own colours. */
@@ -76,27 +80,29 @@ export function renderSounding(input: SoundingInput): Sounding {
   const selected = columns[input.index]?.column ?? null;
   // The map's bolt at the point (`storm-level` 2 or 3), as the Windgram draws it.
   const storm = (input.hours[input.index]?.stormLevel ?? 0) >= PRECIP_STORM;
+  const valleyCeiling = selected?.belowGroundBridgeExceeded ?? false;
   const frame = (body: string) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}${storm ? ', storm' : ''}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
+    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}${storm ? ', storm' : ''}${valleyCeiling ? ', valley ceiling' : ''}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
   const empty = { svg: frame(`<rect class="wg-sounding-plot" x="${MARGIN.left}" y="${MARGIN.top}" width="${Math.max(0, width - MARGIN.left - MARGIN.right)}" height="${Math.max(0, height - MARGIN.top - MARGIN.bottom)}"/>`), readAt: () => null, restY: null };
   if (!drawable.length || !selected) return empty;
 
   const floorM = Math.min(...drawable.map(c => c.column.floorM));
-  const highestTolM = Math.max(...drawable.map(c => effectiveHourUsableLiftTopM(c.hour) ?? -Infinity));
+  const highestTolM = Math.max(...drawable.map(c => effectiveHourUsableLiftTopM(c.hour, hourPilotCeiling(c.hour)?.m ?? null) ?? -Infinity));
   const wantedM = Math.max(floorM + MIN_DEPTH_M, highestTolM + ABOVE_TOL_M);
   const topM = Math.min(wantedM, Math.max(TOP_CAP_M, highestTolM + ABOVE_CAPPED_TOL_M, floorM + MIN_DEPTH_M), ...drawable.map(c => c.column.topM));
   if (!(topM - floorM >= MIN_WINDOW_M)) return empty;
   // The trigger temperature reads the morning: hours up to the day's warmest.
   const warmestMs = Date.parse(drawable.reduce((a, b) => (b.hour.surface.temperatureC ?? -Infinity) > (a.hour.surface.temperatureC ?? -Infinity) ? b : a).hour.validAt);
+  const capeFactor = input.capeFactor ?? 1;
   const hours: Hour[] = drawable.map(({ hour, column }) => {
-    const tolM = effectiveHourUsableLiftTopM(hour), fallback = isHourNativeLiftFallback(hour);
+    const tolM = effectiveHourUsableLiftTopM(hour, hourPilotCeiling(hour)?.m ?? null), fallback = isHourNativeLiftFallback(hour);
     const regime = classifyConvectiveCloudRegime(hour), baseM = convectiveCloudBaseM(hour, regime);
     const lift = (hour.thermalVelocityMps ?? 0) > 0 && !fallback;
     const ms = Date.parse(hour.validAt);
     const day = input.daylight !== null && ms >= input.daylight.sunrise && ms <= Math.min(input.daylight.sunset, warmestMs);
     const triggerC = regime === 'none' && day ? triggerTemperatureC(column, topM) : null;
     return {
-      hour, column, tolM, fallback, baseM, stormy: regime !== 'none' && (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG,
+      hour, column, tolM, fallback, baseM, stormy: regime !== 'none' && (hour.surface.capeJkg ?? 0) * capeFactor >= HIGH_INSTABILITY_CAPE_JKG,
       // Saturated from the drawn cloud base, so the bend meets the cloud mark; a blue hour's parcel saturates at its own LCL.
       trace: lift ? parcelTrace(column, baseM ?? parcelLclM(column), topM) : [],
       triggerC: triggerC !== null && column.parcel && triggerC > column.parcel.t ? triggerC : null,
@@ -138,8 +144,9 @@ export function renderSounding(input: SoundingInput): Sounding {
     }
     return d;
   };
-  const parts: string[] = [`<defs><clipPath id="wg-sounding-clip"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
-    `<rect class="wg-sounding-plot" x="${left}" y="${top}" width="${plotW}" height="${plotH}"/>`, '<g clip-path="url(#wg-sounding-clip)">'];
+  const clipId = `${input.idPrefix ?? 'wg'}-sounding-clip`;
+  const parts: string[] = [`<defs><clipPath id="${clipId}"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
+    `<rect class="wg-sounding-plot" x="${left}" y="${top}" width="${plotW}" height="${plotH}"/>`, `<g clip-path="url(#${clipId})">`];
 
   // Background: altitude grid, isotherms on round display values, dry adiabats every 10 °C, three saturated adiabats.
   const ticks = elevationTickMeters(floorM, topM, system, plotH);
@@ -219,6 +226,9 @@ export function renderSounding(input: SoundingInput): Sounding {
     parts.push(`<g class="wg-cloud-symbol" transform="translate(${fmt(cx)} ${fmt(y(shown.baseM))}) scale(0.5)"><title>${escape(`Cloud base ${roundedElevationLabel(shown.baseM, system)} ${unitLabel('elevation', system)}`)}</title><path d="${CLOUD_PATH}" class="${classifyConvectiveCloudRegime(shown.hour) === 'od' ? 'wg-cloud-od' : 'wg-cloud-cu'}"/></g>`);
   }
   if (storm) parts.push(`<path d="${boltPath(left + 8, top + 3, 12)}" class="wg-storm-bolt"><title>Storm</title></path>`);
+  if (col.belowGroundBridgeExceeded) {
+    parts.push(`<text x="${left + 6}" y="${fmt(bottom - 6)}" class="wg-sounding-label wg-sounding-note"><title>Ground &gt;1,000 m below model ground</title>Valley ceiling</text>`);
+  }
   if (shown?.triggerC != null) {
     const tx = x(shown.triggerC, col.floorM), ty = y(col.floorM);
     parts.push(`<g class="wg-sounding-trigger"><title>Trigger temperature</title><path d="M${fmt(tx)} ${fmt(ty)}v-7"/><g transform="translate(${fmt(tx)} ${fmt(ty - 12)}) scale(0.32)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>${text(tx - 4, ty - 9, `${formatNumber(Math.round(convertQuantity(shown.triggerC, 'temperature', system)!))}°`, 'text-anchor="end" class="wg-sounding-label"')}</g>`);

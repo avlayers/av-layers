@@ -9,7 +9,6 @@ import { cliUsage } from '../apps/batch/src/commands.js';
 import { TERRAIN_COMMANDS } from '../apps/batch/src/terrain/cli.js';
 import { TERRAIN_READ_LIMITS } from '../apps/batch/src/terrain/reader.js';
 import { openApiDocument } from '../apps/api/src/openapi.js';
-import { MAX_RASTER_SHARED_INPUT_BYTES, MAX_RASTER_WORKERS, RASTER_WORKER_NATIVE_RESERVE_MB, RASTER_WORKER_RESERVE_BYTES, RASTER_WORKER_RESOURCE_LIMITS } from '../apps/batch/src/raster-pool.js';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const regenerate = 'pnpm docs:generate';
@@ -52,7 +51,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       ...(fine ? [`- Terrain subdivision factor: ${code(factor)}; fine grid: ${fine.width} columns × ${fine.height} rows.`] : []),
       `- Bounds [west, south, east, north]: ${code(product.bounds)}.`,
       `- Coverage: ${code(product.coverageId)}. ${product.coverageDescription}`,
-      `- Native tile zoom: 0–${product.maxNativeZoom}; coarse raster lift fallback on numeric builds: 0–${contracts.rasterZoomFor(product.maxNativeZoom, true)}.`,
+      `- Native tile zoom: 0–${product.maxNativeZoom}.`,
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
       `- Candidate forecast lead hours: ${code(product.frameHours)}; interval: ${product.intervalHours} hours; frame policy: ${code(product.capabilities.daylightFrames)}.`,
       ...(product.mapEndHour === undefined ? [] : [`- Map prefix ends at forecast hour ${product.mapEndHour}; native samples and profiles retain the full selected axis.`]),
@@ -104,19 +103,20 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
   for (const [name, value] of entries(BUILD_BUDGETS)) lines.push(`- ${code(name)}: ${code(value)}.`);
   lines.push('', 'Shared limits and storage constants:', '');
   for (const [name, value] of entries(contracts).filter(([name, value]) => typeof value === 'number' && /^(MAX_|DEFAULT_|CELL_BYTES$|SAMPLE_BLOCK_SIZE$|RETENTION_DAYS$)/.test(name))) lines.push(`- ${code(name)}: ${code(value)}.`);
-  lines.push('', 'Raster worker limits ([source](../apps/batch/src/raster-pool.ts)):', '',
-    `- ${code('MAX_RASTER_WORKERS')}: ${MAX_RASTER_WORKERS}.`,
-    `- ${code('MAX_RASTER_SHARED_INPUT_BYTES')}: ${MAX_RASTER_SHARED_INPUT_BYTES}.`,
-    `- ${code('RASTER_WORKER_RESOURCE_LIMITS')}: ${code(RASTER_WORKER_RESOURCE_LIMITS)} (V8 heap/stack ceiling per worker).`,
-    `- ${code('RASTER_WORKER_NATIVE_RESERVE_MB')}: ${RASTER_WORKER_NATIVE_RESERVE_MB}.`,
-    `- ${code('RASTER_WORKER_RESERVE_BYTES')}: ${RASTER_WORKER_RESERVE_BYTES}; memory reserved per worker derived from the V8 heap/stack ceiling plus native allowance.`, '',
-    '## API reference', '',
+  lines.push('', '## API reference', '',
     'The checked-in [OpenAPI document](reference/openapi.json) is generated from the [route table](../apps/api/src/routes.ts); the Worker serves it at `/openapi.json` and interactively at `/docs`.', '');
   for (const [path, operations] of entries(api.paths)) for (const method of Object.keys(operations).sort()) {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }
   // `lateAfterHours`: past this cycle age a run is late (the chip warns, Auto ranks it behind fresh ones), the threshold monitoring alerts on.
-  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring }) => ({ modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours }));
+  const tailStep = (hours: readonly number[]) => {
+    const i = hours.findIndex((hour, idx) => idx > 0 && hour - hours[idx - 1]! > 1);
+    return i > 0 ? { tail: [hours[i - 1]!, hours[i]! - hours[i - 1]!] as const } : {};
+  };
+  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring, frameHours, forcingModel }) => ({
+    modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours, ...tailStep(frameHours),
+    ...(forcingModel ? { forcingModel } : {})
+  }));
   const lightningModels = PRODUCTS.filter(({ upstream }) => Object.hasOwn(Object(upstream.auxSurface), 'lightningThreat')).map(({ modelId }) => modelId);
   return {
     'docs/reference.md': `${lines.join('\n')}\n`,

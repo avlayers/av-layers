@@ -29,7 +29,7 @@ it('requires whole-domain terrain before writing a plan or opening the provider'
 });
 it('pins the serialized sparse terrain and validates its arrays before acquisition', async () => {
   const options = await fixture(), wholeDomain = await syntheticWholeDomain(options.out, product);
-  await createBuildPlan({ ...options, wholeDomain });
+  await createBuildPlan({ ...options, wholeDomain, numericWind: true });
   const plan = await readBuildPlan(join(options.out, 'plan.json'));
   expect(plan.wholeDomain.terrain).toEqual(wholeDomain.terrain);
   const read = vi.spyOn(localFiles, 'readLocalFile');
@@ -39,7 +39,7 @@ it('pins the serialized sparse terrain and validates its arrays before acquisiti
 });
 it('fails a corrupted staged sidecar before opening weather acquisition', async () => {
   const options = await fixture(), wholeDomain = await syntheticWholeDomain(options.out, product);
-  const plan = await createBuildPlan({ ...options, wholeDomain });
+  const plan = await createBuildPlan({ ...options, wholeDomain, numericWind: true });
   const path = join(options.out, wholeDomain.terrain.key.replace('manifest.json', 'valid-0.u8'));
   const bytes = await readFile(path); bytes[0] ^= 1;
   await writeFile(path, bytes);
@@ -48,8 +48,13 @@ it('fails a corrupted staged sidecar before opening weather acquisition', async 
 });
 it('rejects a changed pinned reference before opening weather acquisition', async () => {
   const options = await fixture(), wholeDomain = await syntheticWholeDomain(options.out, product);
-  const plan = await createBuildPlan({ ...options, wholeDomain });
+  const plan = await createBuildPlan({ ...options, wholeDomain, numericWind: true });
   plan.wholeDomain.terrain.sha256 = 'f'.repeat(64);
   await expect(buildShard({ ...options, plan, shard: 0 })).rejects.toThrow('recipe or source revision changed');
+  expect(options.open).not.toHaveBeenCalled();
+});
+it('rejects planning without numeric map-data when no raster layers are rendered', async () => {
+  const options = await fixture(), wholeDomain = await syntheticWholeDomain(options.out, product);
+  await expect(createBuildPlan({ ...options, wholeDomain, numericWind: false })).rejects.toThrow('require numeric map-data');
   expect(options.open).not.toHaveBeenCalled();
 });

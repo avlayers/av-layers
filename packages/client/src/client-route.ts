@@ -1,30 +1,37 @@
-import { sampleStatusName, STAR_RATING_LAYER_IDS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
-import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
+import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
+import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
-import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
+import { gridSpacingM, nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
-import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour } from './client-assessment.ts';
+import { assessHour, checkedHour, type Advisory } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
+
+/** Sub-hazard weather or wind star cap surfaced on a route sample (`<= 2★` for wind/gusts, or `rain`). */
+export type RouteWeatherCap = 'rain' | 'gusts' | 'wind-low' | 'wind-aloft';
 
 /** One route sample at its hour; null where the hour lacks a value. */
 export interface RouteSampleValues {
   /** False when the lift top is unavailable or outside the domain: no data, drawn grey. */
   readonly covered: boolean;
   readonly noLift: boolean;
+  /** Sun is down at this hour (`factor === 'night'`). */
+  readonly night: boolean;
   readonly liftMslM: number | null;
   readonly liftAglM: number | null;
   /** Convective velocity w*, as the Windgram reads it. */
   readonly wStarMps: number | null;
-  /** Peak net paraglider climb of the Windgram's dome: Lenschow peak of w* less the 1.2 m/s sink; null at or below zero. */
+  /** Peak net paraglider climb of the Windgram's dome (`cappedPeakNetClimbMps`): Lenschow peak of w* below cloud base less the 1.2 m/s sink; null at or below zero. */
   readonly climbMps: number | null;
   /** Cloud base where the column forms cumulus, is capped by cloud or spreads out, else null. */
   readonly cloudBaseM: number | null;
   /** The sky spreads out (stratocumulus under the inversion), shading the ground and weakening thermals. */
   readonly overdeveloped: boolean;
+  /** Corroborated low cloud deck caps the hour (`HourAssessment.lowCloud`). */
+  readonly lowCloud: boolean;
   /** Parcel thermal top and surface condensation level, m MSL: the dome's depth and cap, as the Windgram reads them. */
   readonly thermalTopM: number | null;
   readonly lclM: number | null;
@@ -36,6 +43,12 @@ export interface RouteSampleValues {
    * when its reason is unreadable), `hazard-data-missing` without a complete rating, or null.
    */
   readonly hazard: StarFactor | 'unknown' | null;
+  /** Non-hazard advisories from `assessHour` (`unstable`, `storm-risk`, `wet`). */
+  readonly advisories: readonly Advisory[];
+  /** Sub-hazard rain or wind/gust star cap from `assessHour` (`rain`, or `gusts` / `wind-low` / `wind-aloft` at `<= 2★`), else null. */
+  readonly weatherCap?: RouteWeatherCap | null;
+  /** True when `checkedHour` is not `'clear'` on a non-hazard sample (e.g. packed inputs omitting gust/CAPE, missing storm-level, or pre-v8 wind checks). */
+  readonly hazardChecksIncomplete?: boolean;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -54,17 +67,32 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
+  const hazardChecksIncomplete = hazard === null && checkedHour(hour) !== 'clear';
+  const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
+  const baseM = cloudBaseM(read('surface-lcl-msl'), support);
+  const precipMmHr = read('precip-rate');
+  const nativeGrid = build?.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
+  const rainCapMmHr = nativeGrid && gridSpacingM(nativeGrid) <= 4_500 ? 0.3 : 0.5;
+  const weatherCap: RouteWeatherCap | null =
+    hour.status !== 'valid' ? null
+      : (hour.factor === 'rain' && hour.stars !== null && hour.stars <= 2)
+        || hour.advisories.includes('wet')
+        || (precipMmHr !== null && precipMmHr >= rainCapMmHr) ? 'rain'
+      : (hour.factor === 'gusts' || hour.factor === 'wind-low' || hour.factor === 'wind-aloft') && hour.stars !== null && hour.stars <= 2 ? hour.factor
+      : null;
   return {
-    covered: msl?.status === 'valid' || noLift, noLift,
-    liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
+    covered: msl?.status === 'valid' || noLift, noLift, night: hour.factor === 'night',
+    liftMslM, liftAglM,
     wStarMps: noLift ? null : wStar,
-    climbMps: noLift ? null : peakNetClimbMps(wStar),
-    cloudBaseM: cloudBaseM(read('surface-lcl-msl'), support),
-    overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
+    climbMps: noLift ? null : cappedPeakNetClimbMps(wStar, liftMslM, liftAglM, baseM),
+    cloudBaseM: baseM,
+    overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0 || hour.factor === 'spreading-out',
+    lowCloud: hour.lowCloud,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard,
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories, weatherCap,
+    ...(hazardChecksIncomplete ? { hazardChecksIncomplete: true } : {}),
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
-    lowCloudPercent: read('cloud-cover-low'), precipMmHr: read('precip-rate')
+    lowCloudPercent: read('cloud-cover-low'), precipMmHr
   };
 }
 
@@ -83,7 +111,18 @@ interface Neighbour { readonly pack: string; readonly index: number; readonly ro
 type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
-const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();
+const dayPlans = new WeakMap<object, Map<string, { day: number; frame: number }>>();
+const offsets = new WeakMap<readonly (string | number)[], Map<string | number, number>>();
+
+function offset(items: readonly (string | number)[], item: string | number) {
+  let index = offsets.get(items);
+  if (!index) {
+    index = new Map();
+    for (let i = items.length - 1; i >= 0; i--) index.set(items[i]!, i);
+    offsets.set(items, index);
+  }
+  return index.get(item) ?? -1;
+}
 
 /** The packs `points` need and where each point reads in them; a point with a null frame or off the grid reads nothing. */
 export function routePackReads(build: PinnedBuild, points: readonly { lat: number; lon: number; frame: string | null }[]): { reads: RoutePackRead[]; packs: RoutePackKey[] } {
@@ -91,14 +130,25 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
   if (!grid) return { reads: points.map(() => null), packs: [] };
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  const { width, height } = grid, frames = renderedFrames(build.manifest), frameIds = frames.map(frame => frame.id);
+  const { width, height } = grid;
   let days = dayPlans.get(build.manifest);
-  if (!days) dayPlans.set(build.manifest, days = routePackDays(frames, grid));
+  if (!days) {
+    const frames = renderedFrames(build.manifest);
+    days = new Map();
+    for (const [day, [first, count]] of routePackDays(frames, grid).entries()) {
+      for (let frame = 0; frame < count; frame++) days.set(frames[first + frame]!.id, { day, frame });
+    }
+    dayPlans.set(build.manifest, days);
+  }
+  const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
   const reads = points.map(point => {
-    const frameIndex = point.frame === null ? -1 : frameIds.indexOf(point.frame), at = frameIndex < 0 ? null : geometry?.geographicToGrid(point.lat, point.lon);
+    if (point.frame === null) return null;
+    const slot = days.get(point.frame);
+    if (!slot) return null;
+    const { day, frame } = slot, at = geometry?.geographicToGrid(point.lat, point.lon);
     if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
     const x = grid.wrapLongitude ? ((at.x % width) + width) % width : at.x;
-    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0, day = days.findIndex(([first, count]) => frameIndex < first + count);
+    const i0 = Math.floor(x), j0 = Math.floor(at.y), fx = x - i0, fy = at.y - j0;
     const neighbours: Neighbour[] = [];
     // The cells and weights `planSample` takes.
     for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
@@ -109,30 +159,54 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
       neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
     }
-    const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
     const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
     const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
-    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame!, nativeCell: donor?.index ?? null };
+    return { neighbours, frame, frameId: point.frame, nativeCell: donor?.index ?? null };
   });
   return { reads, packs: [...packs.values()] };
 }
 
 /**
  * The route values at `read` from loaded `packs`, reduced from the cells around it as `/samples` reduces them; null
- * when it reads nothing or a pack is missing.
+ * unless every neighbour has the pinned build and frame.
  */
 export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>): RouteSampleValues | null {
-  if (!read || read.neighbours.some(n => !packs.has(n.pack))) return null;
+  return packValues(build, read, packs, ROUTE_LAYERS);
+}
+
+const HAZARD_LAYERS = ['usable-lift-msl', ...ROUTE_NATIVE_LAYERS, 'precip-rate', 'usable-lift-agl'] as const;
+
+/** Crossed cells need coverage and hazards only. The flight profile still reads wind, climb and ceiling. */
+export function routePackHazardValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>) {
+  return packValues(build, read, packs, HAZARD_LAYERS);
+}
+
+function packValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>, wanted: readonly LayerId[]): RouteSampleValues | null {
+  if (!read?.neighbours.length) return null;
+  const frame = read.frame, fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
+  let nativeDonors = false, legacy = false;
+  for (const neighbour of read.neighbours) {
+    const pack = packs.get(neighbour.pack);
+    if (pack?.buildId !== build.manifest.buildId || pack.frames[frame] !== read.frameId) return null;
+    if (fine && pack.version === 2) nativeDonors = true;
+    if (fine && pack.version === 1) legacy = true;
+  }
   const layers: Record<string, FrameSampleLayer> = {};
-  for (const layer of ROUTE_LAYERS) {
+  for (const layer of wanted) {
+    // An AGL no-lift flag still establishes coverage where MSL is missing.
+    if (wanted === HAZARD_LAYERS && layer === 'usable-lift-agl') {
+      const msl = layers['usable-lift-msl']?.status;
+      if (msl === 'valid' || msl === 'no-usable-lift') continue;
+    }
     let neighbours = read.neighbours;
-    const categorical = (STAR_RATING_LAYER_IDS as readonly string[]).includes(layer), fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
-    if (categorical && fine && read.neighbours.some(n => packs.get(n.pack)?.version === 2)) {
+    const categorical = (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer);
+    if (categorical && nativeDonors) {
       for (const neighbour of read.neighbours) {
-        const pack = packs.get(neighbour.pack)!, native = pack.native, cell = read.nativeCell === null ? -1 : native?.cells.indexOf(read.nativeCell) ?? -1;
-        const l = native?.layers.indexOf(layer) ?? -1;
-        if (!native || cell < 0 || l < 0 || pack.frames[read.frame] !== read.frameId) continue;
-        const i = (l * pack.frames.length + read.frame) * native.cells.length + cell, raw = native.values[i]!;
+        const pack = packs.get(neighbour.pack)!, native = pack.native;
+        if (!native || read.nativeCell === null) continue;
+        const cell = offset(native.cells, read.nativeCell), l = offset(native.layers, layer);
+        if (cell < 0 || l < 0) continue;
+        const i = (l * pack.frames.length + frame) * native.cells.length + cell, raw = native.values[i]!;
         let sample;
         try { sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
         catch { continue; }
@@ -145,9 +219,9 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
       neighbours = [{ ...nearest, weight: 1 }];
     }
     const cells = neighbours.map(n => {
-      const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer);
-      if (l < 0 || pack.frames[read.frame] !== read.frameId) return null;
-      const i = (l * pack.frames.length + read.frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
+      const pack = packs.get(n.pack)!, l = offset(pack.layers, layer);
+      if (l < 0) return null;
+      const i = (l * pack.frames.length + frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
       return { flags: pack.flags[i]!, value: raw === ROUTE_PACK_NULL ? NaN : raw / pack.scales[l]! };
     });
     if (cells.some(cell => !cell)) continue;
@@ -158,6 +232,8 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   }
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
-  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
+  if (legacy) {
+    return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [], weatherCap: null };
+  }
   return value;
 }

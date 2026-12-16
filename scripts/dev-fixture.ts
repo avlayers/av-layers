@@ -8,8 +8,9 @@ import { syntheticProvider } from './fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from './fixtures/whole-domain.js';
 import { previewBuild } from './sample-preview.js';
 
-export async function generateOfflineFixture(out: string, now = Date.now()): Promise<string> {
-  const product = OFFLINE_PRODUCT, cycle = new Date(Math.floor(now / 3600000) * 3600000).toISOString();
+export async function generateOfflineFixture(out: string, now = Date.now(), frameHours?: readonly number[]): Promise<string> {
+  const product = frameHours ? { ...OFFLINE_PRODUCT, frameHours: [...frameHours] } : OFFLINE_PRODUCT;
+  const cycle = new Date(Math.floor(now / 3600000) * 3600000).toISOString();
   const mask: CoverageMask = denseFixtureMask(product, product.grid);
   const provider = syntheticProvider(product.grid, { id: 'synthetic-offline', provider: 'SYNTHETIC offline fixture; not weather data', cycle,
     intervalHours: product.intervalHours, edit(frame, hour) {

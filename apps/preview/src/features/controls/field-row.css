@@ -1,27 +1,31 @@
 @layer features {
+  .layer-picker, .row-toggle {
+    height: 40px;
+    border: 1px solid var(--av-border);
+    border-radius: 9px;
+    background: var(--av-surface-glass);
+    box-shadow: var(--av-shadow-card);
+  }
   .layer-picker {
     display: flex;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
     padding: 3px;
-    border: 1px solid var(--av-border);
-    border-radius: 7px;
-    background: var(--av-surface-subtle);
-    box-shadow: var(--av-shadow-card);
   }
   .layer-picker :focus-visible { outline-offset: var(--av-focus-inset); }
   .layer-button {
-    position: relative;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
     border: 1px solid transparent;
     border-radius: 5px;
     background: transparent;
     color: var(--av-text-control);
-    min-height: 28px;
-    padding: 4px 7px 6px;
-    font-size: 11px;
+    min-width: 44px;
+    height: 32px;
+    padding: 0 8px 3px;
+    font-size: 0.69rem;
     font-weight: 650;
     white-space: nowrap;
     cursor: pointer;
@@ -29,25 +33,22 @@
   }
   .field-ramp {
     position: absolute;
-    left: 6px;
-    right: 6px;
-    bottom: 2px;
+    inset: auto 9px 3px;
     height: 2.5px;
     border-radius: var(--av-radius-pill);
     background: var(--swatch-bg);
     opacity: 0.55;
   }
-  .layer-button:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  .layer-button[aria-pressed="true"] {
+  .layer-button:hover:not([aria-pressed="true"]), .row-toggle:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  .layer-button[aria-pressed="true"], .row-toggle[aria-pressed="true"] {
     background: var(--av-accent);
     border-color: var(--av-accent-border);
     color: var(--av-accent-on);
-    box-shadow: var(--av-shadow-raised);
   }
+  .layer-button[aria-pressed="true"] { box-shadow: var(--av-shadow-raised); }
   .layer-button[aria-pressed="true"] .field-ramp { opacity: 1; box-shadow: 0 0 0 1px var(--av-ramp-edge); }
   /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
-  .layer-button[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
-  .layer-button[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .layer-button[data-elsewhere]:not([aria-pressed="true"]), .more-field[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
 
   /* Hover / long-press card for a Field */
   .topbar-hover-card {
@@ -74,7 +75,7 @@
     gap: 6px;
   }
   .hover-card-title {
-    font-size: 11.5px;
+    font-size: 0.72rem;
     font-weight: 700;
   }
   .hover-card-kbd {
@@ -82,13 +83,13 @@
     padding: 1px 4px;
     border-radius: 3px;
     color: var(--av-text-soft);
-    font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: 0.59rem ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   /* A key means nothing on a phone. */
   @media (pointer: coarse) { .hover-card-kbd { display: none; } }
   .hover-card-detail {
     margin: 0;
-    font-size: 10.5px;
+    font-size: 0.66rem;
     line-height: 1.32;
     color: var(--av-text-muted);
   }
@@ -98,18 +99,10 @@
    * size in every state, so nothing beside it moves. Desktop: in the top bar. Phone: one row above the dock.
    */
   .field-row { position: relative; display: flex; align-items: center; gap: 6px; }
-  .field-row .layer-picker { height: 40px; padding: 3px; gap: 2px; border-radius: 9px; background: var(--av-surface-glass); }
-  .field-row .layer-button { justify-content: center; min-width: 44px; height: 32px; min-height: 32px; padding: 0 8px 3px; }
-  .field-row .field-ramp { left: 9px; right: 9px; bottom: 3px; }
   .row-toggle {
-    display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0;
-    border: 1px solid var(--av-border); border-radius: 9px; list-style: none;
-    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
+    display: grid; place-items: center; flex: none; width: 40px; padding: 0; list-style: none;
     color: var(--av-text-muted); cursor: pointer;
   }
-  /* On reads the same everywhere: the accent fill a selected Field has. */
-  .row-toggle:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
-  .row-toggle[aria-pressed="true"] { border-color: var(--av-accent-border); background: var(--av-accent); color: var(--av-accent-on); }
   .row-toggle[aria-busy="true"] svg { opacity: 0.6; animation: row-loading 0.9s ease-in-out infinite alternate; }
   .row-toggle[aria-disabled="true"], .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
   @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
@@ -117,10 +110,9 @@
   /* An open menu lies over the model chip and its shadow. */
   .field-row:has(> [open]) { z-index: var(--av-z-open); }
   .more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
-  .field-row-card { top: calc(100% + 6px); }
   /* A download that stopped short marks ⋯ until it is retried. */
   .packs-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border: 2px solid var(--av-surface-popover); border-radius: 50%; background: var(--av-text-warn); }
-  .packs-row-state { color: var(--av-accent); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .packs-row-state { color: var(--av-accent); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
   [data-tone] > .packs-row-state { color: var(--av-text-warn); }
 
   /* ⋯ drops down from its right edge toward the map, stopping above the dock; on a phone it opens upward from the row. */
@@ -131,7 +123,7 @@
   .more-row {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
     border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
-    color: var(--av-text-strong); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer;
+    color: var(--av-text-strong); font-size: 0.81rem; font-weight: 650; text-align: left; cursor: pointer;
   }
   .more-row:last-child { border-bottom: 0; }
   .more-about > summary { list-style: none; }
@@ -141,18 +133,16 @@
   /* An expert Field: a Field segment inside ⋯, pressed with the accent fill, above a divider. */
   .more-field { width: calc(100% + 12px); margin: 4px -6px 0; padding: 0 6px; border-bottom: 0; border-radius: 7px; }
   .more-field[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-  .more-field[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
-  .more-field[data-elsewhere][aria-pressed="true"], .row-more[data-elsewhere], .row-toggle[data-elsewhere] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .layer-button[data-elsewhere][aria-pressed="true"], .more-field[data-elsewhere][aria-pressed="true"], .row-toggle[data-elsewhere] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .more-field-ramp { width: 56px; height: 6px; border-radius: var(--av-radius-pill); background: var(--swatch-bg); box-shadow: 0 0 0 1px var(--av-ramp-edge); }
   .more-divider { height: 1px; margin: 4px 0 0; background: var(--av-border); }
-  .row-more { position: relative; }
-  .row-more .field-ramp { left: 9px; right: 9px; bottom: 5px; opacity: 1; }
+  .row-more .field-ramp { bottom: 5px; opacity: 1; }
   /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
   .more-row[data-idle] { color: var(--av-text-muted); }
   .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
   .more-choices button, .more-pause {
     height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;
-    color: var(--av-text); font-size: 12px; font-weight: 650; cursor: pointer;
+    color: var(--av-text); font-size: 0.75rem; font-weight: 650; cursor: pointer;
   }
   /* Touching choices and swatches 4 px apart split the gap; the ends pad outward. */
   .more-choices > :not(:first-child)::before { left: 0; }
@@ -168,10 +158,10 @@
   .more-swatch[data-ink="dark"][aria-pressed="true"]::after { border-color: var(--av-ink); filter: none; }
   @media (max-width: 760px) {
     .field-row { gap: 4px; }
-    .field-row .layer-picker { flex: 1 1 auto; min-width: 0; height: 44px; }
-    .field-row .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
-    .field-row .layer-button[data-field="star-rating"] { flex: 0.8 1 0; min-width: 0; }
-    .field-row .row-toggle { width: 40px; height: 44px; }
+    .layer-picker, .row-toggle { height: 44px; }
+    .layer-picker { flex: 1 1 auto; min-width: 0; }
+    .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
+    .layer-button[data-field="star-rating"] { flex-grow: .8; }
   }
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     /* The row sits above the dock; the card, the Windgram and the map's corner controls sit above the row. */
@@ -199,19 +189,20 @@
     .more-pop { max-height: calc(100dvh - var(--row-clearance) - 8px - var(--topbar-clearance, 58px)); }
   }
   @media (max-width: 400px) {
-    .field-row .row-toggle { width: 36px; }
+    .row-toggle { width: 36px; }
   }
   /* About, inside ⋯ (about.tsx). */
-  .about { padding: 6px 0 8px; font-size: 12px; color: var(--av-text); }
+  .about { padding: 6px 0 8px; font-size: 0.75rem; color: var(--av-text); }
   .about p { margin: 0; }
-  .about-models { width: 100%; margin: 6px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  .about-models th, .about-models td { padding: 1px 0; text-align: left; font-weight: 400; }
-  .about-models th { padding-right: 8px; font-weight: 650; white-space: nowrap; }
-  .about-models td:last-child { padding-left: 6px; text-align: right; white-space: nowrap; }
+  .about-models { margin: 6px 0; font-variant-numeric: tabular-nums; }
+  .about-models :is(th, td) { padding: 1px 0; }
+  .about-models th { padding-right: 8px; }
+  .about-models td:last-child { padding-left: 6px; text-align: right; }
   .about-sources { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0 0 8px; }
   .about-sources dt { color: var(--av-text-muted); }
   .about-sources dd { margin: 0; }
   .about a { color: inherit; }
+  .about-clear { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
   .about-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .about-links a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 650; }
 }

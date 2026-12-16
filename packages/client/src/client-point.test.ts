@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './client-api';
-import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
+import { MAX_POINT_RESPONSE_BYTES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, estimateProfileResponseBytes, manifestV5Schema, maxProfileFrames } from '@av/contracts';
 import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windLayout } from '@av/contracts/wind-data';
 import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
@@ -198,6 +198,96 @@ describe('cached point forecast pages', () => {
     expect(fineFrames).toEqual(['f001', 'f002']);
   });
 
+  it.each(['sample-first', 'profile-first'] as const)('keeps bilinear /sample 10 m wind and gust over single-donor /profile scalars (%s) with zero extra requests', async order => {
+    const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
+    const sampleGate = deferred(), profileGate = deferred();
+    const { fetchImpl, api } = pointApi(build, async url => {
+      if (isPath(url, '/sample')) {
+        if (order === 'profile-first') await sampleGate.promise;
+        const payload = fixturePointSample(build, String(url));
+        for (const frame of payload.frames) {
+          // 4-donor bilinear southerly 8.5 km/h (v = +2.36 m/s) and blended gust 29.79 km/h (8.275 m/s)
+          frame.layers['wind-10m-u'] = { value: 0, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+          frame.layers['wind-10m-v'] = { value: 2.36, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+          frame.layers['wind-gust-10m'] = { value: 29.79 / 3.6, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+        }
+        return body(payload);
+      }
+      if (isPath(url, '/profile')) {
+        if (order === 'sample-first') await profileGate.promise;
+        const payload = fixturePointFetch(build, String(url)) as { frames: Array<{ layers: Record<string, unknown>; derived?: Record<string, unknown> }> };
+        for (const frame of payload.frames) {
+          // Single-donor northerly 14.4 km/h (v = -4 m/s) and 37.8 km/h (10.5 m/s) gust
+          frame.layers['wind-10m-u'] = { value: 0, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['wind-10m-v'] = { value: -4, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['wind-gust-10m'] = { value: 10.5, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          if (frame.derived) { frame.derived.wind10mSpeedMps = 4; frame.derived.wind10mDirDeg = 0; }
+        }
+        return body(payload);
+      }
+      return undefined;
+    });
+    const pending = api.pointSeries(build, point).load('day', undefined, { frameId: 'f001' });
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(2));
+    sampleGate.resolve();
+    profileGate.resolve();
+    const series = await pending;
+    const sampleUrls = fetchImpl.mock.calls.map(([input]) => new URL(String(input))).filter(url => isPath(url, '/sample'));
+    expect(sampleUrls).toHaveLength(2);
+    expect(sampleUrls[0]!.searchParams.get('layers')!.split(',')).toEqual(expect.arrayContaining(['usable-lift-msl', 'usable-lift-agl', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'thermal-velocity', 'surface-lcl-msl']));
+    for (const frame of series.frames) {
+      expect(frame.layers['wind-10m-v']).toMatchObject({ value: 2.36, interpolated: true });
+      expect(frame.layers['wind-gust-10m']!.value).toBeCloseTo(29.79 / 3.6, 6);
+      // Single-donor vertical profile column and derived diagnostics stay intact for Windgram/Sounding.
+      expect(frame.profile?.status).toBe('valid');
+      expect(frame.derived?.wind10mSpeedMps).toBe(4);
+    }
+  });
+
+  it.each(['sample-first', 'profile-first'] as const)('keeps bilinear /sample thermal-velocity and surface-lcl-msl over single-donor /profile scalars (%s) while preserving native profile diagnostics (#865)', async order => {
+    const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
+    const sampleGate = deferred(), profileGate = deferred();
+    const { fetchImpl, api } = pointApi(build, async url => {
+      if (isPath(url, '/sample')) {
+        if (order === 'profile-first') await sampleGate.promise;
+        const payload = fixturePointSample(build, String(url));
+        for (const frame of payload.frames) {
+          frame.layers['usable-lift-msl'] = { value: 2600, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-fine' };
+          frame.layers['usable-lift-agl'] = { value: 1100, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-fine' };
+          frame.layers['thermal-velocity'] = { value: 2.35, status: 'valid', support: SUPPORT_CUMULUS, interpolated: true, surfaceId: 'gfs-native' };
+          frame.layers['surface-lcl-msl'] = { value: 2420.4, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+        }
+        return body(payload);
+      }
+      if (isPath(url, '/profile')) {
+        if (order === 'sample-first') await profileGate.promise;
+        const payload = fixturePointFetch(build, String(url)) as { frames: Array<{ layers: Record<string, unknown>; derived?: Record<string, unknown> }> };
+        for (const frame of payload.frames) {
+          // Single-donor nearest cell differs in w*, cloud support flags, and LCL.
+          frame.layers['thermal-velocity'] = { value: 2.95, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['surface-lcl-msl'] = { value: 2470.7, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['bl-mean-wind-u'] = { value: -5, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['bl-mean-wind-v'] = { value: 0, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+        }
+        return body(payload);
+      }
+      return undefined;
+    });
+    const pending = api.pointSeries(build, point).load('day', undefined, { frameId: 'f001' });
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(2));
+    sampleGate.resolve();
+    profileGate.resolve();
+    const series = await pending;
+    for (const frame of series.frames) {
+      expect(frame.layers['thermal-velocity']).toMatchObject({ value: 2.35, support: SUPPORT_CUMULUS, interpolated: true });
+      expect(frame.layers['surface-lcl-msl']).toMatchObject({ value: 2420.4, interpolated: true });
+      // Native profile column, derived vertical diagnostics, and BL-mean wind stay intact.
+      expect(frame.profile?.status).toBe('valid');
+      expect(frame.derived?.effectiveCloudLimitM).toBe(2800);
+      expect(frame.layers['bl-mean-wind-u']).toMatchObject({ value: -5, interpolated: false });
+    }
+  });
+
   it('publishes the selected hour before the remaining 23-frame page and reuses the complete range', async () => {
     const { build, fetchImpl, loader } = setup(), selected = build.manifest.frames[19].id, gate = deferred();
     const updates: PointSeries[] = [], totals: number[] = [];
@@ -284,6 +374,135 @@ describe('cached point forecast pages', () => {
     expect(profilePages[0]).toEqual(['f001']);
     expect(profilePages.flat().sort()).toEqual(build.manifest.frames.map(frame => frame.id).sort());
     expect(series.frames).toHaveLength(72);
+  });
+
+  it('coalesces parallel profile pages into incremental progress before a delayed trailing 24-frame page resolves', async () => {
+    const build = outlookPointBuild({ profiles: true }), tailGate = deferred();
+    const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
+    const { loader } = pointApi(build, async url => {
+      if (isPath(url, '/profile') && url.searchParams.get('frame')!.split(',').length === 24) await tailGate.promise;
+      return undefined;
+    });
+    const onProgress = progress();
+    const pending = loader.load('forecast', undefined, { frameId: 'f001', onProgress });
+    try {
+      await vi.waitFor(() => expect(profiledCount(onProgress.mock.lastCall?.[0])).toBe(48));
+      const [intermediate, total, loading] = onProgress.mock.lastCall!;
+      expect([profiledCount(intermediate), total, loading]).toEqual([48, 72, true]);
+      // The 7 completed rest pages coalesce instead of firing 7 separate incremental callbacks.
+      const restProfileUpdates = onProgress.mock.calls.filter(([series, , isLoading]) => isLoading && profiledCount(series) > 1);
+      expect(restProfileUpdates).toHaveLength(1);
+    } finally {
+      tailGate.resolve();
+    }
+    const series = await pending;
+    expect(profiledCount(series)).toBe(72);
+    expect(onProgress.mock.lastCall).toEqual([series, 72, false]);
+  });
+
+  it('retains partial parallel profile pages on trailing page failure and retries only the failed page', async () => {
+    const build = outlookPointBuild({ profiles: true }), tailGate = deferred();
+    let failTail = true;
+    const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
+    const { fetchImpl, loader } = pointApi(build, async url => {
+      if (isPath(url, '/profile') && url.searchParams.get('frame')!.split(',').length === 24) {
+        if (failTail) {
+          await tailGate.promise;
+          return new Response(null, { status: 429 });
+        }
+      }
+      return undefined;
+    });
+    const onProgress = progress();
+    const pending = expect(loader.load('forecast', undefined, { frameId: 'f001', onProgress })).rejects.toMatchObject({ status: 429 });
+    try {
+      await vi.waitFor(() => expect(profiledCount(onProgress.mock.lastCall?.[0])).toBe(48));
+      expect(onProgress.mock.lastCall![2]).toBe(true);
+    } finally {
+      tailGate.resolve();
+    }
+    await pending;
+    const [partial, total, loading] = onProgress.mock.lastCall!;
+    expect([profiledCount(partial), total, loading]).toEqual([48, 72, false]);
+
+    failTail = false;
+    const beforeRetry = fetchImpl.mock.calls.length;
+    const recovered = await loader.load('forecast', undefined, { frameId: 'f001' });
+    expect(profiledCount(recovered)).toBe(72);
+    const retryUrls = fetchImpl.mock.calls.slice(beforeRetry).map(([input]) => new URL(String(input)));
+    expect(retryUrls).toHaveLength(1);
+    expect(isPath(retryUrls[0]!, '/profile')).toBe(true);
+    expect(retryUrls[0]!.searchParams.get('frame')!.split(',')).toHaveLength(24);
+  });
+
+  it('prioritizes visible-day profile pages around the selected frame in the parallel wave', async () => {
+    const build = outlookPointBuild({ profiles: true }), profilePages: string[][] = [];
+    const { loader } = pointApi(build, url => {
+      if (isPath(url, '/profile')) profilePages.push(url.searchParams.get('frame')!.split(','));
+      return undefined;
+    });
+    const series = await loader.load('forecast', undefined, { frameId: 'f048' });
+    expect(series.frames).toHaveLength(72);
+    expect(profilePages[0]).toEqual(['f048']);
+    // Pages touching f048's ±12 h window (f036..f060) dispatch before day-1 (f001..f024) and the trailing outlook page.
+    const restPages = profilePages.slice(1);
+    const firstNonVisible = restPages.findIndex(page => page.includes('f001'));
+    expect(firstNonVisible).toBeGreaterThan(0);
+    expect(restPages.slice(0, firstNonVisible).flat()).toEqual(expect.arrayContaining(['f036', 'f045', 'f051', 'f060']));
+  });
+
+  it('preserves selectedLiftPending precedence and aborts coalesced profile progress cleanly on point change', async () => {
+    const build = outlookPointBuild({ profiles: true }), liftGate = deferred(), tailGate = deferred();
+    const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
+    let fastProfilesDone = 0;
+    const { loader } = pointApi(build, async url => {
+      if (isPath(url, '/sample', 'f001')) { await liftGate.promise; return undefined; }
+      if (isPath(url, '/profile')) {
+        if (url.searchParams.get('frame')!.split(',').length === 24) { await tailGate.promise; return undefined; }
+        fastProfilesDone++;
+      }
+      return undefined;
+    });
+    const onProgress = progress();
+    const pending = loader.load('forecast', undefined, { frameId: 'f001', onProgress });
+    try {
+      await vi.waitFor(() => expect(fastProfilesDone).toBe(8));
+      await new Promise(resolve => setTimeout(resolve, 80));
+      // Coalesce timer elapsed, but selected lift is still pending so no progress fires.
+      expect(onProgress).not.toHaveBeenCalled();
+      liftGate.resolve();
+      await vi.waitFor(() => expect(onProgress).toHaveBeenCalled());
+      const [firstUpdate, total, loading] = onProgress.mock.calls[0]!;
+      expect([profiledCount(firstUpdate), total, loading]).toEqual([48, 72, true]);
+      expect(firstUpdate.frames[0]?.layers['usable-lift-agl']?.value).toBe(500);
+    } finally {
+      liftGate.resolve();
+      tailGate.resolve();
+    }
+    expect(profiledCount(await pending)).toBe(72);
+
+    // Aborting on point change before the coalesce timer fires emits no stale progress.
+    const abortTailGate = deferred();
+    let abortFastProfiles = 0;
+    const { loader: abortLoader } = pointApi(build, async (url, init) => {
+      if (isPath(url, '/profile')) {
+        if (url.searchParams.get('frame')!.split(',').length === 24) {
+          await Promise.race([abortTailGate.promise, untilAbort(init).catch(() => undefined)]);
+          init?.signal?.throwIfAborted();
+          return undefined;
+        }
+        abortFastProfiles++;
+      }
+      return undefined;
+    });
+    const abortProgress = progress();
+    const abortPending = expect(abortLoader.load('forecast', undefined, { frameId: 'f001', onProgress: abortProgress })).rejects.toThrow();
+    await vi.waitFor(() => expect(abortFastProfiles).toBe(8));
+    const callsBeforeDispose = abortProgress.mock.calls.length;
+    abortLoader.dispose();
+    await abortPending;
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(abortProgress).toHaveBeenCalledTimes(callsBeforeDispose);
   });
 
   it('prioritizes a late native hour and stops further progress after close', async () => {

@@ -123,6 +123,21 @@ describe('point map wind readout', () => {
     expect(test.sample).toHaveBeenCalledTimes(1);
   });
 
+  it('distinguishes below-terrain numeric wind from no-lift top-of-lift wind', async () => {
+    const test = await harness();
+    const stamp = expectedStamp(test.build, 'f003');
+    await test.feature.open(point);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 1000, sample: () => ({ u: null, v: null, status: 'no-lift' }) });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${stamp} · Below terrain`);
+
+    test.setWind({ build: test.build, frame: 'f003', height: 'lift', sample: () => ({ u: null, v: null, status: 'no-lift' }) });
+    test.feature.syncWind();
+    expect(test.publish.wind).toHaveBeenLastCalledWith(`Map wind · ${stamp} · No lift`);
+    test.feature.dispose();
+  });
+
   it('resolves civil site time across Yerevan, Virginia, Madrid, Boise, DST transitions, half-hour zones, point switches, and offshore UTC fallback', async () => {
     const frames = ['2026-07-15T12', '2026-11-01T05', '2026-11-01T06', '2026-03-08T06', '2026-03-08T07'].map((hour, index) => {
       const end = Date.parse(`${hour}:00:00.000Z`);

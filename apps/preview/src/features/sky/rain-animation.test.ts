@@ -77,6 +77,38 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
     expect(buildRainContourGeoJson(field).features.length).toBeGreaterThan(0);
   });
 
+  it('renders missing coverage distinct from dry 0 mm/h without bleeding a rain cuff across an invalid stripe', () => {
+    const size = 32;
+    const rates = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (x < 12) rates[y * size + x] = SQUALL_MMH;
+        else if (x < 18) rates[y * size + x] = Number.NaN;
+        else rates[y * size + x] = 0;
+      }
+    }
+    const field = precipFieldFromRates(rates, size, size, STORM, 'striped');
+    for (const theme of ['classic', 'slate'] as const) {
+      const cuff = new Uint8ClampedArray(size * size * 4);
+      expect(renderRainInnerVignetteRgba(field, themeOption(theme), cuff)).toBe(true);
+      // Wet edge adjacent to the invalid stripe gets no fake dry-boundary cuff.
+      expect(cuff[(16 * size + 11) * 4 + 3]).toBe(0);
+      // Invalid stripe has visible neutral hatch alpha (> 0), distinct from transparent dry cells (0).
+      expect(cuff[(16 * size + 15) * 4 + 3]!).toBeGreaterThan(0);
+      expect(cuff[(16 * size + 16) * 4 + 3]!).toBeGreaterThan(cuff[(16 * size + 15) * 4 + 3]!);
+      // Valid dry cells stay 100% transparent.
+      expect(cuff[(16 * size + 24) * 4 + 3]).toBe(0);
+    }
+    // Even an all-dry field with missing cells renders the missing region.
+    const dryWithHole = new Float32Array(16 * 16);
+    dryWithHole[8 * 16 + 8] = Number.NaN;
+    const dryField = precipFieldFromRates(dryWithHole, 16, 16, STORM, 'dry-hole');
+    const dryCuff = new Uint8ClampedArray(16 * 16 * 4);
+    expect(renderRainInnerVignetteRgba(dryField, themeOption('classic'), dryCuff)).toBe(true);
+    expect(dryCuff[(8 * 16 + 8) * 4 + 3]!).toBeGreaterThan(0);
+    expect(dryCuff[(0 * 16 + 0) * 4 + 3]).toBe(0);
+  });
+
   it('concentrates viewport spawn weight onto heavy convective cores and extracts shower/squall contours', () => {
     const rates = rateGrid(32, 6, 26, (x, y) => x >= 13 && x < 19 && y >= 13 && y < 19 ? SQUALL_MMH : LIGHT_MMH);
     const field = precipFieldFromRates(rates, 32, 32, STORM, 'storm'), dist = buildViewportSpawnDistribution(field, STORM);

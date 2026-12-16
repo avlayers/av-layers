@@ -21,7 +21,7 @@ const HTML_SINKS = {
 // `no-restricted-syntax` block over these files repeats it.
 const ZOD_NAMESPACE = {
   selector: ":matches(ImportDeclaration[source.value='zod'], ImportDeclaration[source.value='zod/mini'], ImportDeclaration[source.value='@av/contracts/zod'], ImportDeclaration[source.value='./zod.ts']) > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",
-  message: "Use import * as z from '@av/contracts/zod' in code the Worker or browser loads, or from 'zod' in batch and scripts."
+  message: "Use import * as z from '@av/contracts/zod' in code the Worker or browser loads, or from 'zod' in Node code."
 };
 
 export default tseslint.config(
@@ -35,7 +35,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['packages/**/*.{ts,tsx}', 'apps/api/**/*.ts', 'apps/batch/**/*.ts', 'scripts/**/*.ts'],
+    files: ['{apps,packages,scripts}/**/*.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE] }
   },
   {
@@ -67,6 +67,7 @@ export default tseslint.config(
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error',
+        ZOD_NAMESPACE,
         HTML_SINKS,
         {
           selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
@@ -94,15 +95,15 @@ export default tseslint.config(
   },
   {
     files: ['packages/windgram/src/**/*.ts'],
-    ignores: ['**/*.test.ts', 'packages/windgram/src/{point-panel-dom,point-windgram,windgram-dom,route-section,fixtures/gallery}.ts'],
+    ignores: ['**/*.test.ts', 'packages/windgram/src/{point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, HTML_SINKS, ...COPY_RULES] }
   },
   {
-    files: ['packages/windgram/src/{point-panel-dom,point-windgram,windgram-dom,route-section,fixtures/gallery}.ts'],
+    files: ['packages/windgram/src/{point-panel-dom,point-windgram,launch-deck,windgram-dom,route-section,fixtures/gallery}.ts'],
     rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {
     files: ['apps/preview/src/features/{timeline/timeline-view,wind/wind-controls,lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   }
 );

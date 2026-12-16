@@ -13,11 +13,17 @@ export interface RouteHost {
   /** Where the strip renders. */
   readonly root: HTMLElement;
   readonly store: PreviewStore;
-  readonly api: Pick<ApiClient, 'routePack'>;
+  readonly api: Pick<ApiClient, 'routePack'> & Partial<Pick<ApiClient, 'latest' | 'run' | 'sample' | 'samples'>>;
   /** Wind at several heights along the route. */
   readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */
-  snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  snap(at: { lat: number; lon: number }, zoom: number): At | null;
+  /** The known launch nearest `at` within `radiusM` metres (including catalog altitude when available). */
+  launch?(at: { lat: number; lon: number }, radiusM: number): At | null;
+  /** Resolves the IANA time zone for `(lat, lon)`, or null while the lookup chunk is still loading. */
+  zoneAt?(lat: number, lon: number): { readonly timeZone: string; readonly fallback: boolean } | null;
+  /** Resolves once `zoneAt` is ready to answer. */
+  readonly zoneReady?: Promise<void>;
   hint(text: string): void;
   /** A fresh route for the map in view: from the launch nearest its middle where one is in view. */
   fresh(): Turnpoint[];
@@ -29,6 +35,8 @@ export interface RouteHost {
   selectFrame(id: string): void;
   /** Opens the point card at `at`. */
   openPoint(at: { lat: number; lon: number }): void;
+  /** Inspect the selected leg, keeping the original endpoint coordinates. */
+  openGlide?(from: Turnpoint, to: Turnpoint): void;
   /** Closes the point card, if one is open. */
   closePoint(): void;
   /** Routes closed lately, newest first, without the one open. */
@@ -62,7 +70,7 @@ export interface RoutePlanner extends MapChannel {
   key(event: KeyboardEvent): boolean;
 }
 
-type At = { readonly lat: number; readonly lon: number; readonly name?: string };
+type At = { readonly lat: number; readonly lon: number; readonly name?: string; readonly altitude?: number };
 
 /** The route in the startup bundle: the Route button, **X**, the point card, links and Back reach the planner through it. */
 export interface RouteWiring {
@@ -77,8 +85,10 @@ export interface RouteWiring {
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   briefing(): RouteBriefing;
-  /** Follows a link or Back: opens `encoded` (fitting the map to it when `fit`), or closes the planner on null. */
-  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing): void;
+  /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
+  suspend(push?: boolean): (() => void) | undefined;
+  /** Opens a route or closes on null. A handoff pushes history only while its source still shows the same track. */
+  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, pushIfCurrent?: () => boolean): Promise<void> | void;
 }
 
 /** What the route session needs beyond the app context. */
@@ -90,6 +100,7 @@ export interface RouteSessionDeps {
   readonly launch: (at: { lat: number; lon: number }, radiusM: number) => At | null;
   readonly selectFrame: (id: string) => void;
   readonly openPoint: (at: { lat: number; lon: number }) => void;
+  readonly openGlide?: RouteHost['openGlide'];
   readonly closePoint: () => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;

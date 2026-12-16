@@ -2,28 +2,35 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ModelId } from '@av/contracts';
 import type { PublicationAuthority } from './authority.js';
-import { cleanup, rollback, type CleanupSummary } from './publication.js';
+import { cleanup, rollback, type CleanupSummary, type RecordedActivation } from './publication.js';
 import type { ObjectStorage } from './storage.js';
+import { storageReport, type StorageReport } from './storage-report.js';
+
+type ServingResult = 'verified' | 'slow' | 'superseded';
 
 export interface MaintenanceReceipt {
-  version: 1; action: 'rollback' | 'cleanup'; model: ModelId; targetBuildId?: string;
+  version: 1; action: 'rollback' | 'cleanup' | 'report'; model: ModelId; targetBuildId?: string;
   authority: PublicationAuthority; startedAt: string; updatedAt: string;
   status: 'running' | 'complete' | 'failed' | 'cancelled'; cancellationRequested: boolean;
   rollbackOutcome: 'not-applicable' | 'not-attempted' | 'unconfirmed' | 'confirmed';
-  summary: CleanupSummary | null; deletedObjects?: number; error?: string;
+  servingOutcome: 'not-applicable' | 'skipped' | 'failed' | ServingResult;
+  activation?: RecordedActivation;
+  summary: CleanupSummary | null; deletedObjects?: number; report?: StorageReport; error?: string;
 }
 
 /** One small atomic journal, including during signal handling; no queued asynchronous writes. */
 export async function maintenanceWorkflow(options: {
-  action: 'rollback' | 'cleanup'; model: ModelId; buildId?: string;
+  action: 'rollback' | 'cleanup' | 'report'; model: ModelId; buildId?: string;
   authority: PublicationAuthority; store: ObjectStorage; receiptPath?: string; now?: number;
+  confirmServing?(recorded: RecordedActivation, signal: AbortSignal): Promise<ServingResult>;
 }): Promise<MaintenanceReceipt> {
   const path = options.receiptPath ?? 'output/maintenance.json', controller = new AbortController();
   const receipt: MaintenanceReceipt = {
     version: 1, action: options.action, model: options.model, targetBuildId: options.buildId,
     authority: options.authority, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     status: 'running', cancellationRequested: false,
-    rollbackOutcome: options.action === 'rollback' ? 'not-attempted' : 'not-applicable', summary: null
+    rollbackOutcome: options.action === 'rollback' ? 'not-attempted' : 'not-applicable',
+    servingOutcome: options.action === 'rollback' ? 'skipped' : 'not-applicable', summary: null
   };
   const persist = (): void => {
     receipt.updatedAt = new Date().toISOString();
@@ -46,8 +53,22 @@ export async function maintenanceWorkflow(options: {
       if (!options.buildId) throw new Error('Rollback requires a build ID');
       await rollback(options.store, options.model, options.buildId, options.authority, options.now, {
         signal: controller.signal,
-        onPointerOutcome(outcome) { receipt.rollbackOutcome = outcome; persist(); }
+        onPointerOutcome(outcome) { receipt.rollbackOutcome = outcome; persist(); },
+        onActivation(recorded) { receipt.activation = recorded; persist(); }
       });
+      if (options.confirmServing) {
+        controller.signal.throwIfAborted();
+        try {
+          if (!receipt.activation) throw new Error('Rollback activation missing');
+          receipt.servingOutcome = await options.confirmServing(receipt.activation, controller.signal);
+          controller.signal.throwIfAborted();
+        } catch (error) {
+          if (!controller.signal.aborted) receipt.servingOutcome = 'failed';
+          throw error;
+        }
+      }
+    } else if (options.action === 'report') {
+      receipt.report = await storageReport(options.store, options.model, options.now, controller.signal);
     } else {
       receipt.deletedObjects = await cleanup(options.store, options.model, options.authority, options.now, summary => { receipt.summary = summary; }, controller.signal);
     }

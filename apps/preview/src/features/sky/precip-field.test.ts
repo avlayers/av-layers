@@ -65,14 +65,38 @@ describe('samplePrecipMmh', () => {
 
 describe('precipFieldFromRates with unknown cells', () => {
   const bounds = { west: 0, south: 0, east: 1, north: 1 };
-  it('does not dilute a wet edge with cells outside the grid, and draws those dry', () => {
+  it('does not dilute a wet edge with cells outside the grid, and marks missing cells invalid', () => {
     // One row: known rain 0, 2, 2, 2 then unknown past the model's edge.
-    const known = precipFieldFromRates(new Float32Array([0, 2, 2, 2, 0, 0]), 6, 1, bounds).mmh;
-    const edge = precipFieldFromRates(new Float32Array([0, 2, 2, 2, NaN, NaN]), 6, 1, bounds).mmh;
-    expect(edge[3]!).toBeGreaterThan(known[3]!);
-    expect(edge[3]!).toBeCloseTo(2, 5);
-    expect([edge[4], edge[5]]).toEqual([0, 0]);
-    expect(Array.from(edge).every(Number.isFinite)).toBe(true);
+    const known = precipFieldFromRates(new Float32Array([0, 2, 2, 2, 0, 0]), 6, 1, bounds);
+    const edge = precipFieldFromRates(new Float32Array([0, 2, 2, 2, NaN, NaN]), 6, 1, bounds);
+    expect(edge.mmh[3]!).toBeGreaterThan(known.mmh[3]!);
+    expect(edge.mmh[3]!).toBeCloseTo(2, 5);
+    expect([edge.mmh[4], edge.mmh[5]]).toEqual([0, 0]);
+    expect(Array.from(edge.valid)).toEqual([1, 1, 1, 1, 0, 0]);
+    expect(edge.hasInvalid).toBe(true);
+    expect(known.hasInvalid).toBe(false);
+    expect(Array.from(edge.mmh).every(Number.isFinite)).toBe(true);
+  });
+
+  it('keeps an invalid stripe distinct from dry 0 mm/h in samplePrecipMmh and never interpolates across it', () => {
+    // 5x1 row: [wet 4, wet 4, invalid, dry 0, dry 0] over lon [0, 4]
+    const striped = precipFieldFromRates(new Float32Array([4, 4, NaN, 0, 0]), 5, 1, { west: 0, south: 0, east: 4, north: 1 });
+    expect(Array.from(striped.valid)).toEqual([1, 1, 0, 1, 1]);
+    expect(striped.mmh[1]!).toBeCloseTo(4, 5);
+    expect(striped.mmh[3]).toBe(0);
+    // Wet side stays 4, invalid stripe returns null (not 0), dry side returns 0.
+    expect(samplePrecipMmh(striped, 1, 0.5)).toBeCloseTo(4, 5);
+    expect(samplePrecipMmh(striped, 1.4, 0.5)).toBeCloseTo(4, 5);
+    expect(samplePrecipMmh(striped, 2, 0.5)).toBeNull();
+    expect(samplePrecipMmh(striped, 2.4, 0.5)).toBeNull();
+    expect(samplePrecipMmh(striped, 2.6, 0.5)).toBe(0);
+    expect(samplePrecipMmh(striped, 3, 0.5)).toBe(0);
+
+    // An otherwise dry field with missing cells still returns null on missing cells and 0 on dry cells.
+    const dryWithHole = precipFieldFromRates(new Float32Array([0, NaN, 0]), 3, 1, { west: 0, south: 0, east: 2, north: 1 });
+    expect(samplePrecipMmh(dryWithHole, 0, 0.5)).toBe(0);
+    expect(samplePrecipMmh(dryWithHole, 1, 0.5)).toBeNull();
+    expect(samplePrecipMmh(dryWithHole, 2, 0.5)).toBe(0);
   });
 
   it('leaves a field without unknown cells exactly as before', () => {

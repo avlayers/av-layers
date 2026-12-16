@@ -3,9 +3,10 @@ import { mercY } from '../map/mercator';
 import type { PrecipField } from './precip-field';
 import { buildViewportSpawnDistribution, pickFromCdf, rainVisualProfileForMmh } from './rain-spawn';
 
-function gridField(cols: number, rows: number, mmh: number[]): PrecipField {
+function gridField(cols: number, rows: number, mmh: number[], valid?: number[]): PrecipField {
   const values = Float32Array.from(mmh);
-  const wet = mmh.flatMap((v, i) => (v >= 0.15 ? [i] : []));
+  const mask = valid ? Uint8Array.from(valid) : new Uint8Array(mmh.length).fill(1);
+  const wet = mmh.flatMap((v, i) => (mask[i] && v >= 0.15 ? [i] : []));
   return {
     key: 'grid',
     cols,
@@ -17,6 +18,8 @@ function gridField(cols: number, rows: number, mmh: number[]): PrecipField {
     yNorth: mercY(rows),
     ySouth: mercY(0),
     mmh: values,
+    valid: mask,
+    hasInvalid: mask.some(v => v === 0),
     maxMmh: Math.max(...mmh),
     wetFraction: wet.length / mmh.length,
     wetIndices: Uint32Array.from(wet),
@@ -52,6 +55,12 @@ describe('buildViewportSpawnDistribution', () => {
     const away = buildViewportSpawnDistribution(field, { west: 20, south: 0, east: 30, north: 2 });
     expect(away.indices.length).toBe(0);
     expect(away.visibleWetFraction).toBe(0);
+  });
+
+  it('never spawns raindrops in invalid cells', () => {
+    const masked = gridField(3, 1, [4, 4, 0], [1, 0, 1]);
+    const dist = buildViewportSpawnDistribution(masked, { west: 0, south: 0, east: 3, north: 1 });
+    expect(Array.from(dist.indices)).toEqual([0]);
   });
 });
 

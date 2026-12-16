@@ -70,6 +70,22 @@ describe('normalise', () => {
     expect(normalise(record({ type: 7, lowerLimit: FL(65), upperLimit: FT(6500) }), square(6, 46, 20))).toHaveProperty('kept');
   });
 
+  it('reconciles NZ type 0 CFZ and MBZ records while preserving NZ Class C zones', () => {
+    const nz = (overrides: Partial<OpenAipAirspace>) => normalise(record({ country: 'NZ', type: 0, ...overrides }), square(168.439, -44.721, 20));
+    expect(nz({ _id: 'cfz1', icaoClass: 1, name: 'NZC776 QUEENSTOWN CFZ', lowerLimit: FT(0, 0), upperLimit: FT(6500) })).toEqual({ dropped: 'NZ CFZ' });
+    expect(nz({ _id: 'cfz2', icaoClass: 1, name: '  NZC776  QUEENSTOWN CFZ ', lowerLimit: FT(0, 0), upperLimit: FT(6500) })).toEqual({ dropped: 'NZ CFZ' });
+    const mbz = nz({ _id: 'mbz1', icaoClass: 0, name: '  NZB978 WANAKA MBZ', lowerLimit: FT(0, 0), upperLimit: FT(4500) });
+    if (!('kept' in mbz)) throw new Error(JSON.stringify(mbz));
+    expect(mbz.kept[0]!.properties).toMatchObject({ k: 'radio', c: 'G', e: 6, s: 'NZB978 WANAKA MBZ', n: 'NZB978 WANAKA MBZ' });
+    expect(mbz.labels[0]!.properties).toMatchObject({ k: 'radio', pri: 100_000 });
+    for (const name of ['NZA742 QUEENSTOWN CTA C', 'NZA756 QUEENSTOWN CTR C', 'NZA142 & NZB275 BY DAY']) {
+      const preserved = nz({ _id: name, icaoClass: 2, name, lowerLimit: FT(6500), upperLimit: FT(9500) });
+      if (!('kept' in preserved)) throw new Error(JSON.stringify(preserved));
+      expect(preserved.kept[0]!.properties).toMatchObject({ k: 'ctl', c: 'C', n: name });
+      expect(preserved.kept[0]!.properties.e).toBeUndefined();
+    }
+  });
+
   it('unwraps a ring across the antimeridian', () => {
     const ring: [number, number][] = [[179.9, -17], [-179.9, -17], [-179.9, -16.9], [179.9, -16.9], [179.9, -17]];
     const outcome = normalise(record(), { type: 'Polygon', coordinates: [ring] });

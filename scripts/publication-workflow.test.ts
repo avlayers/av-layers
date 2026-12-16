@@ -1,6 +1,7 @@
+import { ApiClient, ApiError } from '@av/client/api';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { beforeEach, expect, it, vi, type Mock } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
@@ -9,13 +10,13 @@ import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
 import { verifyObjectReceipts } from '../apps/batch/src/immutable-upload.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
+const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), rollback: vi.fn(), probe: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
   completeForecastControlShard: async (_store: unknown, _plan: unknown, _shard: unknown, _path: unknown, build: () => Promise<string>) => { await build(); }
 }));
-vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHealth: fake.health }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, probeApi: fake.probe, apiHealth: fake.health }));
 vi.mock('../apps/batch/src/parallel.js', () => ({ createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
 vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
@@ -23,7 +24,7 @@ vi.mock('../apps/batch/src/providers.js', async () => {
     return sourceCycle(cycle || (await fake.discover(options)).cycle, Array.from({ length: 24 }, (_, hour) => hour)).replace('.000Z', 'Z');
   }, ...(fake.pinnedRun ? { resolveRun: fake.pinnedRun } : {}) }) };
 });
-vi.mock('../apps/batch/src/publication.js', () => ({ publish: fake.publish, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
+vi.mock('../apps/batch/src/publication.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/publication.js')>(), publish: fake.publish, rollback: fake.rollback, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
 vi.mock('../apps/batch/src/local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/local-file.js')>(), readLocalFile: fake.readLocal }));
 vi.mock('../apps/batch/src/identity.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/identity.js')>(), buildIdentity: fake.identity }));
 vi.mock('../apps/batch/src/storage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/storage.js')>(), r2Storage: fake.storage }));
@@ -40,13 +41,19 @@ import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
 const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
+let defaultReaders: Record<string, string> | undefined;
+const healthyAll = async () => ({
+  ok: true,
+  capabilities: [MANIFEST_FORMAT_CAPABILITY],
+  readers: defaultReaders ??= Object.fromEntries(await Promise.all(MODEL_IDS.map(async model => [model, await readerDigest(getProduct(model)!)] as const)))
+});
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 const F = 'output/failure.json', B = 'output/builds/gfs/build/';
 let manifest: ManifestV5, cached: ManifestV5 | undefined;
 beforeEach(() => {
-  fake.health.mockReset().mockImplementation(async () => healthy(await readerDigest(getProduct('gfs')!)));
+  fake.health.mockReset().mockImplementation(healthyAll);
   vi.clearAllMocks();
-  for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
+  for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', AV_NUMERIC_WIND: 'true', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
   manifest = structuredClone(cached ??= v5ResumeFixture().manifest);
   fake.storage.mockReturnValue({});
   fake.write.mockResolvedValue(undefined);
@@ -73,6 +80,37 @@ beforeEach(() => {
 const quiet = (level: 'log' | 'error' | 'warn') => vi.spyOn(console, level).mockImplementation(() => {});
 const none = (...calls: Mock[]) => { for (const call of calls) expect(call).not.toHaveBeenCalled(); };
 const wrote = (path: string, text: string) => expect(fake.write).toHaveBeenCalledWith(path, expect.stringContaining(text));
+function manualClock(initialMs: number) {
+  let currentMs = initialMs;
+  const timers: { at: number; controller: AbortController }[] = [];
+  const expire = () => {
+    for (let i = timers.length - 1; i >= 0; i--) {
+      if (timers[i]!.at <= currentMs) {
+        const [{ controller }] = timers.splice(i, 1);
+        controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      }
+    }
+  };
+  return {
+    now: () => currentMs,
+    timeout: (ms: number) => {
+      const controller = new AbortController();
+      timers.push({ at: currentMs + ms, controller });
+      expire();
+      return controller.signal;
+    },
+    advance(ms: number) {
+      currentMs += ms;
+      expire();
+    }
+  };
+}
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 const sigterm = () => { process.emit('SIGTERM'); };
 const sha = (stdout: string) => ({ stdout });
 const validated = (built: ManifestV5) => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => {
@@ -113,13 +151,14 @@ for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['
     await expect(planForecast()).resolves.toBeNull();
     expect(fake.pointer).toHaveBeenCalledWith({}, model, expect.any(AbortSignal));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('No new build was produced'));
-    none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, ...(explicit ? [fake.discover] : []));
+    none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, fake.health, ...(explicit ? [fake.discover] : []));
   });
 }
+const planFresh = () => planForecast(undefined, Date.parse(manifest.cycle) + 3_600_000);
 it.each(['repository_dispatch', 'workflow_dispatch'])('permits an intentional same-cycle replacement for %s', async event => {
   vi.stubEnv('GITHUB_EVENT_NAME', event); vi.stubEnv('ALLOW_SAME_CYCLE', 'true'); vi.stubEnv('CYCLE', manifest.cycle);
   fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle]) });
-  await planForecast();
+  await planFresh();
   expect(fake.discover).not.toHaveBeenCalled();
   expect(fake.plan).toHaveBeenCalledWith('gfs', expect.objectContaining({ cycle: manifest.cycle.replace('.000Z', 'Z') }));
   await finalizeAndPublish();
@@ -127,46 +166,171 @@ it.each(['repository_dispatch', 'workflow_dispatch'])('permits an intentional sa
 });
 it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered new cycle once using the inventory cache', async pointer => {
   fake.pointer.mockResolvedValue({ pointer });
-  await expect(planForecast()).resolves.toEqual({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
+  await expect(planFresh()).resolves.toEqual({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
   expect(fake.discover).toHaveBeenCalledExactlyOnceWith({ cacheDir: '.cache/gfs', signal: expect.any(AbortSignal) });
   expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
-  expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
+  expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, numericWind: true, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
 });
-it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with its forcing cycle %s', async forcingCycle => {
+it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with its forcing cycle %s and forcing model', async forcingCycle => {
   const sourcePin = { key: 'upstream/gfs/ready.json', bytes: 1, sha256: 'a'.repeat(64) };
-  fake.pinnedRun = async () => ({ cycle: manifest.cycle, sourcePin, ...(forcingCycle ? { forcingCycle } : {}) });
+  const forcingModel = forcingCycle ? 'icon-eu' : undefined;
+  fake.pinnedRun = async () => ({ cycle: manifest.cycle, sourcePin, ...(forcingCycle ? { forcingCycle } : {}), ...(forcingModel ? { forcingModel } : {}) });
   try {
     fake.pointer.mockResolvedValue({ pointer: null });
-    await planForecast();
+    await planFresh();
     const options = fake.plan.mock.calls[0]![1];
     expect(options).toMatchObject({ cycle: manifest.cycle, sourcePin });
     if (forcingCycle) expect(options.forcingCycle).toBe(forcingCycle);
     else expect(options).not.toHaveProperty('forcingCycle');
+    if (forcingModel) expect(options.forcingModel).toBe(forcingModel);
+    else expect(options).not.toHaveProperty('forcingModel');
   } finally { fake.pinnedRun = undefined; }
 });
 it('uses all retained cycles after rollback, including expired entries', async () => {
   fake.pointer.mockResolvedValue({ pointer: retainedPointer(['2026-10-29T18:00:00Z', manifest.cycle]) });
   vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch');
   quiet('log');
-  await planForecast();
+  await planFresh();
   expect(fake.plan).not.toHaveBeenCalled();
   vi.stubEnv('CYCLE', '2026-10-29T18:00:00Z'); vi.stubEnv('ALLOW_SAME_CYCLE', 'true');
-  await expect(planForecast()).rejects.toThrow('Older cycle cannot be published');
+  await expect(planFresh()).rejects.toThrow('Older cycle cannot be published');
   none(fake.plan, fake.publish);
 });
-it.each([
-  { wind: 'true', health: { ok: true, capabilities: ['artifact-max-zoom'] }, expected: { numericWind: true, coarseRaster: true }, probed: true },
-  { wind: 'true', health: { ok: true }, expected: { numericWind: true }, probed: true },
-  { wind: 'true', health: new Error('/healthz verification failed: offline'), expected: { numericWind: true }, probed: true },
-  { wind: 'false', health: { ok: true, capabilities: ['artifact-max-zoom'] }, expected: {}, probed: false }
-])('plans a coarse raster for numeric builds the API serves ($wind/$health)', async ({ wind, health, expected, probed }) => {
-  vi.stubEnv('AV_NUMERIC_WIND', wind);
-  if (health instanceof Error) { quiet('warn'); fake.health.mockReset().mockRejectedValue(health); } else fake.health.mockReset().mockResolvedValue(health);
-  await planForecast();
+it('requires numeric map-data and reuses a single health check', async () => {
+  vi.stubEnv('AV_NUMERIC_WIND', 'true');
+  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY, 'artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } });
+  await planFresh();
   const options = fake.plan.mock.calls.at(-1)![1];
-  expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: undefined, coarseRaster: undefined, ...expected });
-  expect(fake.health).toHaveBeenCalledTimes(probed ? 1 : 0);
-  if (probed) expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+  expect(options.numericWind).toBe(true);
+  expect(fake.health).toHaveBeenCalledOnce();
+  expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 0 });
+
+  fake.plan.mockClear();
+  fake.health.mockClear();
+  vi.stubEnv('AV_NUMERIC_WIND', 'false');
+  await expect(planFresh()).rejects.toThrow('Forecast publication requires numeric map-data');
+  expect(fake.plan).not.toHaveBeenCalled();
+  expect(fake.health).not.toHaveBeenCalled();
+});
+
+describe('planForecast checks deployed API reader compatibility before fan-out', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => { vi.useRealTimers(); };
+  });
+
+  it('waits for the new Worker before creating one plan', async () => {
+    fake.health.mockResolvedValueOnce(healthy('f'.repeat(64)));
+    const plan = planFresh();
+    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    none(fake.plan, fake.publish);
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(plan).resolves.toBeTruthy();
+    expect(fake.health).toHaveBeenCalledTimes(2);
+    expect(fake.plan).toHaveBeenCalledOnce();
+  });
+
+  it('cancels the retry when planning stops', async () => {
+    fake.health.mockResolvedValueOnce(healthy('f'.repeat(64)));
+    const failure = expect(planFresh()).rejects.toThrow('Publication interrupted');
+    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    sigterm();
+    await failure;
+    expect(fake.health).toHaveBeenCalledOnce();
+    none(fake.plan, fake.publish);
+  });
+
+  it.each([
+    {
+      caseName: 'omits MANIFEST_FORMAT_CAPABILITY',
+      response: async () => ({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } }),
+      message: `does not read ${MANIFEST_FORMAT_CAPABILITY} builds`
+    },
+    {
+      caseName: 'omits readers[model]',
+      response: async () => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: {} }),
+      message: 'reports no reader for gfs'
+    },
+    {
+      caseName: 'reports a mismatched readerDigest(product)',
+      response: async () => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: { gfs: 'f'.repeat(64) } }),
+      message: 'reads gfs builds differently from this publisher'
+    }
+  ])('rejects before createForecastPlan when /healthz $caseName', async ({ response, message }) => {
+    fake.health.mockReset().mockResolvedValue(await response());
+    quiet('error');
+    const failure = expect(planFresh()).rejects.toThrow(`${message} — deploy it, then re-dispatch this forecast`);
+    await vi.waitFor(() => expect(fake.health).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(60_000);
+    await failure;
+    expect(fake.health).toHaveBeenCalledTimes(12);
+    expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 0 });
+    none(fake.plan, fake.publish);
+    const failureWrite = fake.write.mock.calls.find(([path]) => path === F);
+    expect(failureWrite).toBeDefined();
+    expect(JSON.parse(failureWrite![1])).toMatchObject({ phase: 'plan', publication: 'not-attempted' });
+  });
+});
+
+describe('planForecast rejects unpublishable cycle before shard scheduling', () => {
+  const hourMs = 3_600_000, minuteMs = 60_000, secondMs = 1_000;
+  it.each([
+    { model: 'wrf-va-1km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 12 },
+    { model: 'wrf-nz-alps-1p5km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 18 },
+    { model: 'av-wrf', cycle: '2026-10-30T00:00:00Z', maxAgeHours: 36 }
+  ])('$model admits at +$maxAgeHours h minus 60 s and rejects at +59 s reserve crossing or +1 m past limit', async ({ model, cycle, maxAgeHours }) => {
+    vi.stubEnv('MODEL', model);
+    vi.stubEnv('CYCLE', cycle);
+    const origin = Date.parse(cycle);
+    const boundary = origin + maxAgeHours * hourMs;
+    await expect(planForecast(undefined, boundary - minuteMs)).resolves.toBeTruthy();
+    expect(fake.plan).toHaveBeenCalledOnce();
+    expect(fake.health).toHaveBeenCalledOnce();
+    fake.plan.mockClear();
+    fake.health.mockClear();
+
+    for (const nowMs of [boundary - minuteMs + secondMs, boundary + minuteMs]) {
+      await expect(planForecast(undefined, nowMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
+      none(fake.plan, fake.publish, fake.health);
+      wrote(F, 'Build lacks the required useful forecast horizon');
+    }
+  });
+
+  it('admits early-valid pre-12Z wrf-va-1km prepared at 10:30Z forced by 06Z', async () => {
+    const cycle = '2026-10-30T12:00:00Z';
+    const sourcePin = { key: 'upstream/wrf-va-1km/ready.json', bytes: 1, sha256: 'a'.repeat(64) };
+    vi.stubEnv('MODEL', 'wrf-va-1km');
+    fake.pinnedRun = async () => ({ cycle, sourcePin, forcingCycle: '2026-10-30T06:00:00Z' });
+    try {
+      await expect(planForecast(undefined, Date.parse('2026-10-30T10:30:00Z'))).resolves.toBeTruthy();
+      expect(fake.plan).toHaveBeenCalledWith('wrf-va-1km', expect.objectContaining({ cycle, sourcePin, forcingCycle: '2026-10-30T06:00:00Z' }));
+    } finally { fake.pinnedRun = undefined; }
+  });
+
+  it('permits same-cycle ALLOW_SAME_CYCLE=true while fresh and rejects it when expired', async () => {
+    const cycle = '2026-10-30T12:00:00Z';
+    vi.stubEnv('MODEL', 'wrf-va-1km');
+    vi.stubEnv('CYCLE', cycle);
+    vi.stubEnv('ALLOW_SAME_CYCLE', 'true');
+    fake.pointer.mockResolvedValue({ pointer: retainedPointer([cycle], 'wrf-va-1km') });
+
+    await expect(planForecast(undefined, Date.parse(cycle) + 2 * hourMs)).resolves.toBeTruthy();
+    expect(fake.plan).toHaveBeenCalledOnce();
+    fake.plan.mockClear();
+
+    await expect(planForecast(undefined, Date.parse(cycle) + 12 * hourMs + minuteMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
+    expect(fake.plan).not.toHaveBeenCalled();
+  });
+
+  it('keeps committed-only smoke recheck working for an already-committed expired build', async () => {
+    const { manifest: committedManifest, plan } = resume();
+    const expiredNow = Date.parse(committedManifest.cycle) + 48 * hourMs;
+    mockResumePlan(plan, expiredNow);
+    fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: published(committedManifest) });
+    await resumePublication(revision);
+    expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ committedOnly: true }));
+    expect(fake.verifyServing).toHaveBeenCalledWith({ baseUrl: 'https://api.example', manifest: expect.objectContaining({ buildId: committedManifest.buildId }), signal: expect.any(AbortSignal) });
+  });
 });
 it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
   validated(manifest); fake.health.mockReset().mockResolvedValue(healthy(digest));
@@ -179,9 +343,36 @@ it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs b
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
 });
 
+it.each(MODEL_IDS)('preserves commit() pre-pointer /healthz capability and readerDigest check for %s', async model => {
+  vi.stubEnv('MODEL', model);
+  manifest.model = model;
+  fake.readPlan.mockResolvedValue({ model, buildId: manifest.buildId, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString() });
+  const expectedDigest = await readerDigest(getProduct(model)!);
+  quiet('error');
+
+  for (const [response, message] of [
+    [{ ok: true, capabilities: ['artifact-max-zoom'], readers: { [model]: expectedDigest } }, `does not read ${MANIFEST_FORMAT_CAPABILITY} builds`],
+    [{ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: {} }, `reports no reader for ${model}`],
+    [{ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: { [model]: 'f'.repeat(64) } }, `reads ${model} builds differently from this publisher`]
+  ] as const) {
+    fake.health.mockReset().mockResolvedValue(response);
+    fake.publish.mockClear();
+    validated(manifest);
+    await expect(finalizeAndPublish()).rejects.toThrow(`${message} — deploy it, then resume this build`);
+    expect(fake.health).toHaveBeenCalledOnce();
+    expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+    expect(fake.publish).not.toHaveBeenCalled();
+  }
+
+  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: { [model]: expectedDigest } });
+  validated(manifest);
+  await finalizeAndPublish();
+  expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
+});
+
 it.each(MODEL_IDS)('passes the same global catalog pin for configured %s zones', async model => {
   vi.stubEnv('MODEL', model);
-  await planForecast();
+  await planFresh();
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
 it.each(MODEL_IDS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
@@ -314,7 +505,7 @@ it.each(MODEL_IDS)('requires a pinned catalog for configured %s dispatched and m
   for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);
     vi.stubEnv('TERRAIN_CATALOG_REF', '');
-    await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF: missing');
+    await expect(planFresh()).rejects.toThrow('TERRAIN_CATALOG_REF: missing');
     expect(fake.plan).not.toHaveBeenCalled();
   }
 });
@@ -336,7 +527,7 @@ for (const row of [
       vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch');
       fake.pointer.mockImplementationOnce(async () => { sigterm(); return { pointer: retainedPointer([manifest.cycle]) }; });
     } }
-] satisfies Refusal[]) it(row.name, () => refuses(planForecast, row));
+] satisfies Refusal[]) it(row.name, () => refuses(planFresh, row));
 
 const cleanupSummary = { version: 1, prefix: 'builds/gfs/', observedAt: '2026-11-01T00:00:00Z', status: 'failed',
   listed: { objects: 30, knownBytes: 1000, unknownSizeObjects: 1 }, protected: null, unreferenced: null, eligible: null, deleted: null };
@@ -362,12 +553,6 @@ for (const row of [
   { name: 'records an ambiguous commit reconciled by publish before deferring cleanup after cancellation',
     arrange: () => fake.publish.mockImplementationOnce(async () => sigterm()), error: 'interrupted',
     writes: [[`${B}publication.json`, '"status": "committed"'], [`${B}maintenance.json`, 'cancelled-after-commit'], [F, '"publication": "committed"']], idle: [fake.cleanup] },
-  { name: 'records a committed CAS when its deadline expires before cleanup',
-    writes: [[`${B}publication.json`, '"status": "committed"'], [F, '"publication": "committed"']], idle: [fake.cleanup],
-    arrange: () => {
-      fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(Date.now() + 20).toISOString() });
-      fake.publish.mockImplementationOnce(() => new Promise(done => setTimeout(done, 40)));
-    } },
   { name: 'reports cancellation during cleanup after retaining the completed maintenance receipt',
     arrange: () => fake.cleanup.mockImplementationOnce(async () => { sigterm(); return 3; }), error: 'interrupted',
     writes: [[`${B}maintenance.json`, '"status": "complete"'], [F, '"publication": "committed"']] },
@@ -387,6 +572,63 @@ for (const row of [
     arrange: () => fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build')),
     error: 'Publication committed; serving verification failed', writes: [[`${B}serving.json`, '"publication": "committed"'], [F, '"publication": "committed"']] }
 ] satisfies Refusal[]) it(row.name, () => refuses(finalizeAndPublish, row));
+it('records a committed CAS when its deadline expires before cleanup', async () => {
+  const before = process.listenerCount('SIGTERM');
+  quiet('log');
+  const clock = manualClock(Date.parse('2026-10-30T12:00:00.000Z'));
+  const started = deferred(), finish = deferred();
+  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(clock.now() + 20).toISOString() });
+  fake.publish.mockImplementationOnce(async () => { started.resolve(); await finish.promise; });
+  const run = finalizeAndPublish(undefined, clock);
+  await started.promise;
+  clock.advance(20);
+  finish.resolve();
+  await expect(run).rejects.toThrow(/aborted due to timeout/);
+  wrote(`${B}publication.json`, '"status": "committed"');
+  wrote(`${B}serving.json`, '"status": "not-attempted"');
+  wrote(`${B}maintenance.json`, 'cancelled-after-commit');
+  wrote(F, '"publication": "committed"');
+  none(fake.verifyServing, fake.cleanup);
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+});
+it('records an unconfirmed publication when the deadline expires before commit completes', async () => {
+  const before = process.listenerCount('SIGTERM');
+  quiet('log');
+  const clock = manualClock(Date.parse('2026-10-30T12:00:00.000Z'));
+  const started = deferred();
+  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(clock.now() + 20).toISOString() });
+  fake.publish.mockImplementationOnce(async (_store, _root, _manifest, { signal }) => {
+    started.resolve();
+    await new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
+  });
+  const run = finalizeAndPublish(undefined, clock);
+  await started.promise;
+  clock.advance(20);
+  await expect(run).rejects.toThrow(/aborted due to timeout/);
+  wrote(`${B}publication.json`, '"status": "publishing"');
+  expect(fake.write).not.toHaveBeenCalledWith(`${B}publication.json`, expect.stringContaining('"status": "committed"'));
+  wrote(F, '"publication": "unconfirmed"');
+  none(fake.verifyServing, fake.cleanup);
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+});
+it('aborts before publication when the deadline expires during API health check', async () => {
+  const before = process.listenerCount('SIGTERM');
+  quiet('log');
+  const clock = manualClock(Date.parse('2026-10-30T12:00:00.000Z'));
+  const started = deferred();
+  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(clock.now() + 20).toISOString() });
+  fake.health.mockImplementationOnce(async (_url, { signal }) => {
+    started.resolve();
+    await new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
+  });
+  const run = finalizeAndPublish(undefined, clock);
+  await started.promise;
+  clock.advance(20);
+  await expect(run).rejects.toThrow(/aborted due to timeout/);
+  wrote(F, '"publication": "not-attempted"');
+  none(fake.publish, fake.verifyServing, fake.cleanup);
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+});
 it('still verifies serving when cleanup fails, and records both outcomes when both fail', async () => {
   fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
@@ -534,15 +776,45 @@ it('resumes matching v5 artifacts with measured metrics within budget', async ()
 it.each([true, false])(
   'allows expired recovery only for a committed build (committed=%s)', async committed => {
     const { manifest, plan } = resume(), deadline = Date.parse(plan.deadlineAt);
-    mockResumePlan(plan, deadline + 1000);
+    fake.readPlan.mockResolvedValue(plan);
+    const clock = manualClock(deadline + 1000);
     if (committed) {
       fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: published(manifest) });
-      await resumePublication(revision);
+      await resumePublication(revision, undefined, clock);
       expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ committedOnly: true }));
     } else {
-      await expect(resumePublication(revision)).rejects.toThrow('deadline exceeded');
+      await expect(resumePublication(revision, undefined, clock)).rejects.toThrow('deadline exceeded');
       expect(fake.publish).not.toHaveBeenCalled();
     }
+  }
+);
+it.each(['committed-before-cleanup', 'before-commit'] as const)(
+  'enforces the resume publication deadline deterministically (%s)', async branch => {
+    const { manifest: resumed, plan } = resume();
+    const clock = manualClock(Date.parse(plan.deadlineAt) - 20);
+    fake.readPlan.mockResolvedValue(plan);
+    const started = deferred(), finish = deferred();
+    fake.publish.mockImplementationOnce(async (_store, _root, _manifest, { signal }) => {
+      started.resolve();
+      if (branch === 'committed-before-cleanup') await finish.promise;
+      else await new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
+    });
+    const run = resumePublication(revision, undefined, clock);
+    await started.promise;
+    clock.advance(20);
+    if (branch === 'committed-before-cleanup') finish.resolve();
+    await expect(run).rejects.toThrow(/aborted due to timeout/);
+    const buildDir = `output/builds/gfs/${resumed.buildId}/`;
+    if (branch === 'committed-before-cleanup') {
+      wrote(`${buildDir}publication.json`, '"status": "committed"');
+      wrote(`${buildDir}maintenance.json`, 'cancelled-after-commit');
+      wrote(F, '"publication": "committed"');
+    } else {
+      wrote(`${buildDir}publication.json`, '"status": "publishing"');
+      expect(fake.write).not.toHaveBeenCalledWith(`${buildDir}publication.json`, expect.stringContaining('"status": "committed"'));
+      wrote(F, '"publication": "unconfirmed"');
+    }
+    none(fake.verifyServing, fake.cleanup);
   }
 );
 it('delegates frame-group receipt validation to publication without an earlier duplicate pass', async () => {
@@ -798,3 +1070,79 @@ function v5ResumeFixture(metrics?: Record<string, unknown>, execution?: { zoom: 
   ]);
   return { manifest, plan, files };
 }
+
+describe('publication probes', () => {
+  function prepare() {
+    const store = { put: vi.fn(), delete: vi.fn() };
+    fake.storage.mockReturnValue(store);
+    const entry = { buildId: manifest.buildId, cycle: manifest.cycle, expiresAt: manifest.expiresAt, manifestKey: 'manifest' };
+    const active = { seq: 2, kind: 'publish', buildId: manifest.buildId, previousBuildId: 'previous', cycle: manifest.cycle, intentAt: manifest.createdAt };
+    const restored = { ...active, kind: 'rollback', seq: 3, buildId: 'previous' };
+    fake.publish.mockImplementationOnce(async (_store, _root, _manifest, { preflight, onActivation }) => {
+      await preflight(manifest, entry, 'a'.repeat(64));
+      onActivation({ epoch: 1, activation: active });
+    });
+    const current = (activation: typeof active) => ({ pointer: { epoch: 1, activations: [activation], latestBuildId: activation.buildId }, etag: 'now' });
+    fake.pointer.mockResolvedValue(current(active));
+    fake.rollback.mockImplementation(async (_store, _model, _target, _auth, _now, { preflight, onActivation }) => {
+      await preflight({ ...manifest, buildId: 'previous' }, { ...entry, buildId: 'previous' }, 'b'.repeat(64));
+      fake.pointer.mockResolvedValue(current(restored));
+      onActivation({ epoch: 1, activation: restored });
+    });
+    fake.probe.mockReset().mockResolvedValue(manifest);
+    return store;
+  }
+
+  it('revokes admission and skips verification and cleanup after a failed preflight', async () => {
+    const store = prepare();
+    fake.probe.mockRejectedValueOnce(new Error('candidate invalid'));
+    await expect(finalizeAndPublish()).rejects.toThrow('candidate invalid');
+    expect(store.delete).toHaveBeenCalledWith([store.put.mock.calls[0][0]], expect.any(AbortSignal));
+    none(fake.verifyServing, fake.cleanup, fake.rollback);
+  });
+
+  it('keeps a slow serving check out of recovery even with a recorded activation', async () => {
+    prepare();
+    fake.verifyServing.mockRejectedValueOnce(new ServingSlow('timeout'));
+    await finalizeAndPublish();
+    expect(fake.probe).toHaveBeenCalledOnce();
+    none(fake.rollback);
+  });
+
+  it.each(['repeat', 'mixed', 'transient', 'changed', 'corrupt manifest', 'latest unavailable', 'recovery failure', 'no predecessor'])(
+    'requires two matching pinned faults and one recovery attempt for %s', async reason => {
+      const store = prepare();
+      const latest = vi.spyOn(ApiClient.prototype, 'latest').mockResolvedValue({
+        manifest: { ...manifest, buildId: reason === 'changed' ? 'another' : manifest.buildId }, expiresAtMs: 0, templates: {}
+      });
+      if (reason === 'corrupt manifest') latest.mockRejectedValueOnce(new ApiError(503, 'publication-invalid', 'Invalid manifest'));
+      if (reason === 'latest unavailable') latest.mockRejectedValueOnce(new ApiError(503, 'publication-unavailable', 'Unavailable'));
+      const headers = { 'cache-control': 'private, no-store', 'x-av-probe': '1' };
+      const fetch = vi.fn(async () => Response.json({ title: reason === 'transient' ? 'server-error' : 'publication-invalid', detail: 'corruption' }, { status: 503, headers }));
+      vi.stubGlobal('fetch', fetch);
+      fake.verifyServing.mockRejectedValueOnce(new Error('invalid content'));
+      if (reason === 'recovery failure') fake.verifyServing.mockRejectedValueOnce(new Error('unreachable'));
+      if (reason === 'no predecessor') fake.rollback.mockRejectedValueOnce(new Error('Rollback target is not retained'));
+      fake.probe.mockResolvedValueOnce(manifest);
+      const resource = reason === 'corrupt manifest' ? '' : '/sample';
+      for (const path of [resource, reason === 'mixed' ? '/profile' : resource]) {
+        fake.probe.mockImplementationOnce(async ({ fetchImpl }) => fetchImpl(`https://api.example/v1/models/gfs/runs/${manifest.buildId}${path}`));
+      }
+      try {
+        await expect(finalizeAndPublish()).rejects.toThrow('serving verification failed');
+        expect(store.delete).toHaveBeenCalledTimes(fake.probe.mock.calls.length);
+        if (['repeat', 'corrupt manifest', 'recovery failure', 'no predecessor'].includes(reason)) {
+          expect(fake.rollback).toHaveBeenCalledOnce();
+          expect(fake.rollback.mock.calls[0][5].guard).toMatchObject({ epoch: 1, activation: { seq: 2 }, etag: 'now' });
+          wrote(`${B}serving.json`, '"recovery"');
+          if (reason === 'no predecessor') wrote(`${B}serving.json`, 'not retained');
+          else {
+            expect(fake.verifyServing).toHaveBeenCalledTimes(2);
+            wrote(`${B}serving.json`, '"restored"');
+            wrote(`${B}serving.json`, reason === 'recovery failure' ? '"seq": 3' : '"status": "verified"');
+          }
+        } else none(fake.rollback);
+      } finally { latest.mockRestore(); vi.unstubAllGlobals(); }
+    }
+  );
+});

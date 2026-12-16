@@ -35,7 +35,7 @@ export async function readProducerSourceState(root = ROOT): Promise<{ revision: 
 }
 
 export const PRODUCER_GROUPS = {
-  adapter: { directories: ['apps/batch/src'], settings: ['apps/batch/pmtiles.json'] },
+  adapter: { directories: ['apps/batch/src'], settings: [] },
   science: {
     directories: [
       'packages/forecast/src',

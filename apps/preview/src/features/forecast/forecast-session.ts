@@ -6,13 +6,12 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
 import { committedFrame, keptRequest, LIFT_LAYERS, numericAvailable, resumeModelFor } from './forecast-model';
+import { catalogUpdate, laterBuild, NEW_RUN_CHECK_MS } from './run-update';
 import { traceMark } from '../../platform/trace';
 import { modelLabel } from '../controls/topbar-model';
 import type { DiscoveryHandoff } from '../../app/discovery-handoff';
 
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
-/** How often an open session asks the catalog whether a newer run of the pinned model exists. */
-const NEW_RUN_CHECK_MS = 5 * 60_000;
 /** A failed first catalog read retries once this soon, so one blip does not hide the outlook link for 5 min. */
 const FIRST_CATALOG_RETRY_MS = 30_000;
 
@@ -44,8 +43,8 @@ interface ForecastSessionOptions {
 }
 
 interface ForecastSession {
-  /** Loads `model`; `chosen` (the pilot picked it) adds a history entry once its build commits. */
-  load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<void>;
+  /** Loads `model`; `chosen` (the pilot picked it) adds a history entry once its build commits. Resolves true once committed. */
+  load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<boolean>;
   /** Resolves true once settled, false when cancelled. */
   loadAuto(): Promise<boolean>;
   cancelAuto(): void;
@@ -63,8 +62,9 @@ interface ForecastSession {
   expire(): void;
   /** Loads again when the last load could not reach the server and left no forecast; otherwise nothing. */
   retry(): void;
-  suspend(): ModelId | null;
-  resume(model: ModelId): void;
+  suspend(): void;
+  /** Restarts freshness checks and resumes discovery. True when the current build needs repainting. */
+  resume(): boolean;
   dispose(): void;
   readonly build: PinnedBuild | null;
   readonly selectedFrame: string | null;
@@ -81,17 +81,18 @@ function failureText(error: unknown, fetched = true): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function unreachable(error: unknown): boolean { return failureKind(error) === 'unreachable'; }
-
-/**
- * `New` for a later cycle than `shown`, `Updated` for a later build of its cycle (build ids lead with their
- * creation time), else null: Update never steps back, such as to an older run held on the device.
- */
-function laterRun(next: { cycle?: string | undefined; buildId?: string | undefined }, shown: PinnedBuild['manifest']): 'New' | 'Updated' | null {
-  const cycle = Date.parse(next.cycle ?? ''), shownCycle = Date.parse(shown.cycle);
-  if (cycle > shownCycle) return 'New';
-  return cycle === shownCycle && next.buildId !== undefined && next.buildId > shown.buildId ? 'Updated' : null;
+/** Brief reason shown when a staged switch fails while preserving the active forecast. */
+function switchFailureText(model: ModelId, error: unknown, fetched: boolean): string {
+  const name = model === AUTO_MODEL_ID ? 'Auto' : modelLabel(model);
+  const kind = fetched ? failureKind(error) : null;
+  if (kind === 'unreachable') return `${name} unavailable — server unreachable`;
+  if (kind === 'missing') return `${name} unavailable`;
+  if (kind === 'expired') return `${name} forecast expired`;
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail ? `${name} unavailable — ${detail}` : `${name} unavailable`;
 }
+
+function unreachable(error: unknown): boolean { return failureKind(error) === 'unreachable'; }
 
 /** `promise`, or a rejection with the signal's reason once it aborts first. */
 function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -111,7 +112,16 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let buildFromAuto = false, lastRunCheck = Number.NEGATIVE_INFINITY;
   /** The run the notice offers, such as `New GFS run`, and whether Update is loading it. */
   let offered: string | null = null, updating = false;
-  let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
+  /** The model whose pinned `run=` returned 410 and fell back to latest; cleared once its fallback build commits. */
+  let fallbackRunModel: ModelId | null = null, hintTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearHintTimer = () => { if (hintTimer !== null) { clearTimeout(hintTimer); hintTimer = null; } };
+  function showHint(text: string, durationMs = 5000): void {
+    clearHintTimer();
+    writer.notices({ hint: text });
+    hintTimer = setTimeout(() => { hintTimer = null; if (!destroyed) writer.notices({ hint: '' }); }, durationMs);
+  }
+  let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null;
+  let chosenRequest: AbortController | null = null, resumeLoad: (() => Promise<boolean>) | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
   let failed = false;
@@ -127,66 +137,104 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
   /** The catalog request in flight (handed off or fetched): shared by every Auto attempt, cached whoever is waiting. */
   let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null;
+  let poll: AbortController | null = null;
+  function cancelPoll() { poll?.abort(); poll = null; }
   /** Forgets the shared catalog request, so a late answer caches nothing; the next fetch cancels a fetched one. */
-  function dropCatalog(): void { cachedCatalog = null; sharedCatalog = null; }
+  function dropCatalog(): void { cancelPoll(); cachedCatalog = null; sharedCatalog = null; }
   /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
   let handedLatest = options.handoff?.latest ?? null;
   if (handedLatest) {
     const handed = handedLatest;
     handed.result.then(fetched => { if (handedLatest === handed) { handedLatest = null; cacheBuild(fetched); } }, () => { if (handedLatest === handed) handedLatest = null; });
   }
-  /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
-  function cacheBuild(fetched: PinnedBuild): void {
-    const now = options.now();
-    if (!expired && !destroyed && fetched.expiresAtMs > now) cachedBuilds.set(fetched.manifest.model, { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
+  function buildCacheKey(model: ModelId, buildId: string): string { return `${model}\0${buildId}`; }
+  function matchesCatalogEntry(candidate: PinnedBuild, entry: CatalogModelEntry | undefined): boolean {
+    if (!entry) return true;
+    if (entry.latestBuildId !== undefined) return candidate.manifest.buildId === entry.latestBuildId;
+    if (entry.cycle !== undefined) return candidate.manifest.cycle === entry.cycle || Date.parse(candidate.manifest.cycle) === Date.parse(entry.cycle);
+    return true;
   }
-
-  const autoApi: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
-    async catalog(reqOptions) {
-      const now = options.now();
-      if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
-      if (!sharedCatalog) {
-        // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
-        // A stalled request holds the attempts until its own timeout and retry.
-        catalogAbort?.abort(); catalogAbort = new AbortController();
-        const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
-        const pending: Promise<CatalogModelEntry[]> = source.then(models => {
-          if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
-          return models;
-        }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
-        pending.catch(() => undefined);
-        sharedCatalog = pending;
-      }
-      return untilAborted(sharedCatalog, reqOptions?.signal);
-    },
-    async latest(model, reqOptions) {
-      const now = options.now();
-      if (!expired && build?.manifest.model === model && build.expiresAtMs > now) return build;
-      const entry = cachedBuilds.get(model);
-      if (entry && entry.cacheExpiresAtMs > now && entry.build.expiresAtMs > now) return entry.build;
-      if (handedLatest?.model === model) {
-        try { return await untilAborted(handedLatest.result, reqOptions?.signal); }
-        catch (error) { if (reqOptions?.signal?.aborted) throw error; }
-      }
-      const fetched = await api.latest(model, reqOptions);
-      if (!reqOptions?.signal?.aborted) cacheBuild(fetched);
-      return fetched;
-    },
-    sample(targetBuild, reqOptions) {
-      return api.sample(targetBuild, reqOptions);
+  /** Keeps a live build for Auto's next resolutions; nothing is kept once the session expired. */
+  function cacheBuild(fetched: PinnedBuild, expectedBuildId?: string): void {
+    const now = options.now();
+    for (const [key, entry] of cachedBuilds) {
+      if (entry.cacheExpiresAtMs <= now || entry.build.expiresAtMs <= now) cachedBuilds.delete(key);
     }
-  };
+    if (expired || destroyed || fetched.expiresAtMs <= now) return;
+    const entry = { build: fetched, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS };
+    cachedBuilds.set(buildCacheKey(fetched.manifest.model, fetched.manifest.buildId), entry);
+    if (expectedBuildId !== undefined && expectedBuildId !== fetched.manifest.buildId) {
+      cachedBuilds.set(buildCacheKey(fetched.manifest.model, expectedBuildId), entry);
+    }
+  }
+  function cachedBuildFor(model: ModelId, catalogEntry: CatalogModelEntry | undefined, now: number): PinnedBuild | null {
+    if (!expired && build?.manifest.model === model && build.expiresAtMs > now && matchesCatalogEntry(build, catalogEntry)) return build;
+    if (catalogEntry?.latestBuildId !== undefined) {
+      const entry = cachedBuilds.get(buildCacheKey(model, catalogEntry.latestBuildId));
+      return entry && entry.cacheExpiresAtMs > now && entry.build.expiresAtMs > now ? entry.build : null;
+    }
+    let best: { build: PinnedBuild; cacheExpiresAtMs: number } | null = null;
+    for (const entry of cachedBuilds.values()) {
+      if (entry.build.manifest.model !== model || entry.cacheExpiresAtMs <= now || entry.build.expiresAtMs <= now) continue;
+      if (!matchesCatalogEntry(entry.build, catalogEntry)) continue;
+      if (!best || entry.cacheExpiresAtMs > best.cacheExpiresAtMs) best = entry;
+    }
+    return best?.build ?? null;
+  }
+  async function autoCatalog(reqOptions?: { signal?: AbortSignal }): Promise<CatalogModelEntry[]> {
+    const now = options.now();
+    if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
+    if (!sharedCatalog) {
+      // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
+      // A stalled request holds the attempts until its own timeout and retry.
+      catalogAbort?.abort(); catalogAbort = new AbortController();
+      const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
+      const pending: Promise<CatalogModelEntry[]> = source.then(models => {
+        if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+        return models;
+      }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
+      pending.catch(() => undefined);
+      sharedCatalog = pending;
+    }
+    return untilAborted(sharedCatalog, reqOptions?.signal);
+  }
+  async function latestForAuto(model: ModelId, resolvedCatalog: readonly CatalogModelEntry[] | null, reqOptions?: { signal?: AbortSignal }): Promise<PinnedBuild> {
+    const now = options.now();
+    const models = resolvedCatalog ?? (cachedCatalog && cachedCatalog.expiresAtMs > now ? cachedCatalog.models : null);
+    const catalogEntry = models?.find(entry => entry.model === model);
+    const cached = cachedBuildFor(model, catalogEntry, now);
+    if (cached) return cached;
+    if (handedLatest?.model === model) {
+      try {
+        const handed = await untilAborted(handedLatest.result, reqOptions?.signal);
+        if (handed.expiresAtMs > options.now()) {
+          if (!reqOptions?.signal?.aborted) cacheBuild(handed, catalogEntry?.latestBuildId);
+          return handed;
+        }
+      } catch (error) { if (reqOptions?.signal?.aborted) throw error; }
+    }
+    const fetched = await api.latest(model, reqOptions);
+    if (!reqOptions?.signal?.aborted) cacheBuild(fetched, catalogEntry?.latestBuildId);
+    return fetched;
+  }
 
   function setPending(pending: ModelId | null): void { pendingModel = pending; writer.forecast({ pendingModel: pending }); }
   function commitBuild(next: PinnedBuild, frame: string | null, fromAuto: boolean): void {
+    cancelPoll();
     build = next; selectedFrame = frame; expired = false; buildFromAuto = fromAuto; failed = false;
     const now = options.now();
-    if (next.expiresAtMs > now) {
-      cachedBuilds.set(next.manifest.model, { build: next, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
-    }
+    cacheBuild(next);
     writer.forecast({ build: next, selectedFrame: frame, expired: false });
     traceMark('av:metadata-ready', { frame, layer: null, buildId: next.manifest.buildId });
-    offered = null; writer.notices({ newRun: '', newRunState: 'offered' }); lastRunCheck = now;
+    offered = null; writer.notices({ newRun: '', newRunState: 'offered' });
+    lastRunCheck = intent().requestedRun ? Number.NEGATIVE_INFINITY : now;
+    if (fallbackRunModel === next.manifest.model) {
+      fallbackRunModel = null;
+      showHint(`Linked ${modelLabel(next.manifest.model)} run expired — showing latest`, 6000);
+    } else if (hintTimer !== null) {
+      clearHintTimer();
+      writer.notices({ hint: '' });
+    }
   }
   function clearBuild(): void {
     build = null; selectedFrame = null; buildFromAuto = false;
@@ -217,11 +265,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (!intent().requestedRun) void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
   }
 
-  /** `fresh` resolves without the pinned build, for an explicit update to a later run; resolves true once settled, false when cancelled. */
-  async function loadAuto(fresh = false): Promise<boolean> {
-    if (intent().model !== AUTO_MODEL_ID || options.mapFailed() || options.aborted() || destroyed) return false;
+  /** `fresh` resolves without the pinned build, for an explicit update to a later run; `staging` keeps an active manual build intact until Auto commits. */
+  async function loadAuto(fresh = false, staging = false, chosen = false): Promise<boolean> {
+    if ((!staging && intent().model !== AUTO_MODEL_ID) || options.mapFailed() || options.aborted() || destroyed) return false;
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
+    if (chosen) chosenRequest = request;
     const raw = options.center();
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
@@ -231,11 +280,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     // No run answered and one failed in transit: that reads as no network, not as no coverage here.
     let reached = false, lost = false, requestError: unknown;
     const failedRequest = (error: unknown): never => { requestError = error; throw error; };
-    const tracked: typeof autoApi = {
-      ...autoApi,
-      catalog: reqOptions => autoApi.catalog(reqOptions).catch(failedRequest),
-      latest: (model, reqOptions) => (fresh ? api : autoApi).latest(model, reqOptions)
-        .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); })
+    let resolvedCatalog: readonly CatalogModelEntry[] | null = null;
+    const tracked: Pick<ApiClient, 'catalog' | 'latest' | 'sample'> = {
+      catalog: reqOptions => autoCatalog(reqOptions).then(models => { resolvedCatalog = models; return models; }, failedRequest),
+      latest: (model, reqOptions) => (fresh ? api.latest(model, reqOptions) : latestForAuto(model, resolvedCatalog, reqOptions))
+        .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); }),
+      sample: (targetBuild, reqOptions) => api.sample(targetBuild, reqOptions)
     };
     try {
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
@@ -247,10 +297,11 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
-      if (destroyed || request.signal.aborted || autoAbort !== request || intent().model !== AUTO_MODEL_ID) return false;
+      if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
       if (next) {
         const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
         if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
+          if (staging) writer.intent({ model: AUTO_MODEL_ID, ...(chosen ? { requestedRun: null } : {}) });
           buildFromAuto = true;
           if (selectedFrame !== null && selectedFrame !== next.frame.id) hooks.onSameBuild(next.frame.id);
           selectedFrame = next.frame.id;
@@ -259,11 +310,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
           if (requested !== null && next.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, next.frame.validTime) });
           hooks.onBuild(next.build, next.frame.id, true);
           hooks.startTimer();
-          hooks.onUrl('replace');
-        } else if (fresh && sameModel && !laterRun(next.build.manifest, build!.manifest)) {
+          hooks.onUrl(staging && chosen ? 'push' : 'replace');
+        } else if (fresh && sameModel && !laterBuild(next.build, build!)) {
           // An older run of the model shown, such as one held on the device: Update keeps the run on screen.
-        } else await load(AUTO_MODEL_ID, next);
+        } else return await load(AUTO_MODEL_ID, next, staging && chosen);
         return true;
+      }
+      if (staging && !expired && build) {
+        showHint(lost && !reached ? 'Auto unavailable — server unreachable' : 'Auto unavailable here');
+        return false;
       }
       if (!expired && buildFromAuto && build && build.expiresAtMs > options.now()) {
         hooks.onUrl('replace');
@@ -277,34 +332,42 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     } catch (error) {
       if (request.signal.aborted) return false;
       const fetched = error === requestError;
+      if (staging && !expired && build) {
+        showHint(switchFailureText(AUTO_MODEL_ID, error, fetched));
+        return false;
+      }
       failed = fetched && !build && unreachable(error);
       writer.notices({ error: failureText(error, fetched) });
       return true;
-    } finally { if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); } }
+    } finally {
+      if (chosenRequest === request) chosenRequest = null;
+      if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); }
+    }
   }
 
-  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<void> {
-    if (options.mapFailed() || destroyed) return;
-    resumeModel = null;
-    if (chosen) writer.intent({ requestedRun: null });
-    if (model === AUTO_MODEL_ID && intent().requestedRun) {
-      loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return;
+  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<boolean> {
+    if (options.mapFailed() || destroyed) return false;
+    resumeLoad = null;
+    if (chosen || model !== fallbackRunModel) fallbackRunModel = null;
+    if (model === AUTO_MODEL_ID && intent().requestedRun && !chosen) {
+      loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return false;
     }
     if (model === AUTO_MODEL_ID && !resolved) {
       loadAbort?.abort(); loadAbort = null;
-      if (!buildFromAuto && build !== null) {
-        hooks.stopTimer(); disposeExpiry(); clearBuild();
-      }
-      setPending(null); writer.intent({ model });
+      const staging = !buildFromAuto && build !== null && !expired;
+      setPending(null);
+      if (staging) return await loadAuto(false, true, chosen);
+      if (chosen) writer.intent({ requestedRun: null });
+      writer.intent({ model });
       if (chosen) hooks.onUrl('push');
-      await loadAuto(); return;
+      return await loadAuto();
     }
     if (model !== AUTO_MODEL_ID) autoAbort?.abort();
-    hooks.stopTimer(); disposeExpiry();
     loadAbort?.abort();
     if (resolved) {
+      hooks.stopTimer(); disposeExpiry();
       loadAbort = null;
-      writer.intent({ model });
+      writer.intent({ model, requestedRun: null });
       setPending(null);
       commitBuild(resolved.build, resolved.frame.id, model === AUTO_MODEL_ID);
       const requested = intent().requestedTime;
@@ -314,57 +377,79 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       disposeExpiry = hooks.watchExpiry(resolved.build, expire);
       hooks.startTimer();
       hooks.onUrl(chosen ? 'push' : 'replace');
-      return;
+      return true;
     }
     const request = new AbortController(); loadAbort = request;
+    if (chosen) chosenRequest = request;
     let answered = false;
-    writer.intent({ model });
-    setPending(model); clearBuild(); writer.forecast({ expired: false });
-    hooks.onLoading(model);
+    const run = chosen ? null : intent().requestedRun;
+    const staging = Boolean(build && !expired && !run);
+    if (!staging) {
+      hooks.stopTimer(); disposeExpiry();
+      writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
+      setPending(model); clearBuild(); writer.forecast({ expired: false });
+      hooks.onLoading(model);
+    } else {
+      setPending(model);
+    }
     try {
-      const run = intent().requestedRun;
       const handed = takeHandoff(model, run ?? undefined) as Promise<PinnedBuild> | null;
       // The handed request belongs to this load alone; cancelling the load cancels it.
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
       const next = await (handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
       answered = true;
-      if (destroyed || request.signal.aborted || loadAbort !== request) return;
+      if (destroyed || request.signal.aborted || loadAbort !== request) return false;
+      if (staging) {
+        hooks.stopTimer(); disposeExpiry();
+        writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
+      }
       const requested = intent().requestedTime, committed = committedFrame(next, requested, options.now());
       commitBuild(next, committed.id, false);
       if (committed.validTime) writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+      if (staging) hooks.onLoading(model);
       hooks.onBuild(next, committed.id, false);
       disposeExpiry = hooks.watchExpiry(next, expire);
       hooks.startTimer();
       setPending(null);
       hooks.onUrl(chosen ? 'push' : 'replace');
+      return true;
     } catch (error) {
-      if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return;
+      if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return false;
       // A linked run that has gone opens the model's latest; the link's route and hour stay.
-      if (intent().requestedRun && isGoneRun(error)) { writer.intent({ requestedRun: null }); void load(model); return; }
+      if (run && isGoneRun(error)) { fallbackRunModel = model; writer.intent({ requestedRun: null }); return await load(model); }
+      if (staging && build && !expired) {
+        showHint(switchFailureText(model, error, !answered));
+        return false;
+      }
       failed = !answered && unreachable(error);
       clearBuild(); hooks.onCleared(failureText(error, !answered));
+      return false;
     } finally {
+      if (chosenRequest === request) chosenRequest = null;
       if (loadAbort === request) { loadAbort = null; setPending(null); }
     }
   }
 
   async function checkNewRun(): Promise<boolean> {
     const current = build, now = options.now();
-    if (!current || expired || destroyed || updating || catalog && now - lastRunCheck < NEW_RUN_CHECK_MS) return false;
+    if (!current || expired || destroyed || updating || poll || catalog && now - lastRunCheck < NEW_RUN_CHECK_MS) return false;
+    const request = poll = new AbortController();
     lastRunCheck = now;
     try {
-      const entry = (catalog = await api.catalog()).find(model => model.model === current.manifest.model);
-      if (destroyed || build !== current || updating) return true;
-      // Only a later run is offered: a catalog that lags or comes from the device names the run on screen or an older one.
-      const kind = entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId }, current.manifest) : null;
-      offered = kind && `${kind} ${modelLabel(current.manifest.model)} run`;
+      const models = await api.catalog({ signal: request.signal });
+      if (request !== poll || build !== current || updating) return false;
+      catalog = models;
+      const entry = catalog.find(model => model.model === current.manifest.model);
+      // Only a later run or an active rollback displacing the shown build is offered: lagging or device responses stay quiet.
+      const kind = catalogUpdate(entry, current.manifest);
+      offered = kind && (intent().requestedRun ? `Linked ${modelLabel(current.manifest.model)} run superseded` : `${kind} ${modelLabel(current.manifest.model)} run`);
       writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
       return true;
     } catch {
       // Best effort: a failed first read retries once after 30 s, then on the usual schedule.
-      if (!catalog) { catalog = []; lastRunCheck = now - NEW_RUN_CHECK_MS + FIRST_CATALOG_RETRY_MS; }
+      if (request === poll && !catalog) { catalog = []; lastRunCheck = now - NEW_RUN_CHECK_MS + FIRST_CATALOG_RETRY_MS; }
       return false;
-    }
+    } finally { if (poll === request) poll = null; }
   }
 
   /** Loads the latest run of `model`, the fixed model shown; true once settled, false when cancelled. */
@@ -375,7 +460,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       const next = await api.latest(model, { signal: request.signal });
       if (destroyed || request.signal.aborted || loadAbort !== request) return false;
       // The latest pointer can lag the catalog, or answer from the device offline: keep the run on screen.
-      if (!laterRun(next.manifest, shown.manifest)) return true;
+      if (!laterBuild(next, shown)) return true;
       const frame = committedFrame(next, intent().requestedTime, options.now());
       const resolved = next.manifest.frames.find(item => item.id === frame.id);
       if (resolved) await load(model, { build: next, frame: resolved });
@@ -391,7 +476,6 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const shown = build, label = offered;
     if (destroyed || options.mapFailed() || !shown || updating) return;
     updating = true;
-    writer.intent({ requestedRun: null });
     writer.notices({ newRunState: 'loading' });
     dropCatalog(); handedLatest = null; cachedBuilds.clear();
     const model = intent().model;
@@ -411,16 +495,23 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
     },
     suspend() {
-      resumeModel = resumeModelFor(pendingModel, intent().model);
+      const chosen = !!chosenRequest && !chosenRequest.signal.aborted && (chosenRequest === loadAbort || chosenRequest === autoAbort);
+      const model = chosen ? pendingModel ?? AUTO_MODEL_ID : resumeModelFor(pendingModel, intent().model);
+      resumeLoad = model === null ? null : () => load(model, undefined, chosen);
       loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); hooks.stopTimer();
-      return resumeModel;
     },
-    resume(model) { resumeModel = null; void load(model); },
+    resume() {
+      if (destroyed) return false;
+      if (build && !expired) hooks.startTimer();
+      if (resumeLoad) { void resumeLoad(); return false; }
+      return ensureLive();
+    },
     dispose() {
       options.handoff?.controller.abort(); handoff = null;
       if (destroyed) return;
       destroyed = true;
-      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); disposeExpiry(); hooks.stopTimer();
+      clearHintTimer();
+      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); disposeExpiry(); hooks.stopTimer();
     },
     get build() { return build; },
     get selectedFrame() { return selectedFrame; },

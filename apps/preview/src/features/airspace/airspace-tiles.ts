@@ -17,7 +17,7 @@ export function resetAirspacePresence(): void {
 
 /** The z7 tile `x`/`y` of the deployed release, or null where it holds none. */
 export async function airspaceTile(x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {
-  if (!(await held()).has(tileKey(x, y))) return null;
+  if (!AIRSPACE_TAG || !(await held()).has(tileKey(x, y))) return null;
   const response = await fetch(`/airspace/${AIRSPACE_TAG}/${TILE_ZOOM}/${x}/${y}.pbf`, { signal });
   if (!response.ok) throw new Error(`airspace tile ${response.status}`);
   return response.arrayBuffer();

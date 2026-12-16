@@ -55,6 +55,8 @@ export interface LiftMapOverlayOptions {
   host?: LiftLayerHost;
   /** Loads the host that colours on the CPU, used from the first time the GPU host fails (`cpu-lift-host.ts`). */
   cpuHost?: () => Promise<LiftLayerHost>;
+  /** Evicts lower-priority offscreen caches (such as sky bitmaps) before failing or dropping fields. */
+  relieveExternal?: (bytes: number) => boolean;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -651,7 +653,8 @@ export class LiftMapOverlay implements LiftSurface {
       this.selectedLoad = null;
       // Memory pressure and network failures pass; a missing or invalid chunk does not, so that frame draws elsewhere.
       const capacity = error instanceof WindCapacityError || error instanceof ForecastCapacityError;
-      // Parked views give way to the hour on screen.
+      // Offscreen sky bitmaps and parked views give way to the hour on screen.
+      if (capacity && this.options.relieveExternal?.(2 * 1024 * 1024)) { this.loadSelected(selection, widened); return; }
       if (capacity && this.parked.length) { while (this.parked.length) this.dropParked(); this.loadSelected(selection, widened); return; }
       if (capacity) this.selectedLimited = true;
       this.replacementFailed = true; this.failure = capacity || isTransientNumericError(error) ? 'transient' : 'frame'; this.failed.add(frame);

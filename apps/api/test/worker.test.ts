@@ -10,9 +10,8 @@ import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } f
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
-import starV3Fixture from '../../../packages/contracts/src/fixtures/star-v3-descriptors.json' with { type: 'json' };
-import starV5Fixture from '../../../packages/contracts/src/fixtures/star-v5-descriptors.json' with { type: 'json' };
-import { inFlightAllocationBytes, ResourceLimitError } from '../src/resources';
+import starV13Fixture from '../../../packages/contracts/src/fixtures/star-v13-descriptors.json' with { type: 'json' };
+import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
 const cycle = '2026-10-29T18:00:00.000Z';
@@ -170,8 +169,8 @@ const reads = (match: (key: string) => boolean) => bucket.reads.filter(read => m
 const sampleReads = () => reads(key => key.includes('/samples/'));
 const pointerReads = () => reads(key => key === 'catalog/gfs/latest.json');
 const buildManifestReads = () => reads(key => key.startsWith('builds/') && key.endsWith('/manifest.json'));
-/** Response cache entries other than coverage blobs. */
-const cachedResponses = () => [...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'));
+/** Response cache entries. */
+const cachedResponses = () => [...cache.entries.keys()];
 const cachedManifest = () => [...cache.internal.keys()].some(key => decodeURIComponent(key).includes('/manifest.json'));
 const replaceBucket = () => { bucket = new MemoryBucket(); cache.internal.clear(); return bucket; };
 const fakeTimeouts = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -213,50 +212,21 @@ describe('read-only worker', () => {
     expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
     expect(sparseReads()).toHaveLength(coldReads);
     expect(coverageMemory(sparse as unknown as R2Bucket)).toMatchObject({ leasedBytes: 0 });
-    expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+    expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
     expect(sparse.maxInFlight).toBeLessThanOrEqual(32 * 1024 * 1024);
   }, 120_000);
 
-  it('reads builds published with every earlier convergence method and refuses other method drift', async () => {
-    const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
-    const [legacy, v1, v2] = (['pre-upfit', 'v1', 'v2'] as const).map(legacyConvergence => createWholeDomainDescriptors(gfs, { legacyConvergence }));
-    const methodId = legacy!.layers['bl-convergence']!.methodId, v2Id = v2!.layers['bl-convergence']!.methodId;
-    expect([methodId, v2Id]).toEqual(['native-convergence-v1', 'native-convergence-v2']);
-    expect(legacy!.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7, terrainDecayMeanFactor: 0.375 });
-    expect(v1!.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, terrainDecayMeanFactor: 0.375 });
-    expect(v1!.methods[methodId]!.requiredInputs).not.toContain('uWindMps');
-    expect(v2!.methods[v2Id]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, aloftWaveReliefM: 500 });
-    expect(v2!.methods[v2Id]!.parameters).not.toHaveProperty('aloftReachCells');
-    const drift = (descriptors: typeof legacy, id: string) => ({ ...descriptors, methods: { ...descriptors!.methods,
-      [id]: { ...descriptors!.methods[id]!, parameters: { ...descriptors!.methods[id]!.parameters, minimumFilterWeight: 0.6 } } } });
-    const cases = [[legacy, methodId, 200], [v1, methodId, 200], [v2, v2Id, 200], [drift(legacy, methodId), methodId, 503], [drift(v2, v2Id), v2Id, 503]] as const;
-    const publications = await Promise.all(cases.map(async ([descriptors, id], i) => {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`, now);
-      // An earlier build names its own method ids in the manifest's method identity.
-      expect(publication.manifest.method.id).toContain('native-convergence-v4');
-      const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v4', id) };
-      restore(publication, { ...publication.manifest, method, descriptors });
-      return publication;
-    }));
-    for (const [i, publication] of publications.entries()) {
-      const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
-      expect(response.status, await response.clone().text()).toBe(cases[i]![2]);
-      await response.arrayBuffer();
-    }
-  }, 60_000);
-
-  it('reads GFS builds published under soaring-land-v1 coverage and refuses other coverage ids', async () => {
-    // The coverage prose every soaring-land-v1 GFS build carries, in its manifest and its coverage descriptors.
+  it('refuses GFS builds published under retired soaring-land-v1 or other non-current coverage ids', async () => {
     const V1_DESCRIPTION = 'Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.';
     const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
     expect(gfs.coverageId).toBe('soaring-land-v2');
     expect(gfs.coverageDescription).not.toBe(V1_DESCRIPTION);
-    for (const [i, [id, status]] of ([['soaring-land-v1', 200], ['soaring-land-v0', 503]] as const).entries()) {
+    for (const [i, id] of (['soaring-land-v1', 'soaring-land-v0'] as const).entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000002${i}`, now);
       restore(publication, { ...publication.manifest, descriptors: { ...publication.manifest.descriptors, coverageDescription: V1_DESCRIPTION },
         surfaces: publication.manifest.surfaces.map(surface => relabelCoverage(publication, surface, id, V1_DESCRIPTION)) });
       const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
-      expect(response.status, await response.clone().text()).toBe(status);
+      expect(response.status, await response.clone().text()).toBe(503);
       await response.arrayBuffer();
     }
   }, 60_000);
@@ -268,22 +238,23 @@ describe('read-only worker', () => {
       methods: Object.fromEntries(Object.entries(descriptors.methods).map(([id, method]) => id === from ? [to, { ...method, id: to }] : [id, method])) });
     const star = current.layers['star-rating']!.methodId, convergence = current.layers['bl-convergence']!.methodId;
     const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
-    const later = earlier(current, star, 'native-star-rating-v10'), renamed = earlier(current, star, 'other-star-rating-v1');
+    const sameContentV12V2 = earlier(earlier(current, star, 'native-star-rating-v12'), convergence, 'native-convergence-v2');
+    const later = earlier(current, star, 'native-star-rating-v15'), renamed = earlier(current, star, 'other-star-rating-v1');
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
     expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
-    // The star rating as version 3 builds published it, before the wind bands, and as version 2 with the same content.
     const published = (fixture: unknown) => {
       const { layers, method } = fixture as { layers: typeof current.layers; method: (typeof current.methods)[string] };
       return { ...current, layers: { ...current.layers, ...layers },
         methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [method.id]: method } };
     };
-    const starV5 = published(starV5Fixture.gfs), starV4 = earlier(starV5, 'native-star-rating-v5', 'native-star-rating-v4');
-    const starV3 = published(starV3Fixture.gfs), starV2 = earlier(starV3, 'native-star-rating-v3', 'native-star-rating-v2');
-    const cases = [[both, 200], [v2, 200], [starV5, 200], [starV4, 200], [starV3, 200], [starV2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
+    const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
+    const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV13Fixture.gfs), 200],
+      [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`, now);
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
       const ids = new Set(publication.manifest.layers.map(layer => descriptors.layers[layer]!.methodId)), method = { ...publication.manifest.method, id: [...ids].join('+') };
       publication.objects.set(key, new TextEncoder().encode(JSON.stringify({ ...publication.manifest, method, descriptors })));
@@ -336,11 +307,11 @@ describe('read-only worker', () => {
     // Each model advertises what its reader admits, as the publisher computes it from the same contracts.
     const readers = Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product.modelId === 'gfs' ? publication(primary).product : product)])));
     expect(new Set(Object.values(readers)).size).toBe(PRODUCTS.length);
-    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2'], readers });
+    expect(await local.json()).toEqual({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2', 'manifest-format-3'], readers });
     for (const deploymentId of [`${'a'.repeat(40)}-12345-1`, `${'a'.repeat(40)}-12345-2`]) {
       const response = await app.fetch(new Request('https://api.example/healthz'), bindings({ AV_DEPLOYMENT_ID: deploymentId }), ctx);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2'], readers });
+      expect(await response.json()).toEqual({ ok: true, deploymentId, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2', 'manifest-format-3'], readers });
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.has('etag')).toBe(false);
     }
@@ -1044,7 +1015,7 @@ it('retains configured fine and native masks within the cache budget', async () 
   const coldReads = reads;
   for (const item of fixtures) (await resolveSparseCoverage(bucket, item.surface, undefined, item.descriptor.bounds)).release();
   expect(reads).toBe(coldReads);
-  expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+  expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
   expect(coverageMemory(bucket).leasedBytes).toBe(0);
   let peakCold = 0;
   const concurrent = { get: async (key: string) => {
@@ -1091,7 +1062,7 @@ it('bounds rotating retained masks and coalesces leases until delayed reads sett
       try { const lease = await resolveSparseCoverage(bucket, surface); leases.push(lease); delay(lease); }
       catch (error) { expect(error).toBeInstanceOf(ResourceLimitError); rejected = true; break; }
       peak = Math.max(peak, coverageMemory(bucket).leasedBytes);
-      expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+      expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
       expect(coverageMemory(bucket).leasedBytes).toBeLessThanOrEqual(32 * 1024 * 1024);
     }
     expect(rejected).toBe(true);

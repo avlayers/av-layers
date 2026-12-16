@@ -9,6 +9,7 @@ export const ARRIVAL_HOUR = 13;
 /**
  * The frame a site pick moves to on the selected day: the one nearest 13:00, or the first from now when
  * that day is today and 13:00 has passed. -1 when the selected frame's day has no frames.
+ * @internal
  */
 export function arrivalFrameIndex(frames: readonly TimelineFrame[], selected: number, timeZone: string, nowMs: number): number {
   const at = frames[selected], day = at ? localTimeFromMs(Date.parse(at.validTime), timeZone)?.day : undefined;

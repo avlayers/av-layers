@@ -18,10 +18,11 @@ export interface WindPreparedGrid {
 export interface WindPreparationOptions {
   readonly signal?: AbortSignal;
   readonly size?: number;
+  readonly reference?: 'agl' | 'msl';
 }
 export interface WindPreparationTask {
-  readonly height: WindHeight;
-  readonly controller: AbortController;
+  readonly slot: string;
+  resume?: () => void;
   step(): boolean;
   finish(): WindPreparedGrid;
   cancel(reason?: unknown): void;
@@ -52,7 +53,7 @@ export function preparedBounds(bounds: GeographicBounds): GeographicBounds {
 export class WindPreparedGrids {
   /** Bytes allocated to retained and in-progress grids. */
   bytes = 0;
-  private readonly grids = new Map<string, { grid: WindPreparedGrid; release(): void; shared(): boolean }>();
+  private readonly grids = new Map<string, { grid: WindPreparedGrid; slot: string; release(): void; shared(): boolean }>();
   private preparing?: WindPreparationTask;
   constructor(private readonly budget?: PreparationBudget, private readonly limit: () => number = () => 4) {}
 
@@ -77,7 +78,7 @@ export class WindPreparedGrids {
    */
   begin(key: string, height: WindHeight, size: number, bounds: GeographicBounds, priority: RequestPriority,
     sample: (lat: number, lon: number) => { status: string; u: number | null; v: number | null }, live: () => boolean,
-    rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null): WindPreparedGrid | WindPreparationTask {
+    rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null, slot = String(height)): WindPreparedGrid | WindPreparationTask {
     this.preparing?.cancel();
     const cached = this.grids.get(key);
     if (cached) { this.touch(key); return cached.grid; }
@@ -108,7 +109,7 @@ export class WindPreparedGrids {
       if (!live()) throw new DOMException('Wind preparation superseded', 'AbortError');
     };
     const task: WindPreparationTask = {
-      height, controller,
+      slot,
       step: () => {
         check();
         if (fill === undefined) fill = rows?.([west, south, east, north], size) ?? null;
@@ -124,13 +125,13 @@ export class WindPreparedGrids {
       },
       finish: () => {
         check(); settled = true;
-        this.grids.set(key, { grid, release, shared: () => references > 1 });
+        this.grids.set(key, { grid, slot, release, shared: () => references > 1 });
         if (this.preparing === task) this.preparing = undefined;
         return grid;
       },
       cancel: reason => {
         if (settled) return;
-        settled = true; controller.abort(reason ?? new DOMException('Wind preparation cancelled', 'AbortError'));
+        settled = true; controller.abort(reason); task.resume?.();
         release();
         if (this.preparing === task) this.preparing = undefined;
       }
@@ -140,9 +141,10 @@ export class WindPreparedGrids {
   }
 
   /** Release grids for other heights and cancel an unfinished preparation of another height. */
-  trim(height: WindHeight): void {
-    if (this.preparing && this.preparing.height !== height) this.preparing.cancel();
-    for (const [key, item] of this.grids) if (item.grid.height !== height) { item.release(); this.grids.delete(key); }
+  trim(height: WindHeight | string): void {
+    const slot = String(height);
+    if (this.preparing && this.preparing.slot !== slot) this.preparing.cancel();
+    for (const [key, item] of this.grids) if (item.slot !== slot) { item.release(); this.grids.delete(key); }
   }
 
   clear(): void {
@@ -160,24 +162,25 @@ export function finishPreparation(task: WindPreparationTask): WindPreparedGrid {
   } finally { task.cancel(); }
 }
 
-/** Yield to a macrotask after each row batch; `signal` or a superseding call cancels the task. */
+/** Posted messages yield between batches without the delay browsers impose on nested timers. */
 export async function finishPreparationSliced(task: WindPreparationTask, signal?: AbortSignal): Promise<WindPreparedGrid> {
   const abort = () => task.cancel(signal?.reason);
+  const { port1, port2 } = new MessageChannel();
+  port1.addEventListener('message', () => task.resume?.());
+  port1.start();
   signal?.addEventListener('abort', abort, { once: true });
   try {
     let started = performance.now(), rows = 0;
     while (task.step()) {
       if (++rows < PREPARATION_SLICE_ROWS && performance.now() - started < PREPARATION_SLICE_MS) continue;
-      await new Promise<void>((resolve, reject) => {
-        const cancelled = () => { clearTimeout(timer); task.controller.signal.removeEventListener('abort', cancelled); reject(task.controller.signal.reason); };
-        const timer = setTimeout(() => { task.controller.signal.removeEventListener('abort', cancelled); resolve(); }, 0);
-        task.controller.signal.addEventListener('abort', cancelled, { once: true });
-        if (task.controller.signal.aborted) cancelled();
-      });
+      // Either wakeup goes through step(), which checks cancellation before touching the next row.
+      await new Promise<void>(resolve => { task.resume = resolve; port2.postMessage(null); });
       rows = 0; started = performance.now();
     }
     return task.finish();
   } finally {
+    port1.close(); port2.close();
+    task.resume = undefined;
     signal?.removeEventListener('abort', abort);
     task.cancel();
   }

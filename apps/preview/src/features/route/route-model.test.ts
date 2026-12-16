@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { frameStepMs } from '@av/client';
 import { clockText } from './route-profile';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
-  pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
+  pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, frameIntervals, nearestFrame,
   answers, distanceAt, etaAt, flightMs
 } from './route-model';
 import { distanceM } from '../map/mercator';
@@ -74,15 +75,45 @@ describe('route samples', () => {
     expect(samples).toHaveLength(6);
   });
 
-  it('reads the middle of a leg the spacing steps over, in order along the route', () => {
+  it('reads the middle of a leg the spacing steps over, and interior turnpoints, in order along the route', () => {
     // A closed triangle of about 100 km on a 55 km spacing: the even samples fall on the start twice.
     const triangle = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0.26, lon: 0.15 }, { lat: 0, lon: 0 }], along = cumulativeM(triangle);
     const samples = planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames });
-    expect(samples.map(s => s.atM)).toEqual([0, along[1]! / 2, (along[1]! + along[2]!) / 2, (along[2]! + along[3]!) / 2, along[3]!]);
-    expect(samples.map(s => s.leg)).toEqual([0, 0, 1, 2, 2]);
-    // A leg shorter than half the spacing adds nothing; a fine spacing adds nothing either.
-    expect(planSamples([{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0, lon: 0.31 }], { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames })).toHaveLength(3);
-    expect(planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5_000, perFrame: 32, frames })).toHaveLength(Math.floor(along[3]! / 5_000) + 1);
+    expect(samples.map(s => s.atM)).toEqual([0, along[1]! / 2, along[1]!, (along[1]! + along[2]!) / 2, along[2]!, (along[2]! + along[3]!) / 2, along[3]!]);
+    expect(samples.map(s => s.leg)).toEqual([0, 0, 0, 1, 1, 2, 2]);
+    // A leg shorter than half the spacing adds no middle, while its interior turnpoint stays sampled.
+    expect(planSamples([{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0, lon: 0.31 }], { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames })).toHaveLength(4);
+    expect(planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5_000, perFrame: 32, frames })).toHaveLength(Math.floor(along[3]! / 5_000) + 3);
+  });
+
+  it('includes interior turnpoints deduplicated within 50 m and bounded by MAX_TURNPOINTS', () => {
+    // 2-leg 119.979 km out-and-return: 20 even intervals straddle the 59.99 km turnpoint by ±3.16 km, so the turnpoint joins.
+    const outAndReturn = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
+    const along = cumulativeM(outAndReturn);
+    const samples = planSamples(outAndReturn, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 6000, perFrame: 32, frames });
+    expect(samples.some(s => s.atM === along[1]! && s.lat === 40.8395 && s.lon === 44.7)).toBe(true);
+    expect(samples).toHaveLength(21); // 20 even samples + 1 interior turnpoint.
+
+    // When an even sample falls within 50 m of an interior turnpoint, keep one sample at the exact turnpoint (no duplicate).
+    const nearEven = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5002 }, { lat: 0, lon: 1 }];
+    const nearAlong = cumulativeM(nearEven);
+    const deduped = planSamples(nearEven, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: nearAlong[2]! / 4, perFrame: 32, frames });
+    expect(deduped).toHaveLength(5);
+    expect(deduped[2]!.atM).toBe(nearAlong[1]!);
+
+    // Turnpoints within 50 m of start, goal, or a preceding turnpoint do not produce zero/sub-50 m spans.
+    const crowded = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.0001 }, { lat: 0, lon: 0.5 }, { lat: 0, lon: 0.5001 }, { lat: 0, lon: 0.9999 }, { lat: 0, lon: 1 }];
+    const clean = planSamples(crowded, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 50_000, perFrame: 32, frames });
+    for (let i = 1; i < clean.length; i++) expect(clean[i]!.atM - clean[i - 1]!.atM).toBeGreaterThan(50);
+
+    // Extra interior turnpoints beyond MAX_TURNPOINTS are bounded.
+    const overMax = Array.from({ length: MAX_TURNPOINTS + 10 }, (_, i) => ({ lat: 0, lon: i * 0.01 }));
+    const overAlong = cumulativeM(overMax);
+    const bounded = planSamples(overMax, { startMs: 0, speedMps: 100, minSpacingM: 100_000, perFrame: 32, frames });
+    // Even samples = [0, length] (2) + at most MAX_TURNPOINTS - 2 interior turnpoints = MAX_TURNPOINTS.
+    expect(bounded).toHaveLength(MAX_TURNPOINTS);
+    expect(bounded.some(s => s.atM === overAlong[MAX_TURNPOINTS - 2]!)).toBe(true);
+    expect(bounded.some(s => s.atM === overAlong[MAX_TURNPOINTS - 1]!)).toBe(false);
   });
 });
 
@@ -141,6 +172,31 @@ describe('ground speed and ETAs', () => {
     expect(flightMs([0, 1000, 2000], 1500, 10)).toBe(150_000);
   });
 
+  it('integrates per-span travel times across wind-span boundaries', () => {
+    // 40 km split-wind leg at 20 km/h airspeed: 10 km/h ground speed first 20 km, 30 km/h second 20 km.
+    const spans = [
+      { startM: 0, endM: 20_000, speedMps: 10 / 3.6 },
+      { startM: 20_000, endM: 40_000, speedMps: 30 / 3.6 }
+    ];
+    expect(flightMs([0, 40_000], 0, 20 / 3.6, [15 / 3.6], spans)).toBe(0);
+    expect(flightMs([0, 40_000], 20_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(120 * 60_000, 6);
+    expect(flightMs([0, 40_000], 30_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(140 * 60_000, 6);
+    expect(flightMs([0, 40_000], 40_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(160 * 60_000, 6);
+    // A null-speed span stops progress past its start while keeping distances up to its start finite.
+    const stalled = [{ startM: 0, endM: 20_000, speedMps: 10 }, { startM: 20_000, endM: 40_000, speedMps: null }];
+    expect(flightMs([0, 40_000], 20_000, 10, undefined, stalled)).toBe(2_000_000);
+    expect(flightMs([0, 40_000], 20_001, 10, undefined, stalled)).toBe(Infinity);
+    // Gaps between explicit spans fall back to still-air speedMps.
+    expect(flightMs([0, 3000], 3000, 10, undefined, [{ startM: 1000, endM: 2000, speedMps: 5 }])).toBe(400_000);
+    // planSamples uses speedSpans for intermediate sample ETAs and frame selection.
+    const DEG = 111_194.92664455873;
+    const leg = [{ lat: 0, lon: 0 }, { lat: 0, lon: 40_000 / DEG }];
+    const planned = planSamples(leg, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5000, perFrame: 16, frames, legSpeedMps: [15 / 3.6], speedSpans: spans });
+    const mid = planned.find(s => Math.abs(s.atM - 20_000) < 1)!;
+    expect(mid.etaMs / 60_000).toBeCloseTo(120, 3);
+    expect(mid.frame).toBe('f2');
+  });
+
   it('never reaches past the start of a leg with no progress, nor falls back to still air there', () => {
     expect(flightMs([0, 1000, 2000], 1000, 10, [10, null])).toBe(100_000);
     expect(flightMs([0, 1000, 2000], 1500, 10, [10, null])).toBe(Infinity);
@@ -194,4 +250,101 @@ it('leaves interior gaps and pre-run arrivals without weather', () => {
   const frames = [{ id: 'a', validMs: 3_600_000 }, { id: 'b', validMs: 7_200_000 }, { id: 'c', validMs: 18_000_000 }];
   for (const ms of [0, 10_800_000, 14_400_000, 21_600_000, Infinity]) expect(nearestFrame(frames, ms)).toBeNull();
   expect(nearestFrame(frames, 5_400_000)).toBe('a');
+});
+
+describe('scheduled 3-hourly tail frames', () => {
+  const cycle = '2026-07-10T00:00:00.000Z', cycleMs = Date.parse(cycle);
+  const buildSchedule = (model: string, hourlyThrough: number, endHour: number) => {
+    const manifest = { model, cycle };
+    const hours: number[] = [];
+    for (let h = 1; h <= hourlyThrough; h++) hours.push(h);
+    for (let h = hourlyThrough + 3; h <= endHour; h += 3) hours.push(h);
+    return hours.map(h => {
+      const validMs = cycleMs + h * HOUR;
+      const validTime = new Date(validMs).toISOString();
+      const intervalStart = new Date(validMs - HOUR).toISOString();
+      return { id: `f${String(h).padStart(3, '0')}`, validMs, stepMs: frameStepMs(manifest, { validTime, intervalStart, intervalEnd: validTime }) };
+    });
+  };
+
+  it('matches 37/37 route samples across scheduled 3-hourly Day 2-3 frames for GFS, ICON-EU, HRDPS and ICON-NZ', () => {
+    // 120 km at 20 km/h (6 h flight) with 36 intervals = 37 samples.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 120_000 / 111_195 }];
+    const cases: readonly { model: string; hourlyThrough: number; endHour: number; startHour: number }[] = [
+      { model: 'gfs', hourlyThrough: 24, endHour: 72, startHour: 30 },
+      { model: 'icon-eu', hourlyThrough: 24, endHour: 72, startHour: 30 },
+      { model: 'hrdps', hourlyThrough: 24, endHour: 48, startHour: 30 },
+      { model: 'icon', hourlyThrough: 48, endHour: 72, startHour: 54 }
+    ];
+    for (const { model, hourlyThrough, endHour, startHour } of cases) {
+      const schedule = buildSchedule(model, hourlyThrough, endHour);
+      const tailFrame = schedule.find(f => f.id === `f${String(startHour).padStart(3, '0')}`)!;
+      expect(tailFrame.stepMs).toBe(3 * HOUR);
+      const samples = planSamples(points, {
+        startMs: cycleMs + startHour * HOUR, speedMps: 20 / 3.6, minSpacingM: 120_000 / 36, perFrame: 16, frames: schedule
+      });
+      expect(samples).toHaveLength(37);
+      expect(samples.filter(s => s.frame !== null)).toHaveLength(37);
+    }
+    // Across the hourly -> 3-hourly boundary (f024 -> f027 on GFS): all 37 samples still match.
+    const gfs = buildSchedule('gfs', 24, 72);
+    const boundary = planSamples(points, {
+      startMs: cycleMs + 24 * HOUR, speedMps: 20 / 3.6, minSpacingM: 120_000 / 36, perFrame: 16, frames: gfs
+    });
+    expect(boundary).toHaveLength(37);
+    expect(boundary.filter(s => s.frame !== null)).toHaveLength(37);
+  });
+
+  it('still rejects genuine missing-frame gaps in a 3-hourly tail and honours frame intervals', () => {
+    const gfs = buildSchedule('gfs', 24, 48).filter(frame => frame.id !== 'f033');
+    // f030 -> f036 (f033 dropped): 33h is 3h from both, well outside ±90 min.
+    expect(nearestFrame(gfs, cycleMs + 33 * HOUR)).toBeNull();
+    expect(nearestFrame(gfs, cycleMs + 31.5 * HOUR)).toBe('f030');
+    expect(nearestFrame(gfs, cycleMs + 34.5 * HOUR)).toBe('f036');
+    // Past the last 3-hourly frame (>90 min after f048): null.
+    expect(nearestFrame(gfs, cycleMs + 50 * HOUR)).toBeNull();
+    // Explicit 3h intervalEnd - intervalStart on any model gives 3h step; hourly-only RRFS stays 1h.
+    expect(frameStepMs({ model: 'custom', cycle }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
+    expect(frameStepMs({ model: 'rrfs', cycle }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
+  });
+
+  it('derives contiguous half-step frame support intervals matching nearestFrame across transitions and gaps', () => {
+    const gfs = buildSchedule('gfs', 24, 36).filter(frame => frame.id !== 'f033');
+    const intervals = frameIntervals(gfs);
+    const f23 = intervals.find(iv => iv.id === 'f023')!;
+    const f24 = intervals.find(iv => iv.id === 'f024')!;
+    const f27 = intervals.find(iv => iv.id === 'f027')!;
+    const f30 = intervals.find(iv => iv.id === 'f030')!;
+    const f36 = intervals.find(iv => iv.id === 'f036')!;
+    // Hourly f023 ends at 23.5h; transition frame f024 spans [23.5h, 25.5h]; 3-hourly f027 spans [25.5h, 28.5h].
+    expect(f23.endMs).toBe(cycleMs + 23.5 * HOUR);
+    expect(f24.startMs).toBe(cycleMs + 23.5 * HOUR);
+    expect(f24.endMs).toBe(cycleMs + 25.5 * HOUR);
+    expect(f27.startMs).toBe(cycleMs + 25.5 * HOUR);
+    expect(f27.endMs).toBe(cycleMs + 28.5 * HOUR);
+    // Dropped f033 leaves a gap between f030 (ends 31.5h) and f036 (starts 34.5h).
+    expect(f30.endMs).toBe(cycleMs + 31.5 * HOUR);
+    expect(f36.startMs).toBe(cycleMs + 34.5 * HOUR);
+    for (const iv of intervals) {
+      const mid = (iv.startMs + iv.endMs) / 2;
+      expect(nearestFrame(gfs, mid)).toBe(iv.id);
+    }
+  });
+
+  it('resolves etaAt and distanceAt across reached causal speedSpans before a mid-leg stallAtM', () => {
+    const samples = [
+      { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: 1_000_000, frame: 'f0' },
+      { atM: 40_000, lat: 0, lon: 0.36, leg: 0, etaMs: 5_000_000, frame: 'f1' },
+      { atM: 60_000, lat: 0, lon: 0.54, leg: 0, etaMs: Infinity, frame: null }
+    ];
+    const spans = [
+      { startM: 0, endM: 40_000, speedMps: 10 },
+      { startM: 40_000, endM: 50_000, speedMps: 10 },
+      { startM: 50_000, endM: 60_000, speedMps: null }
+    ];
+    expect(etaAt(samples, 46_000, spans, 1_000_000, 50_000)).toBe(5_600_000);
+    expect(etaAt(samples, 50_000, spans, 1_000_000, 50_000)).toBeNull();
+    expect(distanceAt(samples, 5_600_000, spans, 1_000_000)).toBe(46_000);
+    expect(distanceAt(samples, 6_100_000, spans, 1_000_000)).toBeNull();
+  });
 });

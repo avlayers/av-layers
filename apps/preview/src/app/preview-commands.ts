@@ -9,6 +9,7 @@ import type { MapTheme } from '../themes/registry';
 import type { AltitudeReference } from '../layers/registry';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
 import type { PointActionId } from '../features/point/point-actions';
+import type { ElsewhereLink } from '../features/point/elsewhere';
 
 type WeatherChannel = WeatherChannelKey;
 
@@ -33,7 +34,7 @@ export interface PreviewCommands {
   /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
   copyPointCoords(): void;
   /** Links that open the open point's view on Windy, Meteoblue and Google Maps, or null without a point. */
-  pointElsewhere(): { readonly Windy: string; readonly Meteoblue: string; readonly 'Google Maps': string } | null;
+  pointElsewhere(): { readonly Windy: ElsewhereLink; readonly Meteoblue: ElsewhereLink; readonly 'Google Maps': ElsewhereLink } | null;
   /** Back to the Field shown before this one. */
   selectPreviousField(): void;
   prepareLayer(layer: 'lift' | LayerId): void;
@@ -59,6 +60,10 @@ export interface PreviewCommands {
   /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */
   selectFrameId(id: string, history: 'push' | 'replace'): void;
   locate(): void;
+  /** Clears saved location fix, last camera view, and recent launches without touching offline packs. */
+  clearLocationData(): void;
+  zoomIn(): void;
+  zoomOut(): void;
   /** Starts loading the world's launches for search; resolves when `findSites` may find more than before, false when they failed to load. */
   prepareSiteSearch(): Promise<boolean>;
   /** Results for `query` measured from the map centre; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
@@ -67,20 +72,23 @@ export interface PreviewCommands {
   searchMarks(): SearchMarks | null;
   /** Answers with the pilot's position at once and again if a fresh fix moves it; null when unknown or denied. */
   locateForSearch(answer: (at: GeoPoint | null) => void): void;
-  /** Moves the map to `site` and opens its forecast. */
-  openSite(site: Site): void;
+  /** Moves the map to `site` and opens its forecast, or frames the map only for a broad place (`place: true`). */
+  openSite(site: Site & { readonly place?: true }): void;
   /** Saves the open point, or drops it from saved places. */
   toggleSaved(): void;
   /** Renames the open saved point; empty restores its coordinate name. */
   renameSaved(name: string): void;
   /** Runs a point card action: the Windgram, or its Models view. */
   pointAction(id: PointActionId): void;
+  glideFromHere?(): void;
   /** Opens or closes the route planner (X). */
   toggleRoute(): void;
   togglePacks(): void;
   /** Retries offline downloads that stopped short. */
   retryPacks(): void;
   closePoint(): void;
+  /** Returns from the Windgram panel to its point card. */
+  collapsePoint?(): void;
   /** Fills the screen with the open Windgram, or returns it to its card. */
   togglePointFull(): void;
   refreshPointDiagnostics(): void;

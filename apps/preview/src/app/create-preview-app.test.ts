@@ -1,15 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { h, render } from 'preact';
+import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '../../../../tests/forecast-fixture';
-import type { PreparationBudget } from '@av/client';
+import { ApiClient, type PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
 import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
+import { pointLaunchHref } from '../features/point/point-card';
+import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -56,8 +60,8 @@ vi.mock('../features/map/map-controller', () => ({
 }));
 vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { update(view: unknown) { mocks.rasterUpdate(view); } constructor(_map: unknown, _baseUrl: string, _opacity: number, onState: (state: OverlayState) => void, _fetch: unknown, _request: unknown, options: RasterOverlayOptions) { mocks.overlayState = onState; mocks.rasterOptions = options; } select(...args: unknown[]) { (mocks.rasterSelect as ((...a: unknown[]) => void) | null)?.(...args); } prepare() {} preferPreviewFrames() {} refresh() {} setWindActive() {} setOpacity() {} clear() { mocks.rasterClear(); } destroy() { mocks.rasterDestroy(); } } }));
 vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get lastFailure() { return null; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
-vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} clear() {} destroy() {} } }));
-vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } update() {} preferFrames() {} clear() {} destroy() {} } }));
+vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
+vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } update() {} preferFrames() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
@@ -86,8 +90,11 @@ vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.es
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
 vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh() {}, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => null }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
-vi.mock('../features/wind/wind-session', () => ({ createWindSession: () => ({ ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }) }));
-vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
+vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: { publish: { displayed(displayed: boolean): void; pointWind(): void } }) => { mocks.windPublish = options.publish; return { ready: new Map(), preparation: { limited: false }, resident: false, get installed() { return mocks.windInstalled; }, get staged() { return mocks.windStaged; }, get memory() { return mocks.windMemory(); }, get horizonNumericRemaining() { return mocks.windHorizonRemaining(); }, clear() { mocks.windClear(); }, destroy() { mocks.windDestroy(); }, update: mocks.updateWind, reconcile: mocks.reconcileWind, preferFrames: mocks.windPrefer, playbackChanged() {}, heightChanged() {}, showHour: mocks.windShow, canShow: () => mocks.windReady }; } }));
+vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
+vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
+vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
+vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../features/timeline/timeline-controller', () => ({
   createCompactTimeline(_host: unknown, options: CompactTimelineOptions) {
     timelineOptions = options;
@@ -98,6 +105,7 @@ vi.mock('../features/timeline/timeline-controller', () => ({
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
 import { packsProgress } from './pack-wiring';
+import { PRESENTED_WAIT_MS } from '../platform/trace';
 
 let timelineOptions: CompactTimelineOptions;
 let cancelled: { changed: boolean; delivered: boolean } | null;
@@ -107,6 +115,11 @@ let map: {
   once(type: string, handler: (...args: never[]) => void): void;
   getCenter(): { lat: number; lng: number };
   getZoom(): number;
+  getMinZoom(): number;
+  getMaxZoom(): number;
+  zoomIn(options?: { duration?: number }): void;
+  zoomOut(options?: { duration?: number }): void;
+  getCanvasContainer(): { contains(node: Node): boolean };
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): undefined;
@@ -119,29 +132,34 @@ let map: {
   center: { lat: number; lng: number };
 };
 
-async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true, options?: Parameters<typeof createPreviewApp>[0]) {
+async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true, options?: Parameters<typeof createPreviewApp>[0], startup?: { installHost?: boolean; packsSupported?: boolean; stored?: Record<string, string> }) {
   const handlers = new Map<string, ((...args: never[]) => void)[]>();
   const listen = (type: string, handler: (...args: never[]) => void) => { handlers.set(type, [...handlers.get(type) ?? [], handler]); };
   map = {
     center: { lat: 40, lng: -100 }, zoom: 6,
     on: listen, once: listen, off() {},
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
+    getMinZoom: () => 0, getMaxZoom: () => 22,
+    zoomIn: vi.fn(), zoomOut: vi.fn(),
+    getCanvasContainer: () => ({ contains: () => false }),
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
     getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { for (const handler of handlers.get(type) ?? []) handler(event as never); }
   };
-  const location = { pathname: '/', search }, stored = new Map<string, string>();
+  const location = { pathname: '/', search }, stored = new Map<string, string>(Object.entries(startup?.stored ?? {}));
   const writes: { mode: string; url: string }[] = [];
   const setUrl = (mode: string, url: string) => { writes.push({ mode, url }); location.search = new URL(url, 'https://preview.test').search; };
+  const localStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
   const win = Object.assign(new EventTarget(), {
-    location, localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } },
+    location, localStorage,
     history: { pushState: (_: unknown, __: string, url: string) => setUrl('push', url), replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url) },
     setInterval: () => 1, clearInterval() {}
   });
-  const hosts = new Map<string, object>(['#map', '#wind-controls', '#compact-timeline'].map(id => [id, { hidden: false }]));
+  const hosts = new Map<string, object>(['#map', '#wind-controls', '#compact-timeline', ...(startup?.installHost ? ['#install-host'] : [])].map(id => [id, { hidden: false }]));
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', querySelector: (selector: string) => hosts.get(selector) ?? null });
   vi.stubGlobal('window', win);
+  vi.stubGlobal('localStorage', localStorage);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
   // No network: a real request fails late on a loaded runner, and its retry can land inside a test's fake timers and stall.
@@ -150,12 +168,13 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   const build = liveBuild({});
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const frames = build.manifest.frames;
-  const requests: { resolve: (result: unknown) => void; signal: AbortSignal }[] = [];
-  mocks.resolveAutoBuild.mockReset().mockImplementation((_api, options: { signal: AbortSignal }) => new Promise(resolve => requests.push({ resolve, signal: options.signal })));
-  mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; cancelled = null;
+  const requests: { resolve: (result: unknown) => void; reject: (error: unknown) => void; signal: AbortSignal }[] = [];
+  mocks.resolveAutoBuild.mockReset().mockImplementation((_api, options: { signal: AbortSignal }) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal: options.signal })));
+  mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
   mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
+  mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
   mocks.unnamedLaunch = false; mocks.beforePointSession = null; mocks.publishPointOpen = false;
@@ -189,6 +208,42 @@ const liveBuild = (overrides: Parameters<typeof fixtureBuild>[0]) => fixtureBuil
   mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), ...overrides
 });
 
+it('resumes one freshness timer after a cached navigation and keeps pinned links through failed updates', async () => {
+  const build = liveBuild({}), run = build.manifest.buildId;
+  const catalog = vi.spyOn(ApiClient.prototype, 'catalog').mockResolvedValue([]);
+  const latest = vi.spyOn(ApiClient.prototype, 'latest').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(build);
+  try {
+    const { app, location } = await harness(false, `?model=gfs&run=${run}&wind=0`, false, {
+      handoff: { model: 'gfs', run, result: Promise.resolve(build), controller: new AbortController() }
+    });
+    const { view } = app.store;
+    await until(() => expect(view.forecast.value.build).toBe(build));
+    const fire = (name: string) => window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
+    const stop = vi.spyOn(window, 'clearInterval');
+    fire('pagehide');
+    expect(stop).toHaveBeenCalledOnce();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const start = vi.spyOn(window, 'setInterval').mockImplementation((fn, ms) => setInterval(fn as () => void, ms));
+    fire('pageshow');
+    fire('pageshow');
+    expect(start).toHaveBeenCalledOnce();
+    catalog.mockResolvedValue([{ model: 'gfs', available: true, latestBuildId: 'restored', rolledBackFrom: [run] }]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(view.notices.value.newRun).toBe('Linked GFS run superseded');
+    for (let i = 0; i < 2; i++) {
+      app.commands.updateRun();
+      await until(() => expect(view.notices.value.newRunState).toBe('retry'));
+      expect(view.intent.value.requestedRun).toBe(run);
+      expect(new URLSearchParams(location.search).get('run')).toBe(run);
+      const link = pointLaunchHref({ ...view.point.value, site: { lat: 40, lon: -100 } }, view.forecast.value, view.intent.value);
+      expect(link).toContain(`run=${run}`);
+    }
+    app.dispose();
+  } finally {
+    vi.useRealTimers(); latest.mockRestore(); catalog.mockRestore();
+  }
+});
+
 it('shows the GPU alert, disables the map controls and stops loading when the map cannot start', async () => {
   const { maplibregl } = await import('../features/map/map-controller');
   mocks.mapError = new maplibregl.GPUInitializationError({} as never, {} as never);
@@ -202,6 +257,68 @@ it('shows the GPU alert, disables the map controls and stops loading when the ma
   expect(() => other.start({ dataset: {}, querySelector: () => ({}) } as unknown as HTMLElement)).toThrow('other');
   mocks.mapError = null;
   other.dispose();
+});
+
+it('links the WebGL2 failure toast to /launches on bare opens and /launches/@lat,lon on deep links', async () => {
+  const { maplibregl } = await import('../features/map/map-controller');
+  const renderErrorLink = async (search: string, stored?: Record<string, string>) => {
+    mocks.mapError = new maplibregl.GPUInitializationError({} as never, {} as never);
+    const { app } = await harness(false, search, false, undefined, stored ? { stored } : undefined);
+    const win = new Window();
+    const prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      const toast = host.querySelector<HTMLElement>('#error');
+      const link = toast?.querySelector<HTMLAnchorElement>('a') ?? null;
+      link?.focus();
+      return {
+        role: toast?.getAttribute('role'),
+        hidden: toast?.hidden,
+        text: toast?.textContent?.trim(),
+        href: link?.getAttribute('href'),
+        label: link?.textContent,
+        tabIndex: link?.tabIndex,
+        focused: link !== null && document.activeElement === link
+      };
+    } finally {
+      render(null, host);
+      globalThis.document = prevDoc;
+      void win.happyDOM.close();
+      app.dispose();
+    }
+  };
+
+  // Bare homepage open: links to /launches and preserves non-default theme, wg, and units.
+  const bare = await renderErrorLink('');
+  expect(bare).toMatchObject({ role: 'alert', hidden: false, href: '/launches', label: 'Launches', tabIndex: 0, focused: true });
+  expect(bare.text).toContain('Map needs WebGL2');
+
+  const bareThemed = await renderErrorLink('?theme=slate&units=imperial', { 'preview-windgram-theme': 'navy' });
+  expect(bareThemed).toMatchObject({ role: 'alert', hidden: false, href: '/launches?theme=slate&wg=navy&units=imperial', label: 'Launches', tabIndex: 0, focused: true });
+
+  // Deep link with ?site=... preserves model, run, ref, t, theme, wg, and units.
+  const site = await renderErrorLink(
+    '?site=40.1,44.5&model=gfs&run=20261215T060000Z-abc&ref=msl&t=2026-12-15T12:00:00Z&theme=slate&units=imperial',
+    { 'preview-windgram-theme': 'navy' }
+  );
+  expect(site).toMatchObject({
+    role: 'alert',
+    hidden: false,
+    href: '/launches/@40.10000,44.50000?model=gfs&run=20261215T060000Z-abc&ref=msl&t=2026-12-15T12%3A00%3A00.000Z&theme=slate&wg=navy&units=imperial',
+    label: 'Open forecast',
+    tabIndex: 0,
+    focused: true
+  });
+
+  // Camera deep link within |lat| <= 85 opens the coordinate forecast; |lat| > 85 falls back to /launches.
+  const camera = await renderErrorLink('?lat=40.1&lon=44.5&z=7');
+  expect(camera).toMatchObject({ role: 'alert', hidden: false, href: '/launches/@40.10000,44.50000', label: 'Open forecast', tabIndex: 0, focused: true });
+
+  const polar = await renderErrorLink('?lat=88&lon=44.5&z=7&theme=chart');
+  expect(polar).toMatchObject({ role: 'alert', hidden: false, href: '/launches?theme=chart', label: 'Launches', tabIndex: 0, focused: true });
 });
 
 it('reloads after a lost GPU context returns, once online and no pack download runs, at most once a minute', async () => {
@@ -351,7 +468,7 @@ it.each([1, 0])('preserves a point-only selection when same-build Auto resolves 
   await new Promise(resolve => setTimeout(resolve, 0));
   await until(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(test.frames[resultIndex]!.id));
   expect(mocks.point!.frameId).toBe(test.frames[2]!.id);
-  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(1);
+  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(0);
 });
 
 it('repairs the current URL after an intervening camera write and a drag returned to start', async () => {
@@ -706,7 +823,7 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.close();
   expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
-  expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
+  expect(test.writes.at(-1)).toMatchObject({ mode: 'replace' });
 });
 
 it('stars any map point, estimates its facing sectors, renames it, searches it, and restores its name on re-star before close', async () => {
@@ -1055,7 +1172,7 @@ it.each(['map', 'route'])('records the launch picked from the %s while a restore
   const options: Parameters<typeof createPreviewApp>[0] = source === 'route' ? { routePlanner: async () => ({
     createRouteSession(_ctx, _ops, deps) {
       openRoutePoint = deps.openPoint;
-      return { toggle: () => deps.opened(true), fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), restore: encoded => deps.opened(encoded !== null) };
+      return { toggle: () => deps.opened(true), fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend() { deps.opened(false); return undefined; }, restore: encoded => deps.opened(encoded !== null) };
     }
   }) } : undefined;
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, options);
@@ -1106,4 +1223,141 @@ it.each([['with', ''], ['without', 'Map can\'t draw on this device']] as const)(
   if (!notice) expect(mocks.rasterSelect).toHaveBeenCalled();
   // Counted as the CPU failing too, apart from the GPU's `device`, with rasters or without.
   expect(fetch.mock.calls.map(call => String((call as unknown[])[0]))).toEqual([expect.stringMatching(/\/v1\/events\/lift-fallback\?.*scope=cpu/)]);
+});
+
+it('tracks zoom boundaries on zoomend and routes +/- shortcuts through reduced-motion-aware zoom commands', async () => {
+  const test = await harness();
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  map.zoom = 21.99995;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: true });
+
+  map.zoom = 0.00005;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: true, atMaxZoom: false });
+
+  map.zoom = 21.9;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  map.zoom = 0.1;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  vi.stubGlobal('Node', EventTarget);
+  (window as unknown as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia = query => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: '+' }));
+  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: '-' }));
+  expect(map.zoomIn).toHaveBeenCalledWith({ duration: 0 });
+  expect(map.zoomOut).toHaveBeenCalledWith({ duration: 0 });
+  vi.unstubAllGlobals();
+});
+
+it('triggers startup pack auto-sync and install offer on wind-only (field=0) display', async () => {
+  vi.useFakeTimers();
+  try {
+    await harness(true, '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
+    expect(mocks.startInstallOffer).not.toHaveBeenCalled();
+    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
+
+    mocks.windPublish!.displayed(true);
+    mocks.windPublish!.pointWind();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
+    expect(mocks.packSync).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(mocks.packSync).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('triggers startup pack auto-sync and install offer on coarse-only field display without av:presented', async () => {
+  vi.useFakeTimers();
+  try {
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
+    const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
+    mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(mocks.packSync).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('falls back after PRESENTED_WAIT_MS when the startup forecast fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
+    test.requests[0]!.reject(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS - 1);
+    expect(mocks.startInstallOffer).not.toHaveBeenCalled();
+    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.packSessionCreated).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(mocks.packSync).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('triggers startup pack auto-sync and install offer on a route deep link', async () => {
+  vi.useFakeTimers();
+  try {
+    const restored = vi.fn();
+    await harness(true, '?model=auto&field=0&wind=1&route=????', false, {
+      routePlanner: async () => ({
+        createRouteSession: () => ({ toggle() {}, fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), suspend: () => undefined, restore: restored })
+      })
+    }, { installHost: true, packsSupported: true, stored: { 'av.route.offline': '????', 'av.packs.network': 'any' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(restored).toHaveBeenCalledWith('????', true, expect.objectContaining({ route: '????' }));
+    expect(mocks.startInstallOffer).not.toHaveBeenCalled();
+    expect(mocks.packSync).not.toHaveBeenCalled();
+
+    mocks.windPublish!.displayed(true);
+    mocks.windPublish!.pointWind();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.packSync).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(mocks.packSync).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('cancels startup pack auto-sync and install offer on teardown abort and keeps no-pack budget', async () => {
+  vi.useFakeTimers();
+  try {
+    const aborted = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true, stored: { 'av.packs': '1', 'av.packs.network': 'any' } });
+    aborted.app.dispose();
+    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS + 10_000);
+    expect(mocks.startInstallOffer).not.toHaveBeenCalled();
+    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
+    expect(mocks.packSync).not.toHaveBeenCalled();
+
+    // ADR 0006: without packs, saved launches, or an offline route, the packs chunk never loads on startup.
+    const noPack = await harness(true, '?model=auto&field=0&wind=1&lat=40&lon=-100&z=6', false, undefined, { installHost: true, packsSupported: true });
+    mocks.windPublish!.displayed(true);
+    mocks.windPublish!.pointWind();
+    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS + 10_000);
+    expect(mocks.startInstallOffer).toHaveBeenCalledTimes(1);
+    expect(mocks.packSessionCreated).not.toHaveBeenCalled();
+    expect(mocks.packSync).not.toHaveBeenCalled();
+    noPack.app.dispose();
+  } finally { vi.useRealTimers(); }
+});
+
+it('forwards intent.near to wind.session.preferFrames under constrained and unconstrained connections', async () => {
+  await harness(true, '?model=auto&wind=1&lat=40&lon=-100&z=6');
+  const connection = Object.assign(new EventTarget(), { saveData: true, effectiveType: '4g' });
+  vi.stubGlobal('navigator', { connection });
+  mocks.windPrefer.mockClear();
+  timelineOptions.preview?.prefer?.([0]);
+  expect(mocks.windPrefer).toHaveBeenLastCalledWith(expect.any(Array), 2);
 });

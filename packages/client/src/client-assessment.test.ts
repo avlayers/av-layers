@@ -1,21 +1,37 @@
 import { expect, it } from 'vitest';
-import { STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET } from '@av/soaring';
+import { STAR_CHECK_LOW_CLOUD, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { starHour } from '../../../tests/hour-fixture';
 import type { PinnedBuild } from './client-types';
-import { assessHour, boltLevel, hourStars } from './client-assessment';
+import { assessHour, boltLevel, checkedHour, hourStars } from './client-assessment';
 
 const build = fixtureBuild({ layers: ['usable-lift-msl', 'star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'] });
 /** The same build as a star method v8 writer publishes it. */
 const withStarMethod = (methodId: string): PinnedBuild => ({ ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers,
   'star-rating': { ...build.manifest.descriptors.layers['star-rating'], methodId } } } } });
-const v8 = withStarMethod('native-star-rating-v8'), v7 = withStarMethod('native-star-rating-v7');
+const v13 = withStarMethod('native-star-rating-v13'), v12 = withStarMethod('native-star-rating-v12'), v8 = withStarMethod('native-star-rating-v8'), v7 = withStarMethod('native-star-rating-v7');
 const ids = (hour: ReturnType<typeof assessHour>) => hour.hazards.map(hazard => hazard.id);
+
+it('unions sampled gusts and rain across retained methods and keeps the original reason', () => {
+  for (const source of [v7, v8, v13]) {
+    for (const [gust, rain] of [[6 * 0.55 + 20 * 0.45, 3 * 0.45], [44 / 3.6, 1]] as const) {
+      const frame = starHour(5, 'climb', 0, { 'wind-gust-10m': gust, 'precip-rate': rain });
+      expect(hourStars(frame)).toEqual({ status: 'hazard', stars: null });
+      expect(assessHour(frame, source)).toMatchObject({
+        status: 'hazard', stars: null, factor: 'climb', limit: 'gusts', hazards: [{ id: 'gusts' }, { id: 'rain' }]
+      });
+    }
+    const below = starHour(5, 'climb', 0, { 'wind-gust-10m': 43.9 / 3.6, 'precip-rate': 0.99 });
+    expect(assessHour(below, source)).toMatchObject({ status: 'valid', stars: 5, limit: null, hazards: [] });
+    const storm = starHour('hazard', 'gusts', 0, { 'wind-gust-10m': 15, 'precip-rate': 1, 'storm-level': 2 });
+    expect(ids(assessHour(storm, source))).toEqual(['storm', 'gusts', 'rain']);
+  }
+});
 
 it('reads the star cell, its limit and the hazards, storm first', () => {
   const rated = assessHour(starHour(3.55, 'climb', STAR_FLAG_UNSTABLE | STAR_FLAG_WET), v7);
   expect(rated).toMatchObject({ status: 'valid', stars: 3.5, factor: 'climb', limit: 'climb', hazards: [], advisories: ['unstable', 'wet'], missing: [], windChecks: 'unknown',
-    gust: { state: 'unread' }, rain: { state: 'unread' }, stormLevel: { kind: 'absent' } });
+    gust: { state: 'unread' }, rain: { state: 'unread' }, cape: { state: 'unread' }, stormLevel: { kind: 'absent' } });
   // Nothing limits 5 stars, but the factor stays for the views that decide on it.
   expect(assessHour(starHour(5, 'climb'), v7)).toMatchObject({ factor: 'climb', limit: null, missing: [] });
   expect(assessHour(starHour(5, 'hazard-data-missing'), v7)).toMatchObject({ stars: 5, factor: 'hazard-data-missing', limit: null, hazards: [] });
@@ -37,12 +53,26 @@ it('makes a ring hour a storm-ring hazard and keeps a storm or showers cell from
   expect(assessHour(starHour('unavailable', 'climb', STAR_FLAG_STORM | STAR_FLAG_WET), v7)).toMatchObject({ limit: null, hazards: [], advisories: [], missing: [] });
 });
 
+it('withholds flight windows when a weather check was never read', () => {
+  const layers = { 'wind-gust-10m': 3, 'precip-rate': 0, 'cape-jkg': 0, 'storm-level': 0 };
+  const check = (values: Record<string, number>) => checkedHour(assessHour(starHour(4, 'climb', 0, values), v13));
+  expect(check(layers)).toBe('clear');
+  for (const key of Object.keys(layers)) {
+    const partial: Record<string, number> = { ...layers };
+    delete partial[key];
+    expect(check(partial)).toBe('unknown');
+  }
+  expect(checkedHour(assessHour(starHour('hazard', 'gusts'), v13))).toBe('warning');
+});
+
 it('names the raw reads and the checks it could not make', () => {
   const hour = assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': 10, 'precip-rate': 0.8, 'cape-jkg': null, 'storm-level': null }), v7);
   expect(hour.gust).toEqual({ state: 'value', kmh: 36 });
   expect(hour.rain).toEqual({ state: 'value', mmPerHour: 0.8 });
+  expect(hour.cape).toEqual({ state: 'missing' });
   expect(hour.stormLevel).toEqual({ kind: 'unknown' });
   expect(hour.missing).toEqual(['cape', 'storm']);
+  expect(assessHour(starHour(3, 'climb', 0, { 'cape-jkg': 450 }), v7).cape).toEqual({ state: 'value', jkg: 450 });
   expect(assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': null, 'precip-rate': null }), v7).missing).toEqual(['gust', 'rain']);
   expect(assessHour(starHour(3, null), v7).missing).toEqual(['reason']);
   expect(assessHour(starHour('hazard', null), v7)).toMatchObject({ limit: null, hazards: [], missing: ['reason'] });
@@ -67,4 +97,25 @@ it('reads every wind hazard and the wind-profile check from reason bits 8-11 on 
   for (const id of ['native-star-rating-v9', 'native-star-rating-model-levels-v8']) expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('read');
   for (const id of ['native-star-rating-v7', 'native-star-rating-model-levels-v7', 'star-rating-v8', 'native-star-rating-v8-beta'])
     expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('unknown');
+});
+
+it('decodes lowCloud from bit 12 on star method v13+ and falls back to factor on retained v7-v12 builds (#689)', () => {
+  // v13+ reads STAR_CHECK_LOW_CLOUD even when another cap or hazard wins the factor.
+  for (const id of ['native-star-rating-v13', 'native-star-rating-model-levels-v13', 'native-star-rating-v14', 'native-star-rating-model-levels-v14']) {
+    const b = withStarMethod(id);
+    expect(assessHour(starHour(1.5, 'climb', 0, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'climb', lowCloud: true });
+    expect(assessHour(starHour(1.5, 'height', 0, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'height', lowCloud: true });
+    expect(assessHour(starHour(1.5, 'rain', STAR_FLAG_WET, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'rain', lowCloud: true });
+    expect(assessHour(starHour(1, 'gusts', 0, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'gusts', lowCloud: true });
+    expect(assessHour(starHour(1.5, 'storms', STAR_FLAG_UNSTABLE, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'storms', lowCloud: true });
+    // Without bit 12, unconfirmed 3★ low-cloud withholding does not mark lowCloud true on v13+.
+    expect(assessHour(starHour(3, 'low-cloud', 0, {}, 0), b)).toMatchObject({ factor: 'low-cloud', lowCloud: false });
+  }
+  expect(assessHour(starHour('unavailable', 'low-cloud', 0, {}, STAR_CHECK_LOW_CLOUD), v13).lowCloud).toBe(false);
+
+  // Retained v7-v12 builds (and null build) ignore bit 12 and fall back to factor === 'low-cloud'.
+  for (const retained of [v7, v8, withStarMethod('native-star-rating-v11'), v12, withStarMethod('native-star-rating-model-levels-v12'), null]) {
+    expect(assessHour(starHour(1.5, 'climb', 0, {}, STAR_CHECK_LOW_CLOUD), retained).lowCloud).toBe(false);
+    expect(assessHour(starHour(2, 'low-cloud', 0, {}, 0), retained).lowCloud).toBe(true);
+  }
 });

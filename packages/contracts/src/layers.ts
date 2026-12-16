@@ -17,7 +17,9 @@ type SampleStatus = (typeof PUBLIC_SAMPLE_STATUSES)[number];
 
 export const LIFT_EDGES = [0,300,600,900,1200,1500,1850,2150,2450,2750,3050,3350,3650,3950,4250,4550,4900,5200,5500,5800,6100,6400,6700] as const;
 export const LIFT_COLORS = ['#55184d','#b93b88','#8f7fac','#62cbff','#0168ff','#00345d','#036d00','#35cd34','#9dff64','#fefa02','#cbc939','#d59b99','#d3595a','#f92d2d','#9b0900','#d87400','#ffa50b','#f1cd5d','#a6a7a9','#516565','#1c4f4f','#003333'] as const;
+/** @internal Historical step palette identifier for retained legend fixtures. */
 export const LIFT_STEP_RENDER_STYLE = 'terrain-msl-step-v1' as const;
+/** @internal Historical linear palette identifier for retained legend fixtures. */
 export const LIFT_RENDER_STYLE = 'terrain-msl-linear-rgb-v1' as const;
 export const RAIN_EDGES = [0.1,0.5,1,2,5,10,20,50] as const;
 const RAIN_COLORS = ['#b9e5ff','#66b3ff','#2d78d2','#36a657','#f0dc43','#f09b32','#dc493c','#963f9c'] as const;
@@ -25,9 +27,6 @@ export const PALETTE_INTERPOLATIONS = ['step', 'linear-rgb'] as const;
 export type PaletteInterpolation = typeof PALETTE_INTERPOLATIONS[number];
 export function paletteInterpolation(palette: object | null | undefined): PaletteInterpolation {
   return palette != null && 'interpolation' in palette && palette.interpolation === 'linear-rgb' ? 'linear-rgb' : 'step';
-}
-export function liftRenderStyle(interpolation: PaletteInterpolation | undefined): typeof LIFT_RENDER_STYLE | typeof LIFT_STEP_RENDER_STYLE {
-  return interpolation === 'linear-rgb' ? LIFT_RENDER_STYLE : LIFT_STEP_RENDER_STYLE;
 }
 const CLOUD_EDGES = [10, 25, 50, 75, 90] as const;
 /** Total cloud % where map rings, legends and the Windgram sky strip call cover broken and overcast. */
@@ -75,14 +74,36 @@ export function paletteValueLut(colors: readonly string[], edges: readonly numbe
   return lut;
 }
 
+/** Top of a model's low-cloud layer: fixed pressure (hPa), or a fraction of surface pressure (`ofSurface`). */
+interface LowCloudBandTop { readonly lowTop: number; readonly ofSurface?: true }
+/** Pressure tops of a model's low and middle cloud layers (high is above `midTop`): hPa, or fractions of surface pressure (`ofSurface`). */
+export interface CloudBandTops extends LowCloudBandTop { readonly midTop: number }
+/**
+ * Each model's own cloud-band tops: NCEP UPP 642/350 hPa (GFS publishes mid/high; RRFS low only); DWD 0.8/0.4 of
+ * surface pressure (encoded as 800/400 hPa, but ICON-EU has low cloud over ground above 800 hPa); av-wrf 0.8 of
+ * surface pressure (`sigma >= 0.8`, low only).
+ */
+const CLOUD_BAND_TOPS: Readonly<Record<string, LowCloudBandTop | CloudBandTops>> = {
+  gfs: { lowTop: 642, midTop: 350 }, rrfs: { lowTop: 642 },
+  'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true },
+  'av-wrf': { lowTop: 0.8, ofSurface: true }, 'wrf-va-1km': { lowTop: 0.8, ofSurface: true }, 'wrf-nz-alps-1p5km': { lowTop: 0.8, ofSurface: true }
+};
+export const lowCloudBandTop = (modelId: string): LowCloudBandTop | null => CLOUD_BAND_TOPS[modelId] ?? null;
+export const cloudBandTops = (modelId: string): CloudBandTops | null => {
+  const tops = CLOUD_BAND_TOPS[modelId];
+  return tops && 'midTop' in tops ? tops : null;
+};
+
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
-export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating' | 'storm-level';
-/** The storm level reads no profile, so one id serves both vertical coordinates. */
-export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
-  `native-${group}${coordinate === 'model-levels' && group !== 'storm-level' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
-    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' || group === 'storm-level' ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
+export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating' | 'storm-level' | 'cloud-bands';
+/** The storm level and the cloud bands read no profile, so one id serves both vertical coordinates. */
+export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') => {
+  const columnOnly = group === 'storm-level' || group === 'cloud-bands';
+  return `native-${group}${coordinate === 'model-levels' && !columnOnly ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
+    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' || columnOnly ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
+};
 /**
  * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 3 caps the climb at the
  * surface LCL only; version 2 also capped it at the first near-saturated level. Version 2 keeps a level within
@@ -90,7 +111,17 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 9 rates stars only with the sun up
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 14 samples both endpoints of
+ * every non-empty wind band. Version 13 sets the low-cloud check bit
+ * (bit 12 in the reason code) whenever corroborated low cloud caps the column below `missingHazardDataStars`, so lower
+ * or tying caps and hazards preserve it. Version 12 evaluates wind, rain and storm
+ * hazards, weather flags and check bits at every valid hour while gating thermal quality and stars on daylight
+ * (preserving `factor: 'night'` and 0★ when no hazard is present). Version 11 replaces the shared 820 hPa
+ * low-cloud cutoff with each provider's low-band top (`lowCloudBandTop`, ramping smoothly over
+ * `lowCloudPressureRampHpa` above fixed-pressure tops and keeping terrain-following layers active) and withholds 5★
+ * when saturated-layer deck evidence conflicts with unconfirmed low-band cover. Version 10 preserves observed in-column
+ * wind maxima across incomplete bands for wind caps and hazards while keeping the wind-profile-missing check and
+ * missing-data cap. Version 9 rates stars only with the sun up
  * at valid time (hazards kept after sunset inside a daylight interval). Version 8 adds every wind hazard as a
  * check bit in the reason code, reads an unknown wind band as missing data, and gives a column without lift the
  * wind-aloft hazard of its neighbours (wind holes). Version 7 makes a daytime bolt the storm and tapers the
@@ -102,16 +133,13 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 9;
+const STAR_RATING_METHOD_VERSION = 14;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave
- * from each column and filters the rest at about one cell; version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
- * layer mean and a 10 m terrain estimate.
+ * from each column and filters the rest at about one cell.
  */
 const CONVERGENCE_METHOD_VERSION = 4;
-/** Whether a published convergence layer's `methodId` is version 1 (see `CONVERGENCE_METHOD_VERSION`). */
-export const isWholeMotionConvergence = (methodId: string): boolean => methodId.endsWith('-v1');
 
 type NativeSpecInput = Pick<LayerProperties, 'label' | 'quantity' | 'units' | 'verticalReference'> & Partial<Pick<LayerProperties, 'timeSupport' | 'supportsLiftFlags' | 'supportsNoLift'>>;
 function nativeLayer<const P extends PaletteId>(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { palette: P }): { surface: 'native'; methodGroup: NativeMethodGroup; spec: LayerProperties & { palette: P } };
@@ -148,7 +176,7 @@ export const LAYER_IDS = [
   'thermal-velocity', 'thermal-top-msl', 'pbl-height-agl', 'sensible-heat-flux', 'latent-heat-flux',
   'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', 'sfc-temp-c', 'sfc-dewpoint-c', 'mslp-hpa',
   'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v',
-  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS, 'storm-level'
+  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS, 'storm-level', 'cloud-cover-mid', 'cloud-cover-high'
 ] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
@@ -157,12 +185,12 @@ const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
 const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'usable-lift-msl': { surface: 'fine', spec: {
     label: 'Usable lift top (MSL)', quantity: 'usable-lift-top', verticalReference: 'MSL',
-    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm MSL', palette: 'lift',
+    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm MSL', palette: 'lift', delivery: 'samples-only',
     supportsNoLift: true, supportsLiftFlags: true, noLiftSampleValue: null, zeroOnNoLiftInterpolation: false, hideNonPositiveValues: false
   } },
   'usable-lift-agl': { surface: 'fine', spec: {
     label: 'Usable lift depth (model AGL)', quantity: 'usable-lift-top', verticalReference: 'model-AGL',
-    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm AGL', palette: 'lift',
+    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm AGL', palette: 'lift', delivery: 'samples-only',
     supportsNoLift: true, supportsLiftFlags: true, noLiftSampleValue: 0, zeroOnNoLiftInterpolation: true, hideNonPositiveValues: true
   } },
   'precip-rate': { surface: 'native', spec: {
@@ -207,12 +235,15 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'star-rating-reason': nativeLayer('star-rating', { label: 'Star rating reason', quantity: 'paraglider-thermal-star-rating-reason', units: 'code', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile' }),
   // The map's storm bolt at each cell: 0, 2 (`PRECIP_STORM`) or 3 (`PRECIP_LIGHTNING`), as map-data's rain flags carry it.
   'storm-level': nativeLayer('storm-level', { label: 'Storm level', quantity: 'storm-level', units: 'code', verticalReference: 'surface', timeSupport: 'interval-mean' }),
+  // The source's own middle and high cloud layers; their pressure bounds are in each layer's definition.
+  'cloud-cover-mid': nativeLayer('cloud-bands', { label: 'Middle cloud cover', quantity: 'cloud-cover-mid', units: '%', verticalReference: 'surface' }),
+  'cloud-cover-high': nativeLayer('cloud-bands', { label: 'High cloud cover', quantity: 'cloud-cover-high', units: '%', verticalReference: 'surface' }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];
 type DefaultRenderedLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['spec'] extends { delivery: 'samples-only' } ? never : K }[LayerId];
 const FINE_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly FineLayerId[];
-const DEFAULT_RENDERED_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly DefaultRenderedLayerId[];
+const DEFAULT_RENDERED_LAYERS = [] as const satisfies readonly DefaultRenderedLayerId[];
 const FINE_LAYER_SET: ReadonlySet<LayerId> = /* @__PURE__ */ new Set<FineLayerId>(FINE_LAYERS satisfies Exclude<FineLayerId, (typeof FINE_LAYERS)[number]> extends never ? readonly FineLayerId[] : never);
 const DEFAULT_RENDERED_SET: ReadonlySet<LayerId> = /* @__PURE__ */ new Set<DefaultRenderedLayerId>(DEFAULT_RENDERED_LAYERS satisfies Exclude<DefaultRenderedLayerId, (typeof DEFAULT_RENDERED_LAYERS)[number]> extends never ? readonly DefaultRenderedLayerId[] : never);
 
@@ -245,9 +276,9 @@ export function publishesNativeProfiles(layers: readonly LayerId[]): boolean {
 export function renderedLayers(layers: readonly LayerId[], descriptors?: Readonly<Record<string, Pick<LayerSpec, 'delivery'>>>): LayerId[] {
   return layers.filter(id => descriptors ? descriptors[id]?.delivery !== 'samples-only' : DEFAULT_RENDERED_SET.has(id));
 }
-export function layerPalette(layer: LayerId): PaletteId {
+function layerPalette(layer: LayerId): PaletteId {
   const palette = LAYERS[layer].palette;
-  if (!palette || LAYERS[layer].delivery === 'samples-only') throw new RangeError(`Layer ${layer} has no raster palette`);
+  if (!palette) throw new RangeError(`Layer ${layer} has no raster palette`);
   return palette;
 }
 export function paletteBinLabel(edges: readonly number[], colorCount: number, index: number): string {

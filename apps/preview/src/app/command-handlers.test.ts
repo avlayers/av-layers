@@ -1,8 +1,356 @@
-import { expect, it } from 'vitest';
-import { pointCoordsText } from './command-handlers';
+import { afterEach, expect, it, vi } from 'vitest';
+import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import type { ChannelView } from '../channels/channel';
+import { createHistoryController } from '../features/navigation/history-controller';
+import { createPreviewStore } from '../stores/app-store';
+import { createCommands, pointCoordsText } from './command-handlers';
+import type { PreviewContext } from './context';
+import { createDisplayOps, type PreviewOps } from './display-ops';
+import { packsOpen } from './pack-wiring';
+import { createStartup } from './startup';
+import { createUrlWiring } from './url-wiring';
+import type { WindWiring } from './wind-wiring';
+
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() { return map.size; },
+    clear() { map.clear(); },
+    key(index: number) { return [...map.keys()][index] ?? null; },
+    getItem(key: string) { return map.get(key) ?? null; },
+    setItem(key: string, value: string) { map.set(key, value); },
+    removeItem(key: string) { map.delete(key); }
+  };
+}
+
+function setupFieldSwitch() {
+  const build = fixtureBuild();
+  const location = { search: `?model=gfs&t=${build.manifest.frames[0]!.validTime}&wind=1&clouds=1&rain=1` };
+  vi.stubGlobal('window', { location });
+  const storage = memoryStorage();
+  const startup = createStartup(location.search, storage, false);
+  const store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  store.writer.wind({ supported: true });
+
+  const writes: { mode: 'push' | 'replace'; search: string }[] = [];
+  const write = (mode: 'push' | 'replace', url: string) => {
+    location.search = new URL(url, 'https://preview.test').search;
+    writes.push({ mode, search: location.search });
+  };
+  const history = createHistoryController({
+    pathname: () => '/',
+    search: () => location.search,
+    push: url => write('push', url),
+    replace: url => write('replace', url)
+  }, false);
+  const cancelRestore = vi.spyOn(history, 'cancelRestore');
+
+  const skyUpdates: ChannelView[] = [];
+  const windControlStates: unknown[] = [];
+  const ops = {} as PreviewOps;
+
+  const windSet = vi.fn((state: Parameters<WindWiring['set']>[0], commit: boolean | 'defer' = true) => {
+    const fixedWindHeight = typeof state.height === 'number' ? state.height : store.view.intent.value.fixedWindHeight;
+    if (commit !== 'defer') {
+      store.writer.intent({
+        windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
+        ...(commit && state.visible ? { peeking: false } : {})
+      });
+    }
+    if (commit) {
+      windControlStates.push(state);
+      startup.preferences.setWind(state, fixedWindHeight);
+    }
+    if (commit !== 'defer') ops.syncChannels();
+    if (commit === true) ops.writeUrl('replace');
+  });
+
+  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), mapJumpTo = vi.fn(), locationClear = vi.fn();
+  const pointClose = vi.fn(), pointOpen = vi.fn(async (_at, _mode, done?: () => void) => { done?.(); });
+  const ctx = {
+    store, startup, history,
+    live: {
+      map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10, zoomIn: mapZoomIn, zoomOut: mapZoomOut, jumpTo: mapJumpTo },
+      point: { close: pointClose, open: pointOpen, hold: vi.fn(() => () => {}), settled: vi.fn(async () => {}), site: () => null, at: () => null, openSession: () => 1 },
+      camera: { zoneReady: Promise.resolve() },
+      channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
+      sky: { select: vi.fn(), prepare: vi.fn() },
+      wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
+      timeline: { cancelGesture: vi.fn() },
+      locationController: { clear: locationClear }
+    },
+    state: { pendingSite: null, arriving: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build,
+    forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value,
+    selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: vi.fn(async () => true), loadAuto: vi.fn() }
+  } as unknown as PreviewContext;
+
+  const displayOps = createDisplayOps(ctx, ops);
+  const syncChannels = vi.fn(() => displayOps.syncChannels());
+  const focusRegion = vi.fn();
+  const inView = vi.fn(() => true);
+  Object.assign(ops, displayOps, createUrlWiring(ctx, ops), {
+    updateOverlay: vi.fn(),
+    syncChannels,
+    focusRegion,
+    inView
+  });
+
+  return {
+    ctx, ops, store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, focusRegion, inView, cancelRestore, mapZoomIn, mapZoomOut, mapJumpTo, pointClose, pointOpen, locationClear,
+    commands: createCommands(ctx, ops)
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
 
 it('copies coordinates as decimal degrees, latitude first, the way other map apps paste them', () => {
   expect(pointCoordsText({ lat: -45.031214, lon: 168.662699 })).toBe('-45.03121, 168.66270');
   // A longitude past the dateline wraps into -180 … 180.
   expect(pointCoordsText({ lat: 10, lon: 190 })).toBe('10.00000, -170.00000');
+});
+
+it('syncs field overlays atomically on lift -> star-rating -> lift when wind is unchanged', () => {
+  const test = setupFieldSwitch();
+  const params = () => new URLSearchParams(test.location.search);
+
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+
+  // lift -> star-rating: clouds/rain turn off atomically before syncChannels and pushState.
+  test.commands.selectLayer('star-rating');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: true });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: true });
+  expect(params().get('layer')).toBe('star-rating');
+  expect(params().get('clouds')).toBe('0');
+  expect(params().get('rain')).toBe('0');
+  expect(params().get('wind')).toBe('1');
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
+  expect(test.cancelRestore).toHaveBeenCalledTimes(1);
+  expect(test.windSet).not.toHaveBeenCalled();
+  expect(test.startup.preferences.fields().sets.lift).toEqual({ wind: true, clouds: true, rain: true });
+
+  // star-rating -> lift: clouds/rain turn back on atomically in one syncChannels and one replaceState.
+  test.commands.selectLayer('lift');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(params().get('layer')).toBeNull();
+  expect(params().get('clouds')).toBe('1');
+  expect(params().get('rain')).toBe('1');
+  expect(params().get('wind')).toBe('1');
+  expect(test.syncChannels).toHaveBeenCalledTimes(2);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace', 'replace']);
+  expect(test.cancelRestore).toHaveBeenCalledTimes(2);
+  expect(test.windSet).not.toHaveBeenCalled();
+});
+
+it('syncs wind and sky overlays atomically without a spurious replaceState when wind differs across fields', () => {
+  const test = setupFieldSwitch();
+  const params = () => new URLSearchParams(test.location.search);
+
+  // lift -> star-rating
+  test.commands.selectLayer('star-rating');
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+
+  // Toggle wind OFF on star-rating (writes replaceState and remembers wind: false for star-rating).
+  test.commands.toggleWeatherLayer('wind');
+  expect(test.store.view.intent.value.windVisible).toBe(false);
+  expect(params().get('wind')).toBe('0');
+  expect(test.writes.map(w => w.mode)).toEqual(['replace', 'replace']);
+  expect(test.syncChannels).toHaveBeenCalledTimes(2);
+  expect(test.startup.preferences.fields().sets['star-rating']).toEqual({ wind: false, clouds: false, rain: false });
+
+  // star-rating -> lift: wind turns back ON, clouds/rain turn ON, single syncChannels and single replace.
+  test.syncChannels.mockClear();
+  test.writes.length = 0;
+  test.windSet.mockClear();
+  test.commands.selectLayer('lift');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(params().get('layer')).toBeNull();
+  expect(params().get('clouds')).toBe('1');
+  expect(params().get('rain')).toBe('1');
+  expect(params().get('wind')).toBe('1');
+  expect(test.windSet).toHaveBeenCalledTimes(1);
+  expect(test.windSet).toHaveBeenCalledWith(expect.objectContaining({ visible: true }), 'defer');
+  expect(test.windControlStates.at(-1)).toMatchObject({ visible: true });
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
+
+  // lift -> star-rating: wind turns OFF again, clouds/rain turn OFF, single syncChannels and single replace.
+  test.syncChannels.mockClear();
+  test.writes.length = 0;
+  test.windSet.mockClear();
+  test.commands.selectLayer('star-rating');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: false });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: false });
+  expect(params().get('layer')).toBe('star-rating');
+  expect(params().get('clouds')).toBe('0');
+  expect(params().get('rain')).toBe('0');
+  expect(params().get('wind')).toBe('0');
+  expect(test.windSet).toHaveBeenCalledTimes(1);
+  expect(test.windSet).toHaveBeenCalledWith(expect.objectContaining({ visible: false }), 'defer');
+  expect(test.windControlStates.at(-1)).toMatchObject({ visible: false });
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+  expect(test.writes.map(w => w.mode)).toEqual(['replace']);
+});
+
+it('zooms the map in and out, skipping animation when reduced motion is preferred', () => {
+  const test = setupFieldSwitch();
+  let reduced = false;
+  vi.stubGlobal('window', {
+    location: test.location,
+    matchMedia: (query: string) => ({ matches: reduced && query === '(prefers-reduced-motion: reduce)' })
+  });
+
+  test.commands.zoomIn();
+  test.commands.zoomOut();
+  expect(test.mapZoomIn).toHaveBeenLastCalledWith(undefined);
+  expect(test.mapZoomOut).toHaveBeenLastCalledWith(undefined);
+
+  reduced = true;
+  test.commands.zoomIn();
+  test.commands.zoomOut();
+  expect(test.mapZoomIn).toHaveBeenLastCalledWith({ duration: 0 });
+  expect(test.mapZoomOut).toHaveBeenLastCalledWith({ duration: 0 });
+});
+
+it('clearLocationData clears saved location, camera, and recent places without deleting offline packs', () => {
+  const test = setupFieldSwitch();
+  test.storage.setItem('av.view.v1', JSON.stringify({ lat: '45.8600', lon: '6.2100', z: '10' }));
+  test.storage.setItem('preview-recent-sites', JSON.stringify([{ name: 'Annecy', lat: 45.86, lon: 6.21 }]));
+  test.storage.setItem('av.packs', '1');
+  test.storage.setItem('av.route.offline', 'saved-route');
+  test.storage.setItem('av.places.v1', JSON.stringify([{ name: 'Home', lat: 45.86, lon: 6.21 }]));
+  test.storage.setItem('av.units', 'imperial');
+
+  test.commands.clearLocationData();
+
+  expect(test.locationClear).toHaveBeenCalledTimes(1);
+  expect(test.storage.getItem('av.view.v1')).toBeNull();
+  expect(test.storage.getItem('preview-recent-sites')).toBeNull();
+  expect(test.startup.preferences.recentSites()).toEqual([]);
+  // Offline packs, starred places, and display preferences stay intact.
+  expect(test.storage.getItem('av.packs')).toBe('1');
+  expect(test.storage.getItem('av.route.offline')).toBe('saved-route');
+  expect(test.storage.getItem('av.places.v1')).not.toBeNull();
+  expect(test.storage.getItem('av.units')).toBe('imperial');
+  expect(test.store.view.notices.value.hint).toBe('Location data cleared');
+});
+
+it('stages focusRegion on regional model switches so a failed load keeps camera and pending site intact', async () => {
+  const test = setupFieldSwitch();
+  const committed = test.store.view.forecast.value.build;
+  test.inView.mockReturnValue(false);
+  test.ctx.state.pendingSite = { lat: -45.03, lon: 168.66 };
+  test.ctx.state.arriving = true;
+
+  // Failed switch: camera never moves, pending site stays, committed build and model stay intact.
+  const load = vi.spyOn(test.ctx.forecastSession, 'load').mockResolvedValueOnce(false);
+  await test.commands.selectModel('icon-eu');
+  expect(load).toHaveBeenCalledWith('icon-eu', undefined, true);
+  expect(test.focusRegion).not.toHaveBeenCalled();
+  expect(test.ctx.state.pendingSite).toEqual({ lat: -45.03, lon: 168.66 });
+  expect(test.ctx.state.arriving).toBe(true);
+  expect(test.store.view.forecast.value.build).toBe(committed);
+  expect(test.store.view.intent.value.model).toBe('gfs');
+
+  // Successful switch: focusRegion waits until load resolves, then pans to the target model's region.
+  let finishLoad!: (committed: boolean) => void;
+  load.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishLoad = resolve; }));
+  const switching = test.commands.selectModel('icon-eu');
+  await Promise.resolve();
+  expect(test.focusRegion).not.toHaveBeenCalled();
+
+  finishLoad(true);
+  await switching;
+  expect(test.focusRegion).toHaveBeenCalledTimes(1);
+  expect(test.focusRegion).toHaveBeenCalledWith('icon-eu');
+  expect(test.ctx.state.pendingSite).toBeNull();
+  expect(test.ctx.state.arriving).toBe(false);
+});
+
+it('openSite frames broad places without opening PointCard, while coordinates jump and open PointCard (respecting packsOpen)', async () => {
+  const test = setupFieldSwitch();
+  const openPending = vi.spyOn(test.ops, 'openPendingSite');
+
+  // Broad place/town: instant jumpTo at town zoom, closes any open card, does not open PointCard.
+  test.ctx.state.pendingSite = { lat: 46, lon: 7 };
+  test.ctx.state.arriving = true;
+  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.117, 45.9], zoom: 11 });
+  expect(test.pointClose).toHaveBeenCalledTimes(1);
+  expect(test.ctx.state.pendingSite).toBeNull();
+  expect(test.ctx.state.arriving).toBe(false);
+  expect(openPending).not.toHaveBeenCalled();
+
+  // Pasted coordinates: jumps AND opens PointCard at that point.
+  test.commands.openSite({ name: '', lat: 45.8142, lon: 6.247 });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.247, 45.8142], zoom: 11 });
+  expect(openPending).toHaveBeenCalledTimes(1);
+
+  // When zoomed in past SITE_ZOOM (14), broad places zoom out to SITE_ZOOM (11) while coordinates preserve zoom 14.
+  const getZoomSpy = vi.spyOn(test.ctx.live.map!, 'getZoom').mockReturnValue(14);
+  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.117, 45.9], zoom: 11 });
+  test.commands.openSite({ name: '', lat: 45.8142, lon: 6.247 });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.247, 45.8142], zoom: 14 });
+  getZoomSpy.mockRestore();
+
+  // Offline download view (packsOpen): frames the point without opening PointCard.
+  openPending.mockClear();
+  test.pointClose.mockClear();
+  packsOpen.value = true;
+  try {
+    test.commands.openSite({ name: '', lat: 46.5, lon: 7.9 });
+    expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [7.9, 46.5], zoom: 11 });
+    expect(test.pointClose).not.toHaveBeenCalled();
+    expect(openPending).not.toHaveBeenCalled();
+  } finally {
+    packsOpen.value = false;
+  }
+});
+
+it('translates wind height across local terrain on selectReference, round-trips paired stops, and preserves wind-only visibility', () => {
+  const test = setupFieldSwitch();
+  let ground: number | null = 1400;
+  const setReference = vi.fn();
+  Object.assign(test.ctx.live.wind!, { setReference, groundAt: () => ground });
+
+  // 20 m AGL over 1400 m ground -> 1420 m MSL -> snaps to 1500 m MSL, then round-trips back to 20 m AGL when ground is unchanged.
+  test.store.writer.intent({ windHeight: 20, fixedWindHeight: 20, liftVisible: false, windVisible: true });
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value).toMatchObject({ reference: 'msl', windHeight: 1500, fixedMslWindHeight: 1500, liftVisible: false });
+  expect(setReference).toHaveBeenLastCalledWith('msl', 'agl', 1500);
+  expect(new URLSearchParams(test.location.search).get('ref')).toBe('msl');
+  expect(new URLSearchParams(test.location.search).get('wheight')).toBe('1500');
+
+  test.commands.selectReference('agl');
+  expect(test.store.view.intent.value).toMatchObject({ reference: 'agl', windHeight: 20, fixedWindHeight: 20, liftVisible: false });
+
+  // Panning to sea level (ground = 0) invalidates the 1400 m paired stop instead of jumping back to 20 m AGL from 1500 m MSL.
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value.windHeight).toBe(1500);
+  ground = 0;
+  test.commands.selectReference('agl');
+  expect(test.store.view.intent.value.windHeight).toBe(1500);
+
+  // A closed PointCard with stale elevationM (2800 m) is ignored; an open launch card with site.altitude (1800 m) is used,
+  // and toggling AGL -> MSL on Ground replaces a coastal fixedMslWindHeight (250 m <= 1800 m) with 1800 + fixedWindHeight.
+  test.store.writer.point({ open: false, elevationM: 2800 });
+  ground = 100;
+  test.store.writer.intent({ windHeight: 250, fixedWindHeight: 250, fixedMslWindHeight: 250 });
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value.windHeight).toBe(250);
+
+  test.commands.selectReference('agl');
+  test.store.writer.point({ open: true, elevationM: null, site: { lat: 46, lon: 7, altitude: 1800 } });
+  test.store.writer.intent({ windHeight: 'surface', fixedWindHeight: 250, fixedMslWindHeight: 250 });
+  test.commands.selectReference('msl');
+  expect(test.store.view.intent.value).toMatchObject({ reference: 'msl', windHeight: 'surface', fixedMslWindHeight: 2000 });
 });

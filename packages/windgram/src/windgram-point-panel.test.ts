@@ -39,6 +39,43 @@ describe('Point windgram panel', () => {
     disposePointWindgram(container);
   });
 
+  it('reveals clipped tops on a panned day without changing the hour, days or units', () => {
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '620px', maxWidth: 'none' }) as never);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    container.setAttribute('data-wg-fit', '');
+    const { build, sample, profile } = fixture([14, 15, 38, 39]);
+    const frames = merged({ sample, profile });
+    set(frames[1], { 'thermal-top-msl': 7300 });
+    frames[1].profile.levels.push(level(300, 9000, -36, -45, 8, 5));
+    const onFrame = vi.fn(), onRequestFullHorizon = vi.fn(), onVisibleDaysChange = vi.fn();
+    const update = renderPointWindgram(container, { frames }, build, {
+      point, frameId: 'f015', unitSystem: 'imperial', viewMode: '1d', onFrame, onRequestFullHorizon, onVisibleDaysChange,
+    });
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    const toggle = container.querySelector<HTMLButtonElement>('.wg-height')!;
+    expect(toggle.ariaLabel).toBe('Full height');
+    const head = () => host.querySelector('[data-selected-head]')!.getAttribute('cx');
+    const x = head();
+    expect(x).not.toBeNull();
+    expect(toggle.hidden).toBe(false);
+    expect(host.querySelector('[data-cloud-overflow]')).not.toBeNull();
+    host.scrollLeft = 97;
+    toggle.click();
+    expect([toggle.ariaPressed, toggle.hidden, head(), host.scrollLeft]).toEqual(['true', false, x, 97]);
+    expect(host.querySelector('[data-cloud-overflow]')).toBeNull();
+    expect(host.textContent).toContain('ft MSL');
+    toggle.click();
+    expect(host.querySelector('[data-cloud-overflow]')).not.toBeNull();
+    expect([toggle.ariaPressed, head(), host.scrollLeft]).toEqual(['false', x, 97]);
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(onRequestFullHorizon).not.toHaveBeenCalled();
+    expect(onVisibleDaysChange).toHaveBeenCalledTimes(1);
+    update('f038');
+    expect(toggle.hidden).toBe(true);
+    disposePointWindgram(container);
+  });
+
   it('draws a launch elevation that arrives after the first draw on a full-screen chart', () => {
     const other = new Window();
     vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px', maxWidth: '900px' }) as never);
@@ -138,7 +175,7 @@ describe('Point windgram panel', () => {
     expect(renderWindgramKey('imperial', false)).toContain('after 236 ft/min sink');
     for (const text of ['after 1.2 m/s sink', 'wg-key-backdrops', 'Neutral sky', 'Inversion', 'data-key-hover-dial']) expect(hybridMetric).toContain(text);
     // Wording: modeled ascent aloft, inferred moisture ranges, lift line samples, missing data, secondary disclosure.
-    const wording = ['Ascent aloft', 'Moisture', 'RH 83 / 89 / 94%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
+    const wording = ['Ascent aloft', 'Moisture', 'RH ≥ 83%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
     for (const text of wording) expect(hybridMetric).toContain(text);
     expect(hybridMetric).not.toContain('stable wave');
     // More: one icon row per guide line, labelled as the chart titles it, no prose; the DSM ground row only on DSM builds.
@@ -215,7 +252,7 @@ describe('Point windgram panel', () => {
     const site = forecastOf(fix.build, armPoint, frames);
     const view = dayView(site, { heightRange: 'soaring' });
     const baseR = readWindgram(view, 1, 2000);
-    const below = { ...baseR, cloudCapped: true, nativeThermalTopM: 2600, heightM: 2000, estimatedClimbMps: 0.07999, peakClimbMps: 1.7 };
+    const below = { ...baseR, cloudCapped: true, cloudBaseM: 2000, nativeThermalTopM: 2600, heightM: 2000, estimatedClimbMps: 0.07999, peakClimbMps: 1.7 };
     t.paint(below, '500 m AGL', '2,000 m MSL', { tol: true });
     expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['+1.7 m/s', '▲ Peak lift']);
     const above = { ...below, estimatedClimbMps: 0.08 };
@@ -238,15 +275,15 @@ describe('Point windgram panel', () => {
       expect(mark.x).toBeLessThanOrEqual(p.left + p.width);
     }
 
-    // 4) F05A: 0.5% cloud cover with a 95% RH moist layer keeps SKY 1% and reports Moist RH.
+    // 4) F05A: 0.5% cloud cover with a 95% RH moist layer does not add a cloud base.
     const hour = site.hours[1];
     const f05aSurface = { ...hour.surface, cloudCoverTotalPercent: 0.5, cloudCoverLowPercent: 0.5 };
     const f05a = { ...hour, surface: f05aSurface, levels: [level(880, 1700, 10, 9.3, 3, 2), level(850, 2000, 8, 7.3, 4, 2)] };
     t.paint({
       ...baseR, heightM: 1600, cloudCoverTotalPercent: 0.5, cloudCoverLowPercent: 0.5, relativeHumidityPercent: 70, cloudHumidityPercent: 70, cloud: null,
-      cloudLayers: analyzeHourCloudLayers(f05a, hourSampling(f05a), 4000).layers, activeCloudLayer: null, nearestCloudBaseAboveM: 1700,
+      cloudLayers: analyzeHourCloudLayers(f05a, hourSampling(f05a), 4000).layers, activeCloudLayer: null, nearestCloudBaseAboveM: null,
     }, '100 m AGL', '1,600 m MSL');
-    expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['SKY 1%', 'Moist RH · Base +100 m']);
+    expect(t.texts('tile-sky-code', 'tile-cloud-text')).toEqual(['CLR', 'Clear · RH 70%']);
 
     // F05B: 80% total cover with no humidity renders SKY 80% and Local RH — (never HI 80% / High cirrus).
     const f05bSurface = { ...hour.surface, cloudCoverTotalPercent: 80, cloudCoverLowPercent: null };

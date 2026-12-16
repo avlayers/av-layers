@@ -5,7 +5,8 @@ import { MPH_PER_MPS } from '@av/contracts/units';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
-import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { isAtCuBase } from './windgram-readout.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
 export function paintWeatherCell(
@@ -18,7 +19,7 @@ export function paintWeatherCell(
 ): void {
   const { back, tempEl, dewpointEl, rainBg, rainIcon, hazardEl } = el;
   const { inLiquidSaturatedCloud, inConvectiveTower, hasRain, precipMm, inSaturatedCloud, shearedLift, inInversion } = conditions;
-  const { tempC, layers, cuLayer, effectiveAlert, nearSurface, displayClimbMps } = prior;
+  const { tempC, count, cuLayer, effectiveAlert, nearSurface, displayClimbMps } = prior;
   // Quadrant 4: Temperature + Dewpoint (Td) + Input-Supported Weather Cues
   if (tempC === null) {
     setText(tempEl, '—');
@@ -46,98 +47,57 @@ export function paintWeatherCell(
     reading.heightM > cuLayer.baseM + 20 &&
     reading.heightM <= cuLayer.topM + 10;
   const cloudSuckRisk =
-    (inConvectiveTower || inCuColumn || (useTol && Boolean(reading.cloudCapped))) &&
+    (inConvectiveTower || inCuColumn || (useTol && isAtCuBase(reading))) &&
     cuDepthM >= 1000 &&
     (reading.peakClimbMps ?? 0) >= 1.8;
-  const highCape = reading.capeJkg !== null && reading.capeJkg >= HIGH_INSTABILITY_CAPE_JKG;
-  const capeRounded = highCape ? Math.round(reading.capeJkg!) : 0, capeText = formatNumber(capeRounded);
+  const capeEff = (reading.capeJkg ?? 0) * (reading.capeFactor ?? 1);
+  const highCape = capeEff >= HIGH_INSTABILITY_CAPE_JKG;
+  const cape = highCape ? `CAPE ${formatNumber(Math.round(reading.capeJkg!))}` : '';
   const highShear = reading.windShear !== null && reading.windShear.perKmMps >= 6;
   if (effectiveAlert !== 'pennant' && cloudSuckRisk) {
     setAttr(back, 'class', 'wg-tile-back is-danger');
   }
 
-  if (hasRain) {
-    setAttr(rainBg, 'class', cloudSuckRisk || highCape || icingRisk ? 'wg-tile-cell-tint is-danger' : 'wg-tile-cell-tint is-rain');
-    setAttr(rainIcon, 'visibility', 'visible');
-    setAttr(hazardEl, 'x', '118.5');
-    const rateLabel = formatQuantity(precipMm, 'rainRate', undefined, unitSystem);
-    if (icingRisk && cloudSuckRisk) {
-      setText(hazardEl, `${rateLabel} · ❄ Ice · Suck`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (icingRisk) {
-      setText(hazardEl, `${rateLabel} · ❄ Icing risk`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (cloudSuckRisk) {
-      setText(hazardEl, `${rateLabel} · ⚠ Suck`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (highCape && highShear) {
-      setText(hazardEl, `${rateLabel} · CAPE ${capeText} · Shr`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (highCape) {
-      setText(hazardEl, `${rateLabel} · CAPE ${capeText}`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (highShear) {
-      setText(hazardEl, `${rateLabel} · Shear`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
-    } else if (reading.warmLayerAloft) {
-      setText(hazardEl, `${rateLabel} · Warm aloft`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
-    } else {
-      setText(hazardEl, `Precip ${rateLabel}`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-rain');
-    }
-  } else {
-    const precipKnownZero = precipMm !== null && Number.isFinite(precipMm) && precipMm <= 0.04;
-    setAttr(rainBg, 'class', 'wg-tile-cell-tint');
-    setAttr(rainIcon, 'visibility', 'hidden');
-    setAttr(hazardEl, 'x', '110');
-    if (icingRisk && cloudSuckRisk) {
-      setText(hazardEl, '❄ Ice · ⚠ Suck');
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (icingRisk) {
-      setText(hazardEl, '❄ Icing risk');
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (cloudSuckRisk && highCape) {
-      setText(hazardEl, `⚠ Suck · CAPE ${capeText}`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (cloudSuckRisk) {
-      setText(hazardEl, '⚠ Cloud suck');
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (nearSurface && reading.surfaceWindShift) {
-      setText(hazardEl, 'Wind shift');
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
-    } else if (highCape && highShear) {
-      setText(hazardEl, `CAPE ${capeText} · Shear`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
-    } else if (highCape) {
-      setText(hazardEl, `CAPE ${capeText}`);
-      setAttr(hazardEl, 'class', capeRounded >= 1800 ? 'wg-tile-sub is-danger' : 'wg-tile-sub is-caution');
-    } else if (highShear && reading.windShear !== null) {
-      const shearLabel = unitSystem === 'imperial'
-        ? `Shear ${((reading.windShear.perKmMps * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
-        : `Shear ${reading.windShear.perKmMps.toFixed(1)}/km`;
-      setText(hazardEl, shearLabel);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
-    } else if (reading.overdeveloped) {
-      const coldResolvedTop = Boolean(cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500);
-      setText(hazardEl, coldResolvedTop ? 'OD · Cold top' : 'OD spreadout');
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
-    } else if (reading.warmLayerAloft) {
-      setText(hazardEl, 'Warm aloft');
-      setAttr(hazardEl, 'class', 'wg-tile-sub');
-    } else if (!inSaturatedCloud && displayClimbMps !== null && displayClimbMps >= 0.2 && shearedLift) {
-      const raspBs = Math.max(1, Math.round(reading.buoyancyShearRatio! * 10));
-      setText(hazardEl, `B/S ${raspBs} · Sheared`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
-    } else if (inInversion) {
-      setText(hazardEl, 'Inversion');
-      setAttr(hazardEl, 'class', 'wg-tile-sub');
-    } else if (layers.length >= 2) {
-      setText(hazardEl, precipKnownZero ? `Dry · ${layers.length} layers` : `${layers.length} cloud layers`);
-      setAttr(hazardEl, 'class', 'wg-tile-sub');
-    } else {
-      setText(hazardEl, precipKnownZero ? 'Dry' : 'Precip —');
-      setAttr(hazardEl, 'class', 'wg-tile-sub');
-    }
+  const hazard = (text: string, tier = '') => {
+    setText(hazardEl, text);
+    setAttr(hazardEl, 'class', tier ? `wg-tile-sub is-${tier}` : 'wg-tile-sub');
+  };
+  const danger = icingRisk || cloudSuckRisk || highCape;
+  setAttr(rainBg, 'class', 'wg-tile-cell-tint' + (hasRain ? danger ? ' is-danger' : ' is-rain' : ''));
+  setAttr(rainIcon, 'visibility', hasRain ? 'visible' : 'hidden');
+  setAttr(hazardEl, 'x', hasRain ? '118.5' : '110');
+  if (hasRain && precipMm !== null) {
+    const rate = formatQuantity(precipMm, 'rainRate', undefined, unitSystem);
+    const interval = precipIntervalDetail(precipMm, reading.precipWindowH, reading.outlook, unitSystem);
+    const prefix = interval && (reading.precipWindowH ?? 0) > 1 ? `${rate} (${interval.compactWindow})` : rate;
+    const alert = icingRisk ? cloudSuckRisk ? '❄ Ice · Suck' : '❄ Icing risk'
+      : cloudSuckRisk ? '⚠ Suck'
+      : highCape ? cape + (highShear ? ' · Shr' : '')
+      : highShear ? 'Shear' : reading.warmLayerAloft ? 'Warm aloft' : '';
+    if (alert) return hazard(`${prefix} · ${alert}`, danger ? 'danger' : 'caution');
+    return hazard(`Precip ${rate}` + (interval ? ` · ${interval.compactWindow} (${interval.totalText})` : ''), 'rain');
   }
+
+  if (icingRisk) return hazard(cloudSuckRisk ? '❄ Ice · ⚠ Suck' : '❄ Icing risk', 'danger');
+  if (cloudSuckRisk) return hazard(highCape ? `⚠ Suck · ${cape}` : '⚠ Cloud suck', 'danger');
+  if (nearSurface && reading.surfaceWindShift) return hazard('Wind shift', 'caution');
+  if (highCape) return hazard(cape + (highShear ? ' · Shear' : ''), highShear || capeEff >= 1800 ? 'danger' : 'caution');
+  if (highShear && reading.windShear) {
+    const rate = reading.windShear.perKmMps;
+    return hazard(unitSystem === 'imperial'
+      ? `Shear ${((rate * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
+      : `Shear ${rate.toFixed(1)}/km`, 'caution');
+  }
+  if (reading.overdeveloped) {
+    const cold = cuLayer?.topTempC != null && cuLayer.topTempC <= -20 && cuDepthM >= 1500;
+    return hazard(cold ? 'OD · Cold top' : 'OD spreadout', 'caution');
+  }
+  if (reading.warmLayerAloft) return hazard('Warm aloft');
+  if (!inSaturatedCloud && displayClimbMps !== null && displayClimbMps >= 0.2 && shearedLift) {
+    return hazard(`B/S ${Math.max(1, Math.round(reading.buoyancyShearRatio! * 10))} · Sheared`, 'caution');
+  }
+  if (inInversion) return hazard('Inversion');
+  const dry = Number.isFinite(precipMm);
+  if (count >= 2) return hazard(dry ? `Dry · ${count} layers` : `${count} cloud layers`);
+  hazard(dry ? 'Dry' : 'Precip —');
 }

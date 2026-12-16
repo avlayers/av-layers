@@ -15,7 +15,7 @@
     background: linear-gradient(135deg, var(--model-color), var(--av-model-shade));
     box-shadow: var(--av-shadow-card);
     color: var(--av-text-inverse);
-    font-size: 11.5px;
+    font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.01em;
     user-select: none;
@@ -51,7 +51,7 @@
     align-items: center;
     gap: 3px;
     min-width: 0;
-    font-size: 9.5px;
+    font-size: 0.59rem;
     font-weight: 550;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
@@ -64,14 +64,14 @@
     border-radius: 4px;
     background: color-mix(in srgb, var(--av-text-inverse) 15%, transparent);
     border: 1px solid color-mix(in srgb, var(--av-text-inverse) 19%, transparent);
-    font-size: 9.5px;
+    font-size: 0.59rem;
     font-weight: 650;
     letter-spacing: 0.01em;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
   .model-caret {
-    font-size: 9px;
+    font-size: 0.56rem;
     opacity: 0.78;
     margin-left: -1px;
   }
@@ -86,6 +86,20 @@
     padding: 4px;
   }
   .model-picker:not([open]) .models { display: none; }
+  .model-run-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px 6px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--av-border-subtle);
+    color: var(--av-text-muted);
+    font-size: 0.63rem;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .model-run-meta[data-late] .model-run-status { color: var(--av-text-warn); font-weight: 650; }
   .models :focus-visible { outline-offset: var(--av-focus-inset); }
   .model-button {
     display: flex;
@@ -120,12 +134,12 @@
     min-width: 0;
   }
   .model-choice-title {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 650;
     line-height: 1.15;
   }
   .model-choice-sub {
-    font-size: 10px;
+    font-size: 0.63rem;
     font-weight: 500;
     color: var(--av-text-muted);
     line-height: 1.15;
@@ -138,7 +152,7 @@
     border-radius: 4px;
     background: var(--av-surface-hover);
     color: var(--av-text-soft);
-    font-size: 10px;
+    font-size: 0.63rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
@@ -148,16 +162,23 @@
     align-items: center;
     gap: 5px;
   }
-  /* A model with nothing in the camera: dimmed, with the arrow to its region. */
-  .model-button[data-away] .model-choice-lead, .model-button[data-away] .model-choice-km { opacity: 0.55; }
+  /* A model with nothing in the camera, or unavailable offline: dimmed. */
+  .model-button:is([data-away], [data-unavailable]) .model-choice-lead,
+  .model-button:is([data-away], [data-unavailable]) .model-choice-km { opacity: 0.55; }
+  .model-held {
+    flex: none;
+    display: inline-flex;
+    color: var(--av-text-soft);
+  }
   .model-go-to {
     color: var(--av-text-soft);
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: 700;
     line-height: 1;
   }
   .model-button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .model-button[aria-pressed="true"] .model-emblem { opacity: 1; }
+  .model-button[aria-pressed="true"] .model-held { color: var(--av-accent-on); }
   .model-button[aria-pressed="true"] .model-choice-sub { color: color-mix(in srgb, var(--av-accent-on) 80%, var(--av-accent)); }
   .model-button[aria-pressed="true"] .model-choice-km { background: color-mix(in srgb, var(--av-accent-on) 14%, transparent); color: var(--av-accent-on); }
 }

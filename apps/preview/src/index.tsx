@@ -7,6 +7,8 @@ import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
 import './styles/index.css';
+import './ui/toast.css';
+import './ui/switch.css';
 import './app-layout.css';
 import './features/controls/model-picker.css';
 import './features/controls/field-row.css';
@@ -39,6 +41,9 @@ function showError(error: unknown): void {
 
 // Discovery starts before the map bundle downloads; the forecast session consumes the handoff.
 // Read before the app rewrites the URL.
+if (import.meta.env.DEV && location.pathname === '/glide' && !location.search) {
+  history.replaceState(null, '', '/glide?lat=45.8142&lon=6.204&z=11&site=45.8142,6.247&field=0&wind=0&wheight=500&clouds=0&rain=0&convlines=0&units=metric');
+}
 const params = new URLSearchParams(location.search);
 // A route link opens the planner at start: its chunk downloads beside the app's.
 const loadRoutePlanner = () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }));

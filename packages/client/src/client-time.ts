@@ -172,13 +172,30 @@ export function lateRun(model: string, cycle: string | undefined, now = Date.now
   return hours !== undefined && Number.isFinite(cycleMs) && now - cycleMs > hours * 3_600_000;
 }
 
-export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[]): () => void {
+const HOUR_MS = 3_600_000;
+
+/**
+ * Scheduled cadence (ms) of `frame` in `manifest`: the larger of the frame's own interval and the model's
+ * configured tail step past its hourly prefix, floored at one hour.
+ */
+export function frameStepMs(
+  manifest: Pick<ManifestV5, 'model' | 'cycle'>,
+  frame: Pick<FrameLike, 'validTime' | 'intervalStart' | 'intervalEnd'>
+): number {
+  const span = Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart);
+  const opt = MODEL_OPTIONS.find(item => item.modelId === manifest.model);
+  const tail = opt && 'tail' in opt ? opt.tail : undefined;
+  const tailMs = tail && Date.parse(frame.validTime) - Date.parse(manifest.cycle) > tail[0] * HOUR_MS ? tail[1] * HOUR_MS : HOUR_MS;
+  return Math.max(HOUR_MS, span || 0, tailMs);
+}
+
+export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[], now: () => number = Date.now): () => void {
   if (!Number.isFinite(expiresAtMs)) throw new RangeError('Invalid expiry deadline');
   let fired = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const check = () => {
     if (fired) return;
-    const remaining = expiresAtMs - Date.now();
+    const remaining = expiresAtMs - now();
     if (remaining <= 0) {
       fired = true;
       expire();
@@ -218,7 +235,7 @@ export function buildAgeMs(createdAt: string, now = Date.now()): number {
 /** True for the zones the preview treats as plain UTC. */
 export const isUtcZone = (timeZone: string): boolean => timeZone === 'UTC' || timeZone === 'Etc/UTC';
 
-export function cachedFormatter(
+function cachedFormatter(
   cache: Map<string, Intl.DateTimeFormat>,
   timeZone: string,
   options: Intl.DateTimeFormatOptions,
@@ -284,3 +301,27 @@ export function zoneClock(ms: number, timeZone: string): { readonly day: string;
 export function formatZoneTime(utcMs: number, timeZone: string, style: PlaceTimeStyle = 'stamp'): string {
   return formatPlaceTime(utcMs, timeZoneOffsetMinutesAt(utcMs, timeZone), style);
 }
+
+const shortZoneFormatters = new Map<string, Intl.DateTimeFormat>();
+const SHORT_ZONE_OPTIONS: Intl.DateTimeFormatOptions = { timeZoneName: 'short' };
+
+/** Short time-zone abbreviation (such as `EDT`, `EST`, `CEST`, `UTC+4`) at `validMs`. */
+export function shortTimeZoneNameAt(validMs: number, timeZone: string): string {
+  if (!Number.isFinite(validMs) || isUtcZone(timeZone)) return 'UTC';
+  const formatter = cachedFormatter(shortZoneFormatters, timeZone, SHORT_ZONE_OPTIONS);
+  return formatter?.formatToParts(new Date(validMs)).find(p => p.type === 'timeZoneName')?.value ?? 'UTC';
+}
+
+/** UTC instant of local clock `minute` on `day` in `timeZone`. */
+export function localMs(day: string, minute: number, timeZone: string): number {
+  const wall = Date.parse(`${day}T00:00:00Z`) + minute * 60_000;
+  const shift = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
+  const first = wall - shift(wall), second = wall - shift(first);
+  const candidates = [Math.min(first, second), Math.max(first, second)];
+  // An exact wall-clock match, else (a skipped hour, e.g. a DST change at midnight) the first instant still on `day`.
+  return candidates.find(ms => ms + shift(ms) === wall)
+    ?? candidates.find(ms => new Date(ms + shift(ms)).toISOString().slice(0, 10) === day)
+    ?? first;
+}
+
+export const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

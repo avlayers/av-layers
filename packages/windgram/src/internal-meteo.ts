@@ -1,5 +1,5 @@
-import { isUtcZone, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
-import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
+import type { CloudBandTops } from '@av/contracts/layers';
+import { localMs, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
 import type { WindgramReading } from './scene-types.ts';
 import { METRES_PER_THOUSAND_FEET } from './windgram-format.ts';
 
@@ -40,7 +40,12 @@ export interface PublishedForecastHour {
     readonly pblHeightM: number | null;
     readonly cloudCoverTotalPercent: number | null;
     readonly cloudCoverLowPercent: number | null;
+    /** The model's own middle and high cloud layer cover, %; null or absent where the build has none (unknown, not clear). */
+    readonly cloudCoverMidPercent?: number | null;
+    readonly cloudCoverHighPercent?: number | null;
   };
+  /** Pressure tops of the model's low and middle cloud layers, hPa or (`ofSurface`) fractions of surface pressure; null without them. */
+  readonly cloudBandTops?: CloudBandTops | null;
   readonly levels: Readonly<NonNullable<PointFrame['profile']>['levels']>;
   readonly thermalTopM: number | null;
   readonly nativeUsableLiftTopM?: number | null;
@@ -52,9 +57,15 @@ export interface PublishedForecastHour {
   readonly buoyancyShearRatio?: number | null;
   readonly overdeveloped?: boolean | null;
   readonly cloudCapped?: boolean | null;
+  /** Native thermal-velocity `CLOUD_SUPPORT_MASK` bits from the point frame, when present. */
+  readonly cloudSupport?: number;
   readonly layerWind: WindgramReading['publishedLayerWind'];
   /** A point-only frame past the build's map (GFS 7-day outlook): the hover tile rounds, and lift chips hide. */
   readonly outlook?: boolean;
+  /** Precipitation time support in hours: interval span for interval-mean (e.g. 1 or 3), 0 for valid-time, null/absent when unknown. */
+  readonly precipWindowH?: number | null;
+  /** True when the fine DEM lies >1,000 m below donor terrain and lift reverts to donor clearance. */
+  readonly belowGroundBridgeExceeded?: boolean;
   /** The map's bolt at the point (`boltLevel`: 2 or 3); null or absent without one. */
   readonly stormLevel?: number | null;
 }
@@ -69,6 +80,8 @@ export interface SiteForecast {
   };
   readonly semantics: {
     readonly capeLabel?: string;
+    /** Multiplies source CAPE before comparing against surface-based instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
+    readonly capeFactor?: number;
     readonly gust: 'hourMax' | 'instant' | null;
     readonly precipitation: 'instantRate' | 'windowMeanRate' | null;
   };
@@ -92,14 +105,5 @@ export function localDateKey(iso: string, timeZone: string): string {
 
 /** Convert a local clock time to UTC milliseconds. */
 export function localInstantMs(dateKey: string, hour: number, timeZone: string): number {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const targetUtc = Date.UTC(y!, m! - 1, d!, 0, 0, 0) + hour * 3_600_000;
-  if (isUtcZone(timeZone)) return targetUtc;
-  let guess = targetUtc;
-  for (let i = 0; i < 3; i++) {
-    const diff = targetUtc - (guess + timeZoneOffsetMinutesAt(guess, timeZone) * 60_000);
-    if (diff === 0) break;
-    guess += diff;
-  }
-  return guess;
+  return localMs(dateKey, hour * 60, timeZone);
 }

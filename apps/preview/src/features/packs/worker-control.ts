@@ -1,31 +1,46 @@
-import { flagPacks, SHELL_CACHE } from './pack-flag';
+import { flagPacks, SHELL_CACHE } from './pack-shell';
 
 /** How long after the page is shown a new worker's takeover still reloads it. */
 const SHOWN_MS = 3_000;
 
-/**
- * Keeps a long-lived page on the current worker: a home-screen app is resumed, not reopened, so it never navigates
- * and a new worker would wait for good. Each return to the front checks for one; a worker that waits takes over once
- * the page is hidden, and the page reloads into its shell when it is next shown.
- * `controlled` is whether a worker this page did not just remove controls it.
- */
-function keepCurrent(registration: ServiceWorkerRegistration, signal: AbortSignal, controlled: boolean): void {
+let watch: AbortController | null = null, watched: ServiceWorkerRegistration | null = null, removed = false;
+
+function keepCurrent(registration: ServiceWorkerRegistration): void {
+  if (registration === watched) return;
+  // A first claim and a registration replacing one we removed both leave the page in place.
+  let controlled = !removed && !watched && !!navigator.serviceWorker.controller;
+  watch?.abort(); watch = new AbortController();
+  watched = registration;
+  const { signal } = watch;
   let replaced = false, shown = 0;
   const reload = () => window.location.reload();
+  const activate = () => registration.waiting?.postMessage('skip-waiting');
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // The first worker claiming the page that installed it replaces nothing.
     replaced = controlled; controlled = true;
-    // A suspended page can learn of the new worker just after it is shown: its old assets are gone by then.
-    if (replaced && !document.hidden && Date.now() - shown < SHOWN_MS) reload();
+    // A suspended page can learn of the new worker just after it is shown.
+    if (replaced && !document.hidden && performance.now() - shown < SHOWN_MS) reload();
   }, { signal });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) registration.waiting?.postMessage('skip-waiting');
+    if (document.hidden) activate();
     else if (replaced) reload();
-    else { shown = Date.now(); void registration.update().catch(() => {}); }
+    else { shown = performance.now(); void registration.update().catch(() => {}); }
   }, { signal });
+  // The page can hide before installation finishes, or open with the next shell already waiting.
+  const installed = () => { if (document.hidden) activate(); };
+  const installing = () => registration.installing?.addEventListener('statechange', installed, { once: true, signal });
+  registration.addEventListener('updatefound', installing, { signal });
+  installing();
+  if (controlled && registration.waiting && performance.now() < SHOWN_MS) {
+    shown = performance.now();
+    activate();
+  } else installed();
 }
 
-let watch: AbortController | null = null, watched: ServiceWorkerRegistration | null = null, removed = false;
+/** Observe a shared registration without recreating one another tab removed. */
+export async function watchController(): Promise<void> {
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (registration && !removed && !watched) keepCurrent(registration);
+}
 
 /** Removes the worker and its shell once the last pack is deleted. */
 export async function removeWorker(): Promise<void> {
@@ -43,13 +58,7 @@ export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache
 /** Registers the worker, or removes it while packs are switched off. A first download's worker claims the page, so what downloads is served without a reload. */
 export async function ensureWorker(): Promise<void> {
   if (!(await switchedOff())) {
-    const registration = await navigator.serviceWorker.register('/sw.js');
-    // Another tab can remove the worker too: a registration this page was not watching replaces nothing either.
-    if (registration !== watched) {
-      watch?.abort(); watch = new AbortController();
-      keepCurrent(registration, watch.signal, !removed && !watched && !!navigator.serviceWorker.controller);
-      watched = registration;
-    }
+    keepCurrent(await navigator.serviceWorker.register('/sw.js'));
     return;
   }
   // Switched off: the worker deletes what it stored; the page forgets its packs and removes the worker too.

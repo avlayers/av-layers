@@ -1,26 +1,37 @@
 import { signal } from '@preact/signals';
 import { describe, expect, it } from 'vitest';
-import { installExclusivePanels } from './exclusive-panels';
+import { glideOpen, installExclusivePanels } from './exclusive-panels';
 import { packsOpen } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 
-function setup() {
+function setup(suspend = false) {
   const point = signal({ open: false });
   const calls: string[] = [];
   let encoded: string | null = null;
   const route = {
     encoded: () => encoded,
+    suspend: suspend ? (push?: boolean) => { calls.push(`suspend:${push}`); encoded = null; routeOpen.value = false; return undefined; } : undefined,
     restore(next: string | null) { calls.push(`restore:${next}`); encoded = next; routeOpen.value = next !== null; }
   };
   const controller = new AbortController();
-  routeOpen.value = false; packsOpen.value = false;
+  routeOpen.value = false; packsOpen.value = false; glideOpen.value = false;
   const packs = { close() { calls.push('close-packs'); packsOpen.value = false; } };
-  installExclusivePanels({ view: { point } }, { close: () => { calls.push('close-point'); point.value = { open: false }; } }, route, packs, () => calls.push('url'), controller.signal);
+  const glide = { close() { calls.push('close-glide'); glideOpen.value = false; } };
+  const panels = installExclusivePanels({ view: { point } }, { close: () => { calls.push('close-point'); point.value = { open: false }; } }, route, packs, () => calls.push('url'), controller.signal, glide);
   const openRoute = (value: string) => { encoded = value; routeOpen.value = true; };
-  return { point, calls, openRoute, stop: () => controller.abort() };
+  return { point, calls, openRoute, clearAside: panels.clearAside, stop: () => controller.abort() };
 }
 
 describe('exclusive panels', () => {
+  it('suspends edits without a history entry while inspecting a point', () => {
+    const { point, calls, openRoute, stop } = setup(true);
+    openRoute('abc');
+    point.value = { open: true };
+    point.value = { open: false };
+    expect(calls).toEqual(['suspend:false', 'restore:abc', 'url']);
+    stop();
+  });
+
   it('closes the forecast when the route opens', () => {
     const { point, calls, openRoute, stop } = setup();
     point.value = { open: true };
@@ -91,6 +102,42 @@ describe('exclusive panels', () => {
     openRoute('abc');
     expect(calls).toEqual(['close-packs']);
     expect(routeOpen.value).toBe(true);
+    stop();
+  });
+
+  it('actually closes Glide when switching to Route, Packs, or Point instead of leaving a zombie Glide behind', () => {
+    const { point, calls, openRoute, stop } = setup();
+    glideOpen.value = true;
+    openRoute('abc');
+    expect(calls).toEqual(['close-glide']);
+    expect(glideOpen.value).toBe(false);
+    expect(routeOpen.value).toBe(true);
+
+    routeOpen.value = false;
+    expect(glideOpen.value).toBe(false);
+
+    glideOpen.value = true;
+    packsOpen.value = true;
+    expect(glideOpen.value).toBe(false);
+    packsOpen.value = false;
+    expect(glideOpen.value).toBe(false);
+
+    glideOpen.value = true;
+    point.value = { open: true };
+    expect(glideOpen.value).toBe(false);
+    point.value = { open: false };
+    expect(glideOpen.value).toBe(false);
+    stop();
+  });
+
+  it('does not resurrect a suspended route after clearAside is called on popstate', () => {
+    const { point, calls, openRoute, clearAside, stop } = setup(true);
+    openRoute('abc');
+    point.value = { open: true };
+    clearAside();
+    point.value = { open: false };
+    expect(calls).toEqual(['suspend:false']);
+    expect(routeOpen.value).toBe(false);
     stop();
   });
 });

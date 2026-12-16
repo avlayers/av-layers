@@ -4,13 +4,15 @@ export const CLI_OPTIONS = {
   'cache-dir': { type: 'string' }, manifest: { type: 'string' },
   'source-store-dir': { type: 'string' },
   'terrain-catalog-ref': { type: 'string' }, 'terrain-store-dir': { type: 'string' }, 'cadence-hours': { type: 'string' },
-  'retention-days': { type: 'string' }, 'receipts-only': { type: 'boolean' }, hour: { type: 'string', multiple: true }
+  'retention-days': { type: 'string' }, 'receipts-only': { type: 'boolean' }, hour: { type: 'string', multiple: true },
+  'dry-run': { type: 'boolean' }, 'grace-minutes': { type: 'string' }
 } as const;
 
 export const CLI_COMMANDS: Readonly<Record<string, readonly (keyof typeof CLI_OPTIONS)[]>> = {
   build: ['model', 'out', 'cycle', 'cache-dir', 'source-store-dir', 'terrain-catalog-ref', 'terrain-store-dir'],
   capacity: ['model', 'cadence-hours', 'retention-days'],
   'input-proof': ['model', 'cycle', 'cache-dir', 'source-store-dir', 'hour'],
+  'sweep-series': ['model', 'dry-run', 'grace-minutes'],
   validate: ['manifest', 'receipts-only']
 };
 

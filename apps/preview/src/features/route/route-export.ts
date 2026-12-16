@@ -1,38 +1,83 @@
 import { renderSVG } from 'uqr';
+import { distanceM } from '../map/mercator';
 import { encodeIntegers, type Turnpoint } from './route-model';
 
-/** A turnpoint ready to export: its name and ground height (m MSL, null unknown). */
+/** Provenance of a waypoint's exported elevation. */
+export type ElevationSource = 'dem' | 'launch' | 'unknown';
+
+/** A turnpoint ready to export: its name, ground height (m MSL, null unknown), and elevation provenance. */
 export interface Waypoint {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
   readonly altM: number | null;
+  readonly altSource: ElevationSource;
 }
 
 export type RouteFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
 
 /** Cylinder radius of every turnpoint, as XC planning tools use it. */
 const RADIUS_M = 400;
+/** Maximum horizontal distance (m) for a turnpoint to match a catalog launch as that exact launch (covers 1e-5° route encoding). */
+const EXACT_LAUNCH_M = 2;
+
+type LaunchLookup = (at: { lat: number; lon: number }, radiusM: number) => { readonly lat: number; readonly lon: number; readonly altitude?: number } | null;
+
+interface WaypointOptions {
+  /** Explicitly confirmed launch elevations (m MSL) per turnpoint, used when DEM ground height is absent. */
+  readonly launchAltM?: readonly (number | null | undefined)[];
+  /** Launch lookup used only for exact-coordinate matches (within `EXACT_LAUNCH_M`), never nearby neighbors. */
+  readonly launch?: LaunchLookup;
+}
+
+/** Catalog altitude (m MSL) only when `point` IS that launch (explicitly selected or coinciding within `EXACT_LAUNCH_M`). */
+function exactLaunchAltitude(point: Turnpoint, launch?: LaunchLookup): number | undefined {
+  if (point.launchAltM !== undefined && Number.isFinite(point.launchAltM)) return point.launchAltM;
+  const site = launch?.(point, EXACT_LAUNCH_M);
+  if (!site || site.altitude === undefined || !Number.isFinite(site.altitude)) return undefined;
+  return distanceM(point, site) <= EXACT_LAUNCH_M ? site.altitude : undefined;
+}
 
 /** Each turnpoint named after its launch (12 characters, unique ignoring case) or an unused `TP01`…, with its ground height rounded. @internal */
-export function waypoints(points: readonly Turnpoint[], groundM: readonly number[]): Waypoint[] {
+export function waypoints(points: readonly Turnpoint[], groundM: readonly number[], options?: WaypointOptions): Waypoint[] {
   const used = new Set<string>();
+  const isClosedLoop = points.length > 2 && points[0]!.lat === points.at(-1)!.lat && points[0]!.lon === points.at(-1)!.lon;
   // Launch names claim theirs first, so a fallback never repeats one.
-  const named = points.map(point => {
+  // In a closed loop, the closing turnpoint shares the start launch's name rather than getting a TP fallback.
+  const named = points.map((point, i) => {
+    if (isClosedLoop && i === points.length - 1) return '';
     const name = point.name ? point.name.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
     if (!name || used.has(name.toLowerCase())) return '';
     used.add(name.toLowerCase());
     return name;
   });
-  return points.map((point, i) => {
-    let name = named[i]!;
+  const out: Waypoint[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]!;
+    let name = isClosedLoop && i === points.length - 1 ? out[0]!.name : named[i]!;
     for (let n = i + 1; !name; n++) {
       const fallback = `TP${String(n).padStart(2, '0')}`;
       if (!used.has(fallback.toLowerCase())) { name = fallback; used.add(fallback.toLowerCase()); }
     }
     const alt = groundM[i];
-    return { name, lat: point.lat, lon: point.lon, altM: alt !== undefined && Number.isFinite(alt) ? Math.round(alt) : null };
-  });
+    let altM: number | null = null;
+    let altSource: ElevationSource = 'unknown';
+    if (alt !== undefined && Number.isFinite(alt)) {
+      altM = Math.round(alt);
+      altSource = 'dem';
+    } else {
+      const confirmed = options?.launchAltM?.[i];
+      const launch = confirmed !== undefined && confirmed !== null && Number.isFinite(confirmed)
+        ? confirmed
+        : exactLaunchAltitude(point, options?.launch);
+      if (launch !== undefined) {
+        altM = Math.round(launch);
+        altSource = 'launch';
+      }
+    }
+    out.push({ name, lat: point.lat, lon: point.lon, altM, altSource });
+  }
+  return out;
 }
 
 /** The XCTrack task a QR code carries (task format 2); null without every turnpoint's height, which it needs. */
@@ -58,7 +103,13 @@ export function routeFile(format: RouteFormat, points: readonly Waypoint[]): { n
   switch (format) {
     case 'xctsk': return {
       name: 'route.xctsk', type: 'application/xctsk',
-      text: JSON.stringify({ taskType: 'CLASSIC', version: 1, turnpoints: points.map(p => ({ radius: RADIUS_M, waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), ...p.altM === null ? {} : { altSmoothed: p.altM } } })) })
+      text: JSON.stringify({
+        taskType: 'CLASSIC', version: 1,
+        turnpoints: points.map(p => ({
+          radius: RADIUS_M,
+          waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), ...p.altM === null ? {} : { altSmoothed: p.altM } }
+        }))
+      })
     };
     case 'cup': return { name: 'route.cup', type: 'application/x-cup', text: cup(points) };
     case 'gpx': return { name: 'route.gpx', type: 'application/gpx+xml', text: gpx(points) };
@@ -85,7 +136,14 @@ function cup(points: readonly Waypoint[]): string {
     return `${String(degrees).padStart(width, '0')}${minutes.toFixed(3).padStart(6, '0')}${value < 0 ? hemispheres[1] : hemispheres[0]}`;
   };
   const name = (p: Waypoint) => `"${p.name.replace(/"/g, '')}"`;
-  const rows = points.map(p => `${name(p)},${name(p)},,${angle(p.lat, 2, 'NS')},${angle(p.lon, 3, 'EW')},${p.altM === null ? '' : `${p.altM}m`},1,,,,""`);
+  const seen = new Set<string>();
+  const rows: string[] = [];
+  for (const p of points) {
+    const label = name(p), key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(`${label},${label},,${angle(p.lat, 2, 'NS')},${angle(p.lon, 3, 'EW')},${p.altM === null ? '' : `${p.altM}m`},1,,,,""`);
+  }
   return `name,code,country,lat,lon,elev,style,rwdir,rwlen,freq,desc\r\n${rows.join('\r\n')}\r\n-----Related Tasks-----\r\n"Route","???",${points.map(name).join(',')},"???"\r\n`;
 }
 

@@ -49,7 +49,7 @@ export class RainLayerController {
       ? new RainAnimator(map, { darkChrome: options.styles.darkChrome, opacity: options.opacity, visible: options.visible })
       : null;
     this.source = supported ? new RainFieldSource(map, { fields: options.fields, budget: options.budget }) : null;
-    this.cuff = new RainCuffLayer(map);
+    this.cuff = new RainCuffLayer(map, options.budget);
     this.contours = new RainContourLayer(map);
     this.bolts = new StormBoltLayer(map);
   }
@@ -188,6 +188,14 @@ export class RainLayerController {
     this.cuff.syncStyle(opacity, visible);
     this.contours.syncStyle(styles, opacity, visible);
     this.bolts.setVisible(visible);
+  }
+
+  /** Evicts offscreen cached rain cuff bitmaps and decoded fields to free at least `requiredBytes`, keeping the active field. */
+  relievePressure(requiredBytes = 1): number {
+    const freedCuff = this.cuff.relievePressure(requiredBytes);
+    const remaining = Math.max(0, requiredBytes - freedCuff);
+    const freedFields = remaining > 0 ? (this.source?.relievePressure(remaining, this.activeField?.key ?? '') ?? 0) : 0;
+    return freedCuff + freedFields;
   }
 
   /** Hides rain; `release` also drops the retained decoded fields (page suspension). */

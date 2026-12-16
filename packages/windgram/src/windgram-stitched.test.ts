@@ -13,6 +13,30 @@ import { add, dateView, dayView, forecastOf, level, merged, set, siteTerrain, st
 import { heightToY } from './windgram-vertical.ts';
 
 describe('Stitched windgram', () => {
+  it('ends cloud bodies within the visible edges of each folded day', () => {
+    const { forecast, sample, profile } = fixture([14, 15, 16, 38, 39, 40, 62, 63, 64]);
+    const frames = merged({ sample, profile });
+    for (const f of frames) {
+      add(f, { 'surface-lcl-msl': 2000, 'thermal-top-msl': 2900, 'thermal-velocity': 2 });
+    }
+    const site = forecast(frames);
+    const dateKeys = [...new Set(site.hours.map(h => localDateKey(h.validAt, site.site.timeZone)))];
+    const view = stitchedView(site, { dateKeys, widthPx: 320 });
+    const host = document.createElement('div');
+    host.innerHTML = renderWindgramSvg(view);
+    const stacks = host.querySelectorAll('.wg-stack');
+    expect(stacks).toHaveLength(3);
+    stacks.forEach((body, i) => {
+      const p = view.dayPanels![i]!;
+      const outline = body.querySelector('path')!.getAttribute('d')!;
+      expect(outline).not.toContain('C');
+      for (const [, x] of outline.matchAll(/(?:[MLQ]| )(-?[\d.]+) -?[\d.]+/g)) {
+        expect(Number(x)).toBeGreaterThanOrEqual(p.left - 0.01);
+        expect(Number(x)).toBeLessThanOrEqual(p.left + p.width + 0.01);
+      }
+    });
+  });
+
   it('stitches 3 daylight panels with zero plotHeight/plotWidth shrinkage, midnight isolation, interact-only hover, and chip-free bar controls', () => {
     // 4 days of daylight hours in New York (14..21 UTC).
     const { build, sample, profile, forecast } = fixture([14, 16, 18, 20, 38, 40, 42, 44, 62, 64, 66, 68, 86, 88, 90], 15);
@@ -111,6 +135,20 @@ describe('Stitched windgram', () => {
     const shear = { lowerM: 800, upperM: 1200, vectorChangeMps: 4, perKmMps: 10 };
     t.paint({ ...base, precipitationMmHr: 1.0, capeJkg: 1200, windShear: shear }, '600 m AGL', '1,000 m MSL');
     expect(t.text('tile-hazard')).toBe('1.0 mm/h · CAPE 1,200 · Shr');
+    // ICON mixed-layer CAPE (capeFactor = 1.5): 700 * 1.5 = 1050 >= 1000 triggers instability warning; unscaled 700 does not.
+    const iconBuild = structuredClone(build);
+    iconBuild.manifest.descriptors.layers['cape-jkg'] = {
+      ...iconBuild.manifest.descriptors.layers['cape-jkg']!,
+      definition: { version: 1, id: 'dwd-icon-cape-ml-v1', kind: 'cape', parcel: 'mixed-layer', sourceParameter: 'CAPE_ML', sourceLevel: 'mixed-layer', instantaneous: true },
+    };
+    const iconFrame = structuredClone(gapFrame);
+    add(iconFrame, { 'precip-rate': 0, 'cape-jkg': 700 });
+    const iconReading = readWindgram(dayView(forecastOf(iconBuild, point, [iconFrame])), 0, 1000);
+    expect(iconReading.capeFactor).toBe(1.5);
+    t.paint({ ...iconReading, windShear: null, cloud: null, activeCloudLayer: null, cloudLayers: [] }, '600 m AGL', '1,000 m MSL');
+    expect(t.text('tile-hazard')).toBe('CAPE 700');
+    t.paint({ ...iconReading, capeFactor: 1, windShear: null, cloud: null, activeCloudLayer: null, cloudLayers: [] }, '600 m AGL', '1,000 m MSL');
+    expect(t.text('tile-hazard')).not.toContain('CAPE');
     t.paint({
       ...base, cloud: null, cloudLayers: [], activeCloudLayer: null, relativeHumidityPercent: null, cloudHumidityPercent: null,
       cloudCoverTotalPercent: 100, precipitationMmHr: null, capeJkg: 0, windShear: null,

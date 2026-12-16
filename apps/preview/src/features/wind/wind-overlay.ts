@@ -40,7 +40,7 @@ export class WindOverlay implements MapChannel {
     });
   };
 
-  private readonly contextLost = (): void => { this.mapLost = true; };
+  private readonly contextLost = (): void => { this.mapLost = true; this.deck.fail(); };
   private readonly contextRestored = (): void => {
     this.mapLost = false;
     try { this.deck.setData(this.field, this.prepared, this.frame, this.options); } catch { /* the map is replacing its style */ }
@@ -57,8 +57,13 @@ export class WindOverlay implements MapChannel {
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.visibility);
   }
 
-  get renderState(): { generation: number; frame: string | null; installedGeneration: number } {
+  get renderState() {
     return this.deck.renderState;
+  }
+
+  onDraw(listener: () => void): () => void {
+    this.deck.onDraw = listener;
+    return () => { this.deck.onDraw = undefined; };
   }
 
   get displayMemory(): { canvasBytes: number; glBytes: number; limited: boolean } {
@@ -75,7 +80,7 @@ export class WindOverlay implements MapChannel {
     const changed = this.prepared !== prepared, previousRelease = this.releasePrepared;
     this.field = field; this.prepared = prepared; this.frame = frame;
     this.releasePrepared = changed ? prepared?.retain?.() ?? null : previousRelease;
-    try { this.deck.setData(field, prepared, frame, this.options); }
+    try { if (!this.mapLost) this.deck.setData(field, prepared, frame, this.options); }
     finally { if (changed) previousRelease?.(); }
   }
 

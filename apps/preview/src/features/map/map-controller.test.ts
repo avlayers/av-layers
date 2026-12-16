@@ -177,14 +177,23 @@ it('resolves a settled move across a nearby timezone border and a selected launc
   expect(lookup).toHaveBeenLastCalledWith(46, 7.005);
 });
 
-it('resets the clock to UTC when timezone loading or a place lookup fails', async () => {
+it('resets the clock to UTC and reports fallback when timezone loading or a place lookup fails', async () => {
   const map = { getCenter: () => ({ lat: 40, lng: 44.5 }) };
   for (const loadZoneLookup of [async () => { throw new Error('offline'); }, async () => () => { throw new Error('zone'); }]) {
     const clock = createMapCamera(map as never, { home: { lat: 40, lng: 0 }, followsPlace: true, browserTimeZone: 'America/Denver', loadZoneLookup });
     await clock.zoneReady;
     expect(() => clock.sync(true)).not.toThrow();
     expect(clock.timeZone()).toBe('UTC');
+    expect(clock.zoneFallback()).toBe(true);
+    expect(clock.zoneAt(46.41, 8.13)).toEqual({ timeZone: 'UTC', fallback: true });
   }
+});
+
+it('resolves a coordinate zone via zoneAt without shifting on map pan', async () => {
+  const test = camera(44.5);
+  await test.camera.zoneReady;
+  expect(test.camera.zoneAt(46.41, 8.13)).toEqual({ timeZone: 'Europe/Zurich', fallback: false });
+  expect(test.camera.zoneFallback()).toBe(false);
 });
 
 it('uses UTC for an invalid timezone lookup coordinate', () => {

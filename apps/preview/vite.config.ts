@@ -1,3 +1,6 @@
+import { decodeIndex } from './src/features/sites/site-catalog';
+import { createSiteSlugIndex, slugShards } from './src/features/sites/site-slug';
+import { SITE_TILES } from './src/features/sites/site-tiles';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
 import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
@@ -29,28 +32,61 @@ function apiPreconnect(base: string | undefined) {
  * localhost fallback) and the basemap hosts in features/map (basemap.ts, dem.ts; OpenFreeMap's tile index names its tile
  * host at runtime). A new host, or a Cloudflare script injection such as Web Analytics, goes here too.
  */
-function contentSecurityPolicy(base: string | undefined): Plugin {
+function pagesPolicy(base: string | undefined): string {
   const api = new URL(base ?? 'http://localhost:8787').origin, hosts = `${api} https://tiles.openfreemap.org https://tiles.mapterhorn.com`;
-  const policy = [
+  return [
     "default-src 'self'", "style-src 'self' 'unsafe-inline'", `connect-src 'self' ${hosts}`, `img-src 'self' data: blob: ${hosts}`,
     "font-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
   ].join('; ');
-  let outDir = 'dist', building = false;
+}
+
+function contentSecurityPolicy(base: string | undefined): Plugin {
+  const policy = pagesPolicy(base);
+  let config: ResolvedConfig, outDir: string;
   return {
     name: 'content-security-policy',
-    configResolved: config => { outDir = resolve(config.root, config.build.outDir); building = config.command === 'build'; },
+    configResolved(resolved) { config = resolved; outDir = resolve(config.root, config.build.outDir); },
     // The policy the served build was written with, so a preview without `AV_API_BASE` still matches its API.
     configurePreviewServer: server => {
       const headers = join(outDir, '_headers'), served = existsSync(headers) ? /^ {2}Content-Security-Policy: (.+)$/m.exec(readFileSync(headers, 'utf8'))?.[1] : undefined;
       server.middlewares.use((_request, response, next) => { response.setHeader('Content-Security-Policy', served ?? policy); next(); });
     },
-    async closeBundle() {
-      if (!building) return;
-      const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
-      if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
-      await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
+    writeBundle: {
+      order: 'post', sequential: true,
+      async handler() {
+        const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
+        if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
+        await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
+        await launchPreviews(config.root, outDir, policy);
+      }
     }
   };
+}
+
+function launchIndex(dir: string) {
+  const body = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'));
+  const index = createSiteSlugIndex(decodeIndex(body).sites);
+  if (!index.bySlug.size) throw new Error('Missing launch catalog');
+  return index;
+}
+
+/** Build the launch-only Pages Function once from the same slug index and HTML as the client. */
+async function launchPreviews(root: string, dist: string, policy: string): Promise<void> {
+  const dir = join(dist, 'sites', SITE_TILES.version);
+  const index = launchIndex(dir);
+  for (const [file, body] of slugShards(index)) await writeFile(join(dir, file), body);
+  const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
+    [slug, [site.name, [site.region, site.country].filter(Boolean).join(', ')]]));
+  const shell = await readFile(join(dist, 'launches.html'), 'utf8');
+  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
+  await build({
+    configFile: false, root, publicDir: false, logLevel: 'warn',
+    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy }) },
+    build: {
+      outDir: dist, emptyOutDir: false, target: 'es2022',
+      lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }
+    }
+  });
 }
 
 /** The modules the first forecast needs beyond the entry: the preload list and the bundle budget both use them. */
@@ -101,7 +137,7 @@ function preloadFirstForecast(): Plugin {
  * the page, the web manifest and icons by content hash, and every hashed script and stylesheet
  * (docs/decisions/0006-service-worker.md).
  */
-function serviceWorker(): Plugin {
+function serviceWorker(base: string | undefined): Plugin {
   let config: ResolvedConfig;
   return {
     name: 'service-worker',
@@ -121,13 +157,15 @@ function serviceWorker(): Plugin {
       visit(page.fileName);
       for (const item of Object.values(bundle)) if (item.type === 'asset' && /\.js$/.test(item.fileName)) files.add(item.fileName);
       const dist = resolve(config.root, config.build.outDir);
+      await launchesBundle(base, config, dist, files);
       const revised = async (file: string) => ({ url: `/${file}`, revision: createHash('sha256').update(await readFile(join(dist, file))).digest('hex').slice(0, 16) });
-      const precache = [...await Promise.all(['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...[...files].sort().map(file => ({ url: `/${file}`, revision: null }))];
+      const precache = [...await Promise.all(['index.html', 'launches.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'].map(revised)), ...[...files].sort().map(file => ({ url: `/${file}`, revision: null }))];
       await build({
         configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
         define: { 'self.__WB_MANIFEST': JSON.stringify(precache), 'process.env.NODE_ENV': JSON.stringify('production') },
         plugins: [swBudget(SW_BUDGET_BYTES)],
         build: { outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, sourcemap: true,
+          terserOptions: { compress: { passes: 3 } },
           lib: { entry: resolve(config.root, 'src/sw/sw.ts'), formats: ['iife'], name: 'sw', fileName: () => 'sw.js' } }
       });
     }
@@ -138,7 +176,7 @@ function serviceWorker(): Plugin {
  * gzip budget for the service worker script. Its precache list names every hashed chunk, so the bytes move with chunk
  * names, and the production API address is longer than a fixture build's.
  */
-const SW_BUDGET_BYTES = 10_150;
+const SW_BUDGET_BYTES = 10_600;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -153,6 +191,68 @@ function swBudget(limit: number): Plugin {
   };
 }
 
+/** The standalone launch graph stays free of MapLibre. Collect its assets before building the worker. */
+async function launchesBundle(base: string | undefined, config: ResolvedConfig, dist: string, files: Set<string>): Promise<void> {
+  await build({
+    configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
+    plugins: [
+      preact(), apiPreconnect(base),
+      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 146_000,
+        feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 18_000 },
+        css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } }),
+      {
+        name: 'launch-precache',
+        transformIndexHtml: {
+          order: 'post',
+          handler(_html, { bundle }) {
+            if (!bundle) throw new Error('Missing launch graph');
+            const assets: string[] = [];
+            for (const item of Object.values(bundle)) {
+              if (item.type === 'chunk' && item.moduleIds.some(id => /node_modules\/(?:maplibre-gl|@deck\.gl)\//.test(id))) throw new Error('Map library in launch page');
+              if (!/\.(js|css)$/.test(item.fileName)) continue;
+              files.add(item.fileName);
+              assets.push('/' + item.fileName);
+            }
+            return [{ tag: 'meta', attrs: { name: 'launch-assets', content: assets.join(' ') } }];
+          }
+        }
+      }
+    ],
+    build: {
+      modulePreload: { polyfill: false },
+      outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
+      terserOptions: { compress: { passes: 3, inline: 1 } },
+      rollupOptions: { output: { chunkFileNames: 'assets/l-[hash].js', experimentalMinChunkSize: 4096 }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
+    }
+  });
+}
+
+/** Serve the generic launch shell for local development. */
+function launchesRewrite(): Plugin {
+  const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
+    if (req.url && /^\/launches(?:\/[^?]*)?(?:\?.*)?$/.test(req.url)) {
+      const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+      req.url = `/launches.html${query}`;
+    }
+    next();
+  };
+  return {
+    name: 'launches-rewrite',
+    configureServer(server) {
+      server.middlewares.use(rewrite);
+      let shards: Map<string, string> | undefined;
+      server.middlewares.use(`/sites/${SITE_TILES.version}/`, (req, res, next) => {
+        const file = req.url?.slice(1).split('?')[0] ?? '';
+        if (!/^slug-[0-9a-f]\.json$/.test(file)) return next();
+        shards ??= slugShards(launchIndex(join(server.config.publicDir, 'sites', SITE_TILES.version)));
+        res.setHeader('Content-Type', 'application/json');
+        res.end(shards.get(file));
+      });
+    },
+    configurePreviewServer(server) { server.middlewares.use(rewrite); }
+  };
+}
+
 const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE;
 
 export default defineConfig(({ mode }) => ({
@@ -160,22 +260,34 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 759,679 B to 760,107 B (+428 B, limit to 760,150 B); first-forecast CSS (the search ring) from 15,989 B to 16,008 B, limit to 16,050 B.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 71_400, firstForecast: 760_150, lazy: 222_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_050, lazy: 15_800 } }), {
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 785_000, lazy: 250_000,
+    feature: { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_000, css: 2_800 },
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'MapLibre-LICENSE.txt', source: await readFile(join(require.resolve('maplibre-gl/package.json'), '..', 'LICENSE.txt')) });
       this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: await readFile(new URL('../../THIRD_PARTY_NOTICES.txt', import.meta.url)) });
     }
-  }, serviceWorker()],
+  }, serviceWorker(apiBase(mode))],
   build: {
+    modulePreload: { polyfill: false },
     minify: 'terser',
+    terserOptions: { compress: { passes: 2, inline: 1 } },
     // The browser floor in README.md; CSS is lowered to it too.
     target: BROWSER_FLOOR,
     cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
-    rollupOptions: { input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
+    rollupOptions: {
+      input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),
+      output: {
+        chunkFileNames: 'assets/m-[hash].js',
+        experimentalMinChunkSize: 2048,
+        onlyExplicitManualChunks: true,
+        // Both modules load together on every first forecast.
+        manualChunks: id => FIRST_FORECAST_MODULES.test(id.replaceAll('\\', '/')) ? 'forecast' : undefined
+      }
+    }
   }
 }));

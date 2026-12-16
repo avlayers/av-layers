@@ -24,6 +24,7 @@ import {
 import { prepareShardedSamplePackLayout, profileRecordBytes, writeProfileRecord, type NativeProfileInput, type ShardedSamplePackLayout } from '@av/forecast';
 import { describeSparseCoverage } from '../../batch/src/coverage';
 import { createApp } from '../src/index';
+import { fetchApi, workerEnv } from './api-env';
 
 export const NOW = Date.parse('2026-11-01T00:00:00Z');
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -122,9 +123,11 @@ interface FixtureOptions {
   nativeFlags?: (layer: LayerId, frame: number, x: number, y: number) => number;
   /** Frames per sample shard group; one group holds the run when absent. */
   sampleGroupFrames?: number;
+  /** Emit legacy raster lift delivery (default true for retained-raster API route tests). */
+  legacyLiftDelivery?: boolean;
 }
 
-export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, nativeFlags, sampleGroupFrames }: FixtureOptions = {}) {
+export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, nativeFlags, sampleGroupFrames, legacyLiftDelivery = true }: FixtureOptions = {}) {
   const configuredNative = base.layers.filter(layer => layerSurface(layer) === 'native');
   const nativeChannels = nativeLayers ?? (configuredNative.length ? configuredNative : NATIVE_LAYERS);
   const product: ProductDefinition = { ...base, ...(nativeLayers ? { layers: [...FINE_LAYERS, ...nativeLayers] } : {}), grid, coverageId: 'native-mask', coverageDescription: 'Synthetic native surface', bounds, maxNativeZoom: renderZoom, supportHaloCells: 1, terrainSubdivisionFactor: 2 };
@@ -148,7 +151,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
       key: `${prefix}/provenance/f${String(hour).padStart(3, '0')}.json`, bytes: 1, sha256: 'c'.repeat(64)
     }))
   });
-  const descriptors = createWholeDomainDescriptors(product);
+  const descriptors = createWholeDomainDescriptors(product, legacyLiftDelivery ? { legacyLiftDelivery: true } : {});
   const manifest: ManifestV5 = manifestV5Schema.parse({
     version: 5, model, buildId, cycle, createdAt: cycle, expiresAt,
     descriptors, recipe: createRecipeIdentity(product, 'a'.repeat(64)),
@@ -175,14 +178,14 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
   });
   const bucket = { get } as unknown as R2Bucket;
   const app = createApp({ products: { [model]: product } });
-  const request = (path: string) => app.fetch(new Request(`https://api.test${path}`, { headers: { 'cf-connecting-ip': '192.0.2.1' } }), { BUCKET: bucket, SAMPLE_RATE_LIMITER: { limit: async () => ({ success: true }) } }, { waitUntil() {} });
+  const request = (path: string) => fetchApi(app, path, workerEnv(bucket));
   const sample = (lat: number, lon: number, query = '') => request(`/v1/models/${model}/runs/${buildId}/sample?lat=${lat}&lon=${lon}${query}`);
   return { product, manifest, objects, shardSha, get, bucket, app, request, sample, fine, native, buildId };
 }
 
 /** Pack genuine profile records with the same block and frame-group layout as publication. */
 export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>, options: {
-  levels?: number; groupSize?: number;
+  levels?: number; groupSize?: number | ((firstFrame: number) => number);
   profile?: (frame: number, x: number, y: number) => NativeProfileInput;
 } = {}) {
   const surface = fixture.manifest.surfaces.find(surface => surface.kind === 'native');
@@ -191,8 +194,10 @@ export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>
   const blockIds = fixture.native.mask.coverage.blockIds;
   const groups: NonNullable<ForecastSurfaceV5['profiles']>['groups'] = [];
   const prefix = `builds/${fixture.manifest.model}/${fixture.buildId}/surfaces/${surface.id}/profiles`;
-  for (let firstFrame = 0, group = 0; firstFrame < fixture.manifest.frames.length; firstFrame += groupSize, group++) {
-    const frameCount = Math.min(groupSize, fixture.manifest.frames.length - firstFrame);
+  for (let firstFrame = 0, group = 0; firstFrame < fixture.manifest.frames.length; group++) {
+    const size = typeof groupSize === 'function' ? groupSize(firstFrame) : groupSize;
+    if (!Number.isSafeInteger(size) || size < 1) throw new RangeError('Invalid profile group size');
+    const frameCount = Math.min(size, fixture.manifest.frames.length - firstFrame);
     const layout = prepareShardedSamplePackLayout(surface.grid, blockIds, frameCount, undefined, recordBytes);
     const data = layout.shards.map(shard => new Uint8Array(shard.byteLength));
     for (let ordinal = 0; ordinal < layout.blockCount; ordinal++) {
@@ -220,6 +225,7 @@ export function attachNativeProfiles(fixture: ReturnType<typeof createV5Fixture>
         storedCells: part.byteLength / (frameCount * recordBytes), bytes: bytes.length, key, sha256 });
     }
     groups.push({ firstFrame, frameCount, shards });
+    firstFrame += frameCount;
   }
   surface.profiles = { format: 'native-column-profile-v1', blockSize: SAMPLE_BLOCK_SIZE, levelCount: levels, recordBytes,
     coverageHash: surface.coverage.hash, blockCount: surface.samples.blockCount, storedCells: surface.samples.storedCells, groups };

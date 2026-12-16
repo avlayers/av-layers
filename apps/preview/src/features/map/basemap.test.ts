@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { WEATHER_CEILING_ID } from '@av/client';
 import { applyBasemapTheme, basemapEvent, basemapHealth, basemapReconnect, compositeBasemapStyle, showTerrain } from './basemap';
-import { MAP_THEMES } from '../../themes/registry';
+import { MAP_THEMES, themeOption } from '../../themes/registry';
 
 it('builds OpenFreeMap vector overlays and DEM terrain relief across all 8 soaring themes', () => {
   for (const theme of MAP_THEMES) {
@@ -63,6 +63,56 @@ it('updates terrain, water, road, border, and label paint properties in place wh
   expect(setPaintProperty).toHaveBeenCalledWith('water', 'fill-color', '#0d1520');
   expect(setPaintProperty).toHaveBeenCalledWith('waterway', 'line-color', '#244563');
   expect(setPaintProperty).toHaveBeenCalledWith('place-city', 'text-color', '#e2e8f0');
+  const slateTop = compositeBasemapStyle('slate').layers.find(layer => layer.id === WEATHER_CEILING_ID) as { paint?: Record<string, unknown> };
+  expect(setPaintProperty).toHaveBeenCalledWith(WEATHER_CEILING_ID, 'hillshade-shadow-color', slateTop.paint?.['hillshade-shadow-color']);
+  expect(setPaintProperty).toHaveBeenCalledWith(WEATHER_CEILING_ID, 'hillshade-highlight-color', slateTop.paint?.['hillshade-highlight-color']);
+  expect(setPaintProperty).toHaveBeenCalledWith(WEATHER_CEILING_ID, 'hillshade-exaggeration', slateTop.paint?.['hillshade-exaggeration']);
+});
+
+it('renders av-hillshade-top with multidirectional hillshade and z12-z15 micro-relief ramps across all themes', () => {
+  const rgbaAlpha = (color: string): number => {
+    const match = /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)$/.exec(color);
+    expect(match, `expected rgba color, got ${color}`).not.toBeNull();
+    return Number(match![1]);
+  };
+
+  for (const theme of MAP_THEMES) {
+    const style = compositeBasemapStyle(theme);
+    const tokens = themeOption(theme).basemap;
+    const base = style.layers.find(layer => layer.id === 'terrain-hillshade-base') as { paint?: Record<string, unknown> };
+    const top = style.layers.find(layer => layer.id === WEATHER_CEILING_ID) as { type?: string; source?: string; paint?: Record<string, unknown> };
+
+    expect(top.type).toBe('hillshade');
+    expect(top.source).toBe('terrain-dem');
+    expect(top.paint?.['hillshade-method']).toBe('multidirectional');
+    expect(top.paint?.['hillshade-illumination-anchor']).toBe('map');
+    expect(top.paint?.['hillshade-illumination-direction']).toEqual(base.paint?.['hillshade-illumination-direction']);
+    expect(top.paint?.['hillshade-illumination-altitude']).toEqual(base.paint?.['hillshade-illumination-altitude']);
+
+    const exag = top.paint?.['hillshade-exaggeration'] as unknown[];
+    expect(exag.slice(0, 4)).toEqual(['interpolate', ['linear'], ['zoom'], 12]);
+    expect(exag[4]).toBe(tokens.topExaggeration);
+    expect(exag[5]).toBe(15);
+    expect(exag[6]).toBeGreaterThan(tokens.topExaggeration);
+    expect(exag[6]).toBeLessThanOrEqual(0.85);
+
+    for (const [prop, baseline, maxAlpha] of [
+      ['hillshade-shadow-color', tokens.topShadow, 0.68],
+      ['hillshade-highlight-color', tokens.topHighlight, 0.38]
+    ] as const) {
+      const ramp = top.paint?.[prop] as unknown[];
+      expect(ramp.slice(0, 4)).toEqual(['interpolate', ['linear'], ['zoom'], 12]);
+      expect(ramp[4]).toEqual(['literal', [baseline, baseline, baseline, baseline]]);
+      expect(ramp[5]).toBe(15);
+      const highLiteral = ramp[6] as ['literal', string[]];
+      expect(highLiteral[0]).toBe('literal');
+      expect(highLiteral[1]).toHaveLength(4);
+      expect(new Set(highLiteral[1]).size).toBe(1);
+      const highAlpha = rgbaAlpha(highLiteral[1][0]!);
+      expect(highAlpha).toBeGreaterThan(rgbaAlpha(baseline));
+      expect(highAlpha).toBeLessThanOrEqual(maxAlpha);
+    }
+  }
 });
 
 it('can hide every DEM layer until showTerrain, leaving the rest of the style unchanged', () => {

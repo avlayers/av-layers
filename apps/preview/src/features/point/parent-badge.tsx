@@ -1,0 +1,44 @@
+import type { PointCardStars, UnitSystem } from '@av/client';
+import { displayedGustSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { Glyph } from '../../ui/glyphs';
+import { hazardItems } from './hazard-items';
+import { parentLookup, type ParentReading, type ParentRequest } from './parent-forecast';
+
+export async function compareParent({ api, child, point, validMs, cold }: ParentRequest, signal: AbortSignal) {
+  const lookup = await parentLookup(api, child, signal);
+  if (!lookup) return null;
+  const check = lookup({ ...point, validMs });
+  let reading = check.reading;
+  if (cold && !reading.assessment && globalThis.navigator?.onLine === false) {
+    const stored = await cold().then(read => read(child, [{ ...point, validMs }], [reading], signal)).catch(() => null);
+    reading = stored?.[0] ?? reading;
+  } else if (check.build && api.sample) {
+    const { lat, lon } = point;
+    const hit = await api.sample(check.build, { ...check.request, lat, lon }).catch(() => null);
+    signal.throwIfAborted();
+    reading = check.accept(hit?.frames[0]);
+  }
+  return reading.state === 'clear' ? null : { reading, Badge };
+}
+
+function Badge({ reading, stars, units }: { reading: ParentReading; stars?: PointCardStars | null; units: UnitSystem }) {
+  const { assessment, model, child, cycle, forcing, gustType } = reading;
+  const known = reading.state === 'warning';
+  const hazards = known && assessment ? hazardItems(assessment) : [];
+  const childItems = stars ? hazardItems(stars) : [];
+  const gust = assessment?.gust.state === 'value' ? displayedGustSpeed(assessment.gust.kmh / 3.6, units) : null;
+  const wind = gust === null ? '' : ` ${gust} ${windSpeedUnitLabel(units)}`;
+  const stamp = (time: string | null) => time ? new Date(time).toISOString().slice(0, 13).replace('T', ' ') + 'Z' : '?';
+  const detail = [`${model} ${stamp(cycle)}`, hazards.map(h => h.word).join(' · '), wind && gustType + wind,
+    `${child} forcing ${stamp(forcing)}`].filter(Boolean).join('\n');
+  return <>
+    <button type="button" class="parent-check" data-warning={known || undefined} popovertarget="parent-run"
+      aria-label={detail} onClick={event => event.stopPropagation()}>
+      {model} {known ? hazards.filter(h => !childItems.some(c => c.glyph === h.glyph)).map(h =>
+        <Glyph key={h.glyph} id={h.glyph} width={12} height={12} />) : '?'}
+      {known && wind}
+    </button>
+    <span popover="auto" id="parent-run" class="parent-run">{detail}</span>
+    <span class="parent-child">{child}{stars?.status === 'valid' && stars.stars === 0 ? ' 0★' : ''}</span>
+  </>;
+}

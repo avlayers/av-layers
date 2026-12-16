@@ -9,8 +9,10 @@ import type { PointCardState, PointSession, PointSessionOptions } from './point-
 export interface PointWind {
   readonly build: PinnedBuild;
   readonly frame: string;
+  readonly height?: 'surface' | number | 'lift';
   readonly overview?: boolean;
   sample(lat: number, lon: number): { u: number | null; v: number | null; status: string };
+  aloft?(lat: number, lon: number): { mps: number; fromDeg: number } | null;
 }
 
 interface PointFeatureOptions {
@@ -99,6 +101,10 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getDisplayedFrame: options.getDisplayedFrame,
         getLaunchM: options.getLaunchM,
         getAirspace: options.getAirspace,
+        getAloft: (build, frameId, point) => {
+          const wind = options.getWind();
+          return wind?.aloft && wind.build === build && wind.frame === frameId ? wind.aloft(point.lat, point.lon) : undefined;
+        },
         ensureLive: options.ensureLive,
         selectFrameById: options.selectFrameById,
         onViewModeChange: options.onViewModeChange,
@@ -125,14 +131,16 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
 
   function syncWind(): void {
     if (disposed) return;
+    session?.syncAloft?.();
     const wind = options.getWind(), activeSession = session, context = activeSession?.current;
     if (!wind || !activeSession || !context || context.build !== wind.build || activeSession.frameId !== wind.frame) { options.publish.wind(''); return; }
     const validTime = wind.build.manifest.frames.find(frame => frame.id === wind.frame)?.validTime;
     if (!validTime) { options.publish.wind(''); return; }
     const sample = wind.sample(context.point.lat, context.point.lon), units = options.getUnits();
     const speed = sample.status === 'valid' && sample.u !== null && sample.v !== null ? displayedWindSpeed(Math.hypot(sample.u, sample.v), units) : null;
+    const noLiftLabel = typeof wind.height === 'number' ? 'Below terrain' : 'No lift';
     const value = speed !== null ? `${speed} ${windSpeedUnitLabel(units)}`
-      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? 'No lift' : 'Wind unavailable';
+      : sample.status === 'outside' ? 'Outside forecast area' : sample.status === 'no-lift' ? noLiftLabel : 'Wind unavailable';
     const label = wind.overview ? 'Map wind overview' : 'Map wind';
     options.publish.wind(`${label} · ${activeSession.formatWindTime(Date.parse(validTime))} · ${value}`);
   }

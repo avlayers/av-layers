@@ -1,4 +1,4 @@
-import { KNOTS_PER_MPS, LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
+import { KNOTS_PER_MPS, LENSCHOW_F_MAX, LENSCHOW_PEAK_ZETA, lenschowNormalizedUpdraft, SINK_RATE_MPS, usableLiftDepthM } from '@av/soaring/velocity';
 import { CLOUD_SUPPORT_MASK } from './layers.js';
 
 export { KNOTS_PER_MPS };
@@ -105,10 +105,37 @@ export const CLIMB_BANDS = [
 
 /**
  * Peak net climb from a convective velocity w*, in m/s: the Windgram's peak updraft (w*·`LENSCHOW_F_MAX`) less
- * `SINK_RATE_MPS`; null when it is not above zero. The point card, compare, route and map Climb all show it.
+ * `SINK_RATE_MPS`; null when it is not above zero. The map Climb layer shows it.
  */
 export function peakNetClimbMps(thermalVelocityMps: number | null): number | null {
   const net = thermalVelocityMps === null ? NaN : thermalVelocityMps * LENSCHOW_F_MAX - SINK_RATE_MPS;
+  return net > 0 ? net : null;
+}
+
+/**
+ * Peak net climb (m/s) reachable below `cloudBaseM` in a column with dry usable lift `liftMslM` / `liftAglM`
+ * and convective velocity `thermalVelocityMps`; null at or below zero or when cloud base leaves no climbable
+ * subcloud depth. Falls back to `peakNetClimbMps` when ground datum (`liftMslM` and `liftAglM`) is incomplete.
+ */
+export function cappedPeakNetClimbMps(
+  thermalVelocityMps: number | null,
+  liftMslM: number | null,
+  liftAglM: number | null,
+  cloudBaseM: number | null,
+): number | null {
+  const dryPeak = peakNetClimbMps(thermalVelocityMps);
+  if (dryPeak === null) return null;
+  if (liftAglM !== null && (!Number.isFinite(liftAglM) || liftAglM <= 0)) return null;
+  if (liftMslM === null || liftAglM === null || !Number.isFinite(liftMslM)) return dryPeak;
+  const ceiling = pilotCeiling(liftMslM, cloudBaseM);
+  if (!ceiling || !ceiling.cloudBase) return dryPeak;
+  const accessibleDepthM = liftAglM - (liftMslM - ceiling.m);
+  if (accessibleDepthM <= 0) return null;
+  const unitCrit = usableLiftDepthM(1, thermalVelocityMps!);
+  const convectiveDepthM = unitCrit !== null && unitCrit > 0 ? liftAglM / unitCrit : liftAglM;
+  if (!(convectiveDepthM > 0)) return null;
+  const peakZeta = Math.min(LENSCHOW_PEAK_ZETA, accessibleDepthM / convectiveDepthM);
+  const net = thermalVelocityMps! * lenschowNormalizedUpdraft(peakZeta) - SINK_RATE_MPS;
   return net > 0 ? net : null;
 }
 

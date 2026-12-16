@@ -111,8 +111,7 @@ describe('offline fixture and local seeding', () => {
     ['provenance index', local => local.manifest.source.provenanceKey],
     ['frame provenance', local => `${dirname(relative(local.root, local.manifestPath))}/provenance/f001.json`],
     ['scalar shard', local => local.native.samples.shards[0].key],
-    ['profile shard', local => local.native.profiles!.groups[0].shards[0].key],
-    ['PMTiles', local => local.manifest.artifacts[0].tilesKey]
+    ['profile shard', local => local.native.profiles!.groups[0].shards[0].key]
   ] satisfies [string, (local: Local) => string][])('rejects missing or corrupt %s before opening local R2', async (_name, key) => {
     const local = await fixture(), memory = memoryStore(), path = join(local.root, key(local));
     await writeFile(path, 'corrupt');

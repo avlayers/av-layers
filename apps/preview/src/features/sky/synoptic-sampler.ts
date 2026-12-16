@@ -308,7 +308,10 @@ export class SynopticSampler {
     const hasMslp = build.manifest.layers.includes('mslp-hpa');
     const wantClouds = hasTotal && Boolean(needed.needClouds);
     const wantMslp = hasMslp && Boolean(needed.needMslp);
-    if (!wantClouds && !wantMslp) return;
+    if (!wantClouds && !wantMslp) {
+      this.pauseWarming();
+      return;
+    }
 
     const box = scaleAdaptiveSampleBox(raw);
     const layerCount = (wantClouds ? (hasLow ? 2 : 1) : 0) + (wantMslp ? 1 : 0);

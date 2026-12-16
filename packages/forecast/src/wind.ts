@@ -97,7 +97,7 @@ export function decodePackedWindChunk(bytes: Uint8Array): PackedWindChunk {
   return { view, count, levels };
 }
 
-export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (PackedWindChunk | undefined)[], offsets: ArrayLike<number>, height: number | 'surface') {
+export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (PackedWindChunk | undefined)[], offsets: ArrayLike<number>, height: number | 'surface', undergroundStatus = STATUS_UNAVAILABLE) {
   if (!plan.contributors.length || chunks.length !== plan.contributors.length || offsets.length !== chunks.length) throw new RangeError('Column count does not match plan');
   let u = 0, v = 0, validWeight = 0, validCount = 0, missing = false, nearest = 0, nearestStatus = STATUS_OUTSIDE, nearestU = 0, nearestV = 0;
   for (let i = 0; i < chunks.length; i++) {
@@ -117,6 +117,7 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
           first = false;
           if (height < h0) {
             underground = surfaceStatus === STATUS_VALID && (j <= 1 || (nextValid && a === view.getFloat32(start, true) && b === view.getFloat32(start + 4, true)));
+            if (underground) status = undergroundStatus;
             break;
           }
         }
@@ -136,7 +137,9 @@ export function samplePackedWindColumns(plan: SamplePlan, chunks: readonly (Pack
       nearest = i; nearestStatus = status; nearestU = cu; nearestV = cv;
     }
   }
-  if (missing || !validCount || validWeight <= 0) return { u: nearestStatus === STATUS_VALID ? nearestU : null, v: nearestStatus === STATUS_VALID ? nearestV : null, status: nearestStatus, interpolated: false };
+  if (missing || !validCount || validWeight <= 0) {
+    return { u: nearestStatus === STATUS_VALID ? nearestU : null, v: nearestStatus === STATUS_VALID ? nearestV : null, status: nearestStatus, interpolated: false };
+  }
   const s = validCount === chunks.length ? 1 : 1 / validWeight;
   return { u: u * s, v: v * s, status: STATUS_VALID, interpolated: validCount > 1 };
 }

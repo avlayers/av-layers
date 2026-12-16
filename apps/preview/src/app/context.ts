@@ -49,6 +49,9 @@ interface LiveParts {
   timeline: CompactTimeline | null;
   locationController: ReturnType<typeof createLocationController> | null;
   route: RouteWiring | null;
+  glide?: ReturnType<typeof import('./glide-wiring').createGlideWiring>;
+  openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint) => Promise<void>;
+  clearAside?: () => void;
   packs: PackWiring | null;
   channels: MapChannel[];
 }
@@ -67,9 +70,10 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
   const history = createHistoryController({
     pathname: () => window.location.pathname,
     search: () => window.location.search,
+    state: () => window.history.state,
     // Safari throws after 100 history writes in 30 s; the URL then catches up on the next write.
-    push: url => { try { window.history.pushState(null, '', url); } catch { /* rate-limited */ } },
-    replace: url => { try { window.history.replaceState(null, '', url); } catch { /* rate-limited */ } }
+    push: (url, data) => { try { window.history.pushState(data ?? null, '', url); } catch { /* rate-limited */ } },
+    replace: (url, data) => { try { window.history.replaceState(data ?? null, '', url); } catch { /* rate-limited */ } }
   }, offlineFixture);
   const services = given ?? createServices();
   const live: LiveParts = {
@@ -82,10 +86,10 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
-    /** The pending site came from a search or saved-launch pick, so opening it moves the clock to midday. */
+    /** View mode and full-screen flag to restore when `pendingSite` opens from history. */
+    pendingPointView: null as { readonly mode: 'card' | 'expanded' | 'windgram'; readonly full?: boolean } | null,
+    /** The pending site came from a search or saved-launch pick: omit `site=` on replace writes so opening it pushes a Back entry. */
     arriving: false,
-    /** An explicit linked or selected instant survives opening another launch. */
-    hourSet: startup.query.validTime !== null,
     /** The run pin came from a shared route link, so closing the route returns to the live run. */
     routeRun: Boolean(startup.query.route && startup.query.run),
     /** The Field shown before this one, for V. */

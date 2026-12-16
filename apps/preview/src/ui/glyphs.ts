@@ -22,6 +22,8 @@ const STAR_POINTS = '12,2.6 15.29,8.07 21.51,9.51 17.33,14.33 17.88,20.69 12,18.
 const GLYPHS = {
   // Row: stacked map sheets, the forecast field drawn over the base map.
   field: row(path('M12 4.2 3.5 8.6 12 13l8.5-4.4L12 4.2Z'), path('m3.5 12.6 8.5 4.4 8.5-4.4M3.5 16.4l8.5 4.4 8.5-4.4')),
+  // Folded map: link back to the Windmark map view.
+  map: row(path('M3.5 6.5 9 4l6 2.5 5.5-2.5v13.5L15 20l-6-2.5-5.5 2.5V6.5Z'), path('M9 4v13.5M15 6.5V20')),
   // Up from the ground to the ceiling: how high.
   lift: row(path('M5 4.5h14'), path('M12 20V8.5M8 12.5l4-4 4 4'), path('M7 20h10')),
   // A glider corkscrewing up in a thermal: how strong.
@@ -97,6 +99,7 @@ const GLYPHS = {
   ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
   close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
+  back: glyph('0 0 24 24', stroke('2.2'), path('M19 12H5m6-6-6 6 6 6')),
   // Right rail and row.
   // The map compass's needle: the north half takes the hazard red from `.compass-north`.
   compass: glyph('0 0 24 24', { fill: 'currentColor' }, path('M12 2.5 16 12H8z', { class: 'compass-north' }), path('M8 12h8l-4 9.5z')),
@@ -104,6 +107,8 @@ const GLYPHS = {
   search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
   'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
+  plus: glyph('0 0 24 24', stroke('2', false), path('M12 5v14M5 12h14')),
+  minus: glyph('0 0 24 24', stroke('2', false), path('M5 12h14')),
   // An arrow down into a tray: keep this area on the device.
   offline: glyph('0 0 24 24', stroke('1.8'), path('M12 4v10.5M7.5 10.5 12 15l4.5-4.5M5 19.5h14')),
   // Crossed signal arcs: the browser reports no network connection.
@@ -118,6 +123,7 @@ const GLYPHS = {
   check: glyph('0 0 24 24', stroke('2.2'), path('m5 12.5 4.5 4.5L19 7.5')),
   more: glyph('0 0 18 4', { fill: 'currentColor' }, circle('2', '2', '2'), circle('9', '2', '2'), circle('16', '2', '2')),
   'pause-bars': glyph('0 0 10 12', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '1', width: '3', height: '12', rx: '1' } }, { tag: 'rect', attrs: { x: '6', width: '3', height: '12', rx: '1' } }),
+  step: row(path('M2 20h10V5h10')),
   terrain: glyph('0 0 16 9', stroke('1.6', false), path('M1 7.5 5.5 2l3 3.5L11 3l4 4.5')),
   // Toast tones.
   info: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('M8 7.2v3.6M8 5h.01')),
@@ -163,4 +169,17 @@ export function glyphHtml(id: GlyphId, attrs: Attrs = {}): string {
 /** The same glyph as a Preact node. */
 export function Glyph({ id, ...attrs }: Attrs & { id: GlyphId }): VNode {
   return h('svg', svgAttrs(id, attrs), GLYPHS[id].shapes.map(shapeNode));
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgNode(doc: Document, tag: string, attrs: Readonly<Record<string, string | number>>, children?: readonly Shape[]): SVGElement {
+  const node = doc.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  if (children) for (const child of children) node.append(svgNode(doc, child.tag, child.attrs, child.children));
+  return node;
+}
+
+/** The same glyph as an SVG DOM element, for DOM builders outside Preact. */
+export function glyphElement(doc: Document, id: GlyphId, attrs: Attrs = {}): SVGElement {
+  return svgNode(doc, 'svg', svgAttrs(id, attrs), GLYPHS[id].shapes);
 }

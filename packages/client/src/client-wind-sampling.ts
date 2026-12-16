@@ -37,7 +37,7 @@ export function samplingPlan(grid: Grid, geometry: GridGeometry, lat: number, lo
   return plan;
 }
 
-export function targetHeight(plan: SamplePlan, height: number | 'lift'): { value: number | null; status: number } {
+export function targetHeight(plan: SamplePlan, height: number | 'lift', reference: 'agl' | 'msl' = 'agl'): { value: number | null; status: number } {
   if (height !== 'lift' && (!Number.isFinite(height) || height < 0)) throw new RangeError('Invalid AGL height');
   let missing = false, allNoLift = true, noLiftWeight = 0, nearest = 0;
   for (let i = 0; i < plan.contributors.length; i++) {
@@ -49,14 +49,23 @@ export function targetHeight(plan: SamplePlan, height: number | 'lift'): { value
   }
   if (missing || plan.contributors.length === 1) {
     const idx = missing ? nearest : 0, status = flags[idx] & STATUS_MASK;
-    return { value: status === STATUS_VALID ? height === 'lift' ? values[idx] : values[idx] + height : null, status };
+    if (status !== STATUS_VALID) return { value: null, status };
+    if (height === 'lift') return { value: values[idx], status: STATUS_VALID };
+    if (reference === 'msl') return height <= values[idx] ? { value: null, status: STATUS_NO_LIFT } : { value: height, status: STATUS_VALID };
+    return { value: values[idx] + height, status: STATUS_VALID };
   }
   if (height === 'lift' && (allNoLift || noLiftWeight > 0.5)) return { value: null, status: STATUS_NO_LIFT };
-  let value = 0;
+  let value = 0, lo = Infinity, hi = -Infinity;
   for (let i = 0; i < plan.contributors.length; i++) {
-    value += values[i] * plan.contributors[i].weight;
+    const v = values[i];
+    value += v * plan.contributors[i].weight;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
   }
-  return { value: height === 'lift' ? value : value + height, status: STATUS_VALID };
+  if (height === 'lift') return { value, status: STATUS_VALID };
+  if (lo <= hi) value = Math.min(hi, Math.max(lo, value));
+  if (reference === 'msl') return height <= value ? { value: null, status: STATUS_NO_LIFT } : { value: height, status: STATUS_VALID };
+  return { value: value + height, status: STATUS_VALID };
 }
 
 export function tilesForBounds(grid: Grid, bounds: GeographicBounds, size: number, padding = 2, mask?: TileMask): number[] | null {

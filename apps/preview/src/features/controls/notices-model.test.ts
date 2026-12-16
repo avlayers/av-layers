@@ -19,6 +19,10 @@ it('stacks the toasts in order, the fixture notice first', () => {
   expect(basemap('Some tiles failed to load')).toBe('');
   // Offline, the model chip's glyph says it.
   expect(toastList({ ...notices, basemapDown: true } as never, '', { message: '', detail: '', busy: false }, false, false).find(toast => toast.id === 'basemap-down')?.text).toBe('');
+  // An error action link appears only while the error toast has text.
+  const link = { href: '/launches', label: 'Launches' };
+  expect(toastList({ ...notices, error: 'Map needs WebGL2', errorLink: link } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'error')?.link).toEqual(link);
+  expect(toastList({ ...notices, error: '', errorLink: link } as never, '', { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'error')?.link).toBeUndefined();
 });
 
 describe('overlayNotices', () => {

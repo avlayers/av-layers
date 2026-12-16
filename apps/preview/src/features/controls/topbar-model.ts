@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, type PinnedBuild } from '@av/client';
+import { AUTO_MODEL_ID, runCycle, type PinnedBuild } from '@av/client';
 import { boundsOverlap, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ModelId } from '@av/contracts/publication';
@@ -89,13 +89,50 @@ interface ModelChoice {
   readonly subtitle?: string;
   readonly km: string | null;
   readonly auto?: true;
+  readonly held?: true;
+}
+
+interface ModelRunInfo {
+  /** Short status line: `Pinned run` / `Latest run`, with `· Late` past `lateAfterHours`. */
+  readonly status: string;
+  /** Forcing and build cycle hours when they differ, else the build cycle hour. */
+  readonly cycles: string | null;
+  /** Combined tooltip for the run-age line on the model chip. */
+  readonly title: string;
+}
+
+function cycleHour(iso: string): string | null {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(11, 13)}Z` : null;
+}
+
+/** Tooltip and popover run metadata distinguishing pinned vs latest and forcing vs build cycle. */
+export function modelRunInfo(build: PinnedBuild | null, pinned: boolean, late: boolean): ModelRunInfo | null {
+  if (!build) return null;
+  const status = `${pinned ? 'Pinned run' : 'Latest run'}${late ? ' · Late' : ''}`;
+  const forcing = runCycle(build.manifest);
+  const buildZ = cycleHour(build.manifest.cycle);
+  const forcingZ = forcing !== build.manifest.cycle ? cycleHour(forcing) : null;
+  const cycles = forcingZ && buildZ ? `Forcing ${forcingZ} · Build ${buildZ}` : buildZ ? `Build ${buildZ}` : null;
+  return { status, cycles, title: cycles ? `${status} · ${cycles}` : status };
+}
+
+/** Models known to be held on this device: the pack store's live models plus the displayed build when served from device. */
+export function deviceHeldModels(held: ReadonlySet<ModelId>, active: PinnedBuild | null): ReadonlySet<ModelId> {
+  if (!active?.fromDevice || held.has(active.manifest.model)) return held;
+  const next = new Set(held);
+  next.add(active.manifest.model);
+  return next;
 }
 
 /** The model picker's choices: Auto first, badged with the model it resolved to, then every configured model. */
-export function modelChoices(chip: ModelChip, fixture: ModelId | null): readonly ModelChoice[] {
+export function modelChoices(chip: ModelChip, fixture: ModelId | null, held?: ReadonlySet<ModelId>): readonly ModelChoice[] {
   if (fixture) return [{ modelId: fixture, label: 'Synthetic fixture', km: null }];
   return [
-    { modelId: AUTO_MODEL_ID as ModelId, label: 'Auto', subtitle: 'Finest grid', km: chip.auto && chip.km ? chip.km : 'Finest', auto: true },
-    ...MODEL_OPTIONS.map(option => ({ modelId: option.modelId, label: option.label, subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId) }))
+    { modelId: AUTO_MODEL_ID as ModelId, label: 'Auto', subtitle: 'Finest grid', km: chip.auto && chip.km ? chip.km : 'Finest', auto: true, ...(held && held.size > 0 ? { held: true as const } : {}) },
+    ...MODEL_OPTIONS.map(option => ({
+      modelId: option.modelId, label: option.label, subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId),
+      ...(held?.has(option.modelId) ? { held: true as const } : {})
+    }))
   ];
 }

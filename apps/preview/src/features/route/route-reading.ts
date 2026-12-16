@@ -1,10 +1,14 @@
-import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
-import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
+import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, type RouteWeatherCap } from '@av/client';
+import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
-import { alongTrackMps, bearingDeg, cumulativeM, planSamples, type RouteSample, type Turnpoint } from './route-model';
+import { StrongestHazard } from './route-hazards';
+import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import type { GroundEnvelope } from './route-ground';
+import type { RouteHazardSpan } from './route-hazards';
+import type { ParentReading } from '../point/parent-forecast';
 
-/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, weak lift, workable lift, or no data. */
-export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
+/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
+export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'advisory' | 'weak' | 'good' | 'none';
 
 /** A ceiling closer to the ground than this leaves little room to work a thermal. */
 const LOW_CLEARANCE_M = 500;
@@ -16,15 +20,28 @@ const SLOW_SHARE = 0.5, SLOW_MIN_MPS = 8 / 3.6;
 const RAD = Math.PI / 180;
 
 /** The conditions, worst first. */
-export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'weak', 'good', 'none'];
+export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'unstable', 'advisory', 'weak', 'good', 'none'];
 
 /**
  * Chip colours per condition, as the line and the verdict show them: the app's hazard red and warning yellow, the
  * line's no-lift grey, and the Windgram's climb bands under (weak) and from (good) its light band.
  */
 export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
-  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
+  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', unstable: 'var(--av-warn)', advisory: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
 };
+
+/** Whether a sample carries an instability advisory (`storm-risk` or `unstable`, distinct from a direct hazard). */
+const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
+  !!value?.advisories?.some(advisory => advisory === 'storm-risk' || advisory === 'unstable');
+
+/** Sub-hazard rain or wind/gust advisory on a sample (`rain` / `wet` before wind caps), or null. */
+const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteWeatherCap | null => {
+  if (!value) return null;
+  if (value.weatherCap === 'rain' || value.advisories?.includes('wet')) return 'rain';
+  return value.weatherCap ?? null;
+};
+
+const WEATHER_ADVISORY_ORDER: readonly RouteWeatherCap[] = ['rain', 'gusts', 'wind-low', 'wind-aloft'];
 
 /**
  * The condition at one sample whose ceiling must clear `groundM` (m MSL): NaN is ground unknown there, which leaves
@@ -33,13 +50,26 @@ export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, strin
 export function condition(value: RouteSampleValues | null | undefined, groundM: number | null): Condition {
   if (isHazard(value)) return 'hazard';
   if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
-  if (value.noLift) return 'nolift';
+  if (value.noLift || value.night) return 'nolift';
   if (groundM !== null && !Number.isFinite(groundM)) return 'none';
   const ceiling = usableCeilingM(value);
   if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
-  // A spreading-out sky shades the ground and kills the thermals, as the Windgram's spread-out cloud shows.
-  if (value.overdeveloped) return 'weak';
+  if (hasInstabilityAdvisory(value)) return 'unstable';
+  if (weatherAdvisory(value) !== null) return 'advisory';
+  // A spreading-out sky or corroborated low cloud deck shades the ground and weakens thermals.
+  if (value.overdeveloped || value.lowCloud) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
+}
+
+/**
+ * Map line colour for one route sample from its accessible subcloud net climb: `'none'` where forecast or hazard data
+ * is missing, `CONDITION_COLOUR.nolift` (dashed) when there is no lift or no positive subcloud climb, else the Windgram
+ * band of `value.climbMps`. Covered, hazard-checked stretches keep their climb colour when ground is unknown (`NaN`).
+ */
+export function segmentColour(value: RouteSampleValues | null | undefined, kind: Condition): string {
+  if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
+  if (kind === 'nolift' || value.noLift || value.night || value.climbMps === null) return CONDITION_COLOUR.nolift;
+  return climbBandForNet(value.climbMps)?.color ?? CONDITION_COLOUR.nolift;
 }
 
 /** Ground (m MSL, NaN unknown) nearest `atM` on a profile's ground line. */
@@ -51,7 +81,7 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
 }
 
 /** The ground along a route: the evenly spaced line and the turnpoints (m MSL, NaN unknown). */
-export interface GroundLine {
+export interface GroundLine extends Pick<GroundEnvelope, 'approach'> {
   readonly groundAt: readonly number[];
   readonly ground: ArrayLike<number>;
   readonly cumulative: readonly number[];
@@ -70,6 +100,8 @@ export function groundOver(line: GroundLine, startM: number, endM: number, landi
     if (m === undefined || !Number.isFinite(m)) complete = false; else high = Math.max(high, m);
   };
   if (last >= 0) for (let i = Math.max(0, Math.floor(startM / (step || 1))); i <= Math.min(last, Math.ceil(endM / (step || 1))); i++) take(ground[i], groundAt[i]!);
+  const crest = line.approach;
+  if (crest && crest.atM >= startM && crest.atM <= endM) take(crest.m, crest.atM);
   line.cumulative.forEach((atM, i) => { if (atM >= startM && atM <= endM) take(line.turnpointGround[i], atM); });
   return !complete || high === -Infinity ? NaN : high;
 }
@@ -110,6 +142,7 @@ export function crux(line: GroundLine, samples: readonly RouteSample[], values: 
     if (top != null && (!least || top - groundM < least.clearanceM)) least = { atM, groundM, clearanceM: top - groundM, drawn };
   };
   line.groundAt.forEach((atM, i) => take(atM, line.ground[i]));
+  if (line.approach) take(line.approach.atM, line.approach.m);
   b = 0;
   line.cumulative.forEach((atM, i) => take(atM, line.turnpointGround[i]));
   return least;
@@ -127,23 +160,58 @@ export interface LegWind {
   readonly towardDeg: number | null;
   readonly speedMps: number | null;
   readonly parts?: readonly (readonly [alongMps: number, crossMps: number, m: number])[];
+  /** Route-distance bounds `[startM, endM]` for each entry in `parts` when built from samples. */
+  readonly partBounds?: readonly (readonly [startM: number, endM: number])[];
+}
+
+function windOnCourse(value: RouteSampleValues | null | undefined, course: number) {
+  const speed = value?.windMps;
+  if (speed == null) return null;
+  if (!speed) return { along: 0, cross: 0, u: 0, v: 0 };
+  const from = value?.windFromDeg;
+  if (from == null) return null;
+  return {
+    along: alongTrackMps(speed, from, course), cross: -speed * Math.sin((from - course) * RAD),
+    u: -speed * Math.sin(from * RAD), v: -speed * Math.cos(from * RAD)
+  };
+}
+
+const emptyLeg = () => ({
+  parts: [] as [number, number, number][], partBounds: [] as [number, number][],
+  along: 0, cross: 0, total: 0, u: 0, v: 0, dtSec: 0, distM: 0
+});
+
+function addWind(stat: ReturnType<typeof emptyLeg>, wind: NonNullable<ReturnType<typeof windOnCourse>>, start: number, end: number, m = end - start) {
+  stat.parts.push([wind.along, wind.cross, m]);
+  stat.partBounds.push([start, end]);
+  stat.along += wind.along * m;
+  stat.cross += wind.cross * wind.cross * m;
+  stat.u += wind.u * m;
+  stat.v += wind.v * m;
+  stat.total += m;
+}
+
+function legWind({ total, u, v, along, cross, parts, partBounds }: ReturnType<typeof emptyLeg>): LegWind {
+  if (!total) return { along: null, cross: null, towardDeg: null, speedMps: null };
+  const mean = windFromComponents(u / total, v / total);
+  return {
+    along: along / total, cross: Math.sqrt(cross / total),
+    towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360,
+    speedMps: mean.speedMps, parts, partBounds
+  };
 }
 
 export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[]): LegWind[] {
   const cumulative = cumulativeM(points), spans = sampleSpans(samples.map(sample => sample.atM), cumulative.at(-1) ?? 0);
   return points.slice(1).map((to, leg) => {
-    const course = bearingDeg(points[leg]!, to), parts: [number, number, number][] = [];
-    let along = 0, cross = 0, total = 0, u = 0, v = 0;
-    samples.forEach((_, i) => {
-      // Each sample stands for its span on every leg the span crosses, so a leg between two samples takes their wind.
-      const value = values[i], [start, end] = spans[i]!, m = Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!);
-      if (m <= 0 || value?.windMps == null || value.windFromDeg == null) return;
-      const a = alongTrackMps(value.windMps, value.windFromDeg, course), c = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
-      parts.push([a, c, m]); along += a * m; cross += c * c * m; total += m;
-      u -= m * value.windMps * Math.sin(value.windFromDeg * RAD); v -= m * value.windMps * Math.cos(value.windFromDeg * RAD);
+    const course = bearingDeg(points[leg]!, to), stat = emptyLeg();
+    spans.forEach(([start, end], i) => {
+      const from = Math.max(start, cumulative[leg]!), until = Math.min(end, cumulative[leg + 1]!);
+      if (until <= from) return;
+      const wind = windOnCourse(values[i], course);
+      if (wind) addWind(stat, wind, from, until);
     });
-    const mean = windFromComponents(u / total, v / total);
-    return total ? { along: along / total, cross: Math.sqrt(cross / total), towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360, speedMps: mean.speedMps, parts } : { along: null, cross: null, towardDeg: null, speedMps: null };
+    return legWind(stat);
   });
 }
 
@@ -180,43 +248,215 @@ export function legSpeed(leg: LegWind, speedMps: number): number | null {
   return m / s;
 }
 
-/**
- * The legs a route is shown with, from the still-air read's legs and the second read's (at the still-air leg
- * times): the second read's, except from the still-air read's first leg with no progress on (nothing past its start
- * is read again) and where the second read has no wind (past the run's last frame). The leg times shown and the
- * verdict both come from these legs, so the head never names a stall on a leg it still prints an arrival for.
- */
-export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[], speedMps: number): { legs: LegWind[]; legSpeedMps: (number | null)[] } {
-  let stalled = false;
-  const legs = read.map((leg, i) => (stalled ||= legSpeed(still[i]!, speedMps) === null) || leg.along === null ? still[i]! : leg);
-  return { legs, legSpeedMps: legs.map(leg => legSpeed(leg, speedMps)) };
+const CAUSAL_EPS = 1e-9;
+/** 1 µs time tolerance (~4× 1 ULP at Unix epoch ms) so frame boundary guards remain effective at epoch timestamps. */
+const TIME_EPS_MS = 1e-3;
+/** Cap on async pack fetches during causal integration so crossing into unloaded solar-day packs stays bounded. */
+const MAX_CAUSAL_PACK_FETCHES = 32;
+
+/** Active frame support interval `(t, endMs]` for forward causal integration at instant `t`. */
+function activeInterval(intervals: readonly FrameInterval[], t: number): { readonly frame: string | null; readonly endMs: number } {
+  for (const iv of intervals) {
+    if (iv.endMs <= t + TIME_EPS_MS) continue;
+    if (t < iv.startMs - TIME_EPS_MS) return { frame: null, endMs: iv.startMs };
+    return { frame: iv.id, endMs: iv.endMs };
+  }
+  return { frame: null, endMs: Infinity };
+}
+
+/** Result of causally integrating a route forward from `(atM = 0, etaMs = startMs)` to `length`. */
+interface CausalRouteResult {
+  readonly unforecastM: number;
+  readonly legs: LegWind[];
+  readonly legSpeedMps: (number | null)[];
+  readonly speedSpans: SpeedSpan[];
+  readonly stallAtM: number | null;
+  readonly samples: RouteSample[];
+  readonly values: (RouteSampleValues | null)[];
+  readonly unreached: (RouteSampleValues | null)[];
 }
 
 /**
- * The shown legs with the samples timed again at their speeds, so the columns, the scrub and the head share one set
- * of times. A sample whose frame moved from the one it was `read` at is read `again` (its pack is in memory), so a
- * column shows the forecast of the hour it names; a sample with no frame then (past a leg with no progress, or the
- * run) has no values. Past a stall, `unreached` keeps each column's `still`-air forecast (one hour per column, as if
- * the air were calm), for the chart to show as it is: never a time, a verdict or a line colour.
+ * Integrates a route causally forward from `(atM = 0, etaMs = startMs)` to `length`, marching monotonically across
+ * sample span boundaries, leg turnpoints, and forecast frame support boundaries (`validMs ± frameHalfStepMs`).
+ * Each `(span, frame)` sub-interval advances `dx = min(spanEnd - x, (frameEndMs - t) * v)` using that interval's wind,
+ * stopping at the first `groundSpeedMps === null` stall (`stallAtM` mid-leg, or `legSpeedMps[leg] = null` at a leg start).
+ * Shifted frames read synchronously via `readSync` when their packs are already in memory, issuing `again` only for
+ * unloaded solar-day packs (bounded). `legs`, `legSpeedMps`, and `speedSpans` derive directly from the settled traverse.
  */
-export async function retimed<T extends { legSpeedMps: (number | null)[] }>(points: readonly Turnpoint[], plan: Parameters<typeof planSamples>[1], legs: T, read: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>, still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] } = { samples: read, values }) {
-  const samples = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps }), moved = samples.filter((sample, i) => sample.frame && sample.frame !== read[i]!.frame);
-  const fresh = moved.length ? await again(moved) : [];
-  let k = 0;
-  return {
-    ...legs, samples, values: samples.map((sample, i) => !sample.frame ? null : sample.frame === read[i]!.frame ? values[i]! : fresh[k++] ?? null),
-    unreached: samples.map((sample, i) => sample.etaMs === Infinity && still.samples[i]?.frame ? still.values[i] ?? null : null)
+export async function integrateRoute(
+  points: readonly Turnpoint[],
+  plan: { readonly startMs: number; readonly speedMps: number; readonly frames: readonly RouteFrame[] },
+  still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] },
+  again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>,
+  readSync?: (sample: RouteSample) => { readonly hit: true; readonly value: RouteSampleValues | null } | { readonly hit: false }
+): Promise<CausalRouteResult> {
+  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
+  if (points.length < 2 || length <= 0 || !still.samples.length) {
+    return { unforecastM: 0, legs: [], legSpeedMps: [], speedSpans: [], stallAtM: null, samples: [], values: [], unreached: [] };
+  }
+  const spans = sampleSpans(still.samples.map(sample => sample.atM), length);
+  const courses = points.slice(1).map((to, leg) => bearingDeg(points[leg]!, to));
+  const intervals = frameIntervals(plan.frames);
+
+  const cache = new Map<string, RouteSampleValues | null>();
+  still.samples.forEach((sample, i) => {
+    if (sample.frame) cache.set(`${i}|${sample.frame}`, still.values[i] ?? null);
+  });
+  let fetches = 0;
+  const maxFetches = readSync ? MAX_CAUSAL_PACK_FETCHES : still.samples.length + intervals.length + 16;
+
+  const valueAt = async (i: number, frame: string | null, etaMs: number): Promise<RouteSampleValues | null> => {
+    if (!frame) return null;
+    const key = `${i}|${frame}`;
+    if (cache.has(key)) return cache.get(key) ?? null;
+    const candidate: RouteSample = { ...still.samples[i]!, etaMs, frame };
+    if (readSync) {
+      const hit = readSync(candidate);
+      if (hit.hit) { cache.set(key, hit.value); return hit.value; }
+    }
+    if (fetches >= maxFetches) { cache.set(key, null); return null; }
+    fetches++;
+    const [val = null] = await again([candidate]);
+    cache.set(key, val);
+    return val;
   };
-}
 
-/** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */
-export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[] {
-  return legWinds(points, samples, values).map(leg => legSpeed(leg, speedMps));
+  interface SpatialSegment { readonly startM: number; readonly endM: number; readonly sampleIndex: number; readonly leg: number }
+  const segments: SpatialSegment[] = [];
+  for (let leg = 0; leg < courses.length; leg++) {
+    const legStart = cumulative[leg]!, legEnd = cumulative[leg + 1]!;
+    if (legEnd <= legStart + CAUSAL_EPS) continue;
+    for (let i = 0; i < still.samples.length; i++) {
+      const [s0, s1] = spans[i]!;
+      const startM = Math.max(s0, legStart), endM = Math.min(s1, legEnd);
+      if (endM > startM + CAUSAL_EPS) segments.push({ startM, endM, sampleIndex: i, leg });
+    }
+  }
+
+  const legStats = courses.map(emptyLeg);
+  const samples: RouteSample[] = still.samples.map(sample => ({ ...sample, etaMs: Infinity, frame: null }));
+  const values: (RouteSampleValues | null)[] = still.samples.map(() => null);
+  const frame0 = nearestFrame(plan.frames, plan.startMs);
+  samples[0] = { ...still.samples[0]!, etaMs: plan.startMs, frame: frame0 };
+  values[0] = await valueAt(0, frame0, plan.startMs);
+
+  const speedSpans: SpeedSpan[] = [];
+  const pushSpan = (startM: number, endM: number, speedMps: number | null) => {
+    if (endM <= startM + CAUSAL_EPS) return;
+    const last = speedSpans.at(-1);
+    if (last && last.speedMps === speedMps && Math.abs(last.endM - startM) <= CAUSAL_EPS) {
+      speedSpans[speedSpans.length - 1] = { startM: last.startM, endM, speedMps };
+    } else {
+      speedSpans.push({ startM, endM, speedMps });
+    }
+  };
+
+  let x = 0, elapsedMs = 0, nextSample = 1, unforecastM = 0;
+  let stalled = false, stallX = Infinity, stallMs = Infinity, stallLeg = -1;
+  const maxSteps = (segments.length + intervals.length + 2) * 4;
+  let steps = 0;
+
+  march: for (const seg of segments) {
+    if (x < seg.startM - CAUSAL_EPS) x = seg.startM;
+    const course = courses[seg.leg]!, stat = legStats[seg.leg]!;
+    while (x < seg.endM - CAUSAL_EPS && steps++ < maxSteps) {
+      const t = plan.startMs + elapsedMs;
+      const { frame, endMs } = activeInterval(intervals, t);
+      const wind = windOnCourse(await valueAt(seg.sampleIndex, frame, t), course);
+      const v = wind ? groundSpeedMps(plan.speedMps, wind.along, wind.cross) : plan.speedMps;
+      if (v === null) {
+        addWind(stat, wind!, x, seg.endM, Math.max(1, seg.endM - x));
+        stalled = true;
+        stallX = x;
+        stallMs = t;
+        stallLeg = seg.leg;
+        pushSpan(x, cumulative[seg.leg + 1]!, null);
+        for (let k = seg.leg + 1; k < courses.length; k++) pushSpan(cumulative[k]!, cumulative[k + 1]!, null);
+        break march;
+      }
+      const distToSegEnd = seg.endM - x;
+      const dtRemainMs = endMs - t;
+      const distToFrameEnd = Number.isFinite(dtRemainMs) ? (dtRemainMs / 1000) * v : Infinity;
+      let dx: number, dtSec: number, x1: number, nextElapsedMs: number;
+      if (distToSegEnd <= distToFrameEnd + CAUSAL_EPS) {
+        dx = distToSegEnd;
+        dtSec = dx / v;
+        x1 = seg.endM;
+        nextElapsedMs = elapsedMs + dtSec * 1000;
+      } else {
+        dx = distToFrameEnd;
+        dtSec = dtRemainMs / 1000;
+        x1 = x + dx;
+        nextElapsedMs = endMs - plan.startMs;
+      }
+      pushSpan(x, x1, v);
+      stat.distM += dx;
+      stat.dtSec += dtSec;
+      if (wind) addWind(stat, wind, x, x1, dx);
+      else unforecastM += dx;
+      while (nextSample < still.samples.length && still.samples[nextSample]!.atM <= x1 + CAUSAL_EPS) {
+        const atM = still.samples[nextSample]!.atM;
+        const etaMs = plan.startMs + elapsedMs + Math.max(0, atM - x) / v * 1000;
+        const sFrame = nearestFrame(plan.frames, etaMs);
+        samples[nextSample] = { ...still.samples[nextSample]!, etaMs, frame: sFrame };
+        values[nextSample] = await valueAt(nextSample, sFrame, etaMs);
+        nextSample++;
+      }
+      x = x1;
+      elapsedMs = nextElapsedMs;
+    }
+  }
+
+  const legs = legStats.map(legWind);
+  const wholeLegStall = stalled && stallX <= cumulative[stallLeg]! + CAUSAL_EPS;
+  const legSpeedMps: (number | null)[] = legStats.map((stat, leg) => {
+    if (stalled && leg > stallLeg) return null;
+    if (stalled && leg === stallLeg) return wholeLegStall ? null : stat.dtSec > 0 ? stat.distM / stat.dtSec : null;
+    return stat.dtSec > 0 ? stat.distM / stat.dtSec : plan.speedMps;
+  });
+  const stallAtM = stalled && !wholeLegStall ? stallX : null;
+
+  const unreached: (RouteSampleValues | null)[] = samples.map(() => null);
+  if (stalled) {
+    const missingIdx: number[] = [];
+    const missingSamples: RouteSample[] = [];
+    for (let i = 0; i < samples.length; i++) {
+      if (Number.isFinite(samples[i]!.etaMs)) continue;
+      const rawEtaMs = stallMs + Math.max(0, still.samples[i]!.atM - stallX) / plan.speedMps * 1000;
+      const stillEta = still.samples[i]!.etaMs;
+      const etaMs = Math.abs(rawEtaMs - stillEta) < 1 ? stillEta : rawEtaMs;
+      const frame = nearestFrame(plan.frames, etaMs);
+      if (!frame) continue;
+      const key = `${i}|${frame}`;
+      if (cache.has(key)) { unreached[i] = cache.get(key) ?? null; continue; }
+      const candidate: RouteSample = { ...still.samples[i]!, etaMs, frame };
+      if (readSync) {
+        const hit = readSync(candidate);
+        if (hit.hit) { cache.set(key, hit.value); unreached[i] = hit.value; continue; }
+      }
+      missingIdx.push(i);
+      missingSamples.push(candidate);
+    }
+    if (missingSamples.length && fetches < maxFetches) {
+      fetches++;
+      const fresh = await again(missingSamples);
+      missingIdx.forEach((idx, k) => {
+        const val = fresh[k] ?? null;
+        cache.set(`${idx}|${missingSamples[k]!.frame}`, val);
+        unreached[idx] = val;
+      });
+    }
+  }
+
+  return { legs, legSpeedMps, speedSpans, stallAtM, samples, values, unreached, unforecastM };
 }
 
 /** The one thing the head says about a route, worst first. */
 export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
+  /** Active hazard warning on the forcing parent model along a reached stretch of the route. */
+  | { readonly kind: 'parent-hazard'; readonly model: string; readonly factor: StarFactor | 'unknown' }
   /**
    * A slow leg, mostly against the wind: `mps` is the along-track wind (negative) on its costliest stretch (the one
    * that loses the most time against still air, a stall first), the head's `−N`. The two wind figures differ on
@@ -229,6 +469,10 @@ export type Verdict =
    * the head's plain `N`: crabbing costs more than the cross part alone suggests, and pilots read the whole wind.
    */
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
+  /** Zero-rain convective instability (`storm-risk` or `unstable` advisory), distinct from a direct storm hazard. */
+  | { readonly kind: 'unstable'; readonly advisory: 'storm-risk' | 'unstable' }
+  /** Sub-hazard rain or wind/gust star cap (`<= 2★`), distinct from a direct hazard. */
+  | { readonly kind: 'advisory'; readonly factor: RouteWeatherCap }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   /**
    * The least room between ceiling and ground, m (negative where the ground stands above the ceiling), as the chart's
@@ -237,8 +481,20 @@ export type Verdict =
   | { readonly kind: 'low'; readonly clearanceM: number | null }
   /** The forecast and ground cover only `coveredM` of the route. */
   | { readonly kind: 'partial'; readonly coveredM: number }
+  /** Covered lift where `checkedHour` is not `'clear'` (e.g. packed inputs omitting gust/CAPE). */
+  | { readonly kind: 'unchecked'; readonly m: number | null }
   /** The lowest ceiling; `cloudBase` when cloud base sets it. */
   | { readonly kind: 'ceiling'; readonly m: number; readonly cloudBase: boolean };
+
+/** Strongest hazard factor carried by an active parent-model warning, or null when not warning. */
+function parentHazard(reading: Pick<ParentReading, 'state' | 'assessment'> | undefined): StarFactor | 'unknown' | null {
+  if (!reading || reading.state !== 'warning') return null;
+  const hour = reading.assessment;
+  if (!hour) return 'unknown';
+  const first = hour.hazards[0]?.id;
+  if (first) return first === 'storm-ring' ? 'storm-nearby' : first;
+  return hour.status === 'hazard' ? hour.factor ?? 'unknown' : 'unknown';
+}
 
 /** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
 const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
@@ -250,14 +506,46 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
  * speed when it makes no progress or its wind costs much of the airspeed (a headwind or a crosswind), a long stretch
  * without forecast or ground, mostly weak lift, else the lowest ceiling.
  */
-export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null): Verdict {
-  const hazard = values.find(isHazard)?.hazard;
-  if (hazard) return { kind: 'hazard', factor: hazard };
-  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
-  for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM)) span[kind] += end - start;
-  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
-  if (span.nolift >= named) return { kind: 'nolift' };
-  if (span.low > 0 && least) return { kind: 'low', clearanceM: least.clearanceM < LOW_CLEARANCE_M ? least.clearanceM : null };
+export function verdict(
+  samples: readonly RouteSample[],
+  values: readonly (RouteSampleValues | null)[],
+  groundM: readonly (number | null)[],
+  legs: readonly LegWind[],
+  lengthM: number,
+  speedMps: number,
+  least: Crux | null,
+  hazardSpans?: readonly RouteHazardSpan[],
+  parent?: readonly Pick<ParentReading, 'model' | 'state' | 'assessment'>[]
+): Verdict {
+  const best = new StrongestHazard();
+  samples.forEach((sample, i) => {
+    if (Number.isFinite(sample.etaMs)) best.add(values[i]?.hazard, sample.atM);
+  });
+  for (const item of hazardSpans ?? []) best.add(item.hazard, item.startM);
+  if (best.hazard && best.hazard !== 'hazard-data-missing') return { kind: 'hazard', factor: best.hazard };
+  if (parent?.length) {
+    const parentBest = new StrongestHazard();
+    let parentModel = '';
+    samples.forEach((sample, i) => {
+      if (!Number.isFinite(sample.etaMs)) return;
+      const reading = parent[i];
+      const factor = parentHazard(reading);
+      if (!factor) return;
+      const prev = parentBest.hazard;
+      parentBest.add(factor, sample.atM);
+      if (parentBest.hazard !== prev || !parentModel) parentModel = reading!.model;
+    });
+    if (parentBest.hazard && parentBest.hazard !== 'hazard-data-missing') {
+      return { kind: 'parent-hazard', model: parentModel, factor: parentBest.hazard };
+    }
+  }
+  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
+  const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
+  const runs = conditionRuns(samples, sampleConditions, lengthM);
+  for (const [start, end, kind] of runs) span[kind] += end - start;
+  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM), trailing = runs.at(-1);
+  if (span.nolift >= named || (trailing?.[2] === 'nolift' && trailing[1] - trailing[0] >= NAMED_MIN_M)) return { kind: 'nolift' };
+  if (least && (span.low > 0 || (least.drawn && least.clearanceM < LOW_CLEARANCE_M))) return { kind: 'low', clearanceM: least.clearanceM < LOW_CLEARANCE_M ? least.clearanceM : null };
   // The slowest leg with wind, a leg with no progress first, named when its wind costs enough.
   let worst = -1, worstMps = Infinity;
   legs.forEach((leg, i) => {
@@ -272,16 +560,58 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
     const [along, cross] = partsOf(legs[worst]!).reduce((a, b) => lost(b) > lost(a) ? b : a);
     return -along >= speedMps - (Math.sqrt(speedMps * speedMps - cross * cross) || 0) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: Math.hypot(along, cross) };
   }
-  const known = lengthM - span.none;
+  // Any evaluated native hazard already won the verdict.
+  const missingM = hazardSpans?.length
+    ? mergeIntervals(runs, hazardSpans, 'none').reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0)
+    : span.none;
+  const known = Math.max(0, lengthM - missingM);
   if (known <= 0) return { kind: 'none' };
-  if (span.none > 0) return { kind: 'partial', coveredM: known };
+  if (span.unstable > 0) {
+    const risk = sampleConditions.some((kind, i) => kind === 'unstable' && values[i]?.advisories.includes('storm-risk'));
+    return { kind: 'unstable', advisory: risk ? 'storm-risk' : 'unstable' };
+  }
+  if (span.advisory > 0) {
+    let rank = WEATHER_ADVISORY_ORDER.length;
+    for (let i = 0; i < sampleConditions.length && rank; i++) {
+      if (sampleConditions[i] === 'advisory') rank = Math.min(rank, WEATHER_ADVISORY_ORDER.indexOf(weatherAdvisory(values[i])!));
+    }
+    return { kind: 'advisory', factor: WEATHER_ADVISORY_ORDER[rank] ?? 'rain' };
+  }
+  if (missingM > 0 || hazardSpans?.length) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
   for (const [i, value] of values.entries()) {
     const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
     if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
+  const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
+  if (incompleteChecks) return { kind: 'unchecked', m: lowest?.m ?? null };
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
+}
+
+/** Coalesce profile runs and native spans in a fresh interval list. */
+function mergeIntervals(runs: readonly [number, number, Condition][], spans: readonly RouteHazardSpan[] | undefined, kind: 'hazard' | 'none'): [number, number][] {
+  const intervals: [number, number][] = [];
+  for (const span of spans ?? []) {
+    if ((span.hazard === 'hazard-data-missing') === (kind === 'none')) intervals.push([span.startM, span.endM]);
+  }
+  const nativeCount = intervals.length;
+  for (const [start, end, condition] of runs) if (condition === kind) intervals.push([start, end]);
+  if (!nativeCount) return intervals;
+
+  const merged: [number, number][] = [];
+  for (const interval of intervals.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && interval[0] <= last[1] + 1e-6) last[1] = Math.max(last[1], interval[1]);
+    else merged.push(interval);
+  }
+  return merged;
+}
+
+/** Stretches of the route with a reached hazard. */
+export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[], parent?: readonly { state: string }[]): [number, number][] {
+  const runs = conditionRuns(samples, values.map((value, i) => Number.isFinite(samples[i]?.etaMs) && (isHazard(value) || parent?.[i]?.state === 'warning') ? 'hazard' : 'none'), lengthM);
+  return mergeIntervals(runs, hazardSpans, 'hazard');
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */

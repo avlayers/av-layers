@@ -47,7 +47,6 @@ islands write the same markup. A primitive lands with its first caller.
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
 | Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into; the wind slider brings its own surface | `open` |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
-| Pill | `span.pill` | — | `hidden` |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
 in TSX, `glyphHtml('tol', { width: 11, height: 11 })` in islands. Records name
@@ -117,26 +116,27 @@ with `:has([open])`. Chrome keeps clear of the right column with
   `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`, `north-compass.ts`) stay imperative where
   per-frame cost matters. Only they set `innerHTML`.
 
-## Do and don't
+## Rules
 
-- Do read a token; don't write a hex, size or duration in a new rule.
-- Do put a view's CSS beside it in `@layer features`. `index.tsx` imports the
-  chrome sheets; the route planner, timeline and wind controls import their
-  own, so each loads with its feature.
-- Do express state as an attribute; don't add a state class.
-- Do draw icons with `Glyph` or `glyphHtml`; don't inline an `<svg>` icon.
-- Do check `pnpm preview:screens` and the [CSS budget](vite.config.ts); don't
-  raise a budget without a measurement.
+- Read tokens from `tokens.css` for colours, sizes, and durations.
+- Place each view's CSS beside it in `@layer features` (`index.tsx` imports
+  chrome sheets; lazy features import their own).
+- Express state via ARIA and `data-*` attributes.
+- Render icons via `Glyph` or `glyphHtml`.
+- Check `pnpm preview:screens` and the [CSS budget](vite.config.ts); raise a
+  budget only with a measurement.
 
 ## Checks
 
-`pnpm lint` runs [stylelint](../../stylelint.config.mjs) on these sheets
-(colours through `var(`, no ID selectors or `.is-*` classes, `data-chrome` and
-raw colours, custom properties included, only in `tokens.css`, `!important`
-only in `base.css`, breakpoints from the table) and
-[ESLint](../../eslint.config.mjs) on the views (HTML written only in the
-islands, JSX `style` an object literal of custom properties, JSX text up to
-eight words, titles up to 40 characters).
+`pnpm lint` runs two static checks:
+
+- [stylelint](../../stylelint.config.mjs): requires colours through `var(`,
+  forbids ID selectors and `.is-*` classes, restricts `data-chrome` and raw
+  colours to `tokens.css`, restricts `!important` to `base.css`, and enforces
+  the breakpoint table.
+- [ESLint](../../eslint.config.mjs): restricts `innerHTML` to imperative
+  islands, requires JSX `style` to be an object literal of custom properties,
+  caps JSX text at 8 words, and caps titles at 40 characters.
 
 `pnpm preview:screens` probes every button, summary and link button for a
 44 px target: 21.5 px from its centre on each axis it reaches itself or a

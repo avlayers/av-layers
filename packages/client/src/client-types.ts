@@ -17,6 +17,10 @@ export interface PinnedBuild {
   publication?: PublishedIdentity;
   /** The pointer's retained builds when `latest` pinned this one, for `previousRun`; unset for a run opened by id. */
   retained?: ModelPointer['retained'];
+  /** Build IDs displaced by contiguous trailing rollbacks to this build, when `latest` pinned it. */
+  rolledBackFrom?: readonly string[];
+  /** True when the response that resolved this build was served from the device's offline store (`x-av-device`). */
+  fromDevice?: boolean;
 }
 
 export interface GeoPoint {

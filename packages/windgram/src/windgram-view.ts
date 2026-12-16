@@ -5,7 +5,6 @@ import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { windFromComponents } from '@av/soaring';
 import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
 import type {
-  SkyCoverageCode,
   WindgramCloudLayerSummary,
   WindgramLayout,
   WindgramHour as PublicHour,
@@ -16,9 +15,7 @@ import { buildClimbDomeFieldPaths } from './windgram-climb.ts';
 import {
   analyzeHourCloudLayers,
   buildSkyCoverSpans,
-  classifyConvectiveCloudRegime,
-  convectiveCloudBaseM,
-  type ConvectiveCloudRegime,
+  hourPilotCeiling,
   type HourCloudAnalysis,
   type SkyCoverSpan,
 } from './windgram-clouds.ts';
@@ -35,7 +32,6 @@ import {
   crossings,
   hourSampling,
   linearPath,
-  moistLayers,
   sampleHeight,
   type Point,
 } from './windgram-sampling.ts';
@@ -44,6 +40,7 @@ import { heightToY, type WindgramScale } from './windgram-vertical.ts';
 import {
   buildWindgramTimeLayout,
   formatWindgramHourLabel,
+  hourSteps,
   hourX,
   visibleWindgramHourIndices,
   selectWindgramHours,
@@ -66,20 +63,13 @@ export interface WindgramCloud {
   hourIndex: number;
   x: number;
   y: number;
-  baseM: number;
-  topM: number;
-  kind: 'humidity' | 'potential';
-  cumulus?: boolean;
-  regime?: ConvectiveCloudRegime;
-  capeJkg?: number | null;
-  depthM?: number;
-  coverageCode?: SkyCoverageCode;
-  coverPercent?: number;
-  topTempC?: number | null;
-  glaciated?: boolean;
-  colWidth?: number;
-  panelLeft?: number;
-  panelRight?: number;
+  cumulus: WindgramCloudLayerSummary;
+  gapBefore: boolean;
+  left: number;
+  right: number;
+  columnWidth: number;
+  panelLeft: number;
+  panelRight: number;
 }
 interface WindgramSeries {
   key: string;
@@ -116,6 +106,7 @@ export interface WindgramHour extends PublicHour {
 export interface WindgramView extends WindgramLayout {
   gustLabel: string;
   capeLabel: string;
+  capeFactor?: number;
   precipitationSemantics: 'instantRate' | 'windowMeanRate' | null;
   sourceHours: readonly ProfileHour[];
   offsetMinutes: number;
@@ -133,8 +124,7 @@ export interface WindgramView extends WindgramLayout {
   freezing: { x: number; y: number; hourIndex: number }[];
   series: WindgramSeries[];
   sampling: readonly HourSampling[];
-  cloudLayersByHour?: readonly (readonly WindgramCloudLayerSummary[])[];
-  highCloudOnlyByHour?: readonly boolean[];
+  cloudAnalyses?: readonly HourCloudAnalysis[];
 }
 
 type WindgramSeriesSpec = readonly [
@@ -145,7 +135,7 @@ type WindgramSeriesSpec = readonly [
   heightFn: (hour: ProfileHour, floorM: number) => number | null,
 ];
 
-export function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: UnitSystem): string[] {
+function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: UnitSystem): string[] {
   return hours
     .flatMap(hour => [
       hour.modelTerrainM,
@@ -158,7 +148,7 @@ export function formatAltitudeAxisLabels(hours: readonly ProfileHour[], system: 
     .map(height => roundedElevationLabel(height, system));
 }
 
-export function resolveSceneTimeZoneMeta(
+function resolveSceneTimeZoneMeta(
   profile: SiteForecast,
   timeZone: string,
   firstHour: ProfileHour | undefined,
@@ -175,7 +165,7 @@ export function resolveSceneTimeZoneMeta(
   return { isUtcFallback, offsetMinutes };
 }
 
-export function toWindgramHour(
+function toWindgramHour(
   hour: ProfileHour,
   x: number,
   labelTime: Intl.DateTimeFormat,
@@ -187,13 +177,13 @@ export function toWindgramHour(
     label: formatWindgramHourLabel(hour.validAt, labelTime),
     x,
     temperatureF: temp === null ? null : celsiusToFahrenheit(temp),
-    usableLiftTopM: hour.mapLift.mslM,
+    usableLiftTopM: hourPilotCeiling(hour)?.m ?? null,
     thermalVelocityMps: hour.thermalVelocityMps,
     gustKt: gust === null ? null : mpsToKnots(gust),
   };
 }
 
-export function collectMissingFieldMaskPaths(args: {
+function collectMissingFieldMaskPaths(args: {
   stabilityPixelNodes: readonly (readonly { distanceFromBottomPx: number; value: number }[])[];
   sampling: readonly HourSampling[];
   bounds: readonly { left: number; width: number }[];
@@ -238,7 +228,7 @@ export function collectMissingFieldMaskPaths(args: {
   return paths;
 }
 
-export function populateHourColumnMarks(args: {
+function populateHourColumnMarks(args: {
   hours: readonly ProfileHour[];
   sampling: readonly HourSampling[];
   cloudAnalyses: readonly HourCloudAnalysis[];
@@ -249,8 +239,8 @@ export function populateHourColumnMarks(args: {
   panelLeft: number;
   panelRight: number;
   defaultColWidth: number;
-  startHourIndex?: number;
-  includeBarbAt?: (localIndex: number) => boolean;
+  gapBefore: readonly boolean[];
+  barbIndices?: ReadonlySet<number>;
   barbs: WindgramBarb[];
   freezing: { x: number; y: number; hourIndex: number }[];
   clouds: WindgramCloud[];
@@ -266,8 +256,7 @@ export function populateHourColumnMarks(args: {
     panelLeft,
     panelRight,
     defaultColWidth,
-    startHourIndex = 0,
-    includeBarbAt,
+    barbIndices,
     barbs,
     freezing,
     clouds,
@@ -276,11 +265,10 @@ export function populateHourColumnMarks(args: {
   const y = (z: number) => heightToY(scale, z);
 
   hours.forEach((h, i) => {
-    const globalIdx = startHourIndex + i;
     const sample = sampling[i]!;
     const x = viewHours[i]!.x;
     const inPanel = x >= panelLeft && x <= panelRight;
-    if (inPanel && (!includeBarbAt || includeBarbAt(i))) {
+    if (inPanel && (!barbIndices || barbIndices.has(i))) {
       const addBarb = (z: number, interpolated: boolean, surface: boolean) => {
         if (z < floorM || z > topM) return;
         const u = sampleHeight(sample.windU, z), v = sampleHeight(sample.windV, z);
@@ -290,7 +278,7 @@ export function populateHourColumnMarks(args: {
         barbs.push({
           x,
           y: surface ? Math.min(bottom - 18, y(z)) : y(z),
-          hourIndex: globalIdx,
+          hourIndex: i,
           heightM: z,
           speedKt: mpsToKnots(wind.speedMps),
           directionDeg: wind.directionDeg ?? 0,
@@ -311,41 +299,18 @@ export function populateHourColumnMarks(args: {
     }
     const freeze = crossings(sample.temperatureC, 0)[0];
     if (inPanel && freeze !== undefined && freeze >= floorM && freeze <= topM) {
-      freezing.push({ x, y: y(freeze), hourIndex: globalIdx });
+      freezing.push({ x, y: y(freeze), hourIndex: i });
     }
-    const bWidth = bounds[i]!.width;
-    if (inPanel) {
-      for (const layer of moistLayers(sample.cloudHumidityPercent ?? sample.relativeHumidityPercent)) {
-        if (layer.baseM < topM && layer.topM > floorM) clouds.push({ ...layer, hourIndex: globalIdx, x, y: y(layer.baseM), kind: 'humidity' });
-      }
-    }
-    const regime = classifyConvectiveCloudRegime(h);
-    const activeCu = regime !== 'none';
-    const convLayer = cloudAnalyses[i]?.convectiveLayer ?? null;
-    const base = activeCu ? convectiveCloudBaseM(h, regime) : h.surfaceLclM;
-    if (inPanel && base !== null && base >= floorM && base <= topM) {
+    const cumulus = cloudAnalyses[i]?.convectiveLayer;
+    if (inPanel && cumulus && cumulus.baseM <= topM && (cumulus.baseM >= floorM || cumulus.topM > floorM)) {
+      const { left, width } = bounds[i]!;
+      const radius = Math.min(23, defaultColWidth * 0.44);
+      // The crest is measured from the true base. Let the plot clip a base below launch.
+      const baseY = bottom - (cumulus.baseM - floorM) / (topM - floorM) * (bottom - scale.top);
       clouds.push({
-        hourIndex: globalIdx,
-        x,
-        y: y(base),
-        baseM: base,
-        topM: activeCu && convLayer ? convLayer.topM : base,
-        kind: 'potential',
-        cumulus: activeCu,
-        regime,
-        capeJkg: finiteScalar(h.surface.capeJkg),
-        colWidth: bWidth > 0 ? bWidth : defaultColWidth,
-        panelLeft,
-        panelRight,
-        ...(activeCu && convLayer
-          ? {
-              depthM: convLayer.depthM,
-              coverageCode: convLayer.coverageCode,
-              coverPercent: convLayer.coverPercent,
-              topTempC: convLayer.topTempC,
-              glaciated: convLayer.glaciated,
-            }
-          : {}),
+        hourIndex: i, x, y: baseY, cumulus, gapBefore: args.gapBefore[i]!, columnWidth: defaultColWidth, panelLeft, panelRight,
+        left: Math.max(panelLeft, left, x - radius),
+        right: Math.min(panelRight, left + width, x + radius),
       });
     }
   });
@@ -355,7 +320,11 @@ export function windgramSeriesDefinitions(): readonly WindgramSeriesSpec[] {
   const convectiveOnly = (hour: ProfileHour) => (hour.thermalVelocityMps ?? 0) > 0;
   return [
     ['thermalTopM', 'Parcel top', '#fcd34d', '6 5', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.thermalTopM : null)],
-    ['usableLiftTopM', 'Top of lift', '#134ac4', null, (hour: ProfileHour) => hour.mapLift.mslM],
+    ['dryLiftTopM', 'Dry lift top', '#60a5fa', '4 3', (hour: ProfileHour) => {
+      const ceiling = hourPilotCeiling(hour);
+      return ceiling?.cloudBase ? ceiling.dryTopM : null;
+    }],
+    ['usableLiftTopM', 'Top of lift', '#134ac4', null, (hour: ProfileHour) => hourPilotCeiling(hour)?.m ?? null],
     ['nativeUsableLiftTopM', 'Model lift top', '#7dd3fc', '5 3', (hour: ProfileHour) =>
       hour.mapLift.mslM === null ? (hour.nativeUsableLiftTopM ?? null) : null],
     ['modelTerrainM', 'Model ground', '#94a3b8', '4 4', (hour: ProfileHour, floorM: number) =>
@@ -368,136 +337,153 @@ export function windgramSeriesDefinitions(): readonly WindgramSeriesSpec[] {
   ];
 }
 
-export function buildWindgramView(profile: SiteForecast, options: WindgramOptions): WindgramView {
-  const system: UnitSystem = options.unitSystem;
-  const selection = selectWindgramHours(profile, options);
-  const { hours } = selection;
-  const altitudeLabels = formatAltitudeAxisLabels(hours, system);
-  const presentation = resolveWindgramPresentation({ widthPx: options.widthPx, heightPx: options.heightPx, altitudeLabels });
-  const { left, right, top, columnWidth, plotWidth, xAt, emptyTimes } = buildWindgramTimeLayout(profile, selection, presentation);
-  const plotHeight = presentation.plotHeight;
-  const bottom = top + plotHeight;
-  const { floorM, topM } = buildWindgramVerticalScale(hours, options.heightRange);
+// Series samples are ordered in time. Keep only the stretch inside this day's seams.
+function clipSeries(points: readonly (Point | null)[], left: number, right: number) {
+  const clipped: (Point | null)[] = [];
+  let prev: Point | null = null;
+  for (const point of points) {
+    if (prev && point) {
+      for (const x of [left, right]) {
+        if (prev.x < x && x < point.x) {
+          clipped.push({ x, y: prev.y + (point.y - prev.y) * (x - prev.x) / (point.x - prev.x) });
+        }
+      }
+    }
+    if (!point || (point.x >= left && point.x <= right)) clipped.push(point);
+    prev = point;
+  }
+  return clipped;
+}
 
-  const sampling = hours.map(hourSampling);
-  const cloudAnalyses = hours.map((h, i) => analyzeHourCloudLayers(h, sampling[i], topM));
-  const labelTime = new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
-  const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, options.timeZone, hours[0]);
-  const view: WindgramView = {
-    unitSystem: system,
-    presentation,
-    width: left + plotWidth + right,
-    height: presentation.height,
-    left,
-    top,
-    plotWidth,
-    plotHeight,
-    bottom,
-    columnWidth,
-    floorM,
-    topM,
-    launchM: options.launchM,
-    ...(options.airspace?.length ? { airspace: options.airspace } : {}),
-    gustLabel: gustNoun(profile.semantics.gust),
-    capeLabel: profile.semantics.capeLabel ?? 'CAPE',
-    precipitationSemantics: profile.semantics.precipitation,
-    sourceHours: hours,
-    offsetMinutes,
-    timeZone: options.timeZone,
-    ...(isUtcFallback ? { isUtcFallback: true } : {}),
-    sampling,
-    cloudLayersByHour: cloudAnalyses.map(a => a.layers),
-    highCloudOnlyByHour: cloudAnalyses.map(a => a.highCloudOnly),
-    timeAxis: [],
-    hours: hours.map(h => toWindgramHour(h, xAt(Date.parse(h.validAt)), labelTime)),
-    fields: [],
-    cloudDeckFields: [],
-    skyCoverSpans: [],
-    contours: [],
-    barbs: [],
-    clouds: [],
-    freezing: [],
-    series: [],
-    selectedHourIndex: 0,
-  };
-
+/** One day owns its samples, layer bounds and plot geometry, including in a stitched view. */
+export function buildWindgramDay(
+  profile: SiteForecast,
+  selection: ReturnType<typeof selectWindgramHours>,
+  presentation: WindgramPresentation,
+  scale: WindgramScale,
+  system: UnitSystem,
+  labelTime: Intl.DateTimeFormat,
+  stitchedCadence?: number,
+) {
+  const { hours: sourceHours } = selection;
+  const { floorM, topM } = scale;
+  const { plotHeight } = presentation;
+  const { left, columnWidth, plotWidth, xAt, emptyTimes } = buildWindgramTimeLayout(profile, selection, presentation, stitchedCadence);
+  const right = left + plotWidth;
+  const times = sourceHours.map(h => Date.parse(h.validAt));
+  const hours = sourceHours.map((h, i) => toWindgramHour(h, xAt(times[i]!), labelTime));
+  const sampling = sourceHours.map(hourSampling);
+  const cloudAnalyses = sourceHours.map((h, i) => analyzeHourCloudLayers(h, sampling[i], topM));
   const emptyTick = (time: number): WindgramTimeTick => ({
     validAt: new Date(time).toISOString(),
     label: formatWindgramHourLabel(time, labelTime),
     x: xAt(time),
     hourIndex: null,
   });
-  view.timeAxis = [
+  const timeAxis = [
     ...emptyTimes.map(emptyTick),
-    ...view.hours.map(({ validAt, label, x }, hourIndex) => ({ validAt, label, x, hourIndex })),
-  ].filter(tick => tick.x >= left && tick.x <= left + plotWidth).sort((a, b) => a.x - b.x);
-  const visibleHours = visibleWindgramHourIndices(view, 0);
-  view.selectedHourIndex = visibleHours.reduce((best, index) =>
-    (view.hours[index].thermalVelocityMps ?? -1) > (view.hours[best].thermalVelocityMps ?? -1) ? index : best, visibleHours[0] ?? 0);
-  if (!hours.length) return view;
+    ...hours.map(({ validAt, label, x }, hourIndex) => ({ validAt, label, x, hourIndex })),
+  ].filter(tick => tick.x >= left && tick.x <= right).sort((a, b) => a.x - b.x);
+  const day = {
+    sourceHours, hours, timeAxis, sampling, cloudAnalyses, columnWidth,
+    fields: [] as WindgramView['fields'],
+    cloudDeckFields: [] as WindgramView['fields'],
+    skyCoverSpans: [] as SkyCoverSpan[],
+    contours: [] as TemperatureContour[],
+    barbs: [] as WindgramBarb[],
+    clouds: [] as WindgramCloud[],
+    freezing: [] as WindgramView['freezing'],
+    series: [] as WindgramSeries[],
+  };
+  if (!hours.length) return day;
 
-  const y = (z: number) => heightToY(view, z);
-  const bounds = view.hours.map((_, i) => {
-    const bLeft = hourX(view.hours, i - 0.5, columnWidth);
-    return { left: bLeft, width: hourX(view.hours, i + 0.5, columnWidth) - bLeft };
+  const bounds = hours.map((_, i) => {
+    const x1 = hourX(hours, i - 0.5, columnWidth), x2 = hourX(hours, i + 0.5, columnWidth);
+    const start = stitchedCadence ? Math.max(left, x1) : x1;
+    return { left: start, width: Math.max(0, (stitchedCadence ? Math.min(right, x2) : x2) - start) };
   });
-  const stabilityPixelNodes = sampling.map(s => stabilityPixelNodesForHour(s, view));
-  const { inversionFields, waveFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({
-    sourceHours: hours,
-    sampling,
-    hours: view.hours,
-    scale: view,
-    columnWidth,
-    leftBound: left,
-    rightBound: left + plotWidth,
-  });
-  const climbFields = buildClimbDomeFieldPaths({
-    sourceHours: hours,
-    viewHours: view.hours,
-    scale: view,
-    columnWidth,
-    leftBound: left,
-    rightBound: left + plotWidth,
-  });
-  view.fields = [...inversionFields, ...waveFields, ...climbFields];
-  view.cloudDeckFields = cloudDeckFields;
-  view.skyCoverSpans = buildSkyCoverSpans({
-    sourceHours: hours,
-    sampling,
-    viewHours: view.hours,
-    columnWidth,
-    leftBound: left,
-    rightBound: left + plotWidth,
-    highCloudOnly: cloudAnalyses.map(a => a.highCloudOnly),
-  });
+  const limits = { leftBound: left, rightBound: right };
+  const plot = { sourceHours, viewHours: hours, scale, columnWidth, ...limits };
+  const { inversionFields, waveFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({ ...plot, sampling, cloudAnalyses, hours });
+  day.fields = [...inversionFields, ...waveFields, ...buildClimbDomeFieldPaths(plot)];
+  day.cloudDeckFields = cloudDeckFields;
+  day.skyCoverSpans = buildSkyCoverSpans({ ...plot, highCloudOnly: cloudAnalyses.map(a => a.highCloudOnly) });
 
-  for (const path of collectMissingFieldMaskPaths({ stabilityPixelNodes, sampling, bounds, scale: view, plotHeight })) {
-    view.fields.push({ className: 'windgram-missing', path });
+  const stabilityPixelNodes = sampling.map(s => stabilityPixelNodesForHour(s, scale));
+  for (const path of collectMissingFieldMaskPaths({ stabilityPixelNodes, sampling, bounds, scale, plotHeight })) {
+    day.fields.push({ className: 'windgram-missing', path });
   }
-  view.contours = temperatureContours(view, system);
+  day.contours = temperatureContours({
+    ...scale, plotHeight, columnWidth, hours, sampling, ...(stitchedCadence ? limits : {}),
+  }, system);
 
+  const inset = Math.min(8, plotWidth * 0.1);
+  const barbIndices = stitchedCadence ? new Set(visibleWindgramHourIndices(
+    { hours, left: left + inset, plotWidth: Math.max(12, plotWidth - inset * 2) }, plotWidth < 140 ? 29 : 25,
+  )) : undefined;
   populateHourColumnMarks({
-    hours,
-    sampling,
-    cloudAnalyses,
-    viewHours: view.hours,
-    bounds,
-    scale: view,
+    hours: sourceHours, sampling, cloudAnalyses, viewHours: hours, bounds, scale,
     southernHemisphere: profile.site.latitude < 0,
-    panelLeft: left,
-    panelRight: left + plotWidth,
-    defaultColWidth: columnWidth,
-    barbs: view.barbs,
-    freezing: view.freezing,
-    clouds: view.clouds,
+    panelLeft: left, panelRight: right, defaultColWidth: columnWidth, barbIndices, gapBefore: hourSteps(times).gapBefore,
+    barbs: day.barbs, freezing: day.freezing, clouds: day.clouds,
   });
 
   for (const [key, label, color, dash, height] of windgramSeriesDefinitions()) {
-    const points = hours.map((hour, i): Point | null => {
+    const points = sourceHours.map((hour, i): Point | null => {
       const z = height(hour, floorM);
-      return z === null || z < floorM || z > topM ? null : { x: view.hours[i].x, y: y(z) };
+      return z === null || z < floorM || z > topM ? null : { x: hours[i]!.x, y: heightToY(scale, z) };
     });
-    view.series.push({ key, label, color, dash, path: linearPath(points) });
+    day.series.push({ key, label, color, dash, path: linearPath(stitchedCadence ? clipSeries(points, left, right) : points) });
   }
+  return day;
+}
+
+// Dimensions, clock, units and forecast labels belong to the whole chart.
+export function windgramFrame(profile: SiteForecast, options: WindgramOptions, source: readonly ProfileHour[], altitudeHours = source) {
+  const system = options.unitSystem;
+  const altitudeLabels = formatAltitudeAxisLabels(altitudeHours, system);
+  const presentation = resolveWindgramPresentation({ widthPx: options.widthPx, heightPx: options.heightPx, altitudeLabels });
+  const { left, top, plotWidth, plotHeight } = presentation;
+  const bottom = top + plotHeight;
+  const { floorM, topM } = buildWindgramVerticalScale(altitudeHours, options.heightRange);
+  const labelTime = new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
+  const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, options.timeZone, source[0]);
+  const frame = {
+    unitSystem: system,
+    presentation,
+    width: presentation.width,
+    height: presentation.height,
+    left,
+    top,
+    plotWidth,
+    plotHeight,
+    bottom,
+    floorM,
+    topM,
+    launchM: options.launchM,
+    ...(options.airspace?.length ? { airspace: options.airspace } : {}),
+    gustLabel: gustNoun(profile.semantics.gust),
+    capeLabel: profile.semantics.capeLabel ?? 'CAPE',
+    capeFactor: profile.semantics.capeFactor,
+    precipitationSemantics: profile.semantics.precipitation,
+    offsetMinutes,
+    timeZone: options.timeZone,
+    ...(isUtcFallback ? { isUtcFallback: true } : {}),
+  };
+  return { frame, labelTime };
+}
+
+export function buildWindgramView(profile: SiteForecast, options: WindgramOptions): WindgramView {
+  const selection = selectWindgramHours(profile, options);
+  const { hours } = selection;
+  const { frame, labelTime } = windgramFrame(profile, options, hours);
+  const view: WindgramView = {
+    ...frame,
+    ...buildWindgramDay(profile, selection, frame.presentation, frame, frame.unitSystem, labelTime),
+    selectedHourIndex: 0,
+  };
+  const visibleHours = visibleWindgramHourIndices(view, 0);
+  view.selectedHourIndex = visibleHours.reduce((best, index) =>
+    (view.hours[index].thermalVelocityMps ?? -1) > (view.hours[best].thermalVelocityMps ?? -1) ? index : best, visibleHours[0] ?? 0);
   return view;
 }

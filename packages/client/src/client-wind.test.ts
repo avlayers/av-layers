@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, liftOverviewLayout, liftOverviewStrides, windFrameLayout, windLayout, windOverviewLayout } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, FINE_CELL, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, decodeLift, encodeLift, encodeOverviewMode, fieldStrides, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, windOverviewLayout as contractOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { planSample, sampleCells } from '@av/forecast/sampler';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns } from '@av/forecast/wind';
@@ -63,16 +63,18 @@ function layoutDescriptor(pinned: ReturnType<typeof build>, metadata: ReturnType
   }
   for (const level of metadata.overview ?? []) {
     const grid = pinned.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
-    const layout = windOverviewLayout(grid, level.stride);
+    const layout = windOverviewLayout(grid, level.stride, metadata.version);
     level.shards = Array.from({ length: layout.pages }, (_, page) => ({ ...level.shards[0], count: layout.pageCount(page), bytes: layout.pageCount(page) * layout.chunkBytes }));
   }
   metadata.lift = liftLevels(pinned.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid);
   return JSON.stringify(metadata);
 }
+const LEGACY_OVERVIEW_MODES = 12;
+const windOverviewLayout = (grid: Parameters<typeof contractOverviewLayout>[0], stride: number, version = 4) => contractOverviewLayout(grid, stride, version);
 const reply = (bytes: Uint8Array) => bytesResponse(bytes);
 const budgetCache = (budget: PreparationBudget) => new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, budget);
 /** Tests build overview tiles the way the batch does before publishing: every mode interleaved as float32 u, float32 v, uint8 status. */
-const SCRATCH_CELL = WIND_OVERVIEW_MODES * 9, SCRATCH_TILE = 32 * 32 * SCRATCH_CELL;
+const SCRATCH_CELL = LEGACY_OVERVIEW_MODES * 9, SCRATCH_TILE = 32 * 32 * SCRATCH_CELL;
 /** The published chunk for `mode` of one interleaved tile. */
 function modeChunk(tile: Uint8Array, mode: number): Uint8Array {
   const view = new DataView(tile.buffer, tile.byteOffset, tile.byteLength), u = new Float32Array(1024), v = new Float32Array(1024), status = new Uint8Array(1024);
@@ -121,7 +123,7 @@ function spanReply(path: string) {
 /** An interleaved overview tile whose every cell holds `value(mode)` as [u, v, status]. */
 function scratchTile(value: (mode: number) => readonly [number, number, number?]) {
   const tile = new Uint8Array(SCRATCH_TILE), view = new DataView(tile.buffer);
-  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+  for (let cell = 0; cell < 32 * 32; cell++) for (let mode = 0; mode < LEGACY_OVERVIEW_MODES; mode++) {
     const [u, v, status = 0] = value(mode), offset = cell * SCRATCH_CELL + mode * 9;
     view.setFloat32(offset, u, true); view.setFloat32(offset + 4, v, true); view.setUint8(offset + 8, status);
   }
@@ -716,18 +718,23 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
     // Two callers share one fetch.
     await Promise.all([source.loadHeight('lift'), source.loadHeight('lift')]);
     expect(ids()).toHaveLength(tiles * 3);
+    // Retaining a companion overview height (750 m for launches) keeps it alongside surface while dropping others.
+    await source.loadHeight(750, undefined, false);
+    source.trimHeights('surface', 750);
+    expect([source.hasHeight('surface'), source.hasHeight(750), source.hasHeight(500), source.hasHeight('lift')]).toEqual([true, true, false, false]);
+    expect(cache.evictUnreferenced()).toBe(tiles * 2 * layout.chunkBytes);
     const held = cache.allocatedBytes;
     source.trimHeights('surface');
-    expect(source.hasHeight(500)).toBe(false);
+    expect(source.hasHeight(750)).toBe(false);
     expect(source.hasHeight('surface')).toBe(true);
-    expect(cache.evictUnreferenced()).toBe(tiles * 2 * layout.chunkBytes);
-    expect(cache.allocatedBytes).toBe(held - tiles * 2 * layout.chunkBytes);
+    expect(cache.evictUnreferenced()).toBe(tiles * layout.chunkBytes);
+    expect(cache.allocatedBytes).toBe(held - tiles * layout.chunkBytes);
     // The horizon estimate follows the height in use, not the one fetched last.
     expect(source.memoryUsage().horizonNumericRemaining).toBe(0);
     // A height the overview does not carry never fetches.
     await source.loadHeight(123);
     expect(source.sample(0.5, 0, 123).status).toBe('unavailable');
-    expect(ids()).toHaveLength(tiles * 3);
+    expect(ids()).toHaveLength(tiles * 4);
     // A budget with room for one height gives the old one back to fetch the new one.
     const one = cache.allocatedBytes;
     source.dispose(); cache.clear();
@@ -760,6 +767,78 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
       expect(racing.hasPrepared('lift', 8)).toBe(true);
     } finally { racing.dispose(); roomy.clear(); }
   } finally { source.dispose(); cache.clear(); }
+});
+
+/** One surface tile with modes 1, 2 and 4 ready for a two-span request. */
+async function heightStack(pack: (bytes: Uint8Array) => Response = reply, fromDevice = false) {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
+  const grid = pinned.manifest.surfaces[0].grid, tile = scratchTile(mode => [mode, -mode]);
+  metadata.overview = overviewLevels(grid, [2]);
+  const fetcher = fakeFetch(url => {
+    if (url.endsWith(`/data/${frame}`)) return jsonResponse(metadata);
+    if (!url.includes('/pack?')) return overviewReply(url, grid, () => tile);
+    const response = new Uint8Array(3 * WIND_OVERVIEW_CHUNK_BYTES);
+    [1, 2, 4].forEach((mode, i) => response.set(modeChunk(tile, mode), i * WIND_OVERVIEW_CHUNK_BYTES));
+    return pack(response);
+  });
+  const cache = new WindDataCache(), source = src({ fetchImpl: fetcher, coalesceSpans: true, cache });
+  await source.load({ build: { ...pinned, fromDevice }, frame, bounds, overview: true });
+  fetcher.mockClear();
+  return { fetcher, cache, source };
+}
+
+it.each([200, 400, 404])('packs only uncached height spans and reuses each chunk after a %i response', async status => {
+  const { fetcher, cache, source } = await heightStack(bytes => status === 200 ? reply(bytes) : new Response(null, { status }));
+  await source.loadHeight(250);
+  expect(source.field(500).sample(0.5, 0).status).toBe(STATUS_UNAVAILABLE);
+  fetcher.mockClear();
+  await source.loadHeights([500, 20, 250, 100, 100], new AbortController().signal);
+  expect(fetcher.mock.calls[0]![0]).toContain('/pack?spans=overview-2:1-2,overview-2:4');
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(source.field(500).sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 4 });
+  expect(source.sample(0.5, 0, 20)).toEqual({ status: 'valid', u: 1, v: -1 });
+  source.trimHeights('surface');
+  await source.loadHeight(100);
+  expect(source.sample(0.5, 0, 100)).toEqual({ status: 'valid', u: 2, v: -2 });
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(cache.spansUnsupported).toBe(false);
+});
+
+it('cancelling a height stack keeps a concurrent single height loaded and accounted for', async () => {
+  const { source, cache } = await heightStack();
+  const controller = new AbortController();
+  const stack = source.loadHeights([20, 100, 500], controller.signal);
+  const single = source.loadHeight(20);
+  const both = Promise.allSettled([stack, single]);
+  controller.abort();
+  expect(await both).toMatchObject([{ status: 'rejected' }, { status: 'fulfilled' }]);
+  source.trimHeights(20);
+  cache.evictUnreferenced();
+  expect(source.sample(0.5, 0, 20)).toEqual({ status: 'valid', u: 1, v: -1 });
+  expect(cache.allocatedBytes).toBe(WIND_FRAME_LIMIT + WIND_OVERVIEW_CHUNK_BYTES);
+});
+
+it('retires the whole stack after a truncated reply and retries cleanly', async () => {
+  let short = true;
+  const { source, cache } = await heightStack(bytes => reply(short ? bytes.subarray(0, -1) : bytes));
+  const { signal } = new AbortController(), heights = [20, 100, 500];
+  const original = cache.allocatedBytes;
+  await expect(source.loadHeights(heights, signal)).rejects.toThrow('Numeric chunk length mismatch');
+  expect(cache.allocatedBytes).toBe(original);
+  expect(source.hasHeight(20)).toBe(false);
+  short = false;
+  await source.loadHeights(heights, signal);
+  expect(source.sample(0.5, 0, 500)).toEqual({ status: 'valid', u: 4, v: -4 });
+  source.dispose();
+  cache.evictUnreferenced();
+  expect(cache.allocatedBytes).toBe(0);
+});
+
+it('reads device-held builds by tile span without probing the network for a pack', async () => {
+  const { source, fetcher } = await heightStack(reply, true);
+  await source.loadHeights([20, 100, 500], new AbortController().signal);
+  expect(fetcher.mock.calls.map(([url]) => String(url).split('/').at(-1)).sort()).toEqual(['1-2', '4']);
+  expect(source.sample(0.5, 0, 100)).toEqual({ status: 'valid', u: 2, v: -2 });
 });
 
 it('warms another overview height into the cache without holding it or moving the height in use', async () => {
@@ -796,7 +875,7 @@ it('preserves per-mode missing overview cells without inventing calm or bridging
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
   metadata.overview = [level(2, layout)];
-  const bytes = scratchTile(mode => mode === 0 ? [3, 4] : [0, 0, mode === WIND_OVERVIEW_MODES - 1 ? STATUS_NO_LIFT : 2]);
+  const bytes = scratchTile(mode => mode === 0 ? [3, 4] : [0, 0, mode === WIND_LIFT_MODE ? STATUS_NO_LIFT : 2]);
   const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
     ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), pinned.manifest.surfaces[0].grid, () => bytes));
   const source = src({ fetchImpl: fetcher });
@@ -820,7 +899,7 @@ it('registers averaged overview centers and partial edge cells to the source gri
     if (String(url).endsWith(`/data/${frame}`)) return jsonResponse(metadata);
     return overviewReply(String(url), pinned.manifest.surfaces[0].grid, tile => {
       const bytes = new Uint8Array(SCRATCH_TILE), view = new DataView(bytes.buffer);
-      for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
+      for (let i = 0; i < 32 * 32; i++) for (let mode = 0; mode < LEGACY_OVERVIEW_MODES; mode++) {
         const x = (tile * 32 + i % 32) * 2, offset = i * SCRATCH_CELL + mode * 9;
         if (x >= 259 || i >= 32) view.setUint8(offset + 8, STATUS_OUTSIDE);
         else view.setFloat32(offset, (x + Math.min(x + 1, 258)) / 2, true);
@@ -2032,13 +2111,14 @@ it.each(['surface', 500, 'lift'] as const)('yields during %s preparation and pre
   try {
     await Promise.all([first, second].map(source => source.load({ build: pinned, frame, bounds })));
     const expected = first.prepare(height, 32)!;
-    const samples = vi.spyOn(second, 'sample');
+    const samples = vi.spyOn(second, 'sample'), close = vi.spyOn(MessagePort.prototype, 'close');
     const pending = second.prepareAsync(height, { size: 32 });
     expect(samples.mock.calls.length).toBeGreaterThan(0);
     expect(samples.mock.calls.length).toBeLessThanOrEqual(8 * 32);
     expect(second.hasPrepared(height, 32)).toBe(false);
-    await vi.runAllTimersAsync();
+    // Every row completes while the timer clock stays frozen.
     const prepared = (await pending)!;
+    expect(close).toHaveBeenCalledTimes(2);
     expect(prepared.data).toEqual(expected.data);
     expect(prepared.bounds).toEqual(expected.bounds);
     expect(prepared.data.some(byte => byte !== 0)).toBe(true);
@@ -2061,7 +2141,10 @@ it.each(['abort', 'height', 'cached height', 'load', 'dispose'] as const)('relea
   try {
     await source.load({ build: pinned, frame, bounds });
     const cached = reason === 'cached height' ? source.prepare(500, 16) : null;
-    const controller = new AbortController();
+    const controller = new AbortController(), existing = vi.fn(), close = vi.spyOn(MessagePort.prototype, 'close');
+    controller.signal.onabort = existing;
+    await expect(source.prepareAsync('surface', { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(close).not.toHaveBeenCalled();
     const pending = source.prepareAsync('surface', { signal: controller.signal });
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(budget.snapshot()['wind-prepared']).toBe(128 * 128 * 4 + (cached?.data.byteLength ?? 0));
@@ -2071,8 +2154,10 @@ it.each(['abort', 'height', 'cached height', 'load', 'dispose'] as const)('relea
     else if (reason === 'load') replacement = source.load({ build: pinned, frame, bounds });
     else source.dispose();
     expect(budget.snapshot()['wind-prepared'] ?? 0).toBe(reason === 'height' || reason === 'cached height' ? 16 * 16 * 4 : 0);
-    await vi.runAllTimersAsync();
     await rejected; await replacement;
+    expect(close).toHaveBeenCalledTimes(reason === 'height' ? 4 : 2);
+    expect(controller.signal.onabort).toBe(existing);
+    expect(existing).toHaveBeenCalledTimes(reason === 'abort' ? 1 : 0);
     expect(source.hasPrepared('surface')).toBe(false);
     source.dispose(); cache.clear();
     expect(budget.used).toBe(0);
@@ -2167,4 +2252,397 @@ it('keeps the grid on screen and the height just left when warm grids fill the s
   expect([750, 500, 1000, 'lift', 'surface', 2000].filter(height => source.hasPrepared(height as 500))).toHaveLength(4);
   expect(source.hasPrepared(750)).toBe(true);
   shown();
+});
+
+it('feathers core-box detail smoothly into cached overview for map rendering without altering numeric sample()', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailColumn = { surface: { u: 10, v: 4 }, levels: [{ height: 100, wind: { u: 12, v: 6 } }, { height: 1000, wind: { u: 14, v: 8 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => detailColumn));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [2, -4, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  // Seed the shared cache via an overview load first (as when zooming in or upgrading from overview).
+  const overviewSource = src({ fetchImpl: fetcher, cache });
+  expect(await overviewSource.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  expect(overviewSource.isOverview).toBe(true);
+  overviewSource.dispose();
+  fetcher.mockClear();
+
+  // Load a view whose padded bounds exceed detail budget while the core box fits in detail.
+  const core: [number, number, number, number] = [10, 10, 20, 20];
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], core })).toBe('ready');
+  expect(source.isOverview).toBe(false);
+  expect(source.admitted).toEqual(core);
+  // Zero extra overview network requests are issued when core detail is admitted.
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
+
+  const field = source.field('surface');
+  // Core interior (beyond the 10% feather band) stays pure detail for both field() and sample().
+  expect(field.sample(15, 15)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(source.sample(15, 15, 'surface')).toEqual({ status: 'valid', u: 10, v: 4 });
+
+  // Traverse across the east core seam from interior (lon 18.5) through feather band (19..20) into overview (20.5).
+  const eastLons = [18.5, 19.0, 19.25, 19.5, 19.75, 20.0, 20.25, 20.5];
+  const eastU = eastLons.map(lon => field.sample(15, lon).u!);
+  const eastV = eastLons.map(lon => field.sample(15, lon).v!);
+  expect(eastU[0]).toBeCloseTo(10, 4);
+  expect(eastU[1]).toBeCloseTo(10, 4);
+  expect(eastU[3]).toBeCloseTo(6, 4); // midpoint of smoothstep feather: 0.5 * 10 + 0.5 * 2
+  expect(eastV[3]).toBeCloseTo(0, 4); // 0.5 * 4 + 0.5 * (-4)
+  expect(eastU[5]).toBeCloseTo(2, 4); // exact match with overview right on the core edge
+  expect(eastU[6]).toBeCloseTo(2, 4); // seamless overview outside core
+  expect(eastU[7]).toBeCloseTo(2, 4);
+  // Strictly non-increasing across the seam with zero step discontinuity across the boundary (19.75 -> 20.0 -> 20.25).
+  for (let i = 1; i < eastU.length; i++) {
+    expect(eastU[i]).toBeLessThanOrEqual(eastU[i - 1]! + 1e-6);
+    expect(eastV[i]).toBeLessThanOrEqual(eastV[i - 1]! + 1e-6);
+  }
+  expect(Math.abs(eastU[5]! - eastU[4]!)).toBeLessThan(2);
+  expect(Math.abs(eastU[6]! - eastU[5]!)).toBeLessThan(1e-5);
+
+  // Verify the other three seams (west, south, north) also feather smoothly to overview at the core edges.
+  expect(field.sample(15, 10.5).u!).toBeCloseTo(6, 4);
+  expect(field.sample(15, 10.0).u!).toBeCloseTo(2, 4);
+  expect(field.sample(15, 9.5).u!).toBeCloseTo(2, 4);
+  expect(field.sample(10.5, 15).u!).toBeCloseTo(6, 4);
+  expect(field.sample(10.0, 15).u!).toBeCloseTo(2, 4);
+  expect(field.sample(19.5, 15).u!).toBeCloseTo(6, 4);
+  expect(field.sample(20.0, 15).u!).toBeCloseTo(2, 4);
+
+  // Guardrail: numeric point/launch/route sampling via sample() is NEVER altered inside the feather band or at the edge.
+  for (const [lat, lon] of [[15, 19.25], [15, 19.5], [15, 19.75], [15, 20.0], [15, 10.5], [10.5, 15], [19.5, 15]] as const) {
+    expect(source.sample(lat, lon, 'surface')).toEqual({ status: 'valid', u: 10, v: 4 });
+  }
+  expect(source.sample(15, 20.5, 'surface')).toEqual({ status: 'outside', u: null, v: null });
+
+  // Prepared particle grid (sync and async) carries the same smooth feathering at edges and pure detail in the interior.
+  const prepared = source.prepare('surface', 64)!;
+  const decodeU = (row: number, col: number) => (prepared.data[(row * 64 + col) * 4]! - 128) / 127 * 100;
+  const centerU = decodeU(32, 32);
+  const midFeatherU = decodeU(32, 60);
+  const edgeU = decodeU(32, 63);
+  expect(centerU).toBeCloseTo(10, 0);
+  expect(midFeatherU).toBeGreaterThan(edgeU);
+  expect(midFeatherU).toBeLessThan(centerU);
+  expect(edgeU).toBeCloseTo(2, 0);
+  // Adjacent texels across the feather band never jump by a full step (8 m/s).
+  for (let col = 55; col < 63; col++) {
+    expect(decodeU(32, col + 1)).toBeLessThanOrEqual(decodeU(32, col) + 0.01);
+    expect(decodeU(32, col) - decodeU(32, col + 1)).toBeLessThan(2.5);
+  }
+  // Uncached overview height (e.g. non-overview AGL 450 m) falls back cleanly to pure detail in both field() and sample().
+  expect(source.field(450).sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 13, v: 7 });
+  expect(source.sample(15, 19.5, 450)).toEqual({ status: 'valid', u: 13, v: 7 });
+});
+
+it('feathers an antimeridian-crossing core box smoothly without altering numeric sample()', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 360, height: 128, lon0: -180, lat0: -64, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: true };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [-180, -64, 180, 63];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 12, v: 0 }, levels: [{ height: 100, wind: { u: 12, v: 0 } }, { height: 1000, wind: { u: 12, v: 0 } }] })));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [4, 0, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const overviewSource = src({ fetchImpl: fetcher, cache });
+  expect(await overviewSource.load({ build: pinned, frame, bounds: [-180, -20, 180, 20], overview: true })).toBe('ready');
+  overviewSource.dispose();
+
+  const core: [number, number, number, number] = [175, -5, -175, 5];
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -20, 180, 20], core })).toBe('ready');
+  expect(source.admitted).toEqual(core);
+  const field = source.field('surface');
+  // Center right on the antimeridian (180°) is pure interior detail (12).
+  expect(field.sample(0, 179.9).u!).toBeCloseTo(12, 4);
+  expect(field.sample(0, -179.9).u!).toBeCloseTo(12, 4);
+  // Feather band near east edge (-175°) and west edge (175°) blends smoothly to overview (4).
+  expect(field.sample(0, -175.5).u!).toBeCloseTo(8, 4);
+  expect(field.sample(0, -175.0).u!).toBeCloseTo(4, 4);
+  expect(field.sample(0, -174.5).u!).toBeCloseTo(4, 4);
+  expect(field.sample(0, 175.5).u!).toBeCloseTo(8, 4);
+  expect(field.sample(0, 175.0).u!).toBeCloseTo(4, 4);
+  // Numeric sample() remains pure detail in the feather band and outside beyond core.
+  expect(source.sample(0, -175.5, 'surface')).toEqual({ status: 'valid', u: 12, v: 0 });
+  expect(source.sample(0, 175.5, 'surface')).toEqual({ status: 'valid', u: 12, v: 0 });
+  expect(source.sample(0, -174.5, 'surface')).toEqual({ status: 'outside', u: null, v: null });
+});
+
+it('does not retain or serve evicted/cleared seam overview chunks and picks up later-cached heights', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailColumn = { surface: { u: 10, v: 4 }, levels: [{ height: 100, wind: { u: 12, v: 6 } }, { height: 1000, wind: { u: 14, v: 8 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => detailColumn));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [2, -4, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const core: [number, number, number, number] = [10, 10, 20, 20];
+  // Load core detail BEFORE any overview is cached: field() serves pure detail and records no permanent null miss.
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], core })).toBe('ready');
+  const detailBytes = cache.allocatedBytes;
+  const surfaceField = source.field('surface');
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+
+  // Later caching overview chunks is immediately picked up by the existing field() sampler and prepare().
+  const lateOverview = src({ fetchImpl: fetcher, cache });
+  expect(await lateOverview.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  lateOverview.dispose();
+  expect(cache.allocatedBytes).toBeGreaterThan(detailBytes);
+  expect(surfaceField.sample(15, 19.5).u!).toBeCloseTo(6, 4);
+  expect(surfaceField.sample(15, 20.5).u!).toBeCloseTo(2, 4);
+
+  // Evicting unreferenced overview entries frees all overview bytes and immediately stops serving them.
+  const freed = cache.evictUnreferenced();
+  expect(freed).toBeGreaterThan(0);
+  expect(cache.allocatedBytes).toBe(detailBytes);
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+  const preparedAfterEvict = source.prepare('surface', 32)!;
+  const edgeU = (preparedAfterEvict.data[(16 * 32 + 31) * 4]! - 128) / 127 * 100;
+  expect(edgeU).toBeCloseTo(10, 0);
+
+  // Re-seeding overview and calling cache.clear() also stops serving cleared overview entries immediately.
+  const secondOverview = src({ fetchImpl: fetcher, cache });
+  expect(await secondOverview.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  secondOverview.dispose();
+  expect(surfaceField.sample(15, 19.5).u!).toBeCloseTo(6, 4);
+  cache.clear();
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+});
+
+it('samples constant-MSL detail wind, masks below-DEM terrain as no-lift, exposes groundAt, and isolates agl/msl slots', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  // Terrain is 400 m MSL; column has surface (10 m AGL -> 410 m MSL) u=2, 500 m MSL u=5, 1400 m MSL u=14.
+  const mslCol = { surface: { u: 2, v: 0 }, levels: [{ height: 500, wind: { u: 5, v: 0 } }, { height: 1400, wind: { u: 14, v: 0 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, (_, idx) => idx % 16 < 2 && Math.floor(idx / 16) < 2 ? mslCol : null));
+  const rawFine = new Uint8Array(64 * 64 * WIND_FINE_CELL_BYTES), fView = new DataView(rawFine.buffer);
+  for (let i = 0; i < 64 * 64; i++) {
+    const inside = i % 64 < 2 && Math.floor(i / 64) < 2;
+    if (inside) setFine(fView, i * WIND_FINE_CELL_BYTES, 400, 1400);
+    else setFine(fView, i * WIND_FINE_CELL_BYTES, 0, 0, STATUS_OUTSIDE, STATUS_OUTSIDE);
+  }
+  const detailFine = toBytePlanes(rawFine, WIND_FINE_CELL_BYTES);
+  const meta = JSON.stringify({
+    version: 6, frame, levels: 2, tileSize: 16, fineTileSize: 64,
+    wind: [{ sha256: 'a'.repeat(64), bytes: detailWind.length, indexSha256: 'b'.repeat(64), count: 1 }],
+    fine: [{ sha256: 'c'.repeat(64), bytes: detailFine.length, indexSha256: 'd'.repeat(64), count: 1 }],
+    lift: liftLevels({ width: 2, height: 2 })
+  });
+  const source = src({ fetchImpl: fakeFetch(url => url.endsWith(`/data/${frame}`) ? jsonResponse(meta) : reply(url.includes('/wind/') ? detailWind : detailFine)) });
+  expect(await source.load({ build: pinned, frame, bounds: [...bounds], height: 1000, reference: 'msl' })).toBe('ready');
+  expect(source.frameVersion).toBe(6);
+  expect(source.groundAt(0.5, 0.5)).toBeCloseTo(400, 3);
+
+  // Below or equal to 400 m DEM terrain -> 'no-lift' (below terrain).
+  expect(source.sample(0.5, 0.5, 250, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+  expect(source.sample(0.5, 0.5, 400, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+  // Coarse-model valley / sub-anchor gap (450 m > 400 m fine DEM, below 500 m first NWP level): MSL reports 'no-lift'
+  // (matching v6 overview "Below terrain"), while 50 m AGL (450 m target) keeps 'unavailable'.
+  expect(source.sample(0.5, 0.5, 450, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+  expect(source.sample(0.5, 0.5, 50, 'agl')).toEqual({ status: 'unavailable', u: null, v: null });
+
+  // 1000 m MSL samples constant 1000 m MSL directly (linear between 500->5 and 1400->14: 10 m/s),
+  // whereas 1000 m AGL samples 400 + 1000 = 1400 m MSL (u = 14 m/s).
+  expect(source.sample(0.5, 0.5, 1000, 'msl').u!).toBeCloseTo(10, 4);
+  expect(source.sample(0.5, 0.5, 1000, 'agl').u!).toBeCloseTo(14, 4);
+
+  // `prepare` and `field` keep `'agl:1000'` and `'msl:1000'` in distinct slots without colliding.
+  const prepMsl = source.prepare(1000, 8, 'msl')!;
+  const prepAgl = source.prepare(1000, 8, 'agl')!;
+  expect(prepMsl.height).toBe(1000);
+  expect(prepAgl.height).toBe(1000);
+  expect(prepMsl.key).not.toBe(prepAgl.key);
+  expect(source.hasPrepared(1000, 8, 'msl')).toBe(true);
+  expect(source.hasPrepared(1000, 8, 'agl')).toBe(true);
+  expect(source.field(1000, 'msl').sample(0.5, 0.5).u!).toBeCloseTo(10, 4);
+  expect(source.field(1000, 'agl').sample(0.5, 0.5).u!).toBeCloseTo(14, 4);
+
+  // `trimHeights(1000, undefined, 'msl')` trims `'agl:1000'` while retaining `'msl:1000'`.
+  source.trimHeights(1000, undefined, 'msl');
+  expect(source.hasPrepared(1000, 8, 'msl')).toBe(true);
+  expect(source.hasPrepared(1000, 8, 'agl')).toBe(false);
+});
+
+it('loads and prepares v6 24-mode MSL overview wind directly, warms overview terrain, and releases v5 terrain leases on AGL switch', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  (pinned.manifest as unknown as { mapData: { bytes: number; sha256: string } }).mapData = { bytes: 128, sha256: 'a'.repeat(64) };
+  const grid = { kind: 'regular-latlon' as const, width: 32, height: 32, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 31, 31];
+
+  const strides = fieldStrides(grid);
+  const terrainField = {
+    layer: OVERVIEW_TERRAIN_FIELD,
+    scale: OVERVIEW_TERRAIN_ENCODING.scale,
+    offset: OVERVIEW_TERRAIN_ENCODING.offset,
+    levels: strides.map(stride => ({ stride })),
+    shards: [{ ...shard, count: strides.length, bytes: strides.length * FIELD_CHUNK_BYTES }]
+  };
+  const terrainCells = new Uint8Array(FIELD_CHUNK_BYTES), tView = new DataView(terrainCells.buffer);
+  const stored1000 = Math.round(1000 * OVERVIEW_TERRAIN_ENCODING.scale) + OVERVIEW_TERRAIN_ENCODING.offset;
+  for (let i = 0; i < FIELD_TILE_SIZE ** 2; i++) {
+    tView.setUint16(i * FIELD_CELL_BYTES, stored1000, true);
+    tView.setUint8(i * FIELD_CELL_BYTES + 2, STATUS_VALID);
+  }
+  const terrainChunk = toBytePlanes(terrainCells, FIELD_CELL_BYTES);
+
+  // 1) v6 24-mode overview: modes 12..23 carry WIND_MSL_HEIGHTS directly (`u = mode`), and `warmTerrain()` enables `groundAt`.
+  const v6Meta = JSON.parse(descriptor(frame));
+  v6Meta.version = 6;
+  v6Meta.overview = [stubLevel(2)];
+  v6Meta.fields = [terrainField];
+  const v6Chunk = (mode: number) => {
+    const u = new Float32Array(1024).fill(mode), v = new Float32Array(1024).fill(0), st = new Uint8Array(1024).fill(STATUS_VALID);
+    return encodeOverviewMode(u, v, st);
+  };
+  const v6Fetch = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, v6Meta));
+    const ov = /\/overview-(\d+)\/(\d+)(?:-(\d+))?$/.exec(path);
+    if (ov) {
+      const tiles = contractOverviewLayout(grid, Number(ov[1]), 6).tiles;
+      const lo = Number(ov[2]), hi = Number(ov[3] ?? ov[2]);
+      const out = new Uint8Array((hi - lo + 1) * WIND_OVERVIEW_CHUNK_BYTES);
+      for (let id = lo; id <= hi; id++) out.set(v6Chunk(Math.floor(id / tiles)), (id - lo) * WIND_OVERVIEW_CHUNK_BYTES);
+      return reply(out);
+    }
+    const tf = new RegExp(`/field-${OVERVIEW_TERRAIN_FIELD}/(\\d+)(?:-(\\d+))?$`).exec(path);
+    if (tf) {
+      const lo = Number(tf[1]), hi = Number(tf[2] ?? tf[1]);
+      const out = new Uint8Array((hi - lo + 1) * terrainChunk.length);
+      for (let i = 0; i <= hi - lo; i++) out.set(terrainChunk, i * terrainChunk.length);
+      return reply(out);
+    }
+    return new Response(null, { status: 404 });
+  });
+  const v6Source = src({ fetchImpl: v6Fetch });
+  expect(WIND_MSL_HEIGHTS.at(-1)).toBe(5500);
+  expect(WIND_OVERVIEW_MODES).toBe(24);
+  expect(await v6Source.load({ build: pinned, frame, bounds: [0, 0, 30, 30], overview: true, height: 5500, reference: 'msl' })).toBe('ready');
+  expect(v6Source.isOverview).toBe(true);
+  expect(v6Source.groundAt(10, 10)).toBeNull();
+  await v6Source.warmTerrain();
+  expect(v6Source.groundAt(10, 10)).toBeCloseTo(1000, 1);
+  expect(v6Source.hasHeight(5500, 'msl')).toBe(true);
+  expect(v6Source.sample(10, 10, 5500, 'msl')).toEqual({ status: 'valid', u: 23, v: 0 });
+  const v6Grid = await v6Source.prepareAsync(3500, { reference: 'msl', size: 16 });
+  expect(v6Grid?.height).toBe(3500);
+  expect(v6Source.sample(10, 10, 3500, 'msl')).toEqual({ status: 'valid', u: 21, v: 0 });
+
+  // Retain 750 m AGL alongside 3500 m MSL when trimming overview modes, and drop overview terrain when keepTerrain = false!
+  await v6Source.loadHeight(750, undefined, false, 'agl');
+  expect(v6Source.hasHeight(750, 'agl')).toBe(true);
+  v6Source.trimHeights(3500, 750, 'msl', 'agl');
+  expect(v6Source.hasHeight(3500, 'msl')).toBe(true);
+  expect(v6Source.hasHeight(750, 'agl')).toBe(true);
+  expect(v6Source.hasHeight(5500, 'msl')).toBe(false);
+  expect(v6Source.groundAt(10, 10)).toBeNull();
+
+  // 2) Retained v5 12-mode overview with `OVERVIEW_TERRAIN_FIELD` (1000 m terrain):
+  const v5Meta = JSON.parse(descriptor(frame));
+  v5Meta.version = 5;
+  v5Meta.overview = [stubLevel(2)];
+  v5Meta.fields = [terrainField];
+  const aglByMode = [0, 10, 20, 100, 250, 500, 1000, 1500, 2000, 3000, 4000, 0];
+  const v5Tile = scratchTile(mode => [(aglByMode[mode] ?? 0) / 100, 0, STATUS_VALID]);
+  const v5Fetch = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, v5Meta));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => v5Tile);
+    const tf = new RegExp(`/field-${OVERVIEW_TERRAIN_FIELD}/(\\d+)(?:-(\\d+))?$`).exec(path);
+    if (tf) {
+      const lo = Number(tf[1]), hi = Number(tf[2] ?? tf[1]);
+      const out = new Uint8Array((hi - lo + 1) * terrainChunk.length);
+      for (let i = 0; i <= hi - lo; i++) out.set(terrainChunk, i * terrainChunk.length);
+      return reply(out);
+    }
+    return new Response(null, { status: 404 });
+  });
+  const budget = createPreparationBudget(32 * 1024 * 1024);
+  const v5Cache = budgetCache(budget);
+  const v5Source = src({ fetchImpl: v5Fetch, cache: v5Cache, budget });
+  expect(await v5Source.load({ build: pinned, frame, bounds: [0, 0, 30, 30], overview: true, height: 2500, reference: 'msl' })).toBe('ready');
+  await v5Source.prepareAsync(2500, { reference: 'msl', size: 8 });
+  expect(v5Source.hasHeight(2500, 'msl')).toBe(true);
+  expect(v5Source.groundAt(10, 10)).toBeCloseTo(1000, 1);
+  expect(v5Source.sample(10, 10, 2500, 'msl')).toEqual({ status: 'valid', u: 15, v: 0 });
+  expect(v5Source.sample(10, 10, 750, 'msl')).toEqual({ status: 'no-lift', u: null, v: null });
+
+  // Switching back to AGL ('surface') releases the v5 `field-mosaic` terrain lease and unused AGL modes!
+  v5Source.trimHeights('surface', undefined, 'agl');
+  expect(v5Source.groundAt(10, 10)).toBeNull();
+  v5Source.dispose();
+  v5Cache.evictUnreferenced();
+  expect(v5Cache.allocatedBytes).toBe(0);
+  expect(budget.used).toBe(0);
+});
+
+it('preserves fine-DEM below-terrain masks in the core-narrowed feather band instead of bleeding coarse overview wind through ridges', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.version = 6;
+  metadata.overview = [stubLevel(2), stubLevel(4), stubLevel(8)];
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 8, v: 0 }, levels: [{ height: 2300, wind: { u: 10, v: 0 } }, { height: 3000, wind: { u: 15, v: 0 } }] })));
+  // Fine DEM ridge at 2,200 m MSL, while coarse overview cell has open-air valid wind u = 12 m/s at 1,500 m MSL (mode 16).
+  const detailFine = toBytePlanes(fineTile(2200, 3000), WIND_FINE_CELL_BYTES);
+  const v6Chunk = () => encodeOverviewMode(new Float32Array(1024).fill(12), new Float32Array(1024).fill(0), new Uint8Array(1024).fill(STATUS_VALID));
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    const ov = /\/overview-(\d+)\/(\d+)(?:-(\d+))?$/.exec(path);
+    if (ov) {
+      const lo = Number(ov[2]), hi = Number(ov[3] ?? ov[2]);
+      const out = new Uint8Array((hi - lo + 1) * WIND_OVERVIEW_CHUNK_BYTES);
+      for (let id = lo; id <= hi; id++) out.set(v6Chunk(), (id - lo) * WIND_OVERVIEW_CHUNK_BYTES);
+      return reply(out);
+    }
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const seed = src({ fetchImpl: fetcher, cache });
+  expect(await seed.load({ build: pinned, frame, bounds: [0, 0, 140, 80], overview: true, height: 1500, reference: 'msl' })).toBe('ready');
+  seed.dispose();
+
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [0, 0, 140, 80], core: [10, 10, 20, 20], height: 1500, reference: 'msl' })).toBe('ready');
+  // Point (15, 19.5) is inside the outer 10% feather band (`0 < weight < 1`), and (15, 20) is at `weight = 0`:
+  // both are inside the 2,200 m fine-DEM ridge at 1,500 m MSL, so `field(1500, 'msl')` MUST return STATUS_NO_LIFT!
+  const mslField = source.field(1500, 'msl');
+  expect(mslField.sample(15, 19.5)).toEqual({ status: STATUS_NO_LIFT, u: null, v: null });
+  expect(mslField.sample(15, 20)).toEqual({ status: STATUS_NO_LIFT, u: null, v: null });
+  // Above the ridge at 2,500 m MSL, feathering blends smoothly as usual once overview is cached.
+  const seedHigh = src({ fetchImpl: fetcher, cache });
+  expect(await seedHigh.load({ build: pinned, frame, bounds: [0, 0, 140, 80], overview: true, height: 2500, reference: 'msl' })).toBe('ready');
+  seedHigh.dispose();
+  expect(source.field(2500, 'msl').sample(15, 19.5).status).toBe(STATUS_VALID);
 });

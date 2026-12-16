@@ -1,9 +1,8 @@
-import { STATUS_OUTSIDE, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
+import { MAX_MODEL_WORKERS, STATUS_OUTSIDE, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
 import type { GridField } from '@av/forecast';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { PreparedPackedTerrainColumns, TerrainColumnDerivation, TerrainColumnNativeClearance } from '@av/forecast/refinement';
 import { MAX_PACKED_COLUMN_BYTES } from './capacity.js';
-import { MAX_RASTER_WORKERS } from '../raster-pool.js';
 import { startWorkers } from '../ts-worker.js';
 import { toShared } from '../shared-memory.js';
 
@@ -38,7 +37,7 @@ function copyBytes(value: unknown): number {
 
 export async function createWholeDomainDerivePool(input: DerivePoolInput) {
   const { workers: count, signal, output } = input;
-  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_RASTER_WORKERS) throw new RangeError('Invalid derive worker count');
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_MODEL_WORKERS) throw new RangeError('Invalid derive worker count');
   if (!Number.isSafeInteger(input.maxFrameCopyBytes) || input.maxFrameCopyBytes < 0) throw new RangeError('Invalid derive frame copy budget');
   signal?.throwIfAborted();
   for (const field of Object.values(output)) if (!(field.values.buffer instanceof SharedArrayBuffer) || !(field.flags.buffer instanceof SharedArrayBuffer)) throw new RangeError('Derive output must use shared buffers');

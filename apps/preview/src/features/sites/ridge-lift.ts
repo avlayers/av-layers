@@ -1,4 +1,4 @@
-import { launchOff } from './launch-fit';
+import { FIT_OFF, launchFit } from './launch-fit';
 import type { Site } from './site-catalog';
 
 interface Wind { readonly mps: number; readonly fromDeg: number }
@@ -13,7 +13,7 @@ const angle = (a: number, b: number) => Math.abs(((a - b) % 360 + 540) % 360 - 1
 export function soarable(site: Pick<Site, 'wind' | 'windEstimated' | 'faces'>, ground: Wind, aloft: Wind | null, gustKmh: number | null): boolean {
   const kmh = ground.mps * 3.6;
   return !!site.faces && !!aloft && gustKmh !== null && kmh >= SOAR_KMH[0] && kmh <= SOAR_KMH[1]
-    && site.faces.some(face => angle(ground.fromDeg, face) <= FACE_DEG) && !launchOff(site, ground, aloft, gustKmh);
+    && site.faces.some(face => angle(ground.fromDeg, face) <= FACE_DEG) && launchFit(site, ground, aloft, gustKmh) !== FIT_OFF;
 }
 
 /** The ridge gate passed ICON-EU on its shortest lead (season 2, 2025-12 → 2026-11), so the tier shows for its first 12 h only. */

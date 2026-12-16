@@ -1,0 +1,35 @@
+name: Engineering task
+description: "Scoped code, infra, or research task for contributors and maintainers. Pilots: use Bug, Forecast report, or a blank issue."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [issue convention](https://github.com/avlayers/av-layers/blob/main/docs/issues.md) for title prefixes and `ready:llm` specs. Maintainers apply priority, readiness, area, and kind labels in the sidebar. Report active security vulnerabilities privately via [SECURITY.md](https://github.com/avlayers/av-layers/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Symptom, reproduction or observation, pinned main SHA, and file:line anchors.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Concrete change required (one concern per PR; required before adding ready:llm).
+  - type: textarea
+    id: guardrails
+    attributes:
+      label: Guardrails
+      description: Invariants, existing tests, bundle/memory budgets, or pitfalls to preserve.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: Exact tests, commands, or observable checks that close the issue (required before adding ready:llm).
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Blocking issues or PRs, if any.
+      placeholder: "avlayers/av-wrf#42 (leave blank if unblocked)"

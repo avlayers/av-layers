@@ -67,7 +67,7 @@
   --av-space-3: 8px;
   --av-space-4: 12px;
   --av-radius-pill: 999px;
-  --av-text-lg: 13px;
+  --av-text-lg: 0.81rem;
   --av-weight-strong: 700;
   --av-disabled: 0.45;
   --av-hit: 44px;
@@ -134,6 +134,7 @@
   --av-text-control: #dce6f2;
   --av-text-warn: #fbbf24;
   --av-text-error: #f87171;
+  --av-link: #38bdf8;
   --av-accent: #f59e0b;
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;

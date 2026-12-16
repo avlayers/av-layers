@@ -3,11 +3,15 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
-import { SaveStar } from './point-card';
+import { pointLaunchHref, SaveStar } from './point-card';
+import { Ceiling } from './point-widgets';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value;
+  const forecast = store.view.forecast.value;
+  const intent = store.view.intent.value;
+  const launchHref = pointLaunchHref(point, forecast, intent);
   return (
     <section
       id="point-card"
@@ -20,6 +24,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       inert={!point.expanded}
       aria-busy={point.busy}
     >
+      <button type="button" id="point-card-back" class="point-card-back point-close"
+        aria-label="Back to point card" title="Back to point card" onClick={commands.collapsePoint}>
+        <Glyph id="back" width={14} height={14} />
+      </button>
       <SaveStar id="point-card-save" className="point-card-save" saved={point.saved ?? false}
         pack={point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null}
         onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
@@ -32,6 +40,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       </button>
       <div id="point-body" class="point-body" tabindex={-1} />
       <p class="point-status" role="status" hidden={!point.status}>{point.status}</p>
+      {point.expanded && <div class="point-chart-ceiling">
+        <Ceiling id="chart-terrain" values={point.card} launch={point.site?.altitude} pending={point.site?.altitudePending} ground={point.elevationM}
+          units={intent.units} reference={intent.reference} select={commands.selectReference} />
+      </div>}
       <details id="point-settings" class="point-settings pop point-info-tip">
         <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
           <span class="point-info-coords">{point.location}</span>
@@ -40,9 +52,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
         <div class="point-settings-body pop-body">
           <p class="point-location">{point.detailLocation ?? point.location}</p>
           <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
-          {point.site && (point.site.wind || point.site.ref) ? (
+          {point.site ? (
             <p class="point-site">
               {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
+              {launchHref ? <a href={launchHref} target="_blank" rel="noopener">Launch page</a> : null}
               {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
             </p>
           ) : null}

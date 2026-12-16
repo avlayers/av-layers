@@ -3,6 +3,7 @@ import type { GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import { createHistoryController } from '../features/navigation/history-controller';
+import { committedFrame, keptRequest } from '../features/forecast/forecast-model';
 import { createPreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
@@ -40,12 +41,12 @@ function setup(shown: GeoPoint | null = null, center = site) {
   const load = vi.fn(async (model: ModelId, _resolved?: unknown, chosen = false) => {
     store.writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
     point.close();
-    if (chosen) ops.writeUrl('push');
+    if (chosen) ops.writeUrl('replace');
   });
   const ctx = {
     store, startup, history,
     live: { point, map: { getCenter: () => ({ lat: center.lat, lng: center.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
-    state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true },
+    state: { pendingSite: null, arriving: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -66,7 +67,7 @@ it.each(['time', 'model'] as const)('keeps an explicit %s choice after the resto
   expect(test.history.restoring()).toBe(false);
   if (choice === 'time') test.commands.selectFrame(1, 'push');
   else test.commands.selectModel('icon-eu');
-  expect(test.writes.at(-1)?.mode).toBe('push');
+  expect(test.writes.at(-1)?.mode).toBe('replace');
   expect(new URLSearchParams(test.location.search).get(choice === 'time' ? 't' : 'model')).toBe(choice === 'time' ? test.build.manifest.frames[1]!.validTime : 'icon-eu');
   test.forecast.resolve();
 });
@@ -78,12 +79,12 @@ it.each(['time', 'model'] as const)('keeps an explicit %s choice while the resto
   if (choice === 'time') test.commands.selectFrame(1, 'push');
   else test.commands.selectModel('icon-eu');
   expect(test.history.restoring()).toBe(false);
-  expect(test.writes.at(-1)?.mode).toBe('push');
+  expect(test.writes.at(-1)?.mode).toBe('replace');
   test.zone.resolve();
   await restoring;
   const params = new URLSearchParams(test.location.search);
   expect(params.get(choice === 'time' ? 't' : 'model')).toBe(choice === 'time' ? test.build.manifest.frames[1]!.validTime : 'icon-eu');
-  expect(test.writes.every(write => write.mode === 'push')).toBe(true);
+  expect(test.writes.map(write => write.mode)).toEqual(['replace', 'push']);
   test.forecast.resolve();
 });
 
@@ -92,7 +93,7 @@ it('reopens the same launch when history selects another immutable run', async (
   test.zone.resolve();
   await test.ops.applyHistory();
   expect(test.load).toHaveBeenCalledWith('gfs');
-  expect(test.point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(test.point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: false });
   expect(test.point.site()).toEqual(site);
   expect(test.store.view.intent.value.requestedRun).toBe('new-run');
   expect(new URLSearchParams(test.location.search).get('site')).toBe('46.00000,7.00000');
@@ -119,7 +120,7 @@ it('drops a restored launch when a model choice moves to another region', async 
   await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
   test.ops.inView = () => false;
   test.ops.focusRegion = vi.fn();
-  test.commands.selectModel('icon');
+  await test.commands.selectModel('icon');
   expect(test.ops.focusRegion).toHaveBeenCalledWith('icon');
   test.zone.resolve();
   await restoring;
@@ -142,7 +143,7 @@ it('preserves Auto and unpinned live runs across route history entries without r
   const ctx = {
     store: test.store, startup: createStartup('', null, false), history: test.history,
     live: { route, point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, arriving: false, hourSet: false, routeRun: false, urlReady: true },
+    state: { pendingSite: null, arriving: false, routeRun: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => test.store.view.forecast.value.build, forecast: () => test.store.view.forecast.value,
     intent: () => test.store.view.intent.value, selectedFrame: () => test.store.view.forecast.value.selectedFrame,
@@ -166,4 +167,292 @@ it('preserves Auto and unpinned live runs across route history entries without r
   expect(test.load).toHaveBeenCalledWith('gfs');
   expect(test.store.view.intent.value.requestedRun).toBe('older-build');
   expect(ctx.state.routeRun).toBe(true);
+});
+
+it('omits units= from default shared URLs even after the sender toggles or saves units', () => {
+  const test = setup();
+  const storage = new Map<string, string>([['av.units', 'imperial']]);
+  const startup = createStartup('', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
+  const store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build: test.build, selectedFrame: test.build.manifest.frames[0]!.id, mapReady: true });
+  store.writer.intent({ units: 'imperial' });
+  const ctx = {
+    store, startup, history: test.history,
+    live: { point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: test.load, commitFrame() {} }
+  } as unknown as PreviewContext;
+  const ops = {} as PreviewOps;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  ops.writeUrl('replace');
+  expect(new URLSearchParams(test.location.search).has('units')).toBe(false);
+});
+
+function framesFor(model: ModelId, times: readonly string[]) {
+  const build = fixtureBuild();
+  build.manifest.model = model;
+  build.manifest.frames = times.map((validTime, index) => ({ id: `f${index}`, validTime, intervalStart: validTime, intervalEnd: validTime }));
+  build.manifest.mapFrameCount = times.length;
+  return build;
+}
+
+it('keeps the evaluated UTC instant when opening a launch before manual scrubbing on a fixed model and across model switches', async () => {
+  const evaluated = '2026-12-01T06:00:00Z';
+  const gfs = framesFor('gfs', [evaluated, '2026-12-01T09:00:00Z', '2026-12-01T12:00:00Z', '2026-12-01T13:00:00Z']);
+  const iconEu = framesFor('icon-eu', ['2026-12-01T05:00:00Z', '2026-12-01T08:00:00Z', '2026-12-01T13:00:00Z']);
+  const location = { search: '?model=gfs' };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build: gfs, selectedFrame: 'f0', mapReady: true, timeZone: 'UTC' });
+  const write = (url: string) => { location.search = new URL(url, 'https://preview.test').search; };
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: write, replace: write }, false);
+  const ops = {} as PreviewOps;
+  let shown: GeoPoint | null = null;
+  const point = {
+    site: () => shown,
+    close: () => { shown = null; },
+    open: vi.fn((at: GeoPoint, _mode?: string, opened?: () => void) => { shown = at; ops.writeUrl('push'); opened?.(); return Promise.resolve(); }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const autoSeenTimes: (string | null)[] = [];
+  const load = vi.fn(async (model: ModelId) => {
+    store.writer.intent({ model });
+    if (model === 'auto') {
+      autoSeenTimes.push(store.view.intent.value.requestedTime);
+      const next = gfs, requested = store.view.intent.value.requestedTime;
+      const committed = committedFrame(next, requested, Date.parse('2026-12-01T05:00:00Z'));
+      store.writer.forecast({ build: next, selectedFrame: committed.id });
+      if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+      ops.writeUrl('push');
+      return;
+    }
+    const next = model === 'icon-eu' ? iconEu : gfs;
+    const requested = store.view.intent.value.requestedTime;
+    const committed = committedFrame(next, requested, Date.parse('2026-12-01T05:00:00Z'));
+    store.writer.forecast({ build: next, selectedFrame: committed.id });
+    if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+    ops.writeUrl('push');
+  });
+  const ctx = {
+    store, startup, history,
+    live: { point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load, loadAuto: vi.fn(), cancelAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const commands = createCommands(ctx, ops);
+
+  // Before any manual timeline scrub, requestedTime is unset and the map is evaluated at 06:00Z.
+  expect(store.view.intent.value.requestedTime).toBeNull();
+  commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
+  await ops.openPendingSite();
+
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: true });
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+  expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
+  expect(new URLSearchParams(location.search).get('site')).toBe('46.00000,7.00000');
+
+  // Switching to a model lacking 06:00Z selects its nearest frame (05:00Z) while keeping requestedTime frozen at 06:00Z.
+  await commands.selectModel('icon-eu');
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(iconEu.manifest.frames[0]!.validTime).toBe('2026-12-01T05:00:00Z');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+
+  // Switching to Auto preserves the frozen 06:00Z instant rather than jumping to 13:00Z.
+  await commands.selectModel('auto');
+  expect(autoSeenTimes).toEqual([evaluated]);
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+});
+
+it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps it across Auto/fixed model switches', async () => {
+  const evaluated = '2026-12-01T06:00:00Z';
+  const initialBuild = framesFor('gfs', [evaluated, '2026-12-01T09:00:00Z', '2026-12-01T13:00:00Z']);
+  const regionalBuild = framesFor('icon-eu', ['2026-12-01T05:00:00Z', '2026-12-01T08:00:00Z', '2026-12-01T13:00:00Z']);
+  const location = { search: '?model=auto' };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build: initialBuild, selectedFrame: 'f0', mapReady: true, timeZone: 'UTC' });
+  const writes: { mode: string; search: string }[] = [];
+  const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
+  const ops = {} as PreviewOps;
+  let shown: GeoPoint | null = null;
+  let requestedOnJump: string | null = null;
+  const point = {
+    site: () => shown,
+    close: () => { shown = null; },
+    open: vi.fn((at: GeoPoint, _mode?: string, opened?: () => void) => { shown = at; ops.writeUrl('push'); opened?.(); return Promise.resolve(); }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const load = vi.fn(async (model: ModelId) => {
+    store.writer.intent({ model });
+    const next = model === 'gfs' ? initialBuild : regionalBuild;
+    const requested = store.view.intent.value.requestedTime;
+    const committed = committedFrame(next, requested, Date.parse('2026-12-01T05:00:00Z'));
+    store.writer.forecast({ build: next, selectedFrame: committed.id });
+    if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+    ops.writeUrl('push');
+  });
+  const ctx = {
+    store, startup, history,
+    live: {
+      point,
+      map: {
+        getCenter: () => ({ lat: site.lat, lng: site.lon }),
+        getZoom: () => 10,
+        jumpTo() { requestedOnJump = store.view.intent.value.requestedTime; }
+      },
+      camera: { zoneReady: Promise.resolve() }
+    },
+    state: { pendingSite: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load, loadAuto: vi.fn(), cancelAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const commands = createCommands(ctx, ops);
+
+  commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
+  // Auto's moveend -> loadAuto sees the frozen UTC instant immediately upon jumpTo.
+  expect(requestedOnJump).toBe(evaluated);
+
+  // While arriving, Auto's replace write carries t= but leaves site= out so point.open pushes Back.
+  const committed = committedFrame(regionalBuild, store.view.intent.value.requestedTime, Date.parse('2026-12-01T05:00:00Z'));
+  store.writer.forecast({ build: regionalBuild, selectedFrame: committed.id });
+  if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(store.view.intent.value.requestedTime, committed.validTime) });
+  ops.writeUrl('replace');
+  expect(new URLSearchParams(location.search).has('site')).toBe(false);
+  expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
+
+  await ops.openPendingSite();
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function), { push: true });
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+  expect(writes.at(-1)?.mode).toBe('push');
+  expect(new URLSearchParams(location.search).get('site')).toBe('46.00000,7.00000');
+  expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
+
+  // Switching from Auto to fixed GFS recovers the exact 06:00Z frame without jumping to 13:00Z.
+  await commands.selectModel('gfs');
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+});
+
+it('steps cleanly through structured view states on Browser Back (Full -> Windgram -> PointCard -> Route -> Map, Glide, Packs, non-launch point)', async () => {
+  const build = fixtureBuild();
+  const arbitrary = { lat: 45.81234, lon: 6.25123 };
+  const routeEncoded = '_p~iF~ps|U_ulLnnqC';
+  const location = { search: '?model=gfs' };
+  let historyState: unknown = { avView: { kind: 'map' } };
+  vi.stubGlobal('window', { location, history: { get state() { return historyState; } } });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const writes: { mode: string; search: string; state: unknown }[] = [];
+  const history = createHistoryController({
+    pathname: () => '/', search: () => location.search, state: () => historyState,
+    push: (url, data) => { location.search = new URL(url, 'https://preview.test').search; historyState = data; writes.push({ mode: 'push', search: location.search, state: data }); },
+    replace: (url, data) => { location.search = new URL(url, 'https://preview.test').search; historyState = data; writes.push({ mode: 'replace', search: location.search, state: data }); }
+  }, false);
+
+  let shownAt: GeoPoint | null = null;
+  let routeNow: string | null = null;
+  const clearAside = vi.fn(), dismissGlide = vi.fn(), openGlide = vi.fn(async () => {}), togglePacks = vi.fn();
+  const point = {
+    site: () => null, // arbitrary non-launch point
+    at: () => shownAt,
+    shownAs: () => (store.view.point.value.expanded ? 'expanded' : 'card') as 'card' | 'expanded',
+    open: vi.fn((at: GeoPoint, mode: 'card' | 'expanded' | 'windgram' = 'card', opened?: () => void) => {
+      shownAt = at;
+      store.writer.point({ open: true, expanded: mode !== 'card', full: false });
+      opened?.();
+      return Promise.resolve();
+    }),
+    expand: vi.fn(() => store.writer.point({ expanded: true })),
+    collapse: vi.fn(() => store.writer.point({ expanded: false, full: false })),
+    close: vi.fn(() => { shownAt = null; store.writer.point({ open: false, expanded: false, full: false }); }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const route = {
+    encoded: () => routeNow,
+    briefing: () => ({}),
+    restore: vi.fn((next: string | null) => { routeNow = next; })
+  };
+  const ctx = {
+    store, startup, history,
+    live: {
+      point, route, clearAside,
+      glide: { dismiss: dismissGlide, viewState: () => null },
+      openGlide,
+      packs: { toggle: togglePacks, escape: () => false },
+      map: { getCenter: () => ({ lat: arbitrary.lat, lng: arbitrary.lon }), getZoom: () => 10, jumpTo() {} },
+      camera: { zoneReady: Promise.resolve() }
+    },
+    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  const ops = {} as PreviewOps;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  // Start in full-screen Windgram for an arbitrary non-launch point.
+  shownAt = arbitrary;
+  store.writer.point({ open: true, expanded: true, full: true });
+
+  // Back 1: Full Windgram -> Windgram (same point, does NOT clear suspended route).
+  historyState = { avView: { kind: 'point', at: arbitrary, mode: 'expanded' } };
+  await ops.applyHistory();
+  expect(store.view.point.value).toMatchObject({ open: true, expanded: true, full: false });
+  expect(clearAside).not.toHaveBeenCalled();
+
+  // Back 2: Windgram -> PointCard (same point, collapses in place).
+  historyState = { avView: { kind: 'point', at: arbitrary, mode: 'card' } };
+  await ops.applyHistory();
+  expect(point.collapse).toHaveBeenCalledOnce();
+  expect(store.view.point.value).toMatchObject({ open: true, expanded: false, full: false });
+  expect(clearAside).not.toHaveBeenCalled();
+
+  // Back 3: PointCard -> Route (closes point, clears aside, restores route).
+  historyState = { avView: { kind: 'route', encoded: routeEncoded } };
+  location.search = `?model=gfs&route=${encodeURIComponent(routeEncoded)}`;
+  await ops.applyHistory();
+  expect(clearAside).toHaveBeenCalledTimes(1);
+  expect(point.close).toHaveBeenCalledTimes(1);
+  expect(routeNow).toBe(routeEncoded);
+
+  // Back 4: Route -> Map (closes route, clears aside).
+  historyState = { avView: { kind: 'map' } };
+  location.search = '?model=gfs';
+  await ops.applyHistory();
+  expect(routeNow).toBeNull();
+  expect(dismissGlide).toHaveBeenCalled();
+
+  // Forward to Glide -> opens Glide; Back to Map -> dismisses Glide.
+  historyState = { avView: { kind: 'glide', from: { lat: 46, lon: 7, name: 'Ridge' } } };
+  await ops.applyHistory();
+  expect(openGlide).toHaveBeenCalledWith({ lat: 46, lon: 7, name: 'Ridge' }, undefined);
+
+  // Forward to Packs -> opens Packs.
+  historyState = { avView: { kind: 'packs' } };
+  await ops.applyHistory();
+  expect(togglePacks).toHaveBeenCalledOnce();
 });

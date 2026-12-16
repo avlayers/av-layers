@@ -54,6 +54,21 @@ it('clears old ratings as soon as the centre moves and keeps equal palettes stab
   expect(last(t.apply)!.stars.size).toBe(0);
 });
 
+it('keeps unchecked scores visible but withholds their brackets and clears point windows on close', () => {
+  const t = setup({ hours: [
+    { id: 'h1', validMs: 0, stars: 4, unchecked: true },
+    { id: 'h2', validMs: 10_800_000, stars: 3, stepMs: 10_800_000 },
+    { id: 'h3', validMs: 21_600_000, stars: 'hazard' }
+  ] });
+  t.stars.refresh();
+  expect(last(t.apply)?.stars.get('h1')).toBe(4);
+  expect(last(t.apply)?.windowSteps).toEqual(new Map([['h2', 10_800_000]]));
+  t.state.hours = null;
+  t.stars.refresh();
+  expect(last(t.apply)?.windowSteps).toBeUndefined();
+  t.controller.abort();
+});
+
 it('uses the open point instead of the centre, and reads the centre when the point closes', async () => {
   const hours: PointHour[] = [{ id: 'h1', validMs: 0, stars: 1 }];
   const t = setup({ hours });

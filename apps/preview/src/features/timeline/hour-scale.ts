@@ -1,5 +1,7 @@
-import { timeZoneOffsetMinutesAt } from '@av/client';
-import { DAY_MS, type DayGroup } from './day-scale';
+import { localMs, nextDay } from '@av/client';
+import type { DayGroup } from './day-scale';
+
+export { localMs, nextDay };
 
 /**
  * The hour row's x scale for the selected local day. Daylight is open. A night that holds frames folds to a
@@ -19,19 +21,6 @@ export interface HourScale { readonly width: number; readonly day: number; reado
 
 export const CAP_PX = 20;
 
-/** UTC instant of local clock `minute` on `day` in `timeZone`. */
-export function localMs(day: string, minute: number, timeZone: string): number {
-  const wall = Date.parse(`${day}T00:00:00Z`) + minute * 60_000;
-  const shift = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
-  const first = wall - shift(wall), second = wall - shift(first);
-  const candidates = [Math.min(first, second), Math.max(first, second)];
-  // An exact wall-clock match, else (a skipped hour, e.g. a DST change at midnight) the first instant still on `day`.
-  return candidates.find(ms => ms + shift(ms) === wall)
-    ?? candidates.find(ms => new Date(ms + shift(ms)).toISOString().slice(0, 10) === day)
-    ?? first;
-}
-
-export const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
 interface Part { kind: 'day' | 'night'; startMs: number; endMs: number; folded: boolean }
 

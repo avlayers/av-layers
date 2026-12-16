@@ -131,7 +131,7 @@ export const tile2x2Renderer = {
           : aglText.length * 6.0 + mslText.length * 5.2 + 52;
         const hazardLen = (hazardEl?.textContent ?? '').length;
         const neededHazardWidth = hasRain ? 118.5 + hazardLen * 5.1 + 8 : 110 + hazardLen * 5.1 + 8;
-        const dynamicWidth = Math.max(TILE_WIDTH, Math.min(244, Math.ceil(Math.max(neededHeaderWidth, neededHazardWidth))));
+        const dynamicWidth = Math.max(TILE_WIDTH, Math.min(288, Math.ceil(Math.max(neededHeaderWidth, neededHazardWidth))));
         setAttr(msl, 'x', String(fmt(dynamicWidth - 5.5)));
         setAttr(dewpointEl, 'x', String(fmt(dynamicWidth - 6)));
         setAttr(divTop, 'x2', String(dynamicWidth));

@@ -1,12 +1,12 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
+import { cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
-  SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
+  SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, windFromComponents, type StarFactor } from '@av/soaring';
+import { FEET_PER_MINUTE_TO_MPS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_PARAMETERS, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
 
@@ -107,45 +107,34 @@ const nativeSpacingM = (build: PinnedBuild): number => {
 /** 10 m convergence (s⁻¹) worth naming beside rising air: about 0.2 per hour. */
 const WIND_CONVERGING_PER_S = 5e-5;
 
-/**
- * Convergence at a point in words on a grid of `spacingM` metres: the boundary layer's whole up/down
- * motion (steady inside the map swatch's clear band) and how much of it terrain flow and deep motion
- * leave unexplained, which is what the map draws; null when not published. A `wholeMotion` build
- * (`isWholeMotionConvergence`) publishes the whole motion itself, with a likely terrain or 10 m wind part.
- * `wave` says the build's grid is fine enough that motion continuing aloft was removed too.
- */
-function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number, wholeMotion: boolean, wave: boolean): string | null {
+/** Whole motion and the part left after removing terrain flow and, on finer grids, wave. */
+function convergenceText(frame: FrameSample, units: UnitSystem, build: PinnedBuild): string | null {
   const cell = frame.layers['bl-convergence'];
   if (!cell || cell.status === 'outside-domain') return null;
   // An API from before `not-evaluated` sends its no-lift code as `no-usable-lift`.
   if (cell.status === 'not-evaluated' || cell.status === 'no-usable-lift') return 'BL convergence not evaluated';
   if (cell.status !== 'valid' || cell.value === null) return 'BL convergence unavailable';
+  const id = build.manifest.descriptors.layers['bl-convergence']?.methodId ?? '', spacingM = nativeSpacingM(build);
+  const wave = spacingM <= (build.manifest.descriptors.methods[id]?.parameters.maximumAloftRemovalSpacingM ?? 0);
   const top = convergenceTopMps(spacingM), neutral = top * CONVERGENCE_SWATCH_NEUTRAL / CONVERGENCE_SWATCH_TOP;
   const terrain = validValue(frame, 'bl-terrain-w'), winds = validValue(frame, 'bl-wind-convergence');
   const windCause = (w: number) => winds !== null && Math.abs(winds) >= WIND_CONVERGING_PER_S && Math.sign(winds) === Math.sign(w) ? (w > 0 ? ' (10 m winds converging)' : ' (10 m winds spreading)') : '';
-  if (!wholeMotion) {
-    const kept = cell.value, parts = wave ? 'terrain flow and wave' : 'terrain flow';
-    const direction = (w: number) => `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}`;
-    // Without the removed part the whole motion is unknown, so only the kept part is worded.
-    if (terrain === null) return Math.abs(kept) < neutral ? `BL air steady beyond ${parts}` : `${direction(kept)} beyond ${parts}`;
-    // The removed part shares the kept part's sign, so their sum is the whole motion.
-    const whole = kept + terrain;
-    if (Math.abs(whole) < neutral) return 'BL air steady';
-    if (Math.abs(terrain) < neutral) return `${direction(whole)}${Math.abs(kept) < neutral ? '' : windCause(kept)}`;
-    return Math.abs(kept) < neutral ? `${direction(whole)} (${parts.replace(' and ', ' or ')})` : `${direction(whole)}, ${formatClimbRate(Math.abs(kept), units, 2)} beyond ${parts}`;
-  }
-  const w = cell.value;
-  if (Math.abs(w) < neutral) return 'BL air steady';
-  const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? ' (terrain contribution likely)'
-    : windCause(w);
-  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
+  const direction = (w: number) => `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}`;
+  const kept = cell.value, parts = wave ? 'terrain flow and wave' : 'terrain flow';
+  // Without the removed part the whole motion is unknown, so only the kept part is worded.
+  if (terrain === null) return Math.abs(kept) < neutral ? `BL air steady beyond ${parts}` : `${direction(kept)} beyond ${parts}`;
+  // The removed part shares the kept part's sign, so their sum is the whole motion.
+  const whole = kept + terrain;
+  if (Math.abs(whole) < neutral) return 'BL air steady';
+  if (Math.abs(terrain) < neutral) return `${direction(whole)}${Math.abs(kept) < neutral ? '' : windCause(kept)}`;
+  return Math.abs(kept) < neutral ? `${direction(whole)} (${parts.replace(' and ', ' or ')})` : `${direction(whole)}, ${formatClimbRate(Math.abs(kept), units, 2)} beyond ${parts}`;
 }
 
 /** What limits an hour's stars, or its hazard, in a pilot's words. */
 const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'limited by climb', height: 'limited by height',
   'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
-  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'missing data',
+  'spreading-out': 'spreading cloud', rain: 'precip', 'low-cloud': 'low cloud', 'hazard-data-missing': 'missing data',
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
@@ -161,7 +150,7 @@ function starText(hour: HourAssessment): string {
   const why = named ? bolt : factor ? STAR_WHY[factor] : null;
   const ring = hour.hazards.some(hazard => hazard.id === 'storm-ring') && !RING_SUPPRESSING_FACTORS.has(factor);
   const warnings = [...(bolt && !named ? [bolt] : ring ? ['storm nearby'] : []), ...(hour.advisories.includes('unstable') ? ['unstable air'] : []),
-    ...(hour.advisories.includes('wet') && factor !== 'rain' && !bolt ? ['rain'] : [])].map(text => ` · ${text}`).join('');
+    ...(hour.advisories.includes('wet') && factor !== 'rain' && !bolt ? ['precip'] : [])].map(text => ` · ${text}`).join('');
   if (hour.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
   if (hour.stars === null) return `Stars unavailable${bolt ? ` · ${bolt}` : ''}`;
   // Nothing limits a 5 star hour.
@@ -175,14 +164,34 @@ export interface PointCardStars extends HourAssessment {
   readonly text: string;
 }
 
+/** Strongest wind in a vertical band of the hour's profile, at its model-AGL height. */
+interface BandWindPeak {
+  readonly mps: number;
+  readonly fromDeg: number | null;
+  readonly aglM: number;
+}
+
 /** One hour at a point as the point card shows it; null where the hour lacks a value. */
 export interface PointCardValues {
+  readonly modelGroundM?: number | null;
   /** The 10 m wind: the bearing it blows from, its speed and the gust. */
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
   readonly gustMps: number | null;
-  /** The gust as the stars and the launch marks judge it (`launchGustKmh`); null without a build or a gust. */
+  /** The raw published launch gust in km/h (`launchGustKmh`); null without a gust. */
   readonly launchGustKmh: number | null;
+  /** Gust time support in hours: interval span for interval-maximum, 0 for valid-time, null when unknown or without a build/gust. */
+  readonly gustWindowH?: number | null;
+  /** Precipitation time support in hours: interval span for interval-mean, 0 for valid-time, null when unknown or without a build/precip value. */
+  readonly precipWindowH?: number | null;
+  /** True when the frame is a point-only outlook frame past the build's map horizon (e.g. GFS 3h outlook). */
+  readonly precipOutlook?: boolean;
+  /** The 750 m AGL wind from the hour's profile, when loaded: used to flag lee-side launches. */
+  readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null;
+  /** Strongest wind in the 0–500 m model-AGL band when the hour's profile is valid. */
+  readonly lowBandWind?: BandWindPeak | null;
+  /** Strongest wind in the aloft band (>500 m model AGL) when the hour's profile is valid. */
+  readonly aloftBandWind?: BandWindPeak | null;
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
@@ -191,7 +200,7 @@ export interface PointCardValues {
   readonly dryTopAglM?: number;
   /** Cloud base sets the ceiling. */
   readonly cloudBase: boolean;
-  /** Peak net climb (`peakNetClimbMps`); null at or below zero, or with no depth under the ceiling. */
+  /** Peak net climb (`cappedPeakNetClimbMps`); null at or below zero, or when cloud base leaves no climbable subcloud depth. */
   readonly climbMps: number | null;
   /** The model finds no usable lift here: a forecast, not missing data. */
   readonly noLift: boolean;
@@ -207,34 +216,198 @@ export function pointHourStars(frame: PointFrame): PointHourStars {
   return status === 'hazard' ? 'hazard' : stars;
 }
 
-/**
- * A gust of `mps` as the star rating's launch gust, in km/h: an interval-maximum gust (by the build's descriptor) spans
- * the frame's interval, whose excess comes off.
- */
-export function launchGustKmh(mps: number, build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number {
-  return mps * 3.6 - (build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum'
-    ? gustWindowExcessKmh((Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000) : 0);
+/** Raw published launch gust speed in km/h (`mps * 3.6`). */
+export function launchGustKmh(mps: number): number {
+  return mps * 3.6;
 }
 
-/** The point card's values for `frame`; `build` (the frame's) reads the launch gust. */
-export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCardValues {
+/** Gust time support in hours: interval span for `interval-maximum`, `0` for `valid-time`, or null when unknown or invalid. */
+function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
+  const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
+  if (support === 'valid-time') return 0;
+  if (support !== 'interval-maximum') return null;
+  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
+  return Number.isFinite(hours) && hours > 0 ? hours : null;
+}
+
+/** Precipitation time support in hours: interval span for `interval-mean`, `0` for `valid-time`, or null when unknown or invalid. */
+export function precipWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
+  const support = build.manifest.descriptors.layers['precip-rate']?.timeSupport;
+  if (support === 'valid-time') return 0;
+  if (support !== 'interval-mean') return null;
+  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
+  return Number.isFinite(hours) && hours > 0 ? hours : null;
+}
+
+const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
+const MIN_ALOFT_HAZARD_MPS = (STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh) / KPH_PER_MPS;
+
+type ProfileLevel = NonNullable<PointFrame['profile']>['levels'][number];
+const hasProfileWind = (l: ProfileLevel): l is ProfileLevel & { heightM: number; uWindMps: number; vWindMps: number } =>
+  l.heightM !== null && l.uWindMps !== null && l.vWindMps !== null
+  && Number.isFinite(l.heightM) && Number.isFinite(l.uWindMps) && Number.isFinite(l.vWindMps);
+
+/** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable, unbracketed, or split by a missing level. */
+function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: number; fromDeg: number } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
+  const target = profile.modelTerrainM + aglM;
+  const { levels } = profile;
+  for (let i = 0; i < levels.length; i++) {
+    const a = levels[i]!;
+    if (a.heightM === null || !Number.isFinite(a.heightM)) continue;
+    if (Math.abs(a.heightM - target) < 1e-5) {
+      if (!hasProfileWind(a)) return null;
+      const w = windFromComponents(a.uWindMps, a.vWindMps);
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
+    }
+    const b = levels[i + 1];
+    if (!b || b.heightM === null || !Number.isFinite(b.heightM)) continue;
+    if (target > a.heightM && target < b.heightM) {
+      if (!hasProfileWind(a) || !hasProfileWind(b)) return null;
+      const t = (target - a.heightM) / (b.heightM - a.heightM);
+      const w = windFromComponents(a.uWindMps + (b.uWindMps - a.uWindMps) * t, a.vWindMps + (b.vWindMps - a.vWindMps) * t);
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Interpolates band-endpoint wind at `aglM` above `modelTerrainM` matching `bracketWindSpeed` in `native-fields.ts`:
+ * anchors at `(modelTerrainM, wind10mU, wind10mV)`, skips levels within `minimumLevelAglM` of ground, and never bridges gaps.
+ */
+function bracketProfileWindAtAgl(
+  profile: PointFrame['profile'],
+  aglM: number,
+  wind10mU: number | null,
+  wind10mV: number | null,
+): { mps: number; fromDeg: number | null } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
+  const ground = profile.modelTerrainM, target = ground + aglM;
+  if (!Number.isFinite(target) || target < ground) return null;
+  if (Math.abs(target - ground) < 1e-5) {
+    const w = windFromComponents(wind10mU, wind10mV);
+    return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+  }
+  let prevZ = ground, prevU = wind10mU, prevV = wind10mV;
+  for (const level of profile.levels) {
+    if (level.heightM === null || !Number.isFinite(level.heightM)) return null;
+    if (level.heightM <= ground + NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM) continue;
+    if (level.heightM <= prevZ) return null;
+    if (Math.abs(level.heightM - target) < 1e-5) {
+      if (!hasProfileWind(level)) return null;
+      const w = windFromComponents(level.uWindMps, level.vWindMps);
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+    }
+    if (level.heightM > target) {
+      if (prevU === null || prevV === null || !Number.isFinite(prevU) || !Number.isFinite(prevV) || !hasProfileWind(level)) return null;
+      const t = (target - prevZ) / (level.heightM - prevZ);
+      const w = windFromComponents(prevU + t * (level.uWindMps - prevU), prevV + t * (level.vWindMps - prevV));
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+    }
+    prevZ = level.heightM;
+    prevU = level.uWindMps;
+    prevV = level.vWindMps;
+  }
+  return null;
+}
+
+/** Picks the stronger band peak, breaking ties in favour of the lower height. */
+function pickBandPeak(best: BandWindPeak | null, candidate: BandWindPeak | null): BandWindPeak | null {
+  if (candidate === null) return best;
+  if (best === null || candidate.mps > best.mps + 1e-9) return candidate;
+  return Math.abs(candidate.mps - best.mps) <= 1e-9 && candidate.aglM < best.aglM ? candidate : best;
+}
+
+/** Band wind peaks over the low (0–500 m model AGL) and aloft ((500 m, crest/hazard top]) star-rating bands. */
+function profileBandWinds(
+  profile: PointFrame['profile'],
+  wind10m: { readonly speedMps: number | null; readonly directionDeg: number | null; readonly uMps: number | null; readonly vMps: number | null },
+  hazardTopMsl: number | null,
+  aloftHazard: boolean,
+): { lowBandWind: BandWindPeak | null; aloftBandWind: BandWindPeak | null } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
+  const terrain = profile.modelTerrainM;
+  const w500 = bracketProfileWindAtAgl(profile, LOW_WIND_DEPTH_M, wind10m.uMps, wind10m.vMps);
+  let lowBandWind: BandWindPeak | null = wind10m.speedMps !== null && Number.isFinite(wind10m.speedMps)
+    ? { mps: wind10m.speedMps, fromDeg: wind10m.directionDeg, aglM: 10 } : null;
+  if (w500) lowBandWind = pickBandPeak(lowBandWind, { ...w500, aglM: LOW_WIND_DEPTH_M });
+
+  const hazardTopAgl = hazardTopMsl !== null && Number.isFinite(hazardTopMsl) ? hazardTopMsl - terrain : null;
+  const aloftTopAgl = Math.max(CREST_HEIGHT_M, hazardTopAgl ?? 0);
+  let aloftBandWind: BandWindPeak | null = null;
+  const w1000 = bracketProfileWindAtAgl(profile, CREST_HEIGHT_M, wind10m.uMps, wind10m.vMps);
+  if (w1000) aloftBandWind = pickBandPeak(aloftBandWind, { ...w1000, aglM: CREST_HEIGHT_M });
+  if (hazardTopAgl !== null && hazardTopAgl > LOW_WIND_DEPTH_M + 1e-5 && Math.abs(hazardTopAgl - CREST_HEIGHT_M) > 1e-5) {
+    const wTop = bracketProfileWindAtAgl(profile, hazardTopAgl, wind10m.uMps, wind10m.vMps);
+    if (wTop) aloftBandWind = pickBandPeak(aloftBandWind, { ...wTop, aglM: hazardTopAgl });
+  }
+
+  let fallbackAloft: BandWindPeak | null = null;
+  for (const level of profile.levels) {
+    if (!hasProfileWind(level)) continue;
+    const aglM = level.heightM - terrain;
+    if (aglM <= 0) continue;
+    const w = windFromComponents(level.uWindMps, level.vWindMps);
+    if (w.speedMps === null) continue;
+    const reading: BandWindPeak = { mps: w.speedMps, fromDeg: w.directionDeg, aglM };
+    if (aglM <= LOW_WIND_DEPTH_M + 1e-5) lowBandWind = pickBandPeak(lowBandWind, reading);
+    if (aglM > LOW_WIND_DEPTH_M + 1e-5 && aglM <= aloftTopAgl + 1e-5) aloftBandWind = pickBandPeak(aloftBandWind, reading);
+    if (aloftHazard && aglM > LOW_WIND_DEPTH_M + 1e-5 && w.speedMps + 1e-9 >= MIN_ALOFT_HAZARD_MPS
+      && (fallbackAloft === null || aglM < fallbackAloft.aglM)) fallbackAloft = reading;
+  }
+  if (aloftHazard && (aloftBandWind === null || aloftBandWind.mps + 1e-9 < MIN_ALOFT_HAZARD_MPS)) {
+    if (fallbackAloft) aloftBandWind = fallbackAloft;
+    else if (w500 && w500.mps + 1e-9 >= MIN_ALOFT_HAZARD_MPS) aloftBandWind = { ...w500, aglM: LOW_WIND_DEPTH_M };
+  }
+  return { lowBandWind, aloftBandWind };
+}
+
+/** The point card's values for `frame`; `build` (the frame's) reads the launch gust, and `options.aloft` overrides the profile's 750 m wind when the map's bilinear field is loaded. */
+export function pointCardValues(
+  frame: PointFrame,
+  build?: PinnedBuild,
+  options?: { readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null },
+): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
-  const gustMps = read('wind-gust-10m');
-  // The Windgram's surface row prefers the profile's 10 m wind too.
-  const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
-  const wind = derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? sampled.directionDeg } : sampled;
+  const gustMps = read('wind-gust-10m'), precipMmHr = read('precip-rate');
+  const precipWindowH = build && precipMmHr !== null ? precipWindowHours(build, frame) : null;
+  const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
+  // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
+  const u10 = read('wind-10m-u'), v10 = read('wind-10m-v');
+  const sampled = windFromComponents(u10, v10), derived = frame.derived;
+  const wind = sampled.speedMps !== null ? sampled
+    : derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? null }
+    : sampled;
+  const wind10mRad = wind.directionDeg !== null ? wind.directionDeg * Math.PI / 180 : null;
+  const wind10mU = sampled.speedMps !== null ? u10 : wind.speedMps === 0 ? 0 : wind.speedMps !== null && wind10mRad !== null ? -wind.speedMps * Math.sin(wind10mRad) : null;
+  const wind10mV = sampled.speedMps !== null ? v10 : wind.speedMps === 0 ? 0 : wind.speedMps !== null && wind10mRad !== null ? -wind.speedMps * Math.cos(wind10mRad) : null;
   const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
   const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
-  const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));
+  const baseM = cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity']));
+  const ceiling = pilotCeiling(liftMslM, baseM);
   const noLift = frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift';
   const ceilingAglM = ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM;
   // A ceiling at the ground (cloud base there) leaves no depth to climb in.
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
+  const thermalTopM = read('thermal-top-msl'), cloudLimitM = derived?.effectiveCloudLimitM ?? baseM;
+  const hazardTopMsl = thermalTopM !== null
+    ? (cloudLimitM !== null && Number.isFinite(cloudLimitM) ? Math.min(thermalTopM, cloudLimitM) : thermalTopM)
+    : (ceiling?.m ?? null);
+  const bands = profileBandWinds(frame.profile, { ...wind, uMps: wind10mU, vMps: wind10mV }, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
   return {
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps, launchGustKmh: build && gustMps !== null ? launchGustKmh(gustMps, build, frame) : null,
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
+    launchGustKmh: gustMps !== null ? launchGustKmh(gustMps) : null,
+    gustWindowH: build && gustMps !== null ? gustWindowHours(build, frame) : null,
+    precipWindowH,
+    ...(precipOutlook ? { precipOutlook: true } : {}),
+    aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
+    ...(bands ?? {}),
+    modelGroundM: frame.profile?.modelTerrainM ?? null,
     liftAglM: ceilingAglM,
-    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
+    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
+    climbMps: usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null,
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),
     noLift, stars
   };
@@ -247,7 +420,6 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const windFactor = units === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
   const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
-  const convergenceMethodId = build.manifest.descriptors.layers['bl-convergence']?.methodId ?? '';
   const nativeSupport = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);
   const regime = cloudRegime(nativeSupport);
   const thermalText = formatClimbRate(thermal, units);
@@ -258,7 +430,7 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,
     `10 m ${windText(w10.speedMps, w10.directionDeg)}`, `BL ${windText(bl.speedMps, bl.directionDeg)}`,
     regime ? `Native ${regime}` : 'Native cloud regime unknown', ...(nativeSupport & SUPPORT_CLOUD_CAPPED ? ['Native cloud capped'] : []),
-    ...[convergenceText(frame, units, nativeSpacingM(build), isWholeMotionConvergence(convergenceMethodId), nativeSpacingM(build) <= (build.manifest.descriptors.methods[convergenceMethodId]?.parameters.maximumAloftRemovalSpacingM ?? 0))].filter(text => text !== null)
+    ...[convergenceText(frame, units, build)].filter(text => text !== null)
   ].join(' · ');
   return { id: frame.id, validTime: frame.validTime, terrainM: lift.terrainM, mslM: lift.mslM, aglM: lift.aglM, lclM, thermalTopM, summary };
 }

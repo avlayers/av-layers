@@ -12,21 +12,98 @@ describe('groundPixels', () => {
     expect(new Set([...keys].map(key => key.split('/')[0]))).toEqual(new Set(['9']));
   });
 
-  it('never reads finer than a pack holds, so an offline 404 is always the host\'s open sea', () => {
+  it('never reads finer than a pack holds', () => {
     expect(groundPixels([{ lat: 46, lon: 7 }]).map(p => p.key.split('/')[0])).toEqual([String(DEM_PACK_ZOOM)]);
   });
 });
 
 describe('groundAlong', () => {
-  it.each([[503, 2, NaN], [404, 1, 0]])('reads a tile that answered %i (404: open sea) again on the next edit: %i fetches, ground %d', async (status, fetches, ground) => {
-    const fetch = vi.fn(async () => new Response(null, { status }));
-    vi.stubGlobal('fetch', fetch);
-    try {
-      const points = [{ lat: 46, lon: 7 }], signal = new AbortController().signal;
-      expect(Array.from(await groundAlong(points, signal))).toEqual([ground]);
-      await groundAlong(points, signal);
-      expect(fetch).toHaveBeenCalledTimes(fetches);
-    } finally { vi.unstubAllGlobals(); releaseGround(); }
+  const stubDecoder = (spikes: Record<string, number>, fallbackM = 100) => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ key: await blob.text(), close() {} })));
+    vi.stubGlobal('OffscreenCanvas', class {
+      private key = '';
+      getContext() {
+        return {
+          drawImage: (bitmap: { key: string }) => { this.key = bitmap.key; },
+          getImageData: () => {
+            const data = new Uint8ClampedArray(512 * 512 * 4);
+            for (let i = 0; i < 512 * 512; i++) {
+              const m = spikes[`${this.key} ${i % 512} ${Math.floor(i / 512)}`] ?? fallbackM;
+              data[i * 4] = (m + 32768) >> 8;
+              data[i * 4 + 1] = (m + 32768) & 255;
+            }
+            return { data };
+          }
+        };
+      }
+    });
+  };
+
+  afterEach(() => { vi.unstubAllGlobals(); releaseGround(); });
+
+  it('propagates NaN on HTTP 404 at Alpine coord (45.86, 6.2) instead of 0 m, and recovers on bounded retry', async () => {
+    const alpine = [{ lat: 45.86, lon: 6.2 }];
+    const pixel = groundPixels(alpine)[0]!;
+    let calls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      calls += 1;
+      const key = /\/(\d+)\/(\d+)\/(\d+)\.\w+/.exec(url)!.slice(1).join('/');
+      return calls === 1 ? new Response(null, { status: 404 }) : new Response(key);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    stubDecoder({ [`${pixel.key} ${pixel.x} ${pixel.y}`]: 1850 });
+    const signal = new AbortController().signal;
+
+    const first = Array.from(await groundAlong(alpine, signal));
+    expect(Number.isNaN(first[0])).toBe(true);
+    expect(first[0]).not.toBe(0);
+
+    const recovered = Array.from(await groundAlong(alpine, signal));
+    expect(recovered).toEqual([1850]);
+    // Third read uses the cached decoded tile.
+    expect(Array.from(await groundAlong(alpine, signal))).toEqual([1850]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps valid 0 m sea-level land pixels as 0 m', async () => {
+    const coastal = [{ lat: 52.37, lon: 4.89 }];
+    const pixel = groundPixels(coastal)[0]!;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const key = /\/(\d+)\/(\d+)\/(\d+)\.\w+/.exec(url)!.slice(1).join('/');
+      return new Response(key);
+    }));
+    stubDecoder({ [`${pixel.key} ${pixel.x} ${pixel.y}`]: 0 }, 50);
+
+    const heights = Array.from(await groundAlong(coastal, new AbortController().signal));
+    expect(heights).toEqual([0]);
+  });
+
+  it('bounds retries on persistently absent open-ocean 404 tiles without fabricating 0 m, and resets on releaseGround', async () => {
+    const ocean = [{ lat: 30, lon: -40 }];
+    const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const signal = new AbortController().signal;
+
+    for (let i = 0; i < 5; i++) {
+      const heights = Array.from(await groundAlong(ocean, signal));
+      expect(Number.isNaN(heights[0])).toBe(true);
+      expect(heights[0]).not.toBe(0);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    releaseGround();
+    const afterRelease = Array.from(await groundAlong(ocean, signal));
+    expect(Number.isNaN(afterRelease[0])).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps retrying transient 503 responses across edits', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const points = [{ lat: 46, lon: 7 }], signal = new AbortController().signal;
+
+    for (let i = 0; i < 3; i++) expect(Array.from(await groundAlong(points, signal))).toEqual([NaN]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -75,6 +152,22 @@ describe('groundEnvelope', () => {
     expect(Array.from(turnpoints)).toEqual([100, 100]);
   });
 
+  it.each([100, 1160])('separates a %i m approach from a higher landing pixel', async m => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.895 }];
+    const length = 99_500, along = [0, length];
+    const at = Array.from({ length: 200 }, (_, i) => i * 500);
+    const height = (atM: number) => {
+      const p = pixel(0, pointAlong(points, along, atM).lon, DEM_PACK_ZOOM);
+      return `${p.key} ${p.px} ${p.py}`;
+    };
+    serve({ [height(length - 145)]: m, [height(length)]: 1900 });
+    const result = await groundEnvelope(points, along, at, new AbortController().signal);
+    expect(result.turnpoints[1]).toBe(1900);
+    expect(result.approach?.m).toBe(m);
+    expect(result.approach!.atM).toBeGreaterThanOrEqual(length - 250);
+    expect(result.approach!.atM).toBeLessThan(length);
+  });
+
   it('gives every entry of a short route a height, and still catches a crest between two', async () => {
     // 2 km at z10 is about 40 pixels for 200 entries: most entries have no pixel step of their own.
     const short = [{ lat: 45.9, lon: 6.9 }, { lat: 45.9, lon: 6.9258 }], along = cumulativeM(short);
@@ -97,6 +190,9 @@ describe('groundEnvelope', () => {
     serve({ [`${DEM_PACK_ZOOM}/548/360 100 101`]: 3000 });
     const { high } = await groundEnvelope(line, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
     expect(Array.from(high)).toEqual([100, 3000, 100]);
+    const reverse = await groundEnvelope(line.reverse(), along, [0, along[1]!], new AbortController().signal);
+    expect(reverse.approach?.m).toBe(3000);
+    expect(reverse.approach!.atM).toBeLessThan(along[1]!);
   });
 
   it('leaves the ground unknown where a tile failed, and says so', async () => {
@@ -115,5 +211,37 @@ describe('groundEnvelope', () => {
     expect(along[1]).toBeLessThan(25_000);
     const crossed = await groundEnvelope(dateline, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
     expect(Array.from(crossed.high)).toEqual([100, 100, 100]);
+  });
+
+  it('propagates NaN and failed: true on HTTP 404 at Alpine coord (45.86, 6.2) without fabricating 0 m', async () => {
+    const alpineRoute = [{ lat: 45.86, lon: 6.2 }, { lat: 45.87, lon: 6.22 }], along = cumulativeM(alpineRoute);
+    const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await groundEnvelope(alpineRoute, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
+    expect(result.failed).toBe(true);
+    expect(Array.from(result.high).every(Number.isNaN)).toBe(true);
+    expect(Array.from(result.low).every(Number.isNaN)).toBe(true);
+    expect(Array.from(result.mid).every(Number.isNaN)).toBe(true);
+    expect(Array.from(result.turnpoints).every(Number.isNaN)).toBe(true);
+  });
+
+  it('keeps valid 0 m sea-level land tiles working with failed: false', async () => {
+    const seaLevel = [{ lat: 52.37, lon: 4.89 }, { lat: 52.371, lon: 4.891 }], along = cumulativeM(seaLevel);
+    const p0 = pixel(seaLevel[0]!.lat, seaLevel[0]!.lon, DEM_PACK_ZOOM);
+    const p1 = pixel(seaLevel[1]!.lat, seaLevel[1]!.lon, DEM_PACK_ZOOM);
+    serve({ [`${p0.key} ${p0.px} ${p0.py}`]: 0, [`${p1.key} ${p1.px} ${p1.py}`]: 0 });
+    const result = await groundEnvelope(seaLevel, along, [0, along[1]!], new AbortController().signal);
+    expect(result.failed).toBe(false);
+    expect(Array.from(result.turnpoints)).toEqual([0, 0]);
+    expect(Array.from(result.mid)).toEqual([0, 0]);
+  });
+
+  it('preserves below-sea-level land basins while reading deep ocean bathymetry as 0 m', async () => {
+    const basin = pixel(route[0]!.lat, route[0]!.lon, DEM_PACK_ZOOM), abyss = pixel(route[1]!.lat, route[1]!.lon, DEM_PACK_ZOOM);
+    serve({ [`${basin.key} ${basin.px} ${basin.py}`]: -86, [`${abyss.key} ${abyss.px} ${abyss.py}`]: -2000 });
+    const { low, turnpoints } = await run();
+    expect(turnpoints[0]).toBe(-86);
+    expect(low[0]).toBe(-86);
+    expect(turnpoints[1]).toBe(0);
   });
 });

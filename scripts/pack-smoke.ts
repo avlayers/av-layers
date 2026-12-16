@@ -4,6 +4,7 @@
 // offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
 // answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack are printed, not judged.
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -11,6 +12,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
+import { checkLaunches } from './launch-smoke.js';
 
 const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
@@ -36,7 +38,9 @@ async function stubHosts(context: BrowserContext, own: readonly string[]): Promi
   });
 }
 
-const data = await prepareFixtureData();
+// Two consecutive daylight hours on each of two days in Jalisco (UTC−6).
+const start = (17 + 24 - new Date().getUTCHours()) % 24 || 24;
+const data = await prepareFixtureData({ frameHours: [start, start + 1, start + 24, start + 25] });
 const stack = await startFixtureStack(data, undefined, true);
 const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
 // Playwright's Chromium, else installed Chrome, as `smoke:wind` does.
@@ -69,6 +73,13 @@ async function warmPresented(page: Page): Promise<number> {
 }
 
 try {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: viewport.width === 390, serviceWorkers: 'block' });
+    await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
+    await checkLaunches(await context.newPage(), stack.baseUrl);
+    await context.close();
+  }
+
   const plain = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   await stubHosts(plain, [stack.baseUrl, stack.apiUrl]);
   const plainPage = await plain.newPage();
@@ -79,6 +90,48 @@ try {
   await plainPage.locator('#route-button').click();
   check('the route planner opens', await plainPage.waitForSelector('[data-route]', { timeout: 15_000 }).then(() => true, () => false));
   await plain.close();
+
+  const launches = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await stubHosts(launches, [stack.baseUrl, stack.apiUrl]);
+  const standalone = await launches.newPage();
+  await launches.route('**/sites/*/index.json', route => route.fulfill({ json: {
+    pge: { name: ['Fixture Hill'], lat: [4_000_000], lon: [-10_000_000] }
+  } }));
+  const savedUrl = `${stack.baseUrl}/launches/fixture-hill?model=gfs`;
+  await standalone.addInitScript(() => localStorage.setItem('av.packs.network', 'manual'));
+  await standalone.goto(savedUrl);
+  await standalone.getByRole('button', { name: 'Save place', exact: true }).click();
+  await standalone.getByRole('button', { name: 'Download', exact: true }).click();
+  await controlled(standalone);
+  await standalone.getByText('Offline ✓').waitFor({ timeout: 120_000 });
+  const cdp = await launches.newCDPSession(standalone);
+  await cdp.send('Network.clearBrowserCache');
+  await standalone.close();
+  await launches.unroute('**/sites/*/index.json');
+  await launches.setOffline(true);
+  const cold = await launches.newPage();
+  await cold.goto(savedUrl);
+  await cold.locator('.launch-page .av-windgram-host:not([hidden])').waitFor({ timeout: 30_000 });
+  check('a standalone saved launch reopens its Windgram offline', await cold.locator('h1').textContent() === 'Fixture Hill');
+  await cold.getByText('Offline ✓').waitFor();
+  const unknown = await launches.newPage();
+  await unknown.goto(`${stack.baseUrl}/launches/missing-hill`);
+  await unknown.locator('.launch-missing').waitFor();
+  check('an unknown offline launch offers saved places', await unknown.getByRole('link', { name: 'Fixture Hill' }).isVisible());
+  await unknown.close();
+  const removed = await cold.evaluate(async () => {
+    const css = document.querySelector<HTMLMetaElement>('meta[name="launch-assets"]')!.content.split(' ').find(path => path.endsWith('.css'))!;
+    for (const name of await caches.keys()) {
+      if (await (await caches.open(name)).delete(css)) {
+        window.dispatchEvent(new Event('focus'));
+        return true;
+      }
+    }
+    return false;
+  });
+  await cold.getByRole('button', { name: 'Download', exact: true }).waitFor();
+  check('evicting a launch stylesheet clears Offline', removed);
+  await launches.close();
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
@@ -126,8 +179,16 @@ try {
     && await page.locator('#packs-button[data-tone="warn"]').count() === 0, `${assets.length} files`);
   check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
-  // The same view after a reload: what is held is shaded, and there is nothing to download.
-  await page.reload();
+  // Publish a new shell while this map stays open. One reload must reach its HTML with the area still held.
+  const index = join(stack.outDir!, 'index.html'), sw = join(stack.outDir!, 'sw.js');
+  const revision = (html: string) => createHash('sha256').update(html).digest('hex').slice(0, 16);
+  const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');
+  await writeFile(index, next);
+  await writeFile(sw, (await readFile(sw, 'utf8')).replace(revision(old), revision(next)));
+  await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.ready).waiting, undefined, { timeout: 15_000 });
+  await page.reload({ waitUntil: 'commit' });
+  check('one reload opens the waiting shell', await page.locator('body[data-updated]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
   await presented(page);
   await page.locator('#more-menu > summary').click();
   await page.locator('#packs-button').click();
@@ -145,7 +206,10 @@ try {
   await context.unroute(`${stack.baseUrl}/assets/**`);
 
   // A launch saved inside the area: the next sync, which opening the app starts, stores its point forecast.
-  await page.evaluate(launch => localStorage.setItem('preview-favorite-sites', JSON.stringify([launch])), LAUNCH);
+  await page.evaluate(launch => {
+    localStorage.setItem('av.packs.network', 'any');
+    localStorage.setItem('preview-favorite-sites', JSON.stringify([launch]));
+  }, LAUNCH);
   await page.reload();
   await presented(page);
   const launchStored = () => page.evaluate<boolean>(`(async () => {

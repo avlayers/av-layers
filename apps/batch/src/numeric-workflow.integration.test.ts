@@ -22,7 +22,7 @@ vi.mock('@av/contracts/models', async importOriginal => {
 vi.mock('./providers.js', async importOriginal => ({ ...await importOriginal<typeof import('./providers.js')>(), getForecastProvider: () => overrides.provider }));
 vi.mock('./coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('./coverage.js')>(), loadCoverage: async () => overrides.mask }));
 vi.mock('./whole-domain/coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('./whole-domain/coverage.js')>(), loadBundledFineCoverage: async () => overrides.fine }));
-vi.mock('./raster-pool.js', async importOriginal => ({ ...await importOriginal<typeof import('./raster-pool.js')>(), rasterWorkerCount: () => 0 }));
+vi.mock('./ts-worker.js', async importOriginal => ({ ...await importOriginal<typeof import('./ts-worker.js')>(), deriveWorkerCount: () => 0 }));
 
 it('publishes opted-in sharded numeric data and serves its retained HTTP chunk', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-numeric-workflow-')), store = new PublicationStore();
@@ -265,7 +265,7 @@ it.each([
   } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
 }, 120_000);
 
-it('renders the sharded raster fallback below the numeric detail zoom', async () => {
+it('preserves fine coverage zoom in numeric shards', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-numeric-coarse-')), store = new PublicationStore();
   try {
     const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], maxNativeZoom: 2 }, source = fixtureProvider().provider;
@@ -282,15 +282,12 @@ it('renders the sharded raster fallback below the numeric detail zoom', async ()
     overrides.product = configured; overrides.provider = provider; overrides.mask = zoomed;
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
     const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
-    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards: 2, store, numericWind: true, coarseRaster: true, wholeDomain });
-    expect(plan.coarseRaster).toBe(true);
+    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask: zoomed, provider, shards: 2, store, numericWind: true, wholeDomain });
     for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask: zoomed, provider, store });
     const manifest = JSON.parse(await readFile(await finalizeBuild({ out: root, plan, product: configured, mask: zoomed, provider, store }), 'utf8'));
     const fine = manifest.surfaces.find((surface: { kind: string }) => surface.kind === 'fine');
     expect(manifest.mapData).toBeDefined();
     expect(fine.coverage.maxZoom).toBe(2);
-    expect(manifest.artifacts.length).toBeGreaterThan(0);
-    expect(manifest.artifacts.every((artifact: { maxZoom?: number }) => artifact.maxZoom === 0)).toBe(true);
-    expect(manifest.metrics.capacity.rasterMaxZoom).toBe(0);
+    expect(manifest.artifacts).toEqual([]);
   } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
 }, 120_000);

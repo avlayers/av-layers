@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixtureManifestV5, rasterFreeManifest } from '../../../tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
-  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, RASTER_FALLBACK_ZOOM_DROP, rasterZoomFor, layerRasterMaxZoom, type ManifestV5 } from './index.js';
+  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, layerRasterMaxZoom, type ManifestV5 } from './index.js';
 import * as z from './zod.ts';
 
 it('requires advertised precipitation support when API and rollback verify a frame receipt', () => {
@@ -140,9 +140,6 @@ describe('v5 forecast publications', () => {
     // A reader built before the field existed: the same artifact schema without maxZoom drops it and admits the build.
     const legacyArtifact = z.object({ layer: z.string(), frame: z.string(), tilesKey: z.string(), tilesSha256: z.string() });
     expect(legacyArtifact.parse(coarse.artifacts[0])).not.toHaveProperty('maxZoom');
-    expect(rasterZoomFor(10, true)).toBe(10 - RASTER_FALLBACK_ZOOM_DROP);
-    expect(rasterZoomFor(1, true)).toBe(0);
-    expect(rasterZoomFor(10, false)).toBe(10);
   });
 
   it('admits a fine-only lift product', () => {

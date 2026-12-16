@@ -1,5 +1,6 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
-import type { PinnedBuild, UnitSystem } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
+import { precipWindowHours, type PinnedBuild, type UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
@@ -7,7 +8,7 @@ import { LIGHTNING_MODELS } from '@av/contracts/model-options';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_POINTS, BOLT_RIM, LIGHTNING_BOLT_PX, LIGHTNING_DIAMOND_PX, LIGHTNING_RIM_PX } from '../sky/bolt-shape';
 import type { AltitudeReference } from '../../layers/registry';
-import { liftLayerFor } from '../../layers/registry';
+import { isLiftLayer, liftLayerFor } from '../../layers/registry';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
@@ -19,10 +20,12 @@ import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-m
 
 interface DockProps {
   readonly build: PinnedBuild | null;
+  readonly frame: string | null;
   readonly layer: LayerId | null;
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
   readonly cloudsVisible: boolean;
+  readonly coarseClouds?: boolean;
   readonly rainVisible: boolean;
   readonly isobarsVisible: boolean;
   /** What the convergence lines over another field show, or why they cannot draw; null without lines. */
@@ -61,14 +64,16 @@ interface ResolvedDockProps extends DockProps {
 }
 
 function ReferenceToggle(props: {
+  layer: LayerId | null;
   reference: AltitudeReference;
   referenceOff: string | null;
   disabled: boolean;
   onReference: (reference: AltitudeReference) => void;
   onPrepareLayer: (layer: 'lift' | LayerId) => void;
 }) {
+  const prepareLift = (reference: AltitudeReference) => { if (props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); };
   return (
-    <div id="reference" class="reference" role="group" aria-label="Lift reference" hidden={props.referenceOff !== null}>
+    <div id="reference" class="reference" role="group" aria-label="Altitude reference" hidden={props.referenceOff !== null}>
       {(['agl', 'msl'] as const).map(reference => (
         <button
           key={reference}
@@ -77,9 +82,9 @@ function ReferenceToggle(props: {
           class="ref"
           aria-pressed={props.reference === reference}
           disabled={props.disabled}
-          onPointerEnter={() => props.onPrepareLayer(liftLayerFor(reference))}
-          onFocus={() => props.onPrepareLayer(liftLayerFor(reference))}
-          onPointerDown={() => props.onPrepareLayer(liftLayerFor(reference))}
+          onPointerEnter={() => prepareLift(reference)}
+          onFocus={() => prepareLift(reference)}
+          onPointerDown={() => prepareLift(reference)}
           onClick={() => props.onReference(reference)}
         >{reference.toUpperCase()}</button>
       ))}
@@ -121,10 +126,30 @@ function ContourChip(props: { tier: keyof typeof CLOUD_CONTOUR_STROKE; color: st
   );
 }
 
+function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
+  readonly label: string;
+  readonly windowH: number | null;
+  readonly windowTag: string | undefined;
+} {
+  const activeFrame = build && frameId ? build.manifest.frames.find(f => f.id === frameId) ?? null : null;
+  const windowH = build && activeFrame ? precipWindowHours(build, activeFrame) : null;
+  if (windowH == null) return { label: 'Precip', windowH: null, windowTag: undefined };
+  if (windowH === 0) return { label: 'Precip · instant', windowH: 0, windowTag: 'instant' };
+  const rounded = Math.round(windowH * 10) / 10;
+  const h = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const outlook = windowH > 1 && build !== null && activeFrame !== null && !renderedFrames(build.manifest).some(f => f.id === activeFrame.id);
+  return {
+    label: outlook ? `Precip · ${h}h outlook mean` : `Precip · ${h}h mean`,
+    windowH,
+    windowTag: outlook ? `${h}h-outlook` : `${h}h`,
+  };
+}
+
 function LayerKeyBody(props: ResolvedDockProps) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
   const rainStops = themeOption(props.theme).rainLegend;
+  const precip = precipLegendMeta(props.build, props.frame);
   // Products that can mark model lightning key both storm symbols, larger.
   const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
@@ -135,6 +160,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
         <div class="capsule-popover-row">
           <span class="lift-units">{props.unitLabel}</span>
           <ReferenceToggle
+            layer={props.layer}
             reference={props.reference}
             referenceOff={props.referenceOff}
             disabled={props.disabled}
@@ -188,7 +214,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
         <div class="mini-scale-block">
           {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
               low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}
-          <p class="mini-scale-label">Cloud</p>
+          <p class="mini-scale-label">Cloud{props.coarseClouds ? ' · coarse' : ''}</p>
           <div class="mini-scale-row">
             {/* A ramp without numbers: only the lines carry cover percentages. */}
             <span class="mini-chip" role="img" aria-label="Less to more cloud">
@@ -203,15 +229,20 @@ function LayerKeyBody(props: ResolvedDockProps) {
         </div>
       ) : null}
       {props.rainVisible ? (
-        <div class="mini-scale-block">
-          <p class="mini-scale-label">Rain</p>
+        <div class="mini-scale-block" data-precip-window={precip.windowTag}>
+          <p class="mini-scale-label">{precip.label}</p>
           <div class="mini-scale-row">
-            {rainStops.map(stop => (
-              <span key={stop.label} class="mini-chip">
-                <i style={{ '--swatch-bg': stop.color }} />
-                {stop.label}
-              </span>
-            ))}
+            {rainStops.map(stop => {
+              const label = precip.windowH != null && precip.windowH > 1 && stop.label === '8+ mm/h'
+                ? `8+ mm/h (${Math.round(8 * precip.windowH)}+ mm / ${Math.round(precip.windowH)}h)`
+                : stop.label;
+              return (
+                <span key={stop.label} class="mini-chip">
+                  <i style={{ '--swatch-bg': stop.color }} />
+                  {label}
+                </span>
+              );
+            })}
             <span class="mini-chip" data-lightning={lightning ? '' : undefined}>
               <svg class="mini-bolt" viewBox="0 0 1 1" aria-hidden="true" style={{ '--swatch-bg': BOLT_FILL, '--swatch-ink': BOLT_RIM }}><polygon points={BOLT_SVG} /></svg>
               Storm
@@ -267,7 +298,7 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
         </details>
         {(
           // Both references stay visible with the active one filled, so it reads as a two-way switch; off the Lift field it stays, dimmed.
-          <div class="capsule-ref-seg" role="group" aria-label="Lift reference">
+          <div class="capsule-ref-seg" role="group" aria-label="Altitude reference">
             {props.referenceOff ? <span id="reference-off" class="sr-only">{props.referenceOff}</span> : null}
             {(['agl', 'msl'] as const).map(reference => (
               <button
@@ -278,10 +309,10 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
                 aria-disabled={props.referenceOff ? 'true' : undefined}
                 aria-describedby={props.referenceOff ? 'reference-off' : undefined}
                 disabled={props.disabled}
-                title={props.referenceOff ?? (reference === 'agl' ? 'Lift above ground level' : 'Lift above mean sea level')}
-                onPointerEnter={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onFocus={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
-                onPointerDown={() => { if (!props.referenceOff) props.onPrepareLayer(liftLayerFor(reference)); }}
+                title={props.referenceOff ?? (reference === 'agl' ? 'Above ground level (A)' : 'Above mean sea level (A)')}
+                onPointerEnter={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onFocus={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
+                onPointerDown={() => { if (!props.referenceOff && props.layer !== null && isLiftLayer(props.layer)) props.onPrepareLayer(liftLayerFor(reference)); }}
                 onClick={() => { if (props.referenceOff) props.onHint?.(props.referenceOff); else if (props.reference !== reference) props.onReference(reference); }}
               >{reference.toUpperCase()}</button>
             ))}
@@ -337,8 +368,8 @@ function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (
   return (
     <div class="day-views" role="group" aria-label="Windgram days" hidden={props.hidden}>
       {DAY_VIEWS.map(view => (
-        <button key={view.mode} type="button" class="day-view" aria-pressed={props.mode === view.mode} onClick={() => props.onMode?.(view.mode)}>
-          <Glyph id={view.glyph} width={view.glyph === 'day' ? 9 : 13} height={11} />{view.label}
+        <button key={view.mode} type="button" class="day-view" aria-label={view.label} data-short={view.mode} aria-pressed={props.mode === view.mode} onClick={() => props.onMode?.(view.mode)}>
+          <Glyph id={view.glyph} width={view.glyph === 'day' ? 9 : 13} height={11} /><span>{view.label}</span>
         </button>
       ))}
     </div>
@@ -350,14 +381,17 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
+  const windActive = intent.windVisible && store.view.wind.value.supported;
+  const refOff = referenceOff(intent.customLayer, windActive, typeof intent.windHeight === 'number');
   const props: DockProps = {
-    build: displayed?.build ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
-    liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
+    build: displayed?.build ?? null, frame: displayed?.frame ?? forecast.selectedFrame ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
+    liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: notes.field || cloudNote, drawsNothing: !notes.field && !!cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units, reference: intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference,
-    referenceOff: referenceOff(intent.customLayer),
+    fieldNote: notes.field || cloudNote, drawsNothing: !notes.field && !!cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
+    reference: refOff !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference,
+    referenceOff: refOff,
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
     scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: overlayStatus(store.view).frameStatus, quality: overlay.quality ?? 'none',
     onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,

@@ -3,11 +3,12 @@ import { LAYER_IDS, layerSurface, renderedLayers, type LayerId } from './layers.
 import { layerDescriptorSchema, layerIdSchema, paletteSchema, sampleStatusSchema } from './layer-schemas.js';
 import { methodDescriptorSchema, methodIdSchema } from './method-schemas.js';
 import { gridSchema, sameGrid } from './grid-schema.js';
-import { CELL_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, MAX_SAMPLE_VALUES, MAX_RETAINED_BUILDS, MAX_NATIVE_ZOOM, PROFILE_PACK_FORMAT, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, MAX_PROFILE_LEVELS } from './format.js';
-import { MAX_JSON_CONTAINER_ENTRIES, MAX_PROVENANCE_BYTES } from './json.js';
+import { CELL_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, MAX_SAMPLE_VALUES, MAX_NATIVE_ZOOM, PROFILE_PACK_FORMAT, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, MAX_PROFILE_LEVELS } from './format.js';
+import { MAX_JSON_CONTAINER_ENTRIES } from './json.js';
+import { frameSchema, hasLatestBuild, key, mapDataReferenceSchema, modelIdSchema, pointerFields, retainedBuildSchema, rolledBackFromSchema, sha256, timestamp } from './publication-fields.js';
 
-export const modelIdSchema = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,63}$/));
-export type ModelId = z.infer<typeof modelIdSchema>;
+export { buildIdSchema, frameSchema, modelIdSchema, type ModelId } from './publication-fields.js';
+export * from './publication-storage.js';
 
 export const descriptorSchema = z.object({
   layers: z.record(z.string(), layerDescriptorSchema), palettes: z.array(paletteSchema).check(z.minLength(1), z.maxLength(16)),
@@ -29,10 +30,6 @@ export const recipeIdentitySchema = z.object({
   source: z.object({ modelFamily: modelIdSchema, configurationId: z.string().check(z.minLength(1)), domainId: z.string().check(z.minLength(1)) }),
   sourceRevision: z.string().check(z.minLength(1), z.maxLength(128)), sourceDirty: z.boolean(), lockHash: z.string().check(z.regex(/^[a-f0-9]{64}$/))
 });
-const timestamp = z.iso.datetime();
-const key = z.string().check(z.minLength(1));
-const sha256 = z.string().check(z.regex(/^[a-f0-9]{64}$/));
-export const frameSchema = z.object({ id: key, validTime: timestamp, intervalStart: timestamp, intervalEnd: timestamp });
 /**
  * `maxZoom` is the archive's highest zoom when it stops below its surface's coverage zoom: builds with
  * numeric map-data keep only a coarse raster fallback. Older clients strip the field and keep working.
@@ -55,24 +52,7 @@ const publicationShape = {
   }), palettes: z.array(key).check(z.minLength(1)), metrics: z.record(z.string(), z.unknown())
 };
 
-const provenanceIdentity = { model: modelIdSchema, buildId: key, cycle: timestamp };
-const provenanceDescription = { ...provenanceIdentity, provider: z.optional(z.string().check(z.minLength(1), z.maxLength(256))), temporalApproximation: z.optional(z.string().check(z.maxLength(2048))) };
-export const provenanceFrameReferenceSchema = z.strictObject({ hour: z.number().check(z.int(), z.positive()), frame: key, key,
-  bytes: z.number().check(z.int(), z.positive(), z.lte(MAX_PROVENANCE_BYTES)), sha256 });
-export type ProvenanceFrameReference = z.infer<typeof provenanceFrameReferenceSchema>;
-export const frameProvenanceSchema = z.strictObject({ version: z.literal(1), ...provenanceIdentity,
-  frame: frameSchema, hour: z.number().check(z.int(), z.positive()), intervals: z.unknown(), receipt: z.unknown() });
-export const provenanceSchema = z.strictObject({
-  version: z.literal(2), ...provenanceDescription,
-  frames: z.array(provenanceFrameReferenceSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES))
-});
-const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
-const pointerSchema = <T extends typeof retainedBuildSchema>(retained: T) => z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
-  retained: z.array(retained).check(z.minLength(1), z.maxLength(MAX_RETAINED_BUILDS)) }).check(z.refine(p => p.retained.some(b => b.buildId === p.latestBuildId), { message: 'latest build must be retained' }));
-export const modelPointerSchema = pointerSchema(retainedBuildSchema);
-const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
-export const storedModelPointerSchema = pointerSchema(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) }));
-export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
+export const modelPointerSchema = z.object({ ...pointerFields(retainedBuildSchema), rolledBackFrom: rolledBackFromSchema }).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
 // Per-second ages are optional so the API can drop them and answer a warm `latest` or catalog with 304 (roadmap #401).
 const freshnessSchema = z.object({
   ageSeconds: z.optional(z.number()),
@@ -119,9 +99,7 @@ const surfaceV5Schema = z.strictObject({
   }))
 });
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
-/** Zoom levels a build with numeric map-data drops from its raster lift fallback; each level dropped removes about three quarters of the tiles. */
-export const RASTER_FALLBACK_ZOOM_DROP = 2;
-/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; planners read it to choose a coarse raster, and deploy ships only current main, which serves it. */
+/** The API bounds retained raster tiles by artifact `maxZoom`. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /**
  * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast publishes when the deployed API
@@ -129,19 +107,9 @@ export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
  * (`manifest-format-3`) when a stored-format change would make an older API misread a build; publication-format.test.ts says when.
  * Deployed APIs keep advertising prior names so a rolling publish can finish against either revision.
  */
-export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-2';
+export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-3';
 /** Prior `/healthz` capability names a deployed API still lists while older publishers and clients catch up. */
-export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', MANIFEST_FORMAT_CAPABILITY] as const;
-/** `/healthz`. Publishers parse it loosely: builds on either side of a deploy read the other revision's API. */
-export const healthSchema = z.object({
-  ok: z.boolean(), deploymentId: z.optional(z.string()), capabilities: z.optional(z.array(z.string())),
-  readers: z.optional(z.record(z.string(), z.string()))
-});
-export type Health = z.infer<typeof healthSchema>;
-/** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
-export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
-  return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;
-}
+export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', 'manifest-format-2', MANIFEST_FORMAT_CAPABILITY] as const;
 /** The highest zoom of a layer's raster archives: the coverage zoom, or the coarse zoom every archive of the layer records. */
 export function layerRasterMaxZoom(manifest: Pick<ManifestV5, 'surfaces' | 'artifacts'>, layer: LayerId): number {
   const surface = manifest.surfaces.find(item => item.layers.includes(layer));
@@ -201,6 +169,8 @@ const catalogModelSchema = z.object({
   latest: z.optional(z.string()),
   /** The build `latest` serves, so a client can tell a same-cycle correction from the build it holds. */
   latestBuildId: z.optional(z.string()),
+  /** Build IDs displaced by contiguous trailing rollbacks to `latestBuildId`, omitted after a newer publish. */
+  rolledBackFrom: rolledBackFromSchema,
   cycle: z.optional(z.string()),
   expiresAt: z.optional(z.string()),
   surfaces: z.optional(sampleResponseV5Schema.shape.surfaces),
@@ -367,48 +337,6 @@ export function getProvenanceReference(
     throw new Error('Invalid provenance reference');
   }
   return { key: source.provenanceKey, sha256: digest.data };
-}
-
-export function parseProvenance(
-  raw: unknown,
-  manifest: Pick<ManifestV5, 'model' | 'buildId' | 'cycle'> & Partial<Pick<ManifestV5, 'frames'>>
-): z.infer<typeof provenanceSchema> {
-  const provenance = provenanceSchema.parse(raw);
-  if (provenance.model !== manifest.model || provenance.buildId !== manifest.buildId || provenance.cycle !== manifest.cycle) {
-    throw new Error('Provenance does not match manifest');
-  }
-  if (manifest.frames && provenance.frames.length !== manifest.frames.length) throw new Error('Incomplete provenance frames');
-  for (const [index, reference] of provenance.frames.entries()) {
-    const frame = manifest.frames?.[index];
-    if (reference.frame !== `f${String(reference.hour).padStart(3, '0')}`
-        || reference.key !== `builds/${manifest.model}/${manifest.buildId}/provenance/${reference.frame}.json`
-        || (index > 0 && reference.hour <= provenance.frames[index - 1]!.hour)
-        || (frame && (reference.frame !== frame.id || Date.parse(frame.validTime) !== Date.parse(manifest.cycle) + reference.hour * 3_600_000))) {
-      throw new Error('Invalid provenance frame reference');
-    }
-  }
-  return provenance;
-}
-
-export function parseFrameProvenance(raw: unknown, identity: Pick<ManifestV5, 'model' | 'buildId' | 'cycle'> & Partial<Pick<ManifestV5, 'layers'>>, frame: ManifestV5['frames'][number]) {
-  const value = frameProvenanceSchema.parse(raw);
-  const requiresPrecipitation = identity.layers?.includes('precip-rate') || (value.intervals as { precipitationWindow?: unknown } | null)?.precipitationWindow !== undefined;
-  if (value.model !== identity.model || value.buildId !== identity.buildId || value.cycle !== identity.cycle
-      || value.frame.id !== frame.id || value.frame.validTime !== frame.validTime || value.frame.intervalStart !== frame.intervalStart || value.frame.intervalEnd !== frame.intervalEnd
-      || Date.parse(frame.validTime) !== Date.parse(identity.cycle) + value.hour * 3_600_000
-      || !matchesFrameIntervals(value.intervals, frame, requiresPrecipitation)) {
-    throw new Error('Provenance frame does not match manifest');
-  }
-  return value;
-}
-
-export function matchesFrameIntervals(intervals: unknown, frame: ManifestV5['frames'][number], requiresPrecipitation: boolean): boolean {
-  if (!intervals || typeof intervals !== 'object') return false;
-  const value = intervals as { profileTime?: unknown; fluxWindow?: { start?: unknown; end?: unknown }; precipitationWindow?: { start?: unknown; end?: unknown } };
-  const sameInstant = (value: unknown, expected: string): boolean => typeof value === 'string' && Date.parse(value) === Date.parse(expected);
-  return sameInstant(value.profileTime, frame.validTime)
-    && sameInstant(value.fluxWindow?.start, frame.intervalStart) && sameInstant(value.fluxWindow?.end, frame.intervalEnd)
-    && (!requiresPrecipitation || (sameInstant(value.precipitationWindow?.start, frame.intervalStart) && sameInstant(value.precipitationWindow?.end, frame.intervalEnd)));
 }
 
 export function computeFreshness(

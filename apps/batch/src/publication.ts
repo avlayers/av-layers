@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
-import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
+import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_ACTIVATIONS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, renderedLayers, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type PointerActivation, type StoredModelPointer } from '@av/contracts';
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
@@ -20,10 +20,10 @@ const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buil
   && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
-const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
+export const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
 export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 const MAX_UPLOAD_RESERVED_BYTES = 2 * MAX_UPLOAD_ARTIFACT_BYTES;
-const SMOKE_VERIFY_RESERVE_MS = 60_000;
+export const SMOKE_VERIFY_RESERVE_MS = 60_000;
 
 export function buildIdTime(id: string): number {
   if (!safeId(id)) throw new Error('Invalid build ID');
@@ -65,7 +65,44 @@ export function assertUsefulHorizon(manifest: Pick<ManifestV5, 'model' | 'cycle'
   }
 }
 
-export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; receiptsOnly?: boolean; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number } }): Promise<void> {
+export interface RecordedActivation { readonly epoch: number; readonly activation: PointerActivation }
+
+function nextActivationState(
+  current: StoredModelPointer | null,
+  transition: { kind: 'publish' | 'rollback'; buildId: string; cycle: string; intentAt: string }
+): { epoch: number; nextSeq: number; activations: PointerActivation[]; activation: PointerActivation } {
+  const epoch = current?.epoch ?? 1;
+  const existing = current?.activations ?? [];
+  const maxExisting = existing.reduce((max, item) => Math.max(max, item.seq), 0);
+  const seq = Math.max(current?.nextSeq ?? 1, maxExisting + 1);
+  const prevMs = existing[0] ? Date.parse(existing[0].intentAt) : Number.NEGATIVE_INFINITY;
+  const clampedIntentMs = Math.max(Date.parse(transition.intentAt), Number.isFinite(prevMs) ? prevMs : Number.NEGATIVE_INFINITY);
+  const activation: PointerActivation = {
+    seq,
+    kind: transition.kind,
+    buildId: transition.buildId,
+    cycle: transition.cycle,
+    intentAt: new Date(clampedIntentMs).toISOString(),
+    ...(current?.latestBuildId ? { previousBuildId: current.latestBuildId } : {})
+  };
+  return { epoch, nextSeq: seq + 1, activations: [activation, ...existing].slice(0, MAX_POINTER_ACTIVATIONS), activation };
+}
+
+function existingActivation(pointer: StoredModelPointer | null, buildId: string, kind?: 'publish' | 'rollback'): RecordedActivation | undefined {
+  if (!pointer?.activations?.length) return undefined;
+  const match = pointer.activations.find(item => item.buildId === buildId && (kind === undefined || item.kind === kind));
+  return match ? { epoch: pointer.epoch ?? 1, activation: match } : undefined;
+}
+
+function matchesActivation(pointer: StoredModelPointer | null, target: PointerActivation): PointerActivation | undefined {
+  return pointer?.activations?.find(item =>
+    item.seq === target.seq && item.kind === target.kind && item.buildId === target.buildId && item.intentAt === target.intentAt
+  );
+}
+
+type Preflight = (manifest: ManifestV5, entry: RetainedBuild, digest: string) => Promise<void>;
+
+export async function publish(store: ObjectStorage, root: string, raw: unknown, options: { authority: PublicationAuthority; preflight?: Preflight; allowSameCycle?: boolean; now?: () => number; signal?: AbortSignal; validated?: ValidatedBuild; receiptsOnly?: boolean; deadlineAt?: string; committedOnly?: boolean; publishNumericWind?: boolean; timings?: { r2UploadWallMs?: number; casCommitWallMs?: number }; onActivation?: (recorded: RecordedActivation) => void }): Promise<void> {
   const now = options.now ?? Date.now, manifest = manifestV5Schema.parse(raw);
   if (options.validated) assertValidatedBuild(root, manifest, options.validated, options.receiptsOnly ? store : undefined);
   assertAuthority(options.authority, manifest.model);
@@ -74,6 +111,9 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   const existing = captured.pointer?.retained.find(item => item.buildId === manifest.buildId);
   if ((!existing && Boolean(manifest.mapData) !== Boolean(options.publishNumericWind)) || (options.publishNumericWind === false && (manifest.mapData || existing?.mapData))) {
     throw new Error('Manifest numeric wind declaration mismatch');
+  }
+  if (renderedLayers(manifest.layers, manifest.descriptors.layers).length === 0 && renderedFrames(manifest).length > 0 && (!manifest.mapData || options.publishNumericWind === false || (!existing && !options.publishNumericWind))) {
+    throw new Error('Builds without rendered raster layers require numeric map-data');
   }
   let numeric = options.publishNumericWind && !options.receiptsOnly ? await localWindData(root, manifest, options.signal) : null;
   let numericReceipts: ObjectReceipt[] = [], receiptObjects: ObjectReceipt[] | undefined;
@@ -160,21 +200,33 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
     const current = (await readPointer(store, manifest.model, options.signal)).pointer;
     if (current?.latestBuildId !== manifest.buildId || !sameRetained(current.retained.find(item => item.buildId === manifest.buildId), { ...entry, mapData: existing.mapData })) throw new Error('Committed latest build changed during validation');
     if (options.timings) options.timings.casCommitWallMs = 0;
+    const prior = existingActivation(current, manifest.buildId, 'publish');
+    if (prior) options.onActivation?.(prior);
     return;
   }
   check();
   const deadline = options.deadlineAt === undefined ? Date.parse(manifest.createdAt) + BUILD_BUDGETS.elapsedMs : Date.parse(options.deadlineAt);
   if (!isForecastPlanDeadline(manifest.createdAt, deadline)) throw new Error('Invalid publication deadline');
   if (now() > deadline - SMOKE_VERIFY_RESERVE_MS) throw new Error('Build exceeds pre-publication deadline');
+  if (options.preflight) {
+    await options.preflight(manifest, entry, sha256(content));
+    check();
+    if (now() > deadline - SMOKE_VERIFY_RESERVE_MS) throw new Error('Build exceeds pre-publication deadline after preflight');
+  }
   retained.unshift(entry);
+  const state = nextActivationState(captured.pointer, { kind: 'publish', buildId: manifest.buildId, cycle: manifest.cycle, intentAt: new Date(now()).toISOString() });
   const casStarted = Date.now();
-  try { await casPointer(store, manifest.model, { version: 1, model: manifest.model, latestBuildId: manifest.buildId, retained }, captured.etag); }
-  catch (error) {
+  try {
+    await casPointer(store, manifest.model, { version: 1, model: manifest.model, latestBuildId: manifest.buildId, retained, epoch: state.epoch, nextSeq: state.nextSeq, activations: state.activations }, captured.etag);
+    options.onActivation?.({ epoch: state.epoch, activation: state.activation });
+  } catch (error) {
     // Cancellation/network failure after CAS is ambiguous. Read the authority before reporting failure.
     const reconciled = await readPointer(store, manifest.model);
     if (!reconciled.pointer?.retained.some(item => sameRetained(item, entry))) throw error;
     const committed = await store.get(key, undefined, MAX_MANIFEST_BYTES);
     if (!committed || !Buffer.from(committed.bytes).equals(content)) throw error;
+    const recorded = existingActivation(reconciled.pointer, manifest.buildId, 'publish') ?? { epoch: state.epoch, activation: state.activation };
+    options.onActivation?.(recorded);
   } finally { if (options.timings) options.timings.casCommitWallMs = Date.now() - casStarted; }
 }
 
@@ -249,13 +301,20 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
 }
 
 const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
+const ROLLBACK_CAS_ATTEMPTS = 3;
 
-export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void } = {}): Promise<void> {
+export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; guard?: RecordedActivation & { etag: string }; preflight?: Preflight; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void; onActivation?: (recorded: RecordedActivation) => void } = {}): Promise<void> {
   const started = Date.now(), check = (): void => options.signal?.throwIfAborted();
   check();
   modelIdSchema.parse(model);
   assertAuthority(authority, model);
   const captured = await readPointer(store, model, options.signal), pointer = captured.pointer;
+  const guard = options.guard;
+  if (guard && (captured.etag !== guard.etag || !guard.etag || pointer?.epoch !== guard.epoch ||
+    pointer.latestBuildId !== guard.activation.buildId || pointer.activations?.[0]?.seq !== guard.activation.seq ||
+    pointer.activations[0].kind !== 'publish' || pointer.activations[0].previousBuildId !== target)) {
+    throw new Error('Failed activation changed before recovery');
+  }
   const retained = pointer?.retained.find(item => item.buildId === target && Date.parse(item.expiresAt) > now);
   if (!pointer || !retained || retained.manifestKey !== manifestKey(model, target)) throw new Error('Rollback target is not retained and unexpired');
   check();
@@ -286,19 +345,49 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.mapData && (!retained.mapData || retained.mapData.sha256 !== manifest.mapData.sha256 || retained.mapData.bytes !== manifest.mapData.bytes)) throw new Error('Rollback wind identity mismatch');
   const windRef = retained.mapData ?? manifest.mapData;
   if (windRef) await verifyRemoteWind(store, manifest, windRef, options.signal);
+  await options.preflight?.(manifest, retained, sha256(object.bytes));
   // Verification can take minutes: recheck both bars at the time of the pointer write.
-  const elapsed = Date.now() - started;
-  if (Date.parse(retained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
-  if (lastUsable <= now + elapsed) throw new Error('Rollback target fell under 10 minutes of map hours during verification');
+  const checkBars = (targetRetained: RetainedBuild): void => {
+    const elapsed = Date.now() - started;
+    if (Date.parse(targetRetained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
+    if (lastUsable <= now + elapsed) throw new Error('Rollback target fell under 10 minutes of map hours during verification');
+  };
+  checkBars(retained);
   check();
   options.onPointerOutcome?.('unconfirmed'); // Persist intent before a request whose response may be lost.
-  try { await casPointer(store, model, { ...pointer, latestBuildId: target }, captured.etag); }
-  catch (error) {
-    // Never let cancellation suppress authoritative reconciliation after a possible commit.
-    const reconciled = await readPointer(store, model);
-    if (reconciled.pointer?.latestBuildId !== target || !reconciled.pointer.retained.some(item => sameRetained(item, retained))) throw error;
+  let current: { pointer: StoredModelPointer; etag?: string } = { pointer, etag: captured.etag };
+  for (let attempt = 1; attempt <= ROLLBACK_CAS_ATTEMPTS; attempt++) {
+    const state = nextActivationState(current.pointer, { kind: 'rollback', buildId: target, cycle: retained.cycle, intentAt: new Date(now + (Date.now() - started)).toISOString() });
+    try { await casPointer(store, model, { ...current.pointer, latestBuildId: target, epoch: state.epoch, nextSeq: state.nextSeq, activations: state.activations }, current.etag); }
+    catch (error) {
+      // Never let cancellation suppress authoritative reconciliation after a possible commit.
+      const reconciled = await readPointer(store, model);
+      const matched = matchesActivation(reconciled.pointer, state.activation);
+      if (matched && (!guard || (reconciled.pointer?.latestBuildId === target && reconciled.pointer.epoch === state.epoch
+        && reconciled.pointer.activations?.[0]?.seq === matched.seq)) && reconciled.pointer?.retained.some(item => sameRetained(item, retained))) {
+        options.onPointerOutcome?.('confirmed');
+        options.onActivation?.({ epoch: reconciled.pointer.epoch ?? state.epoch, activation: matched });
+        return;
+      }
+      if (!guard && attempt < ROLLBACK_CAS_ATTEMPTS && reconciled.etag !== current.etag) {
+        check();
+        const currentRetained = reconciled.pointer?.retained.find(item => sameRetained(item, retained));
+        if (!reconciled.pointer || !currentRetained) throw new Error('Rollback target is not retained and unexpired');
+        checkBars(currentRetained);
+        current = { pointer: reconciled.pointer, etag: reconciled.etag };
+        continue;
+      }
+      throw error;
+    }
+    const verified = await readPointer(store, model);
+    const verifiedMatch = matchesActivation(verified.pointer, state.activation);
+    if (verified.pointer?.latestBuildId !== target || !verifiedMatch || !verified.pointer.retained.some(item => sameRetained(item, retained))) {
+      throw new Error('Rollback pointer readback mismatch');
+    }
+    options.onPointerOutcome?.('confirmed');
+    options.onActivation?.({ epoch: verified.pointer.epoch ?? state.epoch, activation: verifiedMatch });
+    return;
   }
-  options.onPointerOutcome?.('confirmed');
 }
 
 const REMOTE_WIND_CONCURRENCY = 4;
@@ -344,6 +433,10 @@ async function verifyRemoteHash(store: ObjectStorage, key: string, expectedHash:
   if (!head || !Number.isSafeInteger(head.size) || head.size < 1 || head.size > maxBytes || (expectedBytes !== undefined && head.size !== expectedBytes) || (requireMetadata && head.metadata?.sha256 !== expectedHash)) throw new Error(`Remote object missing or invalid size or metadata: ${key}`);
   if (await hashRemoteObject(store, key, head, signal) !== expectedHash) throw new Error(`Remote object corrupt: ${key}`);
 }
+
+/** An unreferenced build whose id and every object are at least `RETENTION_DAYS` old, the `builds/` bucket lock. */
+export const cleanupEligible = (id: string, objects: readonly { lastModified: Date }[], protectedIds: ReadonlySet<string>, cutoff: number): boolean =>
+  !protectedIds.has(id) && buildIdTime(id) <= cutoff && objects.every(object => object.lastModified.getTime() <= cutoff);
 
 interface CleanupObjects { objects: number; knownBytes: number; unknownSizeObjects: number }
 export interface CleanupSummary {
@@ -403,7 +496,7 @@ export async function cleanup(store: ObjectStorage, model: ModelId, authority: P
       const deletes: string[] = [];
       summary.eligible ??= emptyCleanupObjects();
       for (const [id, group] of groups) {
-        if (!protectedIds.has(id) && buildIdTime(id) <= cutoff && group.every(object => object.lastModified.getTime() <= cutoff)) {
+        if (cleanupEligible(id, group, protectedIds, cutoff)) {
           for (const object of group) { deletes.push(object.key); countCleanupObject(summary.eligible, object); }
         }
       }

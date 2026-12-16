@@ -7,7 +7,7 @@ import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
 vi.mock('maplibre-gl', () => ({ addProtocol: (_scheme: string, handler: typeof protocol.handler) => { protocol.handler = handler; } }));
-vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7', AIRSPACE_MIN_ZOOM: 8 }));
+vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7', AIRSPACE_MIN_ZOOM: 7 }));
 
 /** A style as an ordered list of layer ids, with MapLibre's insert-before semantics. */
 function fakeMap(ids: string[]) {
@@ -44,6 +44,71 @@ async function shown(ids = BASEMAP) {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+/** Evaluates the subset of MapLibre expressions used by `airspace-layer.ts`. */
+function evalExpr(expr: unknown, zoom: number, props: Record<string, unknown>): unknown {
+  if (!Array.isArray(expr)) return expr;
+  const [op, ...rest] = expr;
+  const ev = (e: unknown) => evalExpr(e, zoom, props);
+  switch (op) {
+    case 'zoom': return zoom;
+    case 'geometry-type': return 'Polygon';
+    case 'get': return props[rest[0] as string];
+    case 'literal': return rest[0];
+    case 'to-string': return String(ev(rest[0]) ?? '');
+    case 'upcase': return String(ev(rest[0])).toUpperCase();
+    case 'slice': return String(ev(rest[0])).slice(ev(rest[1]) as number, rest[2] === undefined ? undefined : ev(rest[2]) as number);
+    case 'in': {
+      const needle = ev(rest[0]), haystack = ev(rest[1]);
+      return Array.isArray(haystack) ? haystack.includes(needle) : String(haystack).includes(String(needle));
+    }
+    case '==': return ev(rest[0]) === ev(rest[1]);
+    case '<=': return (ev(rest[0]) as number) <= (ev(rest[1]) as number);
+    case '!=': return ev(rest[0]) !== ev(rest[1]);
+    case '!': return !ev(rest[0]);
+    case 'all': return rest.every(e => Boolean(ev(e)));
+    case 'any': return rest.some(e => Boolean(ev(e)));
+    case '*': return (ev(rest[0]) as number) * (ev(rest[1]) as number);
+    case 'min': return Math.min(...rest.map(e => ev(e) as number));
+    case 'case': {
+      for (let i = 0; i < rest.length - 1; i += 2) if (ev(rest[i])) return ev(rest[i + 1]);
+      return ev(rest[rest.length - 1]);
+    }
+    case 'match': {
+      const value = ev(rest[0]);
+      for (let i = 1; i < rest.length - 1; i += 2) {
+        const label = rest[i];
+        if (Array.isArray(label) ? label.includes(value) : label === value) return ev(rest[i + 1]);
+      }
+      return ev(rest[rest.length - 1]);
+    }
+    case 'step': {
+      const input = ev(rest[0]) as number;
+      let out = rest[1];
+      for (let i = 2; i < rest.length; i += 2) {
+        if (input >= (rest[i] as number)) out = rest[i + 1];
+        else break;
+      }
+      return ev(out);
+    }
+    case 'interpolate': {
+      const [curve, inputExpr, ...stops] = rest;
+      const input = ev(inputExpr) as number;
+      const base = Array.isArray(curve) && curve[0] === 'exponential' ? (curve[1] as number) : 1;
+      if (input <= (stops[0] as number)) return ev(stops[1]);
+      for (let i = 0; i < stops.length - 2; i += 2) {
+        const x0 = stops[i] as number, x1 = stops[i + 2] as number;
+        if (input <= x1) {
+          const y0 = ev(stops[i + 1]) as number, y1 = ev(stops[i + 3]) as number;
+          const t = base === 1 ? (input - x0) / (x1 - x0) : (base ** (input - x0) - 1) / (base ** (x1 - x0) - 1);
+          return y0 + t * (y1 - y0);
+        }
+      }
+      return ev(stops[stops.length - 1]);
+    }
+    default: throw new Error(`Unsupported expression op: ${String(op)}`);
+  }
+}
+
 describe('AirspaceChannel', () => {
   it('loads nothing until the switch is on', async () => {
     const map = fakeMap(BASEMAP), channel = new AirspaceChannel(map as unknown as Map);
@@ -74,10 +139,99 @@ describe('AirspaceChannel', () => {
     expect(map.sources['av-airspace']).toMatchObject({ minzoom: 7, maxzoom: 7, attribution: expect.stringContaining('(CC BY-NC 4.0), 2026-12-14') });
   });
 
-  it('tints no MATZ, and areas other than no-go, caution and ground-up only from z10', async () => {
+  it('tints no MATZ, and gates overview layers to z7 and quiet bands / labels to z10', async () => {
     const { map } = await shown(), notice = JSON.stringify(['!=', ['get', 'k'], 'notice']);
     for (const id of ['av-airspace-band', 'av-airspace-band-quiet']) expect(JSON.stringify(map.specs[id]!.filter)).toContain(notice);
-    expect([map.specs['av-airspace-band']!.minzoom, map.specs['av-airspace-band-quiet']!.minzoom]).toEqual([8, 10]);
+    expect([
+      map.specs['av-airspace-band']!.minzoom,
+      map.specs['av-airspace-edge']!.minzoom,
+      map.specs['av-airspace-dash']!.minzoom,
+      map.specs['av-airspace-band-quiet']!.minzoom,
+      map.specs['av-airspace-line-label']!.minzoom,
+      map.specs['av-airspace-point-label']!.minzoom
+    ]).toEqual([7, 7, 7, 10, 10, 10]);
+  });
+
+  it('excludes legacy NZ CFZ polygons and routes legacy NZ MBZ polygons to dash', async () => {
+    const { map } = await shown();
+    const matches = (id: string, props: Record<string, unknown>) => Boolean(evalExpr(map.specs[id]!.filter, 10, props));
+    const cfz = { k: 'ctl', c: 'B', n: 'NZC776 QUEENSTOWN CFZ', f: '0 ft GND', lo: 0 };
+    const cfzLower = { k: 'ctl', c: 'B', n: 'nzc776 queenstown cfz', f: '0 ft GND', lo: 0 };
+    const mbz = { k: 'ctl', c: 'A', n: 'NZB978 WANAKA MBZ', f: '0 ft GND', lo: 0 };
+    const mbzLower = { k: 'ctl', c: 'A', n: 'nzb978 wanaka mbz', f: '0 ft GND', lo: 0 };
+    const missingName = { k: 'ctl', c: 'B', f: '0 ft GND', lo: 0 };
+    const nonStringName = { k: 'ctl', c: 'A', n: null, f: '0 ft GND', lo: 0 };
+    const cta = { k: 'ctl', c: 'C', n: 'NZA742 QUEENSTOWN CTA', f: '6500 ft MSL', lo: 1981 };
+    for (const id of ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edge', 'av-airspace-dash']) {
+      expect(matches(id, cfz)).toBe(false);
+      expect(matches(id, cfzLower)).toBe(false);
+    }
+    expect(matches('av-airspace-edge', mbz)).toBe(false);
+    expect(matches('av-airspace-dash', mbz)).toBe(true);
+    expect(matches('av-airspace-band', mbz)).toBe(true);
+    expect(matches('av-airspace-edge', mbzLower)).toBe(false);
+    expect(matches('av-airspace-dash', mbzLower)).toBe(true);
+    expect(matches('av-airspace-edge', missingName)).toBe(true);
+    expect(matches('av-airspace-dash', missingName)).toBe(false);
+    expect(matches('av-airspace-edge', nonStringName)).toBe(true);
+    expect(matches('av-airspace-dash', nonStringName)).toBe(false);
+    expect(matches('av-airspace-edge', cta)).toBe(true);
+    expect(matches('av-airspace-dash', cta)).toBe(false);
+  });
+
+  it('uses overview styling at z7 while preserving exact z8+ band widths, edge widths and opacities', async () => {
+    const { map } = await shown();
+    const bandPaint = map.specs['av-airspace-band']!.paint as Record<string, unknown>;
+    const edgePaint = map.specs['av-airspace-edge']!.paint as Record<string, unknown>;
+    const dashPaint = map.specs['av-airspace-dash']!.paint as Record<string, unknown>;
+    expect(dashPaint['line-width']).toEqual(edgePaint['line-width']);
+    expect(dashPaint['line-opacity']).toEqual(edgePaint['line-opacity']);
+
+    const large = { r: 100_000 }, tiny = { r: 500 };
+    // Band width: z7 = 2 px, z8+ anchored at 8 (3, 4.5, 6, 7.5, 9), half offset, and capped by inscribed radius.
+    expect(evalExpr(bandPaint['line-width'], 7, large)).toBeCloseTo(2, 6);
+    expect(evalExpr(bandPaint['line-offset'], 7, large)).toBeCloseTo(1, 6);
+    expect(evalExpr(bandPaint['line-width'], 8, large)).toBeCloseTo(3, 6);
+    expect(evalExpr(bandPaint['line-width'], 9, large)).toBeCloseTo(4.5, 6);
+    expect(evalExpr(bandPaint['line-width'], 10, large)).toBeCloseTo(6, 6);
+    expect(evalExpr(bandPaint['line-width'], 12, large)).toBeCloseTo(9, 6);
+    expect(evalExpr(bandPaint['line-width'], 7, tiny) as number).toBeLessThan(2);
+
+    const strongCtl = { k: 'ctl', lo: 1500 };
+    const strongRadio = { k: 'radio', lo: 0 };
+    const strongNogo = { k: 'nogo', lo: 0 };
+    const strongDanger = { k: 'danger', lo: 1000 };
+    const strongNotice = { k: 'notice', lo: 0 };
+    const highCtl = { k: 'ctl', lo: 4000 };
+
+    // Edge width: lighter at z7 (0.75 / 1.0 loud), unchanged at z8 (0.9 / 1.2 loud / 0.8 subdued) and z12 (1.6 / 0.8).
+    expect(evalExpr(edgePaint['line-width'], 7, strongCtl)).toBeCloseTo(0.75, 6);
+    expect(evalExpr(edgePaint['line-width'], 7, strongRadio)).toBeCloseTo(0.75, 6);
+    expect(evalExpr(edgePaint['line-width'], 7, strongNogo)).toBeCloseTo(1.0, 6);
+    expect(evalExpr(edgePaint['line-width'], 7, strongDanger)).toBeCloseTo(1.0, 6);
+    expect(evalExpr(edgePaint['line-width'], 8, strongCtl)).toBeCloseTo(0.9, 6);
+    expect(evalExpr(edgePaint['line-width'], 8, strongNogo)).toBeCloseTo(1.2, 6);
+    expect(evalExpr(edgePaint['line-width'], 8, strongNotice)).toBeCloseTo(0.8, 6);
+    expect(evalExpr(edgePaint['line-width'], 8, highCtl)).toBeCloseTo(0.8, 6);
+    expect(evalExpr(edgePaint['line-width'], 12, strongCtl)).toBeCloseTo(1.6, 6);
+    expect(evalExpr(edgePaint['line-width'], 12, strongNotice)).toBeCloseTo(0.8, 6);
+    expect(evalExpr(edgePaint['line-width'], 12, highCtl)).toBeCloseTo(0.8, 6);
+
+    // Edge opacity: below z8 only strong non-notice draws; from z8+ strong = 1, notice = 0.7, high-floor = 0.35.
+    for (const z of [7, 7.9]) {
+      expect(evalExpr(edgePaint['line-opacity'], z, strongCtl)).toBe(1);
+      expect(evalExpr(edgePaint['line-opacity'], z, strongRadio)).toBe(1);
+      expect(evalExpr(edgePaint['line-opacity'], z, strongNogo)).toBe(1);
+      expect(evalExpr(edgePaint['line-opacity'], z, strongDanger)).toBe(1);
+      expect(evalExpr(edgePaint['line-opacity'], z, strongNotice)).toBe(0);
+      expect(evalExpr(edgePaint['line-opacity'], z, highCtl)).toBe(0);
+    }
+    for (const z of [8, 10]) {
+      expect(evalExpr(edgePaint['line-opacity'], z, strongCtl)).toBe(1);
+      expect(evalExpr(edgePaint['line-opacity'], z, strongNogo)).toBe(1);
+      expect(evalExpr(edgePaint['line-opacity'], z, strongNotice)).toBe(0.7);
+      expect(evalExpr(edgePaint['line-opacity'], z, highCtl)).toBe(0.35);
+    }
   });
 
   it('draws over weather contours installed before it', async () => {
@@ -143,11 +297,16 @@ describe('AirspaceChannel', () => {
     bounds = { getWest: () => 6, getSouth: () => 45.5, getEast: () => 6.5, getNorth: () => 46 };
     const setTiles = vi.fn();
     (map.sources['av-airspace'] as Record<string, unknown>).setTiles = setTiles;
-    // Zoomed out past the airspace, there is nothing to retry.
-    zoom = 7;
+    // Zoomed out past the airspace (z6), failure notice and retry stay inert; both engage at z7.
+    const fireMoveEnd = () => map.on.mock.calls.filter(([event]) => event === 'moveend').forEach(([, handler]) => (handler as () => void)());
+    zoom = 6;
+    fireMoveEnd();
+    expect(heard).toEqual([true, false]);
     channel.retry();
     expect(setTiles).not.toHaveBeenCalled();
-    zoom = 9;
+    zoom = 7;
+    fireMoveEnd();
+    expect(heard).toEqual([true, false, true]);
     channel.retry();
     expect(setTiles).toHaveBeenCalledWith(['av-airspace://{z}/{x}/{y}']);
     up = true;

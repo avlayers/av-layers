@@ -1,25 +1,36 @@
 import { expect, it, vi } from 'vitest';
-import { deviceAnswered, DEVICE_HEADER, discoveryFetch } from './discovery';
-import { meteredNetwork } from './network';
+import { autoDownload, constrainedNetwork, onNetworkChange } from './network';
 
 const nav = (connection: object) => ({ connection }) as unknown as Navigator;
 
-it('waits for the pilot on a constrained or cellular link only', () => {
-  expect(meteredNetwork(nav({ type: 'cellular' }))).toBe(true);
-  expect(meteredNetwork(nav({ saveData: true }))).toBe(true);
-  expect(meteredNetwork(nav({ type: 'wifi', effectiveType: '4g' }))).toBe(false);
-  expect(meteredNetwork(nav({}))).toBe(false);
+it('only trusts an explicit Wi-Fi type by default, and honours manual and constrained links', () => {
+  for (const link of [{}, { type: 'cellular' }, { effectiveType: '4g' }]) {
+    expect(autoDownload('wifi', nav(link))).toBe(false);
+    expect(autoDownload('any', nav(link))).toBe(true);
+  }
+  const wifi = nav({ type: 'wifi' });
+  expect(autoDownload('wifi', wifi)).toBe(true);
+  expect(autoDownload('manual', wifi)).toBe(false);
+  for (const link of [{ saveData: true }, { effectiveType: '2g' }]) expect(autoDownload('any', nav(link))).toBe(false);
+  expect(autoDownload('any', { onLine: false } as Navigator)).toBe(false);
 });
 
-it('notes whether the API or the device answered forecast discovery, and nothing else', async () => {
-  const answer = (device: boolean) => vi.stubGlobal('fetch', async () => new Response('{}', { headers: device ? { [DEVICE_HEADER]: '1' } : {} }));
-  answer(true);
-  await discoveryFetch('https://api.test/v1/models/gfs/latest?expand=manifest');
-  expect(deviceAnswered).toBe(true);
-  answer(false);
-  await discoveryFetch('https://api.test/v1/models/gfs/runs/b/data/f/fine/1');
-  expect(deviceAnswered).toBe(true);
-  await discoveryFetch('https://api.test/v1/catalog');
-  expect(deviceAnswered).toBe(false);
-  vi.unstubAllGlobals();
+it('detects Save-Data and 2G connections as constrained', () => {
+  expect(constrainedNetwork(nav({ saveData: true }))).toBe(true);
+  expect(constrainedNetwork(nav({ effectiveType: '2g' }))).toBe(true);
+  expect(constrainedNetwork(nav({ effectiveType: 'slow-2g' }))).toBe(true);
+  expect(constrainedNetwork(nav({ effectiveType: '4g', saveData: false }))).toBe(false);
+  expect(constrainedNetwork(nav({}))).toBe(false);
+});
+
+it('subscribes to and unsubscribes from navigator.connection change events', () => {
+  const connection = new EventTarget();
+  const listener = vi.fn();
+  const unsubscribe = onNetworkChange(listener, nav(connection));
+  connection.dispatchEvent(new Event('change'));
+  expect(listener).toHaveBeenCalledTimes(1);
+  unsubscribe();
+  connection.dispatchEvent(new Event('change'));
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(() => onNetworkChange(listener, nav({}))()).not.toThrow();
 });

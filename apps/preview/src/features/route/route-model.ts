@@ -1,11 +1,12 @@
-import type { UnitSystem } from '@av/client';
+export { distanceText } from '../../ui/distance';
 import { distanceM, lonNear } from '../map/mercator';
 
-/** A turnpoint; `name` is a launch's name when the point snapped to one. */
+/** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
 export interface Turnpoint {
   readonly lat: number;
   readonly lon: number;
   readonly name?: string;
+  readonly launchAltM?: number;
 }
 
 export const MAX_TURNPOINTS = 30;
@@ -62,43 +63,91 @@ export interface RouteSample {
   readonly frame: string | null;
 }
 
+/** A forecast frame along the route timeline; `stepMs` is its scheduled cadence (defaults to one hour). */
+export interface RouteFrame {
+  readonly id: string;
+  readonly validMs: number;
+  readonly stepMs?: number;
+}
+
+/** A contiguous distance span along a route flown at `speedMps` (m/s), or null when it makes no progress. */
+export interface SpeedSpan {
+  readonly startM: number;
+  readonly endM: number;
+  readonly speedMps: number | null;
+}
+
+/** Turnpoints within this distance (m) of an even sample or earlier turnpoint reuse one sample. */
+const TURNPOINT_DEDUPE_M = 50;
+
 /**
- * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus the
- * middle of any leg at least half that spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the frame nearest that time.
+ * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus
+ * interior turnpoints (deduplicated within 50 m of existing samples) and the middle of any leg at least half that
+ * spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the
+ * frame nearest that time.
  */
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
-  readonly frames: readonly { readonly id: string; readonly validMs: number }[];
+  readonly frames: readonly RouteFrame[];
   /** Each leg's ground speed (m/s), null where the pilot makes no progress; still air at `speedMps` where absent. The sample spacing stays the still-air one. */
   readonly legSpeedMps?: readonly (number | null)[];
+  /** Per-span ground speeds along the route, taking precedence over `legSpeedMps` for intermediate sample ETAs. */
+  readonly speedSpans?: readonly SpeedSpan[];
 }): RouteSample[] {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
   const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
   const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
   const along = Array.from({ length: count }, (_, i) => (length * i) / (count - 1));
+  // Interior turnpoints (bounded by MAX_TURNPOINTS) join the sample set so localized turnpoint hazards are never straddled.
+  const turnpoints: number[] = [];
+  for (const atM of cumulative.slice(1, Math.min(cumulative.length - 1, MAX_TURNPOINTS - 1))) {
+    if (atM > TURNPOINT_DEDUPE_M && length - atM > TURNPOINT_DEDUPE_M && !turnpoints.some(m => Math.abs(m - atM) <= TURNPOINT_DEDUPE_M)) {
+      turnpoints.push(atM);
+    }
+  }
+  const even = along.filter((atM, i) => i === 0 || i === count - 1 || !turnpoints.some(tp => Math.abs(tp - atM) <= TURNPOINT_DEDUPE_M));
   // A leg the even spacing steps over (a coarse grid's triangle) is read at its middle.
   const middles = cumulative.slice(1).flatMap((end, leg) => {
     const begin = cumulative[leg]!;
     return end - begin >= options.minSpacingM / 2 && !along.some(atM => atM > begin && atM < end) ? [(begin + end) / 2] : [];
   });
-  return [...along, ...middles].sort((a, b) => a - b).map(atM => {
-    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
+  return [...even, ...turnpoints, ...middles].sort((a, b) => a - b).map(atM => {
+    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps, options.speedSpans);
     return sampleAt(points, cumulative, atM, etaMs, nearestFrame(options.frames, etaMs));
   });
 }
 
 /** The sample `atM` along the route, read at `frame`: four decimals (about 11 m) keep request URLs identical between edits that leave a point in place. */
-export function sampleAt(points: readonly Turnpoint[], cumulative: readonly number[], atM: number, etaMs: number, frame: string | null): RouteSample {
+function sampleAt(points: readonly Turnpoint[], cumulative: readonly number[], atM: number, etaMs: number, frame: string | null): RouteSample {
   const at = pointAlong(points, cumulative, atM);
   return { atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame };
 }
 
 /**
- * Time (ms) to fly `atM` along a route with legs ending at `cumulative`, each at its `legSpeedMps` or `speedMps`;
- * Infinity once `atM` lies past the start of a leg with no progress (a null speed).
+ * Time (ms) to fly `atM` along a route: across `speedSpans` when given, else legs ending at `cumulative`, each at its
+ * `legSpeedMps` or `speedMps`; Infinity once `atM` lies past the start of a span or leg with no progress (a null speed).
  */
-export function flightMs(cumulative: readonly number[], atM: number, speedMps: number, legSpeedMps?: readonly (number | null)[]): number {
+export function flightMs(
+  cumulative: readonly number[],
+  atM: number,
+  speedMps: number,
+  legSpeedMps?: readonly (number | null)[],
+  speedSpans?: readonly SpeedSpan[]
+): number {
+  if (speedSpans?.length) {
+    let ms = 0, covered = 0;
+    for (const span of speedSpans) {
+      if (span.startM >= atM) break;
+      if (span.startM > covered) ms += (Math.min(atM, span.startM) - covered) / speedMps * 1000;
+      if (span.speedMps === null) return Infinity;
+      const end = Math.min(atM, span.endM);
+      if (end > span.startM) ms += (end - span.startM) / span.speedMps * 1000;
+      covered = Math.max(covered, end);
+    }
+    if (atM > covered) ms += (atM - covered) / speedMps * 1000;
+    return ms;
+  }
   if (!legSpeedMps) return atM / speedMps * 1000;
   let ms = 0;
   for (let leg = 0; leg + 1 < cumulative.length && cumulative[leg]! < atM; leg++) {
@@ -110,7 +159,23 @@ export function flightMs(cumulative: readonly number[], atM: number, speedMps: n
 }
 
 /** The time (ms) a pilot reaches `atM` along the route, between the samples' ETAs; null past a leg with no progress. */
-export function etaAt(samples: readonly RouteSample[], atM: number): number | null {
+export function etaAt(
+  samples: readonly RouteSample[],
+  atM: number,
+  speedSpans?: readonly SpeedSpan[],
+  startMs?: number,
+  stallAtM?: number | null
+): number | null {
+  if (speedSpans?.length && startMs !== undefined) {
+    if (atM < 0 || (stallAtM != null && atM >= stallAtM)) return null;
+    let ms = startMs;
+    for (const span of speedSpans) {
+      if (span.speedMps === null) return null;
+      if (atM <= span.endM) return ms + Math.max(0, atM - span.startM) / span.speedMps * 1000;
+      ms += (span.endM - span.startM) / span.speedMps * 1000;
+    }
+    return null;
+  }
   if (!samples.length) return null;
   let i = 0;
   while (i < samples.length - 1 && samples[i + 1]!.atM < atM) i++;
@@ -121,7 +186,23 @@ export function etaAt(samples: readonly RouteSample[], atM: number): number | nu
 }
 
 /** Where along the route (m) the pilot is at `ms`, or null outside the flight (or past where it stops progressing). */
-export function distanceAt(samples: readonly RouteSample[], ms: number): number | null {
+export function distanceAt(
+  samples: readonly RouteSample[],
+  ms: number,
+  speedSpans?: readonly SpeedSpan[],
+  startMs?: number
+): number | null {
+  if (speedSpans?.length && startMs !== undefined) {
+    if (ms < startMs) return null;
+    let t = startMs;
+    for (const span of speedSpans) {
+      if (span.speedMps === null || !(span.speedMps > 0)) return null;
+      const endMs = t + (span.endM - span.startM) / span.speedMps * 1000;
+      if (ms <= endMs) return span.startM + (ms - t) / 1000 * span.speedMps;
+      t = endMs;
+    }
+    return null;
+  }
   const first = samples[0], last = samples.findLast(sample => Number.isFinite(sample.etaMs));
   if (!first || !last || ms < first.etaMs || ms > last.etaMs) return null;
   let i = 0;
@@ -143,12 +224,44 @@ interface RouteRequest {
 export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
   read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps && read.buildId === shown.buildId;
 
-/** The frame within half an hour of `ms`; gaps and times outside that support stay unknown. */
-export function nearestFrame(frames: readonly { readonly id: string; readonly validMs: number }[], ms: number): string | null {
+const HOUR_MS = 3_600_000;
+
+/** One forecast frame's contiguous support interval `[startMs, endMs]` under `nearestFrame`. */
+export interface FrameInterval {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly id: string;
+}
+
+/** Contiguous support intervals of `nearestFrame(frames, ms)`, in chronological order. */
+export function frameIntervals(frames: readonly RouteFrame[]): FrameInterval[] {
+  const out: FrameInterval[] = [];
+  for (let i = 0; i < frames.length; i++) {
+    const cur = frames[i]!, prev = frames[i - 1], next = frames[i + 1];
+    const own = Math.max(HOUR_MS, cur.stepMs ?? HOUR_MS);
+    const after = Math.max(HOUR_MS, next?.stepMs ?? HOUR_MS);
+    const upperStep = next && after > own && next.validMs - cur.validMs <= after ? after : own;
+    const prevMid = prev ? (prev.validMs + cur.validMs) / 2 : -Infinity;
+    const nextMid = next ? (cur.validMs + next.validMs) / 2 : Infinity;
+    const startMs = Math.max(cur.validMs - own / 2, prevMid);
+    const endMs = Math.min(cur.validMs + upperStep / 2, nextMid);
+    if (startMs <= endMs) out.push({ startMs, endMs, id: cur.id });
+  }
+  return out;
+}
+
+/**
+ * The frame within half its scheduled step of `ms` (±30 min for hourly frames, ±90 min for scheduled 3-hourly frames);
+ * missing-frame gaps and times outside that support stay unknown.
+ */
+export function nearestFrame(frames: readonly RouteFrame[], ms: number): string | null {
   if (!frames.length || !Number.isFinite(ms)) return null;
-  let best = frames[0]!;
-  for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
-  return Math.abs(best.validMs - ms) <= 1_800_000 ? best.id : null;
+  let bestIndex = 0;
+  for (let i = 1; i < frames.length; i++) if (Math.abs(frames[i]!.validMs - ms) < Math.abs(frames[bestIndex]!.validMs - ms)) bestIndex = i;
+  const best = frames[bestIndex]!, next = frames[bestIndex + 1];
+  const own = Math.max(HOUR_MS, best.stepMs ?? HOUR_MS), after = Math.max(HOUR_MS, next?.stepMs ?? HOUR_MS);
+  const step = ms > best.validMs && next && after > own && next.validMs - best.validMs <= after ? after : own;
+  return Math.abs(best.validMs - ms) <= step / 2 ? best.id : null;
 }
 
 /** The component of a wind (blowing from `fromDeg`) along a course: positive is a tailwind. */
@@ -225,12 +338,6 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
     if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }
   }
   return points.filter((_, i) => keep[i]);
-}
-
-/** A distance as the planner shows it: one decimal under 100, whole above. */
-export function distanceText(m: number, units: UnitSystem): string {
-  const value = units === 'imperial' ? m / 1609.344 : m / 1000;
-  return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${units === 'imperial' ? 'mi' : 'km'}`;
 }
 
 /** The newest route first, without repeats, at most `max`. */

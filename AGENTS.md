@@ -33,6 +33,10 @@ tests, commands, comments, config, and UI.
   leaves them unreached. A comment records an obligation the code cannot state.
 - Preserve public contracts and forecast behavior during structural edits.
   Validate with the [root checks](README.md#development-checks).
+- Issue titles, priority/readiness/area/kind labels, and task templates live in
+  the [issue convention](docs/issues.md). Pick only unassigned `ready:llm`
+  issues with no linked PR, verify dependencies and anchors, and demote when
+  blocked.
 
 ## UI text
 

@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
-import { apart, fixOf, onScreen, type Fix, type FixStore } from './last-fix';
+import { apart, fixOf, formatFixAge, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -18,6 +18,8 @@ interface LocationControllerOptions {
   readonly isMapFailed: () => boolean;
   readonly fixes: FixStore;
   readonly now?: () => number;
+  /** Runs on `clear()` to drop companion location state (saved camera, recent places). */
+  readonly onClear?: () => void;
 }
 
 interface LocationController {
@@ -29,6 +31,8 @@ interface LocationController {
   position(answer: (fix: Fix | null) => void): void;
   /** Refreshes the last known fix in the background when location is already allowed, so the first tap jumps at once. */
   prime(): void;
+  /** Erases the stored fix and any companion saved location state, stopping in-flight lookups. */
+  clear(): void;
   reset(): void;
   dispose(): void;
 }
@@ -42,9 +46,11 @@ interface Attempt {
   timer: ReturnType<typeof setTimeout> | null;
   /** The best fix too wide to jump to at once. */
   held: Fix | null;
+  /** True while `held` is still the stored fix rather than a fresh coarse answer. */
+  heldFromStore: boolean;
+  /** The stored fix currently shown on screen until a fresh fix replaces it. */
+  storedShown: Fix | null;
   jumped: boolean;
-  /** Jumped to the stored fix before the device answered. */
-  fromStore: boolean;
   precise: boolean;
   error: GeolocationPositionError | null;
 }
@@ -107,17 +113,19 @@ export function createLocationController(options: LocationControllerOptions): Lo
     a.timer = null;
     if (attempt === a) attempt = null;
   };
+  const lastKnownLabel = (fix: Fix): string => `Last known location · ${formatFixAge(fix, now())}`;
   /** Every jump goes here, whatever set it off. */
-  const jump = (a: Attempt, at: Point): void => {
+  const jump = (a: Attempt, at: Point, stored: Fix | null = null): void => {
     a.jumped = true;
+    a.storedShown = stored;
     if (a.timer !== null) { clearTimeout(a.timer); a.timer = null; }
-    publish.busy(false); show('');
+    publish.busy(false); show(stored ? lastKnownLabel(stored) : '');
     present(at);
   };
   /** Once every request has answered: a held coarse fix jumps, or the attempt reports why it found nothing. */
   const settle = (a: Attempt): void => {
     if (a.pending > 0 || attempt !== a) return;
-    if (!a.jumped && a.held) jump(a, pointOf(a.held));
+    if (!a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
     else if (!a.jumped) { publish.busy(false); show(a.error ? LOCATE_MESSAGES(a.error) : 'Location unavailable', a.error?.message ?? ''); }
     stop(a);
   };
@@ -152,26 +160,28 @@ export function createLocationController(options: LocationControllerOptions): Lo
         a.precise = true;
         if (!a.jumped) jump(a, at);
         else {
+          if (a.storedShown) { a.storedShown = null; show(''); }
           const moveCamera = cameraAtTarget() && target !== null && beyondRefine(target.point, at);
           if (moveCamera) present(at); else pulse(at);
         }
       } else if (!a.precise && !a.jumped) {
         if (onScreen(fix) || now() - a.startedAt >= COARSE_WAIT_MS) jump(a, at);
-        else if (!a.held || fix.accuracy < a.held.accuracy) a.held = fix;
+        else if (!a.held || a.heldFromStore || fix.accuracy < a.held.accuracy) { a.held = fix; a.heldFromStore = false; }
       }
       done();
     };
     const failure = (error: GeolocationPositionError): void => {
       if (!live(a)) return;
       if (error.code === 1) {
+        const showingStore = a.storedShown !== null;
         stop(a);
-        if (!a.jumped) { publish.busy(false); show(LOCATE_MESSAGES(error), error.message); }
+        if (!a.jumped || showingStore) { publish.busy(false); show(LOCATE_MESSAGES(error), error.message); }
         return;
       }
-      // The stored fix stays on screen uncorrected: say so.
-      if (precise && a.fromStore) show('Last known location', error.message);
       a.error = precise || !a.error ? error : a.error;
-      if (precise && !a.jumped && a.held) jump(a, pointOf(a.held));
+      if (precise && !a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
+      // The stored fix stays on screen uncorrected: say so with its age.
+      if (precise && a.storedShown) show(lastKnownLabel(a.storedShown), error.message);
       done();
     };
     try {
@@ -187,24 +197,24 @@ export function createLocationController(options: LocationControllerOptions): Lo
     const running = attempt;
     if (running) {
       if (running.jumped && target) present(target.point);
-      else if (running.held) jump(running, pointOf(running.held));
+      else if (running.held) jump(running, pointOf(running.held), running.heldFromStore ? running.held : null);
       return;
     }
-    const a: Attempt = { startedAt: now(), pending: 0, timer: null, held: null, jumped: false, fromStore: false, precise: false, error: null };
+    const a: Attempt = { startedAt: now(), pending: 0, timer: null, held: null, heldFromStore: false, storedShown: null, jumped: false, precise: false, error: null };
     attempt = a;
     const stored = fixes.last();
     if (stored && onScreen(stored)) {
-      jump(a, pointOf(stored));
-      a.fromStore = true;
+      jump(a, pointOf(stored), stored);
       request(a, true);
     } else {
       // A wide stored fix stands in as the coarse answer until a better one comes.
       a.held = stored;
+      a.heldFromStore = stored !== null;
       publish.busy(true); show('Locating…');
       a.timer = setTimeout(() => {
         a.timer = null;
         if (!live(a)) return;
-        if (!a.jumped && a.held) jump(a, pointOf(a.held));
+        if (!a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
       }, COARSE_WAIT_MS);
       request(a, false);
       request(a, true);
@@ -241,6 +251,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
         askCoarse(() => {}, () => {});
       }).catch(() => { /* no permission state: the first tap asks */ });
     },
+    clear() { forget(); fixes.forget(); publish.busy(false); show(''); options.onClear?.(); },
     reset() { forget(); publish.busy(false); show(''); },
     dispose: forget
   };

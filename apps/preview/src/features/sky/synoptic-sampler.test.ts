@@ -130,4 +130,61 @@ describe('SynopticSampler warming', () => {
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every(call => call.signal.aborted)).toBe(true);
   });
+
+  it('replans warming for mslp-hpa alone while retaining already-cached frames', async () => {
+    const withMslp = {
+      ...hinted,
+      manifest: { ...hinted.manifest, layers: ['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa'] }
+    } as unknown as PinnedBuild;
+    const calls: { frames: string[]; layers: string[]; signal: AbortSignal; resolve: () => void }[] = [];
+    const api = {
+      samples: (_b: PinnedBuild, request: { points: unknown[]; frames: string[]; layers: string[]; signal: AbortSignal }) => new Promise(resolve => calls.push({
+        frames: request.frames,
+        layers: request.layers,
+        signal: request.signal,
+        resolve: () => resolve({
+          points: request.points.map(() => ({
+            sample: {
+              frames: request.frames.map(id => ({
+                id,
+                layers: {
+                  ...(request.layers.includes('cloud-cover-total') ? { 'cloud-cover-total': { status: 'valid', value: 50 } } : {}),
+                  ...(request.layers.includes('mslp-hpa') ? { 'mslp-hpa': { status: 'valid', value: 1016 } } : {})
+                }
+              }))
+            }
+          }))
+        })
+      }))
+    } as unknown as ApiClient;
+    const subject = new SynopticSampler(api);
+    subject.preferFrames(['f0', 'f1', 'f2', 'f3', 'f4', 'f5']);
+    subject.warmHorizon(withMslp, 'f0', view, { needClouds: true, needMslp: true });
+    await tick();
+    expect(calls.map(c => c.frames)).toEqual([['f1'], ['f2'], ['f3']]);
+    expect(calls[0]!.layers).toEqual(['cloud-cover-total', 'cloud-cover-low', 'mslp-hpa']);
+
+    // Land f1 in cache, then pause and replan for mslp-hpa alone (hiding clouds while isobars stays visible).
+    calls[0]!.resolve();
+    await tick();
+    subject.pauseWarming();
+    expect(calls.slice(1).every(c => c.signal.aborted)).toBe(true);
+    expect(subject.findCached(withMslp, 'f1', view, { needClouds: false, needMslp: true })?.hasMslp).toBe(true);
+
+    const beforeReplan = calls.length;
+    subject.warmHorizon(withMslp, 'f0', view, { needClouds: false, needMslp: true });
+    await tick();
+    const replanned = calls.slice(beforeReplan);
+    // f1 was retained in cache so pressure-only warming starts at f2 and asks only for mslp-hpa.
+    expect(replanned.map(c => c.frames)).toEqual([['f2'], ['f3'], ['f4']]);
+    expect(replanned.every(c => c.layers.length === 1 && c.layers[0] === 'mslp-hpa')).toBe(true);
+
+    // Calling warmHorizon with no needed channels pauses warming and starts zero new calls.
+    const beforeStop = calls.length;
+    subject.warmHorizon(withMslp, 'f0', view, { needClouds: false, needMslp: false });
+    for (const call of replanned) call.resolve();
+    await tick(); await tick();
+    expect(calls).toHaveLength(beforeStop);
+    expect(replanned.every(c => c.signal.aborted)).toBe(true);
+  });
 });

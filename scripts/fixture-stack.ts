@@ -18,9 +18,15 @@ interface FixtureData {
   readonly root: string;
   readonly persistTo: string;
   readonly model: string;
+  readonly buildId: string;
+  readonly frames: readonly { readonly id: string; readonly validTime: string }[];
   /** Epoch ms the fixture's cycle was generated from. */
   readonly now: number;
   dispose(): Promise<void>;
+}
+
+interface PrepareFixtureOptions {
+  readonly frameHours?: readonly number[];
 }
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -49,20 +55,23 @@ async function waitForHttp(url: string, deadlineMs: number): Promise<void> {
 }
 
 /** Generate and seed the offline fixture once, so several stacks can serve identical data. */
-export async function prepareFixtureData(): Promise<FixtureData> {
+export async function prepareFixtureData(options: PrepareFixtureOptions = {}): Promise<FixtureData> {
   const tempRoot = await mkdtemp(join(tmpdir(), 'av-fixture-'));
   const [{ OFFLINE_PRODUCT }, { generateOfflineFixture }, { seedLocalBuild }] = await Promise.all([
     import('@av/contracts/fixture-product'),
     import('./dev-fixture.js'),
     import('./sample-preview.js')
   ]);
+  const product = options.frameHours ? { ...OFFLINE_PRODUCT, frameHours: [...options.frameHours] } : OFFLINE_PRODUCT;
   const now = Date.now();
-  const manifestPath = await generateOfflineFixture(join(tempRoot, 'output'), now);
-  const seeded = await seedLocalBuild({ manifestPath, persistTo: join(tempRoot, 'state'), fixture: true, trustedProduct: OFFLINE_PRODUCT });
+  const manifestPath = await generateOfflineFixture(join(tempRoot, 'output'), now, options.frameHours);
+  const seeded = await seedLocalBuild({ manifestPath, persistTo: join(tempRoot, 'state'), fixture: true, trustedProduct: product });
   return {
     root: tempRoot,
     persistTo: seeded.persistTo,
     model: seeded.manifest.model,
+    buildId: seeded.manifest.buildId,
+    frames: seeded.manifest.frames.map(({ id, validTime }) => ({ id, validTime })),
     now,
     dispose: () => rm(tempRoot, { recursive: true, force: true })
   };

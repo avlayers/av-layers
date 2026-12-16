@@ -1,4 +1,4 @@
-import { formatAltitude, type UnitSystem } from '@av/client';
+import { formatAltitude, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -9,7 +9,7 @@ import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
 import { clockText, roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
-import { condition, CONDITION_COLOUR, conditionRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
+import { CONDITION_COLOUR, hazardRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 
@@ -37,6 +37,8 @@ export interface RouteActions {
   sheet(next: Sheet): void;
   /** Starts the route at frame `id`. */
   startAt(id: string): void;
+  /** Shifts an out-of-horizon departure to `ms` on `frame` after explicit pilot confirmation. */
+  shiftDeparture(ms: number, frame: string): void;
   close(): void;
   hint(text: string): void;
   /** Keeps or drops the route's offline pack. */
@@ -62,6 +64,8 @@ interface StripProps {
   /** Airspace along the route on the chart: the map's airspace switch. */
   readonly airspace: boolean;
   readonly timeZone: string;
+  /** True when the route's timezone lookup failed and fell back to UTC. */
+  readonly timeZoneFallback?: boolean;
   readonly drawing: boolean;
   /** Add mode: the aim is over the map. */
   readonly adding: boolean;
@@ -80,6 +84,10 @@ interface StripProps {
   readonly offlinePack?: PackState | null;
   /** The last read lost forecast or terrain tiles: the head offers to read again. */
   readonly failed?: 'forecast' | 'terrain' | null;
+  /** Coarsest scheduled frame cadence (hours) spanned by the route's samples; shown when > 1. */
+  readonly stepHours?: number;
+  /** Set when the asked departure lies outside the selected model's forecast horizon. */
+  readonly outOfHorizon?: { readonly askedMs: number; readonly suggested: { readonly frame: string; readonly ms: number } } | null;
   readonly actions: RouteActions;
 }
 
@@ -89,6 +97,13 @@ interface Hours {
   readonly hours: readonly { frame: string; hour: number; minute: number }[];
 }
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Short local date (`Apr 3`) on the clock of `timeZone`. */
+function shortDate(ms: number, timeZone: string): string {
+  const clock = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000);
+  return `${MONTHS[clock.getUTCMonth()]} ${clock.getUTCDate()}`;
+}
 
 /** A task carries every turnpoint's height. */
 const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
@@ -112,6 +127,11 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       const factor = verdict.factor === 'unknown' ? null : verdict.factor;
       return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: null, tone: 'hazard', label: (factor && HAZARD_WORD[factor]) ?? 'Hazard' };
     }
+    case 'parent-hazard': {
+      const factor = verdict.factor === 'unknown' ? null : verdict.factor;
+      const word = (factor && HAZARD_WORD[factor]) ?? 'Hazard';
+      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: verdict.model, tone: 'hazard', label: `${verdict.model} ${word}` };
+    }
     case 'headwind': case 'crosswind': {
       const head = verdict.kind === 'headwind', speed = `${displayedWindSpeed(Math.abs(verdict.mps), units) ?? 0}`;
       return { glyph: 'wind-mini', figure: head ? `−${speed}` : speed, tone: 'warn', label: `${head ? 'Head' : 'Cross'}wind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
@@ -123,9 +143,15 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       return shown < 0 ? { glyph: 'ground', figure, tone: 'below', label: `Ceiling ${formatAltitude(-shown, units)} below ground` }
         : { glyph: 'ground', figure, tone: 'warn', label: `Ceiling ${figure} above ground` };
     }
+    case 'unstable': return { glyph: 'parcel', figure: null, tone: 'warn', label: verdict.advisory === 'storm-risk' ? 'Storm risk' : 'Unstable air' };
+    case 'advisory': return { glyph: HAZARD_GLYPH[verdict.factor], figure: null, tone: 'warn', label: HAZARD_WORD[verdict.factor] };
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
     case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };
+    case 'unchecked': {
+      const figure = verdict.m !== null ? altitude(verdict.m) : null;
+      return { glyph: 'info', figure, tone: 'muted', label: figure ? `Incomplete · ${figure}` : 'Incomplete' };
+    }
     case 'ceiling': return { glyph: verdict.cloudBase ? 'clouds' : 'lift', figure: altitude(verdict.m), tone: 'good', label: `${verdict.cloudBase ? 'Cloud base' : 'Top of lift'} ${altitude(verdict.m)}` };
   }
 }
@@ -148,14 +174,28 @@ export function RouteStrip(props: StripProps) {
   // The arrival waits for the ground-speed read: until then it would be a still-air guess.
   // Without the forecast there is no arrival; one timed over a long stretch without forecast is rough (≈), and one
   // mostly without it is no arrival at all.
-  const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0;
-  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2, rough = !unknownEnd && roughArrival(unforecast, length ?? 0);
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd ? '—'
+  const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? fresh.unforecastM ?? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0;
+  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2;
+  const stalled = !!fresh && !fresh.pending && (fresh.stallAtM != null || fresh.legSpeedMps.includes(null));
+  const rough = !unknownEnd && !stalled && roughArrival(unforecast, length ?? 0);
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || stalled ? '—'
     : `${rough ? '≈' : ''}${clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)}`] : ['', ''];
+  const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
+  const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
   const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
   const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
-  // A read that failed has no verdict to give: its ↻ stands in the badge's place, next to the missing arrival.
-  const badge = fresh && props.verdict && props.failed !== 'forecast' ? verdictBadge(props.verdict, units) : null;
+  const knownHazard = props.verdict?.kind === 'hazard' || props.verdict?.kind === 'parent-hazard';
+  // A read that failed withholds non-hazard verdicts behind ↻, while keeping known hazards visible.
+  const badge = fresh && props.verdict && (props.failed !== 'forecast' || knownHazard) ? verdictBadge(props.verdict, units) : null;
+  const ooh = props.outOfHorizon ?? null;
+  const askedDate = ooh ? shortDate(ooh.askedMs, props.timeZone) : '';
+  const askedClock = ooh ? cardHour(ooh.askedMs, props.timeZone) : '';
+  const askedTz = ooh ? shortTimeZoneNameAt(ooh.askedMs, props.timeZone) : '';
+  const askedLabel = ooh ? `${askedDate} ${askedClock}${askedTz ? ` ${askedTz}` : ''}` : '';
+  const suggestedDate = ooh ? shortDate(ooh.suggested.ms, props.timeZone) : '';
+  const suggestedClock = ooh ? cardHour(ooh.suggested.ms, props.timeZone) : '';
+  const suggestedTz = ooh ? shortTimeZoneNameAt(ooh.suggested.ms, props.timeZone) : '';
+  const suggestedLabel = ooh ? `${suggestedDate} ${suggestedClock}${suggestedTz ? ` ${suggestedTz}` : ''}` : '';
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   // Recent routes are read and named only while ⋯ is open.
@@ -172,21 +212,32 @@ export function RouteStrip(props: StripProps) {
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} onScrub={actions.scrub} />
+          : ooh ? (
+            <div class="route-profile route-out-of-horizon" data-empty role="status">
+              <span class="route-ooh-label">{`${askedLabel} · Outside coverage`}</span>
+              <button type="button" class="route-ooh-action" onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>
+                {`Switch to ${suggestedLabel}`}
+              </button>
+            </div>
+          )
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}` : ''}${badge ? `, ${badge.label}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}{tzAbbr ? <span class="route-tz" data-fallback={props.timeZoneFallback ? '' : undefined} title={tzTitle}>{tzAbbr}</span> : null}</span> : null}
+          {fresh && (props.stepHours ?? 0) > 1 ? <span class="route-step" title={`${props.stepHours}-hourly frames`}>{`${props.stepHours}h step`}</span> : null}
           {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
               instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
           {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
             onClick={event => { event.stopPropagation(); actions.hint(badge.label); }}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+          {!badge && ooh ? <span class="route-verdict" data-tone="warn" title={`${askedLabel} outside coverage`}><Glyph id="warn" width={16} height={16} />{askedDate}</span> : null}
         </button>
+        {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedDate} ${suggestedClock}`}</button> : null}
         {fresh && props.failed ? <button type="button" class="route-tool route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={18} height={18} /></button> : null}
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
@@ -239,8 +290,7 @@ export function peekShape(profile: RouteProfile): { ground: string; hazards: [nu
   }
   close();
   if (!path) return null;
-  const hazards = conditionRuns(samples, values.map(value => condition(value, null) === 'hazard' ? 'hazard' : 'none'), length)
-    .filter(([, , kind]) => kind === 'hazard').map(([start, end]): [number, number] => [x(start), x(end)]);
+  const hazards = hazardRuns(samples, values, length, profile.hazardSpans, profile.parent).map(([start, end]): [number, number] => [x(start), x(end)]);
   return { ground: path, hazards };
 }
 
@@ -310,7 +360,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
           const hour = String(item.hour).padStart(2, '0'), time = `${hour}:${String(item.minute).padStart(2, '0')}`;
           return (
             <button key={item.frame} type="button" class="route-hour-chip" aria-pressed={item.frame === selected}
-              data-condition={met ?? undefined} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
+              aria-busy={met === undefined ? 'true' : undefined} data-condition={met} data-hazard={hazard && met !== 'hazard' ? '' : undefined} style={met && met !== 'none' ? { '--swatch-bg': CONDITION_COLOUR[met] } : undefined}
               aria-label={`Start ${time}${met && met !== 'none' ? `, ${CONDITION_WORD[met]}` : ''}${hazard && met !== 'hazard' ? ', hazard on part' : ''}`}
               onClick={() => onStart(item.frame)}>{item.minute ? time : hour}</button>
           );
@@ -319,7 +369,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
     </div>
   );
 }
-const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
+const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', advisory: 'weather advisory', weak: 'weak lift', good: 'workable lift' };
 
 /** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
 function Download({ actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {

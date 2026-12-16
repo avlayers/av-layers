@@ -9,12 +9,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL, MODEL_IDS } from '@av/contracts/models';
 import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
 import { MAX_FORECAST_SHARDS } from '@av/contracts';
+import * as maintenance from '../apps/batch/src/maintenance.js';
+import * as publication from '../apps/batch/src/publication.js';
+import * as storage from '../apps/batch/src/storage.js';
+import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
-import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -30,6 +35,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: vi.fn() }));
 vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
@@ -77,7 +83,9 @@ it('accepts explicit operations without ceremonial confirmation and rejects ambi
   const maintenance = { ...inputs, ACTION: 'rollback', BUILD_ID: '20261030T000000Z-00000000-0000-4000-8000-000000000000' };
   expect(() => validateOperationInputs('maintenance', maintenance)).not.toThrow();
   expect(() => validateOperationInputs('maintenance', { ...maintenance, ACTION: 'cleanup', BUILD_ID: '' })).not.toThrow();
-  for (const patch of [{ ACTION: 'unknown' }, { ACTION: 'cleanup' }, { MODEL: 'unknown' }, { MODEL: 'constructor' }, { TARGET_ENV: 'preview' }, { BUILD_ID: '../other' }]) expect(() => validateOperationInputs('maintenance', { ...maintenance, ...patch })).toThrow();
+  expect(() => validateOperationInputs('maintenance', { ...inputs, ACTION: 'report' })).not.toThrow();
+  expect(() => validateOperationInputs('maintenance', { ...maintenance, ACTION: 'report', BUILD_ID: '' })).not.toThrow();
+  for (const patch of [{ ACTION: 'unknown' }, { ACTION: 'cleanup' }, { ACTION: 'report' }, { MODEL: 'unknown' }, { MODEL: 'constructor' }, { TARGET_ENV: 'preview' }, { BUILD_ID: '../other' }]) expect(() => validateOperationInputs('maintenance', { ...maintenance, ...patch })).toThrow();
   expect(() => validateOperationInputs('forecast', { ...inputs, RESUME_RUN_ID: '123' })).not.toThrow();
   expect(() => validateOperationInputs('forecast', { ...inputs, RESUME_RUN_ID: '123; command' })).toThrow();
   expect(() => validateOperationInputs('bootstrap', inputs)).toThrow('Usage');
@@ -126,7 +134,7 @@ it('skips a push deploy that main moves past while the app builds, before wrangl
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   vi.mocked(spawn).mockClear();
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev' } })));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev', canonical_deployment: null } })));
   try {
     await expect(runOperation('deploy')).resolves.toBeUndefined();
     const commands = vi.mocked(spawn).mock.calls.map(([, args]) => (args as string[]).join(' '));
@@ -145,6 +153,47 @@ it.each(['forecast', 'maintenance'])(
     } finally { vi.unstubAllEnvs(); vi.mocked(assertCurrentMain).mockReset(); }
   }
 );
+
+it.each(['verified', 'failed', 'missing', 'slow', 'superseded', 'skipped'])('journals rollback serving checks through the command: %s', async outcome => {
+  const manifest = fixtureManifestV5(), { model, buildId, cycle, expiresAt } = manifest;
+  const activation = { kind: 'rollback' as const, seq: 2, buildId, cycle, intentAt: manifest.createdAt };
+  const manifestKey = `builds/${model}/${buildId}/manifest.json`;
+  const pointer = { version: 1, model, latestBuildId: buildId, epoch: 1, activations: [activation], retained: [{ buildId, cycle, expiresAt, manifestKey }] };
+  const dir = mkdtempSync(join(tmpdir(), 'av-rollback-')), receiptPath = join(dir, 'maintenance.json');
+  const put = vi.fn(), get = vi.fn(async (key: string) => {
+    if (key === manifestKey && outcome === 'missing') return null;
+    return { bytes: Buffer.from(JSON.stringify(key === manifestKey ? manifest : pointer)), etag: 'v1' };
+  });
+  stubEnv({ ...inputs, ...workflow, ACTION: 'rollback', MODEL: model, BUILD_ID: buildId, API_BASE_URL: outcome === 'skipped' ? undefined : base.API_BASE_URL });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(storage, 'r2Storage').mockReturnValue({ get, put, head: vi.fn(), list: vi.fn(), delete: vi.fn() });
+  const run = maintenance.maintenanceWorkflow;
+  vi.spyOn(maintenance, 'maintenanceWorkflow').mockImplementation(options => run({ ...options, receiptPath }));
+  vi.spyOn(publication, 'rollback').mockImplementation(async (_store, _model, _target, _authority, _now, options) => {
+    options!.onPointerOutcome!('confirmed');
+    options!.onActivation!({ epoch: 1, activation });
+  });
+  const probe = vi.mocked(verifyPublishedForecast).mockReset().mockImplementation(async () => {
+    if (outcome === 'slow') throw new ServingSlow('timeout');
+    if (outcome === 'superseded') pointer.epoch++;
+    if (outcome !== 'verified') throw new Error('decode failure');
+  });
+  try {
+    const command = runOperation('maintenance');
+    const failed = outcome === 'missing' || outcome === 'failed';
+    if (failed) await expect(command).rejects.toThrow(outcome === 'missing' ? 'manifest missing' : 'decode failure');
+    else await command;
+    expect(JSON.parse(readFileSync(receiptPath, 'utf8'))).toMatchObject({
+      status: failed ? 'failed' : 'complete', rollbackOutcome: 'confirmed', servingOutcome: failed ? 'failed' : outcome
+    });
+    expect(probe).toHaveBeenCalledTimes(['missing', 'skipped'].includes(outcome) ? 0 : 1);
+    expect(put).toHaveBeenCalledTimes(outcome === 'verified' ? 1 : 0);
+    if (outcome === 'slow' || outcome === 'superseded') expect(log).toHaveBeenCalledWith(expect.stringMatching(`^::warning::.*${outcome}`));
+  } finally {
+    vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 it('admits the series workflow and keeps the forecast publisher gate on forecast and maintenance', () => {
   const series = { ...workflow, MODEL: 'gfs', TARGET_ENV: 'staging', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast-series.yml@refs/heads/main' };
@@ -187,9 +236,11 @@ it('opens frozen shard storage after main advances using the validated plan and 
   stubEnv({ ...base, ...workflow, SHARD_ID: '1', RESUME_RUN_ID: undefined, FORECAST_SHARD_CREDENTIAL_KEY: shardEnv.FORECAST_SHARD_CREDENTIAL_KEY });
   for (const key of [...parentCredentials, ...namedKeys]) vi.stubEnv(key, undefined);
   vi.mocked(assertCurrentMain).mockReset().mockRejectedValue(new Error('superseded'));
+  vi.mocked(spawn).mockClear();
   try {
     await runOperation('forecast-shard');
     expect(assertCurrentMain).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
     expect(readBuildPlan).toHaveBeenCalledWith('output/plan.json');
     expect(runForecastShard).toHaveBeenCalledOnce();
     const [shard, store] = vi.mocked(runForecastShard).mock.calls[0]!;
@@ -291,9 +342,9 @@ it('reads the named BUCKET binding rather than the first binding', () => {
 });
 
 it('uses the authenticated canonical Pages hostname and rejects wrong destinations or branches', async () => {
-  const project = { name: pages, production_branch: 'main', subdomain: `${pages}-abc.pages.dev` };
+  const project = { name: pages, production_branch: 'main', subdomain: `${pages}-abc.pages.dev`, canonical_deployment: null };
   const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ success: true, result: project }));
-  expect(await verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).toEqual({ url: `https://${project.subdomain}` });
+  expect(await verifyPagesProduction(validateCiEnvironment(base, config), fetchImpl)).toEqual({ url: `https://${project.subdomain}`, id: null });
   expect(fetchImpl).toHaveBeenCalledWith(`https://api.cloudflare.com/client/v4/accounts/${account}/pages/projects/${pages}`, expect.objectContaining({ headers: { authorization: 'Bearer token' }, signal: expect.any(AbortSignal) }));
   const refusals: [Response, string][] = [
     ...[{ name: 'other' }, { production_branch: 'preview' }, { subdomain: 'evil.example' }, { subdomain: '../host.pages.dev' }]
@@ -306,12 +357,259 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
   }
 });
 
+describe('paired Worker and Pages release', () => {
+  const release = (first = false) => {
+    let worker: LiveWorker = first ? 'first-deploy' : { version: 'before' };
+    let id: string | null = first ? null : 'old', latest: { id: string; status: string; revision: string } | undefined;
+    const writes: string[] = [];
+    const steps = {
+      live: async () => worker, available: async () => new Map(),
+      pages: async () => ({ url: 'https://site.pages.dev', id, revision: id === 'new' ? 'revision' : undefined, latest }),
+      revision: async () => 'prior',
+      deploy: async () => { writes.push('worker'); worker = { version: 'candidate' }; return worker.version; },
+      verify: vi.fn(async () => {}),
+      compatible: vi.fn(async (_revision: string, _local: boolean) => {}),
+      promote: vi.fn(async () => { writes.push('pages'); id = 'new'; }),
+      verifyPages: vi.fn(async (_revision: string) => {}),
+      restore: vi.fn(async (target: string) => { writes.push('restore:' + target); id = target; }),
+      rollback: vi.fn(async (target: string) => { writes.push('rollback:' + target); worker = { version: target }; }),
+      superseded: vi.fn(async () => false), report: vi.fn(), retry: { retries: 0 }, againAfterMs: 0
+    };
+    return {
+      steps, writes, deploy: () => deployPair('production', 'revision', steps),
+      failure: () => { latest = { id: 'failed', status: 'failure', revision: 'revision' }; }, replace: (next: string | null = 'newer') => { id = next; },
+      replaceWorker: (next: LiveWorker = { version: 'newer' }) => { worker = next; }
+    };
+  };
+  it('runs each shell with the other API before promotion and records both deployments', async () => {
+    const { steps, deploy, writes } = release();
+    await expect(deploy()).resolves.toBe(true);
+    expect(steps.compatible.mock.calls).toEqual([['revision', true], ['prior', false]]);
+    expect(writes).toEqual(['worker', 'pages']);
+    expect(steps.report.mock.calls).toEqual([
+      ['before', 'old', { version: 'before' }, 'prior'], ['after', 'new', { version: 'candidate' }, 'revision']
+    ]);
+  });
+  it('stops an incompatible new shell before either write', async () => {
+    const { steps, deploy, writes } = release();
+    steps.compatible.mockRejectedValueOnce(new Error('catalog'));
+    await expect(deploy()).rejects.toThrow('catalog');
+    expect(writes).toEqual([]);
+  });
+  it('reverts just the Worker if the old shell cannot open a held run', async () => {
+    const { steps, deploy, writes } = release();
+    steps.compatible.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('held run'));
+    await expect(deploy()).rejects.toThrow('held run');
+    expect(writes).toEqual(['worker', 'rollback:before']);
+  });
+  it.each(['wrong revision', 'missing asset'])('restores Pages first on %s, checks both and still fails', async reason => {
+    const { steps, deploy, writes } = release();
+    steps.verifyPages.mockRejectedValueOnce(new Error(reason));
+    await expect(deploy()).rejects.toThrow(reason);
+    expect(writes).toEqual(['worker', 'pages', 'restore:old', 'rollback:before']);
+    expect(steps.verifyPages.mock.calls).toEqual([['revision'], ['prior']]);
+  });
+  it.each(['promoted', 'failed', 'unknown'])('reconciles a Pages timeout when %s', async status => {
+    const { steps, deploy, writes, failure } = release();
+    const promote = steps.promote.getMockImplementation()!;
+    steps.promote.mockImplementation(async () => {
+      if (status === 'promoted') await promote();
+      if (status === 'failed') failure();
+      throw new Error('timeout');
+    });
+    await expect(deploy()).rejects.toThrow('timeout');
+    expect(writes).toEqual(status === 'promoted' ? ['worker', 'pages', 'restore:old', 'rollback:before']
+      : status === 'failed' ? ['worker', 'rollback:before'] : ['worker']);
+  });
+  it('does not treat an earlier failure of the same revision as a terminal promotion', async () => {
+    const { steps, deploy, writes, failure } = release();
+    failure();
+    steps.promote.mockRejectedValueOnce(new Error('timeout'));
+    await expect(deploy()).rejects.toThrow('unresolved');
+    expect(writes).toEqual(['worker']);
+  });
+  it.each(['restore', 'newer Pages', 'newer Worker'])('keeps a compatible Worker on failed %s', async cause => {
+    const { steps, deploy, writes, replace, replaceWorker } = release();
+    steps.verifyPages.mockImplementationOnce(async () => {
+      if (cause === 'newer Pages') replace();
+      if (cause === 'newer Worker') replaceWorker();
+      throw new Error('timeout');
+    });
+    if (cause === 'restore') steps.restore.mockRejectedValueOnce(new Error('failed'));
+    await expect(deploy()).rejects.toThrow('unresolved');
+    expect(writes).toEqual(cause === 'newer Worker' ? ['worker', 'pages', 'restore:old'] : ['worker', 'pages']);
+    if (cause === 'newer Worker') expect(await steps.live()).toEqual({ version: 'newer' });
+  });
+  it('has no recovery target on first promotion', async () => {
+    const { steps, deploy, writes } = release(true);
+    steps.verifyPages.mockRejectedValueOnce(new Error('asset'));
+    await expect(deploy()).rejects.toThrow('no recovery target');
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('stops a superseded release without undoing the next deploy once live ownership moves', async () => {
+    const { steps, deploy, writes, replace } = release();
+    steps.verifyPages.mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+      replace();
+      throw new Error('timeout');
+    });
+    await expect(deploy()).resolves.toBe(false);
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('rolls back Pages and Worker and fails visibly when main advances without changing live ownership', async () => {
+    const { steps, deploy, writes } = release();
+    steps.verifyPages.mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+      throw new Error('timeout');
+    });
+    await expect(deploy()).rejects.toThrow('timeout');
+    expect(writes).toEqual(['worker', 'pages', 'restore:old', 'rollback:before']);
+  });
+  it('rolls back the Worker and fails visibly when verification fails after a new main commit leaves live ownership unchanged', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes } = release();
+      steps.verify.mockImplementation(async () => {
+        steps.superseded.mockResolvedValue(true);
+        throw new Error('lost gfs');
+      });
+      await expect(deploy()).rejects.toThrow('lost gfs');
+      expect(writes).toEqual(['worker', 'rollback:before']);
+      expect(await steps.live()).toEqual({ version: 'before' });
+    } finally { vi.restoreAllMocks(); }
+  });
+  it.each([true, false])('skips Worker rollback when a newer live owner is already active (superseded=%s)', async isSuperseded => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes, replaceWorker } = release();
+      steps.verify.mockImplementation(async () => {
+        if (isSuperseded) steps.superseded.mockResolvedValue(true);
+        replaceWorker();
+        throw new Error('lost gfs');
+      });
+      if (isSuperseded) await expect(deploy()).resolves.toBe(false);
+      else await expect(deploy()).rejects.toThrow('Deployment ownership changed');
+      expect(writes).toEqual(['worker']);
+      expect(await steps.live()).toEqual({ version: 'newer' });
+    } finally { vi.restoreAllMocks(); }
+  });
+  it.each(['rollback-error', 'unknown-live'])('fails visibly when Worker recovery cannot restore a healthy version after main advances (%s)', async cause => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes, replaceWorker } = release();
+      steps.verify.mockImplementation(async () => {
+        steps.superseded.mockResolvedValue(true);
+        if (cause === 'unknown-live') replaceWorker('unknown');
+        throw new Error('lost gfs');
+      });
+      if (cause === 'rollback-error') steps.rollback.mockRejectedValueOnce(new Error('healthz not ready'));
+      const thrown = await deploy().catch((caught: unknown) => caught);
+      expect(thrown).toBeInstanceOf(AggregateError);
+      expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual([
+        'lost gfs',
+        cause === 'rollback-error' ? 'healthz not ready' : 'Deployment ownership changed'
+      ]);
+      expect(writes).toEqual(['worker']);
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('does not treat an external revert to the prior Worker or prior Pages as a newer owner when superseded', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const workerRevert = release();
+      workerRevert.steps.verify.mockImplementation(async () => {
+        workerRevert.steps.superseded.mockResolvedValue(true);
+        workerRevert.replaceWorker({ version: 'before' });
+        throw new Error('lost gfs');
+      });
+      await expect(workerRevert.deploy()).rejects.toThrow('Deployment ownership changed');
+      expect(workerRevert.writes).toEqual(['worker']);
+
+      const pagesRevert = release();
+      pagesRevert.steps.verifyPages.mockImplementationOnce(async () => {
+        pagesRevert.steps.superseded.mockResolvedValue(true);
+        pagesRevert.replace('old');
+        throw new Error('timeout');
+      });
+      await expect(pagesRevert.deploy()).rejects.toThrow('unresolved');
+      expect(pagesRevert.writes).toEqual(['worker', 'pages']);
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('completes Pages promotion rather than exiting half-deployed when main advances after the Worker write', async () => {
+    const { steps, deploy, writes } = release();
+    steps.verify.mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+    });
+    await expect(deploy()).resolves.toBe(true);
+    expect(writes).toEqual(['worker', 'pages']);
+  });
+  it('rolls back the still-broken surface under split ownership without clobbering the newer surface', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const brokenWorker = release();
+      brokenWorker.steps.verify.mockImplementation(async () => {
+        brokenWorker.steps.superseded.mockResolvedValue(true);
+        brokenWorker.replace('newer');
+        throw new Error('lost gfs');
+      });
+      await expect(brokenWorker.deploy()).rejects.toThrow('lost gfs');
+      expect(brokenWorker.writes).toEqual(['worker', 'rollback:before']);
+      expect(await brokenWorker.steps.live()).toEqual({ version: 'before' });
+
+      const brokenPages = release();
+      brokenPages.steps.verifyPages.mockImplementationOnce(async () => {
+        brokenPages.steps.superseded.mockResolvedValue(true);
+        brokenPages.replaceWorker({ version: 'newer' });
+        throw new Error('bad asset');
+      });
+      await expect(brokenPages.deploy()).resolves.toBe(false);
+      expect(brokenPages.writes).toEqual(['worker', 'pages', 'restore:old']);
+      expect(await brokenPages.steps.live()).toEqual({ version: 'newer' });
+      expect((await brokenPages.steps.pages()).id).toBe('old');
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('preserves the original deployment error if superseded() throws during a replaced-owner check', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { steps, deploy, writes, replaceWorker } = release();
+      steps.verify.mockImplementation(async () => {
+        steps.superseded.mockRejectedValue(new Error('gh api timeout'));
+        replaceWorker();
+        throw new Error('lost gfs');
+      });
+      const thrown = await deploy().catch((caught: unknown) => caught);
+      expect(thrown).toBeInstanceOf(AggregateError);
+      expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'Deployment ownership changed']);
+      expect(writes).toEqual(['worker']);
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('skips verifying prior Pages when recover(false) sees a newer live Worker', async () => {
+    const { steps, deploy, writes, replaceWorker } = release();
+    steps.compatible.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+      steps.superseded.mockResolvedValue(true);
+      replaceWorker();
+      throw new Error('held run');
+    });
+    await expect(deploy()).resolves.toBe(false);
+    expect(writes).toEqual(['worker']);
+    expect(steps.verifyPages).not.toHaveBeenCalled();
+  });
+});
+
 describe('Pages deployment revision verification', () => {
   const deploymentId = `${'a'.repeat(40)}-12345-2`, marker = deploymentMarker(deploymentId);
   const verify = (fetchImpl: typeof fetch, options: { retries?: number; delayMs?: number; timeoutMs?: number } = { retries: 0 }) =>
     verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, apiBaseUrl: 'https://api.example', fetchImpl, ...options });
   const policy = "default-src 'self'; connect-src 'self' https://api.example https://tiles.openfreemap.org; frame-ancestors 'none'";
-  const html = (meta: string, csp = policy) => new Response(`<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`, { headers: { 'content-security-policy': csp } });
+  const html = (meta: string, csp = policy, referrerPolicy: string | null = 'strict-origin-when-cross-origin') => new Response(
+    `<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`,
+    { headers: { 'content-security-policy': csp, ...(referrerPolicy !== null ? { 'referrer-policy': referrerPolicy } : {}) } }
+  );
   const immutable = () => new Response('', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
   const page = (meta: string, cacheControl = 'public, max-age=31536000, immutable') => vi.fn<typeof fetch>(async input => String(input).endsWith('.js')
     ? new Response('', { headers: { 'cache-control': cacheControl } }) : html(meta));
@@ -321,10 +619,32 @@ describe('Pages deployment revision verification', () => {
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
   });
 
+  it('verifies https://www.windmark.app alongside pages.dev on production deploys only, probing both / and /launches', () => {
+    expect(pagesVerificationUrls('production', 'https://windy-av-preview.pages.dev')).toEqual([
+      'https://windy-av-preview.pages.dev', 'https://www.windmark.app'
+    ]);
+    expect(pagesVerificationUrls('staging', 'https://windy-av-preview-staging.pages.dev')).toEqual([
+      'https://windy-av-preview-staging.pages.dev'
+    ]);
+    expect(PAGES_VERIFICATION_PATHS).toEqual(['/', '/launches']);
+  });
+
+  it('declares Referrer-Policy: strict-origin-when-cross-origin in apps/preview/public/_headers', () => {
+    const headers = readFileSync(new URL('../apps/preview/public/_headers', import.meta.url), 'utf8');
+    expect(headers).toMatch(/^ {2}Referrer-Policy: strict-origin-when-cross-origin$/m);
+    expect(headers).not.toMatch(/Referrer-Policy:\s*no-referrer\b/i);
+  });
+
   it.each([
     ['no policy', ''], ['framing allowed', "connect-src https://api.example"], ['another API', "connect-src 'self' https://api-staging.example; frame-ancestors 'none'"]
   ])('rejects HTML served with %s', async (_name, csp) => {
     await expect(verify(vi.fn<typeof fetch>(async () => html(marker, csp)))).rejects.toThrow(/Content-Security-Policy/);
+  });
+
+  it.each([
+    ['missing Referrer-Policy', null], ['no-referrer', 'no-referrer'], ['unsafe-url', 'unsafe-url']
+  ])('rejects HTML served with %s', async (_name, referrerPolicy) => {
+    await expect(verify(vi.fn<typeof fetch>(async () => html(marker, policy, referrerPolicy)))).rejects.toThrow(/Referrer-Policy/);
   });
 
   it('rejects hashed assets served without immutable caching', async () => {

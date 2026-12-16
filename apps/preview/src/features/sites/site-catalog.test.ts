@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { SiteCatalog, tileKey, tilesFor } from './site-catalog';
+import { LaunchCatalog } from './site-slug';
 import { SITE_TILES } from './site-tiles';
 
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
@@ -13,9 +14,24 @@ const section = (rows: [string, number, number][]) => ({
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const ALPS = tileKey(46, 7), FIJI = tileKey(-16, 179.995);
 
+it('resolves one bucket on a cold link and uses the full index as fallback and warm cache', async () => {
+  const fetcher = vi.fn(async (url: string) => url.endsWith('index.json')
+    ? { pge: section([['Hill', 45, -90]]) }
+    : { hill: [4500000, -9000000, 250, 'Hill', '', ''] });
+  const catalog = new LaunchCatalog(fetcher);
+  expect(await catalog.resolveSlug(' Hill ')).toEqual({ name: 'Hill', lat: 45, lon: -90, altitude: 250 });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/\/slug-[a-f0-9]\.json$/));
+  expect(await catalog.resolveSlug('constructor')).toBeNull();
+  expect(catalog.worldLoaded).toBe(true);
+  fetcher.mockClear();
+  expect(await catalog.resolveSlug('hill')).toBe(catalog.named()[0]);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 describe('committed site tiles', () => {
   it('match the index and keep every tile within 28 KB gzip', () => {
-    expect(readdirSync(dir).filter(file => file !== 'index.json').map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
+    expect(readdirSync(dir).filter(file => file !== 'index.json' && !file.startsWith('slug-')).map(file => Number(file.replace('.json', ''))).sort((a, b) => a - b)).toEqual([...SITE_TILES.keys]);
     for (const key of SITE_TILES.keys) expect(gzipSync(readFileSync(new URL(`${key}.json`, dir))).byteLength).toBeLessThanOrEqual(28_000);
   });
 
@@ -171,5 +187,19 @@ describe('SiteCatalog', () => {
     expect(catalog.launchAt({ lat: 46.1, lon: 7.1 })).toBeNull();
     expect(catalog.at({ lat: 46.1, lon: 7.1 })).toMatchObject({ name: 'My ridge', own: true });
     expect(catalog.nearestSaved({ lat: 46.1, lon: 7.1 }, 500)?.name).toBe('My ridge');
+  });
+
+  it('strips wind and windEstimated when decoding or saving paragliding-excluded launches', async () => {
+    const key = tileKey(37.7308, -119.5736);
+    const name = 'Yosemite (Glacier point) (no PG)';
+    const local = new SiteCatalog(() => Promise.resolve({
+      pge: { ...section([[name, 37.7308, -119.5736]]), wind: [16410], est: [1], ref: [18706] }
+    }));
+    local.want([key], () => {});
+    await settle();
+    const decoded = local.at({ lat: 37.7308, lon: -119.5736 });
+    expect(decoded).toEqual({ name, lat: 37.7308, lon: -119.5736, ref: 18706 });
+    local.setSaved([{ name: 'Cliff (HG-only)', lat: 46.2, lon: 7.2, own: true, wind: 2 << 8 }]);
+    expect(local.at({ lat: 46.2, lon: 7.2 })).toEqual({ name: 'Cliff (HG-only)', lat: 46.2, lon: 7.2, own: true });
   });
 });

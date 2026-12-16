@@ -4,14 +4,16 @@ import { ApiClient } from '@av/client/api';
 import { fixturePointSample } from '../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { SITE_TILES } from '../features/sites/site-tiles';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
-import { DEVICE_HEADER } from '../platform/discovery';
+import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
 const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', throughMs: EXPIRES, held: true, ...patch });
-const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
+const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], airspaceTag: AIRSPACE_TAG, siteVersion: SITE_TILES.version, createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
 
@@ -80,13 +82,37 @@ it('serves a held build\'s cached responses, and 404 for the rest when offline',
   expect((await get(held, `${RUN}/profile?lat=3&lon=4`)).status).toBe(404);
 });
 
+it('excludes a withdrawn newer build from cached catalog, latest and run reads after reload', async () => {
+  const latest = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const caches = cacheStorage({ [buildCache('build-a')]: {
+    [latest]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [] }, manifest: { buildId: 'build-a' } })
+  } });
+  await db.put('packs', pack([build(), build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' })]));
+  await db.put('meta', JSON.stringify({ models: [{ model: 'gfs', available: true, latestBuildId: 'build-b' }] }), 'catalog');
+  await db.put('meta', JSON.stringify([['build-b', EXPIRES]]), 'withdrawn');
+  const held = responder(offline, caches);
+  expect(await (await get(held, `${API}/v1/catalog`)).json()).toMatchObject({ models: [{ latestBuildId: 'build-a' }] });
+  expect(await (await get(held, latest)).json()).toMatchObject({ pointer: { latestBuildId: 'build-a' } });
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-b/data-layout`))).toBe(false);
+});
+
+it.each([['build-a', 'build-b'], ['build-b', 'build-a']])('rejects a mismatched cached pointer %s and manifest %s', async (latestBuildId, buildId) => {
+  const latest = `${API}/v1/models/gfs/latest?expand=manifest`;
+  await db.put('meta', JSON.stringify([['build-b', EXPIRES]]), 'withdrawn');
+  const held = responder(offline, cacheStorage({ [buildCache('build-a')]: {
+    [latest]: JSON.stringify({ pointer: { latestBuildId, retained: [] }, manifest: { buildId } })
+  } }));
+  expect((await get(held, latest)).status).toBe(404);
+  expect((await get(held, RUN)).status).toBe(404);
+});
+
 it('answers latest and the catalog from the network, and from the device when it fails, errors or is slow', async () => {
   const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, served = new Date(Date.now() - 1).toISOString();
-  const stored = (expiresAt: string) => ({ pointer: { retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }] }, manifest: { expiresAt } });
-  // The API's copy expired; the device draws the run to its last stored hour.
-  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served)) } });
+  const stored = (expiresAt: string, rolledBackFrom?: string[]) => ({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'other', expiresAt: served }, { buildId: 'build-a', expiresAt }], ...(rolledBackFrom ? { rolledBackFrom } : {}) }, manifest: { buildId: 'build-a', expiresAt } });
+  // The API's copy expired; the device draws the run to its last stored hour and strips rollback provenance.
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served, ['displaced'])) } });
   const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
-  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', rolledBackFrom: ['displaced'], cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
   const live = await get(responder(async () => new Response('{"live":true}'), caches), latestUrl);
   expect(await live.json()).toEqual({ live: true });
   expect(live.headers.has(DEVICE_HEADER)).toBe(false);
@@ -120,7 +146,7 @@ it('serves the run most packs hold, so a refresh that reached one pack leaves th
   expect((await db.getAll('packs')).map(item => item.builds.map(held => held.buildId))).toEqual([['build-b'], ['build-b'], ['build-b']]);
 });
 
-it('checks an area only once it holds the run the device serves, and shades it throughout', () => {
+it('checks and covers an area only once it holds the run the device serves', () => {
   const now = Date.now(), newer = build({ buildId: 'build-b', cycle: '2026-12-03T18:00:00.000Z' });
   // Two areas hold the older run; a third, framed since, only the newer one: the device serves the older one meanwhile.
   const older = [pack([build()], 'one'), pack([build()], 'two')], framed = { ...pack([newer], 'three'), whole: true };
@@ -128,11 +154,15 @@ it('checks an area only once it holds the run the device serves, and shades it t
   expect(served.get('gfs')).toBe('build-a');
   expect([packWhole(framed, now), packWhole(framed, now, served)]).toEqual([true, false]);
   expect(packCoverage(framed, served, now)).toBeNull();
+  expect(packCoverage(framed, served, now, 'gfs')).toBeNull();
   expect(older.map(item => packWhole(item, now, served))).toEqual([true, true]);
   expect(packCoverage(older[0]!, served, now)).toEqual(older[0]!.bounds);
+  expect(packCoverage(older[0]!, served, now, 'gfs')).toEqual(older[0]!.bounds);
   // A move keeps the box the stored run fills, until the new area holds the served run.
   const moved = { ...pack([build()], 'route'), bounds: [2, 2, 3, 3] as Pack['bounds'], moved: true, whole: false, covered: [0, 0, 1, 1] as Pack['bounds'] };
   expect(packCoverage(moved, servedBuilds([moved], now), now)).toEqual([0, 0, 1, 1]);
+  // A moved pack that does not hold the served run covers nothing.
+  expect(packCoverage({ ...moved, builds: [newer] }, served, now)).toBeNull();
   // Runs held, basemap still short: the current box draws. A move with no remembered box does not claim its new one.
   const short = { ...pack([build()], 'short'), whole: false as const };
   expect(packCoverage(short, servedBuilds([short], now), now)).toEqual(short.bounds);
@@ -142,6 +172,23 @@ it('checks an area only once it holds the run the device serves, and shades it t
   const lagging = pack([build()], 'site');
   expect(packCoverage(caughtUp, servedBuilds([caughtUp, lagging], now), now)).toEqual([0, 0, 1, 1]);
   expect(packCoverage(caughtUp, servedBuilds([caughtUp], now), now)).toEqual(caughtUp.bounds);
+  // Same-cycle correction: a pack holding only 12Z-b is excluded while 12Z-a is served; a moved pack holding both keeps covered.
+  const runA = build({ buildId: 'build-12z-a', cycle: '2026-12-03T12:00:00.000Z', heldAt: 1 });
+  const runB = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', heldAt: 2 });
+  const corrServed = servedBuilds([pack([runA], 'c1'), pack([runA], 'c2'), pack([runB], 'c3')], now);
+  expect(corrServed.get('gfs')).toBe('build-12z-a');
+  expect(packCoverage(pack([runB], 'c3'), corrServed, now)).toBeNull();
+  expect(packCoverage(pack([runA], 'c1'), corrServed, now)).toEqual([0, 0, 1, 1]);
+  const movedCorr = { ...pack([runA, runB], 'c-moved'), bounds: [2, 2, 3, 3] as Pack['bounds'], covered: [0, 0, 1, 1] as Pack['bounds'], moved: false };
+  expect(packCoverage(movedCorr, corrServed, now)).toEqual([0, 0, 1, 1]);
+  expect(packCoverage(movedCorr, servedBuilds([movedCorr], now), now)).toEqual([2, 2, 3, 3]);
+  // Multi-model pack: active map model holds its served run while another stored model lags.
+  const icon00 = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z' });
+  const multiServed = servedBuilds([pack([build(), icon00], 'm1'), pack([build(), icon00], 'm2'), pack([newer, icon00], 'm3')], now);
+  const mixed = { ...pack([newer, icon00], 'm3'), bounds: [4, 4, 5, 5] as Pack['bounds'] };
+  expect(packCoverage(mixed, multiServed, now, 'icon-eu')).toEqual(mixed.bounds);
+  expect(packCoverage(mixed, multiServed, now, 'gfs')).toBeNull();
+  expect(packCoverage(mixed, multiServed, now)).toBeNull();
   // A refresh that reached one area first leaves it checked: it keeps the served run beside the new one.
   const refreshed = pack([build(), newer], 'one');
   expect(packWhole(refreshed, now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);
@@ -369,7 +416,9 @@ it('opens the exact retained run from an older held latest response and verifies
   const stores = cacheStorage({ [buildCache(id)]: { [`${API}/v1/models/gfs/latest?expand=manifest`]: JSON.stringify(cached) } });
   const held = responder(offline, stores);
   expect(held.handles(new URL(url))).toBe(true);
-  const manifest = await (await get(held, url)).json() as { buildId: string; expiresAt: string };
+  const res = await get(held, url);
+  expect(res.headers.get(DEVICE_HEADER)).toBe('1');
+  const manifest = await res.json() as { buildId: string; expiresAt: string };
   expect(manifest.buildId).toBe(id);
   expect(Date.parse(manifest.expiresAt)).toBe(EXPIRES + 3_600_000);
   expect(held.handles(new URL(wrongModel))).toBe(false);
@@ -378,4 +427,379 @@ it('opens the exact retained run from an older held latest response and verifies
   await expect(get(expired, url)).rejects.toThrow('Failed to fetch');
   expect(expired.handles(new URL(url))).toBe(false);
   await expect(get(held, `${API}/v1/models/gfs/runs/missing`)).rejects.toThrow('Failed to fetch');
+});
+
+it('never substitutes tiles or route packs across builds on offline, 503, or timeout misses (#542)', async () => {
+  const now = Date.now();
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000 });
+  const b12b = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000 });
+  const launchA = { ...pack([b00], 'site:a'), bounds: [6, 45, 6.5, 45.5] as Pack['bounds'], whole: true };
+  const launchB = { ...pack([b00], 'site:b'), bounds: [7, 45, 7.5, 45.5] as Pack['bounds'], whole: true };
+  const route = { ...pack([b12], 'route'), bounds: [8, 46, 9, 47] as Pack['bounds'], whole: true };
+  const rerun = { ...pack([b12b], 'rerun'), bounds: [9, 46, 10, 47] as Pack['bounds'], whole: true };
+  await db.clear('packs');
+  for (const item of [launchA, launchB, route, rerun]) await db.put('packs', item);
+  const served = servedBuilds([launchA, launchB, route], now);
+  expect(served.get('gfs')).toBe('build-00z');
+  expect(packCoverage(launchA, served, now)).toEqual(launchA.bounds);
+  expect(packCoverage(route, served, now)).toBeNull();
+  expect(packCoverage(route, served, now, 'gfs')).toBeNull();
+  expect(packCoverage({ ...route, builds: [] }, served, now)).toBeNull();
+  // Store 00Z f015 (15:00Z valid), 12Z f003 (15:00Z valid) on a different tile, and same-cycle 12Z-b f003.
+  await writeTiles(db, 'build-00z', 'f015', 'lift-2', 20, new Uint8Array([...chunk(20), ...chunk(21)]), 64);
+  await writeTiles(db, 'build-12z', 'f003', 'lift-2', 1, chunk(11), 64);
+  await writeTiles(db, 'build-12z-b', 'f003', 'lift-2', 20, new Uint8Array([...chunk(30), ...chunk(31)]), 64);
+  const tile12Miss = `${API}/v1/models/gfs/runs/build-12z/data/f003/lift-2/20-21`;
+  const tile12Hit = `${API}/v1/models/gfs/runs/build-12z/data/f003/lift-2/1`;
+  const tile00Miss = `${API}/v1/models/gfs/runs/build-00z/data/f015/lift-2/1`;
+  const rp00Day1 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=1&version=2`;
+  const rp12Day0 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
+  const rp12bDay0 = `${API}/v1/models/gfs/runs/build-12z-b/route-pack?block=1,2&day=0&version=2`;
+  const rpCaches = cacheStorage({
+    [buildCache('build-00z')]: { [rp00Day1]: 'route-pack-00z-day1' },
+    [buildCache('build-12z-b')]: { [rp12bDay0]: 'route-pack-12z-b-day0' }
+  });
+  // Same-build tiles and route-packs continue to serve offline.
+  expect(new Uint8Array(await (await get(responder(offline, rpCaches, () => now), tile12Hit)).arrayBuffer())).toEqual(chunk(11));
+  expect(await (await get(responder(offline, rpCaches, () => now), rp00Day1)).text()).toBe('route-pack-00z-day1');
+  // Offline misses on pinned 12Z (or 00Z) return deviceMiss 404, never another build's or same-cycle rerun's bytes.
+  for (const url of [tile12Miss, tile00Miss, rp12Day0]) {
+    const res = await get(responder(offline, rpCaches, () => now), url);
+    expect(res.status).toBe(404);
+    expect(res.headers.get(MISS_HEADER)).toBe('1');
+  }
+  // 503 responses propagate as 503 rather than substituting 00Z or 12Z-b bytes.
+  const down503: typeof fetch = async () => new Response('down', { status: 503 });
+  for (const url of [tile12Miss, rp12Day0]) {
+    const res = await get(responder(down503, rpCaches, () => now), url);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe('down');
+  }
+  // Online 200 OK from the API still serves normally.
+  const live: typeof fetch = async () => new Response('live-12z');
+  expect(await (await get(responder(live, rpCaches, () => now), tile12Miss)).text()).toBe('live-12z');
+  expect(await (await get(responder(live, rpCaches, () => now), rp12Day0)).text()).toBe('live-12z');
+  // Network timeout/abort never substitutes another build's bytes: fetch rejection yields deviceMiss 404, caller abort rethrows.
+  const timedOut: typeof fetch = async () => { throw new DOMException('timeout', 'TimeoutError'); };
+  for (const url of [tile12Miss, rp12Day0]) {
+    const res = await get(responder(timedOut, rpCaches, () => now), url);
+    expect(res.status).toBe(404);
+    expect(res.headers.get(MISS_HEADER)).toBe('1');
+  }
+  const abort = new AbortController();
+  const fetchStalled = vi.fn<typeof fetch>(async (input, init) => new Promise((_resolve, reject) => {
+    const signal = init?.signal ?? (input as Request).signal;
+    if (signal.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
+    signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  const stalled = responder(fetchStalled, rpCaches, () => now);
+  const pending = stalled.respond(new Request(tile12Miss, { signal: abort.signal }), new URL(tile12Miss));
+  await vi.waitFor(() => expect(fetchStalled).toHaveBeenCalled());
+  abort.abort();
+  await expect(pending).rejects.toThrow('aborted');
+});
+
+it('reselects a live held build for catalog and latest when the served majority run expires (#597)', async () => {
+  const base = Date.UTC(2026, 11, 3, 12, 0, 0);
+  let clock = base;
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: base + 3_600_000 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: base + 12 * 3_600_000 });
+  const icon = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: base + 3_600_000 });
+  await db.clear('packs');
+  await db.put('packs', pack([b00, icon], 'site-a'));
+  await db.put('packs', pack([b00], 'site-b'));
+  await db.put('packs', pack([b12], 'site-c'));
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const catalogUrl = `${API}/v1/catalog`;
+  const latestBody = (id: string) => JSON.stringify({
+    pointer: { latestBuildId: id, retained: [{ buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }] },
+    manifest: { buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }
+  });
+  const caches = cacheStorage({
+    [buildCache('build-00z')]: { [latestUrl]: latestBody('build-00z') },
+    [buildCache('build-12z')]: { [latestUrl]: latestBody('build-12z') }
+  });
+
+  let packReads = 0;
+  const trackedStore = async (): Promise<PackStore> => new Proxy(db, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (prop !== 'getAll') return typeof value === 'function' ? value.bind(target) : value;
+      return (...args: Parameters<PackStore['getAll']>) => {
+        if (args[0] === 'packs') packReads++;
+        return target.getAll(...args);
+      };
+    }
+  });
+  const held = createHeldResponder({ store: trackedStore, caches, fetch: offline, now: () => clock });
+
+  // Initially 00Z is served because two packs hold it vs one pack holding 12Z.
+  const catBefore = await (await get(held, catalogUrl)).json() as { models: Array<{ model: string; latestBuildId: string; cycle: string; expiresAt: string }> };
+  expect(catBefore.models.map(m => [m.model, m.latestBuildId])).toEqual([['gfs', 'build-00z'], ['icon-eu', 'icon-00z']]);
+  const latestBefore = await (await get(held, latestUrl)).json() as { manifest: { buildId: string; expiresAt: string } };
+  expect(latestBefore.manifest.buildId).toBe('build-00z');
+  expect(held.handles(new URL(catalogUrl))).toBe(true);
+  expect(held.handles(new URL(latestUrl))).toBe(true);
+  expect(held.handles(new URL(`${API}/v1/models/icon-eu/latest?expand=manifest`))).toBe(true);
+  expect(packReads).toBe(1);
+
+  // Advance clock just before 00Z keptUntil (throughMs + 1 h): still serves 00Z without extra IDB reads.
+  clock = b00.throughMs + 3_600_000 - 1;
+  expect(held.handles(new URL(latestUrl))).toBe(true);
+  expect(packReads).toBe(1);
+
+  // Advance clock past 00Z keptUntil while 12Z remains live (no refresh() call).
+  clock = b00.throughMs + 3_600_000;
+  expect(held.handles(new URL(catalogUrl))).toBe(true);
+  expect(held.handles(new URL(latestUrl))).toBe(true);
+  expect(held.handles(new URL(`${API}/v1/models/icon-eu/latest?expand=manifest`))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-00z/data-layout`))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-12z/data-layout`))).toBe(true);
+
+  const catAfter = await (await get(held, catalogUrl)).json() as { models: Array<{ model: string; latestBuildId: string; cycle: string; expiresAt: string }> };
+  expect(catAfter.models).toEqual([
+    { model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-12z', cycle: b12.cycle, expiresAt: new Date(b12.throughMs + 3_600_000).toISOString() }
+  ]);
+  const latestAfter = await (await get(held, latestUrl)).json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { buildId: string; expiresAt: string } };
+  expect(latestAfter.manifest.buildId).toBe('build-12z');
+  expect(latestAfter.manifest.expiresAt).toBe(new Date(b12.throughMs + 3_600_000).toISOString());
+  expect(latestAfter.pointer.retained[0]?.expiresAt).toBe(new Date(b12.throughMs + 3_600_000).toISOString());
+  // Reselection happens in memory with zero extra IDB pack reads.
+  expect(packReads).toBe(1);
+
+  // Advance clock past 12Z keptUntil: no live runs remain.
+  clock = b12.throughMs + 3_600_000;
+  expect(held.handles(new URL(catalogUrl))).toBe(false);
+  expect(held.handles(new URL(latestUrl))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-12z/data-layout`))).toBe(false);
+  await expect(get(held, latestUrl)).rejects.toThrow('Failed to fetch');
+});
+
+it('falls back to stored catalog and latest on truncated, invalid, or stalled 200 JSON bodies (#598)', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const stored = (expiresAt: string) => ({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt }] }, manifest: { buildId: 'build-a', expiresAt } });
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored('2026-12-03T12:00:00.000Z')) } });
+  const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  const encoder = new TextEncoder();
+  const brokenBodies: Array<() => Response> = [
+    () => new Response('{"models":[{"model":"gfs"', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response('<html>captive portal</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"models":'));
+        controller.error(new TypeError('connection reset'));
+      }
+    }), { status: 200 })
+  ];
+  for (const makeResponse of brokenBodies) {
+    for (const url of [catalogUrl, latestUrl]) {
+      const res = await get(responder(async () => makeResponse(), caches), url);
+      expect(res.headers.get(DEVICE_HEADER)).toBe('1');
+      if (url === latestUrl) expect(await res.json()).toEqual(heldLatest);
+      else expect(((await res.json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+    }
+  }
+
+  // Headers arrive immediately, then the body stream stalls past DISCOVERY_WAIT_MS: cancels stream and serves stored().
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let cancelled = 0;
+  const stalledFetch = vi.fn<typeof fetch>(async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(encoder.encode('{"models":')); },
+    cancel() { cancelled++; }
+  }), { status: 200, headers: { 'content-type': 'application/json' } }));
+  const held = responder(stalledFetch, caches);
+  await held.refresh();
+  const pendingCatalog = get(held, catalogUrl);
+  await vi.waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(3_000);
+  const resCatalog = await pendingCatalog;
+  expect(resCatalog.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(((await resCatalog.json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+  expect(cancelled).toBe(1);
+
+  const pendingLatest = get(held, latestUrl);
+  await vi.waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(3_000);
+  const resLatest = await pendingLatest;
+  expect(resLatest.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(await resLatest.json()).toEqual(heldLatest);
+  expect(cancelled).toBe(2);
+
+  // Valid 200 JSON passes through with its headers (stripping content-encoding / content-length after buffering).
+  const valid = await get(responder(async () => new Response('{"live":true}', {
+    status: 200,
+    headers: { 'content-type': 'application/json', 'etag': '"v1"', 'content-encoding': 'gzip', 'content-length': '999' }
+  }), caches), latestUrl);
+  expect(valid.headers.has(DEVICE_HEADER)).toBe(false);
+  expect(valid.headers.get('etag')).toBe('"v1"');
+  expect(valid.headers.get('content-encoding')).toBeNull();
+  expect(valid.headers.get('content-length')).toBeNull();
+  expect(await valid.json()).toEqual({ live: true });
+});
+
+it('falls back to stored() on HTTP 429 and honours Retry-After backoff (#598)', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  // Numeric Retry-After > NETWORK_DOWN_MS (60 s): falls back to stored() and suppresses fetch for the full 60 s.
+  let clock = Date.UTC(2026, 11, 3, 12, 0, 0);
+  const fetchLong = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('slow down', { status: 429, headers: { 'retry-after': '60' } }))
+    .mockResolvedValueOnce(new Response('{"live":true}', { status: 200 }));
+  const heldLong = responder(fetchLong, caches, () => clock);
+  expect((await get(heldLong, catalogUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchLong).toHaveBeenCalledTimes(1);
+  clock += 30_000;
+  expect((await get(heldLong, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchLong).toHaveBeenCalledTimes(1);
+  clock += 29_999;
+  expect((await get(heldLong, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchLong).toHaveBeenCalledTimes(1);
+  clock += 1;
+  const recovered = await get(heldLong, latestUrl);
+  expect(recovered.headers.has(DEVICE_HEADER)).toBe(false);
+  expect(await recovered.json()).toEqual({ live: true });
+  expect(fetchLong).toHaveBeenCalledTimes(2);
+
+  // Numeric Retry-After < NETWORK_DOWN_MS (5 s) and HTTP-date Retry-After: honours exact advertised delay.
+  const fetchShort = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '5' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': new Date(clock + 12_000).toUTCString() } }))
+    .mockResolvedValueOnce(new Response('{"ok":1}', { status: 200 }));
+  const heldShort = responder(fetchShort, caches, () => clock);
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  clock += 4_999;
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchShort).toHaveBeenCalledTimes(1);
+  clock += 1;
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchShort).toHaveBeenCalledTimes(2);
+  clock += 6_999;
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchShort).toHaveBeenCalledTimes(2);
+  clock += 1;
+  expect(await (await get(heldShort, latestUrl)).json()).toEqual({ ok: 1 });
+  expect(fetchShort).toHaveBeenCalledTimes(3);
+
+  // 429 without Retry-After defaults to NETWORK_DOWN_MS (30 s).
+  const fetchDefault = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(new Response('{"ok":2}', { status: 200 }));
+  const heldDefault = responder(fetchDefault, caches, () => clock);
+  expect((await get(heldDefault, catalogUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  clock += 29_999;
+  expect((await get(heldDefault, catalogUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchDefault).toHaveBeenCalledTimes(1);
+  clock += 1;
+  expect(await (await get(heldDefault, catalogUrl)).json()).toEqual({ ok: 2 });
+  expect(fetchDefault).toHaveBeenCalledTimes(2);
+});
+
+it('preserves caller AbortSignal, 400/404/410 client errors, and unbuffered binary streams (#598)', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  // Genuine 400, 404, 410 client errors propagate untouched.
+  for (const status of [400, 404, 410]) {
+    for (const url of [catalogUrl, latestUrl]) {
+      const res = await get(responder(async () => new Response(`err-${status}`, { status }), caches), url);
+      expect(res.status).toBe(status);
+      expect(res.headers.has(DEVICE_HEADER)).toBe(false);
+      expect(await res.text()).toBe(`err-${status}`);
+    }
+  }
+
+  // Caller abort during body read cancels the stream, rethrows, and does not mark the host down.
+  const encoder = new TextEncoder();
+  let streamCancelled = false;
+  const bodyFetch = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) { controller.enqueue(encoder.encode('{"partial":')); },
+      cancel() { streamCancelled = true; }
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response('{"live":true}', { status: 200 }));
+  const held = responder(bodyFetch, caches);
+  await held.refresh();
+  const abort = new AbortController();
+  const pending = held.respond(new Request(latestUrl, { signal: abort.signal }), new URL(latestUrl));
+  await vi.waitFor(() => expect(bodyFetch).toHaveBeenCalledTimes(1));
+  abort.abort(new DOMException('caller cancelled', 'AbortError'));
+  await expect(pending).rejects.toThrow('caller cancelled');
+  expect(streamCancelled).toBe(true);
+  // Host was not marked down by caller abort.
+  expect(await (await get(held, latestUrl)).json()).toEqual({ live: true });
+  expect(bodyFetch).toHaveBeenCalledTimes(2);
+
+  // Pre-aborted caller signal rejects without calling fetch or returning stored().
+  const preAbort = new AbortController();
+  preAbort.abort(new DOMException('already aborted', 'AbortError'));
+  const neverCalled = vi.fn<typeof fetch>();
+  await expect(responder(neverCalled, caches).respond(new Request(catalogUrl, { signal: preAbort.signal }), new URL(catalogUrl))).rejects.toThrow('already aborted');
+  expect(neverCalled).not.toHaveBeenCalled();
+
+  // Binary terrain tiles over a held tile return their stream unbuffered as soon as headers resolve.
+  const dem = (z: number, x: number, y: number) => DEM_TILES[0]!.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+  let releaseChunk!: () => void;
+  const demStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+      releaseChunk = () => { controller.enqueue(new Uint8Array([4, 5])); controller.close(); };
+    }
+  });
+  const demHeld = responder(async () => new Response(demStream, { status: 200, headers: { 'content-type': 'image/png' } }), cacheStorage({ 'av-assets-v1': { [dem(10, 1, 2)]: 'stored' } }));
+  const demRes = await demHeld.asset(new Request(dem(12, 4, 8)));
+  expect(demRes.status).toBe(200);
+  // Response resolved before the stream closed; closing it now yields all bytes.
+  releaseChunk();
+  expect(new Uint8Array(await demRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
+});
+
+it('keeps an active 429 Retry-After cooldown intact across concurrent 503, network error, or shorter 429', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { latestBuildId: 'build-a', retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  for (const settleInFlight of [
+    (resolve: (res: Response) => void) => resolve(new Response('unavailable', { status: 503 })),
+    (_resolve: (res: Response) => void, reject: (err: unknown) => void) => reject(new TypeError('Failed to fetch')),
+    (resolve: (res: Response) => void) => resolve(new Response('rate limited', { status: 429 }))
+  ]) {
+    let clock = Date.UTC(2026, 11, 3, 12, 0, 0);
+    let resolveFirst!: (res: Response) => void;
+    let rejectFirst!: (err: unknown) => void;
+    const fetchConcurrent = vi.fn<typeof fetch>()
+      .mockImplementationOnce(() => new Promise((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject; }))
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429, headers: { 'retry-after': '60' } }))
+      .mockResolvedValueOnce(new Response('{"live":true}', { status: 200 }));
+
+    const held = responder(fetchConcurrent, caches, () => clock);
+    await held.refresh();
+    const inFlight = get(held, catalogUrl);
+    await vi.waitFor(() => expect(fetchConcurrent).toHaveBeenCalledTimes(1));
+
+    // Second concurrent request gets 429 Retry-After: 60 before the first settles.
+    expect((await get(held, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+    expect(fetchConcurrent).toHaveBeenCalledTimes(2);
+
+    settleInFlight(resolveFirst, rejectFirst);
+    expect((await inFlight).headers.get(DEVICE_HEADER)).toBe('1');
+
+    // Cooldown must still suppress network calls past NETWORK_DOWN_MS (30 s) up to the full 60 s.
+    clock += 45_000;
+    expect((await get(held, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+    expect(fetchConcurrent).toHaveBeenCalledTimes(2);
+
+    clock += 15_000;
+    expect(await (await get(held, latestUrl)).json()).toEqual({ live: true });
+    expect(fetchConcurrent).toHaveBeenCalledTimes(3);
+  }
 });

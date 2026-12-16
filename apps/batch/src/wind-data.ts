@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -13,6 +13,13 @@ import { BUILD_BUDGETS, MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from 
 import { readLocalFile, sha256 } from './local-file.js';
 
 type WindGrids = Pick<WholeDomainGrid, 'native' | 'fine'>;
+const cover: FieldEncoding = { scale: 1, offset: 0, aggregate: 'cover' };
+function fieldEncodings() {
+  return process.env.AV_CLOUD_FIELDS === 'true'
+    ? { ...FIELD_ENCODINGS, 'cloud-cover-total': cover, 'cloud-cover-low': cover }
+    : FIELD_ENCODINGS;
+}
+
 /** `shardMapFrames` (default `mapFrames`) bounds the map frames one shard receipt lists. */
 interface WindCapacity { mapFrames: number; shardMapFrames?: number; numericBytes: number; estimatedPeakBytes: number; workingSet?: Record<string, number> }
 interface WindTerrain { elevationM: Float32Array; valid: Uint8Array }
@@ -66,8 +73,8 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
     return { ...liftOverviewLayout(plan.fine, stride, sel.count), mask: stride === 2 ? 0 : sel.mask?.length ?? 0 };
   });
   const liftBytes = lifts.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
-  // Every published scalar field is counted, whether or not the product carries the layer.
-  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(FIELD_ENCODINGS).length;
+  // Every published scalar field is counted, plus the overview terrain datum, whether or not the product carries each layer.
+  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(fieldEncodings()).length + 1;
   const fieldChunks = fieldLevels.reduce((sum, sel) => sum + sel.count, 0);
   const fieldBytes = fieldCount * fieldChunks * (FIELD_CHUNK_BYTES + 32), fieldPages = fieldCount * Math.ceil(fieldChunks / WIND_INDEX_ENTRIES);
   const fieldMasks = fieldCount * fieldLevels.reduce((sum, sel) => sum + (sel.mask?.length ?? 0), 0);
@@ -75,7 +82,7 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
   const pages = wind.pages + fine.pages + overviews.reduce((sum, item) => sum + item.pages, 0) + lifts.reduce((sum, item) => sum + item.pages, 0) + fieldPages;
   const objects = capacity.mapFrames * (2 * pages + 1) + 1;
   if ((capacity.shardMapFrames ?? capacity.mapFrames) * (2 * pages + 1) > MAX_FORECAST_RECEIPT_ENTRIES) throw new Error('Wind objects exceed receipt budget');
-  const frameDescriptorBytes = 1024 + pages * 256 + (windSel.mask?.length ?? 0) + (fineSel.mask?.length ?? 0) + lifts.reduce((sum, item) => sum + item.mask, 0) + fieldMasks;
+  const frameDescriptorBytes = 1024 + fieldCount * 256 + pages * 192 + (windSel.mask?.length ?? 0) + (fineSel.mask?.length ?? 0) + lifts.reduce((sum, item) => sum + item.mask, 0) + fieldMasks;
   const rootDescriptorBytes = 1024 + capacity.mapFrames * 256;
   const encodedBytes = capacity.mapFrames * (windSel.count * windChunkBytes + fineSel.count * fineChunkBytes + (windSel.count + fineSel.count) * 32 + overviewBytes + liftBytes + fieldBytes + frameDescriptorBytes) + rootDescriptorBytes;
   const shardBytes = Math.max(Math.min(windSel.count, WIND_INDEX_ENTRIES) * windChunkBytes, Math.min(fineSel.count, WIND_INDEX_ENTRIES) * fineChunkBytes, ...overviews.map(item => Math.min(item.count, WIND_INDEX_ENTRIES) * item.chunkBytes), ...lifts.map(item => Math.min(item.count, WIND_INDEX_ENTRIES) * item.chunkBytes), Math.min(fieldChunks, WIND_INDEX_ENTRIES) * FIELD_CHUNK_BYTES);
@@ -263,6 +270,32 @@ function selectFieldLevels(native: WholeDomainGrid['native'], sparsity?: WindSpa
 
 const writeFieldCell = (view: DataView, pos: number, stored: number, flags: number): void => { view.setUint16(pos, stored, true); view.setUint8(pos + 2, flags); };
 
+// Read native contributors once per level. Averaging rounded child percentages loses small patches.
+function encodeCoverTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage },
+  stride: number, tx: number, ty: number): Uint8Array {
+  if (field.coverage && field.coverage !== coverage) throw new Error('Cloud cover needs native coverage');
+  const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
+  for (let i = 0; i < size * size; i++) {
+    const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride;
+    const x1 = Math.min(native.width, x0 + stride), y1 = Math.min(native.height, y0 + stride);
+    let sum = 0, max = 0, count = 0, covered = false;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const cell = sparseCoverageLookup(coverage, x, y);
+      if (!cell?.output) continue;
+      covered = true;
+      const at = field.coverage ? cell.offset : y * native.width + x, value = field.values[at]!;
+      if ((field.flags[at]! & STATUS_MASK) !== STATUS_VALID || !(value >= 0 && value <= 100)) continue;
+      sum += value; max = Math.max(max, value); count++;
+    }
+    const pos = i * FIELD_CELL_BYTES;
+    if (!count) { writeFieldCell(view, pos, 0, covered ? STATUS_UNAVAILABLE : STATUS_OUTSIDE); continue; }
+    const area = (x1 - x0) * (y1 - y0);
+    const share = count === area ? 63 : Math.max(1, Math.min(62, Math.round(63 * count / area)));
+    writeFieldCell(view, pos, Math.round(sum / count) | (Math.round(max) << 8), STATUS_VALID | (share << 2));
+  }
+  return bytes;
+}
+
 /**
  * One native field tile; cells outside the output coverage are outside, and values the encoding
  * cannot hold are unavailable. A field packed on the coverage (it carries `coverage`) is read at
@@ -391,6 +424,27 @@ function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, co
   return cell;
 }
 
+/**
+ * One native overview-terrain tile: the terrain elevation (m MSL) that `encodeOverview` adds
+ * `WIND_HEIGHTS` to at each native cell, outside wherever `encodeOverview` marks a cell outside.
+ */
+function encodeOverviewTerrainBase(plan: WindGrids, fineCoverage: SparseCoverage, terrain: WindTerrain, slotFor: (index: number) => number, tx: number, ty: number): Uint8Array {
+  const { native, fine } = plan, size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
+  const factor = native.kind === 'lambert-conformal' && fine.kind === 'lambert-conformal' ? native.dxM / fine.dxM
+    : native.kind !== 'lambert-conformal' && fine.kind !== 'lambert-conformal' ? native.dx / fine.dx : 1;
+  for (let i = 0; i < size * size; i++) {
+    const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * FIELD_CELL_BYTES;
+    const slot = x < native.width && y < native.height ? slotFor(y * native.width + x) : -1;
+    const target = slot < 0 ? null : sparseCoverageLookup(fineCoverage, Math.round(x * factor), Math.round(y * factor));
+    if (!target?.output) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
+    const valid = terrain.valid[target.offset] === 1 && Number.isFinite(terrain.elevationM[target.offset]);
+    const stored = valid ? Math.round(terrain.elevationM[target.offset]! * OVERVIEW_TERRAIN_ENCODING.scale) + OVERVIEW_TERRAIN_ENCODING.offset : -1;
+    if (!valid || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE);
+    else writeFieldCell(view, pos, stored, STATUS_VALID);
+  }
+  return bytes;
+}
+
 /** One field level tile: each cell aggregates 2×2 stored cells of the level below (`aggregateField`). */
 async function encodeFieldLevel(native: WholeDomainGrid['native'], encoding: FieldEncoding, stride: number, tx: number, ty: number, read: (tile: number) => Promise<DataView | null>, signal?: AbortSignal): Promise<Uint8Array> {
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
@@ -432,18 +486,43 @@ function columnWind(column: ReturnType<typeof normalizedWindColumn>, height: num
   return null;
 }
 
-/** One scratch overview cell: every mode as float32 u, float32 v, uint8 status. The next coarser level reads it. */
-const OVERVIEW_SCRATCH_CELL_BYTES = WIND_OVERVIEW_MODES * 9;
+/** True when `height` lies below an intact wind column's lowest valid level (`samplePackedWindColumns`). */
+function belowWindColumn(column: ReturnType<typeof normalizedWindColumn>, height: number, modelGroundM: number): boolean {
+  if (!column.surface) return false;
+  const j = column.levels.findIndex(level => level !== null);
+  if (j < 0 || height >= column.levels[j]!.height) return false;
+  if (j <= 1 || (Number.isFinite(modelGroundM) && height <= modelGroundM)) return true;
+  const a = column.levels[j]!.wind;
+  return column.levels[j + 1] != null && a.u === column.surface.u && a.v === column.surface.v;
+}
+
+/** One scratch overview mode: float64 sumU, float64 sumV, uint32 valid, noLift, unavailable, outside counts. */
+const OVERVIEW_SCRATCH_MODE_BYTES = 32;
+const OVERVIEW_SCRATCH_CELL_BYTES = WIND_OVERVIEW_MODES * OVERVIEW_SCRATCH_MODE_BYTES;
 const OVERVIEW_SCRATCH_TILE_BYTES = WIND_OVERVIEW_CELLS * OVERVIEW_SCRATCH_CELL_BYTES;
 
-/** The published chunk for `mode` of one scratch overview tile. */
+/** The published chunk for `mode` of one scratch overview tile, resolved from exact native-cell counts. */
 function overviewModeChunk(tile: Uint8Array, mode: number): Uint8Array {
   if (tile.length !== OVERVIEW_SCRATCH_TILE_BYTES || !Number.isInteger(mode) || mode < 0 || mode >= WIND_OVERVIEW_MODES) throw new RangeError('Invalid overview scratch tile');
   const view = new DataView(tile.buffer, tile.byteOffset, tile.byteLength);
   const u = new Float32Array(WIND_OVERVIEW_CELLS), v = new Float32Array(WIND_OVERVIEW_CELLS), status = new Uint8Array(WIND_OVERVIEW_CELLS);
   for (let cell = 0; cell < WIND_OVERVIEW_CELLS; cell++) {
-    const pos = cell * OVERVIEW_SCRATCH_CELL_BYTES + mode * 9;
-    u[cell] = view.getFloat32(pos, true); v[cell] = view.getFloat32(pos + 4, true); status[cell] = view.getUint8(pos + 8);
+    const pos = cell * OVERVIEW_SCRATCH_CELL_BYTES + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+    const valid = view.getUint32(pos + 16, true), noLift = view.getUint32(pos + 20, true);
+    const unavail = view.getUint32(pos + 24, true), outside = view.getUint32(pos + 28, true);
+    const covered = valid + noLift + unavail;
+    if (valid > 0) {
+      if (noLift > valid && covered >= outside) status[cell] = STATUS_NO_LIFT;
+      else {
+        status[cell] = STATUS_VALID;
+        u[cell] = view.getFloat64(pos, true) / valid;
+        v[cell] = view.getFloat64(pos + 8, true) / valid;
+      }
+    } else if (covered > 0 && covered >= outside) {
+      status[cell] = noLift > 0 && noLift >= unavail ? STATUS_NO_LIFT : STATUS_UNAVAILABLE;
+    } else {
+      status[cell] = STATUS_OUTSIDE;
+    }
   }
   return encodeOverviewMode(u, v, status);
 }
@@ -468,48 +547,34 @@ async function encodeOverview(reader: (name: string) => Promise<FileHandle>, str
   const factor = native.kind === 'lambert-conformal' && fine.kind === 'lambert-conformal' ? native.dxM / fine.dxM
     : native.kind !== 'lambert-conformal' && fine.kind !== 'lambert-conformal' ? native.dx / fine.dx : 1;
   const sumU = new Float64Array(WIND_OVERVIEW_MODES), sumV = new Float64Array(WIND_OVERVIEW_MODES);
-  const counts = new Uint16Array(WIND_OVERVIEW_MODES), noLift = new Uint16Array(WIND_OVERVIEW_MODES), unavail = new Uint16Array(WIND_OVERVIEW_MODES);
+  const counts = new Uint32Array(WIND_OVERVIEW_MODES), noLift = new Uint32Array(WIND_OVERVIEW_MODES), unavail = new Uint32Array(WIND_OVERVIEW_MODES);
   for (let i = 0; i < size * size; i++) {
     signal?.throwIfAborted();
     const x = x0 + i % size, y = y0 + Math.floor(i / size), pos = i * OVERVIEW_SCRATCH_CELL_BYTES;
-    for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) view.setUint8(pos + mode * 9 + 8, STATUS_OUTSIDE);
     if (x >= grid.width || y >= grid.height) continue;
     if (previous) {
-      let exactNoLift = 0, exactValidLift = 0;
-      for (let dy = 0; dy < stride; dy++) for (let dx = 0; dx < stride; dx++) {
-        const nx = x * stride + dx, ny = y * stride + dy;
-        if (nx >= native.width || ny >= native.height || slotFor(ny * native.width + nx) < 0) continue;
-        const target = sparseCoverageLookup(prepared.fine.mask.coverage, Math.round(nx * factor), Math.round(ny * factor));
-        if (!target?.output || !Number.isFinite(lift.values[target.offset])) continue;
-        const st = lift.flags[target.offset] & STATUS_MASK;
-        if (st === STATUS_NO_LIFT) exactNoLift++;
-        else if (st === STATUS_VALID) exactValidLift++;
-      }
+      const childCols = Math.ceil(previous.width / size);
       for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-        let u = 0, v = 0, validWeight = 0, noLiftWeight = 0, unavailWeight = 0, outsideWeight = 0;
+        let u = 0, v = 0, validCount = 0, noLiftCount = 0, unavailCount = 0, outsideCount = 0;
         for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
           const cx = x * 2 + dx, cy = y * 2 + dy;
           if (cx >= previous.width || cy >= previous.height) continue;
-          const tile = Math.floor(cy / size) * Math.ceil(previous.width / size) + Math.floor(cx / size);
-          const child = children.get(tile)!, offset = ((cy % size) * size + cx % size) * OVERVIEW_SCRATCH_CELL_BYTES + mode * 9;
-          const childStatus = child.getUint8(offset + 8);
-          const weight = Math.min(stride / 2, native.width - cx * stride / 2) * Math.min(stride / 2, native.height - cy * stride / 2);
-          if (childStatus === STATUS_NO_LIFT) noLiftWeight += weight;
-          else if (childStatus === STATUS_VALID) {
-            u += child.getFloat32(offset, true) * weight; v += child.getFloat32(offset + 4, true) * weight; validWeight += weight;
-          } else if (childStatus === STATUS_UNAVAILABLE) unavailWeight += weight;
-          else outsideWeight += weight;
+          const child = children.get(Math.floor(cy / size) * childCols + Math.floor(cx / size))!;
+          const offset = ((cy % size) * size + cx % size) * OVERVIEW_SCRATCH_CELL_BYTES + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+          u += child.getFloat64(offset, true);
+          v += child.getFloat64(offset + 8, true);
+          validCount += child.getUint32(offset + 16, true);
+          noLiftCount += child.getUint32(offset + 20, true);
+          unavailCount += child.getUint32(offset + 24, true);
+          outsideCount += child.getUint32(offset + 28, true);
         }
-        const coveredWeight = validWeight + noLiftWeight + unavailWeight;
-        const majorityNoLift = mode === WIND_OVERVIEW_MODES - 1 ? exactNoLift > exactValidLift : noLiftWeight > validWeight;
-        const finalStatus = validWeight > 0
-          ? (majorityNoLift && coveredWeight >= outsideWeight ? STATUS_NO_LIFT : STATUS_VALID)
-          : coveredWeight === 0 || coveredWeight < outsideWeight
-            ? STATUS_OUTSIDE
-            : noLiftWeight > 0 && noLiftWeight >= unavailWeight ? STATUS_NO_LIFT : STATUS_UNAVAILABLE;
-        const offset = pos + mode * 9;
-        view.setUint8(offset + 8, finalStatus);
-        if (finalStatus === STATUS_VALID && validWeight) { view.setFloat32(offset, u / validWeight, true); view.setFloat32(offset + 4, v / validWeight, true); }
+        const offset = pos + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+        view.setFloat64(offset, u, true);
+        view.setFloat64(offset + 8, v, true);
+        view.setUint32(offset + 16, validCount, true);
+        view.setUint32(offset + 20, noLiftCount, true);
+        view.setUint32(offset + 24, unavailCount, true);
+        view.setUint32(offset + 28, outsideCount, true);
       }
       continue;
     }
@@ -522,30 +587,40 @@ async function encodeOverview(reader: (name: string) => Promise<FileHandle>, str
       const target = slot < 0 ? null : sparseCoverageLookup(prepared.fine.mask.coverage, Math.round(nx * factor), Math.round(ny * factor));
       if (!target?.output) { outsideCells++; continue; }
       const column = normalizedWindColumn(frame, slot);
+      const fineGroundValid = terrain.valid[target.offset] === 1 && Number.isFinite(terrain.elevationM[target.offset]);
+      const fineGroundM = terrain.elevationM[target.offset]!;
+      const modelGroundM = frame.missing.terrain[slot] ? NaN : frame.terrainM[slot]!;
       for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-        let status = mode === 0 ? STATUS_VALID : mode === WIND_OVERVIEW_MODES - 1
-          ? Number.isFinite(lift.values[target.offset]) ? lift.flags[target.offset] & STATUS_MASK : STATUS_UNAVAILABLE
-          : terrain.valid[target.offset] === 1 && Number.isFinite(terrain.elevationM[target.offset]) ? STATUS_VALID : STATUS_UNAVAILABLE;
-        const height = mode === 0 ? 'surface' : mode === WIND_OVERVIEW_MODES - 1 ? lift.values[target.offset] : terrain.elevationM[target.offset] + WIND_HEIGHTS[mode - 1];
+        let status: number, height: number | 'surface' = 'surface';
+        if (mode === 0) {
+          status = STATUS_VALID;
+        } else if (mode === WIND_LIFT_MODE) {
+          status = Number.isFinite(lift.values[target.offset]) ? lift.flags[target.offset]! & STATUS_MASK : STATUS_UNAVAILABLE;
+          height = lift.values[target.offset]!;
+        } else if (mode > WIND_LIFT_MODE) {
+          height = WIND_MSL_HEIGHTS[mode - WIND_LIFT_MODE - 1]!;
+          status = !fineGroundValid ? STATUS_UNAVAILABLE : height <= fineGroundM ? STATUS_NO_LIFT : STATUS_VALID;
+        } else {
+          status = fineGroundValid ? STATUS_VALID : STATUS_UNAVAILABLE;
+          height = fineGroundM + WIND_HEIGHTS[mode - 1]!;
+        }
         const wind = status === STATUS_VALID ? columnWind(column, height) : null;
-        if (status === STATUS_VALID && !wind) status = STATUS_UNAVAILABLE;
+        if (status === STATUS_VALID && !wind) {
+          status = mode > WIND_LIFT_MODE && belowWindColumn(column, height as number, modelGroundM) ? STATUS_NO_LIFT : STATUS_UNAVAILABLE;
+        }
         if (status === STATUS_NO_LIFT) noLift[mode]++;
         else if (wind) { sumU[mode] += wind.u; sumV[mode] += wind.v; counts[mode]++; }
         else unavail[mode]++;
       }
     }
     for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) {
-      const offset = pos + mode * 9, covered = counts[mode]! + noLift[mode]! + unavail[mode]!;
-      if (counts[mode]!) {
-        if (noLift[mode]! > counts[mode]! && covered >= outsideCells) view.setUint8(offset + 8, STATUS_NO_LIFT);
-        else {
-          view.setUint8(offset + 8, STATUS_VALID);
-          view.setFloat32(offset, sumU[mode]! / counts[mode]!, true);
-          view.setFloat32(offset + 4, sumV[mode]! / counts[mode]!, true);
-        }
-      } else if (covered > 0 && covered >= outsideCells) {
-        view.setUint8(offset + 8, noLift[mode]! > 0 && noLift[mode]! >= unavail[mode]! ? STATUS_NO_LIFT : STATUS_UNAVAILABLE);
-      }
+      const offset = pos + mode * OVERVIEW_SCRATCH_MODE_BYTES;
+      view.setFloat64(offset, sumU[mode]!, true);
+      view.setFloat64(offset + 8, sumV[mode]!, true);
+      view.setUint32(offset + 16, counts[mode]!, true);
+      view.setUint32(offset + 20, noLift[mode]!, true);
+      view.setUint32(offset + 24, unavail[mode]!, true);
+      view.setUint32(offset + 28, outsideCells, true);
     }
   }
   return bytes;
@@ -669,13 +744,20 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
      * level from the one below. Chunk ids run level after level, so each level reads its children
      * back from the chunks already written.
      */
-    const writeField = async (layer: string, field: GridField, encoding: FieldEncoding) => {
+    const writeField = async (layer: string, field: GridField | undefined, encoding: FieldEncoding) => {
       const kind = fieldKind(layer), shards = await writeShards(kind, fieldOffsets.at(-1)!, async chunk => {
         let index = 0;
         while (chunk >= fieldOffsets[index + 1]!) index++;
         const stride = fieldStrideList[index]!, sel = fieldSels[index]!, slot = chunk - fieldOffsets[index]!;
         const columns = fieldLayout(plan.native, stride).columns, tile = sel.tiles ? sel.tiles[slot]! : slot, tx = tile % columns, ty = Math.floor(tile / columns);
-        const cells = encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
+        const cells = !field
+          ? (stride === 1 ? encodeOverviewTerrainBase(plan, prepared.fine.mask.coverage, terrain, slotFor, tx, ty)
+            : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
+              const childSlot = slotOf(fieldSels[index - 1]!, child);
+              return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
+            }, signal))
+          : encoding.aggregate === 'cover' ? encodeCoverTile(plan.native, prepared.native.mask.coverage, field, stride, tx, ty)
+          : encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : encoding.aggregate === 'cloud-base' ? encodeCloudTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
           : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
@@ -694,9 +776,15 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         overview.push({ stride, shards: await writeGrid(`overview-${stride}`, stride) });
       }
       for (const [stride, sel] of liftSels) liftLevels.push({ stride, ...(sel.mask && stride !== 2 ? { mask: sel.mask } : {}), shards: await writeGrid(`lift-${stride}`, stride) });
-      for (const [layer, encoding] of Object.entries(FIELD_ENCODINGS)) {
+      for (const [layer, encoding] of Object.entries(fieldEncodings())) {
         const field = native?.[layer];
         if (field) fields.push({ layer, scale: encoding.scale, offset: encoding.offset, ...await writeField(layer, field, encoding) });
+      }
+      if (strides.length) {
+        fields.push({
+          layer: OVERVIEW_TERRAIN_FIELD, scale: OVERVIEW_TERRAIN_ENCODING.scale, offset: OVERVIEW_TERRAIN_ENCODING.offset,
+          ...await writeField(OVERVIEW_TERRAIN_FIELD, undefined, OVERVIEW_TERRAIN_ENCODING)
+        });
       }
     } finally {
       await Promise.all([...readers.values()].map(handle => handle.then(file => file.close(), () => undefined)));

@@ -6,7 +6,10 @@ import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { renderSounding, soundingKeyMarkup } from './sounding.ts';
-import { MAX_BELOW_GROUND_M, parcelLclM, parcelTrace, saturatedLapseKPerM, soundingColumn, triggerTemperatureC } from './sounding-physics.ts';
+import { isBelowGroundBridgeExceeded, MAX_BELOW_GROUND_M, parcelLclM, parcelTrace, saturatedLapseKPerM, soundingColumn, triggerTemperatureC } from './sounding-physics.ts';
+import { formatWindgramReading } from './windgram-readout.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { buildWindgramView } from './windgram-view.ts';
 import { effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { convectiveCloudBaseM } from './windgram-clouds.ts';
 
@@ -121,6 +124,9 @@ describe('Sounding scene', () => {
     const withCape = (cape: number) => hours.map(hour => ({ ...hour, surface: { ...hour.surface, capeJkg: cape } }));
     expect(draw(withCape(0), cu).svg).not.toContain('wg-sounding-storm');
     expect(draw(withCape(0).map(hour => ({ ...hour, stormLevel: 3 })), cu).svg).not.toContain('wg-sounding-storm');
+    // Mixed-layer CAPE (ICON, capeFactor = 1.5): 700 * 1.5 = 1050 >= 1000 triggers storm CAPE shading; unscaled 700 does not.
+    expect(renderSounding({ hours: withCape(700), index: cu, width: 360, height: 300, system: 'metric', southern: false, theme: 'paper', daylight: null, label: 'Sat 14:00' }).svg).not.toContain('wg-sounding-storm');
+    expect(renderSounding({ hours: withCape(700), index: cu, width: 360, height: 300, system: 'metric', southern: false, theme: 'paper', daylight: null, label: 'Sat 14:00', capeFactor: 1.5 }).svg).toContain('wg-sounding-storm');
     const south = renderSounding({ hours, index: 14, width: 360, height: 300, system: 'metric', southern: true, theme: 'navy', daylight: null, label: '' });
     const barbs = (svg: string) => svg.match(/class="wg-barb-(?:ok|mod|caution|danger|pennant)">.*?<\/g>/g) ?? [];
     expect(barbs(south.svg).length).toBeGreaterThan(0);
@@ -158,5 +164,41 @@ describe('Sounding scene', () => {
     expect(soundingKeyMarkup()).toMatch(/Air.*Dew point.*Thermal.*Lift.*Storm CAPE.*Top of lift.*Cloud base/);
     expect(soundingKeyMarkup()).not.toContain('wg-storm-bolt');
     expect(soundingKeyMarkup(true)).toMatch(/Storm CAPE.*wg-storm-bolt.*Storm<\/li>/);
+  });
+
+  it('surfaces a subtle Valley ceiling note in Sounding and Windgram readout only on per-point belowGroundBridgeExceeded', () => {
+    const base = scenario(SCENARIOS[0]!.id);
+    const h0 = base.hours[14]!.modelTerrainM!;
+    // Normal floor with fineTerrainM within 1,000 m: parcel intact, no note.
+    const normal = base.hours.map(hour => ({ ...hour, fineTerrainM: h0 - 200, belowGroundBridgeExceeded: false }));
+    expect(isBelowGroundBridgeExceeded(normal[14]!)).toBe(false);
+    expect(soundingColumn(normal[14]!)!.parcel).not.toBeNull();
+    expect(draw(normal, 14).svg).not.toContain('Valley ceiling');
+
+    // Absent fineTerrainM on plains/coasts/retained builds (/profile false or omitted): parcel intact, no note.
+    for (const flag of [false, undefined] as const) {
+      const noFine = base.hours.map(hour => ({ ...hour, fineTerrainM: null, ...(flag !== undefined ? { belowGroundBridgeExceeded: flag } : {}) }));
+      expect(isBelowGroundBridgeExceeded(noFine[14]!)).toBe(false);
+      expect(soundingColumn(noFine[14]!)!.parcel).not.toBeNull();
+      expect(draw(noFine, 14).svg).not.toContain('Valley ceiling');
+    }
+
+    // Deep valley >1,000 m below model ground: Sounding and Windgram readout surface the note.
+    const valley = base.hours.map(hour => ({ ...hour, fineTerrainM: h0 - 1001 }));
+    expect(isBelowGroundBridgeExceeded(valley[14]!)).toBe(true);
+    const valleySvg = draw(valley, 14).svg;
+    expect(valleySvg).toContain('Valley ceiling');
+    expect(valleySvg).toContain('aria-label="Sounding, Sat 14:00, valley ceiling"');
+
+    // Per-point /profile belowGroundBridgeExceeded: true (before siteTerrain loads) suppresses the parcel and shows the note.
+    const fromProfile = base.hours.map(hour => ({ ...hour, fineTerrainM: null, belowGroundBridgeExceeded: true }));
+    expect(isBelowGroundBridgeExceeded(fromProfile[14]!)).toBe(true);
+    expect(soundingColumn(fromProfile[14]!)!.parcel).toBeNull();
+    expect(draw(fromProfile, 14).svg).toContain('Valley ceiling');
+
+    const view = buildWindgramView({ ...base, hours: valley }, { timeZone: base.site.timeZone, unitSystem: 'metric' });
+    const reading = readWindgram(view, 14, h0);
+    expect(reading.belowGroundBridgeExceeded).toBe(true);
+    expect(formatWindgramReading(view, reading, 'surface')).toContain('Valley ceiling (>1,000 m below model ground)');
   });
 });

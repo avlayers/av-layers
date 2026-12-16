@@ -360,12 +360,58 @@ describe('wind controls', () => {
     expect(status.hidden).toBe(false);
     controls.setStatus('unavailable');
     expect(status.textContent).toBe('Wind unavailable');
+    controls.setStatus('below-terrain');
+    expect(status.hidden).toBe(false);
+    expect(status.textContent).toBe('Below terrain');
+    expect(root.getAttribute('aria-busy')).toBe('false');
     controls.setStatus('ready');
     expect(status.hidden).toBe(true);
     controls.setQuality!(true);
     expect(status.hidden).toBe(true);
     expect(status.textContent).toBe('');
     expect(root.getAttribute('data-quality')).toBe('overview');
+  });
+
+  it('switches the rail between the 10-stop AGL ladder and 12-stop MSL ladder with <= 4-char ticks and separate fixed memories', () => {
+    const { controls, root, range } = create();
+    expect(range.max).toBe('9');
+    expect(one(root, 'wind-controls-unit').textContent).toBe('m AGL');
+    expect(ticks(root)).toEqual(['20', '250', '1k', '4k']);
+    expect(byClass(root, 'wind-controls-tick').filter(tick => !tick.hidden)).toHaveLength(10);
+
+    // Pick 750 m AGL (index 4): localStorage omits fixedMslHeight until an MSL stop is chosen.
+    range.value = '4'; fire(range, 'input'); fire(range, 'change');
+    expect(controls.state.height).toBe(750);
+    expect(range.getAttribute('aria-valuetext')).toBe('750 m AGL');
+    expect(JSON.parse(storage.get('av.wind-controls.v1')!)).not.toHaveProperty('fixedMslHeight');
+
+    // Switch reference to MSL at 2500 m MSL (index 7 of 12 stops).
+    controls.setReference!('msl', 2500, 2500);
+    expect(range.max).toBe('11');
+    expect(range.value).toBe('7');
+    expect(one(root, 'wind-controls-unit').textContent).toBe('m MSL');
+    expect(ticks(root)).toEqual(['100', '1k', '3k', '5.5k']);
+    expect(ticks(root).every(label => label.length <= 4)).toBe(true);
+    expect(byClass(root, 'wind-controls-tick').filter(tick => !tick.hidden)).toHaveLength(12);
+    expect(range.getAttribute('aria-valuetext')).toBe('2,500 m MSL');
+
+    // Drag to top MSL stop (index 11 -> 5,500 m / 18,000 ft MSL) and check imperial readout & ticks.
+    range.value = '11'; fire(range, 'input'); fire(range, 'change');
+    expect(controls.state.height).toBe(5500);
+    controls.setUnits('imperial');
+    expect(one(root, 'wind-controls-unit').textContent).toBe('ft MSL');
+    expect(ticks(root)).toEqual(['330', '3.3k', '9.8k', '18k']);
+    expect(ticks(root).every(label => label.length <= 4)).toBe(true);
+    expect(one(root, 'wind-controls-value').textContent).toBe('18,000');
+    expect(range.getAttribute('aria-valuetext')).toBe('18,000 ft MSL');
+
+    // Park on Ground and switch back to AGL: remembers 750 m AGL fixed readout while parked on Ground.
+    controls.setUnits('metric');
+    controls.setReference!('agl', 'surface', 750);
+    expect(range.max).toBe('9');
+    expect(one(root, 'wind-controls-unit').textContent).toBe('m AGL');
+    expect(one(root, 'wind-controls-value').textContent).toBe('750');
+    expect(range.getAttribute('aria-valuetext')).toBe('Ground');
   });
 
   it('restores validated persisted state and ignores broken storage', () => {
@@ -411,12 +457,25 @@ describe('wind controls', () => {
 });
 
 describe('imperial wind heights', () => {
-  it('converts each canonical sampled height within its rounding step', async () => {
-    const { windStopValue } = await import('./wind-model');
-    for (const metres of [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000]) {
+  it('converts each canonical sampled height within its rounding step and stays in lockstep with contract ladders', async () => {
+    const { WIND_MSL_STOPS, WIND_STOPS, parseWindPreferences, windStopValue } = await import('./wind-model');
+    const { WIND_HEIGHTS, WIND_MSL_HEIGHTS } = await import('@av/contracts/wind-data');
+    expect(WIND_STOPS).toEqual(WIND_HEIGHTS);
+    expect(WIND_MSL_STOPS).toEqual(WIND_MSL_HEIGHTS);
+    for (const metres of new Set([...WIND_STOPS, ...WIND_MSL_STOPS])) {
       const feet = metres / 0.3048;
       expect(Math.abs(windStopValue(metres, 'imperial') - feet)).toBeLessThanOrEqual(feet < 1000 ? 5 : 50);
     }
     expect(windStopValue(1500, 'metric')).toBe(1500);
+
+    // Cross-reference isolation: reading a saved MSL numeric preference under 'agl' restores fixedHeight (250), never 4500->4000 m AGL.
+    const savedMsl = JSON.stringify({ style: 'trails', visible: true, height: 4500, fixedHeight: 250, fixedMslHeight: 4500, reference: 'msl' });
+    expect(parseWindPreferences(savedMsl, 'agl')).toMatchObject({ height: 250, fixedHeight: 250, fixedMslHeight: 4500 });
+    expect(parseWindPreferences(savedMsl, 'msl')).toMatchObject({ height: 4500, fixedHeight: 250, fixedMslHeight: 4500 });
+
+    const savedAgl = JSON.stringify({ style: 'trails', visible: true, height: 20, fixedHeight: 20, fixedMslHeight: 2500, reference: 'agl' });
+    expect(parseWindPreferences(savedAgl, 'msl')).toMatchObject({ height: 2500, fixedHeight: 20, fixedMslHeight: 2500 });
+    const savedAglNoMsl = JSON.stringify({ style: 'trails', visible: true, height: 20, fixedHeight: 20, reference: 'agl' });
+    expect(parseWindPreferences(savedAglNoMsl, 'msl')?.height).toBeUndefined();
   });
 });

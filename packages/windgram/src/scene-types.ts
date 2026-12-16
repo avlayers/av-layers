@@ -87,7 +87,11 @@ export interface WindgramReading {
   surfaceWindSpeedMps: number | null;
   surfaceWindDirectionDeg: number | null;
   precipitationMmHr: number | null;
+  /** Precipitation time support in hours: interval span for interval-mean (e.g. 1 or 3), 0 for valid-time, null/absent when unknown. */
+  precipWindowH?: number | null;
   capeJkg: number | null;
+  /** Multiplies source CAPE before comparing against instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
+  capeFactor?: number;
   cloudCoverTotalPercent: number | null;
   cloudCoverLowPercent: number | null;
   estimatedClimbMps: number | null;
@@ -106,7 +110,12 @@ export interface WindgramReading {
   buoyancyShearRatio?: number | null;
   /** Discrete vertical cloud layers resolved in this column (ordered lowest to highest). */
   cloudLayers?: readonly WindgramCloudLayerSummary[];
-  /** Cloud layer physically containing `heightM` (if cursor sits inside a stratiform deck or Cu tower). */
+  /** Separate spans of cloud, counting overlapping or touching layers once. */
+  cloudSpanCount?: number;
+  /** A sampled opening between resolved layers, in metres MSL. */
+  cloudGap?: { readonly baseM: number; readonly topM: number } | null;
+  /** Moisture without supporting cloud cover at the inspected height. */
+  moisture?: { readonly baseM: number; readonly topM: number } | undefined;
   activeCloudLayer?: WindgramCloudLayerSummary | null;
   /** Lowest cloud base strictly above `heightM` (metres MSL), if any. */
   nearestCloudBaseAboveM?: number | null;
@@ -120,6 +129,7 @@ export interface WindgramReading {
   modelTerrainM: number | null;
   fineTerrainM?: number | null;
   terrainDeltaM?: number | null;
+  belowGroundBridgeExceeded?: boolean;
   nativeThermalTopM: number | null;
   modelPblTopM: number | null;
   /** Published V2 layer diagnostics, independent of inspected height.

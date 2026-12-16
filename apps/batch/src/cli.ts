@@ -64,7 +64,7 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const plan = wholeDomainPlan(product);
     if (!plan) throw new Error('Model requires a configured whole-domain grid');
     const { violations: retentionViolations, ...retention } = estimateRetention(product.expectedRunsPerDay, retentionScenario);
-    const numericWind = process.env.AV_NUMERIC_WIND === 'true';
+    const numericWind = (process.env.AV_NUMERIC_WIND ?? 'true') === 'true'; // Hosted builds publish numeric wind.
     const provider = getForecastProvider(product.modelId, { numericWind }), fine = await loadBundledFineCoverage(product, plan);
     const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);
     const { packedTerrainColumnBudget } = await import('@av/forecast/refinement');
@@ -97,6 +97,18 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const { proveForecastInputs } = await import('./input-proof.js');
     const proofs = await proveForecastInputs(product, provider, { cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}), ...(hours ? { hours } : {}) });
     console.log(JSON.stringify(hours ? proofs : proofs[0], null, 2));
+  } else if (command === 'sweep-series') {
+    const model = values.model;
+    if (!model || !/^[a-z0-9-]+$/.test(model)) throw new UsageError('--model must be a lowercase model slug');
+    let graceMs: number | undefined;
+    if (values['grace-minutes'] !== undefined) {
+      const raw = values['grace-minutes'].trim(), minutes = Number(raw);
+      if (!raw || !Number.isFinite(minutes) || minutes < 0) throw new UsageError('--grace-minutes must be a non-negative number');
+      graceMs = minutes * 60_000;
+    }
+    const [{ r2Storage }, { sweepWindSeries }] = await Promise.all([import('./storage.js'), import('./wind-series.js')]);
+    const outcome = await sweepWindSeries(r2Storage(), model, { dryRun: Boolean(values['dry-run']), ...(graceMs !== undefined ? { graceMs } : {}) });
+    console.log(JSON.stringify(outcome, null, 2));
   } else if (command === 'validate') {
     if (!values.manifest) throw new UsageError('--manifest is required');
     const remote = values['receipts-only'] ? { store: (await import('./storage.js')).r2Storage() } : undefined;

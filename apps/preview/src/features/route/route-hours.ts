@@ -1,36 +1,59 @@
-import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
-import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteSample, type Turnpoint } from './route-model';
-import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
+import { routePackHazardValues, timeZoneOffsetMinutesAt, zoneClock, type PinnedBuild, type RouteSampleValues } from '@av/client';
+import { nearestFrame, planSamples, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
+import { collectHazardSpans, stripTrailingSnapshotHazards, traverseRouteHazardCells } from './route-hazards';
+import { PER_FRAME, RouteForecast } from './route-forecast';
+import type { RouteProfile } from './route-profile';
+import { clearedGround, condition, CONDITIONS, crux, integrateRoute, verdict, type Condition, type GroundLine, type Verdict } from './route-reading';
 
-interface Frame { readonly id: string; readonly validMs: number }
-/** Points read per start hour: turnpoints and leg middles, thinned to this many. */
-const POINTS = 16;
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
+const HOUR_MS = 3_600_000;
 
-/** The frame within half an hour of `ms`, or null when the run has none. */
+/** Half the scheduled cadence of `frame` (ms): 30 min for hourly frames, 90 min for 3-hourly frames. */
+export const frameHalfStepMs = (frame: Pick<Frame, 'stepMs'>): number => Math.max(HOUR_MS, frame.stepMs ?? HOUR_MS) / 2;
+
+/** The frame nearest `ms` in `frames` (caller ensures `frames` is non-empty). */
+const closestFrame = (frames: readonly Frame[], ms: number): Frame =>
+  frames.reduce((best, frame) => Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms) ? frame : best);
+
+/** The frame supporting `ms` (within half its scheduled step), or null when the run has none. */
 export function startFrame(frames: readonly Frame[], ms: number): string | null {
-  const id = nearestFrame(frames, ms), at = frames.find(frame => frame.id === id);
-  return at && Math.abs(at.validMs - ms) <= 1_800_000 ? id : null;
+  return nearestFrame(frames, ms);
 }
 
 /**
- * The departure a profile flies for the asked start `askedMs`: the asked time where a frame lies within half an hour of
- * it, else the frame nearest the same clock time moved by whole days into the run (an old link, another model's
- * hours); null without frames.
+ * Resolution of an asked route departure against a model run's frames: either covered within the run's span
+ * (preserving interior outage gaps as unforecast rather than shifting hours), or outside the run's horizon with
+ * a DST-aware same-clock suggestion for an explicit date switch.
  */
-export function departure(frames: readonly Frame[], askedMs: number, timeZone = 'UTC'): { frame: string; ms: number } | null {
-  const first = frames[0]?.validMs, last = frames.at(-1)?.validMs, matched = startFrame(frames, askedMs);
-  if (matched) return { frame: matched, ms: askedMs };
-  if (first === undefined || last === undefined) return null;
+type Departure =
+  | { readonly covered: true; readonly frame: string; readonly ms: number }
+  | { readonly covered: false; readonly askedMs: number; readonly suggested: { readonly frame: string; readonly ms: number } };
+
+/**
+ * Resolves `askedMs` against `frames`: returns a covered departure where a frame supports it or inside the run's span
+ * (keeping missing-frame gaps unforecast rather than shifting hours); outside the run's horizon, marks it uncovered
+ * and computes a suggested same-clock departure moved by whole days on `timeZone`'s clock (preserving any supported
+ * minute offset, or snapping to the nearest frame); null without frames.
+ */
+export function departure(frames: readonly Frame[], askedMs: number, timeZone = 'UTC'): Departure | null {
+  const firstFrame = frames[0], lastFrame = frames.at(-1);
+  if (!firstFrame || !lastFrame) return null;
+  const matched = startFrame(frames, askedMs);
+  if (matched) return { covered: true, frame: matched, ms: askedMs };
+  const first = firstFrame.validMs, last = lastFrame.validMs;
+  if (askedMs >= first - frameHalfStepMs(firstFrame) && askedMs <= last + frameHalfStepMs(lastFrame)) {
+    return { covered: true, frame: closestFrame(frames, askedMs).id, ms: askedMs };
+  }
   const day = 86_400_000, moved = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
   // Whole days on the clock of `timeZone`, not 24 h: across a DST change the start keeps its clock time. A second pass
   // settles a time that lands next to the change itself.
   const offset = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
   let at = moved + offset(askedMs) - offset(moved);
   at = moved + offset(askedMs) - offset(at);
-  const near = frames.reduce((best, frame) => Math.abs(frame.validMs - at) < Math.abs(best.validMs - at) ? frame : best);
-  return { frame: near.id, ms: near.validMs };
+  const rolled = startFrame(frames, at);
+  const suggested = rolled ? { frame: rolled, ms: at } : (() => { const near = closestFrame(frames, at); return { frame: near.id, ms: near.validMs }; })();
+  return { covered: false, askedMs, suggested };
 }
 
 /** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
@@ -39,81 +62,85 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
 } {
   const at = frames.find(frame => frame.id === selected);
   if (!at) return { day: null, days: [], hours: [] };
-  const local = (frame: Frame) => {
-    const clock = new Date(frame.validMs + timeZoneOffsetMinutesAt(frame.validMs, timeZone) * 60_000);
-    return { day: clock.toISOString().slice(0, 10), hour: clock.getUTCHours(), minute: clock.getUTCMinutes() };
-  };
-  const minutes = (frame: Frame) => local(frame).hour * 60 + local(frame).minute;
-  const byDay = new Map<string, Frame[]>();
-  for (const frame of frames) if (daylight(frame.validMs)) byDay.set(local(frame).day, [...(byDay.get(local(frame).day) ?? []), frame]);
-  // Each day opens at the frame nearest the selected time, so changing day keeps the plan's start time.
+  const chosen = zoneClock(at.validMs, timeZone)!;
+  const byDay = new Map<string, { frame: string; minute: number }[]>();
+  for (const frame of frames) {
+    if (!daylight(frame.validMs)) continue;
+    const { day, minute } = zoneClock(frame.validMs, timeZone)!;
+    const list = byDay.get(day) ?? [];
+    list.push({ frame: frame.id, minute });
+    byDay.set(day, list);
+  }
   const days = [...byDay].map(([key, list]) => ({
     key, weekday: new Date(key).getUTCDay(),
-    frame: list.reduce((best, frame) => Math.abs(minutes(frame) - minutes(at)) < Math.abs(minutes(best) - minutes(at)) ? frame : best).id
+    frame: list.reduce((best, entry) => Math.abs(entry.minute - chosen.minute) < Math.abs(best.minute - chosen.minute) ? entry : best).frame
   }));
-  const day = local(at).day, hours = (byDay.get(day) ?? []).map(frame => ({ frame: frame.id, hour: local(frame).hour, minute: local(frame).minute }));
+  const day = chosen.day;
+  const hours = (byDay.get(day) ?? []).map(({ frame, minute }) => ({ frame, hour: Math.floor(minute / 60), minute: minute % 60 }));
   return { day, days, hours };
 }
 
-/**
- * A few points along the route (`along`, m) at their ETA from each start (each at its own leg ground speeds, else
- * `speedMps`), sharing samples across starts: `byStart` holds each start's sample per point, -1 where the pilot is
- * past the run or never gets there.
- */
-export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly (number | null)[])[]): {
-  samples: RouteSample[]; byStart: number[][]; along: number[];
-} {
-  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
-  const along = [...cumulative, ...cumulative.slice(1).map((m, i) => (m + cumulative[i]!) / 2)].sort((a, b) => a - b);
-  const kept = along.length <= POINTS ? along : Array.from({ length: POINTS }, (_, i) => along[Math.round(i * (along.length - 1) / (POINTS - 1))]!);
-  const samples: RouteSample[] = [], seen = new Map<string, number>();
-  const byStart = starts.map((id, s) => {
-    const start = frames.find(frame => frame.id === id);
-    if (!start || length <= 0) return [];
-    return kept.flatMap(atM => {
-      const etaMs = start.validMs + flightMs(cumulative, atM, speedMps, legSpeedMps?.[s]), frame = nearestFrame(frames, etaMs);
-      if (!frame) return [-1];
-      const key = `${frame}|${atM}`;
-      let index = seen.get(key);
-      if (index === undefined) seen.set(key, index = samples.push(sampleAt(points, cumulative, atM, etaMs, frame)) - 1);
-      return [index];
-    });
-  });
-  return { samples, byStart, along: kept };
+/** The selected profile and every other departure start with the same sample spacing. */
+export function planFlight(build: PinnedBuild, points: readonly Turnpoint[], frames: readonly Frame[], startMs: number, speedMps: number) {
+  const plan = { startMs, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
+  return { ...plan, samples: planSamples(points, plan) };
 }
 
-/**
- * The start that flies a profile departing at `startMs`, or -1: only a frame valid exactly then, so a departure off the
- * hour leaves every start on its own reads.
- */
+/** Only the selected departure streams partial results. Each flight scans the reached cells at its integrated ETAs. */
+export async function readFlight(
+  forecast: RouteForecast, build: PinnedBuild, points: readonly Turnpoint[], plan: ReturnType<typeof planFlight>, signal: AbortSignal,
+  lost: Set<string>, progress?: Parameters<RouteForecast['read']>[4], held?: Set<string>
+) {
+  const priority = progress ? 'foreground' : 'background';
+  const read = (samples: readonly RouteSample[], part?: typeof progress) => {
+    signal.throwIfAborted();
+    return forecast.read(build, samples, signal, priority, part, lost, held);
+  };
+  const samples = plan.samples, values = await read(samples, progress);
+  const flight = await integrateRoute(points, plan, { samples, values }, moved => read(moved), sample => forecast.readIfLoaded(build, sample, lost));
+  signal.throwIfAborted();
+  const traversal = traverseRouteHazardCells(build, points, { ...plan, ...flight });
+  const crossed = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, priority, undefined, lost, held, routePackHazardValues) : [];
+  return {
+    ...flight,
+    values: stripTrailingSnapshotHazards(traversal, flight.samples, flight.values),
+    hazardSpans: collectHazardSpans(traversal, crossed)
+  };
+}
+
+/** The profile owns only a chip with the same departure instant. */
 export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
 
-/** Each start's leg ground speeds (null where it makes no progress), from the winds of its still-air `hourSamples` read. */
-export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: readonly RouteSample[]; byStart: readonly number[][] }, values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[][] {
-  return still.byStart.map(indices => {
-    const kept = indices.filter(i => i >= 0);
-    return legSpeeds(points, kept.map(i => still.samples[i]!), kept.map(i => values[i] ?? null), speedMps);
-  });
+type Flight = Pick<RouteProfile, 'samples' | 'values' | 'legs' | 'legSpeedMps' | 'stallAtM' | 'hazardSpans' | 'parent'>;
+
+/** One verdict and chip for a departure, including its crossed hazards, parent warnings, and any mid-leg stall. */
+export function flightScore(line: GroundLine, { samples, values, legs, legSpeedMps, stallAtM, hazardSpans, parent }: Flight, speedMps: number) {
+  const along = samples.map(s => s.atM), ground = clearedGround(line, along);
+  const shown = verdict(samples, values, ground, legs, line.cumulative.at(-1) ?? 0, speedMps, crux(line, samples, values), hazardSpans, parent);
+  const stalled = stallAtM != null || legSpeedMps.includes(null);
+  const incompleteChecks = samples.some((sample, i) => Number.isFinite(sample.etaMs) && !!values[i]?.hazardChecksIncomplete);
+  return { shown, chip: ownHour(hourCondition(values, ground, along, stalled), shown, stalled, incompleteChecks) };
 }
 
-/**
- * Each start's condition: the worst one that it, or worse, meets over at least a quarter of its points with data, each
- * point weighted by the distance it stands for (halfway to its neighbours along `along`, m; equal without it); missing
- * points keep a favourable hour unknown (a point past the run has none); at least a low ceiling's warning for a start
- * that `stalled` on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
- */
-export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = [], along?: readonly number[]): { condition: Condition; hazard: boolean }[] {
-  const weight = (k: number) => along ? ((along[k + 1] ?? along[k]!) - (along[k - 1] ?? along[k]!)) / 2 : 1;
-  return byStart.map((indices, s) => {
-    const met = indices.map((i, k) => i < 0 ? 'none' : condition(values[i], ground[k] === undefined ? NaN : ground[k]!));
-    let known = 0;
-    const at = new Map<Condition, number>();
-    met.forEach((kind, k) => { if (kind !== 'none') { known += weight(k); at.set(kind, (at.get(kind) ?? 0) + weight(k)); } });
-    let worse = 0;
-    const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
-    const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' ? rated : 'none';
-    return { condition: stalled[s] ? worseOf(found, 'low') : found, hazard: met.includes('hazard') };
+/** Worst condition over a quarter of the known distance. Missing samples withhold a favourable rating. */
+export function hourCondition(
+  values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], along?: readonly number[], stalled = false
+): { condition: Condition; hazard: boolean } {
+  const met = values.map((value, i) => condition(value, ground[i] === undefined ? NaN : ground[i]!));
+  let known = 0;
+  const at = new Map<Condition, number>();
+  met.forEach((kind, i) => {
+    if (kind === 'none') return;
+    const weight = along ? ((along[i + 1] ?? along[i]!) - (along[i - 1] ?? along[i]!)) / 2 : 1;
+    known += weight;
+    at.set(kind, (at.get(kind) ?? 0) + weight);
   });
+  let worse = 0;
+  const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
+  const incomplete = values.some(v => v?.hazardChecksIncomplete);
+  const found = (met.includes('none') && (rated === 'good' || rated === 'weak')) || (incomplete && rated === 'good') ? 'none' : rated;
+  const withNight = met.some((kind, i) => kind === 'nolift' && values[i]?.night) ? worseOf(found, 'nolift') : found;
+  return { condition: stalled ? worseOf(withNight, 'low') : withNight, hazard: met.includes('hazard') };
 }
 
 /**
@@ -122,10 +149,14 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
  * under a weak head, else the computed chip at worst weak. The head reads every sample at the departure flown, so its
  * hazard mark is the only one.
  */
-export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
-  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean, incompleteChecks = false): { condition: Condition; hazard: boolean } {
+  const hazard = shown.kind === 'hazard' || shown.kind === 'parent-hazard';
+  const named: Condition | null = hazard ? 'hazard'
+    : shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+    : shown.kind === 'partial' || shown.kind === 'unchecked' ? 'none'
     : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
-  return { condition: named ?? (computed.condition === 'none' ? 'none' : better(computed.condition, 'weak')), hazard: shown.kind === 'hazard' };
+  const fallback = computed.condition === 'none' ? 'none' : better(computed.condition, 'weak');
+  return { condition: named ?? (incompleteChecks && fallback === 'good' ? 'none' : fallback), hazard };
 }
 
 /** The better of two conditions, in `CONDITIONS` order. */

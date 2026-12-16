@@ -1,7 +1,8 @@
-import type { LayerId } from '@av/contracts/layers';
+import { CLOUD_SUPPORT_MASK, cloudBandTops, type LayerId } from '@av/contracts/layers';
 import {
   isUtcZone,
   pointMapLift,
+  precipWindowHours,
   assessHour,
   boltLevel,
   type GeoPoint,
@@ -13,6 +14,7 @@ import { resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
 import {
   SINK_RATE_MPS,
+  STAR_RATING_PARAMETERS,
   usableLiftTopM,
   windFromComponents,
 } from '@av/soaring';
@@ -109,10 +111,17 @@ function chartHour(
   const diagnostics = frame?.derived;
   const u10 = read('wind-10m-u'), v10 = read('wind-10m-v');
   const wind = windFromComponents(u10, v10);
+  // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
+  const surfaceWind = wind.speedMps !== null
+    ? wind
+    : diagnostics?.wind10mSpeedMps != null
+      ? { speedMps: diagnostics.wind10mSpeedMps, directionDeg: diagnostics.wind10mDirDeg ?? null }
+      : wind;
   const modelTerrainM = profile?.modelTerrainM ?? null;
   const mapLift = pointMapLift(frame, build);
   const thermalTopM = read('thermal-top-msl');
   const thermalVelocityMps = read('thermal-velocity');
+  const thermalSupport = (frame?.layers['thermal-velocity']?.support ?? 0) & CLOUD_SUPPORT_MASK;
   const pblHeightM = read('pbl-height-agl');
   const effectiveCloudLimitM = diagnostics?.effectiveCloudLimitM ?? null;
   const levels = profile?.status === 'valid' ? profile.levels : [];
@@ -143,8 +152,8 @@ function chartHour(
     surface: {
       temperatureC: read('sfc-temp-c'),
       dewPointC: read('sfc-dewpoint-c'),
-      windSpeedMps: diagnostics?.wind10mSpeedMps ?? wind.speedMps,
-      windDirectionDeg: diagnostics?.wind10mDirDeg ?? wind.directionDeg,
+      windSpeedMps: surfaceWind.speedMps,
+      windDirectionDeg: surfaceWind.directionDeg,
       windU: u10,
       windV: v10,
       windGustMps: read('wind-gust-10m'),
@@ -153,7 +162,10 @@ function chartHour(
       pblHeightM,
       cloudCoverTotalPercent: read('cloud-cover-total'),
       cloudCoverLowPercent: read('cloud-cover-low'),
+      cloudCoverMidPercent: read('cloud-cover-mid'),
+      cloudCoverHighPercent: read('cloud-cover-high'),
     },
+    cloudBandTops: cloudBandTops(build.manifest.model),
     levels,
     thermalTopM,
     nativeUsableLiftTopM,
@@ -165,6 +177,9 @@ function chartHour(
     buoyancyShearRatio: diagnostics?.buoyancyShearRatio ?? null,
     overdeveloped: diagnostics?.overdeveloped ?? null,
     cloudCapped: diagnostics?.cloudCapped ?? null,
+    ...(thermalSupport ? { cloudSupport: thermalSupport } : {}),
+    ...(diagnostics?.belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded: diagnostics.belowGroundBridgeExceeded } : {}),
+    ...(frame && precipWindowHours(build, frame) !== null ? { precipWindowH: precipWindowHours(build, frame) } : {}),
     stormLevel: frame ? boltLevel(assessHour(frame, build)) : null,
     layerWind: diagnostics
       ? {
@@ -189,6 +204,8 @@ interface CreatePointForecastOptions {
 /** Keep chart hours and resolved fine-surface elevation for the lifetime of one pinned point. */
 export function createPointForecast(build: PinnedBuild, point: GeoPoint, options?: CreatePointForecastOptions) {
   const layers = build.manifest.descriptors.layers;
+  const cape = layers['cape-jkg']?.definition;
+  const capeFactor = cape?.kind === 'cape' && cape.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
   const gust = layers['wind-gust-10m'], precipitation = layers['precip-rate'];
   const { lat, lon } = point;
   const siteTz = options?.timeZone
@@ -207,6 +224,7 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
     },
     semantics: {
       capeLabel: layers['cape-jkg']?.label,
+      capeFactor,
       gust: gust ? gust.timeSupport === 'interval-maximum' ? 'hourMax' : 'instant' : null,
       precipitation: precipitation ? precipitation.timeSupport === 'valid-time' ? 'instantRate' : 'windowMeanRate' : null,
     },

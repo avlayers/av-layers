@@ -1,7 +1,7 @@
-import { STAR_RATING_LAYER_IDS, STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/contracts';
+import { STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { renderedFrames } from '@av/contracts/publication';
-import { encodeRoutePack, joinRoutePacks, routePackBlocks, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES } from '@av/contracts/route-pack';
+import { encodeRoutePack, joinRoutePacks, routePackBlocks, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES } from '@av/contracts/route-pack';
 import { cached, canonicalRequest, edgeRevalidate, finish, gzipOnSend, response } from './http';
 import { fail } from './problem';
 import { mapBounded, storageFailure, type WaitContext } from './resources';
@@ -21,9 +21,10 @@ const BLOCK = /^(0|[1-9][0-9]{0,4}),(0|[1-9][0-9]{0,4})$/, DAY = /^(0|[1-9][0-9]
 
 /** The bytes of the pack at block `bx`,`by` for the frames `span` of `m`. */
 async function routePack(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, grid: Grid, bx: number, by: number, span: readonly [number, number], version: 1 | 2): Promise<Uint8Array<ArrayBuffer>> {
+  const routeLayers = version === 1 ? ROUTE_LAYERS.filter(layer => layer !== 'storm-level') : ROUTE_LAYERS;
   const nativeSurface = version === 2 && routePackSurface(m.surfaces)?.kind === 'fine' ? m.surfaces.find(surface => surface.kind === 'native') : undefined;
-  const nativeLayers = nativeSurface ? STAR_RATING_LAYER_IDS.filter(layer => m.layers.includes(layer)) : [];
-  const layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer) && !nativeLayers.includes(layer as typeof STAR_RATING_LAYER_IDS[number])), frames = m.frames.slice(span[0], span[0] + span[1]);
+  const nativeLayers = nativeSurface ? ROUTE_NATIVE_LAYERS.filter(layer => m.layers.includes(layer)) : [];
+  const layers = routeLayers.filter(layer => m.layers.includes(layer) && !nativeLayers.includes(layer as typeof ROUTE_NATIVE_LAYERS[number])), frames = m.frames.slice(span[0], span[0] + span[1]);
   const [columns, rows] = routePackCells(grid, [bx, by]);
   const geometry = prepareGridGeometry(grid), points: { lat: number; lon: number }[] = [], at: number[] = [];
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
@@ -81,7 +82,7 @@ async function routePack(request: Request, bucket: R2Bucket, ctx: WaitContext, m
 /** The pack at block `bx`,`by` of day `day` as `route-pack` answers and caches it, for `request`'s own URL or, with `as`, that one. */
 function cachedRoutePack(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, grid: Grid, bx: number, by: number, day: number, span: readonly [number, number], as: Request, version: 1 | 2): Promise<Response> {
   return cached(as, m.expiresAt, ctx, async () =>
-    response(await routePack(request, bucket, ctx, m, grid, bx, by, span, version), 'application/octet-stream', m.expiresAt, `route-pack-v4-${version}-${m.buildId}-${bx}-${by}-${day}`), `route-pack-v4-${version}`);
+    response(await routePack(request, bucket, ctx, m, grid, bx, by, span, version), 'application/octet-stream', m.expiresAt, `route-pack-v5-${version}-${m.buildId}-${bx}-${by}-${day}`), `route-pack-v5-${version}`);
 }
 
 /**
@@ -114,10 +115,11 @@ export async function serveRoutePacks(request: Request, bucket: R2Bucket, ctx: W
   if (!grid) fail(404, 'not-found', 'Build has no sample grid');
   const blocks = routePackBlocks(grid), day = Number(chosen?.[1]), span = routePackDays(renderedFrames(m), grid)[day];
   if (named.length > 256 || list.length > ROUTE_PACKS_MAX || !chosen || !span || list.some(block => !block || Number(block[1]) >= blocks[0] || Number(block[2]) >= blocks[1])) fail(400, 'invalid-parameter', 'Invalid route packs');
-  const wanted = list.map(block => [Number(block![1]), Number(block![2])] as const), layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)).length;
+  const routeLayers = version === 1 ? ROUTE_LAYERS.filter(layer => layer !== 'storm-level') : ROUTE_LAYERS;
+  const wanted = list.map(block => [Number(block![1]), Number(block![2])] as const), layers = routeLayers.filter(layer => m.layers.includes(layer)).length;
   if (new Set(wanted.map(block => block.join())).size !== wanted.length) fail(400, 'invalid-parameter', 'Invalid route packs');
   if (wanted.reduce((sum, block) => { const [columns, rows] = routePackCells(grid, block); const native = version === 2 && routePackSurface(m.surfaces)?.kind === 'fine' ? m.surfaces.find(surface => surface.kind === 'native') : undefined;
-    const categorical = native ? STAR_RATING_LAYER_IDS.filter(layer => m.layers.includes(layer)).length : 0;
+    const categorical = native ? ROUTE_NATIVE_LAYERS.filter(layer => m.layers.includes(layer)).length : 0;
     return sum + routePackDataBytes(layers - categorical, span[1], columns * rows) + (native ? routePackDataBytes(categorical, span[1], routePackNativeCells(grid, native.grid, block).length) : 0); }, 0) > ROUTE_PACKS_MAX_BYTES) fail(400, 'invalid-parameter', 'Route packs exceed byte budget');
   const single = new URL(url.origin + url.pathname.replace(/s$/, ''));
   // Each pack as a plain request for it alone, so a conditional request for the group cannot empty one.
@@ -128,7 +130,7 @@ export async function serveRoutePacks(request: Request, bucket: R2Bucket, ctx: W
     catch (error) { throw reads.aborted ? reads.reason : storageFailure(error); }
   });
   const canonical = wanted.map(block => block.join()).join(';');
-  return gzipOnSend(edgeRevalidate(finish(request, response(joinRoutePacks(packs), 'application/octet-stream', m.expiresAt, `route-packs-v2-${version}-${m.buildId}-${canonical}-${day}`), m.expiresAt)));
+  return gzipOnSend(edgeRevalidate(finish(request, response(joinRoutePacks(packs), 'application/octet-stream', m.expiresAt, `route-packs-v3-${version}-${m.buildId}-${canonical}-${day}`), m.expiresAt)));
 }
 
 /** Older clients retain the original pack layout. */

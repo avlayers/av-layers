@@ -2,13 +2,9 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { Compression, TileType, type PMTiles } from 'pmtiles';
-import { openArchive } from './archive-reader.js';
 import { getProduct } from '@av/contracts/models';
-import { CELL_BYTES, STATUS_OUTSIDE, SAMPLE_BLOCK_SIZE, RASTER_TILE_SIZE, MAX_TILE_BYTES, coverageAtZoom, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, expectedTiles, layerSurface, publishesNativeProfiles, sourceIntervalHours, mapFrameCount, sameGrid, manifestV5Schema, matchesFrameIntervals, RETENTION_DAYS, validateSampleCell, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, sparseCoverageLookup, createWholeDomainDescriptors, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { CELL_BYTES, STATUS_OUTSIDE, SAMPLE_BLOCK_SIZE, encodeBoundedJson, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, publishesNativeProfiles, sourceIntervalHours, mapFrameCount, sameGrid, manifestV5Schema, matchesFrameIntervals, RETENTION_DAYS, validateSampleCell, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, sparseCoverageLookup, createWholeDomainDescriptors, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { prepareShardedSamplePackLayout, resolveProductFrameHours, validateProfileRecord, type ShardedSampleBlock } from '@av/forecast';
-import { BUILD_BUDGETS } from './capacity.js';
-import { decodeWebp } from './webp.js';
 import { describeCoverage, describeSparseCoverage, loadCoverage, readSparseCoverage } from './coverage.js';
 import { localPath, readLocalFile, type createLocalFileReader, sha256 } from './local-file.js';
 import { readLocalProvenance, readFrameProvenance } from './frame-provenance.js';
@@ -18,8 +14,6 @@ import { loadBundledFineCoverage, nativeSparseMask, wholeDomainPlan } from './wh
 import { PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import type { ObjectStorage } from './storage.js';
-import { runConcurrent } from './concurrent.js';
-import { LRUCache } from 'lru-cache';
 
 
 /** An in-process validation result, never a serialized trust token. Upload still rechecks each file. */
@@ -78,49 +72,9 @@ export async function fileSha256(path: string, maxBytes = Number.POSITIVE_INFINI
   return hash.digest('hex');
 }
 
-/** Bound digest identities; share pending decodes as well as successfully verified content. */
-export function createArchiveContentValidator(maxEntries = 1024) {
-  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 16_384) throw new RangeError('Invalid archive validation cache size');
-  const verified = new LRUCache<string, Promise<void>>({ max: maxEntries });
-  return async (bytes: Uint8Array): Promise<void> => {
-    if (bytes.byteLength < 25 || bytes.byteLength > MAX_TILE_BYTES) throw new Error('Invalid tile byte length');
-    const key = sha256(bytes), prior = verified.get(key);
-    if (prior) return prior;
-    const work = (async () => {
-      const dims = await decodeWebp(bytes);
-      if (dims.width !== RASTER_TILE_SIZE || dims.height !== RASTER_TILE_SIZE) throw new Error('Invalid tile dimensions');
-    })();
-    verified.set(key, work);
-    try { await work; }
-    catch (error) { if (verified.get(key) === work) verified.delete(key); throw error; }
-  };
-}
-
-async function verifyArchiveTile(archive: PMTiles, path: string, tile: { z: number; x: number; y: number }, verifyContent: (bytes: Uint8Array) => Promise<void>): Promise<void> {
-  const result = await archive.getZxy(tile.z, tile.x, tile.y);
-  if (!result || result.data.byteLength < 25) throw new Error(`Missing or invalid active tile ${path} ${tile.z}/${tile.x}/${tile.y}`);
-  await verifyContent(new Uint8Array(result.data)).catch(error => {
-    const reason = error instanceof Error && error.message === 'Invalid tile dimensions' ? error.message : 'Missing or invalid active tile';
-    throw new Error(`${reason} ${path} ${tile.z}/${tile.x}/${tile.y}`);
-  });
-}
-
-export async function validateArchive(path: string, mask: Pick<CoverageMask, 'tiles' | 'maxZoom'>): Promise<void> {
-  const source = await openArchive(path), archive = source.reader;
-  try {
-    const header = await archive.getHeader();
-    if (header.tileType !== TileType.Webp || header.tileCompression !== Compression.None || ![Compression.None, Compression.Gzip].includes(header.internalCompression) || header.minZoom !== 0 || header.maxZoom !== mask.maxZoom) {
-      throw new Error(`Unsupported archive ${path}: ${JSON.stringify({ type: header.tileType, tileCompression: header.tileCompression, internalCompression: header.internalCompression, minZoom: header.minZoom, maxZoom: header.maxZoom })}`);
-    }
-    const tiles = Array.from({ length: mask.maxZoom + 1 }, (_, z) => expectedTiles(mask, z)).flat(), verifyContent = createArchiveContentValidator();
-    await runConcurrent(tiles, 8, tile => verifyArchiveTile(archive, path, tile, verifyContent));
-  } finally {
-    await source.close();
-  }
-}
-
 export async function validateBuild(root: string, raw: unknown, mask: CoverageMask, trustedProduct?: ProductDefinition, remote?: { store: ObjectStorage; objects: ObjectReceipt[]; signal?: AbortSignal }): Promise<ValidatedBuild> {
   const manifest = manifestV5Schema.parse(raw);
+  if (manifest.artifacts.length) throw new Error('Forecast builds require samples-only layers');
   encodeBoundedJson(manifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
   const product = trustedProduct ?? getProduct(manifest.model), plan = product && wholeDomainPlan(product);
   if (!product || !plan || product.modelId !== manifest.model || manifest.recipe.id !== product.id
@@ -146,7 +100,6 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
     const frame = manifest.frames[index]!, chunk = await readFrameProvenance(remote ?? root, manifest, frame, reference);
     if (!matchesFrameIntervals(chunk.intervals, frame, manifest.layers.includes('precip-rate'))) throw new Error('Provenance frame interval mismatch');
   }
-  const masks = new Map<string, Awaited<ReturnType<typeof readSparseCoverage>>['mask']>();
   for (const surface of manifest.surfaces) {
     const coverage = await readSparseCoverage(root, surface.coverage.hash), descriptor = coverage.descriptor;
     if (surface.coverage.maskKey !== `coverage/${surface.coverage.hash}/manifest.json` || descriptor.id !== product.coverageId
@@ -165,19 +118,12 @@ export async function validateBuild(root: string, raw: unknown, mask: CoverageMa
       if (remote) packedGroupLayout(surface, coverage.mask.coverage, group);
       else await validateSampleGroup(root, surface, coverage.mask.coverage, manifest.descriptors, group);
     }
-    masks.set(surface.kind, coverageAtZoom(coverage.mask, surface.coverage.maxZoom));
     if (surface.terrain) {
       const terrain = surface.terrain, path = localPath(root, terrain.key), { size } = await stat(path);
       const ref = { key: terrain.key, sha256: terrain.sha256, bytes: size, arrayBytes: coverage.mask.coverage.offsets[coverage.mask.coverage.blockIds.length] * PREPARED_TERRAIN_CELL_BYTES };
       const verified = await validateSparsePreparedTerrain(ref, asset => readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes), surface.grid, coverage.mask.coverage, coverage.bytes);
       assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
     }
-  }
-  for (const artifact of remote ? [] : manifest.artifacts) {
-    const surfaceView = masks.get(layerSurface(artifact.layer));
-    const view = surfaceView && artifact.maxZoom !== undefined ? coverageAtZoom(surfaceView, artifact.maxZoom) : surfaceView;
-    if (!view || await fileSha256(localPath(root, artifact.tilesKey), BUILD_BUDGETS.samplePackBytes) !== artifact.tilesSha256) throw new Error(`Invalid archive hash ${artifact.tilesKey}`);
-    await validateArchive(localPath(root, artifact.tilesKey), view);
   }
   if (!remote && manifest.mapData) {
     const wind = await localWindData(root, manifest);

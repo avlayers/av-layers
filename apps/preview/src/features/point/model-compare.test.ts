@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import type { ModelDaysRow, PinnedBuild } from '@av/client';
+import { assessHour, type HourAssessment, type ModelDaysRow, type ModelHourSample, type PinnedBuild } from '@av/client';
+import { starHour } from '../../../../../tests/hour-fixture';
 
 const calls: { onRows?: (rows: readonly ModelDaysRow[]) => void }[] = [];
 vi.mock('@av/client', async original => ({
@@ -12,9 +13,36 @@ const { createModelComparison } = await import('./model-compare');
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); calls.length = 0; });
 
 const MIN = 60_000, DAY = '2026-12-13';
-const peak = (climbMps: number) => ({ climbMps, climbAt: '2026-12-13T13:00:00Z', liftTopMslM: 2000, cloudBase: false, noLift: false, windSpeedMps: 3, windDirectionDeg: 270 });
-const ready = (model: 'icon-eu' | 'gfs', climbMps: number, expiresAtMs: number): ModelDaysRow =>
-  ({ model, label: model, spacingM: 7000, state: 'ready', build: { manifest: { cycle: '2026-12-13T00:00:00Z', source: {} }, expiresAtMs } as unknown as PinnedBuild, days: { [DAY]: peak(climbMps) } });
+const buildWithStarMethod = (methodId: string): PinnedBuild => ({
+  manifest: { descriptors: { layers: { 'star-rating': { methodId } } } }
+} as unknown as PinnedBuild);
+const v9Build = buildWithStarMethod('native-star-rating-v9');
+const v7Build = buildWithStarMethod('native-star-rating-v7');
+const cleanLayers = { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+const cleanAssessment = () => assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
+const peak = (climbMps: number, assessment?: HourAssessment) =>
+  ({ climbMps, climbAt: '2026-12-13T13:00:00Z', liftTopMslM: 2000, cloudBase: false, noLift: false, windSpeedMps: 3, windDirectionDeg: 270, ...(assessment ? { assessment } : {}) });
+const hourSample = (validTime: string, climbMps: number, windSpeedMps = 4, assessment?: HourAssessment): ModelHourSample =>
+  ({ validTime, climbMps, liftTopMslM: 2200, cloudBase: false, noLift: false, windSpeedMps, windDirectionDeg: 270, ...(assessment ? { assessment } : {}) });
+const ready = (
+  model: 'icon-eu' | 'gfs' | 'icon' | 'rrfs' | 'av-wrf' | 'wrf-va-1km' | 'wrf-nz-alps-1p5km',
+  climbMps: number,
+  expiresAtMs: number,
+  assessment?: HourAssessment,
+  extra?: { cycle?: string; forcingCycle?: string; hours?: Record<string, ModelHourSample> }
+): ModelDaysRow => ({
+  model, label: model, spacingM: 7000, state: 'ready',
+  build: {
+    manifest: {
+      model, buildId: model,
+      cycle: extra?.cycle ?? '2026-12-13T00:00:00Z',
+      source: extra?.forcingCycle ? { forcingCycle: extra.forcingCycle } : {}
+    },
+    expiresAtMs
+  } as unknown as PinnedBuild,
+  days: { [DAY]: peak(climbMps, assessment) },
+  ...(extra?.hours ? { hours: extra.hours } : {})
+});
 
 it('stops comparing a run once it expires, and refetches without blanking the live rows', () => {
   vi.useFakeTimers({ now: 0 });
@@ -26,7 +54,11 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   });
   comparison.show(host, [DAY], 'UTC');
   // ICON-EU has the stronger climb but its run expires in 10 minutes.
-  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN), ready('gfs', 2, 600 * MIN)]);
+  const clean = cleanAssessment();
+  const partial = ready('gfs', 2, 600 * MIN, clean);
+  if (partial.state === 'ready') Object.assign(partial.days[DAY]!, { partial: { received: 2, expected: 9 } });
+  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), partial]);
+  expect(host.querySelector('[data-partial] [aria-label="2/9 frames"]')?.textContent).toBe('2/9');
   const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
   expect(row('icon-eu').querySelector('[data-best]')).not.toBeNull();
   vi.advanceTimersByTime(11 * MIN);
@@ -40,5 +72,280 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   // Nothing expired since: showing again only redraws.
   comparison.show(host, [DAY], 'UTC');
   expect(calls).toHaveLength(2);
+  comparison.close();
+});
+
+it('hides a withdrawn comparison even when a late sample arrives', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const withdrawn = new Map<string, string>();
+  const comparison = createModelComparison({
+    api: {} as never, withdrawn, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const publish = () => calls[0]!.onRows!([
+    ready('icon', 3, 10 * MIN, cleanAssessment()), ready('gfs', 2, 600 * MIN, cleanAssessment()), ready('rrfs', 1, 600 * MIN, cleanAssessment())
+  ]);
+  const best = () => host.querySelector('[data-best]')?.closest('tr')?.dataset.model;
+  publish();
+  expect(best()).toBe('icon');
+  withdrawn.set('icon', 'restored');
+  comparison.refresh();
+  expect(best()).toBe('gfs');
+  publish();
+  expect(host.querySelector('tr[data-model="icon"]')?.getAttribute('data-state')).toBe('unavailable');
+  expect(best()).toBe('gfs');
+  expect(calls).toHaveLength(1);
+  comparison.close();
+});
+
+it('never assigns data-best to a thunderstorm peak and renders a hazard indicator beside it', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const storm = assessHour(starHour('hazard', 'storm', 0, { ...cleanLayers, 'storm-level': 3 }), v9Build);
+  const clean = cleanAssessment();
+  calls[0]!.onRows!([ready('icon-eu', 3.5, 600 * MIN, storm), ready('gfs', 2.2, 600 * MIN, clean)]);
+  const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
+
+  // Thunderstorm peak (3.5 m/s, storm-level = 3) must NOT get data-best and MUST show hazard indicator.
+  expect(row('icon-eu').querySelector('[data-best]')).toBeNull();
+  const badge = row('icon-eu').querySelector<HTMLElement>('.model-compare-climb .model-compare-hazard[data-hazard]');
+  expect(badge).not.toBeNull();
+  expect(badge!.getAttribute('aria-label')).toBe('Storm, model lightning');
+  expect(badge!.querySelector('svg')).not.toBeNull();
+
+  // Clean 2.2 m/s 4★ model MUST win data-best and have no hazard indicator.
+  expect(row('gfs').querySelector('[data-best]')).not.toBeNull();
+  expect(row('gfs').querySelector('.model-compare-hazard')).toBeNull();
+
+  // If every model is a hazard, neither receives data-best.
+  const gale = assessHour(starHour('hazard', 'gusts'), null);
+  calls[0]!.onRows!([ready('icon-eu', 3.5, 600 * MIN, storm), ready('gfs', 2.2, 600 * MIN, gale)]);
+  expect(row('icon-eu').querySelector('[data-best]')).toBeNull();
+  expect(row('gfs').querySelector('[data-best]')).toBeNull();
+  expect(row('gfs').querySelector('.model-compare-hazard')?.getAttribute('aria-label')).toBe('Gusts');
+
+  comparison.close();
+});
+
+it('defaults to Selected Hour across day and night, toggles to Daily Peak with 0 extra fetches, leaves 3-hourly off-hours blank, and labels BL mean wind (#488)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  let selectedIso: string | null = '2026-12-13T13:00:00Z'; // 14:00 CET (Europe/Zurich, UTC+1) -> inside 09–18 local
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}, selectedValidTime: () => selectedIso
+  });
+  comparison.show(host, [DAY], 'Europe/Zurich');
+  expect(calls).toHaveLength(1);
+  // GFS is hourly (has 12Z and 13Z); ICON-EU is 3-hourly tail (has 12Z and 15Z, no 13Z).
+  const clean = cleanAssessment();
+  calls[0]!.onRows!([
+    ready('icon-eu', 3.0, 600 * MIN, clean, {
+      hours: {
+        '2026-12-13T12:00:00.000Z': hourSample('2026-12-13T12:00:00.000Z', 2.6, 5, clean),
+        '2026-12-13T15:00:00.000Z': hourSample('2026-12-13T15:00:00.000Z', 1.9, 8, clean)
+      }
+    }),
+    ready('gfs', 2.0, 600 * MIN, clean, {
+      hours: {
+        '2026-12-13T12:00:00.000Z': hourSample('2026-12-13T12:00:00.000Z', 1.8, 3, clean),
+        '2026-12-13T13:00:00.000Z': hourSample('2026-12-13T13:00:00.000Z', 2.1, 6, clean)
+      }
+    })
+  ]);
+  const modeBtn = (mode: 'hour' | 'peak') => host.querySelector<HTMLButtonElement>(`button.model-compare-mode[data-mode="${mode}"]`)!;
+  const cell = (model: string) => host.querySelector<HTMLElement>(`tr[data-model="${model}"] td.model-compare-day`)!;
+
+  // Opens on Selected Hour when within 09–18 local.
+  expect(modeBtn('hour').getAttribute('aria-pressed')).toBe('true');
+  expect(modeBtn('peak').getAttribute('aria-pressed')).toBe('false');
+  // 13Z is present on GFS and blank (—) on 3-hourly ICON-EU.
+  expect(cell('gfs').textContent).toContain('2.1');
+  expect(cell('icon-eu').textContent).toBe('—');
+  // Footer explicitly labels BL mean wind and the selected local clock (14:00 CET).
+  expect(host.querySelector('.model-compare-note')!.textContent).toContain('BL mean');
+  expect(host.querySelector('.model-compare-note')!.textContent).toContain('14:00');
+
+  // 1-tap toggle to Daily Peak triggers 0 extra fetches and shows ICON-EU's 3.0 m/s peak with data-best.
+  modeBtn('peak').click();
+  expect(calls).toHaveLength(1);
+  expect(modeBtn('peak').getAttribute('aria-pressed')).toBe('true');
+  expect(cell('icon-eu').textContent).toContain('3.0');
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
+  expect(host.querySelector('.model-compare-note')!.textContent).toContain('BL mean');
+
+  // Toggle back to Selected Hour and switch to 12Z (expressed with +01:00 offset) -> exact UTC match for both models, 0 extra fetches.
+  modeBtn('hour').click();
+  selectedIso = '2026-12-13T13:00:00+01:00';
+  comparison.refresh();
+  expect(calls).toHaveLength(1);
+  expect(cell('icon-eu').textContent).toContain('2.6');
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(true);
+  expect(cell('gfs').textContent).toContain('1.8');
+
+  // Night hour (02:00 CET = 01:00Z) keeps the selected exact instant and leaves off-step models blank.
+  comparison.close();
+  selectedIso = '2026-12-13T01:00:00Z';
+  comparison.show(host, [DAY], 'Europe/Zurich');
+  calls[1]!.onRows!([ready('icon-eu', 3.0, 600 * MIN), ready('gfs', 2.0, 600 * MIN)]);
+  expect(modeBtn('hour').getAttribute('aria-pressed')).toBe('true');
+  expect(modeBtn('hour').disabled).toBe(false);
+  expect(cell('icon-eu').textContent).toBe('—');
+
+  comparison.close();
+});
+
+it('groups and annotates nested WRF rows with parent forcing lineage (#488)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 40.2, lon: 44.5 }), builds: () => [], units: () => 'metric',
+    currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  calls[0]!.onRows!([
+    ready('gfs', 2.0, 600 * MIN),
+    ready('icon-eu', 2.4, 600 * MIN),
+    ready('av-wrf', 2.7, 600 * MIN, undefined, { cycle: '2026-12-14T00:00:00Z', forcingCycle: '2026-12-13T18:00:00Z' }),
+    ready('rrfs', 2.1, 600 * MIN),
+    ready('wrf-va-1km', 2.3, 600 * MIN, undefined, { cycle: '2026-12-14T12:00:00Z', forcingCycle: '2026-12-14T06:00:00Z' }),
+    ready('icon', 1.9, 600 * MIN),
+    ready('wrf-nz-alps-1p5km', 2.5, 600 * MIN, undefined, { cycle: '2026-12-14T12:00:00Z', forcingCycle: '2026-12-14T06:00:00Z' })
+  ]);
+  const lineageOf = (model: string) => host.querySelector(`tr[data-model="${model}"] .model-compare-lineage`)?.textContent;
+  const forcedBy = (model: string) => host.querySelector(`tr[data-model="${model}"]`)?.getAttribute('data-forced-by');
+
+  expect(forcedBy('av-wrf')).toBe('icon-eu');
+  expect(lineageOf('av-wrf')).toBe('forced by ICON-EU 18Z');
+  expect(forcedBy('wrf-va-1km')).toBe('rrfs');
+  expect(lineageOf('wrf-va-1km')).toBe('forced by RRFS 06Z');
+  expect(forcedBy('wrf-nz-alps-1p5km')).toBe('icon');
+  expect(lineageOf('wrf-nz-alps-1p5km')).toBe('forced by ICON 06Z');
+  expect(forcedBy('gfs')).toBeNull();
+  expect(lineageOf('gfs')).toBeUndefined();
+
+  // Nested rows sit directly beneath their parent forcing model.
+  const order = [...host.querySelectorAll('tbody tr')].map(tr => tr.getAttribute('data-model'));
+  expect(order.indexOf('av-wrf')).toBe(order.indexOf('icon-eu') + 1);
+  expect(order.indexOf('wrf-va-1km')).toBe(order.indexOf('rrfs') + 1);
+  expect(order.indexOf('wrf-nz-alps-1p5km')).toBe(order.indexOf('icon') + 1);
+
+  comparison.close();
+});
+
+it('displays raw climbs on unassessed and incomplete rows but only highlights a completely assessed winner (#561)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = cleanAssessment();
+  const incomplete: HourAssessment = { ...clean, missing: ['storm'] };
+  calls[0]!.onRows!([
+    ready('icon-eu', 3.0, 600 * MIN),
+    ready('icon', 2.8, 600 * MIN, incomplete),
+    ready('gfs', 2.0, 600 * MIN, clean)
+  ]);
+  const cell = (model: string) => host.querySelector<HTMLElement>(`tr[data-model="${model}"] td.model-compare-day`)!;
+
+  // All three rows display their raw climb values.
+  expect(cell('icon-eu').textContent).toContain('3.0');
+  expect(cell('icon').textContent).toContain('2.8');
+  expect(cell('gfs').textContent).toContain('2.0');
+
+  // Only the completely assessed, non-hazard row receives data-best.
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+  expect(cell('icon').hasAttribute('data-best')).toBe(false);
+  expect(cell('gfs').hasAttribute('data-best')).toBe(true);
+
+  // Without any cleanly checked row, none receives data-best.
+  calls[0]!.onRows!([ready('icon-eu', 3.0, 600 * MIN), ready('icon', 2.8, 600 * MIN, incomplete)]);
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+  expect(cell('icon').hasAttribute('data-best')).toBe(false);
+
+  comparison.close();
+});
+
+it('rejects unread/missing hazard inputs, v7 windChecks, hazard-data-missing, night, and 0★ rows from data-best while keeping raw values visible (#690)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: -44.7, lon: 169.15 }), builds: () => [], units: () => 'metric', currentModel: () => 'icon', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const cell = (model: string) => host.querySelector<HTMLElement>(`tr[data-model="${model}"] td.model-compare-day`)!;
+
+  const cleanV9 = cleanAssessment();
+  // Wanaka replay: retained v7 ICON (1.190 m/s, windChecks: unknown) vs checked v9 WRF-NZ (0.996 m/s, windChecks: read).
+  const iconV7 = assessHour(starHour(4, 'climb', 0, cleanLayers), v7Build);
+  calls[0]!.onRows!([
+    ready('icon', 1.19, 600 * MIN, iconV7),
+    ready('wrf-nz-alps-1p5km', 0.996, 600 * MIN, cleanV9)
+  ]);
+  expect(cell('icon').textContent).toContain('1.2');
+  expect(cell('icon').textContent).toContain('top 2,000 m');
+  expect(cell('icon').hasAttribute('data-best')).toBe(false);
+  // ICON and its WRF child count as one family.
+  expect(cell('wrf-nz-alps-1p5km').hasAttribute('data-best')).toBe(false);
+  calls[0]!.onRows!([
+    ready('icon', 1.19, 600 * MIN, iconV7),
+    ready('wrf-nz-alps-1p5km', 0.996, 600 * MIN, cleanV9),
+    ready('gfs', 0.8, 600 * MIN, cleanV9)
+  ]);
+  expect(cell('wrf-nz-alps-1p5km').hasAttribute('data-best')).toBe(true);
+
+  // Missing or unread gust, precip, cape, storm-level, hazard-data-missing (3★), night (sunsetAlps 1.37 m/s), and 0★ rows all lose to a checked v9 daytime row.
+  const contenders: readonly HourAssessment[] = [
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'precip-rate': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'wind-gust-10m': 5, 'cape-jkg': 100, 'storm-level': 0 }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'cape-jkg': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'wind-gust-10m': 5, 'precip-rate': 0, 'storm-level': 0 }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'storm-level': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100 }), v9Build),
+    assessHour(starHour(3, 'hazard-data-missing', 0, cleanLayers), v9Build),
+    assessHour(starHour(0, 'night', 0, cleanLayers), v9Build),
+    assessHour(starHour(0, 'climb', 0, cleanLayers), v9Build)
+  ];
+  for (const contender of contenders) {
+    calls[0]!.onRows!([
+      ready('icon-eu', 1.37, 600 * MIN, contender),
+      ready('gfs', 1.0, 600 * MIN, cleanV9)
+    ]);
+    expect(cell('icon-eu').textContent).toContain('1.4');
+    expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+    expect(cell('gfs').hasAttribute('data-best')).toBe(true);
+  }
+
+  // When no row qualifies for data-best, raw climbs, ceilings, and wind still render.
+  const night = assessHour(starHour(0, 'night', 0, cleanLayers), v9Build);
+  calls[0]!.onRows!([
+    ready('icon-eu', 1.37, 600 * MIN, night),
+    ready('gfs', 1.19, 600 * MIN, iconV7)
+  ]);
+  expect(cell('icon-eu').textContent).toContain('1.4');
+  expect(cell('gfs').textContent).toContain('1.2');
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+  expect(cell('gfs').hasAttribute('data-best')).toBe(false);
+
   comparison.close();
 });

@@ -13,11 +13,21 @@ type ControlPlan = Pick<BuildPlan, 'model' | 'buildId' | 'createdAt' | 'deadline
 const prefix = (plan: ControlPlan) => `builds/${plan.model}/${plan.buildId}/_control`;
 const receiptKey = (plan: ControlPlan, shard: number) => `${prefix(plan)}/shards/${shard}/receipt.json`;
 
-export function forecastPlanSignal(plan: ControlPlan, signal?: AbortSignal): AbortSignal {
+export interface WorkflowClock {
+  now(): number;
+  timeout(ms: number): AbortSignal;
+}
+
+export const systemClock: WorkflowClock = {
+  now: () => Date.now(),
+  timeout: ms => AbortSignal.timeout(ms)
+};
+
+export function forecastPlanSignal(plan: ControlPlan, signal?: AbortSignal, clock: WorkflowClock = systemClock): AbortSignal {
   const deadline = Date.parse(plan.deadlineAt);
-  const remaining = deadline - Date.now();
+  const remaining = deadline - clock.now();
   if (!Number.isFinite(remaining) || remaining <= 0) throw new Error('Forecast publication deadline exceeded');
-  const timeout = AbortSignal.timeout(remaining);
+  const timeout = clock.timeout(remaining);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 

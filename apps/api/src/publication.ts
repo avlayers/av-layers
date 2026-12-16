@@ -1,9 +1,10 @@
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
+import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
+import { publishedVariant } from './published-variant';
 import { Problem, fail } from './problem';
-import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
+import { binaryRead, getR2Object, countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
 const POINTER_TTL_MS = 15_000;
 const NEGATIVE_POINTER_TTL_MS = 5_000;
@@ -29,7 +30,7 @@ async function readMetadata(object: R2ObjectBody, limit: number, maxTokens: numb
 
 export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<ModelPointer> {
   waiterSignal?.throwIfAborted();
-  const entries = perBucket(pointerCache, bucket, () => new ByteCache(32, 1024 * 1024));
+  const entries = perBucket(pointerCache, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.pointer));
   const cached = entries.get(model);
   // A membership miss queues a real refresh; it must not reuse a cached entry or an older in-flight read.
   if (cached && !refresh) {
@@ -111,10 +112,10 @@ export async function manifest(
   entry: Awaited<ReturnType<typeof admit>>,
   ctx?: WaitContext,
   product: ProductDefinition | undefined = getProduct(model),
-  waiterSignal?: AbortSignal
+  waiterSignal?: AbortSignal, probeDigest?: string
 ): Promise<ManifestV5> {
   waiterSignal?.throwIfAborted();
-  const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, 8 * 1024 * 1024));
+  const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
   const cacheKey = `${model}/${build}`;
   let m = entries.get(cacheKey);
   if (m) countCacheHit(ctx);
@@ -138,6 +139,7 @@ export async function manifest(
         if (!object) fail(503, 'publication-incomplete', 'Manifest is missing');
         const read = await readMetadata(object, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, ctx, signal, 'Invalid or oversized manifest');
         raw = read.bytes;
+        if (probeDigest && await sha256Hex(raw) !== probeDigest) fail(503, 'publication-invalid', 'Candidate manifest digest mismatch');
         const value = read.value;
         const parsed = manifestV5Schema.safeParse(value);
         if (!parsed.success) fail(503, 'publication-invalid', 'Invalid manifest');
@@ -187,58 +189,13 @@ async function validateProduct(m: ManifestV5, product: ProductDefinition | undef
   }
 }
 
-/**
- * Copies the prose a build was published with (layer labels, attribution, coverage description) and its earlier method
- * versions onto today's expected descriptors, so editing that prose in config or bumping a method version keeps
- * retained builds readable.
- * Every other descriptor field must still match exactly.
- */
-function withPublishedPresentation(expected: ManifestV5['descriptors'], m: ManifestV5): ManifestV5['descriptors'] {
-  const renamed = earlierMethodIds(expected, m.descriptors);
-  const rename = (id: string) => renamed.get(id) ?? id;
-  const layers = Object.fromEntries(Object.entries(expected.layers).map(([id, layer]) =>
-    [id, { ...layer, methodId: rename(layer.methodId), label: m.descriptors.layers[id as LayerId]?.label }]));
-  const methods = Object.fromEntries(Object.entries(expected.methods).map(([id, method]) => [rename(id), { ...method, id: rename(method.id) }]));
-  return { ...expected, layers, methods, attribution: m.descriptors.attribution, coverageDescription: m.descriptors.coverageDescription };
-}
-
-const methodVersion = /^(.*)-v(\d+)$/;
-/**
- * Today's method ids that the build published under an earlier version of the same method. A version bump marks a
- * science change, which the reader does not need to know about: the method's content must still match exactly.
- */
-function earlierMethodIds(expected: ManifestV5['descriptors'], published: ManifestV5['descriptors']): Map<string, string> {
-  const renamed = new Map<string, string>();
-  for (const [id, layer] of Object.entries(expected.layers)) {
-    const current = methodVersion.exec(layer.methodId), earlier = methodVersion.exec(published.layers[id as LayerId]?.methodId ?? '');
-    if (current && earlier && current[1] === earlier[1] && Number(earlier[2]) < Number(current[2])) renamed.set(layer.methodId, earlier[0]);
-  }
-  return renamed;
-}
-
-/**
- * Earlier coverage ids each current coverage id still reads, so retained builds stay readable across a coverage change.
- * Delete an entry once every build published under its earlier ids has expired.
- */
-const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {
-  // GFS before African countries were admitted. Remove after 2026-12-20: v1 builds expire 2 days after the last v1
-  // publish, which precedes the merge (planned by 2026-12-18; if later, use merge day + 2 days).
-  'soaring-land-v2': ['soaring-land-v1']
-};
-const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
-
 async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<void> {
   if (m.recipe.id !== product.id || m.recipe.source.modelFamily !== product.source.modelFamily
       || m.recipe.source.configurationId !== product.source.configurationId || m.recipe.source.domainId !== product.source.domainId
       || m.layers.some(layer => !product.layers.includes(layer))) {
     fail(503, 'publication-invalid', 'Publication does not match admitted product');
   }
-  const admitted = { ...product, layers: m.layers };
-  const matches = (legacyConvergence: LegacyConvergence | undefined, legacyStar: LegacyStar | undefined) =>
-    sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyConvergence, legacyStar }), m));
-  // Legacy convergence and stars: delete each legacy branch once builds published before that change have expired.
-  if (product.terrainSubdivisionFactor === undefined || !([undefined, 'v2', 'v1', 'pre-upfit'] as const).some(convergence =>
-    ([undefined, 'v8', 'v7', 'v6', 'v5', 'v3'] as const).some(star => matches(convergence, star)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
+  if (product.terrainSubdivisionFactor === undefined || !publishedVariant(m, product)) fail(503, 'publication-invalid', 'Publication does not match admitted product');
   let plan: ReturnType<typeof planWholeDomainGrid>;
   try { plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor); }
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }
@@ -246,7 +203,7 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     const expected = surface.kind === 'native' ? plan.native : plan.fine;
     const gridHash = await sha256Hex(new TextEncoder().encode(canonicalGridJson(expected)));
     if (!sameGrid(surface.grid, expected) || surface.gridHash !== gridHash || surface.coverage.gridHash !== gridHash
-        || !readsCoverage(product, surface.coverage.id) || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
+        || surface.coverage.id !== product.coverageId || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
   }
 }
 

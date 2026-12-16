@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as soaring from '@av/soaring';
 import { CLOUD_SUPPORT_MASK, LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID,
   sparseCoverageFromDense, sparseCoverageLookup, type LayerId } from '@av/contracts';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
@@ -10,9 +11,8 @@ import { cloudBaseBits, prepareNativeProfiles } from './native-fields.js';
 import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { readProfileRecord } from './profile-pack.js';
 import type { AuxField } from './inputs.js';
-import type { TerrainReference } from './terrain-reference.js';
 
-const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true } as const;
+const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 } as const;
 
 function fixture(hour = 12) {
   const grid = latlon({ width: 32, height: 2, lat0: 1, dx: 0.1, dy: -0.1 });
@@ -87,22 +87,75 @@ it('asks the source for everything the star rating reads, and requires rain for 
   }
 });
 
-it('rates the strongest level wind inside the climb, not only the summaries around it', () => {
-  const heights = [200, 600, 900, 1200, 1600, 2000, 2600, 3200];
-  const rate = (jetMps: number, terrainReference?: TerrainReference) => {
-    const { frame, mask, coverage } = fixture(), n = frame.activeIndices.length;
-    const values = (value: number) => new Float32Array(n).fill(value), aux = (value: number): AuxField => ({ values: values(value), missing: new Uint8Array(n) });
-    // Dry-adiabatic 1 K cooler than the parcel to 2 km, isothermal above: a deep climb with one thin jet inside it.
-    const temps = heights.map(h => 30 - 9.8 * (Math.min(h, 2000) - 100) / 1000 - 1);
-    frame.precipitationMmPerHour!.fill(0); frame.temp2mK.fill(303.15);
-    frame.hgtM = heights.map(values); frame.tempK = temps.map(t => values(t + 273.15));
-    frame.pressureLevelsHpa = heights.map(h => 1000 * Math.exp(-h / 8400));
-    frame.missing.hgt = heights.map(() => new Uint8Array(n)); frame.missing.temp = heights.map(() => new Uint8Array(n));
-    frame.auxLevels = { rhPercent: heights.map(() => aux(50)), uWindMps: heights.map(h => aux(h === 1600 ? jetMps : 4)), vWindMps: heights.map(() => aux(0)) };
+type WindLevel = [aglM: number, uKmh: number | null];
+const above = (jet: number | null = 14.4, wind: number | null = 14.4): WindLevel[] =>
+  [[1100, wind], [1500, jet], [1900, wind], [2500, wind], [3100, wind]];
+
+// Dry-adiabatic 1 K cooler than the parcel to 2 km, isothermal above. Terrain is 100 m MSL.
+function rateWinds(levels: WindLevel[], ridgeAglM = 0) {
+  const { frame, mask, coverage } = fixture(), n = frame.activeIndices.length;
+  const values = (value: number) => new Float32Array(n).fill(value);
+  const aux = (value: number | null): AuxField => ({ values: values(value ?? NaN), missing: new Uint8Array(n).fill(value === null ? 1 : 0) });
+  const heights = levels.map(([agl]) => agl + 100);
+  frame.precipitationMmPerHour!.fill(0); frame.temp2mK.fill(303.15);
+  frame.hgtM = heights.map(values);
+  frame.tempK = heights.map(h => values(303.15 - 9.8 * (Math.min(h, 2000) - 100) / 1000 - 1));
+  frame.pressureLevelsHpa = heights.map(h => 1000 * Math.exp(-h / 8400));
+  frame.missing.hgt = heights.map(() => new Uint8Array(n)); frame.missing.temp = heights.map(() => new Uint8Array(n));
+  frame.auxLevels = { rhPercent: heights.map(() => aux(50)), uWindMps: levels.map(([, u]) => aux(u === null ? null : u / 3.6)), vWindMps: heights.map(() => aux(0)) };
+  const terrainReference = { ridgeM: new Float32Array(64).fill(100 + ridgeAglM), floorM: new Float32Array(64).fill(100) };
+  const rate = vi.spyOn(soaring, 'rateStarColumn');
+  try {
     const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL, terrainReference });
     const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
-    return { stars: fields['star-rating']!.values[slot]!, top: fields['thermal-top-msl']!.values[slot]!, status: fields['star-rating']!.flags[slot]! };
-  };
+    return { input: rate.mock.calls[0]![0], reason: soaring.decodeStarReason(fields['star-rating-reason']!.values[slot]!),
+      stars: fields['star-rating']!.values[slot]!, top: fields['thermal-top-msl']!.values[slot]!, status: fields['star-rating']!.flags[slot]! };
+  } finally { rate.mockRestore(); }
+}
+
+it('keeps the gale at 500 m with and without a redundant level above it', () => {
+  for (const extra of [[], [[525, 39.1]]] satisfies WindLevel[][]) {
+    const { input, reason, status } = rateWinds([[100, 10], [450, 43], ...extra, [700, 30], ...above()]);
+    expect(input.nearWindMps).toBe(0);
+    expect(input.clearWindMps! * 3.6).toBeCloseTo(40.4);
+    expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(40.4);
+    expect(input.windProfileMissing).toBe(false);
+    expect(status).toBe(STATUS_NO_LIFT);
+    expect(reason.factor).toBe('wind-aloft');
+  }
+});
+
+it('shares the interpolated boundary across a shallow ridge band and the clear bands', () => {
+  const { input } = rateWinds([[100, 10], [450, 43], [700, 30], ...above()], 50);
+  expect(input.nearWindMps! * 3.6).toBeCloseTo(40.4);
+  expect(input.clearWindMps! * 3.6).toBeCloseTo(37.8);
+  expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(37.8);
+});
+
+it('interpolates vectors through a reversal and includes the column gale threshold', () => {
+  const turning = rateWinds([[100, 10], [450, 43], [550, -30], ...above()]);
+  expect(turning.input.clearHazardWindMps! * 3.6).toBeCloseTo(30);
+  expect(turning.status).toBe(STATUS_VALID);
+  const exact = rateWinds([[100, 10], [460, 39.6], [550, 36], ...above()]);
+  expect(exact.input.clearHazardWindMps! * 3.6).toBe(38);
+  expect(exact.reason.factor).toBe('wind-aloft');
+});
+
+it('retains observations and bracketed boundaries across missing levels and truncated winds', () => {
+  for (const { levels, expected } of [
+    { levels: [[100, 10], [450, null], [700, 30], ...above()], expected: 30 },
+    { levels: [[100, null], [450, 43], [700, 30], ...above()], expected: 40.4 },
+    { levels: [[100, 10], [450, 43], [700, 30], ...above(null, null)], expected: 40.4 }
+  ] satisfies { levels: WindLevel[]; expected: number }[]) {
+    const { input } = rateWinds(levels);
+    expect(input.windProfileMissing).toBe(true);
+    expect(input.clearHazardWindMps! * 3.6).toBeCloseTo(expected);
+  }
+});
+
+it('rates the strongest level wind inside the climb, not only the summaries around it', () => {
+  const rate = (jetMps: number, ridgeAglM?: number) =>
+    rateWinds([[100, 14.4], [500, 14.4], [800, 14.4], ...above(jetMps * 3.6)], ridgeAglM);
   // 12 m/s at one level moves the boundary-layer mean too little to cost a star on its own.
   const calm = rate(4), jet = rate(12);
   expect(calm.top).toBeGreaterThan(2000);
@@ -110,8 +163,7 @@ it('rates the strongest level wind inside the climb, not only the summaries arou
   expect(jet.stars).toBeLessThan(calm.stars - 2);
   // 11 m/s at 1,600 m: a near-terrain gale under a 1,200 m ridge (clearance 1,700 m), clear wind under the 40 km/h
   // mountain hazard over a 1,000 m ridge (clearance 1,500 m).
-  const ridge = (ridgeM: number): TerrainReference => ({ ridgeM: new Float32Array(64).fill(ridgeM), floorM: new Float32Array(64) });
-  expect([rate(11), rate(11, ridge(1200)), rate(11, ridge(1000))].map(cell => cell.status)).toEqual([STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID]);
+  expect([rate(11), rate(11, 1100), rate(11, 900)].map(cell => cell.status)).toEqual([STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID]);
 });
 
 it('keeps positive thermal velocity below the map sink threshold', () => {

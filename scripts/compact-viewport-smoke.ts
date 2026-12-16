@@ -1,0 +1,332 @@
+import type { Browser, Page } from 'playwright';
+import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
+
+/** @internal Viewport dimensions exercised by the compact mobile smoke check. */
+export const COMPACT_VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 320, height: 640 }
+] as const;
+
+/** A 2-hour task (~40 km at 20 km/h) centered inside the synthetic offline fixture domain. */
+const COMPACT_ROUTE_POINTS = [
+  { lat: 40, lon: -100 },
+  { lat: 40, lon: -99.53 }
+] as const;
+
+/** @internal */
+export interface ViewportRect {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** @internal */
+export interface CompactViewportSnapshot {
+  readonly innerWidth: number;
+  readonly innerHeight: number;
+  readonly documentScrollWidth: number;
+  readonly bodyScrollWidth: number;
+  readonly rightRail: ViewportRect | null;
+  readonly rightRailControls: ReadonlyArray<{ readonly id: string; readonly rect: ViewportRect }>;
+  readonly timeline: ViewportRect | null;
+  readonly dock: ViewportRect | null;
+  readonly pointSummary: ViewportRect | null;
+  readonly siteSearchPanel: ViewportRect | null;
+  readonly routeStrip: ViewportRect | null;
+  readonly routeSummary: ViewportRect | null;
+  readonly routeTools: ViewportRect | null;
+  readonly routeProfile: ViewportRect | null;
+}
+
+interface CompactViewportCheck {
+  readonly name: string;
+  readonly status: 'pass' | 'fail';
+  readonly detail?: string;
+}
+
+class CompactSmokeFailure extends Error {}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new CompactSmokeFailure(message);
+}
+
+/** @internal */
+export function rectsIntersect(a: ViewportRect, b: ViewportRect): boolean {
+  return a.right > b.left + 0.5 && a.left < b.right - 0.5 && a.bottom > b.top + 0.5 && a.top < b.bottom - 0.5;
+}
+
+/** @internal */
+export function assertNoHorizontalOverflow(snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'documentScrollWidth' | 'bodyScrollWidth'>, label: string): void {
+  assert(
+    snapshot.documentScrollWidth <= snapshot.innerWidth,
+    `${label}: horizontal overflow (documentElement.scrollWidth=${snapshot.documentScrollWidth} > innerWidth=${snapshot.innerWidth})`
+  );
+  assert(
+    snapshot.bodyScrollWidth <= snapshot.innerWidth,
+    `${label}: body horizontal overflow (body.scrollWidth=${snapshot.bodyScrollWidth} > innerWidth=${snapshot.innerWidth})`
+  );
+}
+
+/** @internal */
+export function assertRectWithinViewport(
+  rect: ViewportRect,
+  viewport: Pick<CompactViewportSnapshot, 'innerWidth' | 'innerHeight'>,
+  name: string
+): void {
+  assert(
+    rect.left >= -0.5 && rect.right <= viewport.innerWidth + 0.5,
+    `${name} overflows horizontal viewport (${rect.left.toFixed(1)}..${rect.right.toFixed(1)} outside 0..${viewport.innerWidth})`
+  );
+  assert(
+    rect.top >= -0.5 && rect.bottom <= viewport.innerHeight + 0.5,
+    `${name} overflows vertical viewport (${rect.top.toFixed(1)}..${rect.bottom.toFixed(1)} outside 0..${viewport.innerHeight})`
+  );
+}
+
+/** @internal */
+export function assertRightRailClear(
+  snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'innerHeight' | 'rightRail' | 'rightRailControls' | 'timeline' | 'dock'>,
+  label: string
+): void {
+  assert(snapshot.rightRail !== null, `${label}: #right-rail is missing`);
+  assert(snapshot.rightRailControls.length > 0, `${label}: #right-rail has no visible controls`);
+  assertRectWithinViewport(snapshot.rightRail, snapshot, `${label}: #right-rail`);
+  for (const control of snapshot.rightRailControls) {
+    assertRectWithinViewport(control.rect, snapshot, `${label}: #right-rail control ${control.id}`);
+    if (snapshot.timeline) {
+      assert(!rectsIntersect(control.rect, snapshot.timeline), `${label}: #right-rail control ${control.id} overlaps bottom timeline`);
+    }
+    if (snapshot.dock) {
+      assert(!rectsIntersect(control.rect, snapshot.dock), `${label}: #right-rail control ${control.id} overlaps bottom dock`);
+    }
+  }
+  if (snapshot.timeline) {
+    assert(!rectsIntersect(snapshot.rightRail, snapshot.timeline), `${label}: #right-rail overlaps bottom timeline`);
+  }
+  if (snapshot.dock) {
+    assert(!rectsIntersect(snapshot.rightRail, snapshot.dock), `${label}: #right-rail overlaps bottom dock`);
+  }
+}
+
+/** @internal */
+export function assertRouteStripLayout(
+  snapshot: Pick<CompactViewportSnapshot, 'innerWidth' | 'innerHeight' | 'rightRail' | 'routeStrip' | 'routeSummary' | 'routeTools' | 'routeProfile'>,
+  sheet: 'peek' | 'expanded',
+  label: string
+): void {
+  assert(snapshot.routeStrip !== null, `${label}: #route-strip is missing`);
+  assert(snapshot.routeSummary !== null, `${label}: .route-summary is missing`);
+  assert(snapshot.routeTools !== null, `${label}: .route-tools is missing`);
+  assertRectWithinViewport(snapshot.routeStrip, snapshot, `${label}: #route-strip`);
+  assertRectWithinViewport(snapshot.routeSummary, snapshot, `${label}: .route-summary`);
+  assertRectWithinViewport(snapshot.routeTools, snapshot, `${label}: .route-tools`);
+  assert(
+    snapshot.routeSummary.left >= snapshot.routeStrip.left - 0.5 && snapshot.routeSummary.right <= snapshot.routeStrip.right + 0.5,
+    `${label}: .route-summary overflows #route-strip`
+  );
+  assert(
+    snapshot.routeTools.left >= snapshot.routeStrip.left - 0.5 && snapshot.routeTools.right <= snapshot.routeStrip.right + 0.5,
+    `${label}: .route-tools overflows #route-strip`
+  );
+  assert(!rectsIntersect(snapshot.routeSummary, snapshot.routeTools), `${label}: .route-summary overlaps .route-tools`);
+  if (snapshot.rightRail) {
+    assert(!rectsIntersect(snapshot.routeStrip, snapshot.rightRail), `${label}: #route-strip overlaps #right-rail`);
+  }
+  if (sheet === 'peek') {
+    assert(snapshot.routeProfile === null, `${label}: #route-profile should be hidden in peek state`);
+  } else {
+    assert(snapshot.routeProfile !== null, `${label}: #route-profile is missing in expanded state`);
+    assert(snapshot.routeProfile.height >= 100, `${label}: #route-profile height is ${snapshot.routeProfile.height.toFixed(1)}px (< 100px)`);
+    assertRectWithinViewport(snapshot.routeProfile, snapshot, `${label}: #route-profile`);
+  }
+}
+
+async function settleFrames(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>(resolveFrame => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolveFrame()));
+  }));
+}
+
+async function readSnapshot(page: Page): Promise<CompactViewportSnapshot> {
+  return page.evaluate(() => {
+    // Named functions inside page.evaluate are rewritten by tsx/esbuild to call __name, which the page does not define.
+    const targets = [
+      ['rightRail', '#right-rail'],
+      ['timeline', '.ct-rail'],
+      ['dock', '#map-dock'],
+      ['pointSummary', '#point-summary'],
+      ['siteSearchPanel', '#site-search-panel'],
+      ['routeStrip', '#route-strip'],
+      ['routeSummary', '.route-summary'],
+      ['routeTools', '.route-tools'],
+      ['routeProfile', '#route-profile']
+    ] as const;
+    const boxes = {
+      rightRail: null, timeline: null, dock: null, pointSummary: null,
+      siteSearchPanel: null, routeStrip: null, routeSummary: null, routeTools: null, routeProfile: null
+    } as Record<(typeof targets)[number][0], ViewportRect | null>;
+    for (const [name, selector] of targets) {
+      const el = document.querySelector(selector);
+      if (!el || (el as HTMLElement).hidden) continue;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      boxes[name] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    }
+    const rightRailControls: Array<{ id: string; rect: ViewportRect }> = [];
+    for (const child of Array.from(document.querySelectorAll('#right-rail > *'))) {
+      const target = child.id === 'wind-height' ? child.querySelector('summary') : child;
+      if (!target || (target as HTMLElement).hidden) continue;
+      const style = getComputedStyle(target);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const r = target.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      rightRailControls.push({
+        id: child.id || child.className || child.tagName,
+        rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+      });
+    }
+    return {
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      documentScrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      rightRailControls,
+      ...boxes
+    };
+  });
+}
+
+function buildRouteUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  url.searchParams.set('route', encodeRoute(COMPACT_ROUTE_POINTS));
+  return url.href;
+}
+
+async function verifyViewport(browser: Browser, baseUrl: string, viewport: { width: number; height: number }, timeoutMs: number, pageErrors: string[]): Promise<void> {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const context = await browser.newContext({
+    viewport,
+    hasTouch: true,
+    isMobile: true,
+    locale: 'en-GB'
+  });
+  const page = await context.newPage();
+  page.on('pageerror', error => pageErrors.push(`[${tag}] ${error.message}`));
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    await page.locator('.ct-track').waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.locator('#right-rail').waitFor({ state: 'visible', timeout: timeoutMs });
+    await settleFrames(page);
+
+    const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    assert(isCoarse, `${tag}: expected coarse-pointer media query to match`);
+
+    // 1. Map load state: zero horizontal overflow and #right-rail clear of bottom timeline.
+    const mapLoad = await readSnapshot(page);
+    assertNoHorizontalOverflow(mapLoad, `${tag} map load`);
+    assertRightRailClear(mapLoad, `${tag} map load`);
+
+    // 2. PointCard open state: tap map center away from right rail/dock.
+    const mapBox = await page.locator('#map').boundingBox();
+    assert(mapBox !== null, `${tag}: #map has no layout box`);
+    await page.touchscreen.tap(Math.round(mapBox.x + mapBox.width * 0.4), Math.round(mapBox.y + mapBox.height * 0.35));
+    await page.locator('#point-summary').waitFor({ state: 'visible', timeout: timeoutMs });
+    await settleFrames(page);
+    const pointOpen = await readSnapshot(page);
+    assertNoHorizontalOverflow(pointOpen, `${tag} PointCard open`);
+    assert(await page.locator('#point-summary .point-day').count() === 0, `${tag} duplicate hour selector`);
+    assert(await page.locator('.ct-rail [role="slider"]').count() === 1, `${tag} missing hour selector`);
+    assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
+    assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
+    await page.locator('#point-close').tap();
+    await page.locator('#point-summary').waitFor({ state: 'hidden', timeout: timeoutMs });
+    await settleFrames(page);
+
+    // 3. SiteSearchBox open state.
+    await page.locator('#site-search-open').tap();
+    await page.locator('#site-search-panel').waitFor({ state: 'visible', timeout: timeoutMs });
+    await settleFrames(page);
+    const searchOpen = await readSnapshot(page);
+    assertNoHorizontalOverflow(searchOpen, `${tag} SiteSearchBox open`);
+    assert(searchOpen.siteSearchPanel !== null, `${tag} SiteSearchBox open: #site-search-panel is missing`);
+    assertRectWithinViewport(searchOpen.siteSearchPanel, searchOpen, `${tag} SiteSearchBox open: #site-search-panel`);
+    await page.keyboard.press('Escape');
+    await page.locator('#site-search-panel').waitFor({ state: 'hidden', timeout: timeoutMs });
+
+    // 4. Populated 2-hour RoutePlanner task: load via ?route= so the profile populates deterministically.
+    await page.goto(buildRouteUrl(baseUrl), { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    await page.locator('#route-strip').waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.waitForFunction(() => {
+      const dist = document.querySelector('.route-distance')?.textContent?.trim() ?? '';
+      return dist.length > 0 && dist !== '…' && document.querySelector('#route-profile svg') !== null;
+    }, undefined, { timeout: timeoutMs });
+    await settleFrames(page);
+
+    // Initial state from ?route= is expanded ('half') with RouteProfileChart mounted and coarse-pointer Add tool shown.
+    const initialSheet = await page.locator('#route-strip').getAttribute('data-sheet');
+    assert(initialSheet !== 'peek', `${tag}: expected route strip to open expanded, got data-sheet=${initialSheet}`);
+    assert(await page.locator('.route-summary').getAttribute('aria-expanded') === 'true', `${tag}: .route-summary aria-expanded is not true`);
+    assert(await page.locator('.route-tool.route-touch').isVisible(), `${tag}: coarse-pointer .route-tool.route-touch is not visible`);
+    const routeExpanded = await readSnapshot(page);
+    assertNoHorizontalOverflow(routeExpanded, `${tag} RoutePlanner expanded`);
+    assertRightRailClear(routeExpanded, `${tag} RoutePlanner expanded`);
+    assertRouteStripLayout(routeExpanded, 'expanded', `${tag} RoutePlanner expanded`);
+
+    // Tap .route-summary (on .route-distance to avoid .route-verdict's stopPropagation hint) -> toggles to peek.
+    await page.locator('.route-summary .route-distance').tap();
+    await page.waitForFunction(() => document.querySelector('#route-strip')?.getAttribute('data-sheet') === 'peek', undefined, { timeout: timeoutMs });
+    await settleFrames(page);
+    assert(await page.locator('.route-summary').getAttribute('aria-expanded') === 'false', `${tag}: .route-summary aria-expanded did not become false in peek`);
+    assert(await page.locator('.route-peek').isVisible(), `${tag}: .route-peek handle is not visible in peek state`);
+    const routePeek = await readSnapshot(page);
+    assertNoHorizontalOverflow(routePeek, `${tag} RoutePlanner peek`);
+    assertRightRailClear(routePeek, `${tag} RoutePlanner peek`);
+    assertRouteStripLayout(routePeek, 'peek', `${tag} RoutePlanner peek`);
+
+    // Tap .route-summary again -> toggles back to expanded RouteProfileChart cleanly.
+    await page.locator('.route-summary .route-distance').tap();
+    await page.waitForFunction(() => {
+      const strip = document.querySelector('#route-strip');
+      return strip !== null && strip.getAttribute('data-sheet') !== 'peek' && document.querySelector('#route-profile svg') !== null;
+    }, undefined, { timeout: timeoutMs });
+    await settleFrames(page);
+    assert(await page.locator('.route-summary').getAttribute('aria-expanded') === 'true', `${tag}: .route-summary aria-expanded did not return to true`);
+    const routeReexpanded = await readSnapshot(page);
+    assertNoHorizontalOverflow(routeReexpanded, `${tag} RoutePlanner re-expanded`);
+    assertRightRailClear(routeReexpanded, `${tag} RoutePlanner re-expanded`);
+    assertRouteStripLayout(routeReexpanded, 'expanded', `${tag} RoutePlanner re-expanded`);
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) reusing the caller's
+ * browser and local fixture server.
+ */
+export async function runCompactViewportSmoke(
+  browser: Browser,
+  baseUrl: string,
+  timeoutMs: number,
+  pageErrors: string[]
+): Promise<CompactViewportCheck[]> {
+  const checks: CompactViewportCheck[] = [];
+  for (const viewport of COMPACT_VIEWPORTS) {
+    const name = `${viewport.width}x${viewport.height} coarse-pointer compact viewport stays overflow-free across map, PointCard, SiteSearch and RoutePlanner`;
+    try {
+      await verifyViewport(browser, baseUrl, viewport, timeoutMs, pageErrors);
+      checks.push({ name, status: 'pass' });
+      console.log(`PASS ${name}`);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.split('\n')[0] : String(error);
+      checks.push({ name, status: 'fail', detail });
+      console.error(`FAIL ${name}: ${detail}`);
+    }
+  }
+  return checks;
+}

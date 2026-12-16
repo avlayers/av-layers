@@ -6,7 +6,7 @@
  */
 export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
   const dock = app.querySelector<HTMLElement>('#map-controls'), rail = app.querySelector<HTMLElement>('#right-rail');
-  const topbar = app.querySelector<HTMLElement>('#topbar');
+  const topbar = app.querySelector<HTMLElement>('#topbar'), summary = app.querySelector<HTMLElement>('#point-summary');
   if (!dock || typeof ResizeObserver !== 'function') return;
   const published = new Map<string, number>();
   // Writing a property restyles the whole app, so only a changed value is written.
@@ -21,9 +21,13 @@ export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
     if (box.height) write('--dock-clearance', Math.max(0, Math.ceil(frame.bottom - box.top)));
     if (rail) write('--rail-clearance', Math.max(0, Math.ceil(rail.getBoundingClientRect().bottom - frame.top)));
     if (topbar) write('--topbar-clearance', Math.max(0, Math.ceil(topbar.getBoundingClientRect().bottom - frame.top)));
+    if (summary) {
+      const sh = Math.ceil(summary.getBoundingClientRect().height);
+      if (sh) write('--summary-clearance', sh);
+    }
   };
   const observer = new ResizeObserver(publish);
-  for (const el of [dock, app, rail, topbar]) if (el) observer.observe(el);
+  for (const el of [dock, app, rail, topbar, summary]) if (el) observer.observe(el);
   publish();
   signal.addEventListener('abort', () => {
     observer.disconnect();

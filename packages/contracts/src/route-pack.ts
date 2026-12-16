@@ -6,16 +6,19 @@
  */
 import { SAMPLE_BLOCK_SIZE } from './format.js';
 import { locateSampleCell, prepareGridGeometry, type Grid } from './geometry.js';
-import type { LayerId } from './layers.js';
+import { STAR_RATING_LAYER_IDS, type LayerId } from './layers.js';
 
 /**
- * The layers a route reads: lift, the Windgram's dome inputs, boundary-layer wind, the star rating's hazard, and
- * the surface weather the profile shows.
+ * The layers a route reads: lift, the Windgram's dome inputs, boundary-layer wind, the star rating's hazard and storm
+ * level, and the surface weather the profile shows.
  */
 export const ROUTE_LAYERS = [
-  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason',
+  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level',
   'sfc-temp-c', 'sfc-dewpoint-c', 'cloud-cover-total', 'cloud-cover-low', 'precip-rate'
 ] as const satisfies readonly LayerId[];
+
+/** Categorical route layers kept on their native cells in v2 packs. */
+export const ROUTE_NATIVE_LAYERS = [...STAR_RATING_LAYER_IDS, 'storm-level'] as const satisfies readonly LayerId[];
 
 /** Grid cells along each side of a pack: one sample block, so a pack reads one stored block per shard. */
 export const ROUTE_PACK_SIDE = SAMPLE_BLOCK_SIZE;
@@ -74,15 +77,19 @@ export function routePackBlocks(grid: Grid): [number, number] {
   return [Math.ceil(grid.width / ROUTE_PACK_SIDE), Math.ceil(grid.height / ROUTE_PACK_SIDE)];
 }
 
+function dayOffsetMs(grid: Grid): number {
+  let centre: { lon: number } | null = null;
+  if (!grid.wrapLongitude) { try { centre = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2); } catch { /* UTC */ } }
+  return ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
+}
+
 /**
  * The run's frames in packs, as `[first, count]`: a pack ends where solar time at the centre of `grid` passes
  * 03:00, or at `ROUTE_PACK_FRAMES` frames, so a day's flying reads one pack per block. A grid that wraps the globe
  * has no local time and takes UTC.
  */
 export function routePackDays(frames: readonly { readonly validTime: string }[], grid: Grid): (readonly [number, number])[] {
-  let centre: { lon: number } | null = null;
-  if (!grid.wrapLongitude) { try { centre = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2); } catch { /* UTC */ } }
-  const offsetMs = ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
+  const offsetMs = dayOffsetMs(grid);
   const days: [number, number][] = [];
   let last = NaN;
   frames.forEach((frame, index) => {
@@ -164,7 +171,7 @@ export function encodeRoutePack(pack: RoutePack): Uint8Array {
   return out;
 }
 
-export function decodeRoutePack(bytes: Uint8Array): RoutePack {
+function routePackLayout(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < 8 || view.getUint32(0, true) !== MAGIC) throw new RangeError('Not a route pack');
   const length = view.getUint32(4, true);
@@ -173,7 +180,18 @@ export function decodeRoutePack(bytes: Uint8Array): RoutePack {
   const count = header.layers.length * header.frames.length * header.columns * header.rows, valuesAt = 8 + length + (length % 2);
   const nativeCount = header.native ? header.native.layers.length * header.frames.length * header.native.cells.length : 0;
   if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && header.native) ||
+      ![count, nativeCount].every(n => Number.isSafeInteger(n) && n >= 0) ||
       header.scales.length !== header.layers.length || (header.native && (header.native.scales.length !== header.native.layers.length || header.native.cells.length > ROUTE_PACK_SIDE ** 2 * 4)) || valuesAt + (count + nativeCount) * 3 !== bytes.byteLength) throw new RangeError('Route pack does not match its header');
+  return { header, view, valuesAt, count, nativeCount };
+}
+
+/** Validate the full pack before caching it without allocating cell arrays. */
+export function routePackHeader(bytes: Uint8Array): RoutePackHeader {
+  return routePackLayout(bytes).header;
+}
+
+export function decodeRoutePack(bytes: Uint8Array): RoutePack {
+  const { header, view, valuesAt, count, nativeCount } = routePackLayout(bytes);
   const values = new Int16Array(count);
   for (let i = 0; i < count; i++) values[i] = view.getInt16(valuesAt + i * 2, true);
   let native: RoutePack['native'];

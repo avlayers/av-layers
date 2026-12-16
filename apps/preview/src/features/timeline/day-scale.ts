@@ -5,7 +5,7 @@ import type { TimelineFrame } from './timeline-model';
 interface LocalTime { day: string; hour: number; minute: number }
 export interface DayGroup { day: string; indices: number[] }
 
-export const DAY_MS = 86_400_000;
+const DAY_MS = 86_400_000;
 
 /** Civil date and clock of `ms` in IANA `timeZone`, using that instant's own offset. */
 export function localTimeFromMs(ms: number, timeZone: string): LocalTime | null {

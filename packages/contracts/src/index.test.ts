@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask, type LayerId } from './index.js';
+import { getBit, setBit, coverageIndices, isCovered, isTileCovered, expectedTiles, paletteColor, paletteBinIndex, paletteBinLabel, isPaletteId, normalizeLon, computeFreshness, validateArtifactRecordsV5, modelPointerSchema, PALETTES, STATUS_NO_LIFT, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_OUTSIDE, SUPPORT_MASK, sampleStatusName, sampleStatusSchema, type CoverageMask, type LayerId } from './index.js';
 import { latlon } from '../../../tests/science-fixtures.js';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -47,6 +47,7 @@ describe('contracts', () => {
   it('returns specified palette endpoints, no-lift, samples-only rejection, and own-property palette checks', () => {
     expect(paletteColor('usable-lift-msl', null, 1)).toBeNull(); expect(paletteColor('usable-lift-msl', 300, 0)).toBe('#b93b88');
     expect(paletteColor('usable-lift-agl', 7000, 0)).toBe('#003333'); expect(() => paletteColor('precip-rate', 50, 0)).toThrow('no raster palette');
+    expect(paletteBinIndex('usable-lift-msl', 7000, STATUS_VALID, 2)).toBe(1);
     expect([paletteBinLabel([0, 300, 600], 2, 0), paletteBinLabel([0, 300, 600], 2, 1), paletteBinLabel([0.1, 0.5], 2, 1)])
       .toEqual(['0–300', '300–600+', '≥ 0.5']);
     expect(['lift', 'rain', 'cloud', 'constructor', 'toString'].map(id => isPaletteId(id))).toEqual([true, true, true, false, false]);

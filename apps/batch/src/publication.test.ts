@@ -132,6 +132,43 @@ async function published() {
 }
 
 describe('immutable publication', () => {
+  it.each(['error', 'cancel', 'deadline'])('keeps the first pointer absent after candidate %s', async reason => {
+    const { root, manifest } = await fixture(), store = new MemoryStore(), controller = new AbortController();
+    let clock = now;
+    const publishCandidate = publish(store, root, manifest, {
+      authority, now: () => clock, signal: controller.signal,
+      preflight: async (value, entry, digest) => {
+        expect(value.buildId).toBe(id);
+        expect(entry.manifestKey).toBe(MANIFEST);
+        expect(sha256(store.objects.get(MANIFEST)!.bytes)).toBe(digest);
+        expect(store.objects.has(POINTER)).toBe(false);
+        if (reason === 'error') throw new Error('preflight');
+        if (reason === 'cancel') controller.abort(new Error('cancel'));
+        clock = Date.parse(value.createdAt) + BUILD_BUDGETS.elapsedMs;
+      }
+    });
+    await expect(publishCandidate).rejects.toThrow(/preflight|cancel|deadline/);
+    expect(store.objects.has(POINTER)).toBe(false);
+  });
+
+  it('never retries automatic recovery on a newer pointer ETag', async () => {
+    const { store, manifest } = await published();
+    const previous = storedPointer(store);
+    const activation = {
+      seq: 2, kind: 'publish' as const, buildId: 'failed', cycle: manifest.cycle,
+      intentAt: new Date(now).toISOString(), previousBuildId: id
+    };
+    const pointer = { ...previous, epoch: 1, nextSeq: 3, activations: [activation], latestBuildId: 'failed',
+      retained: [{ ...previous.retained[0], buildId: 'failed', manifestKey: 'builds/gfs/failed/manifest.json' }, ...previous.retained] };
+    await store.put(POINTER, Buffer.from(JSON.stringify(pointer)), {});
+    const guard = { activation, epoch: 1, etag: store.objects.get(POINTER)!.etag };
+    await expect(rollback(store, 'gfs', id, authority, now, { guard: { ...guard, epoch: 2 } })).rejects.toThrow('activation changed');
+    const preflight = vi.fn(async () => { store.objects.get(POINTER)!.etag = 'concurrent'; });
+    await expect(rollback(store, 'gfs', id, authority, now, { guard, preflight })).rejects.toThrow('precondition failed');
+    expect(preflight).toHaveBeenCalledOnce();
+    expect(storedPointer(store).latestBuildId).toBe('failed');
+  });
+
   it('rejects a legacy manifest before accessing storage', async () => {
     const store = new MemoryStore();
     await expect(publish(store, '.', { ...fixtureManifestV5(), version: 4 }, at)).rejects.toThrow(/version/);
@@ -297,17 +334,17 @@ describe('immutable publication', () => {
     expect(peak).toBeLessThanOrEqual(reservation);
     expect(active).toBe(0);
   });
-  /** A 24-hour hourly wrf-va-1km frame list from `cycle`. */
-  const virginia = (cycle: string) => ({ model: 'wrf-va-1km', cycle, frames: Array.from({ length: 24 }, (_, index) => {
+  /** A 36-hour hourly wrf-va-1km frame list from `cycle`. */
+  const virginia = (cycle: string) => ({ model: 'wrf-va-1km', cycle, frames: Array.from({ length: 36 }, (_, index) => {
     const valid = Date.parse(cycle) + (index + 1) * 3_600_000;
     const end = new Date(valid).toISOString();
     return { id: `f${index + 1}`, validTime: end, intervalStart: new Date(valid - 3_600_000).toISOString(), intervalEnd: end };
   }) });
-  it('admits a Virginia publication through 18:00 UTC and rejects the next millisecond', () => {
-  const manifest = virginia('2026-11-17T12:00:00.000Z');
-  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-17T18:00:00.000Z'))).not.toThrow();
-  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-17T18:00:00.001Z'))).toThrow('useful forecast horizon');
-});
+  it('admits a 36-hour Virginia publication through +12h (00:00 UTC) and rejects the next millisecond', () => {
+    const manifest = virginia('2026-11-17T12:00:00.000Z');
+    expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-18T00:00:00.000Z'))).not.toThrow();
+    expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-18T00:00:00.001Z'))).toThrow('useful forecast horizon');
+  });
 
 it('admits a Virginia publication up to 3 hours before its cycle origin', () => {
   const manifest = virginia('2026-11-30T12:00:00.000Z'), origin = Date.parse(manifest.cycle);
@@ -661,6 +698,109 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
     expect(storedPointer(store).latestBuildId).toBe(id);
   });
+  it('retries rollback CAS across a concurrent publish while preserving retained history and verifying readback', async () => {
+    const { store } = await published();
+    const { root: nextRoot, manifest: nextManifest } = await fixture();
+    const nextId = '20261030T060030Z-12345678-1234-4234-8234-123456789abd';
+    nextManifest.buildId = nextId;
+    nextManifest.createdAt = '2026-10-30T06:00:30.000Z';
+    const nextPrefix = `builds/gfs/${nextId}`;
+    const rewriteKey = (key: string) => key.replace(`builds/gfs/${id}`, nextPrefix);
+    for (const artifact of nextManifest.artifacts) {
+      const oldPath = localPath(nextRoot, artifact.tilesKey);
+      artifact.tilesKey = rewriteKey(artifact.tilesKey);
+      await mkdir(dirname(localPath(nextRoot, artifact.tilesKey)), { recursive: true });
+      await writeFile(localPath(nextRoot, artifact.tilesKey), await readFile(oldPath));
+    }
+    for (const shard of nextManifest.surfaces[0]!.samples.shards) {
+      const oldPath = localPath(nextRoot, shard.key);
+      shard.key = rewriteKey(shard.key);
+      await mkdir(dirname(localPath(nextRoot, shard.key)), { recursive: true });
+      await writeFile(localPath(nextRoot, shard.key), await readFile(oldPath));
+    }
+    const oldProv = JSON.parse(await readFile(localPath(nextRoot, nextManifest.source.provenanceKey), 'utf8')) as {
+      version: 2; model: string; buildId: string; cycle: string; provider: string;
+      frames: Array<{ frame: string; hour: number; key: string; bytes: number; sha256: string }>;
+    };
+    const nextProvFrames = await Promise.all(oldProv.frames.map(async frame => {
+      const parsed = JSON.parse(await readFile(localPath(nextRoot, frame.key), 'utf8')) as Record<string, unknown>;
+      const chunk = Buffer.from(JSON.stringify({ ...parsed, buildId: nextId }));
+      const key = rewriteKey(frame.key);
+      await mkdir(dirname(localPath(nextRoot, key)), { recursive: true });
+      await writeFile(localPath(nextRoot, key), chunk);
+      return { ...frame, key, bytes: chunk.byteLength, sha256: sha256(chunk) };
+    }));
+    const nextProvBytes = Buffer.from(JSON.stringify({ ...oldProv, buildId: nextId, frames: nextProvFrames }));
+    nextManifest.source.provenanceKey = rewriteKey(nextManifest.source.provenanceKey);
+    nextManifest.source.provenanceSha256 = sha256(nextProvBytes);
+    await writeFile(localPath(nextRoot, nextManifest.source.provenanceKey), nextProvBytes);
+
+    let publishedConcurrently = false, pointerPuts = 0;
+    const outcomes: string[] = [];
+    store.beforePut = async key => {
+      if (key !== POINTER) return;
+      pointerPuts++;
+      if (!publishedConcurrently) {
+        publishedConcurrently = true;
+        store.beforePut = undefined;
+        await publish(store, nextRoot, nextManifest, { ...at, allowSameCycle: true });
+      }
+    };
+    await expect(rollback(store, 'gfs', id, authority, now, { onPointerOutcome: outcome => outcomes.push(outcome) })).resolves.toBeUndefined();
+    expect(pointerPuts).toBe(1);
+    expect(outcomes).toEqual(['unconfirmed', 'confirmed']);
+    const finalPointer = storedPointer(store) as ModelPointer;
+    expect(finalPointer.latestBuildId).toBe(id);
+    expect(finalPointer.retained.map(item => item.buildId)).toEqual([nextId, id]);
+    const pointerGets = store.gets.filter(call => call.key === POINTER);
+    expect(pointerGets.length).toBeGreaterThanOrEqual(3);
+  });
+  it('bounds rollback CAS retries to three attempts under persistent ETag contention', async () => {
+    const { store } = await published();
+    let pointerPuts = 0;
+    const outcomes: string[] = [];
+    store.beforePut = key => {
+      if (key !== POINTER) return;
+      pointerPuts++;
+      const pointer = storedPointer(store) as ModelPointer;
+      const competing = { ...pointer.retained[0]!, buildId: `competing-${pointerPuts}`, manifestKey: `builds/gfs/competing-${pointerPuts}/manifest.json` };
+      const bytes = Buffer.from(JSON.stringify({ ...pointer, latestBuildId: competing.buildId, retained: [competing, ...pointer.retained] }));
+      store.objects.set(POINTER, { bytes, etag: `"competing-${pointerPuts}"`, lastModified: new Date(now) });
+    };
+    await expect(rollback(store, 'gfs', id, authority, now, { onPointerOutcome: outcome => outcomes.push(outcome) })).rejects.toThrow('precondition failed');
+    expect(pointerPuts).toBe(3);
+    expect(outcomes).toEqual(['unconfirmed']);
+    expect(storedPointer(store).latestBuildId).toBe('competing-3');
+  });
+  it('fails rollback when authoritative readback after CAS does not match the target', async () => {
+    const { store } = await published();
+    const put = store.put.bind(store), outcomes: string[] = [];
+    store.put = async (...args) => {
+      await put(...args);
+      if (args[0] === POINTER) {
+        const pointer = storedPointer(store) as ModelPointer;
+        const competing = { ...pointer.retained[0]!, buildId: 'superseded', manifestKey: 'builds/gfs/superseded/manifest.json' };
+        const bytes = Buffer.from(JSON.stringify({ ...pointer, latestBuildId: 'superseded', retained: [competing, ...pointer.retained] }));
+        store.objects.set(POINTER, { bytes, etag: '"superseded"', lastModified: new Date(now) });
+      }
+    };
+    await expect(rollback(store, 'gfs', id, authority, now, { onPointerOutcome: outcome => outcomes.push(outcome) })).rejects.toThrow('Rollback pointer readback mismatch');
+    expect(outcomes).toEqual(['unconfirmed']);
+  });
+  it('refuses rollback CAS retry when concurrent update removes the target from retained history', async () => {
+    const { store } = await published();
+    let pointerPuts = 0;
+    store.beforePut = key => {
+      if (key !== POINTER) return;
+      pointerPuts++;
+      const pointer = storedPointer(store) as ModelPointer;
+      const replacement = { ...pointer.retained[0]!, buildId: 'replacement', manifestKey: 'builds/gfs/replacement/manifest.json' };
+      const bytes = Buffer.from(JSON.stringify({ ...pointer, latestBuildId: 'replacement', retained: [replacement] }));
+      store.objects.set(POINTER, { bytes, etag: '"removed-target"', lastModified: new Date(now) });
+    };
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('not retained');
+    expect(pointerPuts).toBe(1);
+  });
   it.each(['missing', 'corrupt', 'missing key', 'missing hash', 'wrong key', 'invalid hash', 'wrong cycle', 'wrong model', 'wrong build', 'wrong schema'])('does not change latest when rollback provenance is %s', async defect => {
     const { manifest, store } = await published();
     const provenanceKey = manifest.source.provenanceKey as string;
@@ -936,4 +1076,71 @@ it('preserves the pointer on transient manifest errors and refuses cleanup of a 
   store.objects.delete(`builds/gfs/${manifest.buildId}/manifest.json`);
   await expect(cleanup(store, 'gfs', authority, now)).rejects.toThrow('Latest manifest missing');
   expect(Buffer.from(store.objects.get(POINTER)!.bytes).toString()).toBe(original);
+});
+
+it('records monotonic pointer activations across publish, alreadyRetained resume, and rollback CAS retry', async () => {
+  const { store, root, manifest } = await published();
+  const afterFirst = await readPointer(store) as ModelPointer & { epoch?: number; nextSeq?: number; activations?: Array<{ seq: number; kind: string; buildId: string }> };
+  expect(afterFirst.epoch).toBe(1);
+  expect(afterFirst.nextSeq).toBe(2);
+  expect(afterFirst.activations).toHaveLength(1);
+  expect(afterFirst.activations?.[0]).toMatchObject({ seq: 1, kind: 'publish', buildId: manifest.buildId });
+
+  // Resuming an alreadyRetained build must not allocate a duplicate seq.
+  let resumedSeq: number | undefined;
+  await publish(store, root, manifest, { ...at, onActivation(recorded) { resumedSeq = recorded.activation.seq; } });
+  const afterResume = await readPointer(store) as typeof afterFirst;
+  expect(resumedSeq).toBe(1);
+  expect(afterResume.nextSeq).toBe(2);
+  expect(afterResume.activations).toHaveLength(1);
+
+  // Inject a competing CAS write advancing nextSeq to 4 before rollback attempt 1; attempt 2 must allocate seq=4.
+  let injected = false;
+  store.beforePut = key => {
+    if (key !== POINTER || injected) return;
+    injected = true;
+    const current = JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString()) as typeof afterFirst;
+    const bumped = { ...current, nextSeq: 4, activations: [{ seq: 3, kind: 'publish', buildId: manifest.buildId, cycle: manifest.cycle, intentAt: new Date(now + 1000).toISOString() }, ...(current.activations ?? [])] };
+    store.objects.set(POINTER, { bytes: Buffer.from(JSON.stringify(bumped)), etag: 'concurrent-etag', lastModified: new Date(now + 1000) });
+  };
+  let rollbackSeq: number | undefined;
+  await rollback(store, 'gfs', manifest.buildId, authority, now + 2000, { onActivation(recorded) { rollbackSeq = recorded.activation.seq; } });
+  const afterRollback = await readPointer(store) as typeof afterFirst;
+  expect(rollbackSeq).toBe(4);
+  expect(afterRollback.nextSeq).toBe(5);
+  expect(afterRollback.activations?.[0]).toMatchObject({ seq: 4, kind: 'rollback', buildId: manifest.buildId });
+});
+
+it('records displaced previousBuildId on rollback and supersedes it on the next publish', async () => {
+  const { store, root, manifest } = await published();
+  const displacedId = '20261030T070000Z-12345678-1234-4234-8234-12345678900c';
+  const current = await readPointer(store) as ModelPointer & { epoch?: number; nextSeq?: number; activations?: Array<{ seq: number; kind: string; buildId: string; cycle: string; intentAt: string; previousBuildId?: string }> };
+  const withDisplaced = {
+    ...current,
+    latestBuildId: displacedId,
+    retained: [...current.retained, { buildId: displacedId, manifestKey: `builds/gfs/${displacedId}/manifest.json`, cycle: manifest.cycle, expiresAt: manifest.expiresAt }],
+    nextSeq: 3,
+    activations: [{ seq: 2, kind: 'publish', buildId: displacedId, cycle: manifest.cycle, intentAt: new Date(now + 1000).toISOString(), previousBuildId: manifest.buildId }, ...(current.activations ?? [])]
+  };
+  store.objects.set(POINTER, { bytes: Buffer.from(JSON.stringify(withDisplaced)), etag: '"displaced-etag"', lastModified: new Date(now + 1000) });
+
+  await rollback(store, 'gfs', manifest.buildId, authority, now + 2000);
+  const afterRollback = await readPointer(store) as typeof current;
+  expect(afterRollback.latestBuildId).toBe(manifest.buildId);
+  expect(afterRollback.activations?.[0]).toMatchObject({ seq: 3, kind: 'rollback', buildId: manifest.buildId, previousBuildId: displacedId });
+
+  // A subsequent publish over a rolled-back pointer records kind: 'publish' at the head of activations.
+  const olderId = '20261030T050000Z-12345678-1234-4234-8234-12345678900a';
+  const freshStore = new MemoryStore();
+  const rolledBackPointer = {
+    version: 1, model: 'gfs', latestBuildId: olderId,
+    retained: [{ buildId: olderId, manifestKey: `builds/gfs/${olderId}/manifest.json`, cycle: manifest.cycle, expiresAt: manifest.expiresAt }],
+    epoch: 1, nextSeq: 3,
+    activations: [{ seq: 2, kind: 'rollback', buildId: olderId, cycle: manifest.cycle, intentAt: new Date(now - 1000).toISOString(), previousBuildId: displacedId }]
+  };
+  await freshStore.put(POINTER, Buffer.from(JSON.stringify(rolledBackPointer)), { ifNoneMatch: '*' });
+  await publish(freshStore, root, manifest, { ...at, allowSameCycle: true });
+  const afterPublish = await readPointer(freshStore) as typeof current;
+  expect(afterPublish.latestBuildId).toBe(manifest.buildId);
+  expect(afterPublish.activations?.[0]).toMatchObject({ seq: 3, kind: 'publish', buildId: manifest.buildId, previousBuildId: olderId });
 });

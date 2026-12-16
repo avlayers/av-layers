@@ -18,6 +18,7 @@
     "@av/contracts": "workspace:*",
     "@av/forecast": "workspace:*",
     "@av/soaring": "workspace:*",
+    "@av/solar": "workspace:*",
     "@photostructure/tz-lookup": "11.8.0",
     "p-retry": "9.0.0"
   }

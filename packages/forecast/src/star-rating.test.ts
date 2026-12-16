@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts';
+import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts';
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
-import { decodeStarReason, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
+import { decodeStarReason, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField } from './inputs.js';
 
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
 
-/** One row of six cells `dx`° (0.1°, about 11 km) apart near the equator, at noon or night. */
-function row(hour = 12, dx = 0.1, intervalHours = 1) {
-  const grid = latlon({ width: 6, lat0: 0.05, dx, dy: -dx });
-  const active = Uint32Array.of(0, 1, 2, 3, 4, 5), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, intervalHours);
+/** One row of six cells `dx`° (0.1°, about 11 km) apart, at noon or night. */
+function row(hour = 12, dx = 0.1, intervalHours = 1, lat0 = 0.05, cycle = '2026-06-21T00:00:00Z') {
+  const grid = latlon({ width: 6, lat0, dx, dy: -dx });
+  const active = Uint32Array.of(0, 1, 2, 3, 4, 5), frame = normalizedFixtureFrame(grid, active, cycle, hour, intervalHours);
   const aux = (value: number): AuxField => ({ values: new Float32Array(active.length).fill(value), missing: new Uint8Array(active.length) });
   const mask = cellMask(grid);
   const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
@@ -39,24 +39,55 @@ function row(hour = 12, dx = 0.1, intervalHours = 1) {
 }
 
 describe('star rating pass', () => {
-  it('rates daytime cells and marks night without hazards', () => {
+  it('rates daytime cells, marks calm night as night, and evaluates dark-interval wind, rain and storm hazards', () => {
     const day = row().derive();
     expect(day.map(cell => cell.status)).toEqual(day.map(() => STATUS_VALID));
+    // Calm dark interval (03 UTC at the equator): 0★ night with zero flags and checks.
     const night = row(3);
-    night.frame.precipitationMmPerHour![0] = 5;
-    for (const cell of night.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night' } });
+    for (const cell of night.derive()) expect(cell).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    // Dark interval with 54 km/h gusts (15 m/s), 50.4 km/h low wind (14 m/s), and 2 mm/h rain (no CAPE).
+    night.frame.auxSurface!.capeJkg!.values.fill(0);
+    night.frame.auxSurface!.gust10mMps!.values[0] = 15;
+    night.frame.auxSurface!.u10mMps!.values[1] = 14;
+    night.frame.precipitationMmPerHour![2] = 2;
+    night.frame.auxSurface!.gust10mMps!.values[3] = 15;
+    night.frame.auxSurface!.u10mMps!.values[3] = 14;
+    night.frame.precipitationMmPerHour![3] = 2;
+    const hazards = night.derive();
+    expect(hazards[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS } });
+    expect(hazards[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW } });
+    expect(hazards[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: 0 } });
+    expect(hazards[3]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS } });
+    expect(hazards[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    // Dark interval with CAPE + rain produces a storm hazard and dilates storm-nearby to its neighbour.
+    night.frame.auxSurface!.capeJkg!.values.fill(600);
+    night.frame.precipitationMmPerHour!.fill(0);
+    night.frame.precipitationMmPerHour![5] = 2;
+    const stormy = night.derive();
+    expect(stormy[5]).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'storm', flags: STAR_FLAG_STORM | STAR_FLAG_WET } });
+    expect(stormy[4]).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'storm-nearby', flags: STAR_FLAG_STORM } });
   });
 
-  it('rates no stars once the sun has set inside a daylight interval, and keeps its hazards', () => {
-    // 16-19 UTC on the equator at 0-0.6° E: the sun sets near 18:07, so the interval has daylight and the valid time none.
-    const dusk = row(19, 0.1, 3);
-    for (const cell of dusk.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', checks: 0 } });
+  it('rates no stars once the sun has set inside 1h and 3h daylight intervals, and keeps their hazards', () => {
+    // 18-19 (1h) and 16-19 (3h) UTC on the equator at 0-0.6° E: the sun sets near 18:07, so the interval has daylight and the valid time none.
+    for (const intervalHours of [1, 3]) {
+      const dusk = row(19, 0.1, intervalHours);
+      for (const cell of dusk.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+      dusk.frame.auxSurface!.capeJkg!.values.fill(0);
+      dusk.frame.auxSurface!.gust10mMps!.values[0] = 15;
+      dusk.frame.auxSurface!.u10mMps!.values[1] = 14;
+      dusk.frame.precipitationMmPerHour![2] = 2;
+      const cells = dusk.derive();
+      expect(cells[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS } });
+      expect(cells[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW } });
+      expect(cells[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: 0 } });
+      expect(cells[3]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    }
     // The same interval ending in daylight still rates, and so does a 3-hour window ending just after sunrise.
     expect(row(18, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
     expect(row(6, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
-    // An hourly window across sunset (18-19) is night too.
-    for (const cell of row(19).derive()) expect(cell.reason.factor).toBe('night');
     // A storm at dusk stays a storm and makes its neighbour a hazard.
+    const dusk = row(19, 0.1, 3);
     dusk.frame.precipitationMmPerHour![0] = 0.6;
     const stormy = dusk.derive();
     expect(stormy[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm' } });
@@ -65,6 +96,25 @@ describe('star rating pass', () => {
     dusk.frame.precipitationMmPerHour![0] = 0;
     dusk.frame.auxLevels!.uWindMps = [3, 16, 16].map(value => ({ values: new Float32Array(6).fill(value), missing: new Uint8Array(6) }));
     expect(dusk.derive()[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
+  });
+
+  it('evaluates wind, rain and storm hazards during polar night while preserving night when calm', () => {
+    // 75° N on winter solstice (2026-12-21T12:00:00Z): sun stays below the horizon all day.
+    const polar = row(12, 0.1, 3, 75, '2026-12-21T00:00:00Z');
+    for (const cell of polar.derive()) expect(cell).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
+    polar.frame.auxSurface!.capeJkg!.values.fill(0);
+    polar.frame.auxSurface!.gust10mMps!.values[0] = 15;
+    polar.frame.auxSurface!.u10mMps!.values[1] = 14;
+    polar.frame.precipitationMmPerHour![2] = 2;
+    polar.frame.auxSurface!.gust10mMps!.values[3] = 15;
+    polar.frame.auxSurface!.u10mMps!.values[3] = 14;
+    polar.frame.precipitationMmPerHour![3] = 2;
+    const cells = polar.derive();
+    expect(cells[0]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS } });
+    expect(cells[1]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW } });
+    expect(cells[2]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: 0 } });
+    expect(cells[3]).toEqual({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS } });
+    expect(cells[4]).toEqual({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', flags: 0, checks: 0 } });
   });
 
   it('gives a cell without lift the wind-aloft hazard of its neighbours where its own wind is a gale below their top', () => {
@@ -97,6 +147,53 @@ describe('star rating pass', () => {
     // The 3★ cap itself is tested on the column (soaring); these cells rate below it.
     for (const cell of [cells[0]!, cells[2]!]) expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
     expect(cells[4]!.reason.checks).toBe(0);
+  });
+
+  it('incomplete wind band preserves proven in-column gale hazard', () => {
+    const make = (heights: number[], winds: (number | null)[], topAgl = 2000, terrainReference?: TerrainReference) => {
+      const { frame, derive } = row(), n = frame.activeIndices.length;
+      const values = (v: number) => new Float32Array(n).fill(v);
+      const aux = (v: number | null): AuxField => ({ values: values(v ?? NaN), missing: new Uint8Array(n).fill(v === null ? 1 : 0) });
+      // Terrain 100 m; dry-adiabatic 1 K cooler than the parcel up to topAgl, isothermal above.
+      const temps = heights.map(h => 30 - 9.8 * (Math.min(h, 100 + topAgl) - 100) / 1000 - 1);
+      frame.temp2mK.fill(303.15);
+      frame.hgtM = heights.map(values);
+      frame.tempK = temps.map(t => values(t + 273.15));
+      frame.pressureLevelsHpa = heights.map(h => 1000 * Math.exp(-h / 8400));
+      frame.missing.hgt = heights.map(() => new Uint8Array(n));
+      frame.missing.temp = heights.map(() => new Uint8Array(n));
+      frame.auxSurface!.u10mMps = aux(winds[0] === 0 ? 0 : 2);
+      frame.auxSurface!.v10mMps = aux(0);
+      frame.auxLevels = { rhPercent: heights.map(() => aux(40)), uWindMps: winds.map(aux), vWindMps: heights.map(() => aux(0)) };
+      return derive(PARAMETERISED, terrainReference)[0]!;
+    };
+    const heights = [200, 600, 900, 1400, 1600, 2200];
+    // 16 m/s jet at 800 m AGL (900 m MSL) with missing uMps at 1,500 m AGL (1,600 m MSL) stays a wind-aloft hazard.
+    const gappedGale = make(heights, [4, 4, 16, 4, null, 4]);
+    expect(gappedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Truncated wind profile below usableTopM with 16 m/s at 800 m AGL stays a wind-aloft hazard (no extrapolation).
+    const truncatedGale = make(heights, [4, 4, 16, null, null, null]);
+    expect(truncatedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Control: missing 1,500 m AGL wind in an extended near-ridge band with light 4 m/s winds below stays valid (<= 3★) with wind-profile missing.
+    const ridge: TerrainReference = { ridgeM: new Float32Array(6).fill(1300), floorM: new Float32Array(6).fill(100) };
+    const control = make(heights, [4, 4, 4, 4, null, 4], 1100, ridge);
+    expect(control.status).toBe(STATUS_VALID);
+    expect(control.stars).toBeLessThanOrEqual(3);
+    expect(control.reason.checks).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
+    // True 0 m/s calm across a complete column stays complete.
+    const calm = make(heights, [0, 0, 0, 0, 0, 0]);
+    expect(calm).toMatchObject({ status: STATUS_VALID, reason: { checks: 0 } });
+    expect(calm.stars).toBeGreaterThan(3);
+    // Proven low-band gale with missing 500 m AGL level stays a wind-low hazard with wind-profile missing.
+    const lowGale = make(heights, [16, null, 4, 4, 4, 4]);
+    expect(lowGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: STAR_CHECK_WIND_LOW | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Missing terrainM must not fold upper-air jet winds into lowWindMps as a false wind-low hazard.
+    const missingTerrain = row();
+    missingTerrain.frame.missing.terrain[0] = 1;
+    missingTerrain.frame.auxLevels!.uWindMps = [4, 25, 35].map(v => ({ values: new Float32Array(6).fill(v), missing: new Uint8Array(6) }));
+    const missingCell = missingTerrain.derive()[0]!;
+    expect(missingCell.status).toBe(STATUS_UNAVAILABLE);
+    expect(missingCell.stars).toBeNaN();
   });
 
   it('dilates showers within 15 km and rings them to 30 km; a bolt cell is itself a storm', () => {
@@ -220,13 +317,16 @@ describe('star rating pass', () => {
     expect(mountain.stars).toBeLessThan(flat.stars);
   });
 
-  it('derives the model from grid spacing, CAPE parcel and gust statistic', () => {
+  it('derives the model from grid spacing, CAPE parcel, gust statistic and provider low-cloud band top', () => {
     const product = { modelId: 'icon', grid: latlon({ width: 10, height: 10, dx: 0.125, dy: -0.125 }),
       intervalHours: 1, intervalChange: { fromHour: 78, hours: 3 }, upstream: { auxSurface: { gust10mMps: { statistic: 2 } } } };
-    expect(starRatingModel(product, 12)).toEqual({ convectionResolving: false, climbScale: 1, capeFactor: 1.5, gustWindowH: 1, lowCloudPressureBounded: true });
+    expect(starRatingModel(product, 12)).toEqual({ convectionResolving: false, climbScale: 1, capeFactor: 1.5, gustWindowH: 1, lowCloudTopHpa: null });
     expect(starRatingModel(product, 90).gustWindowH).toBe(3);
-    expect(starRatingModel({ ...product, modelId: 'gfs', upstream: {} }, 12)).toMatchObject({ capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true });
-    // av-wrf's low cloud follows the terrain; HRDPS publishes none.
-    for (const modelId of ['av-wrf', 'wrf-nz-alps-1p5km', 'hrdps']) expect(starRatingModel({ ...product, modelId }, 12).lowCloudPressureBounded).toBe(false);
+    expect(starRatingModel({ ...product, modelId: 'gfs', upstream: {} }, 12)).toMatchObject({ capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 });
+    expect(starRatingModel({ ...product, modelId: 'rrfs', upstream: {} }, 12)).toMatchObject({ capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 });
+    // ICON, av-wrf and HRDPS have terrain-following or unpublished low cloud (no fixed pressure top).
+    for (const modelId of ['icon', 'icon-eu', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km', 'hrdps']) {
+      expect(starRatingModel({ ...product, modelId }, 12).lowCloudTopHpa).toBeNull();
+    }
   });
 });

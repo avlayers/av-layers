@@ -10,12 +10,12 @@ import { barbGeometry } from './wind-barb.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
-import { compass16, convertQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { compass16, convertQuantity, precipIntervalDetail, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { formatWindgramClock, formatWindgramHourLabel } from './windgram-time-axis.ts';
+import { formatWindgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
@@ -41,6 +41,8 @@ export interface MeteogramInput {
   readonly build: PinnedBuild;
   /** Prefixes the SVG's ids, unique per document. */
   readonly idPrefix: string;
+  /** Multiplies source CAPE before comparing against `HIGH_INSTABILITY_CAPE_JKG` (1.5 for mixed-layer CAPE, 1 otherwise). */
+  readonly capeFactor?: number;
 }
 
 export interface Meteogram {
@@ -55,8 +57,6 @@ export interface Meteogram {
   readout(validAt: string): string;
 }
 
-/** An hour spans at most this far: a failed hour stays a gap. */
-const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
 /** Weather symbols keep at least this far apart, px, so they draw at about 0.8 of full size or more (a phone day steps
  * them every 2 h rather than shrink them; only a chart too narrow for 6-hourly ones at that size goes down to half); wind barbs keep BARB_PX apart; the barb staff, px. */
@@ -100,23 +100,17 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Spans come from the axis, so an hour keeps its place before and after it loads.
   const loaded = new Map(input.hours.map(hour => [hour.validAt, hour]));
-  const step = (i: number) => i > 0 && i < axisMs.length ? axisMs[i]! - axisMs[i - 1]! : null;
-  // A step longer than half again both its neighbours (or past `MAX_STEP_MS`) is a failed hour: a gap.
-  const gapBefore = axisMs.map((_, i) => {
-    const d = step(i);
-    if (d === null) return false;
-    const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
-    return d > MAX_STEP_MS || (around > 0 && d > 1.5 * around);
-  });
+  const { step, gapBefore } = hourSteps(axisMs);
   const hours: Hour[] = input.axis.flatMap((validAt, i) => {
     const ms = axisMs[i]!;
     if (ms < t0 || ms >= t1) return [];
     const back = step(i) !== null && !gapBefore[i] ? step(i) : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1) : null;
     const own = Math.min(back ?? fwd ?? HOUR_MS, fwd ?? back ?? HOUR_MS);
     const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined;
+    const capeFactor = input.capeFactor ?? 1;
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
-      storm: hour ? thundery(hour, point ? assessHour(point, input.build) : null) : false,
+      storm: hour ? thundery(hour, point ? assessHour(point, input.build) : null, capeFactor) : false,
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
@@ -278,13 +272,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
   const grounds = ready.flatMap(h => { const g = effectiveHourGroundM(h.hour); return g === null ? [] : [g]; });
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  // Model cloud the profile's layers leave out: low below 2 km over the ground, high from 5 km or the high band.
-  const missed = (h: Ready, band: 0 | 2) => {
+  // The model's low cover the profile's layers below 2 km over the ground leave out.
+  const missedLow = (h: Ready) => {
     const g = effectiveHourGroundM(h.hour) ?? floorM;
-    const counts = (l: WindgramCloudLayerSummary) => band ? l.baseM < g + 2000 : l.altitudeBand === 'high' || l.baseM >= g + 5000;
-    return (h.clouds[band] ?? 0) - h.layers.reduce((m, l) => counts(l) ? Math.max(m, l.coverPercent) : m, 0);
+    return (h.clouds[2] ?? 0) - h.layers.reduce((m, l) => l.baseM < g + 2000 ? Math.max(m, l.coverPercent) : m, 0);
   };
-  // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. High cloud without a height streaks its top.
+  // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. The model's high cloud streaks its top.
   const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
   const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
   const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
@@ -322,15 +315,17 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
       const cover = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
+      if (cover < CLEAR_SKY_MAX_PERCENT) continue;
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
-    // Cover no layer explains draws as a band, or, where a real layer of that band sits at its height (high cloud: based 5 km
-    // or more over the ground, or inside the band), shades that layer.
-    for (const band of low ? [0] as const : [0, 2] as const) {
-      const more = missed(h, band), [bandLo, bandHi] = fallbackM[band], hit = merged.find(m => m.base < bandHi && m.top > bandLo && (band || m.base >= g + 5000 || m.base >= bandLo));
-      if (hit) hit.cover = Math.max(hit.cover, h.clouds[band] ?? 0);
-      else if (more >= 10) cell(bandLo, bandHi, more, band ? 'stratus' : 'cirrus');
+    // The model's high cover streaks the top (the profile stops below it). Low cover no layer explains draws as a band, or,
+    // where a real layer sits at that band's height, shades that layer.
+    if ((h.clouds[0] ?? 0) >= 10) cell(fallbackM[0][0], fallbackM[0][1], h.clouds[0]!, 'cirrus');
+    if (!low) {
+      const more = missedLow(h), [bandLo, bandHi] = fallbackM[2], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
+      if (hit) hit.cover = Math.max(hit.cover, h.clouds[2] ?? 0);
+      else if (more >= 10) cell(bandLo, bandHi, more, 'stratus');
     }
     for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
     // Shapes of one hour never share height (a fallback band or a 2 px minimum can reach into the next): an upper one
@@ -472,7 +467,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
     // A high or low named beside the cursor already reads its temperature.
     if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: Math.max(ty(t) - 7, tempY[0] + 5), text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
-    if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: tempY[1] - 6, text: `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`, className: 'wg-mg-val-rain' });
+    if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) {
+      const rateStr = `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`;
+      const interval = precipIntervalDetail(s.precipitationMmHr!, c.hour.precipWindowH, c.hour.outlook, system);
+      tags.push({ y: tempY[1] - 6, text: interval ? `${rateStr} (${interval.totalText} / ${interval.compactWindow})` : rateStr, className: 'wg-mg-val-rain' });
+    }
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
@@ -504,8 +503,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const t = temp(s.temperatureC), td = temp(s.dewPointC);
     if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
-    if (s.precipitationMmHr !== null) said.push(`precipitation ${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`);
-    if (s.cloudCoverTotalPercent !== null) said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%`);
+    if (s.precipitationMmHr !== null) {
+      const rateStr = `${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`;
+      const interval = precipIntervalDetail(s.precipitationMmHr, c.hour.precipWindowH, c.hour.outlook, system);
+      said.push(interval ? `precipitation ${rateStr} (${interval.windowTag}, ${interval.totalText})` : `precipitation ${rateStr}`);
+    }
+    if (s.cloudCoverTotalPercent !== null) {
+      const [high, mid, low] = c.clouds, bands = high !== null && mid !== null ? ` (${low === null ? '' : `low ${Math.round(low)}, `}mid ${Math.round(mid)}, high ${Math.round(high)})` : '';
+      said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%${bands}`);
+    }
     const fz = freezingLevelM(c.hour), slp = seaLevelHpa(c.hour);
     if (fz !== null) said.push(`freezing level ${roundedElevationLabel(fz, system)} ${unitLabel('elevation', system)}`);
     if (slp !== null) said.push(`QNH ${pressureText(slp, system)} ${unitLabel('pressure', system)}`);
@@ -572,14 +578,14 @@ function label(x: number, y: number, text: string, anchor: 'start' | 'middle' | 
 
 /**
  * A thunderstorm: a storm in the hour's hazards (the star rating's storm or the map's bolt at the point, both levels
- * alike) or its storm-risk cap; on a build without the storm level, where the rating has no say, high CAPE with rain.
+ * alike); on a build without the storm level, where the rating has no say, high CAPE with rain.
  */
-function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null): boolean {
-  if (assessed?.hazards.some(hazard => hazard.id === 'storm') || assessed?.advisories.includes('storm-risk')) return true;
+function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null, capeFactor = 1): boolean {
+  if (assessed?.hazards.some(hazard => hazard.id === 'storm')) return true;
   if (assessed && assessed.stormLevel.kind !== 'absent') return false;
-  // Delete from here once builds without `storm-level` have expired (2 days after its first publish on both environments).
+  // Delete from here once `pnpm release:matrix` dates its `no storm level` row on both environments.
   if (assessed && assessed.factor !== null && assessed.factor !== 'night') return false;
-  return (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
+  return (hour.surface.capeJkg ?? 0) * capeFactor >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
 const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers'] }>();
@@ -589,17 +595,19 @@ function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; lay
   return rows;
 }
 
-/** The profile's cloud layers, and high, mid and low cover, %: low from the model, mid from the profile's moist layers, high what the total leaves. */
+/**
+ * The profile's cloud layers, and high, mid and low cover, %: high and mid the model's own layers (null where the model has
+ * none: unknown, never guessed from the total), low the model's, else the profile's low layers. A band never exceeds the total.
+ */
 function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers'] } {
-  const total = hour.surface.cloudCoverTotalPercent;
+  const s = hour.surface, total = s.cloudCoverTotalPercent;
   const layers = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)).layers : [];
-  const band = (name: 'low' | 'mid' | 'high') => layers.reduce<number | null>((m, l) => l.altitudeBand === name ? Math.max(m ?? 0, l.coverPercent) : m, null);
-  const low = hour.surface.cloudCoverLowPercent ?? band('low'), mid = band('mid') ?? (hour.levels.length ? 0 : null);
-  const high = total === null ? band('high') : Math.max(band('high') ?? 0, total - Math.max(low ?? 0, mid ?? 0));
-  return { clouds: [high, mid, low], layers };
+  const lowLayers = layers.reduce<number | null>((m, l) => l.altitudeBand === 'low' ? Math.max(m ?? 0, l.coverPercent) : m, null);
+  const model = (cover: number | null | undefined) => cover == null ? null : total === null ? cover : Math.min(cover, total);
+  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent ?? lowLayers)], layers };
 }
 
-/** The weather of a stretch of hours: its mean cloud (high cloud at half weight), rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
+/** The weather of a stretch of hours: its mean total cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
 function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
   if (storm) return 'storm';
   const hours = slot.map(h => h.hour);
@@ -608,11 +616,7 @@ function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
     if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
-  // High cloud showing above the lower decks is thin: it counts half.
-  const covers = slot.flatMap(({ hour, clouds: [high, mid, low] }) => {
-    const total = hour.surface.cloudCoverTotalPercent;
-    return total === null ? [] : [total - 0.5 * Math.min(high ?? 0, Math.max(0, total - Math.max(low ?? 0, mid ?? 0)))];
-  });
+  const covers = slot.flatMap(({ hour }) => hour.surface.cloudCoverTotalPercent ?? []);
   if (!covers.length) return null;
   const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
   return cover >= CLOUDY_PERCENT ? 'cloudy' : cover >= CLEAR_PERCENT ? 'partly' : 'clear';
@@ -645,7 +649,7 @@ function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): 
 export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system: UnitSystem, southernHemisphere: boolean): string {
   const row = (swatch: string, text: string) =>
     `<li><svg viewBox="0 0 22 12" width="22" height="12" aria-hidden="true" class="windgram wg-meteogram">${swatch}</svg>${escape(text)}</li>`;
-  const rain = semantics.precipitation === 'windowMeanRate' ? 'Precipitation, hour mean' : 'Precipitation';
+  const rain = semantics.precipitation === 'windowMeanRate' ? 'Precipitation, interval mean' : 'Precipitation';
   const gust = semantics.gust === 'hourMax' ? 'Gust, hour max' : semantics.gust === 'instant' ? 'Gust, instant' : 'Gust';
   return `<ul class="wg-mg-key">${[
     row('<path class="wg-mg-temp" d="M1 6H21"/>', 'Temperature'),

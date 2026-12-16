@@ -1,3 +1,4 @@
+import { windBench } from '../../platform/trace';
 import { Layer, project32, type LayerContext, type UpdateParameters } from '@deck.gl/core';
 import type { Buffer, Texture } from '@luma.gl/core';
 import { BufferTransform, Geometry, Model, type ModelProps } from '@luma.gl/engine';
@@ -52,14 +53,24 @@ const PREWARM_STEPS = 54;
 const RENDERED_LINE_WIDTH = WIND_TRAIL_WIDTH * 1.42;
 
 // Read at load: the app rewrites the URL without this bench-only parameter.
-const FULL_RENDER_QUALITY = new URLSearchParams(globalThis.location?.search ?? '').get('renderQuality') === 'full';
+const RENDER_QUALITY = new URLSearchParams(globalThis.location?.search ?? '').get('renderQuality');
+const FULL_RENDER_QUALITY = RENDER_QUALITY === 'full';
+const REDUCED_RENDER_QUALITY = RENDER_QUALITY === 'reduced';
 
 /** Reduced particles for automation and software GL; `?renderQuality=full` measures the production profile. */
 export function isSoftwareOrAutomatedRenderer(): boolean {
   if (FULL_RENDER_QUALITY) return false;
+  if (REDUCED_RENDER_QUALITY) return true;
   if (typeof navigator !== 'undefined' && navigator.webdriver) return true;
   const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
   return env?.VITE_OFFLINE_FIXTURE === 'true';
+}
+
+interface EffectiveWindProfile {
+  readonly reduced: boolean;
+  readonly numParticles: number;
+  readonly trailSteps: number;
+  readonly prewarmSteps: number;
 }
 
 /** Particle count, trail length and first-upload prewarm steps for the requested profile. */
@@ -395,7 +406,9 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   override updateState(params: UpdateParameters<Layer<WindParticleLayerProps>>): void {
     super.updateState(params);
     const { props } = params;
-    const { numParticles, trailSteps: steps, prewarmSteps } = particleProfile(isSoftwareOrAutomatedRenderer(), props.numParticles, props.trailSteps);
+    const reduced = isSoftwareOrAutomatedRenderer();
+    const { numParticles, trailSteps: steps, prewarmSteps } = particleProfile(reduced, props.numParticles, props.trailSteps);
+    (globalThis as unknown as { __avWindProfile?: EffectiveWindProfile }).__avWindProfile = { reduced, numParticles, trailSteps: steps, prewarmSteps };
     if (!props.prepared || !props.visible || numParticles <= 0) {
       this.destroyResources();
       return;
@@ -403,7 +416,9 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     const fresh = this.state.numParticles !== numParticles || this.state.trailSteps !== steps || !this.state.model;
     if (fresh) this.setupResources(numParticles, steps);
     if (this.state.uploadedSerial !== props.prepared.serial || !this.state.windTexture) {
+      const started = windBench?.now();
       this.uploadWind(props.prepared);
+      windBench?.submitted(props.prepared, 'uploadMs', started!);
       // Particles live in lon/lat and respawn outside the spawn bounds, so a new viewport or
       // resolution of the same field only swaps the texture; a new frame or height restarts them.
       if (!fresh && this.state.seededField !== (props.fieldKey ?? '')) this.reseed(props.paused);
@@ -412,8 +427,10 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     // Paused trails still show one prewarmed picture; a hidden page prewarms when it shows again.
     if (!this.state.prewarmed && (typeof document === 'undefined' || !document.hidden)) {
       this.state.prewarmed = true;
+      const started = windBench?.now();
       for (let i = 0; i < prewarmSteps; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
       this.state.lastStepMs = performance.now();
+      windBench?.submitted(props.prepared, 'prewarmMs', started!);
     }
   }
 

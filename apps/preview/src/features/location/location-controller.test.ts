@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Map } from 'maplibre-gl';
-import { createFixStore } from './last-fix';
+import { createFixStore, MAX_FIX_AGE_MS } from './last-fix';
 import { createLocationController } from './location-controller';
 
 interface Call { success: PositionCallback; error: PositionErrorCallback; options: PositionOptions }
@@ -8,7 +8,7 @@ const fix = (longitude: number, latitude: number, accuracy = 50, timestamp = 1_0
 const failure = (code: number, message: string) => ({ code, message }) as GeolocationPositionError;
 
 /** A 400×800 map where one degree is 100 px, so the refine distance (15% of 400 px) is 0.6°. */
-function createHarness(storage = memoryStorage(), permission: PermissionState | null = null) {
+function createHarness(storage = memoryStorage(), permission: PermissionState | null = null, onClear?: () => void) {
   let nowMs = 1_000_000, zoom = 6, center = { lng: 0, lat: 20 };
   const calls: Call[] = [];
   vi.stubGlobal('navigator', {
@@ -25,14 +25,14 @@ function createHarness(storage = memoryStorage(), permission: PermissionState | 
     on: () => {}, off: () => {},
     getContainer: () => ({ clientWidth: 400, clientHeight: 800, append: () => pulses.push(nowMs) })
   } as unknown as Map;
-  const messages: string[] = [], busy: boolean[] = [];
+  const messages: string[] = [], details: string[] = [], busy: boolean[] = [];
   const controller = createLocationController({
-    map, publish: { message: msg => messages.push(msg), detail: () => {}, busy: b => busy.push(b) },
-    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage)
+    map, publish: { message: msg => messages.push(msg), detail: d => details.push(d), busy: b => busy.push(b) },
+    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage, () => nowMs), onClear
   });
   const byAccuracy = (precise: boolean) => calls.filter(call => call.options.enableHighAccuracy === precise).at(-1)!;
   return {
-    controller, map, messages, busy, calls, pulses, storage,
+    controller, map, messages, details, busy, calls, pulses, storage,
     coarse: () => byAccuracy(false), precise: () => byAccuracy(true),
     advance(ms: number) { nowMs += ms; vi.advanceTimersByTime(ms); },
     pan(lng: number, lat: number) { center = { lng, lat }; }
@@ -165,54 +165,83 @@ describe('location controller', () => {
     expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
   });
 
-  it('a tap on a later visit jumps at once to the last known fix, however old, and the precise request corrects it', () => {
+  it('a tap on a later visit within TTL jumps to the last known fix labeled with age, and clears the label once refreshed abroad', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
-    later.advance(86_400_000);
+    later.advance(6 * 3_600_000);
     later.controller.locate();
     expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
     expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([true]);
     expect(later.busy).toEqual([false]);
-    later.precise().success(fix(9, 47, 30, 87_400_000));
-    expect(later.map.jumpTo).toHaveBeenLastCalledWith({ center: [9, 47], zoom: 10 });
+    expect(later.messages.at(-1)).toBe('Last known location · 6 h ago');
+    // Stale fix abroad: fresh precise fix moves the camera and clears the stale age label.
+    later.precise().success(fix(168.7, -45, 30, 1_000_000 + 6 * 3_600_000));
+    expect(later.map.jumpTo).toHaveBeenLastCalledWith({ center: [168.7, -45], zoom: 10 });
+    expect(later.messages.at(-1)).toBe('');
   });
 
-  it('a failed correction after a jump to the stored fix says the map shows the last known location', () => {
+  it('an expired fix is purged and neither warm-jumps nor seeds Nearby', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
+    later.advance(MAX_FIX_AGE_MS + 1);
+    const near = vi.fn();
+    later.controller.position(near);
+    expect(near).not.toHaveBeenCalled();
+    expect(first.storage.getItem('av.fix.v1')).toBeNull();
     later.controller.locate();
-    later.precise().error(failure(3, 'Timed out'));
-    expect(later.messages.at(-1)).toBe('Last known location');
+    expect(later.map.jumpTo).not.toHaveBeenCalled();
+    expect(later.messages.at(-1)).toBe('Locating…');
+    expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
   });
 
-  it('a wide stored fix stands in as the held coarse fix', () => {
+  it('a failed correction after a jump to the stored fix keeps the age label with the error detail', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.advance(2 * 3_600_000);
+    later.controller.locate();
+    expect(later.messages.at(-1)).toBe('Last known location · 2 h ago');
+    later.precise().error(failure(3, 'Timed out'));
+    expect(later.messages.at(-1)).toBe('Last known location · 2 h ago');
+    expect(later.details.at(-1)).toBe('Timed out');
+  });
+
+  it('a wide stored fix stands in as the held coarse fix and labels its age when used', () => {
     const first = createHarness();
     first.controller.locate();
     first.coarse().success(fix(6, 45, 40_000));
     first.advance(3_000);
     const later = createHarness(first.storage);
+    later.advance(3_600_000);
     later.controller.locate();
     expect(later.map.jumpTo).not.toHaveBeenCalled();
     expect(later.calls).toHaveLength(2);
     later.advance(3_000);
     expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    later.precise().success(fix(6, 45, 30, 1_000_000 + 3_603_000));
+    expect(later.messages.at(-1)).toBe('');
   });
 
-  it('a denial erases the stored fix, even after a warm jump', () => {
+  it('a denial erases the stored fix and replaces the stale label after a warm jump', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
+    later.advance(3_600_000);
     later.controller.locate();
+    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
     later.precise().error(failure(1, 'Denied'));
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
+    expect(later.messages.at(-1)).toBe('Location permission denied');
   });
 
-  it('the search shares the coarse request in flight, answers from the stored fix at once, and again once a fresh fix moves it', () => {
+  it('the search shares the coarse request in flight, answers from the stored fix at once, and again once a fresh fix moves it abroad', () => {
     const h = createHarness();
     h.controller.locate();
     const near = vi.fn();
@@ -224,13 +253,14 @@ describe('location controller', () => {
     h.controller.position(later);
     expect(later.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
     expect(h.calls).toHaveLength(3);
-    // Overlapping the stored fix: no re-rank. A day later, 300 km away: the list follows.
+    // Overlapping the stored fix: no re-rank. Six hours later, abroad: the list follows.
     h.coarse().success(fix(6.01, 45, 500, 1_000_500));
     expect(later).toHaveBeenCalledTimes(1);
+    h.advance(6 * 3_600_000);
     const travelled = vi.fn();
     h.controller.position(travelled);
-    h.coarse().success(fix(9.5, 46, 500, 1_000_500 + 86_400_000));
-    expect(travelled.mock.calls.map(([at]) => at && [at.lon, at.lat])).toEqual([[6.01, 45], [9.5, 46]]);
+    h.coarse().success(fix(168.7, -45, 500, 1_000_000 + 6 * 3_600_000));
+    expect(travelled.mock.calls.map(([at]) => at && [at.lon, at.lat])).toEqual([[6.01, 45], [168.7, -45]]);
   });
 
   it('keeps a precise stored answer when the coarse fix overlaps it, and answers at once while a request is in flight', () => {
@@ -297,6 +327,26 @@ describe('location controller', () => {
     expect(near.mock.calls).toEqual([[null]]);
     h.controller.position(() => {});
     expect(h.calls).toHaveLength(2);
+  });
+
+  it('clear erases the stored fix, cancels in-flight lookups, clears status, and runs onClear', () => {
+    const onClear = vi.fn();
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage, null, onClear);
+    later.advance(3_600_000);
+    later.controller.locate();
+    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    later.controller.clear();
+    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(first.storage.getItem('av.fix.v1')).toBeNull();
+    expect(later.messages.at(-1)).toBe('');
+    expect(later.busy.at(-1)).toBe(false);
+    // Subsequent locate starts cold rather than reusing the cleared fix.
+    later.controller.locate();
+    expect(later.messages.at(-1)).toBe('Locating…');
+    expect(later.calls.slice(-2).map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
   });
 
   it('primes the store only when location is already allowed, and a tap meanwhile joins that request', async () => {

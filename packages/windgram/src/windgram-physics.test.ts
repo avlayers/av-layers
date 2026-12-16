@@ -31,7 +31,7 @@ describe('Windgram physics', () => {
     // Day 2: completely dead overcast day (w* = 0, no usable lift, saturated RH >= 95% cloud layer, and an elevated unstable lapse layer aloft that must NOT paint a false thermal blob!)
     for (const i of [4, 5, 6, 7]) {
       noLift(frames[i]!);
-      set(frames[i]!, { 'cloud-cover-total': 100 });
+      set(frames[i]!, { 'cloud-cover-total': 100, 'cloud-cover-low': 100 });
       // Saturated overcast cloud layer at 2400..3000m (T === Td)
       frames[i]!.profile.levels[1]!.dewPointC = frames[i]!.profile.levels[1]!.temperatureC;
       frames[i]!.profile.levels[2]!.dewPointC = frames[i]!.profile.levels[2]!.temperatureC;
@@ -171,7 +171,8 @@ describe('Windgram physics', () => {
     const t = tile();
     const imperial = { unit: 'imperial' } as const;
     // a) Cu-capped TOL + OD spreadout
-    t.paint(readWindgram(stitched, 2, 2500), '3,280 ft AGL', '8,200 ft MSL', { ...imperial, tol: true });
+    expect(stitched.hours[2]!.usableLiftTopM).toBe(2450);
+    t.paint(readWindgram(stitched, 2, stitched.hours[2]!.usableLiftTopM!), '3,120 ft AGL', '8,040 ft MSL', { ...imperial, tol: true });
     expect(t.texts('tile-climb-sub', 'tile-hazard')).toEqual(['▲ Cu base', 'OD spreadout']);
 
     // b) High CAPE: plain CAPE text, no lightning bolt.
@@ -223,6 +224,14 @@ describe('Windgram physics', () => {
     const aloftClimb = estimateThermalClimbAtHeight(1480, 1450, 1521.35, 2000, 4000, wStar, fallback).estimatedClimbMps!;
     expect(aloftClimb).toBeGreaterThan(0);
     expect(aloftClimb).toBeLessThan(0.12);
+
+    // Subcloud LCL cap parity with PointCard/Compare/Route (#486): 3.83 m AGL clips to null, 1,009 m AGL preserves +2.44 m/s.
+    const { cappedPeakNetClimbMps, thermalVelocityForNetClimb } = await import('@av/contracts/units');
+    const strongW = thermalVelocityForNetClimb(2.44), groundM = 500;
+    expect(resolveConvectiveEnvelope(groundM, groundM + 3.83, groundM + 2400, groundM + 3.83, strongW)).toBeNull();
+    expect(cappedPeakNetClimbMps(strongW, groundM + 2400, 2400, groundM + 3.83)).toBeNull();
+    expect(resolveConvectiveEnvelope(groundM, groundM + 1009, groundM + 2400, groundM + 1009, strongW)?.peakClimbMps).toBeCloseTo(2.44, 6);
+    expect(cappedPeakNetClimbMps(strongW, groundM + 2400, 2400, groundM + 1009)).toBeCloseTo(2.44, 6);
 
     // No omega in the hour vs omega missing at this height
     const { build, profile } = fixture([1, 2], 2);

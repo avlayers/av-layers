@@ -1,4 +1,4 @@
-import { WIND_FIELD_SAMPLER_BYTES, WIND_PREPARED_GRID_BYTES } from '@av/client/wind';
+import { WIND_FIELD_SAMPLER_BYTES, WIND_PREPARED_GRID_BYTES } from '@av/client';
 
 export const RASTER_PAN_TILES = 24;
 export const WIND_TRAIL_WIDTH = 1.45;

@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
 import configuration from '../../../packages/contracts/config/models.json' with { type: 'json' };
 import { defineProduct, getProduct, MODEL_IDS, type ModelDefinition } from '@av/contracts/models';
-import { planWholeDomainGrid, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
+import { planWholeDomainGrid, renderedLayers, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
 import { BUILD_BUDGETS } from './capacity.js';
 
-const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), product: undefined as ModelDefinition | undefined }));
+const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), sweep: vi.fn(), product: undefined as ModelDefinition | undefined }));
 vi.mock('./build.js', () => ({ buildProduct: fake.build }));
 vi.mock('./input-proof.js', () => ({ proveForecastInputs: fake.proof }));
+vi.mock('./wind-series.js', () => ({ sweepWindSeries: fake.sweep }));
 // A test may stand a synthetic product in for its registered model ID.
 vi.mock('@av/contracts/models', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/contracts/models')>();
@@ -30,6 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fake.product = undefined;
   fake.proof.mockResolvedValue([{ hour: 6 }]);
+  fake.sweep.mockResolvedValue({ model: 'gfs', dryRun: true, deleted: 0 });
   vi.spyOn(console, 'log').mockImplementation(() => {});
   fake.build.mockResolvedValue('output/manifest.json');
   fake.read.mockResolvedValue(Buffer.from(JSON.stringify(catalogRef)));
@@ -39,8 +41,18 @@ beforeEach(() => {
 const untouched = (...mocks: Mock[]) => { for (const mock of mocks) expect(mock).not.toHaveBeenCalled(); };
 
 it.each(['constructor', 'toString', 'unknown'])('rejects unknown command %s', async command => {
-  await expect(runBatch([command])).rejects.toThrow(`Unknown command "${command}"; commands: build, capacity, input-proof, validate`);
+  await expect(runBatch([command])).rejects.toThrow(`Unknown command "${command}"; commands: build, capacity, input-proof, sweep-series, validate`);
   expect(fake.build).not.toHaveBeenCalled();
+});
+
+it('runs sweep-series with --dry-run, --grace-minutes, and retired model slugs', async () => {
+  await runBatch(['sweep-series', '--model', 'retired-model', '--dry-run', '--grace-minutes', '30']);
+  expect(fake.storage).toHaveBeenCalledOnce();
+  expect(fake.sweep).toHaveBeenCalledWith({}, 'retired-model', { dryRun: true, graceMs: 1_800_000 });
+  await expect(runBatch(['sweep-series'])).rejects.toThrow('--model must be a lowercase model slug');
+  await expect(runBatch(['sweep-series', '--model', '../bad'])).rejects.toThrow('--model must be a lowercase model slug');
+  await expect(runBatch(['sweep-series', '--model', 'gfs', '--grace-minutes=-5'])).rejects.toThrow('--grace-minutes must be a non-negative number');
+  await expect(runBatch(['sweep-series', '--model', 'gfs', '--grace-minutes', ''])).rejects.toThrow('--grace-minutes must be a non-negative number');
 });
 
 it.each([['--help'], ['build', '--help'], ['capacity', '-h']])('prints usage for %j', async (...args) => {
@@ -139,22 +151,21 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
   const product = getProduct(model)!, plan = planWholeDomainGrid(product.grid as RegularLatLonGrid, product.terrainSubdivisionFactor!);
   expect(report).toMatchObject({ mode: 'whole-domain', model, k: product.terrainSubdivisionFactor });
+  expect(renderedLayers(product.layers)).toEqual([]);
   expect(report.fineGrid).toEqual(plan.fine);
   expect(report.capacity.workingSet.terrain).toBeGreaterThan(0);
   expect(report.capacity.workingSet.nativeFields).toBeGreaterThan(0);
   expect(report.capacity.workingSet.shardAssembly).toBeGreaterThan(0);
   expect(report.capacity.violations).toEqual([]);
   expect(report.violations).toEqual([]);
+  expect(report.wind.encodedBytes).toBeGreaterThan(0);
   const retained = product.expectedRunsPerDay * RETENTION_DAYS;
   expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
-    retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
-  expect(report.capacity.tiles).toBeGreaterThan(0);
-  expect(report.capacity.tiles).toBeLessThanOrEqual(BUILD_BUDGETS.tiles);
+    retentionBasis: 'expected-runs', retainedNumericBytes: retained * (report.capacity.numericBytes + report.wind.encodedBytes) });
+  expect(report.capacity.tiles).toBe(0);
   expect(report.capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);
-  for (const count of [report.capacity.rasterWorkers, report.capacity.deriveWorkers]) {
-    expect(count).toBeGreaterThanOrEqual(0);
-    expect(count).toBeLessThanOrEqual(product.execution.workers);
-  }
+  expect(report.capacity.deriveWorkers).toBeGreaterThanOrEqual(0);
+  expect(report.capacity.deriveWorkers).toBeLessThanOrEqual(product.execution.workers);
   expect(fake.storage).not.toHaveBeenCalled();
 });
 
@@ -162,10 +173,26 @@ it('accepts retention overrides and rejects geometry overrides for whole-domain 
   await readRealFiles();
   await runBatch(['capacity', '--model', 'av-wrf', '--cadence-hours', '12', '--retention-days', '3']);
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
+  expect(report.wind.encodedBytes).toBeGreaterThan(0);
   expect(report.retention).toEqual({ cadenceHours: 12, retentionDays: 3, retainedPerModel: 6,
-    retentionBasis: 'cadence-override', retainedNumericBytes: 6 * report.capacity.numericBytes });
+    retentionBasis: 'cadence-override', retainedNumericBytes: 6 * (report.capacity.numericBytes + report.wind.encodedBytes) });
   await expect(runBatch(['capacity', '--model', 'gfs', '--frames', '2'])).rejects.toThrow('Unknown option');
   expect(fake.storage).not.toHaveBeenCalled();
+});
+
+it('omits numeric wind from capacity reports when AV_NUMERIC_WIND is false', async () => {
+  await readRealFiles();
+  vi.stubEnv('AV_NUMERIC_WIND', 'false');
+  try {
+    await runBatch(['capacity', '--model', 'gfs']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
+  const product = getProduct('gfs')!, retained = product.expectedRunsPerDay * RETENTION_DAYS;
+  expect(report).not.toHaveProperty('wind');
+  expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
+    retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
 });
 
 it('reports a product whose maps end before its frames with map and tail shard shapes', async () => {

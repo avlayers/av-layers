@@ -49,11 +49,20 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     }
     if (!next.changed) return;
     const timeZone = camera.timeZone();
-    writer.forecast({ timeZone });
+    writer.forecast({ timeZone, timeZoneFallback: camera.zoneFallback() });
     live.timeline?.setTimeZone(timeZone);
     ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
   }
 
+  const ZOOM_EPS = 1e-4;
+  const syncZoomBounds = (): void => {
+    const min = map.getMinZoom?.(), max = map.getMaxZoom?.();
+    if (min === undefined || max === undefined) return;
+    const z = map.getZoom();
+    writer.forecast({ atMinZoom: z <= min + ZOOM_EPS, atMaxZoom: z >= max - ZOOM_EPS });
+  };
+  syncZoomBounds();
+  map.on('zoomend', syncZoomBounds);
   let settledAt = -Infinity, moving = false;
   map.on('click', event => {
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
@@ -62,6 +71,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     history.cancelRestore();
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
+    if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
     const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.
@@ -131,6 +141,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.camera) ops.focusRegion(ctx.intent().model);
     writer.forecast({ mapReady: true });
+    syncZoomBounds();
     ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
   });
 }

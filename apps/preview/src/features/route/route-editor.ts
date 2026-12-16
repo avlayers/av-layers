@@ -6,7 +6,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import type { UnitSystem } from '@av/client';
 import { barbGeometry } from '@av/windgram/wind-barb';
 import { windBarbSpeedColor } from '@av/contracts/units';
-import { lonNear } from '../map/mercator';
+import { invMercY, lonNear, mercY } from '../map/mercator';
 import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', READING_DASH = 'av-route-reading-dash', BARBS = 'av-route-barbs', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
@@ -23,20 +23,21 @@ interface EditorOptions {
   readonly map: Map;
   readonly theme: MapTheme;
   /** The launch a drop at `at` lands on, or null. */
-  snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  snap(at: { lat: number; lon: number }, zoom: number): (Turnpoint & { readonly altitude?: number }) | null;
   /** A finished edit: the whole new route. */
   onEdit(points: Turnpoint[]): void;
   /** A tap selected a turnpoint, or cleared the selection. */
   onSelect(index: number | null): void;
   /** The selected turnpoint's forecast: the point card there. */
   onForecast(point: Turnpoint): void;
+  onGlide?(from: Turnpoint, to: Turnpoint): void;
   /** Add mode met the most turnpoints a route holds. */
   onFull(): void;
   /** A finger tapped the open map: the route keeps the tap, and a point card there gives way. */
   onMapTap(): void;
 }
 
-type Hit = { kind: 'tp' | 'mid'; index: number };
+type Hit = { kind: 'tp'; index: number } | { kind: 'mid'; index: number; lat: number; lon: number };
 type Gesture =
   | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; inserted: boolean; before: Turnpoint[] }
   | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
@@ -144,7 +145,7 @@ export class RouteEditor implements MapChannel {
     this.options.onSelect(index);
   }
 
-  /** The selected turnpoint's tools above it on the map: its forecast, and Delete while the route keeps two. */
+  /** The selected turnpoint's tools above it on the map. */
   private showBubble(): void {
     this.bubble?.remove();
     this.bubble = null;
@@ -154,6 +155,7 @@ export class RouteEditor implements MapChannel {
     bubble.setAttribute('role', 'group');
     bubble.setAttribute('aria-label', 'Turnpoint');
     bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
+      + (this.options.onGlide ? `<button type="button" data-act="glide" aria-label="Glide leg" title="Glide leg">${glyphHtml('launch', { width: 20, height: 20 })}</button>` : '')
       + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');
     bubble.addEventListener('pointerdown', event => event.stopPropagation());
     bubble.addEventListener('click', event => {
@@ -161,7 +163,10 @@ export class RouteEditor implements MapChannel {
       const act = (event.target as Element).closest('button')?.dataset.act, index = this.selectedIndex;
       if (index === null) return;
       if (act === 'delete') this.remove(index);
-      else if (act === 'forecast') { const point = this.points[index]; this.select(null); if (point) this.options.onForecast(point); }
+      else if (act === 'glide') {
+        const leg = Math.min(index, this.points.length - 2);
+        this.options.onGlide?.(this.points[leg]!, this.points[leg + 1]!);
+      } else if (act === 'forecast') { const point = this.points[index]; this.select(null); if (point) this.options.onForecast(point); }
     });
     this.container.appendChild(bubble);
     this.bubble = bubble;
@@ -173,7 +178,8 @@ export class RouteEditor implements MapChannel {
     if (!this.bubble || !point) return;
     // Above the point, or below it near the top; kept inside the map's sides.
     const at = this.options.map.project([point.lon, point.lat]), width = this.container.clientWidth, below = at.y < 72;
-    const x = Math.min(width - 50, Math.max(50, at.x));
+    const margin = this.bubble.offsetWidth / 2 + 4;
+    const x = Math.min(width - margin, Math.max(margin, at.x));
     this.bubble.style.transform = `translate(${Math.round(x)}px, ${Math.round(below ? at.y + 22 : at.y - 22)}px) translate(-50%, ${below ? '0' : '-100%'})`;
   };
 
@@ -422,19 +428,23 @@ export class RouteEditor implements MapChannel {
     });
     if (best) return best;
     for (const mid of this.mids()) {
-      const d = Math.hypot(mid.x - x, mid.y - y);
-      if (d <= bestD) { best = { kind: 'mid', index: mid.index }; bestD = d; }
+      const at = map.project([mid.lon, mid.lat]), d = Math.hypot(at.x - x, at.y - y);
+      if (d <= bestD) { best = { kind: 'mid', ...mid }; bestD = d; }
     }
     return best;
   }
 
-  /** Each leg's insert handle: on screen at `x`, `y`; none on a leg too short to tell from its ends, or on a full route. */
-  private mids(): { index: number; x: number; y: number; lat: number; lon: number }[] {
+  /** Insert handles bisect the drawn Mercator line, in the camera's copy of the world. */
+  private mids() {
     const map = this.options.map, pts = this.points, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     if (pts.length >= MAX_TURNPOINTS) return [];
+    const center = map.getCenter().lng;
     return pts.slice(1).flatMap((to, i) => {
-      const from = pts[i]!, lon = lonNear(to.lon, from.lon), a = map.project([from.lon, from.lat]), b = map.project([lon, to.lat]);
-      return Math.hypot(a.x - b.x, a.y - b.y) < minLeg ? [] : [{ index: i, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, lat: (from.lat + to.lat) / 2, lon: lonNear((from.lon + lon) / 2, 0) }];
+      const from = pts[i]!, start = lonNear(from.lon, center), end = lonNear(to.lon, start);
+      const a = map.project([start, from.lat]), b = map.project([end, to.lat]);
+      return Math.hypot(a.x - b.x, a.y - b.y) < minLeg ? [] : [
+        { index: i, lat: invMercY((mercY(from.lat) + mercY(to.lat)) / 2), lon: (start + end) / 2 }
+      ];
     });
   }
 
@@ -462,8 +472,7 @@ export class RouteEditor implements MapChannel {
     const before = [...this.points];
     let index = hit.index;
     if (hit.kind === 'mid') {
-      const a = this.points[index]!, b = this.points[index + 1]!;
-      this.points.splice(index + 1, 0, { lat: (a.lat + b.lat) / 2, lon: lonNear((a.lon + lonNear(b.lon, a.lon)) / 2, 0) });
+      this.points.splice(index + 1, 0, { lat: hit.lat, lon: lonNear(hit.lon, 0) });
       index += 1;
     }
     this.lockMap(true);
@@ -552,7 +561,11 @@ export class RouteEditor implements MapChannel {
 
   private snapped(point: Turnpoint): Turnpoint {
     const site = this.options.snap(point, this.options.map.getZoom());
-    return site ? { lat: site.lat, lon: site.lon, ...(site.name ? { name: site.name } : {}) } : { lat: point.lat, lon: point.lon };
+    return site ? {
+      lat: site.lat, lon: site.lon,
+      ...(site.name ? { name: site.name } : {}),
+      ...(site.altitude !== undefined && Number.isFinite(site.altitude) ? { launchAltM: site.altitude } : {})
+    } : { lat: point.lat, lon: point.lon };
   }
 
   private readonly rightPress = (event: MouseEvent): void => {

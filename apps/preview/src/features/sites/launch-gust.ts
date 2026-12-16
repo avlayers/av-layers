@@ -19,11 +19,11 @@ export function launchGust(options: ConstructorParameters<typeof FieldMapSource>
   return gustReader(async (build, frame, view, sites, signal) => {
     const mosaic = await source.load({ build, frame, layer: 'wind-gust-10m', bounds: view.bounds, metresPerPixel: 1, priority: 'background', signal });
     if (mosaic === 'unavailable') return mosaic;
-    const hour = build.manifest.frames.find(item => item.id === frame)!, read = new Map<string, number>();
+    const read = new Map<string, number>();
     try {
       for (const site of sites) {
         const mps = withinGeographicBounds(site.lat, site.lon, view.bounds) ? sampleFieldAt(mosaic, build, site.lat, site.lon) : null;
-        if (mps !== null) read.set(spotKey(site), launchGustKmh(mps + 0.5 / mosaic.scale + 1e-9, build, hour));
+        if (mps !== null) read.set(spotKey(site), launchGustKmh(mps + 0.5 / mosaic.scale + 1e-9));
       }
     } finally { mosaic.release(); }
     return read;
@@ -53,16 +53,22 @@ export function gustReader(load: GustLoad): GustReader {
       else if (values) for (const [key, kmh] of values) gusts.set(key, kmh);
       for (const site of visible) if (!gusts.has(spotKey(site))) gusts.set(spotKey(site), null);
     },
-    report({ since, demotions }, { frame, buildId }, inView, placed, final) {
+    report({ since, demotions }, { frame, buildId }, inView, placed, state) {
       if (reported === since) return;
-      let visible = 0, fitFinal = 0;
+      let visible = 0, fitFinal = 0, pending = 0, unsupported = 0;
       placed.forEach((site, id) => {
         if (!site?.wind || !inView(site)) return;
         visible++;
-        if (final(id)) fitFinal++;
+        const kind = state(id, site);
+        if (kind === 'final') fitFinal++;
+        else if (kind === 'unsupported') unsupported++;
+        else pending++;
       });
       reported = since;
-      traceMark('av:launches', { frame, layer: null, buildId: buildId ?? null, launches: { visible, fitFinal, msToFinal: Date.now() - since, ...(import.meta.env.DEV ? { demotions: demotions ?? 0 } : {}) } });
+      traceMark('av:launches', {
+        frame, layer: null, buildId: buildId ?? null,
+        launches: { visible, fitFinal, pending, unsupported, msToFinal: Date.now() - since, ...(import.meta.env.DEV ? { demotions: demotions ?? 0 } : {}) }
+      });
     }
   };
 }

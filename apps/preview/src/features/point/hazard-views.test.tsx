@@ -50,11 +50,12 @@ function sampled(c: HazardCase, from: PinnedBuild = build): FrameSample {
 function routed(c: HazardCase): string | null | undefined {
   const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!;
   const { reads, packs } = routePackReads(build, [{ ...point, frame: frameId }]), cells = stored(c);
-  const native = (['star-rating', 'star-rating-reason'] as const).map(layer => cells[layer]!), scales = native.map(cell => routePackScale([cell.value]));
+  const nativeLayers = ['star-rating', 'star-rating-reason', 'storm-level'] as const;
+  const native = nativeLayers.map(layer => cells[layer]!), scales = native.map(cell => routePackScale([cell.value]));
   const pack = decodeRoutePack(encodeRoutePack({
     version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frameId],
     layers: ['usable-lift-msl', 'precip-rate'], scales: [1, 100], values: new Int16Array([2000, (c.raw['precip-rate'] ?? 0) * 100]), flags: new Uint8Array(2),
-    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales,
+    native: { cells: [reads[0]!.nativeCell!], layers: [...nativeLayers], scales,
       values: new Int16Array(native.map((cell, i) => Number.isNaN(cell.value) ? ROUTE_PACK_NULL : Math.round(cell.value * scales[i]!))), flags: new Uint8Array(native.map(cell => cell.flags)) }
   }));
   return routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]]))?.hazard;

@@ -46,6 +46,8 @@ describe('weather field definitions', () => {
     expect(([['cloud-cover-total', 100 + B], ['cloud-cover-total', Number.NaN], ['cape-jkg', 1e7], ['cape-jkg', -B], ['mslp-hpa', 1013]] as const)
       .map(([layer, value]) => acceptDirectScalar(layer, value).invalid)).toEqual([false, false, false, false, false]);
     expect(acceptDirectScalar('cloud-cover-total', -B).value).toBe(-B);
+    expect((['cloud-cover-mid', 'cloud-cover-high'] as const).flatMap(layer => [acceptDirectScalar(layer, 100), acceptDirectScalar(layer, 100.1), acceptDirectScalar(layer, -1)]))
+      .toEqual([{ value: 100, invalid: false }, rejected, rejected, { value: 100, invalid: false }, rejected, rejected]);
   });
 });
 
@@ -56,7 +58,7 @@ describe('client manifest projection', () => {
       descriptors: { layers: Record<string, Record<string, unknown>>; methods: Record<string, { outputs: string[] }> };
       surfaces: Array<{ id: string; kind: string; layers: string[] }>;
     };
-    const id = 'cloud-cover-mid';
+    const id = 'visibility-m';
     const methodId = 'native-middle-cloud-v1';
     const precip = manifest.descriptors.layers['precip-rate']!;
     const precipMethod = manifest.descriptors.methods[String(precip.methodId)]!;
@@ -112,7 +114,7 @@ describe('client manifest projection', () => {
     incomplete.manifest.descriptors.methods[incomplete.methodId] = { outputs: [incomplete.id] };
     expect(() => projectClientManifest(incomplete.manifest)).toThrow('Unsupported contract');
     const renamed = withExtra('suffix');
-    renamed.manifest.descriptors.layers[renamed.id]!.id = 'cloud-cover-high';
+    renamed.manifest.descriptors.layers[renamed.id]!.id = 'visibility-km';
     expect(() => projectClientManifest(renamed.manifest)).toThrow('Unsupported contract');
     const dimensions = withExtra('suffix');
     const fine = dimensions.manifest.surfaces.find(surface => surface.kind === 'fine') as unknown as { samples: { channelCount: number; shards: Array<{ bytes: number }> } };

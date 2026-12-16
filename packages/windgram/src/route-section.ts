@@ -2,7 +2,7 @@
 // distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
 
 import { isHazard, type RouteSampleValues } from '@av/client';
-import { shownClearanceM } from '@av/contracts/units';
+import { shownClearanceM, updraftClimbBand } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -17,7 +17,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
-import { createRouteCursor, type RouteCursor } from './route-section-cursor.ts';
+import { createRouteCursor, reached, type RouteCursor } from './route-section-cursor.ts';
 import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
 
 export type { RouteAirspace } from './windgram-airspace.ts';
@@ -31,6 +31,7 @@ export type RouteSectionColumn = RouteSampleValues & {
   readonly time?: string;
   /** Still loading: drawn as a shimmer that the column replaces when it lands. */
   readonly pending?: boolean;
+  readonly parent?: { label: string; warning: boolean };
 };
 
 /** Wind at one height (m MSL) over one point of the route. */
@@ -55,6 +56,8 @@ export interface RouteSectionInput {
   readonly sunsetAtM?: number | null;
   /** Where the pilot stops making progress: turnpoints past it read `—` and its boundary-layer barbs stop there. */
   readonly unreachedAtM?: number | null;
+  /** When true, `atM === unreachedAtM` itself is unreached (mid-leg or goal Pass-3 stall); default false treats it as reached. */
+  readonly unreachedInclusive?: boolean;
   /** Where the ceiling comes closest to the ground, as the route's head reads it: the place, its ground (m MSL) and the room, m. */
   readonly crux?: { readonly atM: number; readonly groundM: number; readonly clearanceM: number } | null;
   readonly theme?: WindgramTheme;
@@ -121,14 +124,13 @@ function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' |
 export function routeSectionLayout(input: RouteSectionInput): RouteSectionLayout {
   const { width, lengthM, columns } = input, { left } = ROUTE_SECTION_MARGIN, right = width - ROUTE_SECTION_MARGIN.right;
   const scale = routeSectionScale(input), plotW = Math.max(1, right - left);
-  const ground = input.ground.filter(point => Number.isFinite(point.m));
   const groundAt = (atM: number) => {
-    if (!ground.length) return NaN;
-    const hi = ground.findIndex(point => point.atM >= atM);
-    if (hi < 0) return ground.at(-1)!.m;
-    if (hi === 0) return ground[0]!.m;
-    const a = ground[hi - 1]!, b = ground[hi]!;
-    return b.atM === a.atM ? b.m : a.m + (b.m - a.m) * (atM - a.atM) / (b.atM - a.atM);
+    const hi = input.ground.findIndex(point => point.atM >= atM);
+    const b = input.ground[hi] ?? input.ground.at(-1);
+    if (!b || !Number.isFinite(b.m)) return NaN;
+    if (hi <= 0 || b.atM === atM) return b.m;
+    const a = input.ground[hi - 1]!;
+    return Number.isFinite(a.m) ? a.m + (b.m - a.m) * (atM - a.atM) / (b.atM - a.atM) : NaN;
   };
   return {
     scale, left, right, groundAt,
@@ -170,16 +172,14 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
 
 /** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
-  // A turnpoint past a stall is never reached: its rows read `—`.
-  const reached = (atM: number) => input.unreachedAtM == null || atM <= input.unreachedAtM;
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
   // A reached turnpoint reads only reached columns.
-  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => reached(column.atM) && (!best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM)) ? column : best, null);
+  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => reached(input, column.atM) && (!best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM)) ? column : best, null);
   const fits = (at: number) => kept.every(slot => Math.abs(slot.x - at) >= LABEL_SPACING);
   const clampX = (at: number) => Math.min(right - 14, Math.max(left + 14, at));
   for (const turnpoint of input.turnpoints) {
     const at = clampX(x(turnpoint.atM));
-    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: reached(turnpoint.atM) ? nearest(turnpoint.atM) : null });
+    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: reached(input, turnpoint.atM) ? nearest(turnpoint.atM) : null });
   }
   for (const column of input.columns) {
     const at = clampX(x(column.atM));
@@ -225,6 +225,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
     // Grey dots on the paper, in the no-data hatch's ink: unknown, not a zone (whose lines are airspace blue).
     '<pattern id="route-section-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>',
+    '<pattern id="route-section-airspace-ctl" class="wg-as" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--wg-as)" fill-opacity="0.12"/><path d="M2 0V7" stroke="var(--wg-plot)" stroke-opacity="0.45" stroke-width="2.5"/><path d="M2 0V7" stroke="var(--wg-as)" stroke-opacity="0.7" stroke-width="1.3"/></pattern>',
+    '<pattern id="route-section-airspace-nogo" class="wg-as" data-nogo="" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="6" height="6" fill="var(--wg-as)" fill-opacity="0.18"/><path d="M2 0V6" stroke="var(--wg-plot)" stroke-opacity="0.5" stroke-width="2.6"/><path d="M2 0V6" stroke="var(--wg-as)" stroke-opacity="0.82" stroke-width="1.45"/></pattern>',
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
@@ -246,7 +248,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const ticks = elevationTickMeters(scale.floorM, scale.topM, system, plotH);
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
-  // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
+  // Airspace: hatched volumes and boundary strokes over the climb dome, under the ground (which masks what reaches into it).
   // The lowest ground the stretch flies over, each end's neighbours included: a zone under the highest crest there may
   // still sit over the valley flown.
   const under = input.groundLow ?? input.ground, known = under.filter(point => Number.isFinite(point.m));
@@ -254,8 +256,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const near = known.filter((point, i) => (known[i - 1]?.atM ?? point.atM) <= toM && (known[i + 1]?.atM ?? point.atM) >= fromM);
     return near.length ? Math.min(...near.map(point => point.m)) : NaN;
   };
-  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
-  if (airspace) parts.push(airspace.shade);
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround, right) : null;
   // Airspace that failed to load: a strip of grey dots on the chart's paper along the foot of the plot, over the ground.
   const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
 
@@ -285,6 +286,10 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   });
   // A hazard veils its stretch of sky and bands it under the sky strip: the climb there is not flyable.
   columns.forEach((column, i) => {
+    if (column.parent) {
+      const top = scale.top + SKY_STRIP + HAZARD_BAND + 2;
+      parts.push(`<rect ${box(i, top, top + HAZARD_BAND)} fill="url(#route-section-${column.parent.warning ? 'hazard' : 'missing'})"/>`);
+    }
     if (column.hazard === 'hazard-data-missing') parts.push(`<rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-missing)"/>`);
     if (!isHazard(column)) return;
     parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-hazard)"/>`);
@@ -296,27 +301,32 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/>`);
   }
 
-  // The cursor's box sits here too, so the ground hides what reaches into it.
-  if (airspace) parts.push('<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
+  // Airspace volumes and their boundary strokes sit over the climb dome and under the ground, so terrain masks below-ground geometry.
+  if (airspace) parts.push(airspace.shade, '<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
-  const ground = input.ground.filter(point => Number.isFinite(point.m));
-  if (ground.length) {
-    parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
-  }
+  let terrain = '';
+  input.ground.forEach(({ atM, m }, i) => {
+    if (!Number.isFinite(m)) return;
+    const at = fmt(x(atM));
+    terrain ||= `M${at} ${scale.bottom}`;
+    terrain += `L${at} ${fmt(y(m))}`;
+    if (!Number.isFinite(input.ground[i + 1]?.m)) {
+      parts.push(`<path d="${terrain}L${at} ${scale.bottom}Z" class="route-section-ground"/>`);
+      terrain = '';
+    }
+  });
   if (unknownAirspace) parts.push(unknownAirspace);
 
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
   let lastCloud = -Infinity;
-  columns.forEach((column, i) => {
+  columns.forEach(column => {
     const at = Math.min(right - 12, Math.max(left + 12, x(column.atM)));
     if (column.cloudBaseM === null || column.pending || at - lastCloud < CLOUD_SPACING) return;
     lastCloud = at;
-    parts.push(cloudGlyph({
-      hourIndex: i, x: at, y: y(column.cloudBaseM), baseM: column.cloudBaseM, topM: Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM),
-      kind: 'potential', cumulus: true, regime: column.overdeveloped ? 'od' : 'cu'
-    }, CLOUD_SCALE, system));
+    parts.push(cloudGlyph(at, y(column.cloudBaseM), CLOUD_SCALE, column.overdeveloped,
+      `Cloud base ${formatQuantity(column.cloudBaseM, 'elevation', undefined, system)} MSL`));
   });
 
   if (input.winds?.length) parts.push(...windRows(input.winds, layout, input.southern));
@@ -325,7 +335,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     let lastBarb = -Infinity;
     columns.forEach(column => {
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
-      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || (input.unreachedAtM != null && column.atM > input.unreachedAtM)) return;
+      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || !column.covered || !reached(input, column.atM)) return;
       lastBarb = at;
       const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
@@ -333,16 +343,17 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     });
   }
 
+  parts.push('</g>');
   // The crux, as the route's head reads it: a mark from the ground to the ceiling line over it, with the room between.
   if (input.crux) {
     const { atM, groundM, clearanceM } = input.crux, shown = shownClearanceM(clearanceM, system), label = formatQuantity(shown, 'elevation', undefined, system).replace('-', '−');
-    const at = Math.min(right - 4, Math.max(left + 4, x(atM))), y0 = y(groundM), y1 = y(groundM + clearanceM), wide = cruxWidth(label);
+    const at = x(atM), y0 = y(groundM), y1 = y(groundM + clearanceM), wide = cruxWidth(label);
     if (shown < 0) {
       // The ground stands above the ceiling: a mark on the crest, its drop to the ceiling, and the deficit in the nearest sky clear of the ground, under the sky strip and hazard band.
       const pillY = Math.max(scale.top + SKY_STRIP + 1 + HAZARD_BAND + 8.5, y0 - 16);
       const inSky = (from: number) => {
         if (from < left + 2 || from + wide > right - 2) return false;
-        for (let px = from - 2; px <= from + wide + 2; px += 2) if (y(layout.groundAt((px - left) / plotW * lengthM)) < pillY + 9.5) return false;
+        for (let px = from - 2; px <= from + wide + 2; px += 2) if (y(layout.groundAt((px - left) / plotW * lengthM)) < pillY + 8.5) return false;
         return true;
       };
       let pill = '';
@@ -353,7 +364,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
         + cruxLabel(at + 6 + wide > right ? at - 6 - wide : at + 6, (y0 + y1) / 2, label) + '</g>');
     }
   }
-  parts.push('</g>');
 
   // Heights left, as the compact Windgram labels them.
   for (const heightM of ticks) {
@@ -369,7 +379,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const slot of labelSlots(input, layout)) {
     const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
-    const chip = chips ? liftChipMarkup(slot.x, 31, column?.wStarMps ?? null, lift) : null;
+    const chip = chips ? liftChipMarkup(slot.x, 31, updraftClimbBand(column?.wStarMps ?? null), lift) : null;
     parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), chip?.markup ?? '', text(slot.x, 31, lift, `text-anchor="middle" class="wg-lift"${chip ? ` data-ink="${chip.ink}"` : ''}`),
       text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));
   }

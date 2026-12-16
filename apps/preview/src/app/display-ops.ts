@@ -3,7 +3,6 @@ import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
-import { DEFAULT_OVERLAYS, overlayIntent, type Field } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
@@ -15,14 +14,13 @@ import { AIRSPACE_MIN_ZOOM } from '../features/airspace/airspace-release';
 
 /** The operations the wiring modules call on each other, resolved at call time. */
 export interface PreviewOps {
+  fieldLeads(): boolean;
   syncChannels(): void;
   syncSky(): void;
   clearForecast(): void;
   /** Drops the frame-intent hint; the timeline sends a fresh one for the next build. */
   clearFrameIntent(): void;
   syncLayers(): void;
-  /** Shows `field`'s remembered row toggles (or its defaults), wind included; null keeps the current ones. */
-  showFieldOverlays(field: Field | null): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
   updatePreparation(): void;
@@ -58,9 +56,14 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
   };
   return {
+    fieldLeads: () => ctx.intent().liftVisible && !live.glide?.active.peek(),
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
-      for (const channel of live.channels) channel.update(ctx.intent());
+      // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
+      const intent = ctx.intent();
+      const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
+        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
+      for (const channel of live.channels) channel.update(display);
       live.wind?.syncHostVisibility();
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
@@ -102,13 +105,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ops.syncChannels();
     },
 
-    showFieldOverlays(field) {
-      if (!field) return;
-      const overlays = ctx.startup.preferences.fields().sets[field] ?? DEFAULT_OVERLAYS[field], cur = ctx.intent();
-      writer.intent(overlayIntent(overlays));
-      if (overlays.wind !== cur.windVisible && live.wind && view.wind.value.supported) live.wind.set({ style: cur.windStyle, visible: overlays.wind, paused: cur.windPaused, height: cur.windHeight });
-    },
-
     syncSelectedAdmission() {
       ctx.services.forecastScheduler.setForegroundPending(++state.admissionEpoch, state.rasterPending || state.windPending);
     },
@@ -120,11 +116,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const frames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
       // A hidden Field holds no hour back.
-      const all = ctx.intent().liftVisible ? null : frames.map(frame => frame.id);
+      const all = ops.fieldLeads() ? null : frames.map(frame => frame.id);
       const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
       const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
-      live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, raster.viewLoading);
+      live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
     },
 
     updateScale() {
@@ -191,7 +187,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const current = ctx.build();
       if (!current) return;
       const selected = ctx.layer();
-      if (!channel && selected && drawable(current, selected) && ctx.intent().liftVisible) live.overlay?.prepare(selected, frameId);
+      if (!channel && selected && drawable(current, selected) && ops.fieldLeads()) live.overlay?.prepare(selected, frameId);
       live.sky?.prepare(current, frameId, channel);
     },
 
@@ -207,13 +203,12 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (fromTimeline || mode !== 'none') ctx.history.cancelRestore();
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
-      state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
       ops.updateTimeUi(); live.point?.feature.followMapFrame(frame.id); ops.updateOverlay(); live.point?.feature.syncSelection();
       if (mode !== 'none') {
-        ops.writeUrl(mode);
+        ops.writeUrl('replace');
         if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
       }
     },
@@ -222,15 +217,15 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const cancelled = live.timeline?.cancelGesture();
       const current = ctx.build();
       const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
-      if (index >= 0) { ops.selectIndex(index, 'push'); return; }
-      if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
+      if (index >= 0) { ops.selectIndex(index, 'replace'); return; }
+      if (cancelled?.changed) ops.writeUrl('replace');
       if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
     },
 
     syncTimeZone(point) {
       if (!live.camera?.sync(true, point).changed) return;
       const timeZone = live.camera.timeZone();
-      writer.forecast({ timeZone });
+      writer.forecast({ timeZone, timeZoneFallback: live.camera.zoneFallback() });
       live.timeline?.setTimeZone(timeZone);
       ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
     },

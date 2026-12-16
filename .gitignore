@@ -20,3 +20,4 @@ apps/api/apps/
 
 # Airspace tiles for local runs; the deploy puts the release into dist (docs/operations.md).
 apps/preview/public/airspace/
+/apps/preview/public/sites/*/slug-?.json

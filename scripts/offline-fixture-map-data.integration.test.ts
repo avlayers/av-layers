@@ -11,14 +11,14 @@ let local: Awaited<ReturnType<typeof fixture.copy>>;
 beforeAll(async () => { fixture = await offlinePreviewFixture(); local = await fixture.copy(); }, 120_000);
 afterAll(async () => { await local?.dispose(); await fixture?.dispose(); });
 
-/** A written shard with each byte-plane (v5) chunk interleaved again. */
+/** A written shard with each byte-plane (v5+) chunk interleaved again. */
 function interleaved(bytes: Uint8Array, chunkBytes: number, cellBytes: number): DataView {
   const out = new Uint8Array(bytes.length);
   for (let at = 0; at < bytes.length; at += chunkBytes) out.set(fromBytePlanes(bytes.subarray(at, at + chunkBytes), cellBytes), at);
   return new DataView(out.buffer);
 }
 
-it('writes v5 map-data with valid fine cells and a lift pyramid that reduces the fine lift', async () => {
+it('writes v6 map-data with valid fine cells and a lift pyramid that reduces the fine lift', async () => {
   const { manifest, native, fine } = local, base = join(local.root, `builds/${manifest.model}/${manifest.buildId}/map-data`);
   expect(manifest.mapData).toBeDefined();
   for (const { id } of manifest.frames.slice(0, 1)) {

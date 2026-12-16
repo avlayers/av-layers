@@ -12,8 +12,8 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)
 afterEach(() => { vi.useRealTimers(); });
 
 const native = ROUTE_LAYERS.filter(layer => !layer.startsWith('usable-lift')) as LayerId[];
-// Smooth fields over the grid; star-rating-reason stays a small integer code.
-const nativeValue = (layer: LayerId, frame: number, x: number, y: number) => layer === 'star-rating-reason' ? (x + y) % 5 : layer === 'star-rating' ? (x % 5) + 0.5 : 100 * frame + 3 * x - 2 * y + native.indexOf(layer);
+// Smooth fields over the grid; star-rating-reason stays a small integer code, storm-level is 0/2/3.
+const nativeValue = (layer: LayerId, frame: number, x: number, y: number) => layer === 'star-rating-reason' ? (x + y) % 5 : layer === 'star-rating' ? (x % 5) + 0.5 : layer === 'storm-level' ? 0 : 100 * frame + 3 * x - 2 * y + native.indexOf(layer);
 const fixture = () => createV5Fixture({ nativeLayers: native, nativeValue });
 const ctx = { waitUntil() {}, responseCacheEnabled: false };
 
@@ -97,7 +97,7 @@ describe('route packs', () => {
 
   it('keeps the native hazard donor across a fine-cell boundary and reads legacy packs conservatively', async () => {
     const f = createV5Fixture({ nativeLayers: native,
-      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? x >= 3 ? 14 : 3 : layer === 'star-rating' ? x >= 3 ? 0 : 4 : nativeValue(layer, frame, x, y),
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? x >= 3 ? 14 : 3 : layer === 'star-rating' ? x >= 3 ? 0 : 4 : layer === 'precip-rate' ? 0 : nativeValue(layer, frame, x, y),
       nativeFlags: (layer, _frame, x) => layer === 'star-rating' && x >= 3 ? 1 : 0
     });
     const frame = f.manifest.frames[0]!.id, points = at(f, [[4.98, 18], [5, 18], [5.02, 18]]);
@@ -197,5 +197,18 @@ describe('route packs', () => {
     // Each shard key should be read at most once across fine + native layers in a single-block day.
     const shardGets = spy.mock.calls.map(([key]) => String(key)).filter(key => key.includes('/samples/'));
     expect(new Set(shardGets).size).toBe(shardGets.length);
+  });
+
+  it('surfaces post-sunset storm-level = 3 in v2 route packs while keeping v1 layout unchanged', async () => {
+    const f = createV5Fixture({
+      nativeLayers: native,
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating' || layer === 'star-rating-reason' || layer === 'precip-rate' ? 0 : layer === 'storm-level' ? (x >= 3 ? 3 : 0) : nativeValue(layer, frame, x, y)
+    });
+    const frame = f.manifest.frames[0]!.id, points = at(f, [[4.98, 18], [5.02, 18]]);
+    const served = await samples(f, points, frame), packed = await fromPacks(f, points, frame);
+    expect(served.map(value => value.hazard)).toEqual([null, 'storm']);
+    packed.forEach((value, i) => expectSame(value, served[i]!));
+    const v1 = decodeRoutePack(new Uint8Array(await (await pack(f, '0,1', 0, 1)).arrayBuffer()));
+    expect(v1.layers).not.toContain('storm-level');
   });
 });
