@@ -73,11 +73,11 @@ vi.mock('@deck.gl/maplibre', () => ({ MapLibreOverlay: class { constructor(reado
 vi.mock('./wind-barbs-atlas', () => ({ BARB_ICON_SIZE: 1, LABEL_ICON_SIZE: 1, CALM_BARB_KEY: 'calm',
   WindBarbAtlas: class { key() { return 'calm'; } flushLabels() {} } }));
 
-import { createWindSession, warmOrder } from './wind-session';
+import { createWindSession } from './wind-session';
 import { WindOverlay } from './wind-overlay';
 
 const opened: Array<{ destroy(): void }> = [];
-afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.unstubAllGlobals(); });
+afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.useRealTimers(); });
 
 function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   wind.status = 'ready'; wind.sampleStatus = 'valid'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
@@ -97,7 +97,7 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
   const buildA = withWind('a'), buildB = withWind('b');
   const framesA = renderedFrames(buildA.manifest), framesB = renderedFrames(buildB.manifest);
   const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [];
-  let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', reference: WindReference = 'agl', failed = false, zoom = initialZoom;
+  let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', reference: WindReference = 'agl', fixedHeight: number | undefined, failed = false, zoom = initialZoom;
   let shownHour: { build: typeof buildA; frame: string } | null = null;
   let bounds = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
   const clear = vi.fn(), prepared = vi.fn(), install = vi.fn(), pointWind = vi.fn();
@@ -112,7 +112,7 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
       status: status => statuses.push(status), quality: overview => qualities.push(overview),
       displayed: value => displayed.push(value), reservation: vi.fn(), pointWind
     },
-    state: () => ({ build, selectedFrame: frame, height, reference, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
+    state: () => ({ build, selectedFrame: frame, height, reference, fixedHeight, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
     shownHour: () => shownHour,
     replacementFailed: () => failed
   });
@@ -121,7 +121,7 @@ function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
     session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, clear, prepared, install, pointWind,
     setBuild: (value: typeof buildA) => { build = value; }, setFrame: (value: string) => { frame = value; },
     setDisplayed: (value: typeof shownHour) => { shownHour = value; }, setFailed: (value: boolean) => { failed = value; },
-    setHeight: (value: WindHeight) => { height = value; }, setReference: (value: WindReference) => { reference = value; },
+    setHeight: (value: WindHeight) => { height = value; }, setReference: (value: WindReference) => { reference = value; }, setFixedHeight: (value: number | undefined) => { fixedHeight = value; },
     setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; }
   };
 }
@@ -131,6 +131,12 @@ const until = (check: () => void, interval = 1) => vi.waitFor(check, { interval,
 function show(test: ReturnType<typeof harness>) {
   test.setDisplayed({ build: test.buildA, frame: test.framesA[0]!.id });
   test.session.reconcile();
+}
+/** Shows the first hour on a fake clock and passes the warm dwell. */
+async function dwell(test: ReturnType<typeof harness>) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  show(test);
+  await vi.advanceTimersByTimeAsync(600);
 }
 async function ready(test: ReturnType<typeof harness>, interval?: number) {
   test.session.update();
@@ -296,8 +302,11 @@ describe('wind session acquisition and presentation status', () => {
     const test = harness();
     test.setHeight(500);
     await ready(test);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     show(test);
+    await vi.advanceTimersByTimeAsync(599);
     expect(wind.warmed).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
     // One stop either side, then Top of lift and Ground; the ones already prepared are kept first.
     await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750, 250, 'lift', 'surface']));
     expect(wind.sources[0]!.keepHeights).toHaveBeenCalledWith([750, 250, 'lift', 'surface'], 'agl');
@@ -312,13 +321,14 @@ describe('wind session acquisition and presentation status', () => {
     const test = harness();
     test.setHeight(500);
     await ready(test);
-    show(test);
     let open!: () => void;
     wind.gate = new Promise<void>(resolve => { open = resolve; });
+    await dwell(test);
     await until(() => expect(wind.warmed).toHaveLength(1), 5);
     test.setBounds({ west: 44.28, east: 44.72, south: 40.11, north: 40.29 });
     test.session.update();
     wind.gate = null; open();
+    await vi.advanceTimersByTimeAsync(600);
     await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750, 750, 250, 'lift', 'surface']), 5);
   });
 
@@ -326,38 +336,46 @@ describe('wind session acquisition and presentation status', () => {
     const test = harness();
     test.setHeight(500);
     await ready(test);
-    show(test);
     wind.gate = new Promise<void>(() => {});
+    await dwell(test);
     await until(() => expect(wind.warmed).toHaveLength(1));
     test.setBounds({ west: 10, east: 10.4, south: 10, north: 10.2 });
     test.session.update();
     expect(wind.warmed[0]!.signal.aborted).toBe(true);
   });
 
-  it('orders warm heights by the likely next switch, Ground and Top of lift included, across AGL and MSL ladders', () => {
-    expect(warmOrder(500, 500)).toEqual([750, 250, 'lift', 'surface']);
-    expect(warmOrder(20, 20)).toEqual([100, 'lift', 'surface']);
-    expect(warmOrder(4000, 4000)).toEqual([3000, 'lift', 'surface']);
-    expect(warmOrder('surface', 1000)).toEqual([1000, 'lift', 1500, 750]);
-    expect(warmOrder('lift', 20)).toEqual([20, 'surface', 100]);
-    expect(warmOrder('lift', undefined)).toEqual(['surface']);
-    expect(warmOrder(100, 100, 'msl')).toEqual([250, 'lift', 'surface']);
-    expect(warmOrder(3500, 3500, 'msl')).toEqual([4500, 3000, 'lift', 'surface']);
-    expect(warmOrder(5500, 5500, 'msl')).toEqual([4500, 'lift', 'surface']);
-    expect(warmOrder('surface', 3500, 'msl')).toEqual([3500, 'lift', 4500, 3000]);
+  it.each([
+    [500, 500, 'agl', [750, 250, 'lift', 'surface']],
+    [20, 20, 'agl', [100, 'lift', 'surface']],
+    [4000, 4000, 'agl', [3000, 'lift', 'surface']],
+    ['surface', 1000, 'agl', [1000, 'lift', 1500, 750]],
+    ['lift', 20, 'agl', [20, 'surface', 100]],
+    ['lift', undefined, 'agl', ['surface']],
+    [100, 100, 'msl', [250, 'lift', 'surface']],
+    [3500, 3500, 'msl', [4500, 3000, 'lift', 'surface']],
+    [5500, 5500, 'msl', [4500, 'lift', 'surface']],
+    ['surface', 3500, 'msl', [3500, 'lift', 4500, 3000]]
+  ] as const)('warms from %s (slider %s %s) in the order of the likely next switch', async (height, fixed, reference, order) => {
+    const test = harness();
+    test.setHeight(height); test.setFixedHeight(fixed); test.setReference(reference);
+    await ready(test);
+    await dwell(test);
+    await until(() => expect(wind.warmed.map(item => item.height)).toEqual(order));
+    expect(wind.warmed.every(item => item.reference === reference)).toBe(true);
   });
 
   it('restarts the dwell at a new height and stops warming the old height\'s neighbours', async () => {
     const test = harness();
     test.setHeight(500);
     await ready(test);
-    show(test);
     let open!: () => void;
     wind.gate = new Promise<void>(resolve => { open = resolve; });
+    await dwell(test);
     await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750]));
     test.setHeight(1000);
     test.session.heightChanged(500);
     await until(() => expect(test.fields.at(-1)).toBe(1000));
+    await vi.advanceTimersByTimeAsync(600);
     // The fill in flight keeps going; the rest of 500 m's list does not.
     expect(wind.warmed[0]!.signal.aborted).toBe(false);
     wind.gate = null; open();
