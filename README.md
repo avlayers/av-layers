@@ -24,7 +24,6 @@ Use the pnpm version in [package.json](package.json). Run from the repository ro
 
 ```sh
 pnpm install
-pnpm tools:pmtiles
 pnpm dev
 ```
 
@@ -37,8 +36,8 @@ The [terrain example](docs/development.md#terrain-refinement) uses
 ## Development checks
 
 Complete [setup](docs/development.md#setup) in each new worktree.
-Run `pnpm test` while working. `pnpm test:integration` exercises local workerd,
-PMTiles and the slowest build scenarios (`*.integration.test.ts`). Run
+Run `pnpm test` while working. `pnpm test:integration` exercises local workerd
+and the slowest build scenarios (`*.integration.test.ts`). Run
 `pnpm verify` for lint, workflow lint (pinned `actionlint`), types, unused code
 (`knip`), both suites and app builds. CI runs verify, integration and the
 browser smokes as parallel jobs.

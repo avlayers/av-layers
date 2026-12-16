@@ -13,8 +13,6 @@
     "geotiff": "3.0.5",
     "lru-cache": "11.5.3",
     "p-retry": "9.0.0",
-    "pmtiles": "catalog:",
-    "sharp": "0.35.5",
     "zarrita": "0.7.5",
     "zod": "catalog:"
   }

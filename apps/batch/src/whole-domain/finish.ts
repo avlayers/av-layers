@@ -1,12 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { createWholeDomainDescriptors, encodeBoundedJson, liftRenderStyle, PALETTES, manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
+import { createWholeDomainDescriptors, encodeBoundedJson, manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
   MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, PAGED_SPARSE_ROOT_LIMIT, PROFILE_PACK_FORMAT, RETENTION_DAYS, SAMPLE_BLOCK_SIZE, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct,
   type ManifestV5, type ModelId } from '@av/contracts';
 import type { BuildStamp, ForecastInputs } from '../frame-build.js';
 import { failureReason } from '../failure.js';
 import { checkPerformance, rendererTotals } from '../capacity.js';
-import { RASTER_SAMPLING } from '../raster.js';
 import { finalizeValidatedMetrics, validateBuild, type ValidatedBuild } from '../validate.js';
 import { localPath, readLocalFile, sha256 } from '../local-file.js';
 import { writeServingGroups } from '../serving-groups.js';
@@ -57,8 +56,6 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       throw new Error(`Forecast build forcingModel ${options.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
     }
     const refinementMethod = terrainColumnMethodForProduct(product);
-    // A coarse raster pyramid is only publishable beside the numeric map-data that draws the detail.
-    if (!options.mapData && result.artifacts.some(artifact => artifact.maxZoom !== undefined)) throw new Error('Coarse raster tiles require numeric map-data');
     // In sequence: each compaction admits itself against the same free disk and memory.
     const surfaces = [];
     for (const surface of result.surfaces) {
@@ -94,17 +91,16 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       expiresAt: new Date(started + RETENTION_DAYS * 86400000).toISOString(),
       method: { id: [...new Set(product.layers.map(layer => descriptors.layers[layer].methodId))].join('+'), hash: options.identity.scienceHash },
       frames: result.frames, ...(product.mapEndHour === undefined ? {} : { mapFrameCount: mapFrames }),
-      ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: result.artifacts, surfaces,
+      ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: [], surfaces,
       source: { provider: provider.provider, model: product.modelId, temporalApproximation,
         frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes),
         ...(options.forcingModel ? { forcingModel: options.forcingModel } : {}),
         ...(options.forcingCycle ? { forcingCycle: options.forcingCycle } : {}),
         terrain: { dataId: surfaces.find(surface => surface.terrain)?.terrain?.dataId ?? '', key: prepared.terrain.key, sha256: prepared.terrain.sha256, arrayBytes: prepared.terrain.arrayBytes } },
       tool: { pagedCoverage, components: options.identity.components, node: process.version,
-        ...(result.artifacts.length ? { tileFormat: 'webp', liftRenderStyle: liftRenderStyle(PALETTES.lift.interpolation) } : {}),
         terrainMethod: refinementMethod.id, terrainClearance: TERRAIN_CLEARANCE_METHOD.id,
         ...(surfaces.some(surface => surface.profiles) ? { profileDewpointReference: 'liquid-vapor-pressure' as const } : {}),
-        ...RASTER_SAMPLING },
+        useStoredMslNoLift: true },
       palettes: descriptors.palettes.map(palette => palette.id), metrics: {}
     };
     const tValidate = Date.now();

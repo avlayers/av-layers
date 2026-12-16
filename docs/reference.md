@@ -1669,14 +1669,6 @@ Shared limits and storage constants:
 - `RETENTION_DAYS`: `2`.
 - `SAMPLE_BLOCK_SIZE`: `16`.
 
-Raster worker limits ([source](../apps/batch/src/raster-pool.ts)):
-
-- `MAX_RASTER_WORKERS`: 3.
-- `MAX_RASTER_SHARED_INPUT_BYTES`: 67108864.
-- `RASTER_WORKER_RESOURCE_LIMITS`: `{"maxOldGenerationSizeMb":64,"maxYoungGenerationSizeMb":16,"stackSizeMb":4}` (V8 heap/stack ceiling per worker).
-- `RASTER_WORKER_NATIVE_RESERVE_MB`: 44.
-- `RASTER_WORKER_RESERVE_BYTES`: 134217728; memory reserved per worker derived from the V8 heap/stack ceiling plus native allowance.
-
 ## API reference
 
 The checked-in [OpenAPI document](reference/openapi.json) is generated from the [route table](../apps/api/src/routes.ts); the Worker serves it at `/openapi.json` and interactively at `/docs`.

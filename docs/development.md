@@ -9,14 +9,10 @@ Use the pnpm version in [package.json](../package.json):
 
 ```sh
 pnpm install
-pnpm tools:pmtiles
 ```
 
-pnpm installs the pinned Node runtime locally. `pnpm tools:pmtiles` installs
-the PMTiles CLI in the current worktree's `.tools/` for archive tests. For
-offline setup, run `pnpm install --offline` with a populated store and copy
-`.tools/pmtiles` from a prepared worktree on the same machine. Use the version
-pinned in [pmtiles.json](../apps/batch/pmtiles.json).
+pnpm installs the pinned Node runtime locally. With a populated store, use
+`pnpm install --offline`.
 
 ## Start the sample-data map
 

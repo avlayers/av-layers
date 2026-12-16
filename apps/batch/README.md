@@ -18,7 +18,7 @@ pnpm capacity --model icon-eu
 pnpm input:proof --model icon-eu --cache-dir .cache/icon-eu
 ```
 
-The [capacity report](src/capacity.ts) estimates memory, raster work, and
+The [capacity report](src/capacity.ts) estimates memory and
 retained bytes before downloading weather. Use `--cadence-hours` to model a
 different publishing interval. `performance.json` records observed grid sizes
 and resource use. `--help` prints every command and option. A bad flag, command
@@ -29,7 +29,7 @@ or model prints one line and exits 2; `capacity` exits 1 over budget.
 
 The [forecast workflow](../../.github/workflows/forecast.yml) prepares cached
 terrain, freezes the cycle and input hashes, and dispatches one job per frame
-group. Workers upload immutable archives and sample shards. Assembly verifies
+group. Workers upload numeric map data and sample shards. Assembly verifies
 the complete set of receipts before updating the latest pointer.
 
 ```mermaid
@@ -46,7 +46,7 @@ The workflow retains the plan, coverage, and receipts. Use
 ## Ownership
 
 - [Providers](src/providers.ts) select and normalize weather inputs.
-- [Whole-domain frames](src/whole-domain/frames.ts) derive, pack, and render layers.
+- [Whole-domain frames](src/whole-domain/frames.ts) derive and pack layers.
 - [Parallel builds](src/parallel.ts) plan and assemble shards. [Build receipts](src/build-receipts.ts) verify uploads.
 - [Publication](src/publication.ts) validates objects and commits the latest pointer.
 

@@ -4,7 +4,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { getProduct, type ModelDefinition } from '@av/contracts/models';
-import { ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, renderedLayers, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type Health, type ManifestV5 } from '@av/contracts';
+import { MANIFEST_FORMAT_CAPABILITY, readerDigest, manifestV5Schema, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_COVERAGE_BITSET_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES, decodeSparseCoverage, parseBoundedJson, sameGrid, sameJsonValue, sparseCoverageDescriptorSchema, validateArtifactRecordsV5, type Health, type ManifestV5 } from '@av/contracts';
 import { buildIdentity } from '../apps/batch/src/identity.js';
 import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
@@ -322,15 +322,10 @@ export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): P
     const { createForecastPlan } = await import('../apps/batch/src/parallel.js');
     const wholeDomain = configuredWholeDomain(model, process.env, store);
     const numericWind = parseWorkflowEnv(['AV_NUMERIC_WIND']).AV_NUMERIC_WIND;
-    const hasRenderedLayers = renderedLayers(product.layers).length > 0;
-    if (!numericWind && !hasRenderedLayers) {
-      throw new Error('Numeric map-data is required when no raster layers are rendered');
-    }
+    if (!numericWind) throw new Error('Forecast publication requires numeric map-data');
     const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
-    const health = await assertCompatibleApiReader(apiUrl, product, 'plan', signal);
-    // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
-    const coarseRaster = numericWind && hasRenderedLayers && (health.capabilities?.includes(ARTIFACT_MAX_ZOOM_CAPABILITY) ?? false);
-    const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
+    await assertCompatibleApiReader(apiUrl, product, 'plan', signal);
+    const plan = await createForecastPlan(model, { out: root, cycle, signal, store, numericWind,
       ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), ...(pinned?.forcingModel ? { forcingModel: pinned.forcingModel } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
     await writeFile(join(root, 'plan-metrics.json'), JSON.stringify({ planWallMs: Date.now() - Date.parse(plan.createdAt), rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024 }));

@@ -1,7 +1,8 @@
 import { INDEXED_GRID } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { CLOUD_SUPPORT_MASK, LAYERS, prepareGridGeometry, setBit, sparseCoverageFromDense, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type CoverageMask, type Grid, type LambertConformalGrid } from '@av/contracts';
-import { planSample, prepareGridSampling, publishedReduction, sampleCells, sampleGrid, samplingCovered, type Sample } from './sampler.js';
+import { planSample, publishedReduction, sampleCells, sampleGrid, samplingCovered, type Sample } from './sampler.js';
+import { prepareGridSampling } from '../../../tests/prepared-grid.js';
 import { cellMask, emptySample, latlon } from '../../../tests/science-fixtures.js';
 const grid: Grid = latlon({ width: 2, height: 2, lat0: 1 });
 describe('scalar sampling', () => {

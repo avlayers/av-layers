@@ -41,8 +41,7 @@ the usable-lift cutoff. Diagnostics preserve the published layer values.
 - [`@av/forecast/frame`](src/frame.ts): `deriveFrame` whole-grid calculation.
 - [`@av/forecast/refinement`](src/refinement.ts): reusable native-to-target
   weights, terrain-column MSL/AGL and terrain-clearance fallback.
-- [`@av/forecast/sampler`](src/sampler.ts): bilinear/nearest-neighbor point
-  sampling and Web Mercator tile sampling plans.
+- [`@av/forecast/sampler`](src/sampler.ts): bilinear/nearest-neighbor point sampling.
 - [`@av/forecast/intervals`](src/intervals.ts): `recoverTrailingWindow` for
   cumulative and run-averaged model fields.
 - [`@av/forecast/sample-pack`](src/sample-pack.ts): sparse block-shard layouts
@@ -74,8 +73,7 @@ have separate lifetimes. [Build admission](../../apps/batch/src/capacity.ts) ret
 the prepared mapping for frame execution and accounts for these buffers.
 
 `packedTerrainColumnBudget` returns those byte counters after the same admission
-checks. `PackedGridField` shares immutable coverage with the sampler and
-raster consumers. Native-grid donor support comes from
+checks. `PackedGridField` shares immutable coverage with the sampler. Native-grid donor support comes from
 [`planWholeDomainGrid`](../contracts/src/whole-domain-grid.ts).
 
 Surface excess is evaluated at each donor's native terrain and interpolated with

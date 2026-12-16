@@ -2,15 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, vi } from 'vitest';
-import { PMTiles } from 'pmtiles';
+import { vi } from 'vitest';
 import { manifestV5Schema, setBit, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { INDEXED_PRODUCT } from '../../tests/model-fixtures.js';
 import { fillTarget, normalizedFixtureFrame } from '../../scripts/fixtures/normalized-provider.js';
 import type { ForecastProvider } from './src/provider.js';
 import type { ObjectStorage } from './src/storage.js';
-import { localPath } from './src/local-file.js';
-import { decodeWebp } from './src/webp.js';
 
 export const CYCLE = '2026-06-21T00:00:00.000Z';
 export const product: ProductDefinition = {
@@ -74,20 +71,6 @@ export function fixtureProvider(options: { failHour?: number; abort?: AbortContr
 
 export async function readManifest(path: string): Promise<ManifestV5> {
   return manifestV5Schema.parse(JSON.parse(await readFile(path, 'utf8')));
-}
-
-export async function tilePixels(root: string, artifact: ManifestV5['artifacts'][number]): Promise<Uint8Array> {
-  const bytes = await readFile(localPath(root, artifact.tilesKey));
-  const archive = new PMTiles({
-    getKey: () => artifact.tilesKey,
-    async getBytes(offset, length) {
-      const selected = bytes.subarray(offset, offset + length);
-      return { data: selected.buffer.slice(selected.byteOffset, selected.byteOffset + selected.byteLength) };
-    }
-  });
-  const tile = await archive.getZxy(0, 0, 0);
-  expect(tile).toBeDefined();
-  return (await decodeWebp(new Uint8Array(tile!.data))).data;
 }
 
 const temporary: string[] = [];

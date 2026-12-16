@@ -1,14 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { assertWholeDomainDonorsActive, coverageAtZoom, isStarRatingLayer, layerSurface, matchesFrameIntervals, renderedLayers, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
-import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type TerrainReference, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
+import { assertWholeDomainDonorsActive, isStarRatingLayer, matchesFrameIntervals, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
+import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type TerrainReference, type ShardedSamplePackLayout } from '@av/forecast';
 import { createNormalizedFrameTarget, type ForecastProvider } from '../provider.js';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
 import { failureReason } from '../failure.js';
-import { createRenderer } from '../render.js';
 import { summarizeFields } from '../summary.js';
-import { fileSha256 } from '../validate.js';
 import { localPath } from '../local-file.js';
 import { forecastFrame, type BuildStamp, type ForecastInputs, type FrameBuildOptions } from '../frame-build.js';
 import { planWholeDomainCapacity, wholeDomainCapacityInput, type WholeDomainCapacity } from './capacity.js';
@@ -33,7 +31,6 @@ export interface WholeDomainSurfaceResult {
 export interface WholeDomainFrameResult {
   cycle: string;
   frames: ManifestV5['frames'];
-  artifacts: ManifestV5['artifacts'];
   receipts: ProvenanceFrameReference[];
   surfaces: WholeDomainSurfaceResult[];
   capacity: WholeDomainCapacity;
@@ -53,8 +50,6 @@ export interface WholeDomainFrameOptions extends FrameBuildOptions, ForecastInpu
   deadlineAt?: number;
   journalPrefix: string;
   sampleGroup?: number;
-  /** Render the raster lift pyramid only to the coarse fallback zoom; only with `onNumericFrame`, whose map-data draws the detail. */
-  coarseRaster?: boolean;
   /** `native` holds the frame's native scalar fields, for the ones map-data publishes. */
   onNumericFrame?: (frame: NormalizedFrame, id: string, lift: { msl: GridField; agl: GridField }, prepared: WholeDomainPrepared, terrain: { elevationM: Float32Array; valid: Uint8Array }, signal: AbortSignal, native?: Partial<Record<LayerId, GridField>>) => Promise<void>;
 }
@@ -67,7 +62,6 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
   const deadlineAt = options.deadlineAt ?? Date.parse(options.createdAt) + BUILD_BUDGETS.elapsedMs;
   const root = resolve(options.out), started = Date.now(), cacheDir = options.cacheDir ?? join(root, '.cache', provider.id);
   const deriveOptions = { daylightOnly: options.deriveOptions?.daylightOnly };
-  const prefix = `builds/${product.modelId}/${buildId}`;
   const journal = (name: string, data: unknown) => writeFile(localPath(root, `${options.journalPrefix}/${name}.json`), JSON.stringify(data));
   await mkdir(localPath(root, options.journalPrefix), { recursive: true });
   await journal('progress', { state: 'acquiring', buildId, startedAt: new Date(started).toISOString() });
@@ -78,20 +72,19 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
   let profileFrame: ReturnType<typeof prepareNativeProfiles>['forFrame'] | undefined;
   let prefetch: Promise<{ frame: NormalizedFrame; workMs: number }> | undefined;
   let derivePool: Awaited<ReturnType<typeof createWholeDomainDerivePool>> | undefined;
-  let packing: Promise<void> | undefined;
   let failed = false;
   let completedFrames = 0, frameHour: number | null = null, phase = 'open-provider';
-  let backgroundFailure: { phase: 'acquire' | 'pack'; hour: number } | undefined;
-  const abortFrame = (error: unknown, phase: 'acquire' | 'pack', hour: number): never => {
+  let failedPrefetchHour: number | undefined;
+  const abortPrefetch = (error: unknown, hour: number): never => {
     if (!signal.aborted) {
-      backgroundFailure = { phase, hour };
+      failedPrefetchHour = hour;
       localController.abort(error);
     }
     throw error;
   };
   try {
     const nativeLayers = prepared.nativeSurfaceLayers.length, fineLayers = prepared.fineSurfaceLayers.length;
-    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame), Boolean(options.onNumericFrame && options.coarseRaster));
+    const capacityInput = wholeDomainCapacityInput(product, provider, prepared, [options.hours ?? product.frameHours], Boolean(options.onNumericFrame));
     const admission = planWholeDomainCapacity(capacityInput);
     if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
     phase = 'load-terrain';
@@ -114,7 +107,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const hours = options.hours ?? resolveProductFrameHours(product, mask, cycle, { ...deriveOptions, outputIndices });
     const mapFrames = mapFrameCount({ ...product, frameHours: hours });
     const { capacity, layouts, profileLayout, assemblyBufferBytes } = hours.length === capacityInput.frames && mapFrames === capacityInput.mapFrames
-      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame), Boolean(options.onNumericFrame && options.coarseRaster)));
+      ? admission : planWholeDomainCapacity(wholeDomainCapacityInput(product, provider, prepared, [hours], Boolean(options.onNumericFrame)));
     if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
     const writer = (surface: 'native' | 'fine', layout: ShardedSamplePackLayout, coverage: typeof prepared.fine.mask.coverage) => {
       const surfaceFrames = surface === 'fine' ? mapFrames : hours.length;
@@ -137,9 +130,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const workingMask = { ...mask, halo: workingHalo };
     const diagnosticCells = mask.grid.width * mask.grid.height;
     const diagnostics = mapFrames ? { ceilingMslM: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), buoyancyM2S3: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), branch: new Uint8Array(new SharedArrayBuffer(diagnosticCells)) } : undefined;
-    const rendererOptions = { signal, rasterWorkers: capacity.rasterWorkers, rasterSharedInputBytes: capacity.rasterSharedInputBytes };
-    const fineRenderer = renderedLayers(product.layers).length ? createRenderer(coverageAtZoom(prepared.fine.mask, capacity.rasterMaxZoom), rendererOptions) : undefined;
-    const frames: ManifestV5['frames'] = [], artifacts: ManifestV5['artifacts'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, Record<string, unknown>> = {};
+    const frames: ManifestV5['frames'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, Record<string, unknown>> = {};
     const fineCells = prepared.fine.mask.coverage.offsets[prepared.fine.mask.coverage.blockIds.length]!;
     const fineOutput = mapFrames ? Object.fromEntries((['usable-lift-msl', 'usable-lift-agl'] as const).map(layer => [layer, {
       values: new Float32Array(new SharedArrayBuffer(fineCells * Float32Array.BYTES_PER_ELEMENT)),
@@ -149,7 +140,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       plan: prepared.plan, coverage: prepared.fine.mask.coverage, activeIndices: prepared.acquisitionActive, maxLevels: provider.maxLevels,
       terrain: terrainData, output: fineOutput, workers: capacity.deriveWorkers, maxFrameCopyBytes: capacity.deriveFrameCopyBytes, signal
     });
-    let acquireMs = 0, deriveMs = 0, packMs = 0, renderMs = 0;
+    let acquireMs = 0, deriveMs = 0, packMs = 0;
     const ring = Array.from({ length: 1 + capacity.prefetchFrameCount }, () => createNormalizedFrameTarget(prepared.acquisitionActive.length, provider.maxLevels,
       product.capabilities.verticalCoordinate === 'model-levels', product.layers.includes('precip-rate')));
     const session = acquisition;
@@ -176,7 +167,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       receipts.push(await writeFrameProvenance(root, { model: product.modelId, buildId, cycle }, descriptor, { hour, intervals: frame.intervals, receipt: frame.receipt }));
       if (capacity.prefetchFrameCount && ordinal + 1 < hours.length) {
         const nextHour = hours[ordinal + 1]!;
-        prefetch = acquire(nextHour, ordinal + 1).catch(error => abortFrame(error, 'acquire', nextHour));
+        prefetch = acquire(nextHour, ordinal + 1).catch(error => abortPrefetch(error, nextHour));
         void prefetch.catch(() => {});
       }
       const tDerive = Date.now(); phase = 'derive';
@@ -200,52 +191,29 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       summaries[id] = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);
       deriveMs += Date.now() - tDerive;
       const tPack = Date.now(); phase = 'pack';
-      let packWriteWallMs = 0;
-      packing = (async () => {
-        for (let index = 0; index < prepared.nativeSurfaceLayers.length; index++) {
-          const layer = prepared.nativeSurfaceLayers[index]!, field = nativeFields[layer];
-          if (!field) throw new Error(`Missing native field ${layer}`);
-          await nativeWriter!.writeChannel(completedFrames * nativeLayers + index, field);
-        }
-        for (let index = 0; inMap && index < prepared.fineSurfaceLayers.length; index++) {
-          const layer = prepared.fineSurfaceLayers[index]!, field = fineFields![layer as keyof NonNullable<typeof fineFields>];
-          if (!field) throw new Error(`Missing fine field ${layer}`);
-          await fineWriter!.writeChannel(completedFrames * fineLayers + index, field);
-        }
-        if (profileWriter) {
-          const profiles = profileFrame?.(frame) ?? prepareNativeProfiles(frame, prepared.native.mask.coverage);
-          // Keep the immutable index factory; bound readers retain their input frame.
-          profileFrame ??= profiles.forFrame;
-          await profileWriter.writeRawChannel(completedFrames, profiles.readRecord, { outsideRecord: outsideProfile! });
-        }
-        packWriteWallMs = Date.now() - tPack;
-        packMs += packWriteWallMs;
-      })().catch(error => abortFrame(error, 'pack', hour));
-      void packing.catch(() => {});
-      const tRender = Date.now(); phase = 'render';
-      // Only fine-surface lift is published as image tiles; native layers are numeric only.
-      const fineTargets: { path: string; field: PackedGridField; layer: LayerId }[] = [];
-      for (const layer of inMap ? renderedLayers(product.layers) : []) {
-        if (layerSurface(layer) !== 'fine') throw new Error(`Rendered layer ${layer} is not on the fine surface`);
-        const tilesKey = `${prefix}/${layer}/${id}.pmtiles`, path = localPath(root, tilesKey);
-        fineTargets.push({ path, field: fineFields![layer as keyof NonNullable<typeof fineFields>]!, layer });
+      for (let index = 0; index < prepared.nativeSurfaceLayers.length; index++) {
+        const layer = prepared.nativeSurfaceLayers[index]!, field = nativeFields[layer];
+        if (!field) throw new Error(`Missing native field ${layer}`);
+        await nativeWriter!.writeChannel(completedFrames * nativeLayers + index, field);
       }
-      if (fineTargets.length) await fineRenderer!.renderArchives(fineTargets);
-      const renderFineWallMs = Date.now() - tRender;
-      renderMs += Date.now() - tRender;
-      await packing;
-      packing = undefined;
-      summaries[id].timings = { acquireWaitWallMs, acquireTotalWorkMs, deriveNativeWallMs, deriveFineWallMs, packWriteWallMs, renderFineWallMs };
-      phase = 'hash-artifacts';
-      for (const target of fineTargets) {
-        const layer = target.layer;
-        artifacts.push({ layer, frame: id, tilesKey: `${prefix}/${layer}/${id}.pmtiles`, tilesSha256: await fileSha256(target.path),
-          ...(capacity.rasterMaxZoom < product.maxNativeZoom ? { maxZoom: capacity.rasterMaxZoom } : {}) });
+      for (let index = 0; inMap && index < prepared.fineSurfaceLayers.length; index++) {
+        const layer = prepared.fineSurfaceLayers[index]!, field = fineFields![layer as keyof NonNullable<typeof fineFields>];
+        if (!field) throw new Error(`Missing fine field ${layer}`);
+        await fineWriter!.writeChannel(completedFrames * fineLayers + index, field);
       }
+      if (profileWriter) {
+        const profiles = profileFrame?.(frame) ?? prepareNativeProfiles(frame, prepared.native.mask.coverage);
+        // Keep the immutable index factory; bound readers retain their input frame.
+        profileFrame ??= profiles.forFrame;
+        await profileWriter.writeRawChannel(completedFrames, profiles.readRecord, { outsideRecord: outsideProfile! });
+      }
+      const packWriteWallMs = Date.now() - tPack;
+      packMs += packWriteWallMs;
+      summaries[id].timings = { acquireWaitWallMs, acquireTotalWorkMs, deriveNativeWallMs, deriveFineWallMs, packWriteWallMs };
       completedFrames++;
       phase = 'write-progress';
       await journal('progress', { state: 'rendered-frame', buildId, hour, completedFrames, elapsedMs: Date.now() - started,
-        phasesMs: { acquireMs, deriveMs, packMs, renderMs }, peakRssBytes: process.resourceUsage().maxRSS * 1024 });
+        phasesMs: { acquireMs, deriveMs, packMs, renderMs: 0 }, peakRssBytes: process.resourceUsage().maxRSS * 1024 });
     }
     frameHour = null; phase = 'finalize-pack';
     const tPack = Date.now();
@@ -268,9 +236,9 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
         layout, shards: [...selected], ...(surface === 'native' && profileLayout && shards.profiles ? { profiles: { layout: profileLayout, levelCount: provider.maxLevels, recordBytes: profileBytes, shards: [...shards.profiles] } } : {}), ...(terrain ? { terrain } : {}) });
     }
     packMs += Date.now() - tPack;
-    return { cycle, frames, artifacts, receipts, surfaces, capacity, metrics: {
-      frames: summaries, phasesMs: { acquireMs, deriveMs, packMs, renderMs },
-      renderer: { native: { tiles: 0 }, fine: fineRenderer?.metrics() ?? { tiles: 0 }, packFinishWallMs }, acquisition: acquisition.stats,
+    return { cycle, frames, receipts, surfaces, capacity, metrics: {
+      frames: summaries, phasesMs: { acquireMs, deriveMs, packMs, renderMs: 0 },
+      renderer: { native: { tiles: 0 }, fine: { tiles: 0 }, packFinishWallMs }, acquisition: acquisition.stats,
       elapsedMs: Date.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024
     } };
   } catch (caught) {
@@ -278,11 +246,11 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     localController.abort(error);
     failed = true;
     await journal('failure', { version: 1, state: 'failed', buildId, provider: provider.id, cycle: acquisition?.cycle ?? options.cycle,
-      phase: backgroundFailure?.phase ?? phase, failedFrameHour: backgroundFailure?.hour ?? frameHour,
+      phase: failedPrefetchHour === undefined ? phase : 'acquire', failedFrameHour: failedPrefetchHour ?? frameHour,
       completedFrames, elapsedMs: Date.now() - started, cancelled: options.signal?.aborted ?? false, error: failureReason(error) }).catch(() => {});
     throw error;
   } finally {
-    await Promise.allSettled([prefetch, packing]);
+    await prefetch?.catch(() => {});
     const results = await Promise.allSettled([nativeWriter?.close(), fineWriter?.close(), profileWriter?.close(), derivePool?.close(), acquisition?.close()]);
     if (!failed) for (const result of results) if (result.status === 'rejected') throw result.reason;
   }

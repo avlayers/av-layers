@@ -27,7 +27,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           actionlint: 'true'
-      - run: pnpm tools:pmtiles
       - name: Verify foundation
         run: pnpm verify:ci
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
@@ -57,7 +56,6 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm tools:pmtiles
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: '0.8.17'
@@ -95,6 +93,5 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm tools:pmtiles
       - name: Integration tests
         run: pnpm test:integration

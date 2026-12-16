@@ -77,7 +77,7 @@ function payloadReceipt(plan: BuildPlan, objects: readonly ObjectReceipt[]) {
 async function payloadFixture() {
   const store = new ControlStorage(), signal = new AbortController().signal, plan = testPlan([[1]]);
   const prefix = `builds/${plan.model}/${plan.buildId}`;
-  const objects = [await writeImmutable(store, `${prefix}/usable-lift-agl/f001.pmtiles`, Uint8Array.of(1, 2), { contentType: 'application/octet-stream', signal, requireDigestMetadata: true }),
+  const objects = [await writeImmutable(store, `${prefix}/surfaces/native/samples/src-g0-b0.bin`, Uint8Array.of(1, 2), { contentType: 'application/octet-stream', signal, requireDigestMetadata: true }),
     await writeImmutable(store, `${prefix}/provenance/f001.json`, Buffer.from('{"ok":true}'), { contentType: 'application/json', signal, requireDigestMetadata: true })];
   const receipt = payloadReceipt(plan, objects);
   const seed = (value = receipt) => writeImmutable(store, `${prefix}/_control/shards/0/receipt.json`, Buffer.from(JSON.stringify(value)), { contentType: 'application/json', signal, requireDigestMetadata: true });
@@ -142,7 +142,7 @@ it.each([
     const destination = join(root, 'receipt.json');
     if (failure === 'plan') receipt.planHash = '0'.repeat(64);
     if (failure === 'other-build') receipt.objects = [{ ...object, key: object.key.replace('/gfs/', '/rrfs/') }];
-    if (failure === 'traversal') receipt.objects = [{ ...object, key: object.key.replace('/usable-lift-agl/', '/../') }];
+    if (failure === 'traversal') receipt.objects = [{ ...object, key: object.key.replace('/native/', '/../') }];
     if (failure === 'duplicate') receipt.objects = [object, object];
     if (failure === 'oversize') receipt.objects = [{ ...object, bytes: BUILD_BUDGETS.samplePackBytes + 1 }];
     if (failure === 'numeric-oversize') receipt.objects = [{ ...object, key: receipt.surfaces[0]!.shards[0]!.key, bytes: MAX_V5_SHARD_BYTES + 1 }];

@@ -7,8 +7,7 @@ export const BUILD_BUDGETS = {
   samplePackBytes: 256 * 1024 * 1024,
   numericBytes: 128 * 1024 ** 3,
   elapsedMs: 180 * 60_000,
-  // Planned working set. At 2 GiB RRFS shards admitted no raster or derive workers and rendered inline;
-  // at 4 GiB RRFS plans 3 + 3 workers within an estimated 3.8 GiB.
+  // RRFS shards ran inline at 2 GiB. Allow room for derive workers.
   workingSetBytes: 4 * 1024 ** 3,
   // Observed process high-water mark. The ubuntu-24.04 public-repo runner has 16 GiB;
   // HRDPS continental shards peaked at 3.5-4.6 GiB with a 2 GiB admitted working set, 5.9 GiB after PR 169's wider coverage.

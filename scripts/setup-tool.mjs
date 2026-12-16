@@ -1,26 +1,18 @@
 // Install a pinned binary into .tools after checking its archive sha256 and its reported version.
-// Usage: node scripts/setup-tool.mjs pmtiles|actionlint [--check] [--force]
+// Usage: node scripts/setup-tool.mjs [--force]
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import pmtiles from '../apps/batch/pmtiles.json' with { type: 'json' };
-import actionlint from './actionlint.json' with { type: 'json' };
+import tool from './actionlint.json' with { type: 'json' };
 
-const TOOLS = {
-  pmtiles: { ...pmtiles, override: 'PMTILES_BIN', versionArgs: ['version'], versionOf: output => output.split(/[\s,]+/)[1],
-    release: `https://github.com/protomaps/go-pmtiles/releases/download/v${pmtiles.version}` },
-  actionlint: { ...actionlint, versionArgs: ['-version'], versionOf: output => output.split('\n')[0],
-    release: `https://github.com/rhysd/actionlint/releases/download/v${actionlint.version}` }
-};
-
+const name = 'actionlint';
+const release = `https://github.com/rhysd/actionlint/releases/download/v${tool.version}`;
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const toolsDir = join(root, '.tools');
-const name = process.argv[2];
-const tool = Object.hasOwn(TOOLS, name ?? '') ? TOOLS[name] : undefined;
-const binaryPath = join(toolsDir, name ?? '');
+const binaryPath = join(toolsDir, name);
 
 function fail(message) {
   throw new Error(message);
@@ -40,12 +32,12 @@ function sha256(bytes) {
 }
 
 function reported(path) {
-  return execFileSync(path, tool.versionArgs, { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return execFileSync(path, ['-version'], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
 function installedVersion(path = binaryPath) {
   try {
-    return tool.versionOf(reported(path));
+    return reported(path).split('\n')[0];
   } catch {
     return null;
   }
@@ -54,7 +46,7 @@ function installedVersion(path = binaryPath) {
 function verifyBinary(path) {
   chmodSync(path, 0o755);
   const output = reported(path);
-  if (tool.versionOf(output) !== tool.version) fail(`installed binary reported "${output}", expected version ${tool.version}`);
+  if (output.split('\n')[0] !== tool.version) fail(`installed binary reported "${output}", expected version ${tool.version}`);
   return output;
 }
 
@@ -78,13 +70,6 @@ function extract(archive, destination) {
 }
 
 async function main() {
-  if (!tool) fail(`Usage: node scripts/setup-tool.mjs ${Object.keys(TOOLS).join('|')} [--check] [--force]`);
-  if (process.argv.includes('--check')) {
-    const override = tool.override && process.env[tool.override];
-    if (installedVersion(override || binaryPath) === tool.version) return;
-    if (override) fail(`${tool.override} must point to a working ${name} ${tool.version} executable.`);
-    fail(`${name} ${tool.version} is required. Run pnpm tools:${name} or copy .tools/${name} from a prepared worktree.`);
-  }
   const spec = tool.targets[hostTarget()];
   const asset = spec.asset.replace('{version}', tool.version);
   if (!process.argv.includes('--force') && installedVersion() === tool.version) {
@@ -100,7 +85,7 @@ async function main() {
 
   try {
     console.log(`downloading ${asset}`);
-    const bytes = await download(`${tool.release}/${asset}`);
+    const bytes = await download(`${release}/${asset}`);
     const actual = sha256(bytes);
     if (actual !== spec.sha256) fail(`checksum mismatch for ${asset}: got ${actual}, expected ${spec.sha256}`);
     console.log(`checksum verified sha256:${actual}`);
