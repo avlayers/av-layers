@@ -550,7 +550,9 @@ export function verdict(
   for (const [start, end, kind] of runs) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM), trailing = runs.at(-1);
   if (span.nolift >= named || (trailing?.[2] === 'nolift' && trailing[1] - trailing[0] >= NAMED_MIN_M)) return { kind: 'nolift' };
-  if (least && (span.low > 0 || (least.drawn && least.clearanceM < LOW_CLEARANCE_M))) return { kind: 'low', clearanceM: least.clearanceM < LOW_CLEARANCE_M ? least.clearanceM : null };
+  if (span.low > 0 || (least?.drawn && least.clearanceM < LOW_CLEARANCE_M)) {
+    return { kind: 'low', clearanceM: least && least.clearanceM < LOW_CLEARANCE_M ? least.clearanceM : null };
+  }
   // The slowest leg with wind, a leg with no progress first, named when its wind costs enough.
   let worst = -1, worstMps = Infinity;
   legs.forEach((leg, i) => {

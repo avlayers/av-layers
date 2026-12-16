@@ -904,6 +904,13 @@ describe('route reading', () => {
     expect(crux(flatLine, two, [stratus, stratus])).toBeNull();
     expect(verdict(two, [stratus, stratus], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor: 'low-cloud' });
 
+    // All-lowCloud route with < 500 m clearance still returns low-ceiling verdict (never falls through to green ceiling when crux is null).
+    const lowStratus = value({ liftMslM: 800, liftAglM: 450, climbMps: 2.6, cloudBaseM: null, lowCloud: true });
+    const lowCrux = crux(flatLine, two, [lowStratus, lowStratus]);
+    expect(lowCrux).toBeNull();
+    expect(condition(lowStratus, 350)).toBe('low');
+    expect(verdict(two, [lowStratus, lowStratus], [350, 350], calm, 10_000, 20 / 3.6, flatLine)).toEqual({ kind: 'low', clearanceM: null });
+
     // Precedence: hazard > none (uncovered / hazard-data-missing / NaN ground) > nolift > terrain low (< 500 m) outrank lowCloud.
     expect(condition(value({ ...stratus, hazard: 'gusts' }), 350)).toBe('hazard');
     expect(condition(value({ ...stratus, covered: false }), 350)).toBe('none');
