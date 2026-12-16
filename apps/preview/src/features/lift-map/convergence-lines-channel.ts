@@ -9,7 +9,7 @@ import { ConvergenceLineLayer, linesTraceable } from './convergence-lines';
 import { liftViewOf, viewCovers } from './lift-map-overlay';
 import { SelectionTrace, traceMark } from '../../platform/trace';
 import { onSettle } from '../map/settle';
-import { constrainedNetwork } from '../../platform/network';
+import { constrainedNetwork } from '../../platform/connection';
 
 const LAYER = 'bl-convergence', CLOUD_BASE = 'surface-lcl-msl';
 /** A frame change this soon after the last one is a scrub: tracing waits until the hour holds this long. */
