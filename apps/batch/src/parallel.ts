@@ -24,7 +24,7 @@ import { finishWholeDomain, type FinishWholeDomainOptions } from './whole-domain
 import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain, wholeDomainIdentity, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
 import { adoptStoredFrameProvenance, readFrameProvenance } from './frame-provenance.js';
 import { sampleShardKey } from './sample-pack-v5.js';
-import { writeServingGroups } from './serving-groups.js';
+import { writeServingSurfaces } from './serving-groups.js';
 import { uploadBounded, verifyObjectReceipts, writeImmutable, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
@@ -511,13 +511,13 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   const servingObjects: ObjectReceipt[] = [];
   const scalarPhasesMs = { scalarStageMs: 0, scalarMergeMs: 0, scalarUploadMs: 0 };
   let profileGroups: NonNullable<ManifestV5['surfaces'][number]['profiles']>['groups'] | undefined;
-  for (const id of ['native', 'fine'] as const) {
-    const layout = id === 'native' ? layouts.native : layouts.fine, info = id === 'native' ? whole.native : whole.fine;
-    const layers = id === 'native' ? whole.nativeSurfaceLayers : whole.fineSurfaceLayers;
-    if (!layout || !layers.length) continue;
-    const written = await writeServingGroups({ root, model: plan.model, buildId: plan.buildId, surfaceId: id,
-      grid: id === 'native' ? whole.plan.native : whole.plan.fine, blockIds: info.mask.coverage.blockIds, layers: layers.length,
-      parts: hourSampleParts(receipts, plan, options.product, id), store: options.store, signal: options.signal });
+  const surfaceInputs = [{ id: 'native' as const, layout: layouts.native, info: whole.native, layers: whole.nativeSurfaceLayers, grid: whole.plan.native },
+    { id: 'fine' as const, layout: layouts.fine, info: whole.fine, layers: whole.fineSurfaceLayers, grid: whole.plan.fine }].flatMap(({ layout, ...surface }) => layout && surface.layers.length ? [{ ...surface, layout }] : []);
+  const servingGroups = await writeServingSurfaces(surfaceInputs.map(({ id, info, layers, grid }) => ({ root, model: plan.model, buildId: plan.buildId,
+    surfaceId: id, grid, blockIds: info.mask.coverage.blockIds, layers: layers.length,
+    parts: hourSampleParts(receipts, plan, options.product, id), store: options.store, signal: options.signal })));
+  for (const [index, { id, layout, info, layers, grid }] of surfaceInputs.entries()) {
+    const written = servingGroups[index]!;
     sampleGroups[id] = written.shards;
     servingObjects.push(...written.objects);
     scalarPhasesMs.scalarStageMs += written.phasesMs.stageMs;
@@ -539,7 +539,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
       profiles = { levelCount: options.provider.maxLevels, recordBytes, shards: groups.flatMap(group => group.shards),
         layout: profileLayout };
     }
-    surfaces.push({ kind: id, grid: id === 'native' ? whole.plan.native : whole.plan.fine, gridHash: info.descriptor.gridHash,
+    surfaces.push({ kind: id, grid, gridHash: info.descriptor.gridHash,
       coverage: { id: info.descriptor.id, hash: info.hash, maskKey: `coverage/${info.hash}/manifest.json`, maxZoom: options.product.maxNativeZoom, gridHash: info.descriptor.gridHash },
       layers: [...layers], layout, shards, ...(profiles ? { profiles } : {}), ...(id === 'fine' ? { terrain: { dataId: terrainData.descriptor.dataId, verticalDatum: terrainData.descriptor.source.verticalDatum,
       surface: terrainData.descriptor.source.surface, ref: whole.terrain, layoutVersion: 1 as const } } : {}) });
