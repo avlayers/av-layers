@@ -402,6 +402,16 @@ describe('writeServingSurfaces', () => {
     finally { vi.mocked(process.memoryUsage).mockRestore(); }
     expect(overlapped(calls)).toBe(together);
   });
+  it('runs in sequence when a shared cap would cut the lanes a remote surface gets alone', async () => {
+    const inputs = await surfaces(), lane = 4 * MAX_V5_SHARD_BYTES;
+    await localInputs(inputs[0]);
+    const calls = trace(inputs[0].store);
+    // Alone, local native takes cap 4 (one upload lane) and remote fine cap 2 (three lanes); cap 1 for both would fit.
+    vi.spyOn(process, 'memoryUsage').mockReturnValue({ ...process.memoryUsage(), rss: BUILD_BUDGETS.workingSetBytes - 3.5 * lane });
+    try { await expectWritten(inputs, await writeServingSurfaces(inputs)); }
+    finally { vi.mocked(process.memoryUsage).mockRestore(); }
+    expect(overlapped(calls)).toBe(false);
+  });
   it('throws the first failure after both surfaces drain and clean their staging', async () => {
     const inputs = await surfaces(), key = inputs[1].parts[3]!.shards[0]!.key;
     inputs[0].store.objects.set(key, new Uint8Array(inputs[0].store.objects.get(key)!.length));
