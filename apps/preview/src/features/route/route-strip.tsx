@@ -243,7 +243,7 @@ export function RouteStrip(props: StripProps) {
     : null;
   const lastSensitivity = useRef<{ profile: RouteProfile; scenarios: readonly SensitivityScenario[] | null } | null>(null);
   if (liveSensitivity) lastSensitivity.current = liveSensitivity;
-  else if (!profile || (fresh && !fresh.pending)) lastSensitivity.current = null;
+  else if (!profile || (fresh && !fresh.pending) || lastSensitivity.current?.profile.points !== props.points || (!props.loading && !props.current)) lastSensitivity.current = null;
   const shownSensitivity = liveSensitivity ?? lastSensitivity.current;
   const sensitivityStale = !liveSensitivity;
   // Recent routes are read and named only while ⋯ is open.

@@ -1042,7 +1042,7 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     expect(later()?.disabled).toBe(true);
 
     // 4. Wave mode still hides the row even with remembered scenarios.
-    drawStrip({ current: false, mode: 'wave', waveAvailable: true, wave: { build: null, frameId: 'f12', baseUrl: '' }, sensitivity: null });
+    drawStrip({ current: false, loading: true, mode: 'wave', waveAvailable: true, wave: { build: null, frameId: 'f12', baseUrl: '' }, sensitivity: null });
     expect(row()).toBeNull();
 
     // 5. Returning to XC with fresh data clears aria-busy and re-enables controls.
@@ -1052,8 +1052,20 @@ it('keeps the sensitivity row mounted with aria-busy and disabled controls while
     expect(later()?.disabled).toBe(false);
     expect(d30()?.disabled).toBe(false);
 
-    // 6. Out-of-horizon (profile=null) unmounts the row instead of showing stale scenarios.
-    drawStrip({ current: false, profile: null, sensitivity: null });
+    // 6. Changing route points (route switch / turnpoint edit) clears remembered scenarios even while loading.
+    drawStrip({ points: [{ lat: 1, lon: 1 }, { lat: 1, lon: 1.45 }], current: false, loading: true, sensitivity: null });
+    expect(row()).toBeNull();
+
+    // 7. Re-establish fresh state, then a settled non-current state (e.g. failed fetch) clears aria-busy instead of sticking.
+    drawStrip({ current: true, loading: false, sensitivity: scenarios });
+    expect(row()).not.toBeNull();
+    drawStrip({ current: false, loading: false, sensitivity: null });
+    expect(row()).toBeNull();
+
+    // 8. Re-establish fresh state, then out-of-horizon (profile=null) unmounts the row.
+    drawStrip({ current: true, loading: false, sensitivity: scenarios });
+    expect(row()).not.toBeNull();
+    drawStrip({ current: false, loading: true, profile: null, sensitivity: null });
     expect(row()).toBeNull();
   } finally {
     render(null, host);
