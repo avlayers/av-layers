@@ -152,6 +152,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
             if (targetPointMode === 'card') live.point?.collapse?.();
             else {
               if (!ctx.store.view.point.value.expanded) live.point?.expand?.();
+              if (!targetPointFull) live.point?.setFullPushed?.(false);
               writer.point({ full: targetPointFull });
             }
             state.pendingSite = null; state.pendingPointView = null; state.arriving = false;

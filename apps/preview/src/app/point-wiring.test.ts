@@ -256,5 +256,46 @@ describe('point wiring history', () => {
     expect(go).not.toHaveBeenCalled();
     expect(store.view.point.value.open).toBe(false);
     ctx.state.outlook = null;
+
+    // 8. Full-screen Windgram: card -> expand -> full -> ← calls go(-2), ✕ calls go(-3);
+    //    toggling full OFF calls history.back() and clears fullPushed via applyHistory so ← calls back() and ✕ calls go(-2).
+    back.mockClear(); go.mockClear();
+    stack.splice(1); index = 0;
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    point.expand();
+    commands.togglePointFull();
+    expect(stack).toHaveLength(4);
+    expect(point.fullPushed()).toBe(true);
+
+    commands.collapsePoint!();
+    expect(go).toHaveBeenCalledWith(-2);
+    expect(back).not.toHaveBeenCalled();
+
+    go.mockClear();
+    commands.closePoint();
+    expect(go).toHaveBeenCalledWith(-3);
+    expect(back).not.toHaveBeenCalled();
+
+    // Toggling full OFF steps back through history instead of leaving a duplicate expanded entry.
+    go.mockClear();
+    commands.togglePointFull();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(go).not.toHaveBeenCalled();
+    // Simulate popstate landing on stack[2] (expanded, full: false).
+    index = 2;
+    await ops.applyHistory();
+    expect(store.view.point.value.full).toBe(false);
+    expect(point.fullPushed()).toBe(false);
+
+    back.mockClear(); go.mockClear();
+    commands.collapsePoint!();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(go).not.toHaveBeenCalled();
+
+    back.mockClear();
+    commands.closePoint();
+    expect(go).toHaveBeenCalledWith(-2);
+    expect(back).not.toHaveBeenCalled();
+    point.close();
   });
 });
