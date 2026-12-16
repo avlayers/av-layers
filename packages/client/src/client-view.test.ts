@@ -4,12 +4,17 @@ import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '~tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
+import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, outsideCoverageLabel, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
   expect(formatSupportFlags(SUPPORT_PARCEL_CROSSING | SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED)).toBe('parcel+Cu+OD+capped');
   expect(formatSupportFlags(0)).toBe('—');
+  expect(outsideCoverageLabel('gfs')).toBe('Outside GFS');
+  expect(outsideCoverageLabel('icon-eu')).toBe('Outside ICON-EU');
+  expect(outsideCoverageLabel('av-wrf')).toBe('Outside WRF Caucasus');
+  expect(outsideCoverageLabel('unknown-model')).toBe('Outside coverage');
+  expect(outsideCoverageLabel(null)).toBe('Outside coverage');
 });
 
 it('honors pinned sample-only delivery for legends and every prefetch path', () => {

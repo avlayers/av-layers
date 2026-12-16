@@ -60,7 +60,10 @@
    * leaves that column free, it drops to the corner, level with the dock's foot.
    */
   .map .maplibregl-ctrl-bottom-right { right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(env(safe-area-inset-bottom, 0px), min(var(--row-clearance, var(--dock-clearance, 0px)), (820px + 2 * var(--rail-inset) - 100vw) * 1000)); }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact { margin: 0 12px 6px 0; }
+  /* Fixed 24px box with expanded credits floating bottom-right, so auto-close does not resize the control or shift layout. */
+  .map .maplibregl-ctrl-attrib.maplibregl-compact { width: 24px; height: 24px; min-height: 24px; padding: 0; box-sizing: border-box; margin: 0 12px 6px 0; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { z-index: 1; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; right: 0; bottom: 0; width: max-content; max-width: calc(100vw - 48px); min-height: 24px; padding: 2px 28px 2px 8px; box-sizing: border-box; background-color: inherit; border-radius: 12px; }
   /* On a phone, level with the distance scale: 6px above the Field row. */
   @media (max-width: 760px) { .map .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: 2px; } }
   /* Opened credits sit over the dock rather than behind it. */

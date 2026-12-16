@@ -16,6 +16,8 @@ export interface PointCardState {
   readonly validMs: number | null;
   /** The series failed before any value arrived. */
   readonly failed: boolean;
+  /** The point lies wholly outside the build's coverage domain. */
+  readonly outside?: boolean;
   /** Every loaded hour's stars, for the card's day strip. */
   readonly hours: readonly PointHour[];
   /** The airspace over the point this hour, while the Airspace switch is on; null otherwise. */
@@ -24,7 +26,14 @@ export interface PointCardState {
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
 }
 export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean }
-const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [], airspace: null };
+const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, outside: false, hours: [], airspace: null };
+
+function isOutsideDomain(payload: PointSeries | undefined): boolean {
+  return !!payload?.frames.length && payload.frames.every(frame => {
+    const layers = Object.values(frame.layers);
+    return layers.length > 0 && layers.every(layer => layer.status === 'outside-domain');
+  });
+}
 
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
@@ -192,7 +201,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     const values = frame ? pointCardValues(frame, progress.context.build, aloft !== undefined ? { aloft } : undefined) : null, list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
     const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
-    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list, airspace, levels });
+    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels });
   }
   function syncAloft(): void {
     if (!progress) return;
@@ -366,7 +375,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     get pending() { return series.pending; },
     get frameId() { return series.frameId; },
     get outside() {
-      return !!progress?.payload.frames.length && progress.payload.frames.every(frame => { const layers = Object.values(frame.layers); return layers.length > 0 && layers.every(layer => layer.status === 'outside-domain'); });
+      return isOutsideDomain(progress?.payload);
     },
     dispose() {
       disposed = true;

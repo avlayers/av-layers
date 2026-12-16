@@ -6,6 +6,7 @@ import {
   formatPlaceTime,
   formatPointMapTimes,
   hasNativeProfiles,
+  outsideCoverageLabel,
   pointLiftExpectation,
   pointMapLift,
   samePoint,
@@ -429,11 +430,14 @@ function createPointWindgram(
     );
     time.hidden = !pointFrame || pointFrame.id === mapFrameId;
 
+    const outside = loadedFrame !== undefined && Object.values(loadedFrame.layers).length > 0 && Object.values(loadedFrame.layers).every(layer => layer.status === 'outside-domain');
     const pendingLift = loading && frameId !== null && mapFrames.has(frameId) && liftLayers.some(layer => !loadedFrame?.layers[layer]);
     const lift = pointMapLift(loadedFrame, build);
-    liftSummary.textContent = pendingLift ? 'Loading map lift…' : `MSL ${formatMapLiftCell(lift.msl, units)} · AGL ${formatMapLiftCell(lift.agl, units)}`;
+    liftSummary.textContent = outside ? outsideCoverageLabel(build.manifest.model)
+      : pendingLift ? 'Loading map lift…'
+      : `MSL ${formatMapLiftCell(lift.msl, units)} · AGL ${formatMapLiftCell(lift.agl, units)}`;
     const hasProfile = loadedFrame?.profile?.status === 'valid' && loadedFrame.profile.levels.length > 0;
-    profileStatus.hidden = hasProfile;
+    profileStatus.hidden = hasProfile || outside;
     profileStatus.textContent = loading && !loadedFrame?.profile ? 'Loading profile…' : 'No profile';
 
     const selectedValidAt = pointFrame?.validTime ?? null;
@@ -462,7 +466,7 @@ function createPointWindgram(
     compareHost.hidden = !showCompare;
     soundingDom.host.hidden = !showSounding;
     meteogramDom.host.hidden = !showMeteogram;
-    liftSummary.hidden = liftLayers.length === 0 || showChart;
+    liftSummary.hidden = showChart || (!outside && liftLayers.length === 0);
     if (!showChart || targetDayKey === undefined) {
       publishVisibleDays(null);
       return;

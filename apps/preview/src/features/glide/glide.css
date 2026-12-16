@@ -44,7 +44,7 @@
   .glide-panel [aria-pressed="true"] { color: var(--av-accent-on); background: var(--av-accent); }
   .glide-wind { display: inline-flex; align-items: center; gap: 4px; }
   .glide-details { padding: 4px 0 10px; color: var(--av-text-muted); font-size: 0.71rem; }
-  .glide-status { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+  .glide-status { display: flex; align-items: center; justify-content: space-between; min-height: 73px; }
   .glide-adjust { border-bottom: 1px solid var(--av-border-subtle); padding: 3px 0; }
   .glide-adjust button { width: 100%; justify-content: space-between; padding: 0; white-space: nowrap; }
   .glide-adjust button > :is(b, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -70,7 +70,7 @@
   .glide-changes span { display: block; color: var(--av-text-muted); margin-bottom: 3px; }
   .glide-changes i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; background: var(--swatch-bg); }
   .glide-reading { padding: 10px 0 12px; border-top: 1px solid var(--av-border-subtle); min-height: 156px; }
-  .glide-reading > .glide-row:first-child { margin-inline: -4px -6px; gap: 3px; white-space: nowrap; }
+  .glide-reading > .glide-row:first-child { margin-inline: -4px -6px; gap: 3px; min-height: 34px; white-space: nowrap; }
   .glide-reading button.glide-value { margin-right: auto; padding: 0 4px; font-size: 1.1rem; font-weight: 750; letter-spacing: -0.025em; }
   .glide-reading [data-low] { color: var(--av-text-warn); }
   .glide-reading .glide-low { min-height: 18px; height: 18px; margin: 0; padding: 0 3px; line-height: 18px; color: var(--av-text-warn); }
@@ -139,6 +139,7 @@
     .glide-modes button { min-height: 26px; font-size: 0.72rem; }
     .glide-modes button::before { bottom: -1px; }
     .glide-key, .glide-changes, .glide-reading { padding-block: 6px; }
+    .glide-status, .glide-key { min-height: 42px; box-sizing: border-box; }
     .glide-key { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
     .glide-key .glide-row { flex-direction: column; align-items: start; font-size: 0.69rem; gap: 0; }
     .glide-ramp { margin-top: 0; }
@@ -159,6 +160,7 @@
     .glide-head { height: 34px; }
     .glide-reading { min-height: 102px; padding-block: 4px; }
     .glide-key, .glide-changes { padding-block: 4px; }
+    .glide-status, .glide-key { min-height: 38px; }
   }
   @media (max-height: 560px) and (orientation: landscape) {
     .glide-panel { width: 285px; }

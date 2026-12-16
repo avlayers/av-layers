@@ -979,6 +979,14 @@ it('DayStrip exposes valid numeric ARIA slider values for night frames, supports
     store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1800, liftAglM: 800, cloudBase: false, noLift: false, climbMps: 1.2, stars: null } });
     render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
     expect(host.querySelector('.point-sheared')).toBeNull();
+
+    // Outside-domain point shows one short Outside <coverage> label in place of dashes, with no prose or day strip.
+    store.writer.forecast({ build: { manifest: { model: 'icon-eu' } } as never });
+    store.writer.point({ open: true, outside: true, failed: false, validMs: Date.parse('2026-07-12T10:00:00Z'), card: null });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelector('.point-summary-failed')?.textContent).toBe('Outside ICON-EU');
+    expect(host.querySelector('.point-summary-lines')).toBeNull();
+    expect(host.querySelector('.point-day[role="slider"]')).toBeNull();
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

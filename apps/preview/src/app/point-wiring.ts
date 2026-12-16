@@ -321,8 +321,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
-      card: ({ values, validMs, failed, hours, airspace, levels }) => writer.point({ card: values, validMs, failed, hours, airspace, levels }),
+      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
+      card: ({ values, validMs, failed, outside, hours, airspace, levels }) => writer.point({ card: values, validMs, failed, outside: outside ?? false, hours, airspace, levels }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -455,7 +455,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const refocus = focusIn('#point-body');
       stopComparing(); feature.suspend();
       if (refocus) pointBody()?.focus();
-      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [], airspace: null, levels: undefined });
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, levels: undefined });
     },
     buildChanged(build) {
       const at = held;
