@@ -72,6 +72,7 @@ function world(options: { link?: boolean } = {}) {
   run(400);
   calls.length = 0;
   return {
+    host,
     doc, timeline, calls, warmed, opened, tape, week, tick, run, pointer, drag, show,
     /** The app redraws the hour it holds with the rail's link changed, as it does when the device goes offline. */
     redraw: () => { link = !link; show(selected); },
@@ -317,6 +318,18 @@ it('warms each day at the selected clock time once the tape rests', () => {
   clock.run(1200);
   expect(clock.warmed.length).toBeGreaterThan(during);
   expect(clock.warmed.at(-1)).toEqual([8, 32, 56, 80, 104]);
+});
+
+it('keeps the chosen day\'s hours as the cells glide marks, one row that outlives a redraw', () => {
+  const clock = world();
+  const row = clock.host.querySelector('.ct-cells')!, indices = () => [...row.querySelectorAll<HTMLElement>('.ct-cell[data-index]')].map(cell => Number(cell.dataset.index));
+  expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => 24 + hour));
+  clock.show(6);
+  clock.run(2000);
+  expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
+  clock.redraw();
+  expect(clock.host.querySelector('.ct-cells')).toBe(row);
+  expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
 });
 
 it('ends a drag whose release never arrived', () => {

@@ -64,6 +64,23 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
   week.setAttribute('role', 'group');
   week.setAttribute('aria-label', 'Forecast days');
   const bracket = el(doc, 'i', 'ck-bracket');
+  /**
+   * The chosen day's daylight hours as cells, in the compact rail's shape (`.ct-cells > .ct-cell[data-index]`): the glide
+   * view marks each with its reach and warms that hour's wind, so a scrub across them redraws at once.
+   */
+  const hourCells = el(doc, 'div', 'ck-cells ct-cells');
+  function cells(day: string): void {
+    const group = win.days.find(item => item.day === day), light = group && win.dayLight(day);
+    hourCells.replaceChildren(...(group?.indices ?? []).flatMap(index => {
+      const ms = win.framesMs[index]!, step = (win.framesMs[index + 1] ?? ms + HOUR_MS) - ms;
+      if (light && (ms < light.sunrise - HOUR_MS || ms > light.sunset + HOUR_MS)) return [];
+      const cell = el(doc, 'i', 'ct-cell');
+      cell.dataset.index = String(index);
+      cell.style.left = `${x(ms - step / 2) + 1}px`;
+      cell.style.width = `${Math.max(2, x(originMs + step) - 2)}px`;
+      return [cell];
+    }));
+  }
   host.append(read, tape, week);
 
   const x = (ms: number) => (ms - originMs) / HOUR_MS * PX_PER_HOUR;
@@ -167,7 +184,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
     band.style.background = stars.background;
     band.toggleAttribute('data-loading', paint?.state === 'loading');
     hazardMarks(band, stars.hazards);
-    track.append(band);
+    track.append(band, hourCells);
     const nowMs = Date.now();
     if (nowMs > originMs && nowMs < endMs) { const mark = el(doc, 'i', 'ck-nowmark'); mark.style.left = `${x(nowMs)}px`; track.append(mark); }
 
@@ -223,7 +240,7 @@ export function createTapeTimeline(host: HTMLElement, options: CompactTimelineOp
       now.disabled = true;
     }
     const selectedDay = win.selectedDay(), geo = measure();
-    if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) chip.toggleAttribute('data-selected', chip.dataset.day === selectedDay); rove(); }
+    if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) chip.toggleAttribute('data-selected', chip.dataset.day === selectedDay); rove(); cells(selectedDay); }
     if (geo) {
       const half = geo.tape / 2 / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
       const left = Math.max(geo.start, at(needleMs - half)), right = Math.min(geo.end, at(needleMs + half));
