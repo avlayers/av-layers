@@ -22,7 +22,7 @@ export const kelvinToCelsius = (kelvin: number): number => kelvin - ZERO_CELSIUS
 /**
  * Potential temperature θ (K) from temperature T (K) and pressure P (hPa).
  */
-const potentialTemperatureK = (temperatureK: number, pressureHpa: number): number => {
+export const potentialTemperatureK = (temperatureK: number, pressureHpa: number): number => {
   if (!Number.isFinite(temperatureK) || !Number.isFinite(pressureHpa) || pressureHpa <= 0) {
     return NaN;
   }

@@ -40,7 +40,7 @@ type LimitHour = Pick<PublishedForecastHour, 'levels' | 'modelTerrainM' | 'fineT
 const ISA_T0 = 288.15, ISA_LAPSE = 0.0065, ISA_EXPONENT = 5.25588, FOOT_M = 0.3048;
 
 /** Height (m MSL) of flight level `fl`'s standard pressure in the hour's levels, or null where no two levels bracket it. */
-export function flightLevelM(levels: LimitHour['levels'], fl: number): number | null {
+export function flightLevelM(levels: readonly { readonly pressureHpa?: number | null; readonly heightM?: number | null }[], fl: number): number | null {
   const pressure = 1013.25 * (1 - ISA_LAPSE * fl * 100 * FOOT_M / ISA_T0) ** ISA_EXPONENT;
   const known = levels.filter(level => level.pressureHpa != null && level.heightM != null)
     .map(level => ({ p: level.pressureHpa!, z: level.heightM! })).sort((a, b) => b.p - a.p);

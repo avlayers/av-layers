@@ -9,7 +9,7 @@ import {
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { pathBetween, pointAlong, type Turnpoint } from '../route/route-model';
 
-export { UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
+export { limitsFlight, UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
 interface Part {
@@ -27,14 +27,15 @@ function world(lat: number, lon: number) {
   return { fx: (lon + 180) / 360 * TILES, fy: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * TILES };
 }
 
-/** The tile under `lat`/`lon` and the point's place in it, tile units. */
-function inTile(lat: number, lon: number) {
+/** The tile under `lat`/`lon` and the point's place in it, tile units (x wrapped modulo `TILES` for ±180°). */
+export function inTile(lat: number, lon: number) {
   const { fx, fy } = world(lat, lon);
-  const x = Math.min(TILES - 1, Math.floor(fx)), y = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
-  return { x, y, px: (fx - x) * TILE_EXTENT, py: (fy - y) * TILE_EXTENT };
+  const gx = Math.floor(fx), x = ((gx % TILES) + TILES) % TILES;
+  const y = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
+  return { x, y, px: (fx - gx) * TILE_EXTENT, py: (fy - y) * TILE_EXTENT };
 }
 
-/** A tile's drawn airspace parts (no MATZ), decoded once; the last few tiles stay cached. */
+/** A tile's airspace parts (including `notice`, excluding legacy NZ CFZ), decoded once; the last few tiles stay cached. */
 function partsIn(x: number, y: number): Promise<readonly Part[]> {
   const key = tileKey(x, y), cached = parts.get(key);
   if (cached) { parts.delete(key); parts.set(key, cached); return cached; }
@@ -45,7 +46,7 @@ function partsIn(x: number, y: number): Promise<readonly Part[]> {
     for (let i = 0; i < layer.length; i++) {
       const f = layer.feature(i), p = f.properties as unknown as AreaProps;
       const nz = p.k === 'ctl' ? nzLegacy(p.n, p.c) : null;
-      if (p.k === 'notice' || nz === 'cfz') continue;
+      if (nz === 'cfz') continue;
       if (nz) { p.k = 'radio'; p.c = 'G'; p.e = 6; }
       out.push({ props: p, rings: f.loadGeometry(), box: f.bbox() as [number, number, number, number] });
     }
@@ -114,7 +115,7 @@ function crosses(part: Part, px: number, py: number, qx: number, qy: number): bo
  * (`skipA`, `skipB`): a corner or a narrow strip between reads. The line is placed in the first read's tile (`tile`, with
  * its `parts`), whose buffer holds parts reaching a read step past it.
  */
-function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[], line: readonly { lat: number; lon: number }[], skipA: readonly AreaProps[], skipB: readonly AreaProps[]): AreaProps[] {
+export function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[], line: readonly { lat: number; lon: number }[], skipA: readonly AreaProps[], skipB: readonly AreaProps[], includeNotice = false): AreaProps[] {
   const found: AreaProps[] = [];
   for (let k = 1; k < line.length; k++) {
     const a = line[k - 1]!, b = line[k]!;
@@ -124,6 +125,7 @@ function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[],
     const loX = Math.min(px, qx), hiX = Math.max(px, qx), loY = Math.min(py, qy), hiY = Math.max(py, qy);
     for (const part of parts) {
       const { box, props } = part, id = props.id;
+      if (!includeNotice && props.k === 'notice') continue;
       if (hiX < box[0] || hiY < box[1] || loX > box[2] || loY > box[3]) continue;
       if (!skipA.some(other => other.id === id) && !skipB.some(other => other.id === id) && !found.some(other => other.id === id) && crosses(part, px, py, qx, qy)) found.push(props);
     }
@@ -132,9 +134,9 @@ function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[],
 }
 
 /** Airspace of a tile's `parts` over tile position `px`, `py`, one per openAIP airspace. */
-function overIn(parts: readonly Part[], px: number, py: number): AreaProps[] {
+export function overIn(parts: readonly Part[], px: number, py: number, includeNotice = false): AreaProps[] {
   const seen = new Set<string>();
-  return parts.filter(part => contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
+  return parts.filter(part => (includeNotice || part.props.k !== 'notice') && contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
 }
 
 /** Airspace over `point`, one per openAIP airspace. */
@@ -151,7 +153,7 @@ function identity(props: AreaProps, floor: AirspaceLimit, ceiling: AirspaceLimit
   return { kind, tag, equipment } as const;
 }
 
-const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: parseLimitKey(props.t) });
+export const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: parseLimitKey(props.t) });
 
 /** Airspace over the point for the Windgram, lowest floor first: flight levels drawn on each hour's pressure, AGL on the chart's ground. */
 export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspace[]> {
@@ -250,4 +252,59 @@ export async function airspaceAlong(
     };
   }).sort((a, b) => a.fromM - b.fromM);
   return { zones, unknown };
+}
+
+/** Metres per z7 tile unit at `lat` (Mercator scale). */
+export const metresPerTileUnit = (lat: number) => 40_075_016.686 * Math.cos(lat * Math.PI / 180) / (TILES * TILE_EXTENT);
+
+function pointToSegmentDistSq(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, lenSq = dx * dx + dy * dy;
+  const t = lenSq ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+  return (px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2;
+}
+
+/** Loads all z7 tiles overlapping a `radiusM` square around `(lat, lon)`, with center coords in each tile. */
+export async function tilesAround(lat: number, lon: number, radiusM: number) {
+  const dLat = radiusM / 111_195, dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
+  const a = world(Math.min(85, lat + dLat), lon - dLon), b = world(Math.max(-85, lat - dLat), lon + dLon);
+  const y0 = Math.max(0, Math.floor(Math.min(a.fy, b.fy))), y1 = Math.min(TILES - 1, Math.floor(Math.max(a.fy, b.fy)));
+  const x0 = Math.floor(Math.min(a.fx, b.fx)), x1 = Math.floor(Math.max(a.fx, b.fx));
+  const coords: { x: number; y: number }[] = [];
+  for (let gx = x0; gx <= x1; gx++) {
+    const x = ((gx % TILES) + TILES) % TILES;
+    for (let y = y0; y <= y1; y++) coords.push({ x, y });
+  }
+  const center = world(lat, lon);
+  const loaded = await Promise.all(coords.map(({ x, y }) => partsIn(x, y).catch(() => null)));
+  return coords.map(({ x, y }, i) => {
+    let dx = center.fx - x;
+    if (dx > TILES / 2) dx -= TILES; else if (dx < -TILES / 2) dx += TILES;
+    return { x, y, cx: dx * TILE_EXTENT, cy: (center.fy - y) * TILE_EXTENT, parts: loaded[i] ?? null };
+  });
+}
+
+/** Shortest lateral distance (m) from `(lat, lon)` to any `ctl`, `nogo`, or `danger` polygon within `radiusM` (default 5 km), or null. */
+export async function nearbyAirspaceDistanceM(lat: number, lon: number, radiusM = 5_000): Promise<number | null> {
+  resetAirspacePresence();
+  const mPerUnit = metresPerTileUnit(lat);
+  if (!(mPerUnit > 0)) return null;
+  const rUnits = radiusM / mPerUnit, rUnitsSq = rUnits * rUnits;
+  let minSq = Infinity;
+  for (const { cx, cy, parts } of await tilesAround(lat, lon, radiusM)) {
+    if (!parts) continue;
+    for (const part of parts) {
+      const k = part.props.k;
+      if (k !== 'ctl' && k !== 'nogo' && k !== 'danger') continue;
+      const { box } = part;
+      if (cx + rUnits < box[0] || cx - rUnits > box[2] || cy + rUnits < box[1] || cy - rUnits > box[3]) continue;
+      if (contains(part, cx, cy)) return 0;
+      for (const ring of part.rings) {
+        for (let a = 0, b = ring.length - 1; a < ring.length; b = a++) {
+          const dSq = pointToSegmentDistSq(cx, cy, ring[b]!.x, ring[b]!.y, ring[a]!.x, ring[a]!.y);
+          if (dSq < minSq) minSq = dSq;
+        }
+      }
+    }
+  }
+  return minSq <= rUnitsSq ? Math.sqrt(minSq) * mPerUnit : null;
 }
