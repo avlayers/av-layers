@@ -33,8 +33,8 @@ pnpm test apps/batch/src/split-grib
 - [native-grid.ts](native-grid.ts) reads `CLAT` and `CLON` once per session and
   maps active output cells to the nearest native cell within
   `nativeGrid.maxMappingDistanceM`. Unmapped cells fail acquisition; receipts
-  record coordinate hashes, mesh identity, and the donor-map hash (counted in
-  [capacity admission](../whole-domain/capacity.ts)).
+  record coordinate hashes, `nativeGrid` UUID/point count, and the donor-map
+  hash (counted in [capacity admission](../whole-domain/capacity.ts)).
 - Native U/V are Earth-relative. ICON converts `TD_2M` to 2 m specific humidity
   (`dewpoint-to-specific-humidity`) and derives `pblHeightM` via bulk Richardson
   number.

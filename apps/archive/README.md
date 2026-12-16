@@ -10,7 +10,7 @@ pnpm --filter @av/archive run archive -- --help
 pnpm test apps/archive
 ```
 
-## Modules
+## Source layout
 
 - [`storage.ts`](src/storage.ts) & [`r2-store.ts`](src/r2-store.ts):
   append-only `ArchiveWriteStore` (`If-None-Match: "*"`) and read-only

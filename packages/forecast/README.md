@@ -34,15 +34,15 @@ export function calculateLift(frame: NormalizedFrame, mask: CoverageMask) {
 
 - `deriveFrame` returns `{ values: Float32Array, flags: Uint8Array }` per
   requested layer, deriving both lift layers in one column pass and gating
-  daylight via [`@av/solar`](../solar/README.md) (pass `daylightOnly: false` to
-  disable gating).
+  daylight via [`@av/solar`](../solar/README.md) (`daylightOnly: false` disables
+  gating).
 - `validateNormalizedFrame` checks array dimensions, vertical pressure axes
   (`pressureLevelsHpa` or per-column `pressurePa`), and missingness masks.
 - Optional `auxSurface` and `auxLevels` maps carry native diagnostics in
   [`NORMALIZED_INPUTS`](../contracts/src/methods.ts) units, each with its own
   missingness mask.
 - Optional caller-owned `diagnostics: { ceilingMslM, buoyancyM2S3, branch }`
-  buffers (distinct from input and coverage buffers) capture per-cell convective
+  buffers (separate from input and coverage buffers) capture per-cell convective
   top, `w*³ / depth`, and `FRAME_BRANCH` outcomes.
 
 ## Terrain columns and clearance
@@ -59,8 +59,8 @@ export function calculateLift(frame: NormalizedFrame, mask: CoverageMask) {
 - **Terrain clearance fallback** ([clearance-cell.ts](src/clearance-cell.ts)):
   when `clearanceFallback: 'unsupported'` is set and a fine cell lies below
   every donor's below-ground bound, `clearanceCell` falls back to same-frame
-  native diagnostics. Missing terrain/support or mixed usable-lift and no-lift
-  neighbors yield `unavailable`.
+  native diagnostics. Missing DEM, missing donor levels, or mixed usable-lift
+  and no-lift neighbors yield `unavailable`.
 
 Equations live in [science](../../docs/science.md#terrain-columns); output units
 and status flags live in [data](../../docs/data.md).

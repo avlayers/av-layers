@@ -4,7 +4,7 @@ Computes terrain glide reach from a launch, wing settings, and the selected
 forecast hour.
 
 ```sh
-pnpm exec vitest run --project unit apps/preview/src/features/glide
+pnpm test apps/preview/src/features/glide
 ```
 
 [glide-wiring.ts](../../app/glide-wiring.ts) lazy-loads [glide.tsx](glide.tsx)
@@ -47,9 +47,8 @@ Drag either pin, tap the map to pin a landing, or right-click to move launch.
   (10–4,000 m AGL) on a 17 × 17 lattice at 1.5 km spacing. Below 10 m uses
   surface wind; missing 20 m interpolates 10 m and 100 m.
 - **Inspection** ([glide-view.ts](glide-view.ts)): traces the track to the
-  exact pin every <= 20 m against cached DEM and local wind. Uses one forecast
-  instant across the descent; vertical air motion, gusts, rotor, and obstacles
-  are excluded.
+  exact pin every <= 20 m against cached DEM and local wind, using one forecast
+  instant across the descent.
 
 ## Performance and validation
 

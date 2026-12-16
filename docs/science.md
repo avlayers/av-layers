@@ -107,7 +107,7 @@ supplies fallback lift for unsupported valleys:
   buoyancy $B = w_*^3 / \mathrm{depth}$, sets local depth to
   `max(0, top - DEM)`, and computes `usableLiftDepthM(depth, cbrt(B * depth))`.
 - All no-lift contributors yield `0 m` AGL; mixed valid/no-lift or missing
-  DEM/support yields `unavailable`. Support flags OR across contributors.
+  DEM or donor levels yields `unavailable`. Support flags OR across contributors.
 - Dark cells with valid DEM and native geometry emit `no-lift`. Heights stay in
   each dataset's datum (EGM2008 / model datum).
 
@@ -117,22 +117,24 @@ supplies fallback lift for unsupported valleys:
 reconstructs an environmental profile at each DEM cell from native donors
 ([methods.ts](../packages/contracts/src/methods.ts)):
 
-- Surface excess at each donor is $\delta_i = T_{2m,i} - E_i(h_i)$, transferred
-  with horizontal weights as $\delta_0 = \sum_i w_i \delta_i$. Parcel starts at
-  $E(h_f) + \delta_0$; surface temperature is $T_f = E_\mathrm{surface}(h_f) + \delta_0$
-  with damped below-ground depth $d_\mathrm{eff} = d / (1 + 2d/b)$ for bridge
-  bound $b$. Hydrostatic pressure uses mean virtual temperature.
-- Donor weight at height $z$ is $w_i \tau_i(z)$ normalized over validated
-  donors, where $\tau_i$ tapers linearly from `0` at $h_i - b$ to `1` at $h_i$
-  (giving continuous ceilings with DEM). Ground-supported weights $v_i$ use the
-  same taper at $h_f$ for relative humidity $RH_f = \sum_i v_i e_i / e_s(T_i)$
-  (using corrected $q$ from [column-input.ts](../packages/forecast/src/column-input.ts)),
-  $e_f = RH_f e_s(T_f)$, $q_f = \epsilon e_f / [p_f - (1 - \epsilon) e_f]$, and
-  heat fluxes.
-- [column.ts](../packages/soaring/src/column.ts) merges atmospheric heights,
-  native grounds, and 10 bridge knots per donor. A single-donor own-ground cell
-  matches the native solve. Unsupported ground cells fall back to same-frame
-  terrain clearance.
+- **Surface excess**: $\delta_i = T_{2m,i} - E_i(h_i)$ transfers with horizontal
+  weights as $\delta_0 = \sum_i w_i \delta_i$. Parcel starts at
+  $E(h_f) + \delta_0$; surface temperature is
+  $T_f = E_\mathrm{surface}(h_f) + \delta_0$ with damped below-ground depth
+  $d_\mathrm{eff} = d / (1 + 2d/b)$ for bridge bound $b$. Hydrostatic pressure
+  uses mean virtual temperature.
+- **Height weights**: donor $i$ carries $w_i \tau_i(z)$ normalized over
+  validated donors, where $\tau_i$ tapers linearly from `0` at $h_i - b$ to `1`
+  at $h_i$, keeping ceilings continuous with the DEM.
+- **Ground humidity & fluxes**: ground-supported weights $v_i$ apply the same
+  taper at $h_f$ to heat fluxes and relative humidity
+  $RH_f = \sum_i v_i e_i / e_s(T_i)$ (corrected $q$ from
+  [column-input.ts](../packages/forecast/src/column-input.ts)), giving
+  $e_f = RH_f e_s(T_f)$ and $q_f = \epsilon e_f / [p_f - (1 - \epsilon) e_f]$.
+- **Profile merge**: [column.ts](../packages/soaring/src/column.ts) merges
+  atmospheric heights, native grounds, and 10 bridge knots per donor. A
+  single-donor own-ground cell matches the native solve; unsupported ground
+  cells fall back to same-frame terrain clearance.
 - Background: [TopoSCALE](https://doi.org/10.5194/gmd-7-387-2014) and
   [mountain CBL review](https://doi.org/10.3389/feart.2015.00077). Memory
   accounting lives in [whole-domain/capacity.ts](../apps/batch/src/whole-domain/capacity.ts).
@@ -144,8 +146,9 @@ reconstructs an environmental profile at each DEM cell from native donors
   ignores zero-weight neighbors. When no-lift weights exceed 50%, returns public
   [no-lift values](data.md#layers-and-missing-values); otherwise interpolates
   bilinearly using stored MSL ground for no-lift contributors. Any
-  unavailable/outside contributor falls back to nearest cell. Star-rating uses
-  nearest cell; convergence treats no-lift as unevaluated.
+  unavailable/outside contributor falls back to nearest cell. Above-ground wind
+  renormalizes across valid above-ground donors near steep terrain. Star-rating
+  uses nearest cell; convergence treats no-lift as unevaluated.
 - **Storage & legacy tiles**: 5-byte cell records (`Float32` + 1-byte
   status/support flags from [layers.ts](../packages/contracts/src/layers.ts)) in
   $16 \times 16$ blocks with 1-cell halo
@@ -208,13 +211,15 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 ### Caps (lowest names the limiting factor)
 
-- **Wind** (low: 0–500 m AGL; near: 500 m AGL to ridge + 500 m; clear: above
-  that to usable top; v14 interpolates vector components at endpoints and
-  interior levels): eases as $w_*$ rises 1.5–3 m/s (full in flat terrain, none
-  near mountain ridges; clear wind eases halfway, full at 2,000 m above ridge).
+- **Wind** (v14 interpolates vector components at endpoints and interior levels):
+  - Bands: **low** (0–500 m AGL), **near** (500 m AGL to ridge + 500 m), and
+    **clear** (above near to usable top).
+  - Easing: relaxes as $w_*$ rises 1.5–3 m/s (full in flat terrain, none near
+    mountain ridges; clear wind eases at least halfway, and fully once usable
+    top reaches 2,000 m above ridge).
 - **Gusts**: 10 m gust minus interval-max excess (ICON `VMAX_10M`) and up to
-  8 km/h convective allowance (tapers out 24–36 km/h). Above 36 km/h reads raw
-  launch gust (1★ at 36 km/h, ½★ at 40 km/h).
+  8 km/h convective allowance (tapers out 24–36 km/h). From 36 km/h (`>= 36`),
+  reads raw launch gust (1★ at 36 km/h, ½★ at 40 km/h).
 - **Storms & spreading**: CAPE scaled by cumulus depth (`CAPE_ML` × 1.5);
   spreading uses cumulus depth and thermal-top RH.
 - **Low cloud**: low-cloud cover and `saturatedLayerM` weighted to blue/weak
@@ -229,10 +234,12 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 ### Hazards, night, and bit encoding
 
-- **Hazards** (0 stars, hatched): rain >= 1 mm/h, storms (deep Cu + CAPE + rain
-  or [storm bolt](#storm-bolts)), showers, source gust >= 44 km/h, low/near wind
-  >= 45 km/h (36 km/h full relief), clear wind >= 45 km/h (40 km/h full relief),
-  or 38 km/h in both low and upper bands.
+- **Hazards** (0 stars, hatched):
+  - Rain >= 1 mm/h, showers, or storms (deep Cu + CAPE + rain, or
+    [storm bolt](#storm-bolts)).
+  - Source gust >= 44 km/h.
+  - Wind: low/near >= 45 km/h (36 km/h full relief), clear >= 45 km/h (40 km/h
+    full relief), or >= 38 km/h in both low and upper bands.
 - **Spatial propagation**: storm/shower cells (excluding bolt-only cells) mark
   `storm-nearby` within 15 km and cap at 1★ within 30 km. Daylight no-lift cells
   within 12 km of a `wind-aloft` cell inherit `wind-aloft` if their own wind
@@ -241,11 +248,11 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 - **Daylight vs night**: stars require daylight across the flux interval and at
   valid time. Dark hours keep rain/storm/wind hazards and otherwise score 0★
   (`night`).
-- **`star-rating-reason` bit layout**: bits 0–4 `STAR_FACTORS` index; bits 5–7
-  flags (`storm-nearby` 1, `unstable` 2, `wet` 4); bits 8–11 checks from v8
-  (`wind-low` 1, `gusts` 2, `wind-aloft` 4, `wind-missing` 8); bit 12 from v13
-  (corroborated low-cloud cap < 3★). Zoomed-out tiles show the second-best star
-  value with hazard share in flag bits.
+- **`star-rating-reason` bitfield**: owned by
+  [star-rating.ts](../packages/soaring/src/star-rating.ts) (`STAR_FACTORS`
+  index, storm/unstable/wet flags, wind/gust checks from v8, corroborated
+  low-cloud bit from v13). Zoomed-out tiles show the second-best star value with
+  hazard share in flag bits.
 
 ## Storm bolts
 
@@ -262,9 +269,8 @@ marks thunderstorm-capable rain at any hour:
   `storm-level` sample layer (`native-storm-level-v1`). Preview thins bolts to
   one per 64 px (level 3 yellow diamond first, then wettest; min ground floor
   12–14 km; native cell >= 0.15 mm/h). Point views read `storm-level` via
-  [`assessHour`](../packages/client/src/client-assessment.ts) (point card text,
-  Meteogram icon, Windgram sky strip, Sounding corner, red launch ring, and map
-  readout). Bolts do not seed 15/30 km storm rings.
+  [`assessHour`](../packages/client/src/client-assessment.ts) (point card,
+  Meteogram, Windgram sky strip, Sounding, red launch ring, and map readout).
 
 ### GOES-19 GLM validation (summer 2026, US east of 105° W)
 
@@ -311,11 +317,11 @@ av-wrf, winter, and western US remain unscored.
 
 The Meteogram draws profile moisture decks capped by total and low cover.
 Because profiles stop near 400 hPa, high/mid cover comes from model bands
-(`cloud-cover-high`, `cloud-cover-mid`): GFS `HCDC` (> 350 hPa) and `MCDC`
-(642–350 hPa); ICON-EU/ICON `CLCH`/`CLCM` placed at `0.4` and `0.8` of surface
-pressure (terrain-following). RRFS (at its 256-shard cap), HRDPS, and WRF omit
-mid/high bands, so their mid/high cover stays unknown. Cumulus retains its own
-cover; weather symbols read total cover.
+(`cloud-cover-high`, `cloud-cover-mid`): GFS `HCDC` (above 350 hPa, `< 350 hPa`)
+and `MCDC` (642–350 hPa); ICON-EU/ICON `CLCH`/`CLCM` placed at `0.4` and `0.8`
+of surface pressure (terrain-following). RRFS (at its 256-shard cap), HRDPS, and
+WRF omit mid/high bands, so their mid/high cover stays unknown. Cumulus retains
+its own cover; weather symbols read total cover.
 
 ## Algorithm sources
 

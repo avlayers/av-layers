@@ -2,7 +2,8 @@
 
 Run staging and production operations via GitHub Actions on `main`. Concurrency
 locks scope per environment and model (`forecast-<env>-<model>`), so different
-models run in parallel while same-model builds serialize.
+models run in parallel while same-model builds serialize. For incident triage and
+recovery steps, see [runbook](runbook.md).
 
 ## Set up an environment
 
@@ -17,8 +18,8 @@ Configure repository secret `CLOUDFLARE_ACCOUNT_ID` and protected `staging` /
   `TERRAIN_CATALOG_REF` ([terrain data](#terrain-data)). Bucket names live in
   [wrangler.json](../apps/api/wrangler.json).
 
-Provision the R2 bucket, retention lock, lifecycle rules, and Pages project once
-per environment (repeat for production):
+Provision the R2 bucket (`r2.dev` disabled), retention lock, lifecycle rules,
+and Pages project once per environment (repeat for production):
 
 ```sh
 pnpm exec wrangler r2 bucket create windy-av-layer-staging
@@ -29,6 +30,9 @@ pnpm exec wrangler r2 bucket lifecycle add windy-av-layer-staging terrain-checkp
 pnpm exec wrangler pages project create windy-av-preview-staging --production-branch main
 ```
 
+- Prepare checks the existing bucket lock via the Cloudflare API before issuing
+  credentials and leaves the rule unchanged; keep it enabled through every build
+  and its retention.
 - `pnpm operations --help` lists each operation and required variables
   ([workflow-env.ts](../scripts/workflow-env.ts)); missing/invalid variables
   exit 2. Deploy, maintenance, and resumed forecasts also require `GH_TOKEN`.
@@ -39,23 +43,21 @@ pnpm exec wrangler pages project create windy-av-preview-staging --production-br
 
 [`apps/archive`](../apps/archive/README.md) writes immutable ledgers, rosters,
 point/profile extracts, and regional WRF grid archives to `windy-av-archive` and
-`windy-av-archive-staging` (`r2.dev` disabled). Configure scoped credentials
-(`R2_ARCHIVE_ACCESS_KEY_ID`, `R2_ARCHIVE_SECRET_ACCESS_KEY`: Read Only on live
+`windy-av-archive-staging` (`r2.dev` disabled; schemas in
+[data](data.md#historical-archive-format-windy-av-archive)). Configure
+`R2_ARCHIVE_ACCESS_KEY_ID` and `R2_ARCHIVE_SECRET_ACCESS_KEY` (Read Only on live
 bucket, Read & Write on archive bucket).
 
 [forecast-archive.yml](../.github/workflows/forecast-archive.yml) runs
 `run-cycle` at `:35` past each hour (or via `workflow_dispatch`) under
 `forecast-archive-<env>`:
 
-1. Drains `catalog/{model}/latest.json` segments and confirmation receipts.
-2. Persists content-addressed coordinate and attribution rosters (land probes,
-   optional `stations-active.json`, and launch catalog).
+1. Drains pointer activation segments and confirmation receipts.
+2. Persists coordinate and attribution rosters (land probes, optional
+   `stations-active.json`, launch catalog).
 3. Archives live unarchived builds (recoverable rolled-off builds first, then
-   `expiresAt` ascending) within a 35-minute soft budget: full planar-Zstd grids
-   for `wrf-zarr-v3` models, covered point forecasts (`whole-shard` <= 256 MiB,
-   coalesced ranges above), and optional native donor profiles.
-4. At or after `06:00 UTC` (or `compact-date`), compacts the previous UTC date
-   into Morton-sorted partitions.
+   `expiresAt` ascending) within a 35-minute soft budget.
+4. At or after `06:00 UTC` (or `compact-date`), compacts the previous UTC date.
 
 ## Publish a forecast
 
@@ -68,33 +70,35 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
 - **Dispatch**: [av-clock](https://github.com/avlayers/av-clock) dispatches
   production builds with `model` and `cycle` once upstream objects publish.
   `model=all` runs all upstream-reading models sequentially (WRF models arrive
-  via `repository_dispatch`; see [extensions](extensions.md#publish-an-external-cycle)).
-  Already-published cycles skip unless `-f allow-same-cycle=true`; pass
+  via `repository_dispatch`; see
+  [extensions](extensions.md#publish-an-external-cycle)). Already-published
+  cycles skip unless `-f allow-same-cycle=true`; pass
   `-f retain-full-artifacts=true` to keep full artifacts.
 - **Polling**: an explicit `cycle` waits up to 25 min for GFS/RRFS inventories
   or 40 min for ICON-EU/ICON/HRDPS sentinel objects. Without `cycle`, providers
   discover the latest complete run.
-- **Pipeline stages**:
-  1. `forecast-terrain` + `forecast-plan` (200 m timeout; terrain gets 90 m per
-     attempt, up to 3 transport retries). Prepares/validates R2 terrain, checks
-     deployed API `/healthz` manifest support and
-     [reader digest](../packages/contracts/src/reader-digest.ts) (12 × 5 s
-     retries), seals temporary R2 credentials (bound to bucket, model, build ID,
-     deadline), and freezes `plan.json` and coverage in `_control/` and the
-     bootstrap artifact.
-  2. `forecast-shard` (180 m timeout, parallel): builds frame groups within the
-     4 GiB planned working set / 8 GiB RSS budget
-     ([capacity.ts](../apps/batch/src/capacity.ts)). `parallelism.jobs` (84) is
-     the per-model `max-parallel` ceiling; GFS runs 40 map shards first, then 8
-     outlook shards.
-  3. `forecast` (`build-publish`, 180 m timeout): merges 24-frame scalar groups
-     ([serving-groups.ts](../apps/batch/src/serving-groups.ts), 4/2/1 lanes by
-     free disk), validates sealed receipts and freshness
-     ([publication.ts](../apps/batch/src/publication.ts)), runs a signed live
-     [candidate probe](../scripts/candidate-probe.ts) via a 1-minute private R2
-     grant, commits the pointer via compare-and-swap, confirms live serving
-     (auto-recovering the previous build if two fresh reads reproduce the same
-     content fault), and cleans up expired builds.
+- **Pipeline stages** (timeouts and concurrency live in
+  [forecast-model.yml](../.github/workflows/forecast-model.yml) and
+  [models.json](../packages/contracts/config/models.json)):
+  - **Terrain & plan** (`forecast-terrain`, `forecast-plan`): prepares/validates
+    R2 terrain, verifies deployed API `/healthz` manifest support and
+    [reader digest](../packages/contracts/src/reader-digest.ts), seals temporary
+    R2 credentials, and freezes `plan.json` and coverage in `_control/` and the
+    bootstrap artifact.
+  - **Shards** (`forecast-shard`, parallel): builds frame groups within the
+    4 GiB working-set / 8 GiB RSS budget
+    ([capacity.ts](../apps/batch/src/capacity.ts)). GFS schedules 40 map shards
+    first, then 8 outlook shards.
+  - **Publish** (`forecast` / `build-publish`): merges 24-frame scalar groups
+    ([serving-groups.ts](../apps/batch/src/serving-groups.ts)), validates
+    receipts and freshness ([publication.ts](../apps/batch/src/publication.ts)),
+    runs a signed live [candidate probe](../scripts/candidate-probe.ts) via a
+    1-minute private R2 grant, commits the pointer via compare-and-swap,
+    confirms live serving, and cleans up expired builds.
+  - **Auto-recovery**: if two fresh post-commit reads reproduce the same content
+    fault, the publisher restores the previous verified build while the pointer
+    ETag still matches. The workflow run stays failed after recovery; inspect
+    `serving.json` for both activations and recovery status.
 - **Retries & retention**: `gh run rerun <run_id> --failed` reuses completed
   shards and matching provenance within the 3-hour plan deadline. Builds retain
   for 2 days (`builds/` bucket lock); R2 expires `builds/` after 3 days and
@@ -110,7 +114,9 @@ read up to 12 hours per tile in one range
 ([wind-series.ts](../packages/contracts/src/wind-series.ts);
 `GET .../series/pack?order=plane` streams one plane across the window). It
 verifies digests, writes `index.json` last, and prunes older copies beyond the
-copied build and the newest other retained ID. Manual dispatch:
+copied build and the newest other retained ID. `series/` sits outside the
+`builds/` bucket lock and has no R2 lifecycle expiry, so this workflow is what
+removes old copies.
 
 ```sh
 gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
@@ -123,9 +129,10 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
 New builds publish `usable-lift-msl` and `usable-lift-agl` as `samples-only`
 with numeric `map-data` and zero `.pmtiles` archives. The API retains `/tiles/`
 and `legacyLiftDelivery` compatibility until expiring raster builds age out
-(`pnpm release:matrix`, #478). Devices without WebGL2 shader support fall back
-to [cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts)
-(3 consecutive failures show `Map can't draw on this device`). Worker logs emit
+(`pnpm release:matrix`, [#478](https://github.com/avlayers/av-layers/issues/478)).
+Devices without WebGL2 shader support fall back to
+[cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts) (3
+consecutive failures show `Map can't draw on this device`). Worker logs emit
 `lift-raster-fallback` once per page (`scope: device` or `cpu`, 10% production
 sampling).
 
@@ -139,9 +146,13 @@ gh workflow run forecast.yml --ref main -f environment=staging -f model=gfs \
 Downloads the compact forecast artifact (`plan.json`, coverage, terrain
 descriptor), verifies remote receipts, and commits the pointer within the
 original deadline (or completes serving/maintenance checks if already
-committed). If publication stopped on a
-[`readerDigest`](../packages/contracts/src/reader-digest.ts) mismatch, deploy
-the API from `main` first, then resume.
+committed).
+
+If publication stopped on a
+[`readerDigest`](../packages/contracts/src/reader-digest.ts) mismatch (which
+covers product config, planned grids, and descriptors, excluding manifest and
+artifact schemas), deploy the API from `main` first, then resume. Staging
+deploys only on manual dispatch.
 
 ## Deploy the API and clients
 
@@ -153,19 +164,23 @@ Pushes to `main` deploy production automatically. CI and deploys run on 4 vCPU
 x64 [RunsOn](https://runs-on.com) runners (x64 for pinned `rasterio 1.4.3`);
 fork/Dependabot PRs and forecast jobs run on `ubuntu-24.04`.
 
-Deploy sequence:
+Deploy sequence ([operations.ts](../scripts/operations.ts)):
 
-1. Runs CI, builds preview and API, and verifies production has one active
-   Worker version answering `/v1/catalog` before replacement.
-2. Deploys Worker, retries catalog/deployment ID propagation (~2 min), and
+1. Runs CI, builds preview and API, verifies production has one active Worker
+   version answering `/v1/catalog`, and runs Chromium checks of the candidate
+   shell against the previous API.
+2. Deploys the Worker, waits for catalog/deployment ID propagation (~2 min), and
    probes every available model's latest build, retained list, point,
    provenance, map-data, and front-cache hits (models without a servable build
-   log a warning; format mismatches warn; digest/identity faults fail deploy).
-3. Runs Chromium compatibility checks: candidate shell vs previous API, then
-   live shell vs new API (map + launch forecast).
+   or format mismatches warn; SHA-256 or `buildId` mismatches fail). On probe
+   failure, retries once after 30 s, then runs `wrangler rollback` (skipped on a
+   new environment).
+3. Runs Chromium checks of the live shell against the new API (map + launch
+   forecast).
 4. Promotes Pages and verifies deployment ID, revision, security headers, and
-   immutable assets. On failure, retries once after 30 s, then rolls back Pages
-   and runs `wrangler rollback` (skipping rollback on a new environment).
+   immutable assets. On Pages promotion failure, restores and verifies Pages
+   before rolling back the Worker; if Pages recovery is ambiguous or fails,
+   leaves the compatible Worker in place.
 
 Manual early withdrawal of a build also requires purging its tile path from
 [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
@@ -185,7 +200,9 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 
 - **Cleanup**: deletes unreferenced build prefixes whose newest object is >= 2
   days old (`cleanup-<env>-<model>` + `forecast-storage-<env>-<model>` locks so
-  cleanup never races active uploads).
+  cleanup never races active uploads). Storage errors preserve the pointer; a
+  missing latest manifest requires publication or verified rollback before
+  cleanup.
 
 ```sh
 gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
@@ -193,7 +210,7 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 ```
 
 - **Storage report**: measures retained/unreferenced builds by part and series
-  copies without deleting anything (`report-<env>-<model>` lock).
+  copies (`report-<env>-<model>` lock).
 
 ```sh
 gh workflow run maintenance.yml --ref main -f environment=production -f model=rrfs \
@@ -234,7 +251,8 @@ which verifies SHA-256 and tile counts against `manifest-v<format>.json`
 ([airspace-release.ts](../scripts/airspace-release.ts)), serves the two newest
 releases matching `TILE_FORMAT` at `/airspace/<tag>/`, and builds with
 `VITE_AIRSPACE=<newest>`. Deploy fails closed on missing/mismatched manifests
-and warns past 21 days. See
+and warns past 21 days. Publish a release built in the new `TILE_FORMAT` before
+deploying a format bump. See
 [airspace README](../apps/preview/src/features/airspace/README.md).
 
 ## Check a failure
@@ -253,22 +271,15 @@ Inspect uploaded receipt artifacts:
   exhaustion; 5xx or wrong build fails the run).
 - `maintenance.json`: cleanup or rollback outcome (runs after serving check).
 
-Hourly [health.yml](https://github.com/avlayers/av-layers/actions/workflows/health.yml)
-checks models enrolled in `monitoring.environments` (two at a time, 5 min cap)
-using `monitoring` thresholds (`warnings` like `outlook-missing` warn without
-failing). Correlate `forecast-stage`, `forecast-published`, and
-`forecast-failure` logs by model, build, run, and attempt (`phasesMs` breaks
-shard time into `acquireMs`, `deriveMs`, `packMs`, `renderMs`, `uploadMs`).
+Hourly [health.yml](../.github/workflows/health.yml) checks models enrolled in
+`monitoring.environments` (two at a time, 5 min cap) using `monitoring`
+thresholds (`warnings` like `outlook-missing` warn without failing). Correlate
+`forecast-stage`, `forecast-published`, and `forecast-failure` logs by model,
+build, run, and attempt (`phasesMs` splits shard time into `acquireMs`,
+`deriveMs`, `packMs`, `renderMs`, `uploadMs`).
 
-Recovery actions:
-
-- **Upstream lag, shrinking horizon, or expiry**: publish a newer cycle.
-- **Serving integrity**: check Worker deployment and R2 objects, or roll back to
-  a retained build.
-- **Publisher or maintenance failure**: inspect `publication.json`,
-  `failure.json`, and `maintenance.json`; resume or rerun `cleanup`.
-
-Re-verify:
+For incident recovery procedures, see [runbook](runbook.md). Re-verify after
+recovery:
 
 ```sh
 gh workflow run health.yml --ref main -f environment=staging -f model=gfs

@@ -6,8 +6,8 @@ reusable elevation arrays on target forecast grids.
 
 ## Import a dataset
 
-Run the **Global terrain** workflow on `main` for `staging` or `production`, or
-run the CLI steps:
+Run [terrain.yml](../../../../.github/workflows/terrain.yml) on `main` for
+`staging` or `production`, or run the CLI steps:
 
 ```sh
 pnpm terrain inventory --out output/terrain-inventory.json
@@ -34,10 +34,10 @@ pnpm terrain inspect --catalog-ref output/terrain-catalog-ref.json \
 ## Use in forecasts
 
 `forecast-terrain` prepares or validates packed DEM arrays in R2 from the pinned
-catalog. Its cache identity binds source data, fine grid, coverage, and
-preparation method (rekeying published arrays when only tile metadata changes).
+catalog. Its cache hash binds source data, fine grid, coverage, and preparation
+method (rekeying published arrays when only tile metadata changes).
 [prepare.ts](../whole-domain/prepare.ts) stages cached values in sparse coverage
-offset order inside the frozen plan; shards validate identities before weather
+offset order inside the frozen plan; shards verify digests before weather
 acquisition. Local forecast builds prepare missing caches on first use.
 
 Prepare a model locally and upload its arrays to R2 (run from a branch before
@@ -75,6 +75,8 @@ flowchart LR
   preparation and local shard staging.
 - [cli.ts](cli.ts) & [local-store.ts](local-store.ts): CLI entry point and
   filesystem storage backend.
+
+## Tests
 
 ```sh
 pnpm test apps/batch/src/terrain

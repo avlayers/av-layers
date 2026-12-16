@@ -2,13 +2,13 @@
 
 Forecast maps, point samples, and atmospheric profiles for GFS, ICON-EU, ICON
 (New Zealand), RRFS, HRDPS, and av-wrf. A batch pipeline builds immutable
-forecast files in R2; a Cloudflare Worker serves them to the map app and API
-clients.
+forecast files in R2; a Cloudflare Worker serves them to the web app
+([Windmark](https://www.windmark.app)) and API clients.
 
 Configured models live in [models.json](packages/contracts/config/models.json).
 Whole-domain terrain columns derive MSL and AGL lift
-([science](docs/science.md#terrain-columns)). Live apps and runs are listed in
-[deployments](docs/status.md).
+([science](docs/science.md#terrain-columns)). Live deployments and runs are
+listed in [deployments](docs/status.md).
 
 Coverage spans 55°S–65°N outside Russia, China, Antarctica, Greenland, and most
 of Africa (GFS includes South Africa, Namibia, Botswana, Lesotho, eSwatini,
@@ -16,8 +16,9 @@ Zimbabwe, Kenya, Tanzania, Morocco, Western Sahara, and Tunisia).
 
 ## For pilots
 
-Open [www.windmark.app](https://www.windmark.app) on phone or desktop; add it
-to the home screen to keep offline areas. File forecast misses with the
+Open [www.windmark.app](https://www.windmark.app) (the hosted AV Layers app) on
+phone or desktop; add it to the home screen to keep offline areas. Report
+forecast misses with the
 [forecast form](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
 and defects with the
 [bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
@@ -33,57 +34,38 @@ pnpm dev
 ```
 
 `pnpm dev` builds a synthetic forecast, seeds local R2 state, and starts the
-local API and preview map. To build a real forecast, see
-[local development](docs/development.md#build-a-real-forecast) and
-[terrain refinement](docs/development.md#terrain-refinement).
+local API and preview map. See
+[local development](docs/development.md#build-a-real-forecast) to build a real
+forecast.
 
 ## Development checks
 
-Complete [setup](docs/development.md#setup) in each new worktree.
+Complete [setup](docs/development.md#setup) in each new worktree:
 
 - `pnpm test`: unit tests.
-- `pnpm test:integration`: local `workerd` and slow build scenarios
-  (`*.integration.test.ts`).
-- `pnpm verify`: lint, workflow lint (`actionlint`), typecheck, unused code
-  (`knip`), `docs:check`, builds, and both test suites.
+- `pnpm test:integration`: local `workerd` and slow build scenarios.
+- `pnpm verify`: lint, workflow lint (`actionlint`), typecheck, `knip`,
+  `docs:check`, builds, and both test suites.
 
-For structural changes, compare against a checkout of `main`:
-
-- `pnpm api-golden --baseline ../main`: checks every API route.
-- `pnpm visual-check --baseline ../main --out output/visual`: compares map
-  screenshots across all themes.
-- `pnpm preview:screens`: compares preview chrome states against `origin/main`
-  pixel for pixel.
+See [tests and builds](docs/development.md#tests-and-builds) for browser smokes
+and structural comparison checks (`api-golden`, `visual-check`,
+`preview:screens`).
 
 ## Project layout
 
-See [architecture](docs/architecture.md#workspace-map) for detailed ownership.
+[Architecture](docs/architecture.md#workspace-map) owns the workspace map:
 
-- [apps/batch](apps/batch/README.md): weather source adapters and forecast builds.
-- [apps/api](apps/api/README.md): Cloudflare Worker serving manifests, map data,
-  and point samples.
-- [apps/preview](apps/preview/README.md): standalone MapLibre GL viewer and
-  launch pages.
-- [apps/archive](apps/archive/README.md): historical ledger drain, point/profile
-  extraction, and WRF grid archival.
-- [packages/contracts](packages/contracts/README.md): wire schemas, model/layer
-  definitions, grids, and palettes.
-- [packages/client](packages/client/README.md): pinned API requests, map
-  transport, and point series controllers.
-- [packages/forecast](packages/forecast/README.md): frame derivation, terrain
-  columns, grid sampling, and sample-pack layout.
-- [packages/solar](packages/solar/README.md): solar position, sunrise/sunset,
-  and grid daylight checks.
-- [packages/thermodynamics](packages/thermodynamics/README.md): dry-air
-  thermodynamics and parcel equations.
-- [packages/soaring](packages/soaring/README.md): thermal lift depth, updraft
-  velocity, convergence, and star ratings.
-- [packages/windgram](packages/windgram/README.md): Windgram, Sounding,
-  Meteogram, and route profile charts.
+- `apps/`: `batch` (source adapters and builds), `api` (Cloudflare Worker),
+  `preview` (MapLibre GL map and `/launches`), and `archive` (historical
+  extraction).
+- `packages/`: `contracts`, `client`, `forecast`, `solar`, `thermodynamics`,
+  `soaring`, and `windgram`.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md): workspace map, pipeline, and storage.
+- [Reference](docs/reference.md): generated CLI options, configured models,
+  layers, methods, and API routes.
 - [Data guide](docs/data.md): layers, units, coverage, time windows, and on-disk
   formats.
 - [Science](docs/science.md): lift, terrain columns, convergence, stars, storms,

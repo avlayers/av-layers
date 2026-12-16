@@ -66,8 +66,9 @@ push to `main`. Every device stops the worker, **deletes its offline packs**
 List the retained builds and read a build's last map hour:
 
 ```sh
-curl -s https://API/v1/models/gfs/runs
-curl -s https://API/v1/models/gfs/runs/BUILD_ID \
+api=https://windy-av-api-production.jdorrance.workers.dev
+curl -s "$api/v1/models/gfs/runs"
+curl -s "$api/v1/models/gfs/runs/BUILD_ID" \
   | jq -r '.frames[(.mapFrameCount // (.frames | length)) - 1].validTime'
 ```
 

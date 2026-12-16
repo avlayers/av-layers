@@ -1,4 +1,4 @@
-# API
+# `@av/api`
 
 Cloudflare Worker serving forecast catalogs, manifests, numeric map data, point
 samples, profiles, route packs, and legacy WebP tiles from R2.
@@ -42,37 +42,28 @@ curl -fsS --get \
   jq .
 ```
 
-## Endpoints and paging
+## Endpoints
 
-See the [OpenAPI spec](../../docs/reference/openapi.json) for full schemas and
-parameter bounds.
+Full schemas, limits, and query parameters live in the
+[OpenAPI spec](../../docs/reference/openapi.json).
 
 - **`/sample` & `/samples`**: evaluate coordinates (`points=lat,lon;...` in
-  order). Default to the first frame. `maxSampleValues` is 256
-  point × frame × field values; page longer series with `ApiClient.fieldSeries`.
+  order; defaults to the first frame). Page long series with
+  `ApiClient.fieldSeries`.
 - **`/profile`**: returns scalars, vertical levels, and `derived` soaring
   diagnostics for the nearest covered native cell (`cell`).
-- **`/route-pack` & `/route-packs`**: return route layers for 16 × 16 route-grid
-  blocks over one local day ([route-pack.ts](../../packages/contracts/src/route-pack.ts)).
+- **`/route-pack` & `/route-packs`**: return route-grid blocks for one local day
+  ([route-pack.ts](../../packages/contracts/src/route-pack.ts)).
 - **`/data-layout`, `/data/:frame`, `/data/:frame/:kind/:tile`**: serve binary
   numeric map-data descriptors and chunks ([data guide](../../docs/data.md#numeric-wind-map-data)).
 - **`/provenance`**: returns the run frame index; `?frame=f001` selects one
   verified upstream receipt.
 
-## Caching and compatibility
-
-- **Edge caching**: Workers Cache serves immutable map-data, series, route-pack,
-  and legacy tile hits before Worker execution through build expiry. Discovery
-  routes (`/v1/catalog`, `latest`, retained runs) carry ETags and short TTLs
-  within the [pointer freshness budget](../../docs/serving-budgets.md); health
-  and errors use `no-store`.
-- **Retained builds**: each build keeps the layer labels, attribution, and
-  coverage description it was published with. The
-  [retained-writer corpus](../../tests/fixtures/retained-writers/README.md)
-  verifies compatibility across prior releases before deploy.
-- **Metrics**: set `AV_REQUEST_METRICS=true` for structured route, status, and
-  R2 counter logs. Cache and memory limits live in
-  [serving budgets](../../docs/serving-budgets.md).
+Caching, TTLs, memory limits, and `AV_REQUEST_METRICS` live in
+[serving budgets](../../docs/serving-budgets.md). Retained builds keep their
+published layer labels, attribution, and coverage description; the
+[retained-writer corpus](../../tests/fixtures/retained-writers/README.md)
+verifies backward compatibility before deploy.
 
 ## Errors
 
@@ -93,6 +84,5 @@ Errors return `application/problem+json` with `title` set to a stable code:
 - [src/openapi.ts](src/openapi.ts): OpenAPI generator (`pnpm docs:generate`).
 - [src/resources.ts](src/resources.ts): concurrency, memory, and cache limits.
 - [wrangler.json](wrangler.json): bindings and environments (`--env staging` /
-  `--env production`; top-level serves local dev and tests).
-
-See [operations](../../docs/operations.md) and [data](../../docs/data.md).
+  `--env production`; top-level serves local dev and tests; see
+  [operations](../../docs/operations.md#deploy-the-api-and-clients)).

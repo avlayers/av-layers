@@ -28,11 +28,13 @@ disposePointWindgram(pointBody);
 
 ## Module layout
 
-- **Panel & conversion**: [`point-windgram.ts`](src/point-windgram.ts) manages
-  panel lifecycle (shows sampled AGL/MSL lift while profiles load; follows the
-  selected hour); [`scalar-point.ts`](src/scalar-point.ts) renders builds
-  without native profiles; [`from-av-profile.ts`](src/from-av-profile.ts)
-  converts validated frames into a site forecast.
+- **Panel & conversion**:
+  - [`point-windgram.ts`](src/point-windgram.ts): panel lifecycle; displays
+    sampled AGL/MSL lift while profiles load and follows the selected hour.
+  - [`scalar-point.ts`](src/scalar-point.ts): fallback chart for builds without
+    native profiles.
+  - [`from-av-profile.ts`](src/from-av-profile.ts): converts validated frames
+    into a site forecast.
 - **Scenes**: [`windgram-view.ts`](src/windgram-view.ts) builds one day;
   [`windgram-stitched.ts`](src/windgram-stitched.ts) joins cached
   [day panels](src/windgram-stitched-panel.ts).

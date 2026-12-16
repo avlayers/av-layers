@@ -84,13 +84,8 @@ in each build manifest. See [science](science.md) for equations.
 - **Artifacts**: v5 manifests assign each layer to a native or fine surface with
   sparse coverage (output cells plus 1-cell interpolation halo), bounded sample
   shards, numeric `map-data`, provenance, and expiry ([data](data.md#on-disk-format)).
-- **Lift delivery**: new builds publish `usable-lift-msl` and `usable-lift-agl`
-  as `samples-only` with numeric `map-data` and zero `.pmtiles` archives
-  ([operations](operations.md#lift-map-delivery),
-  [frames.ts](../apps/batch/src/whole-domain/frames.ts)). The preview renders
-  `map-data` on WebGL2 with a CPU fallback. `apps/api` and `apps/preview` retain
-  `/tiles/` and `PMTiles` compatibility for expiring raster builds
-  ([#478](https://github.com/avlayers/av-layers/issues/478), `pnpm release:matrix`).
+- **Lift delivery**: new builds publish lift via numeric `map-data` (see
+  [operations](operations.md#lift-map-delivery) for legacy raster retirement).
 - **Publication**: [apps/batch](../apps/batch/README.md) verifies all objects
   and receipts, commits the model's latest-build pointer with compare-and-swap
   under per-environment/model concurrency locks, and verifies live API serving
@@ -100,37 +95,16 @@ in each build manifest. See [science](science.md) for equations.
 
 [Terrain inputs](../apps/batch/src/terrain/README.md) import Copernicus GLO-90
 COGs into an immutable global R2 catalog and prepare reusable sparse DEM arrays
-per model grid before forecast planning.
-
-```mermaid
-flowchart LR
-  dem[Native DEM] --> ingest[One-time verified import]
-  ingest --> terrain[Immutable terrain namespace]
-  terrain --> prepare[forecast-terrain: bounded grid preparation]
-  domain[Model grid and sparse coverage] --> prepare
-  prepare --> inputs[Reusable R2 arrays and coverage]
-  inputs --> plan[Validate cache and freeze build-plan inputs]
-  plan --> workers[Local load once per shard]
-  weather[Normalized native columns] --> columns[Terrain columns]
-  workers --> columns
-  weather --> clearance[Terrain-clearance fallback]
-  workers --> clearance
-  clearance --> columns
-  columns --> agl[Fine MSL/AGL pack and numeric map-data]
-```
-
-[prepare.ts](../apps/batch/src/whole-domain/prepare.ts) freezes sparse coverage
-and packed DEM identities in the build plan; local builds prepare missing
-terrain on demand. [`@av/forecast/refinement`](../packages/forecast/src/refinement.ts)
-reconstructs native columns over prepared DEMs with same-frame terrain-clearance
-fallback ([science](science.md#terrain-columns)).
+per model grid. [prepare.ts](../apps/batch/src/whole-domain/prepare.ts) freezes
+sparse coverage and DEM hashes in the build plan;
+[`@av/forecast/refinement`](../packages/forecast/src/refinement.ts) reconstructs
+native columns over those DEMs ([science](science.md#terrain-columns)).
 
 ## Serving and clients
 
-Workers Cache serves immutable map-data, series, route-pack, and legacy tile
-hits before Worker execution. Misses validate the build and read R2 with
-coalesced bounded reads ([serving budgets](serving-budgets.md)).
-[wrangler.json](../apps/api/wrangler.json) configures bindings.
+[apps/api](../apps/api/README.md) serves immutable build assets through Workers
+Cache and reads R2 on misses within [serving budgets](serving-budgets.md)
+([wrangler.json](../apps/api/wrangler.json)).
 
 Clients pin a `buildId`, read layer/frame descriptors from the manifest via
 [`@av/client`](../packages/client/README.md), and use

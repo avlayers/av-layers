@@ -4,7 +4,7 @@ Frozen publications from prior source revisions that test backward compatibility
 of the Worker and client before deployment.
 
 ```sh
-pnpm exec vitest run --project unit apps/api/test/retained-writers.test.ts
+pnpm test apps/api/test/retained-writers.test.ts
 ```
 
 ## Corpus

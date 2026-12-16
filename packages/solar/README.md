@@ -3,8 +3,6 @@
 NOAA-style solar position, sunrise/sunset times, top-of-atmosphere flux factor,
 and grid daylight testers.
 
-## Usage
-
 ```ts
 import { solarPosition } from '@av/solar';
 

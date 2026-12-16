@@ -1,7 +1,7 @@
 # Extending the project
 
-Follow [development](development.md) for setup and
-[architecture](architecture.md) for package ownership.
+How to add models, source adapters, scalar layers, grids, format versions, and
+external cycle dispatches.
 
 ## Configure a model
 

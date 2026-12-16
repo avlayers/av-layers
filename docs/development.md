@@ -1,8 +1,7 @@
 # Development
 
-Run commands from the repository root. See [deployments](status.md) for live
-applications and [architecture](architecture.md#workspace-map) for workspace
-layout.
+Local setup, fixture preview, real forecast builds, test suites, and
+troubleshooting. Run all commands from the repository root.
 
 ## Setup
 
@@ -91,23 +90,35 @@ assets; omit `--terrain-store-dir` to read R2 with
 pnpm test
 pnpm test:integration
 pnpm smoke:wind --fixture
+pnpm smoke:lift-map
 pnpm smoke:packs
 pnpm verify
 ```
 
 - `pnpm test`: unit tests (accepts path filters).
 - `pnpm test:integration`: local `workerd` and slow build scenarios.
-- `pnpm smoke:wind --fixture`: runs headless Chromium checks across trails,
-  barbs, heights, units, time changes, and mobile/desktop viewports (pass
-  `--url http://127.0.0.1:5173` for a running server).
+- `pnpm smoke:wind --fixture`: headless Chromium checks across trails, barbs,
+  heights, units, time changes, and mobile/desktop viewports (`--url
+  http://127.0.0.1:5173` targets a running server).
+- `pnpm smoke:lift-map`: browser check verifying GPU/CPU lift-map colouring.
 - `pnpm smoke:packs`: builds preview against the fixture and verifies offline
-  packs, offline rendering, warm-reload parity, and the `/sw-off.json` kill
-  switch in Chromium.
+  packs, offline rendering, warm-reload parity, and `/sw-off.json` kill switch.
 - `pnpm pack:size --bbox west,south,east,north`: measures production pack size
   per model.
-- `pnpm verify`: runs lint, workflow lint (pinned
+- `pnpm health` / `pnpm windgram:example`: runs the live API health probe /
+  generates a Windgram example SVG.
+- `pnpm verify:ci`: lint, workflow lint (pinned
   [actionlint](../scripts/actionlint.json) in `.tools/`), typecheck, `knip`,
-  `docs:check`, builds, and both test suites.
+  `docs:check`, builds, unit tests, and `git diff --check`. `pnpm verify` adds
+  `pnpm test:integration`.
+
+For structural changes, compare against a checkout of `main`:
+
+- `pnpm api-golden --baseline ../main`: checks every API route.
+- `pnpm visual-check --baseline ../main --out output/visual`: compares map
+  screenshots across all themes.
+- `pnpm preview:screens`: compares preview chrome states against `origin/main`
+  pixel for pixel.
 
 After editing API schemas, product configs, or CLI flags, regenerate reference
 docs:

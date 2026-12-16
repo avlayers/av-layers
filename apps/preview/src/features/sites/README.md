@@ -28,7 +28,7 @@ While wind is on, launches with wind sectors evaluate the displayed hour via
 
 - **Green disc**: good direction, finite gust under 30 km/h, valid wind aloft,
   and clear weather checks.
-- **Green ring**: possible or terrain-estimated direction, or gust 30–35 km/h.
+- **Green ring**: possible or terrain-estimated direction, or `30 <= gust < 36` km/h.
 - **Faded**: tailwind, strong wind, gust >= 36 km/h, rough air aloft, or lee
   750 m up.
 - **Red `!` disc**: known hazard. **Broken `?` ring**: incomplete weather.
@@ -36,9 +36,10 @@ While wind is on, launches with wind sectors evaluate the displayed hour via
 
 Where a build publishes `wind-gust-10m` map data,
 [launch-gust.ts](launch-gust.ts) reads native gust cells at the top of each
-storage step (2 MiB cache; 2.5 s wait after wind, 8 s max) so map marks stay as
-conservative as batch checks. [site-hazards.ts](site-hazards.ts) batches visible
-launches nearest the map center after camera settle.
+storage step (2.5 s wait after wind, 8 s max; cache budget in
+[serving budgets](../../../../../docs/serving-budgets.md#browser-client-budgets))
+so map marks stay as conservative as batch checks. [site-hazards.ts](site-hazards.ts)
+batches visible launches nearest the map center after camera settle.
 
 ## Search and saved places
 

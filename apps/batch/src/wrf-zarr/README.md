@@ -33,7 +33,7 @@ reads `latest.json`. See [local development](../../../../docs/development.md#wrf
 Manual staging dispatch with the receipt's `publish_origin_utc`:
 
 ```sh
-gh workflow run Forecast --ref main -f model=av-wrf \
+gh workflow run forecast.yml --ref main -f model=av-wrf \
   -f cycle=2026-11-13T00:00:00Z -f environment=staging
 ```
 
