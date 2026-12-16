@@ -140,7 +140,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
-    surfaceLclM: diagnostic.surfaceLclM, mixedLayerLclM: diagnostic.mixedLayerLclM, saturatedLayerM: diagnostic.saturatedLayerM,
+    surfaceLclM: diagnostic.surfaceLclM, mixedLayerLclM: diagnostic.mixedLayerLclM, saturatedLayerM: diagnostic.saturatedLayerM, saturatedDeckM: diagnostic.saturatedDeckM,
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
@@ -150,7 +150,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     clearWindMps: clear.speed, clearHazardWindMps: clearHazard.speed,
     windProfileMissing: !lowTop.complete || !near.complete || !clear.complete || !clearHazard.complete,
     clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
-    capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
+    capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct'), cloudCoverTotalPercent: aux('cloud-cover-total', 'cloudTotalPct')
   };
 }
 

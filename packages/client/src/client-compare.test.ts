@@ -318,7 +318,7 @@ it('requires a complete, non-hazard assessment for strongestClimb and strongestH
   const day = '2026-12-01';
   const baseAssessment: HourAssessment = {
     status: 'valid', stars: 4, factor: 'climb', limit: 'climb',
-    hazards: [], advisories: [], missing: [], windChecks: 'read', lowCloud: false,
+    hazards: [], advisories: [], missing: [], windChecks: 'read', lowCloud: false, boundaryIncomplete: false, hazardInputs: 'unknown',
     gust: { state: 'value', kmh: 18 }, rain: { state: 'value', mmPerHour: 0 }, cape: { state: 'value', jkg: 100 }, stormLevel: { kind: 'level', level: 0 }
   };
   const makeRow = (model: 'gfs' | 'icon-eu' | 'icon' | 'rrfs', climbMps: number, assessment?: HourAssessment | null): ModelDaysRow => ({

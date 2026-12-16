@@ -218,15 +218,21 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
     mountain ridges; clear wind eases at least halfway, and fully once usable
     top reaches 2,000 m above ridge).
 - **Gusts**: 10 m gust minus interval-max excess (ICON `VMAX_10M`) and up to
-  8 km/h convective allowance (tapers out 24–36 km/h). From 36 km/h (`>= 36`),
-  reads raw launch gust (1★ at 36 km/h, ½★ at 40 km/h).
+  8 km/h convective allowance; both taper out linearly over 24–36 km/h on raw
+  gust. From 36 km/h (`>= 36`), reads raw launch gust (1★ at 36 km/h, ½★ at
+  40 km/h, hazard at 44 km/h).
 - **Storms & spreading**: CAPE scaled by cumulus depth (`CAPE_ML` × 1.5);
   spreading uses cumulus depth and thermal-top RH.
 - **Low cloud**: low-cloud cover and `saturatedLayerM` weighted to blue/weak
   hours (when corroborated, also caps strong thermals; fixed-pressure `LCDC`
   ramps out over 50 hPa to 642 hPa in
   [`lowCloudBandTop`](../packages/contracts/src/layers.ts),
-  [`starRatingModel`](../packages/forecast/src/star-rating.ts)).
+  [`starRatingModel`](../packages/forecast/src/star-rating.ts)). Bit 12
+  (`STAR_CHECK_LOW_CLOUD`, v15) flags decks below
+  $\min(\text{usableLiftTop}, \text{terrain} + 1{,}500\ \mathrm{m})$ with
+  corroborated low cover $\ge 75\%$ or, when low cover is unconfirmed (HRDPS),
+  total cover $\ge 85\%$ and $\ge 2$ consecutive near-saturated levels (or
+  depth $\ge 150\ \mathrm{m}$).
 - **Rain**: on grids $\le 4.5\ \mathrm{km}$, uses wettest cell within 5 km +
   adjacent cells.
 - **Missing inputs**: missing CAPE, gust, rain, or incomplete wind profile caps
@@ -250,8 +256,9 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
   (`night`).
 - **`star-rating-reason` bitfield**: owned by
   [star-rating.ts](../packages/soaring/src/star-rating.ts) (`STAR_FACTORS`
-  index, storm/unstable/wet flags, wind/gust checks from v8, corroborated
-  low-cloud bit from v13). Zoomed-out tiles show the second-best star value with
+  index, storm/unstable/wet flags, wind/gust checks from v8, low-cloud deck bit
+  12 from v13/v15, 15 km boundary-incomplete bit 13 and hazard-input-missing
+  bit 14 from v15). Zoomed-out tiles show the second-best star value with
   hazard share in flag bits.
 
 ## Storm bolts

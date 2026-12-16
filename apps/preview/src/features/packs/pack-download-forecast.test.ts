@@ -232,7 +232,7 @@ async function expectColdRead(caches: CacheStorage, manifest: ReturnType<typeof 
   const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
   try {
     const child = { ...fixtureBuild(), manifest: { ...manifest, source: { ...manifest.source, forcingModel: 'gfs' } } };
-    const unknown = { model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, gustType: '', assessment: null };
+    const unknown = { model: 'GFS', child: 'WRF', state: 'unknown' as const, cycle: null, forcing: null, exactForcing: false, gustType: '', assessment: null };
     const point = { ...at, validMs: Date.parse(manifest.frames[0]!.validTime) };
     const read = await fromPack(child, [point, { ...point, lat: 46 }, { ...point, validMs: point.validMs + 1 }], [unknown, unknown, unknown], live);
     expect(read[0]?.assessment?.rain.state).toBe('value');

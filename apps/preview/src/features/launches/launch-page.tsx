@@ -2,6 +2,8 @@ import '../point/point-card.css';
 import {
   ForecastClient,
   AUTO_MODEL_ID,
+  assessHour,
+  checkedHour,
   formatAltitude,
   formatClimbRate,
   formatRunAge,
@@ -12,7 +14,6 @@ import {
   isGoneRun,
   lateRun,
   pointCardValues,
-  pointHourStars,
   PointSeriesController,
   rankCatalogModels,
   resolveAutoBuild,
@@ -48,7 +49,7 @@ import { online } from '../../platform/network';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, hazardCue, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, gustWindowLabel, hazardCue, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { hasPacks, packsSupported } from '../packs/pack-flag';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
@@ -371,6 +372,7 @@ export function LaunchPage({
   const [canSnapTol, setCanSnapTol] = useState(false);
   const [hasSounding, setHasSounding] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [parentClearKey, setParentClearKey] = useState('');
 
   const content = useRef<HTMLElement>(null);
   function onNavigate(url: string) {
@@ -950,12 +952,16 @@ export function LaunchPage({
   );
   const pointHours: readonly PointHour[] = useMemo(() => {
     if (!series || !build) return [];
-    return series.frames.map(frame => ({
-      id: frame.id,
-      validMs: Date.parse(frame.validTime),
-      stars: pointHourStars(frame),
-      stepMs: frameStepMs(build.manifest, frame)
-    }));
+    return series.frames.map(frame => {
+      const assessed = assessHour(frame, build);
+      return {
+        id: frame.id,
+        validMs: Date.parse(frame.validTime),
+        stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
+        stepMs: frameStepMs(build.manifest, frame),
+        unchecked: checkedHour(assessed) !== 'clear'
+      };
+    });
   }, [build, series]);
 
   const dates = useMemo(() => {
@@ -971,24 +977,50 @@ export function LaunchPage({
   const availableDays = [...dates.keys()];
   const activeDayKey = validMs !== null ? zoneDateKey(validMs, timeZone) : null;
   const daySummaries = useMemo(() => {
-    const map = new Map<string, { peak: PointHour['stars']; bestFrameId: string | null; received: number; expected: number }>();
+    type Acc = {
+      checkedPeak: number | null; checkedBestId: string | null;
+      uncheckedPeak: number | null; uncheckedBestId: string | null;
+      hasHazard: boolean; received: number; expected: number;
+    };
+    const acc = new Map<string, Acc>();
+    const map = new Map<string, { peak: PointHour['stars']; bestFrameId: string | null; peakUnchecked: boolean; received: number; expected: number }>();
     if (!build) return map;
     for (const [day, date] of dates) {
-      map.set(day, { peak: null, bestFrameId: null, received: 0, expected: expectedDaylight(date, build) });
+      acc.set(day, { checkedPeak: null, checkedBestId: null, uncheckedPeak: null, uncheckedBestId: null, hasHazard: false, received: 0, expected: expectedDaylight(date, build) });
     }
     for (const hour of pointHours) {
       const day = zoneDateKey(hour.validMs, timeZone);
-      const cur = map.get(day);
+      const cur = acc.get(day);
       if (!cur || !dates.get(day)?.daylight(hour.validMs)) continue;
       cur.received++;
-      if (typeof hour.stars === 'number' && (typeof cur.peak !== 'number' || hour.stars > cur.peak)) {
-        cur.peak = hour.stars;
-        if (hour.stars >= 0.5) cur.bestFrameId = hour.id;
-      } else if (cur.peak === null && hour.stars === 'hazard') cur.peak = 'hazard';
+      if (typeof hour.stars === 'number') {
+        if (!hour.unchecked) {
+          if (cur.checkedPeak === null || hour.stars > cur.checkedPeak) {
+            cur.checkedPeak = hour.stars;
+            if (hour.stars >= 0.5) cur.checkedBestId = hour.id;
+          }
+        } else if (cur.uncheckedPeak === null || hour.stars > cur.uncheckedPeak) {
+          cur.uncheckedPeak = hour.stars;
+          if (hour.stars >= 0.5) cur.uncheckedBestId = hour.id;
+        }
+      } else if (hour.stars === 'hazard') {
+        cur.hasHazard = true;
+      }
+    }
+    for (const [day, cur] of acc) {
+      const useChecked = cur.checkedBestId !== null || (cur.checkedPeak !== null && cur.uncheckedBestId === null);
+      const peakUnchecked = !useChecked && cur.uncheckedPeak !== null;
+      const peak: PointHour['stars'] = useChecked ? cur.checkedPeak : cur.uncheckedPeak !== null ? cur.uncheckedPeak : cur.hasHazard ? 'hazard' : null;
+      const bestFrameId = useChecked ? cur.checkedBestId : cur.uncheckedBestId;
+      map.set(day, { peak, bestFrameId, peakUnchecked, received: cur.received, expected: cur.expected });
     }
     return map;
   }, [build, dates, pointHours, timeZone]);
-  const activeDayPeakId = activeDayKey ? daySummaries.get(activeDayKey)?.bestFrameId : null;
+  const activeDaySummary = activeDayKey ? daySummaries.get(activeDayKey) : undefined;
+  const activeDayPeakId = activeDaySummary?.bestFrameId ?? null;
+  const activeDayPeakUnchecked = activeDaySummary?.peakUnchecked ?? false;
+  const parentCheckKey = build?.manifest.source?.forcingModel && validMs != null && selectedFrame && site
+    ? `${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}` : '';
   const sun = activeDayKey ? dates.get(activeDayKey)?.sun : null;
   const daylightStamp = sun ? `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}` : null;
 
@@ -1264,10 +1296,11 @@ export function LaunchPage({
                 <div class="launch-summary-metrics">
                   <div class="launch-summary-hour">
                     <span>{hourStamp}</span>
-                    {build?.manifest.source?.forcingModel && validMs != null && selectedFrame ?
-                      <ParentCheck request={{ api, child: build, point: site, validMs, cold: loadHeld }} stars={hour.stars} units={units}
-                        key={`${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}`} /> : null}
+                    {parentCheckKey ?
+                      <ParentCheck request={{ api, child: build!, point: site, validMs: validMs!, cold: loadHeld }} stars={hour.stars} units={units}
+                        onClear={clear => setParentClearKey(clear ? parentCheckKey : '')} key={parentCheckKey} /> : null}
                     {verdict}
+                    {hour.stars?.boundaryIncomplete && !(parentCheckKey && parentClearKey === parentCheckKey) ? <EdgeBadge /> : null}
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
                   <div class="launch-kpi-grid">
@@ -1417,7 +1450,8 @@ export function LaunchPage({
               <span class="launch-dock-hour">{hourStamp}</span>
               {verdict}
               {activeDayPeakId && activeDayPeakId !== frameId ? (
-                <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => selectFrame(activeDayPeakId)}>
+                <button type="button" class="launch-peak-btn" data-unchecked={activeDayPeakUnchecked ? '' : undefined}
+                  title={activeDayPeakUnchecked ? 'Jump to unchecked peak' : 'Jump to peak hour'} onClick={() => selectFrame(activeDayPeakId)}>
                   Peak
                 </button>
               ) : null}
@@ -1427,13 +1461,14 @@ export function LaunchPage({
                 const summary = daySummaries.get(day);
                 const count = summary && summary.received < summary.expected ? `${summary.received}/${summary.expected}` : null;
                 const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
-                const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★` : null;
+                const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★${summary.peakUnchecked ? '?' : ''}` : null;
                 return (
                   <button
                     key={day}
                     type="button"
                     class="launch-day-btn"
                     data-partial={count ? '' : undefined}
+                    data-unchecked={summary?.peakUnchecked ? '' : undefined}
                     title={summary && summary.expected ? `${summary.received}/${summary.expected} frames` : undefined}
                     aria-pressed={day === activeDayKey ? 'true' : 'false'}
                     onClick={() => deckRef.current?.selectDay(day)}

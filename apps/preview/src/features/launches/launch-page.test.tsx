@@ -2778,6 +2778,42 @@ describe('LaunchPage Peak shortcut', () => {
     expect(host.querySelector('section.launch-summary')?.textContent).toContain('1★');
     expect(host.querySelector('button.launch-peak-btn')).toBeNull();
   });
+
+  it('excludes unchecked hours from DayStrip windows and prefers checked hours for Peak (#577)', async () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const morningFrame = build.manifest.frames.find(f => f.id === 'f009')!;
+    const uncheckedNoon = build.manifest.frames.find(f => f.id === 'f012')!;
+    const checkedAfternoon = build.manifest.frames.find(f => f.id === 'f015')!;
+    const completeRaw = { 'wind-gust-10m': 4, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+    const frames = build.manifest.frames.map(f => {
+      if (f.id === uncheckedNoon.id) {
+        // 3★ hour with missing wind-profile check bit (STAR_CHECK_WIND_PROFILE_MISSING = 8 << 8 = 2048): unchecked!
+        const base = starHour(3, 'climb', 0, completeRaw);
+        return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd,
+          layers: { ...base.layers, 'star-rating-reason': { status: 'valid', value: (base.layers['star-rating-reason']!.value as number) | (8 << 8), support: 0, interpolated: false, surfaceId: 'gfs-native' } } };
+      }
+      if (f.id === checkedAfternoon.id) {
+        const base = starHour(2, 'climb', 0, completeRaw);
+        return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd };
+      }
+      const base = starHour(1, 'climb', 0, completeRaw);
+      return { ...base, id: f.id, validTime: f.validTime, intervalStart: f.intervalStart, intervalEnd: f.intervalEnd };
+    });
+    const series: PointSeries = { model: 'gfs', buildId: build.manifest.buildId, point: { lat: SITE.lat, lon: SITE.lon }, siteTerrain: 1200, frames } as unknown as PointSeries;
+
+    mountWithSeries(build, series, morningFrame.validTime);
+    await flushEffects();
+
+    // Unchecked 3★ noon must NOT create a green DayStrip window.
+    expect(host.querySelectorAll('.point-day-window')).toHaveLength(0);
+    // Peak prefers checked 2★ afternoon over unchecked 3★ noon.
+    const peakBtn = host.querySelector<HTMLButtonElement>('button.launch-peak-btn')!;
+    expect(peakBtn.hasAttribute('data-unchecked')).toBe(false);
+    peakBtn.click();
+    await flushEffects();
+    const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href');
+    expect(new URL(mapHref!, win.location.origin).searchParams.get('t')).toBe(checkedAfternoon.validTime);
+  });
 });
 
 describe('LaunchPage selected hour', () => {

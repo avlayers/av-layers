@@ -25,7 +25,8 @@ async function pack(f: ReturnType<typeof fixture>, block: string, day = 0, versi
 async function samples(f: ReturnType<typeof fixture>, points: readonly { lat: number; lon: number }[], frame: string) {
   const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/samples?points=${points.map(p => `${p.lat},${p.lon}`).join(';')}&frame=${frame}&layers=${ROUTE_LAYERS.join(',')}`);
   const response = await serveSamples(new Request(url), f.bucket, ctx, f.manifest, url);
-  return multiPointSampleResponseSchema.parse(await response.json()).points.map(({ sample }) => routeSampleValues(sample.frames[0]!));
+  const pinned = { manifest: f.manifest, templates: {}, expiresAtMs: Date.parse(f.manifest.expiresAt) };
+  return multiPointSampleResponseSchema.parse(await response.json()).points.map(({ sample }) => routeSampleValues(sample.frames[0]!, pinned));
 }
 
 describe('route packs', () => {

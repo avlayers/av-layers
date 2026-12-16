@@ -12,7 +12,7 @@ import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { aboveLaunch, AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
@@ -179,6 +179,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const cue = stars ? hazardCue(stars, values, units) : null;
   const cueKey = open && !failed ? `${validMs}${place}${stars?.text}` : '';
   const [cueAt, setCueAt] = useState('');
+  const [parentClearKey, setParentClearKey] = useState('');
+  const parentKey = open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent
+    ? `${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}` : '';
   const cueOpen = !!cueKey && cueAt === cueKey;
   const summaryRef = useRef<HTMLElement>(null);
   const openChart = () => { setCueAt(''); commands.pointAction('windgram'); };
@@ -301,8 +304,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
             <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>
               {open && values && validMs !== null && child?.manifest.source?.forcingModel && point.parent &&
                 <ParentCheck request={{ ...point.parent, child, validMs, cold: loadHeld }} stars={stars} units={units}
-                  key={`${child.manifest.buildId}/${point.parent.point.lat}/${point.parent.point.lon}/${validMs}`} />}
+                  onClear={clear => setParentClearKey(clear ? parentKey : '')} key={parentKey} />}
               <Verdict stars={stars} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
+              {stars?.boundaryIncomplete && !(parentKey && parentClearKey === parentKey) ? <EdgeBadge /> : null}
               {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openChart} /> : null}
             </div>
           </div>
