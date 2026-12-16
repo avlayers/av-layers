@@ -618,6 +618,13 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
       readonly u10: number;
       readonly v10: number;
     };
+    /** Ground-truth headline values derived from `/sample` (not `/profile` and never vacuous). */
+    readonly expected: {
+      readonly climbMps: number | null;
+      readonly liftMslM: number | null;
+      readonly cloudBase: boolean;
+      readonly noLift: boolean;
+    };
   }
 
   const cell = (v: number | null, status: FrameSampleLayer['status'] = 'valid', support = 0, interpolated = true, surfaceId = 'native'): FrameSampleLayer =>
@@ -650,7 +657,8 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
         wStar: cell(thermalVelocityForNetClimb(2.26), 'valid', 0, false, 'gfs-native'),
         lcl: cell(2900, 'valid', 0, false, 'gfs-native'),
         u10: 0, v10: -4.2
-      }
+      },
+      expected: { climbMps: 1.82, liftMslM: 2650, cloudBase: false, noLift: false }
     },
     {
       name: 'Alps / ICON-EU cumulus-capped ceiling (50.3 m sample-vs-profile LCL gap)',
@@ -670,7 +678,8 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
         wStar: cell(thermalVelocityForNetClimb(1.62), 'valid', 0, false, 'gfs-native'),
         lcl: cell(2460.7, 'valid', 0, false, 'gfs-native'),
         u10: -3, v10: 0
-      }
+      },
+      expected: { climbMps: 1.45, liftMslM: 2410.4, cloudBase: true, noLift: false }
     },
     {
       name: 'Alps / AV-WRF shallow cloud cap leaves no climbable depth (missing climb)',
@@ -690,7 +699,8 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
         wStar: cell(thermalVelocityForNetClimb(2.5), 'valid', 0, false, 'gfs-native'),
         lcl: cell(2900, 'valid', 0, false, 'gfs-native'),
         u10: -2, v10: 0
-      }
+      },
+      expected: { climbMps: null, liftMslM: 1502, cloudBase: true, noLift: false }
     },
     {
       name: 'Wanaka / ICON no usable lift',
@@ -710,7 +720,8 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
         wStar: cell(2.4, 'valid', 0, false, 'gfs-native'),
         lcl: cell(2300, 'valid', 0, false, 'gfs-native'),
         u10: 0, v10: 3
-      }
+      },
+      expected: { climbMps: null, liftMslM: null, cloudBase: false, noLift: true }
     },
     {
       name: 'Torrey / RRFS unavailable lift state',
@@ -730,7 +741,8 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
         wStar: cell(2.8, 'valid', 0, false, 'gfs-native'),
         lcl: cell(2100, 'valid', 0, false, 'gfs-native'),
         u10: -1, v10: -1
-      }
+      },
+      expected: { climbMps: null, liftMslM: null, cloudBase: false, noLift: false }
     }
   ];
 
@@ -801,6 +813,13 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
     const compared = hourSampleAt(row, validTime)!;
     expect(compared).not.toBeNull();
 
+    // Ground-truth assertions against `/sample` values (prevents vacuous null === null passes).
+    if (fixture.expected.climbMps === null) expect(card.climbMps).toBeNull();
+    else expect(card.climbMps).toBeCloseTo(fixture.expected.climbMps, 6);
+    expect(card.liftMslM).toBe(fixture.expected.liftMslM);
+    expect(card.cloudBase).toBe(fixture.expected.cloudBase);
+    expect(card.noLift).toBe(fixture.expected.noLift);
+
     // Exact raw and rounded display equality in both metric and imperial units.
     expect(card.climbMps).toBe(compared.climbMps);
     expect(card.liftMslM).toBe(compared.liftTopMslM);
@@ -835,11 +854,11 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
       point, days: [localDay], timeZone, selectedMs: Date.parse(validTime),
       pinned: [gfsBuild],
       builds: [iconEuBuild, wrfBuild],
-      committed: { build: gfsBuild, frames: gfsSeries.frames },
       signal: new AbortController().signal,
       now: () => Date.parse(gfsBuild.manifest.createdAt)
     });
     const gfsCompared = hourSampleAt(initialRows.find(r => r.model === 'gfs')!, validTime)!;
+    expect(gfsCard.climbMps).toBeCloseTo(1.82, 6);
     expect(formatClimbRate(gfsCard.climbMps, 'imperial')).toBe(formatClimbRate(gfsCompared.climbMps, 'imperial'));
     expect(formatAltitude(gfsCard.liftMslM, 'metric')).toBe(formatAltitude(gfsCompared.liftTopMslM, 'metric'));
 
@@ -847,6 +866,8 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
     const iconSeries = await client.pointSeries(iconEuBuild, point).load('day', undefined, { frameId: 'f012' });
     const iconCard = pointCardValues(iconSeries.frames[0]!, iconEuBuild);
     const existingIconCompared = hourSampleAt(initialRows.find(r => r.model === 'icon-eu')!, validTime)!;
+    expect(iconCard.climbMps).toBeCloseTo(1.45, 6);
+    expect(iconCard.liftMslM).toBe(2410.4);
     expect(iconCard.climbMps).toBe(existingIconCompared.climbMps);
     expect(iconCard.liftMslM).toBe(existingIconCompared.liftTopMslM);
     expect(iconCard.cloudBase).toBe(existingIconCompared.cloudBase);
@@ -858,7 +879,6 @@ describe('reconciled point headline vs Selected Hour model comparison (#865)', (
       point, days: [localDay], timeZone, selectedMs: Date.parse(validTime),
       pinned: [iconEuBuild],
       builds: [gfsBuild, wrfBuild],
-      committed: { build: iconEuBuild, frames: iconSeries.frames },
       signal: new AbortController().signal,
       now: () => Date.parse(iconEuBuild.manifest.createdAt)
     });
