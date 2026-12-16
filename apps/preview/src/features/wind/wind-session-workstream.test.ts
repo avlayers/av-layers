@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
-import { createPreparationBudget, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { createPreparationBudget, type PinnedBuild, type PreparationBudget, type PreparationLease } from '@av/client';
+import { WindCapacityError, type WindPreparedGrid } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { WindHeight } from './wind-model';
 
+interface Request { frame: string; bounds: [number, number, number, number]; core?: number[]; finerThan?: number; signal: AbortSignal; startedAt: number }
 interface Source {
   frame: string; disposed: number; prepared: Set<string | number>; fetchImpl: typeof fetch; settled: boolean;
-  requests: Array<{ frame: string; bounds: number[]; core?: number[]; signal: AbortSignal; startedAt: number }>;
+  requests: Request[]; readonly request: Request | undefined; numeric: number;
   resolve: ((status: 'ready' | 'unavailable') => void) | null; reject: ((error: Error) => void) | null;
   promote: () => void; setPriority: (priority: 'foreground' | 'background') => void;
   fields: Set<string | number>; fieldBuilds: number; memoryCalls: number;
@@ -16,16 +18,21 @@ function initial() {
     sources: [] as Source[], deferred: false, unavailable: new Set<string>(), preparations: [] as Array<[string, string | number]>,
     events: [] as string[], capacityFrame: '', capacityAvailable: false, reserved: 0, fieldCapacity: false,
     prepareUnavailable: new Set<string | number>(), prepareCapacity: new Set<string | number>(), prepareFailFrame: '',
-    numericLimit: 0, numericUsed: 0, numericChunk: 12 * 1024 * 1024, overview: false
+    // A numeric cache of `numericLimit` bytes (0: unbounded); with `evictable`, a disposed source's bytes stay until the cache evicts them.
+    numericLimit: 0, numericUsed: 0, numericChunk: 12 * 1024 * 1024, numericError: 'numeric' as 'numeric' | 'range', evictable: false, unreferenced: 0,
+    overview: false, deferredHeights: new Set<WindHeight>(),
+    pending: [] as Array<{ source: Source; height: WindHeight; signal: AbortSignal; resolve(): void }>
   };
 }
 const wind = vi.hoisted(() => initial());
 
+/** One fake source for every session test here: loads, numeric and budget capacity, overview upgrades, and grid and sampler leases. */
 vi.mock('@av/client/wind', () => {
   class WindCapacityError extends Error {
     readonly code = 'capacity';
-    constructor(readonly resource: 'numeric' | 'preparation') { super('Wind cache exceeds byte budget'); }
+    constructor(message = 'Wind cache exceeds byte budget', readonly resource: 'numeric' | 'preparation' = 'preparation') { super(message); }
   }
+  let serial = 0;
   return {
   WindCapacityError,
   WindDataSource: class {
@@ -33,11 +40,13 @@ vi.mock('@av/client/wind', () => {
     disposed = 0;
     readonly prepared = new Set<string | number>();
     readonly fields = new Set<string | number>();
+    private readonly leases = new Map<string, { height: WindHeight; lease: PreparationLease }>();
     fieldBuilds = 0;
     memoryCalls = 0;
-    readonly requests: Source['requests'] = [];
-    readonly admitted = undefined;
+    readonly requests: Request[] = [];
+    admitted?: Request['bounds'];
     readonly isOverview = wind.overview;
+    overviewStride = wind.overview ? 4 : null;
     readonly fetchImpl: typeof fetch;
     reservation = false;
     lease: { release(): void } | null = null;
@@ -48,11 +57,13 @@ vi.mock('@av/client/wind', () => {
     promote = vi.fn();
     setPriority = vi.fn();
     settled = false;
-    constructor(_base: string, options: { fetchImpl: typeof fetch; budget?: PreparationBudget }) { this.fetchImpl = options.fetchImpl; this.budget = options.budget; wind.sources.push(this); }
-    load(request: { frame: string; bounds: number[]; core?: number[]; signal: AbortSignal }): Promise<'ready' | 'unavailable'> {
-      this.frame = request.frame; this.requests.push({ ...request, startedAt: Date.now() });
+    constructor(_base: string, options: { fetchImpl: typeof fetch; budget?: PreparationBudget }) { this.fetchImpl = options.fetchImpl; this.budget = options.budget; wind.sources.push(this as unknown as Source); }
+    get request() { return this.requests.at(-1); }
+    load(request: Omit<Request, 'startedAt'>): Promise<'ready' | 'unavailable'> {
+      this.frame = request.frame; this.requests.push({ ...request, startedAt: Date.now() }); this.admitted = request.bounds;
+      if (request.finerThan) this.overviewStride = request.finerThan / 2;
       if (wind.numericLimit) {
-        if (wind.numericUsed + wind.numericChunk > wind.numericLimit) return Promise.reject(new WindCapacityError('numeric'));
+        if (wind.numericUsed + wind.numericChunk > wind.numericLimit) return Promise.reject(wind.numericError === 'numeric' ? new WindCapacityError(undefined, 'numeric') : new RangeError('Wind cache exceeds byte budget'));
         const lease = this.budget?.reserve('wind-numeric', wind.numericChunk);
         if (this.budget && !lease) return Promise.reject(new RangeError('Wind cache exceeds byte budget'));
         this.lease = lease ?? null; this.numeric = wind.numericChunk; wind.numericUsed += this.numeric;
@@ -61,25 +72,53 @@ vi.mock('@av/client/wind', () => {
         this.reservation = true; wind.reserved++;
         return Promise.reject(new RangeError('Wind cache exceeds byte budget'));
       }
-      if (wind.deferred) return new Promise((resolve, reject) => { this.resolve = value => { this.settled = true; resolve(value); }; this.reject = error => { this.settled = true; reject(error); }; });
+      // An overview's finer reload waits for the test.
+      if (wind.deferred || request.finerThan) return new Promise((resolve, reject) => { this.resolve = value => { this.settled = true; resolve(value); }; this.reject = error => { this.settled = true; reject(error); }; });
       this.settled = true;
       return Promise.resolve(wind.unavailable.has(request.frame) ? 'unavailable' : 'ready');
     }
-    dispose(): void { wind.events.push(`dispose:${this.frame}`); this.disposed++; if (this.reservation) { this.reservation = false; wind.reserved--; } wind.numericUsed -= this.numeric; this.numeric = 0; this.lease?.release(); this.lease = null; }
-    prepare(height: WindHeight) {
+    dispose(): void {
+      wind.events.push(`dispose:${this.frame}`);
+      if (this.disposed++) return;
+      if (this.reservation) { this.reservation = false; wind.reserved--; }
+      if (wind.evictable) wind.unreferenced += this.numeric; else wind.numericUsed -= this.numeric;
+      this.numeric = 0; this.lease?.release(); this.lease = null;
+      for (const { lease } of this.leases.values()) lease.release();
+      this.leases.clear();
+    }
+    /** Grids and samplers hold the shared budget like the real ones, by height. */
+    private leased(owner: 'wind-prepared' | 'wind-sampler', height: WindHeight, bytes: number) {
+      const key = `${owner}:${height}`;
+      if (!this.budget || this.leases.has(key)) return;
+      const lease = this.budget.reserve(owner, bytes);
+      if (!lease) throw new WindCapacityError();
+      this.leases.set(key, { height, lease });
+    }
+    prepare(height: WindHeight): WindPreparedGrid | undefined {
+      this.leased('wind-prepared', height, 80);
       this.prepared.add(height); wind.preparations.push([this.frame, height]); wind.events.push(`prepare:${height}`);
       if (this.frame === wind.prepareFailFrame) throw new Error('prepare failed');
       if (wind.prepareCapacity.has(height)) throw new RangeError('Wind cache exceeds byte budget');
       if (wind.prepareUnavailable.has(height)) return undefined;
-      return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}` };
+      return { bounds: this.admitted ?? [0, 0, 1, 1], data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}`, serial: ++serial };
     }
     hasPrepared(height: WindHeight): boolean { return this.prepared.has(height); }
-    async prepareAsync(height: WindHeight) { return this.prepare(height); }
+    async prepareAsync(height: WindHeight, options?: { signal: AbortSignal }) {
+      if (!wind.deferredHeights.has(height)) return this.prepare(height);
+      // A deliberately late producer: the session must check ownership even after cancellation.
+      return new Promise<WindPreparedGrid>(resolve => wind.pending.push({ source: this as unknown as Source, height, signal: options!.signal, resolve: () => {
+        resolve({ bounds: this.admitted!, data: new Uint8Array(4), size: 1, height, key: `${this.frame}:${height}`, serial: ++serial });
+        if (!this.disposed) this.prepare(height);
+      } }));
+    }
     hasField(height: WindHeight): boolean { return this.fields.has(height); }
     field(height: WindHeight) {
       if (wind.fieldCapacity) throw new RangeError('Wind cache exceeds byte budget');
-      if (!this.fields.has(height)) { this.fields.add(height); this.fieldBuilds++; }
+      if (!this.fields.has(height)) { this.leased('wind-sampler', height, 120); this.fields.add(height); this.fieldBuilds++; }
       return { sample: () => ({ u: height === 500 ? 5 : 1, v: 2, status: 0 }) };
+    }
+    trimHeights(height: WindHeight, retain?: WindHeight) {
+      for (const [key, { height: held, lease }] of this.leases) if (held !== height && held !== retain) { lease.release(); this.leases.delete(key); }
     }
     sample(_lat: number, _lon: number, _height: WindHeight) { return { u: 1, v: 2, status: 'valid' }; }
     memoryUsage() { this.memoryCalls++; return { preparedBytes: 0, fieldSamplerBytes: 0, numericBytes: 0, horizonNumericRemaining: 4096 }; }
@@ -95,6 +134,7 @@ type ProposedSession = WindSession & {
 };
 
 const NEAR = { west: 44.4, east: 44.5, south: 40.1, north: 40.2 };
+const ARMENIA = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
 const opened: WindSession[] = [];
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
@@ -111,8 +151,8 @@ function live(build: PinnedBuild): PinnedBuild {
   return build;
 }
 
-function harness({ lowMemory = false, budget, bounds = { west: -110, east: -90, south: 30, north: 45 }, raster = false }:
-  { lowMemory?: boolean; budget?: PreparationBudget; bounds?: typeof NEAR; raster?: boolean } = {}) {
+function harness({ lowMemory = false, budget, bounds = { west: -110, east: -90, south: 30, north: 45 }, raster = false, zoom = 5 }:
+  { lowMemory?: boolean; budget?: PreparationBudget; bounds?: typeof NEAR; raster?: boolean; zoom?: number } = {}) {
   const build = live(fixtureBuild());
   const frames = renderedFrames(build.manifest).map(frame => frame.id);
   const state: { build: PinnedBuild; selectedFrame: string; height: WindHeight; visible: boolean; mapReady: boolean; expired: boolean; mapFailed: boolean; aborted: boolean } = {
@@ -120,14 +160,17 @@ function harness({ lowMemory = false, budget, bounds = { west: -110, east: -90, 
   };
   let shown: { build: PinnedBuild; frame: string } | null = raster ? { build, frame: frames[0]! } : null;
   const scheduler = { fetch: vi.fn(async () => new Response()) as typeof fetch };
-  const cache = { isBuildUnavailable: () => false, get allocatedBytes() { return wind.numericLimit ? wind.numericUsed : wind.capacityFrame && !wind.capacityAvailable ? 1024 : 0; }, clear: vi.fn(), onRelease: null as null | (() => void) };
+  const cache = {
+    isBuildUnavailable: () => false, get allocatedBytes() { return wind.numericLimit ? wind.numericUsed : wind.capacityFrame && !wind.capacityAvailable ? 1024 : 0; }, clear: vi.fn(), onRelease: null as null | (() => void),
+    evictUnreferenced: () => { const freed = wind.unreferenced; wind.numericUsed -= freed; wind.unreferenced = 0; return freed; }
+  };
   const field = { install: vi.fn(), setField: vi.fn(), setPrepared: vi.fn(), clear: vi.fn(() => { wind.events.push('clear'); }) };
   const publish = { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() };
   const selectedPending = vi.fn();
   const relieveDisplay = vi.fn<() => boolean>(() => false);
   const session = createWindSession({
     apiBaseUrl: 'https://api.test', lowMemory, scheduler, cache, budget, field, publish, selectedPending, relieveDisplay,
-    map: { getZoom: () => 5, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
+    map: { getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
     overlay: { setWindActive: vi.fn() }, state: () => state, shownHour: () => shown, replacementFailed: () => false
   });
   opened.push(session);
@@ -142,13 +185,19 @@ async function installed() {
   return f;
 }
 
-it.each([false, true])('warms every rendered frame across days for a wide viewport with lowMemory=%s', async lowMemory => {
+it.each([false, true])('warms every rendered frame across days for a wide viewport, and again for a small one, with lowMemory=%s', async lowMemory => {
   const f = harness({ lowMemory });
   expect(new Set(renderedFrames(f.build.manifest).map(frame => frame.validTime.slice(0, 10))).size).toBeGreaterThan(1);
   f.session.update();
   await run(20_000);
   expect(new Set(wind.sources.flatMap(source => source.requests.map(request => request.frame)))).toEqual(new Set(f.frames));
   expect(wind.sources[0]!.frame).toBe(f.frames[0]);
+  const wide = wind.sources.length;
+  wind.preparations.length = 0;
+  f.setBounds(ARMENIA); f.session.update();
+  await run(5_000);
+  expect(new Set(wind.sources.slice(wide).map(source => source.frame))).toEqual(new Set(f.frames));
+  expect(new Set(wind.preparations.map(([frame]) => frame))).toEqual(new Set(f.frames));
 });
 
 it('reads horizon protection without scanning every prepared frame', async () => {
@@ -698,4 +747,328 @@ it('reports overview quality and retains the raw native field for point and barb
   const field = f.field.install.mock.calls.at(-1)?.[0];
   expect(field?.sample(40, 44)).toEqual({ u: 1, v: 2, status: 0 });
   expect(f.session.current?.source.sample(40, 44, 'surface')).toMatchObject({ u: 1, v: 2, status: 'valid' });
+});
+
+/** A 40-hour horizon on a low-memory phone whose shown hour follows the selection. */
+function horizon(budget?: PreparationBudget) {
+  const build = fixtureBuild();
+  build.expiresAtMs = Date.now() + 86400000;
+  build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const first = build.manifest.frames[0]!;
+  build.manifest.frames = Array.from({ length: 40 }, (_, i) => ({ ...first, id: `f${i}`, validTime: new Date(Date.now() + i * 3600000).toISOString() }));
+  build.manifest.mapFrameCount = 40;
+  const state = { build, selectedFrame: 'f0', height: 'surface' as WindHeight, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false };
+  let bounds = [44, 40, 45, 41];
+  const field = { install: vi.fn(), setField: vi.fn(), setPrepared: vi.fn(), clear: vi.fn() };
+  const publish = { status: vi.fn(), quality: vi.fn(), displayed: vi.fn(), reservation: vi.fn(), pointWind: vi.fn() };
+  const cache = { allocatedBytes: 1024, isBuildUnavailable: () => false, clear: vi.fn(), evictUnreferenced: vi.fn(() => 0), onRelease: null as null | (() => void) };
+  const session = createWindSession({ apiBaseUrl: 'https://api.test', lowMemory: true, budget, cache, field,
+    map: { getZoom: () => 8, getBounds: () => ({ getWest: () => bounds[0]!, getSouth: () => bounds[1]!, getEast: () => bounds[2]!, getNorth: () => bounds[3]! }) },
+    scheduler: { fetch }, overlay: { setWindActive: vi.fn() }, state: () => state,
+    shownHour: () => ({ build: state.build, frame: state.selectedFrame }), replacementFailed: () => false,
+    publish
+  });
+  opened.push(session);
+  return { session: session as ProposedSession, state, field, cache, publish, setBounds(value: number[]) { bounds = value; } };
+}
+
+/** A session whose 40-frame horizon has loaded and prepared, optionally under an 18 kB budget. */
+async function settled(budgeted = true) {
+  const budget = createPreparationBudget(18_000), f = horizon(budgeted ? budget : undefined);
+  f.session.update(); await run(1000);
+  return { budget, f };
+}
+
+async function resolveHorizon() {
+  for (let wave = 0; wave < 12; wave++) {
+    for (const source of wind.sources) if (!source.request?.finerThan && !source.settled) source.resolve?.('ready');
+    await run(10);
+  }
+}
+
+it.each(['numeric', 'preparation'] as const)('continues the coarse horizon after an optional %s upgrade fails', async resource => {
+  wind.overview = wind.deferred = true;
+  const budget = createPreparationBudget(20000), held = budget.reserve('other', 10000)!;
+  const f = horizon(budget); f.session.update(); wind.sources[0]!.resolve!('ready');
+  await run(150);
+  const upgrade = wind.sources.find(source => source.request?.finerThan)!;
+  expect(upgrade).toBeDefined();
+  upgrade.reject!(new WindCapacityError(undefined, resource));
+  await resolveHorizon();
+  expect(f.session.preparation).toMatchObject({ promised: 40, ready: 40, limited: false });
+  expect(wind.sources.filter(source => source.request?.finerThan)).toHaveLength(1);
+  if (resource === 'numeric') { f.cache.allocatedBytes--; f.cache.onRelease?.(); }
+  else held.release();
+  await run(200);
+  expect(wind.sources.filter(source => source.request?.finerThan)).toHaveLength(2);
+  held.release();
+});
+
+it.each(['time', 'view', 'build', 'height'] as const)('cancels an upgrade on %s change and ignores its late failure', async change => {
+  wind.overview = wind.deferred = true;
+  const f = horizon(); f.session.update(); wind.sources[0]!.resolve!('ready');
+  await run(150);
+  const upgrade = wind.sources.find(source => source.request?.finerThan)!;
+  if (change === 'time') f.state.selectedFrame = 'f1';
+  else if (change === 'view') f.setBounds([46, 40, 47, 41]);
+  else if (change === 'build') f.state.build = { ...f.state.build, manifest: { ...f.state.build.manifest, buildId: `${f.state.build.manifest.buildId}-next` } };
+  else { f.state.height = 500; f.session.heightChanged('surface'); }
+  f.session.update();
+  expect(upgrade.request!.signal.aborted).toBe(true);
+  expect(upgrade.disposed).toBeGreaterThan(0);
+  upgrade.reject!(new WindCapacityError(undefined, 'numeric'));
+  await resolveHorizon();
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.installed?.source).not.toBe(upgrade);
+});
+
+it('keeps only the latest pending height eligible for installation', async () => {
+  const { f } = await settled(false);
+  wind.deferredHeights.add(500); wind.deferredHeights.add(1000);
+  f.state.height = 500; f.session.heightChanged('surface');
+  const old = wind.pending[0]!;
+  f.state.height = 1000; f.session.heightChanged(500);
+  const current = wind.pending[1]!;
+  expect(old.signal.aborted).toBe(true);
+  current.resolve(); await run(0);
+  expect(f.session.installed?.height).toBe(1000);
+  old.resolve(); await run(0);
+  expect(f.session.installed?.height).toBe(1000);
+  expect(f.session.ready.get('f0')?.has(500)).toBe(false);
+});
+
+it('cancels an upgrade preparation when the height changes and ignores its late grid', async () => {
+  wind.overview = true;
+  const { f } = await settled(false);
+  const upgrade = wind.sources.find(source => source.request?.finerThan)!;
+  wind.deferredHeights.add('surface');
+  upgrade.resolve!('ready'); await run(0);
+  const preparation = wind.pending.find(item => item.source === upgrade)!;
+  expect(preparation).toBeDefined();
+  f.state.height = 500; f.session.heightChanged('surface');
+  expect(preparation.signal.aborted).toBe(true);
+  expect(upgrade.disposed).toBeGreaterThan(0);
+  preparation.resolve(); await run(1000);
+  expect(f.session.installed?.source).not.toBe(upgrade);
+  expect(f.session.installed?.height).toBe(500);
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+});
+
+it('cancels a parked viewport preparation before its late completion', async () => {
+  const { f } = await settled(false);
+  wind.deferredHeights.add(500);
+  f.state.height = 500; f.session.heightChanged('surface'); const old = wind.pending[0]!;
+  wind.deferredHeights.clear(); f.setBounds([46, 40, 47, 41]); f.session.update();
+  expect(old.signal.aborted).toBe(true);
+  await run(1000); const current = f.session.installed?.source;
+  old.resolve(); await run(0);
+  expect(f.session.installed?.source).toBe(current);
+  expect(f.session.installed?.source).not.toBe(old.source);
+});
+
+it('trims historical heights under pressure while preserving every active-height frame', async () => {
+  const { budget, f } = await settled();
+  f.state.height = 500; f.session.heightChanged('surface'); await run(1000);
+  expect(budget.used).toBe(16000);
+  f.state.height = 1000; f.session.heightChanged(500); await run(1000);
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(wind.sources).toHaveLength(40);
+  expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
+  expect([...f.session.ready.values()].every(heights => heights.has(1000))).toBe(true);
+  expect(budget.used).toBe(8000);
+});
+
+it('completes source disposal and unsubscription when clearing the field throws', async () => {
+  const { budget, f } = await settled();
+  f.field.clear.mockImplementation(() => { throw new Error('lost graphics context'); });
+  expect(() => f.session.destroy()).toThrow('lost graphics context');
+  expect(wind.sources.every(source => source.disposed > 0)).toBe(true);
+  expect(budget.used).toBe(0);
+  expect(f.cache.onRelease).toBeNull();
+  const count = wind.sources.length;
+  await run(1000); f.session.update();
+  expect(wind.sources).toHaveLength(count);
+});
+
+it('contains an async display failure, keeps healthy data and retries on the next intent', async () => {
+  const f = horizon();
+  f.field.install.mockImplementationOnce(() => { throw new Error('GPU installation failed'); });
+  f.session.update(); await run(1000);
+  expect(f.field.install).toHaveBeenCalledOnce();
+  expect(f.session.installed).toBeNull();
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(wind.sources).toHaveLength(40);
+  expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
+  f.session.update();
+  expect(f.field.install).toHaveBeenCalledTimes(2);
+  expect(f.session.installed?.frame).toBe('f0');
+  expect(wind.sources).toHaveLength(40);
+});
+
+it('contains a clear failure while an async selected frame replaces the installed frame', async () => {
+  wind.deferred = true;
+  const f = horizon(); f.session.update(); wind.sources[0]!.resolve!('ready');
+  await run(10);
+  expect(f.session.installed?.frame).toBe('f0');
+  f.state.selectedFrame = 'f1'; f.session.update();
+  f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed'); });
+  await resolveHorizon();
+  expect(f.field.install).toHaveBeenCalledOnce();
+  expect(f.session.installed).toBeNull();
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(wind.sources).toHaveLength(40);
+  expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
+  f.session.update();
+  expect(f.field.install).toHaveBeenCalledTimes(2);
+  expect(f.session.installed?.frame).toBe('f1');
+});
+
+it('keeps an outgoing viewport source owned when clearing its graphics fails', async () => {
+  const { budget, f } = await settled();
+  const previous = f.session.installed!.source;
+  f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during pan'); });
+  f.setBounds([46, 40, 47, 41]);
+  expect(() => f.session.update()).not.toThrow();
+  await run(1000);
+  expect(f.session.installed?.source).not.toBe(previous);
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  f.session.destroy();
+  expect(wind.sources.every(source => source.disposed > 0)).toBe(true);
+  expect(budget.used).toBe(0);
+});
+
+it('installs an adopted upgrade when clearing the outgoing graphics fails', async () => {
+  wind.overview = true;
+  const { budget, f } = await settled();
+  const upgrade = wind.sources.find(source => source.request?.finerThan)!;
+  expect(f.session.installed?.frame).toBe('f0');
+  f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during upgrade'); });
+  upgrade.resolve!('ready'); await run(0);
+  expect(f.session.installed?.source).toBe(upgrade);
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  f.session.destroy();
+  expect(budget.used).toBe(0);
+});
+
+it.each(['numeric', 'preparation'] as const)('retries %s admission when the first cache eviction frees capacity', async resource => {
+  wind.deferred = true;
+  const budget = createPreparationBudget(18_000), cached = budget.reserve('unreferenced-wind', 1024)!;
+  const f = horizon(budget);
+  f.cache.evictUnreferenced.mockImplementationOnce(() => {
+    f.cache.allocatedBytes = 0; cached.release(); return 1024;
+  });
+  f.session.update();
+  wind.sources[0]!.reject!(new WindCapacityError(undefined, resource));
+  await run(0);
+  expect(f.session.preparation.limited).toBe(false);
+  expect(wind.sources.filter(source => source.frame === 'f0')).toHaveLength(2);
+  await resolveHorizon();
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  f.session.destroy();
+  expect(budget.used).toBe(0);
+});
+
+it('keeps a cleared session idle when a completed preparation finalizer is still queued', async () => {
+  wind.deferredHeights.add('surface');
+  const budget = createPreparationBudget(18_000), f = horizon(budget);
+  f.session.update(); await run(0);
+  expect(wind.pending).toHaveLength(1);
+  wind.pending[0]!.resolve();
+  await Promise.resolve();
+  f.session.clear();
+  await run(1000);
+  expect(f.session.resident).toBe(false);
+  expect(wind.sources).toHaveLength(1);
+  expect(wind.sources[0]!.disposed).toBeGreaterThan(0);
+  expect(budget.used).toBe(0);
+});
+
+it.each(['height', 'raster'] as const)('contains a graphics clear failure during a %s transition', async transition => {
+  const { budget, f } = await settled();
+  f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during transition'); });
+  if (transition === 'height') f.state.height = 1500;
+  else f.state.selectedFrame = 'f1';
+  const change = () => transition === 'height'
+    ? f.session.heightChanged('surface')
+    : f.session.showHour({ build: f.state.build, frame: f.state.selectedFrame });
+  expect(change).not.toThrow();
+  await run(1000);
+  expect(f.session.installed).toBeNull();
+  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  f.session.update();
+  expect(f.session.installed).toMatchObject({ frame: f.state.selectedFrame, height: f.state.height });
+  expect(wind.sources).toHaveLength(40);
+  f.session.destroy(); expect(budget.used).toBe(0);
+});
+
+it.each(['clear', 'destroy'] as const)('does not revive a session when graphics installation calls %s', async action => {
+  const budget = createPreparationBudget(18_000), f = horizon(budget);
+  f.field.install.mockImplementationOnce(() => f.session[action]());
+  f.session.update(); await run(1000);
+  expect([f.session.installed === null, f.session.displayed, f.session.resident]).toEqual([true, false, false]);
+  expect(f.publish.displayed).toHaveBeenLastCalledWith(false);
+  expect(f.publish.status).toHaveBeenLastCalledWith('unavailable');
+  expect(wind.sources).toHaveLength(1);
+  expect(wind.sources.every(source => source.disposed > 0)).toBe(true);
+  expect(budget.used).toBe(0);
+  if (action === 'destroy') expect(f.cache.onRelease).toBeNull();
+});
+
+it('warms the horizon in the order of the app frame intent', async () => {
+  const f = harness(), hint = [f.frames[0]!, ...f.frames.slice(1).reverse()];
+  f.session.preferFrames(hint);
+  f.session.update();
+  await run(1_200);
+  expect(wind.sources.slice(0, 3).map(source => source.requests[0]!.frame)).toEqual(hint.slice(0, 3));
+});
+
+it.each(['range', 'numeric'] as const)('settles on a bounded admitted window under %s capacity, preparing what it loaded', async kind => {
+  wind.numericLimit = 3 * wind.numericChunk; wind.numericError = kind;
+  const f = harness({ bounds: ARMENIA, zoom: 10 });
+  f.session.update();
+  await run(20_000);
+  const attempts = requests(), loaded = wind.sources.filter(source => source.numeric > 0).map(source => source.frame);
+  expect(attempts).toBeLessThanOrEqual(7);
+  expect(f.session.preparation).toMatchObject({ promised: 8, admitted: 3, limited: true });
+  expect(new Set(wind.preparations.map(([frame]) => frame))).toEqual(new Set(loaded));
+  await run(20_000);
+  expect(requests()).toBe(attempts);
+});
+
+it('resumes expansion after an explicit clear releases the admitted window', async () => {
+  wind.numericLimit = 3 * wind.numericChunk; wind.numericError = 'range';
+  const f = harness({ bounds: ARMENIA, zoom: 10 });
+  f.session.update();
+  await run(10_000);
+  const first = requests();
+  f.session.clear();
+  f.session.update();
+  await run(10_000);
+  expect(requests()).toBeGreaterThan(first);
+  expect(f.session.preparation.limited).toBe(true);
+});
+
+it('resumes useful preparation after a real cache release while the admitted window stays bounded', async () => {
+  // A separate owner holds one cache entry until the first window has settled; disposed entries stay until evicted.
+  wind.numericLimit = 3 * wind.numericChunk; wind.numericError = 'range'; wind.evictable = true; wind.numericUsed = wind.numericChunk;
+  const f = harness({ bounds: ARMENIA, zoom: 10 });
+  f.session.update();
+  await run(20_000);
+  const before = requests();
+  expect(before).toBeLessThanOrEqual(7);
+  expect(f.session.preparation).toMatchObject({ admitted: 2, ready: 2, limited: true });
+  expect(wind.unreferenced).toBe(0);
+  await run(20_000);
+  expect(requests()).toBe(before);
+  wind.unreferenced += wind.numericChunk;
+  f.cache.onRelease?.();
+  await run(20_000);
+  expect(requests()).toBeGreaterThan(before);
+  expect(f.session.preparation).toMatchObject({ admitted: 3, ready: 3, limited: true });
+  const after = requests();
+  await run(20_000);
+  expect(requests()).toBe(after);
+  expect(wind.numericUsed).toBe(wind.numericLimit);
+  f.session.destroy(); f.cache.evictUnreferenced();
+  expect(wind.numericUsed).toBe(0);
 });
