@@ -34,7 +34,7 @@ const ready = (
   model, label: model, spacingM: 7000, state: 'ready',
   build: {
     manifest: {
-      model,
+      model, buildId: model,
       cycle: extra?.cycle ?? '2026-12-13T00:00:00Z',
       source: extra?.forcingCycle ? { forcingCycle: extra.forcingCycle } : {}
     },
@@ -72,6 +72,32 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   // Nothing expired since: showing again only redraws.
   comparison.show(host, [DAY], 'UTC');
   expect(calls).toHaveLength(2);
+  comparison.close();
+});
+
+it('hides a withdrawn comparison even when a late sample arrives', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const withdrawn = new Map<string, string>();
+  const comparison = createModelComparison({
+    api: {} as never, withdrawn, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const publish = () => calls[0]!.onRows!([
+    ready('icon', 3, 10 * MIN, cleanAssessment()), ready('gfs', 2, 600 * MIN, cleanAssessment()), ready('rrfs', 1, 600 * MIN, cleanAssessment())
+  ]);
+  const best = () => host.querySelector('[data-best]')?.closest('tr')?.dataset.model;
+  publish();
+  expect(best()).toBe('icon');
+  withdrawn.set('icon', 'restored');
+  comparison.refresh();
+  expect(best()).toBe('gfs');
+  publish();
+  expect(host.querySelector('tr[data-model="icon"]')?.getAttribute('data-state')).toBe('unavailable');
+  expect(best()).toBe('gfs');
+  expect(calls).toHaveLength(1);
   comparison.close();
 });
 

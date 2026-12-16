@@ -477,6 +477,38 @@ describe('LaunchPage build expiry', () => {
     }
   });
 
+  it('keeps discovery alive when a tab hides during Auto', async () => {
+    const { resolveAutoBuild } = await vi.importActual<typeof import('@av/client')>('@av/client');
+    mocks.resolveAutoBuild.mockImplementation(resolveAutoBuild);
+    const pending = deferred<{ model: string; available: boolean }[]>();
+    mocks.catalog.mockImplementationOnce(({ signal }) => {
+      signal.addEventListener('abort', () => pending.reject(signal.reason));
+      return pending.promise;
+    });
+    mountPage({ route: makeRoute({ model: 'auto' }) });
+    await flushEffects();
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(false);
+    pending.resolve([{ model: 'gfs', available: false }]);
+    await flushEffects();
+    expect(mocks.latest).not.toHaveBeenCalled();
+  });
+
+  it('refreshes comparison only when a new withdrawal arrives', async () => {
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 600_000));
+    mountPage();
+    await flushEffects();
+    mocks.compareRefresh.mockClear();
+    mocks.catalog.mockResolvedValue([{ model: 'icon', available: true, rolledBackFrom: [run06] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.compareRefresh).toHaveBeenCalledOnce();
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.compareRefresh).toHaveBeenCalledOnce();
+  });
+
   it('drops a pending catalog on pagehide before checking the restored page', async () => {
     const stale = deferred<never[]>();
     mocks.catalog.mockReturnValueOnce(stale.promise)
@@ -1515,11 +1547,14 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     const cardSurface = readSurface(cardHost);
 
     if (expected.verdictHazard) {
-      const badge = launchSummary.querySelector<HTMLElement>('summary.point-hazard')!;
-      badge.click();
-      expect(launchSummary.querySelector('details[open] .point-cue')?.textContent).toContain('Gusts 33 km/h');
-      badge.click();
-      expect(launchSummary.querySelector('details[open] .point-cue')).toBeNull();
+      const dock = launchHost.querySelector<HTMLElement>('.launch-time-dock')!;
+      for (const panel of [launchSummary, dock]) {
+        const badge = panel.querySelector<HTMLElement>('summary.point-hazard')!;
+        badge.click();
+        expect(panel.querySelector('details[open] .point-cue')?.textContent).toContain('Gusts 33 km/h');
+        badge.click();
+        expect(panel.querySelector('details[open] .point-cue')).toBeNull();
+      }
     }
     expect(launchSurface).toEqual(cardSurface);
     expect(launchSurface).toEqual({

@@ -290,7 +290,7 @@ function useRunCatalog(api: ForecastClient, enabled: boolean) {
       catalog: () => shared ?? read(),
       latest: api.latest.bind(api),
       sample: api.sample.bind(api),
-      check: () => document.hidden ? cancel() : void read(),
+      check: () => { if (!document.hidden) void read(); },
       cancel
     };
   }, [api, latest, withdrawn]);
@@ -869,11 +869,11 @@ export function LaunchPage({
       loading: seriesLoading,
       viewMode: span,
       onFrame: selectFrame,
-      onViewModeChange: (mode: PointViewMode) => setSpan(mode),
+      onViewModeChange: setSpan,
       onRequestFullHorizon: () => { if (build === interactiveBuild.current) loadFullHorizon(); },
-      onVisibleDaysChange: (days: readonly string[] | null) => setVisibleDays(days),
-      onCanSnapToTol: (canSnap: boolean) => setCanSnapTol(canSnap),
-      onSoundingAvailable: (available: boolean) => setHasSounding(available)
+      onVisibleDaysChange: setVisibleDays,
+      onCanSnapToTol: setCanSnapTol,
+      onSoundingAvailable: setHasSounding
     } as const;
     if (!deckRef.current) {
       deckRef.current = mountLaunchDeck({
@@ -886,9 +886,9 @@ export function LaunchPage({
         soundingHour: soundingHourHost.current,
         soundingReadout: soundingReadoutHost.current,
         soundingKey: soundingKeyHost.current
-      }, { frames: series.frames, siteTerrain: series.siteTerrain }, build, opts);
+      }, series, build, opts);
     } else {
-      deckRef.current.refresh({ frames: series.frames, siteTerrain: series.siteTerrain }, opts);
+      deckRef.current.refresh(series, opts);
     }
   }, [airspace, build, expired, frameId, loadFullHorizon, selectFrame, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
@@ -899,32 +899,27 @@ export function LaunchPage({
   }, [build, expired, siteLat, siteLon]);
 
   // 6. Mount & update Model Comparison table
-  const currentModelRef = useRef<ModelId | null>(null);
-  currentModelRef.current = build?.manifest.model ?? null;
   const unitsRef = useRef<UnitSystem>(units);
   unitsRef.current = units;
-  const buildRef = useRef<PinnedBuild | null>(build);
-  buildRef.current = build;
 
   useEffect(() => {
     const compare = createModelComparison({
       api: discover,
+      withdrawn,
       now,
       point: () => pointRef.current,
-      builds: () => (buildRef.current && !expiredRef.current ? [buildRef.current] : []),
+      builds: () => committedRef.current && !expiredRef.current ? [committedRef.current.build] : [],
       units: () => unitsRef.current,
-      currentModel: () => currentModelRef.current,
+      currentModel: () => committedRef.current?.build.manifest.model ?? null,
       selectedValidTime: () => requestedRef.current,
-      selectModel: model => {
-        selectModel(model);
-      }
+      selectModel
     });
     compareRef.current = compare;
     return () => {
       compare.close();
       compareRef.current = null;
     };
-  }, [discover, now, selectModel]);
+  }, [discover, now, selectModel, withdrawn]);
 
   useEffect(() => {
     if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
@@ -942,7 +937,7 @@ export function LaunchPage({
   useEffect(() => {
     if (!validIso || expired) compareRef.current?.close();
     else compareRef.current?.refresh();
-  }, [build, expired, units, validIso]);
+  }, [build, expired, units, validIso, withdrawn.size]);
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
@@ -1117,6 +1112,7 @@ export function LaunchPage({
     sectorsEstimated: site.windEstimated,
     suppressAssessment: isSwitching
   });
+  const verdict = <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} cue={hour.stars && hazardCue(hour.stars, cardValues, units).text} />;
   const coveringModels = catalogModels
     .filter(entry => entry.available && (!entry.bounds || withinGeographicBounds(site.lat, site.lon, entry.bounds)))
     .map(entry => entry.model);
@@ -1223,9 +1219,7 @@ export function LaunchPage({
                   class="launches-select"
                   aria-label="Forecast model"
                   value={displayedModel}
-                  onChange={event => {
-                    selectModel((event.currentTarget as HTMLSelectElement).value as ModelId);
-                  }}
+                  onChange={event => selectModel(event.currentTarget.value as ModelId)}
                 >
                   {modelChoices.map(id => (
                     <option key={id} value={id}>
@@ -1262,7 +1256,7 @@ export function LaunchPage({
                     {build?.manifest.source?.forcingModel && validMs != null && selectedFrame ?
                       <ParentCheck request={{ api, child: build, point: site, validMs, cold: loadHeld }} stars={hour.stars} units={units}
                         key={`${build.manifest.buildId}/${site.lat}/${site.lon}/${validMs}`} /> : null}
-                    <Verdict key={`${activeId}/${frameId}`} stars={hour.stars} cue={hour.stars && hazardCue(hour.stars, cardValues, units).text} />
+                    {verdict}
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
                   <div class="launch-kpi-grid">
@@ -1433,7 +1427,7 @@ export function LaunchPage({
           <div class="launch-dock-top">
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>
-              <Verdict stars={hour.stars} />
+              {verdict}
               {activeDayPeakId && activeDayPeakId !== frameId ? (
                 <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => selectFrame(activeDayPeakId)}>
                   Peak
