@@ -933,7 +933,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
           }
           return [
             ...current.filter(build => build.held ? build.buildId !== plan.build.buildId : build.model !== plan.build.model),
-            { ...plan.build, held: true, heldAt: now(), ...(buildMissingKeys ? { missing: buildMissingKeys } : {}) }
+            { ...plan.build, held: true, heldAt: now(), ...(stagedMissing ? { missing: stagedMissing } : {}) }
           ];
         });
         announce();
