@@ -39,9 +39,9 @@ export function slowCancelResponse(init?: ResponseInit) {
   return { response: new Response(new ReadableStream<Uint8Array>({ cancel }), init), cancel, release: () => release?.() };
 }
 
-/** A promise with its resolver. */
+/** A promise with its settlers. */
 export function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
+  let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((accept, decline) => { resolve = accept; reject = decline; });
+  return { promise, resolve, reject };
 }

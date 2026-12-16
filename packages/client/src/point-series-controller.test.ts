@@ -1,18 +1,12 @@
 import { expect, it, vi } from 'vitest';
 import { outlookPointBuild, retainedPointBuild } from '../../../tests/client-point-fixture.ts';
+import { deferred } from '../../../tests/client-fetch.ts';
 import type { PointSeries, PointSeriesLoader } from './client-types.ts';
 import { PointSeriesController } from './point-series-controller.ts';
 
 const point = { lat: 40, lon: -100 };
 const series: PointSeries = { layers: [], frames: [] };
 const view = () => ({ onLoading: vi.fn(), onProgress: vi.fn(), onError: vi.fn() });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((accept, decline) => { resolve = accept; reject = decline; });
-  return { promise, resolve, reject };
-}
 
 it('keeps the selected hour across horizons and drops callbacks from replaced and closed requests', async () => {
   const build = retainedPointBuild();
