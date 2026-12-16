@@ -283,7 +283,9 @@ export default defineConfig(({ mode }) => ({
     features: [
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_500, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
-      { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 }
+      { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
+      // The redesigned shell behind `?ui=2`: measured alone while the current shell ships beside it.
+      { entry: /\/ui2\/index\.ts$/, label: 'Redesign shell', limit: 11_000, css: 4_600 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 17_500, lazy: 17_500 } }), {
     name: 'emit-notices',
