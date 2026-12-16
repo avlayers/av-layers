@@ -99,15 +99,26 @@ function pointsInBounds(bounds: GeographicBounds, launches: readonly PackPoint[]
   for (const point of launches) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point);
   const candidates: PackPoint[] = [];
   for (const point of line ?? []) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point, candidates);
-  if (candidates.length <= MAX_ROUTE_POINTS) {
-    points.push(...candidates);
-  } else {
-    const last = candidates.length - 1;
-    for (let i = 0; i < MAX_ROUTE_POINTS; i++) {
-      points.push(candidates[Math.round(i * last / (MAX_ROUTE_POINTS - 1))]!);
-    }
+  return points.concat(routePoints(candidates));
+}
+
+/** Keep the stride except where it would skip the end of a leg at the edge of the route. */
+function routePoints(line: PackPoint[]): PackPoint[] {
+  if (line.length <= MAX_ROUTE_POINTS) return line;
+  const last = line.length - 1, pinned = new Set([0, last]);
+  for (const values of [line.map(p => p.lat), line.map(p => lonNear(p.lon, line[0]!.lon))]) {
+    pinned.add(values.indexOf(Math.min(...values)));
+    pinned.add(values.indexOf(Math.max(...values)));
   }
-  return points;
+  const chosen = new Set(Array.from({ length: MAX_ROUTE_POINTS }, (_, i) => Math.round(i * last / (MAX_ROUTE_POINTS - 1))));
+  for (const pin of pinned) {
+    if (chosen.has(pin)) continue;
+    let nearest = Infinity;
+    for (const i of chosen) if (!pinned.has(i) && Math.abs(i - pin) < Math.abs(nearest - pin)) nearest = i;
+    chosen.delete(nearest);
+    chosen.add(pin);
+  }
+  return line.filter((_, i) => chosen.has(i));
 }
 
 export interface Packs {
@@ -337,7 +348,8 @@ function savedPlan(saved: SavedPlaces) {
     await tx.done;
     return { changed, removed, next };
   }
-  return { areas: wanted, reconcile, reserve, finish };
+  const dropped = (id: string) => followsSaved({ id }) && !wanted.has(id);
+  return { areas: wanted, dropped, reconcile, reserve, finish };
 }
 
 type SavedPlan = ReturnType<typeof savedPlan>;
@@ -404,9 +416,9 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
     if (!automaticOnly) persist();
   }
 
-  /** Syncs the pack `id`; false when it stopped short. A pack deleted meanwhile, here or in another tab, is not a failure. */
-  async function syncOne(id: string, outer: AbortSignal): Promise<boolean> {
-    const deps = { ...env, store: await open() }, controller = current = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
+  /** A pack deleted here or in another tab ends its own transfer quietly. */
+  async function syncOne(store: PackStore, id: string, outer: AbortSignal): Promise<void> {
+    const deps = { ...env, store }, controller = current = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
     patch({ active: { id, done: 0, total: 0 } });
     try {
       let shown = 0;
@@ -421,11 +433,9 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
       });
     }
     catch (error) {
-      if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return true;
+      if (signal.aborted || (error instanceof Error && error.name === 'PackChangedError')) return;
       patch({ failed: error instanceof PackQuotaError ? 'full' : 'network' });
-      return false;
     } finally { current = null; }
-    return true;
   }
 
   /** Whether packs are switched off; the device then forgets the ones it holds. */
@@ -466,17 +476,20 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
     for (const id of ids) targets.add(id);
     for (const [index, id] of ids.entries()) {
       if (signal.aborted || state.value.failed === 'full') break;
+      if (wanted !== saved && wanted?.dropped(id)) continue;
       patch({ pass: { index, count: ids.length } });
-      await syncOne(id, signal);
+      await syncOne(db, id, signal);
       targets.delete(id);
     }
     if (saved?.reserve.size && saved === wanted) return saved.finish(db, env, unpause);
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
-  // Retitle after the current download so its writes are never replaced mid-pass.
+  // Stop the removed pack now. Serialize the sweep behind any surviving downloads.
   function schedule(saved: SavedPlan, apply: (target: SavedPlan) => Promise<void>) {
     wanted = saved;
+    const active = state.peek().active;
+    if (active && saved.dropped(active.id)) current?.abort();
     return queue = queue.catch(() => {}).then(() => apply(wanted ?? saved));
   }
 
