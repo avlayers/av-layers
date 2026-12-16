@@ -233,7 +233,7 @@ export function launchGustKmh(mps: number): number {
 }
 
 /** Gust time support in hours: interval span for `interval-maximum`, `0` for `valid-time`, or null when unknown or invalid. */
-function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
+export function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
   const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
   if (support === 'valid-time') return 0;
   if (support !== 'interval-maximum') return null;

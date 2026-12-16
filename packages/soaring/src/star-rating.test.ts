@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, gustWindowExcessKmh, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -474,5 +474,25 @@ describe('storm bolts', () => {
     const parameterised = { convectionResolving: false }, resolving = { convectionResolving: true };
     expect([stormBolt(0.3, 400, parameterised), stormBolt(0.29, 4000, parameterised), stormBolt(0.3, 399, parameterised)]).toEqual([true, false, false]);
     expect([stormBolt(5, 599, resolving), stormBolt(5, 600, resolving)]).toEqual([false, true]);
+  });
+});
+
+describe('star reason code Int16 budget and gust window excess', () => {
+  it('keeps the maximum starReasonCode within signed Int16 (<= 32767) and round-trips through decodeStarReason (#944 SC-07)', () => {
+    const allFlags = STAR_FLAG_STORM | STAR_FLAG_UNSTABLE | STAR_FLAG_WET;
+    const allChecks = STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS | STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING
+      | STAR_CHECK_LOW_CLOUD | STAR_CHECK_BOUNDARY_INCOMPLETE | STAR_CHECK_HAZARD_INPUT_MISSING;
+    const maxCode = starReasonCode({ status: 'hazard', stars: 0, factor: 'wind-low', flags: allFlags, checks: allChecks })!;
+    expect(maxCode).toBe(32752);
+    expect(maxCode).toBeLessThanOrEqual(32767);
+    const packed = Int16Array.of(maxCode)[0]!;
+    expect(packed).toBe(maxCode);
+    expect(decodeStarReason(packed)).toEqual({ factor: 'wind-low', flags: allFlags, checks: allChecks });
+  });
+
+  it('exports gustWindowExcessKmh for interval-maximum vs instant gust normalisation (#944 SC-08)', () => {
+    expect(gustWindowExcessKmh(0)).toBe(0);
+    expect(gustWindowExcessKmh(1)).toBe(3);
+    expect(gustWindowExcessKmh(3)).toBe(6);
   });
 });

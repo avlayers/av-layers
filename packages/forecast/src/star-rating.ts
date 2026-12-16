@@ -164,6 +164,57 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     for (let i = 0; i < n; i++) if (state[i] === READY) readyCount++;
     const fullGrid = n === width * height && readyCount === n;
     const dilationR2 = P.stormDilationRadiusM ** 2;
+    let incomplete: Uint8Array | null = null;
+    if (!fullGrid) {
+      incomplete = new Uint8Array(n);
+      const notReady = new Uint8Array(width * height).fill(1);
+      const rowMinSx = new Float32Array(height).fill(Infinity), rowMinSy = new Float32Array(height).fill(Infinity);
+      let minSy = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (state[i] !== READY) continue;
+        const index = activeIndices[i]!, y = Math.floor(index / width);
+        notReady[index] = 0;
+        const sx = mx[i]!, sy = my[i]!;
+        if (sx > 0 && sx < rowMinSx[y]!) rowMinSx[y] = sx;
+        if (sy > 0) {
+          if (sy < rowMinSy[y]!) rowMinSy[y] = sy;
+          if (sy < minSy) minSy = sy;
+        }
+      }
+      if (Number.isFinite(minSy)) {
+        const maxRy = Math.floor(P.stormDilationRadiusM / minSy);
+        const maxDx = wrapLongitude ? Math.floor(width / 2) : width - 1;
+        const hasReadyNeighbour = (x: number, y: number): boolean => {
+          const left = wrapLongitude ? (x - 1 + width) % width : x - 1;
+          const right = wrapLongitude ? (x + 1) % width : x + 1;
+          return (left >= 0 && !notReady[y * width + left])
+            || (right < width && !notReady[y * width + right])
+            || (y > 0 && !notReady[(y - 1) * width + x])
+            || (y + 1 < height && !notReady[(y + 1) * width + x]);
+        };
+        for (let ey = 0; ey < height; ey++) {
+          const rowOff = ey * width;
+          for (let ex = 0; ex < width; ex++) {
+            if (!notReady[rowOff + ex] || !hasReadyNeighbour(ex, ey)) continue;
+            for (let dy = -maxRy; dy <= maxRy; dy++) {
+              const ty = ey + dy;
+              if (ty < 0 || ty >= height) continue;
+              const sxMin = rowMinSx[ty]!, syMin = rowMinSy[ty]!;
+              if (!Number.isFinite(sxMin) || !Number.isFinite(syMin)) continue;
+              const rem2 = dilationR2 - (dy * syMin) ** 2;
+              if (rem2 < 0) continue;
+              const rx = Math.min(maxDx, Math.floor(Math.sqrt(rem2) / sxMin + 1e-9));
+              for (let dx = -rx; dx <= rx; dx++) {
+                const j = at(ex + dx, ty);
+                if (j < 0 || incomplete[j] || state[j] !== READY) continue;
+                const sx = mx[j]!, sy = my[j]!;
+                if (sx > 0 && sy > 0 && (dx * sx) ** 2 + (dy * sy) ** 2 <= dilationR2) incomplete[j] = 1;
+              }
+            }
+          }
+        }
+      }
+    }
     for (let i = 0; i < n; i++) {
       if (state[i] !== READY) continue;
       const index = activeIndices[i]!, x = index % width, y = Math.floor(index / width);
@@ -173,14 +224,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
         const rx = Math.floor(P.stormDilationRadiusM / sx), ry = Math.floor(P.stormDilationRadiusM / sy);
         if (y - ry < 0 || y + ry >= height || (!wrapLongitude && (x - rx < 0 || x + rx >= width))) {
           boundaryIncomplete = true;
-        } else if (!fullGrid) {
-          search: for (let dy = -ry; dy <= ry; dy++) {
-            for (let dx = -rx; dx <= rx; dx++) {
-              if ((dx * sx) ** 2 + (dy * sy) ** 2 > dilationR2) continue;
-              const j = at(x + dx, y + dy);
-              if (j < 0 || state[j] !== READY) { boundaryIncomplete = true; break search; }
-            }
-          }
+        } else if (incomplete?.[i]) {
+          boundaryIncomplete = true;
         }
       }
       if (boundaryIncomplete) checks[i] = checks[i]! | STAR_CHECK_BOUNDARY_INCOMPLETE;

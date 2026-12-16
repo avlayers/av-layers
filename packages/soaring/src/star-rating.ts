@@ -18,7 +18,12 @@ const STAR_FACTORS = [
 export type StarFactor = (typeof STAR_FACTORS)[number];
 /** Weather flags carried above the reason code: a storm nearby, unstable air, rain. */
 export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
-/** Check bits carried above the flags: wind hazards and wind-profile missing (v8+), low-cloud deck (v13+/v15+), 15 km boundary-incomplete and hazard-input-missing (v15+). */
+/**
+ * Check bits carried above the flags: wind hazards and wind-profile missing (v8+), low-cloud deck (v13+/v15+),
+ * 15 km boundary-incomplete and hazard-input-missing (v15+).
+ * Bit budget: `starReasonCode` packs into signed Int16 (<= 32767) in route packs; bits 8–14 are full (max 32752),
+ * so adding bit 7 (128) overflows Int16 and requires widening the wire encoding first.
+ */
 export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8,
   STAR_CHECK_LOW_CLOUD = 16, STAR_CHECK_BOUNDARY_INCOMPLETE = 32, STAR_CHECK_HAZARD_INPUT_MISSING = 64;
 const STAR_REASON_FLAG_SHIFT = 5, STAR_REASON_CHECK_SHIFT = 8;
@@ -139,7 +144,7 @@ function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[])
 }
 
 /** km/h a gust published as the maximum over `windowH` hours exceeds the gust at an instant (0 for an instant). */
-const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
+export const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
 
 /** Stars as stored: an exact 0.05 step at or below `r`. */
 export const storedStars = (r: number): number => Math.floor(r * 20 + 1e-6) / 20;

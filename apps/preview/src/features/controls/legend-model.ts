@@ -2,6 +2,8 @@ import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from 
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
+import { displayedGustSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { STAR_GUST_ANCHORS } from '@av/soaring/parameters';
 import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
 import { fieldName } from '../../layers/channels';
@@ -112,11 +114,16 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
   };
 }
 
+/** The `[36, 1]` launch-gust anchor where stars cap at 1★ (`STAR_GUST_ANCHORS`). */
+const [, , [STAR_GUST_LIMIT_KMH]] = STAR_GUST_ANCHORS;
+
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme): LegendModel {
   const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(theme, scalarLayer(layer)!);
-  const cutoff = layer === 'star-rating' ? `Gust limit ${units === 'imperial' ? '22 mph' : '36 km/h'}` : '';
+  const cutoff = layer === 'star-rating'
+    ? `Gust limit ${displayedGustSpeed(STAR_GUST_LIMIT_KMH / KPH_PER_MPS, units)} ${windSpeedUnitLabel(units)}`
+    : '';
   return {
     title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff, banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}

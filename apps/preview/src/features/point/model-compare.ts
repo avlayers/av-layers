@@ -1,10 +1,11 @@
 import {
-  comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
+  comparisonInstant, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, gustWindowHours, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, zoneClock,
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, KPH_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { gustWindowExcessKmh } from '@av/soaring';
 import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import { formatShortDayLabel } from '@av/windgram';
 import { CLIMB_DRAWN_MPS } from '../../layers/lift';
@@ -72,6 +73,18 @@ function circularSpreadDeg(angles: readonly number[]): number | null {
   return Math.round(360 - maxGap);
 }
 
+/** Gust support window (hours) for `sample` on `row`, or 0 when instantaneous or unknown. */
+function sampleGustWindowH(row: VisibleRow, sample: CompareSample): number {
+  if (row.state !== 'ready') return 0;
+  const manifest = row.build.manifest;
+  if (!manifest.descriptors?.layers?.['wind-gust-10m'] || !manifest.frames?.length) return 0;
+  const at = 'validTime' in sample ? sample.validTime : sample.climbAt;
+  if (!at) return 0;
+  const ms = Date.parse(at);
+  const frame = manifest.frames.find(f => f.validTime === at || (Number.isFinite(ms) && Date.parse(f.validTime) === ms));
+  return frame ? (gustWindowHours(row.build, frame) ?? 0) : 0;
+}
+
 /**
  * Cross-model disagreement summary for the focus column: deduplicates independent forcing
  * families while computing physical spreads across every sampled ready row so nested high-res
@@ -98,11 +111,16 @@ function computeDisagreement(
 
   const spreads: string[] = [];
 
-  const gusts = samples.flatMap(({ sample }) => sample.assessment?.gust.state === 'value' ? [sample.assessment.gust.kmh] : []);
-  const minGustKmh = gusts.length >= 2 ? Math.min(...gusts) : null;
-  const maxGustKmh = gusts.length >= 2 ? Math.max(...gusts) : null;
-  const gustSplit = minGustKmh !== null && maxGustKmh !== null
-    && (maxGustKmh - minGustKmh >= GUST_SPLIT_KMH
+  const gusts = samples.flatMap(({ row, sample }) => sample.assessment?.gust.state === 'value'
+    ? [{ raw: sample.assessment.gust.kmh, comparable: Math.max(0, sample.assessment.gust.kmh - gustWindowExcessKmh(sampleGustWindowH(row, sample))) }]
+    : []);
+  const minGustKmh = gusts.length >= 2 ? Math.min(...gusts.map(g => g.raw)) : null;
+  const maxGustKmh = gusts.length >= 2 ? Math.max(...gusts.map(g => g.raw)) : null;
+  const comparableSpreadKmh = gusts.length >= 2
+    ? Math.max(...gusts.map(g => g.comparable)) - Math.min(...gusts.map(g => g.comparable))
+    : null;
+  const gustSplit = minGustKmh !== null && maxGustKmh !== null && comparableSpreadKmh !== null
+    && (comparableSpreadKmh >= GUST_SPLIT_KMH
       || (minGustKmh < STAR_RATING_PARAMETERS.gustHazardKmh && maxGustKmh >= STAR_RATING_PARAMETERS.gustHazardKmh));
   if (gustSplit) {
     const lo = displayedGustSpeed(minGustKmh / KPH_PER_MPS, units);
@@ -332,8 +350,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       }
       tbody.append(tr);
     }
-    const focusIndex = selectedClock ? Math.max(0, days.indexOf(selectedClock.day)) : 0;
-    const focusDay = days[focusIndex];
+    const focusIndex = selectedClock ? days.indexOf(selectedClock.day) : 0;
+    const focusDay = focusIndex >= 0 ? days[focusIndex] : undefined;
     const focusSamples = focusDay
       ? ordered.flatMap(row => {
           const sample = cellSample(row, focusDay, focusIndex);
