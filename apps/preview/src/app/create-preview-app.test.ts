@@ -149,11 +149,30 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   };
   const location = { pathname: '/', search }, stored = new Map<string, string>(Object.entries(startup?.stored ?? {}));
   const writes: { mode: string; url: string }[] = [];
-  const setUrl = (mode: string, url: string) => { writes.push({ mode, url }); location.search = new URL(url, 'https://preview.test').search; };
+  const stack = [search];
+  let stackIndex = 0;
+  const setUrl = (mode: 'push' | 'replace', url: string) => {
+    writes.push({ mode, url });
+    const next = new URL(url, 'https://preview.test').search;
+    if (mode === 'push') { stack.splice(stackIndex + 1); stack.push(next); stackIndex = stack.length - 1; }
+    else stack[stackIndex] = next;
+    location.search = next;
+  };
   const localStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
   const win = Object.assign(new EventTarget(), {
     location, localStorage,
-    history: { pushState: (_: unknown, __: string, url: string) => setUrl('push', url), replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url) },
+    history: {
+      pushState: (_: unknown, __: string, url: string) => setUrl('push', url),
+      replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url),
+      go(delta = 0) {
+        const next = stackIndex + delta;
+        if (next < 0 || next >= stack.length) return;
+        stackIndex = next;
+        location.search = stack[stackIndex]!;
+        win.dispatchEvent(new Event('popstate'));
+      },
+      back() { this.go(-1); }
+    },
     setInterval: () => 1, clearInterval() {}
   });
   const hosts = new Map<string, object>(['#map', '#wind-controls', '#compact-timeline', ...(startup?.installHost ? ['#install-host'] : [])].map(id => [id, { hidden: false }]));

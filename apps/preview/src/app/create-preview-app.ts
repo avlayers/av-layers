@@ -446,9 +446,10 @@ export function createPreviewApp(options: {
         sites?.refit();
       },
       viewChanged: mode => {
-        ops.writeUrl(mode);
+        const pushed = ops.writeUrl(mode);
         const at = live.point?.site(), site = at && catalog?.launchAt(at);
         if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
+        return pushed;
       },
       pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed

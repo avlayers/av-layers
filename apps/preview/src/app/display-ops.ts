@@ -42,7 +42,7 @@ export interface PreviewOps {
   /** Whether `model` draws any of the camera's view or the open point. */
   inView(model: ModelId): boolean;
   setUnits(units: UnitSystem): void;
-  writeUrl(mode: 'push' | 'replace'): void;
+  writeUrl(mode: 'push' | 'replace'): boolean;
   applyHistory(): Promise<void>;
   /** Opens the pending site's forecast, if one waits and a build is shown. */
   openPendingSite(): Promise<void>;
