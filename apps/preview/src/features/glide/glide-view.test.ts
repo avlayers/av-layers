@@ -62,7 +62,7 @@ it('limits red to low arrivals and keeps the same continuous colours above a cha
 it('measures the path around terrain and the altitude lost along it', () => {
   const grid = terrain(3);
   const reach = { parent: Int32Array.of(1, 4, -1, -1, -1), arrival: Float32Array.of(200, 210, NaN, NaN, 220) };
-  const read = (i: number) => trace(grid, glidePath(reach, i), grid.at(i), () => 500);
+  const read = (i: number) => trace(grid, glidePath(reach, i), grid.at(i), p => p.lon < 0.8 && p.lat < 1.8 ? 800 : 500);
   const result = read(0)!;
   expect(result.distance).toBe(200);
   expect(result.loss).toBe(20);
@@ -189,4 +189,63 @@ it('reads the terrain directly under longer steps and diagonal crossings at most
   }
   const diagonal = inspectGlide(grid, reach, grid.at(6), p => p.lat === 2.5 ? 635 : 500).flight!;
   expect(diagonal.path.find(p => p.ground === 635)?.distance).toBeCloseTo(50 * Math.SQRT2);
+});
+
+it('string-pulls a multi-step open-air dogleg into a straight line with exact bearing and lower loss', () => {
+  const grid = localTerrain(53); // 9x9, stepM = 40, launch at (4,4)=40, target at (8,5)=53 => dx=+4, dy=+1 (14 deg)
+  const reach = solveGlide({ ...grid, extraM: 200, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
+  const raw = glidePath(reach, 53);
+  expect(raw.length / 2).toBeGreaterThan(2); // 16-direction Dijkstra needs at least 2 segments for (4, 1)
+  const flight = inspectGlide(grid, reach, grid.at(53), () => 500).flight!;
+  const straightM = Math.hypot(4, 1) * grid.stepM;
+  expect(flight.distance).toBeCloseTo(straightM, 3);
+  expect(flight.loss).toBeCloseTo(straightM / 10, 3);
+  expect(flight.arrival).toBeGreaterThan(reach.arrival[53]!);
+  // First step points directly along the true bearing (dx=4, dy=-1 in lat), not a discrete 0° or 26.6° heading.
+  const [lon0, lat0] = flight.path[0]!.xy, [lon1, lat1] = flight.path[1]!.xy;
+  expect((lat1! - lat0!) / (lon1! - lon0!)).toBeCloseTo(-0.25, 4);
+});
+
+it('preserves terrain clearance and mandatory downhill slope departure when string-pulling', () => {
+  // West-facing slope: west (smaller x) is downhill, east (larger x) is uphill.
+  const grid = localTerrain(43); // target 3 cells east (uphill behind launch)
+  for (let i = 0; i < grid.ground.length; i++) grid.ground[i] = 1000 + (i % 9 - 4) * 40 * 0.3;
+  const height = (p: { lon: number }) => 1000 + p.lon * METRES_PER_DEGREE * 0.3;
+  const reach = solveGlide({ ...grid, extraM: 500, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
+  const uphill = inspectGlide(grid, reach, grid.at(43), height).flight!;
+  // Must depart downhill (west, lon < 0) first rather than cutting uphill into the launch slope.
+  expect(uphill.path[1]!.xy[0]).toBeLessThan(0);
+
+  // Flying downhill into the valley at (dx=-4, dy=+1) smooths cleanly into a straight line.
+  const downhillGrid = { ...grid, index: () => 45 }; // (0, 5) => dx=-4, dy=+1
+  const downhill = inspectGlide(downhillGrid, reach, downhillGrid.at(45), height).flight!;
+  expect(downhill.distance).toBeCloseTo(Math.hypot(4, 1) * 40, 3);
+});
+
+it('string-pulls safely in uniform wind and rejects shortcuts through headwind pockets or wind gaps', () => {
+  const grid = localTerrain(53); // dx=+4, dy=+1 (160 m east, 40 m south)
+  const uniform = { size: 3, stepM: 1500, levels: [10, 500], east: new Float32Array(18).fill(4), north: new Float32Array(18), maxWindMs: 4 };
+  const air = { extraM: 200, ratio: 8, speedKmh: 36, field: uniform };
+  const reach = solveGlide({ ...grid, ...air, eastMs: 4, northMs: 0 });
+  const hourly = glidePath(solveGlide({ ...grid, ...air, eastMs: 4, northMs: 0 }, 53), 53);
+  const flight = inspectGlide(grid, reach, grid.at(53), () => 500, undefined, air).flight!;
+  expect(tracePin(grid, hourly, grid.at(53), () => 500, air)).toEqual(flight);
+  expect(flight.distance).toBeCloseTo(Math.hypot(4, 1) * 40, 3);
+  expect(flight.arrival).toBeGreaterThanOrEqual(reach.arrival[53]! - 1e-3);
+
+  // Place a strong headwind pocket (northMs = +9 m/s opposing southward flight) on the chord at (4, 5) and (4, 6).
+  const fineField = { size: 9, stepM: 40, levels: [10, 500], east: new Float32Array(162), north: new Float32Array(162), maxWindMs: 9 };
+  for (const idx of [49, 58]) {
+    fineField.north[idx] = 9;
+    fineField.north[81 + idx] = 9;
+  }
+  const pocketGrid = localTerrain(76); // (4, 8) = 4 cells south of launch (160 m)
+  const pocketAir = { extraM: 200, ratio: 8, speedKmh: 36, field: fineField };
+  const pocketReach = solveGlide({ ...pocketGrid, ...pocketAir, eastMs: 0, northMs: 0 });
+  const detoured = inspectGlide(pocketGrid, pocketReach, pocketGrid.at(76), () => 500, undefined, pocketAir).flight!;
+  expect(detoured).not.toBeNull();
+  // Must detour around the headwind pocket rather than shortcutting straight through it (160 m chord).
+  expect(detoured.distance).toBeGreaterThan(161);
+  // Direct chord through 9 m/s headwind would lose > 50 m; detour loses far less.
+  expect(detoured.loss).toBeLessThan(35);
 });

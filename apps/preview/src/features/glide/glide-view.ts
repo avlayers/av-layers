@@ -1,7 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
 import { arrivalPixel, lowM } from './glide-scale';
-import { distanceM, lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
+import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
 import type { GlideTerrain } from './glide-terrain';
 
@@ -112,66 +112,194 @@ function crossing(start: Sample, end: Sample, fraction: number): Sample {
   };
 }
 
-function lossPerM(from: GeoPoint, to: GeoPoint, air: FlightAir, wind: Wind) {
-  const dx = (lonNear(to.lon, from.lon) - from.lon) * METRES_PER_DEGREE;
-  const dy = (mercY(to.lat) - mercY(from.lat)) * EARTH_RADIUS_M;
-  const d = Math.hypot(dx, dy);
-  return moveLoss({ east: dx / d, north: dy / d, distanceM: 1 }, air.speedKmh / 3.6, sinkMs(air), wind);
+interface Vertex {
+  xy: [number, number];
+  x: number;
+  y: number;
+  altitude: number;
+  ground: number;
 }
 
-/** Correct the final bearing to the exact pin and check the wind at each terrain sample. */
+const departureM = 80;
+
+/** Correct the final bearing to the exact pin, smooth with terrain- and wind-safe string-pulling, and check wind at each sample. */
 export function tracePin(grid: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir) {
-  if (!air || cells.length < 4) return trace(grid, cells, at, height);
-  const from = cells[cells.length - 4]!, prev = grid.at(from);
-  const { size, stepM } = grid;
-  const x = (air.windX ?? 0) + (from % size - (size >> 1)) * stepM;
-  const y = (air.windY ?? 0) + (Math.floor(from / size) - (size >> 1)) * stepM;
-  const wind = { eastMs: 0, northMs: 0 };
-  if (!sampleWind(air.field, x, y, cells[cells.length - 3]!, wind)) return 'Wind gap';
-  const loss = lossPerM(prev, at, air, wind);
-  if (!Number.isFinite(loss)) return null;
-  const flight = trace(grid, cells, at, height, loss);
-  if (!flight) return flight;
-  const origin = grid.at(cells[0]!);
-  let previous = origin;
-  for (let i = 1; i < flight.path.length; i++) {
-    const { xy, altitude, ground } = flight.path[i]!;
-    const point = { lon: xy[0]!, lat: xy[1]! };
-    const flow = windAt(air.field, origin, point, altitude - ground, air);
-    if (!flow) return 'Wind gap';
-    if (!Number.isFinite(lossPerM(previous, point, air, flow))) return null;
-    previous = point;
-  }
-  return flight;
+  return tracePath(grid, cells, at, height, air);
 }
 
-/** Check the cached DEM every 20 m or closer. Null means blocked, undefined means missing terrain. */
+/** Check the cached DEM every 20 m or closer and smooth with terrain-safe string-pulling. Null means blocked, undefined means missing terrain. */
 export function trace(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, lastLossPerM?: number) {
-  if (cells.length < 4) return null;
+  const result = tracePath(terrain, cells, at, height, undefined, lastLossPerM);
+  return result === 'Wind gap' ? null : result;
+}
+
+function tracePath(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir, lastLossPerM?: number) {
+  const m = cells.length >> 1;
+  if (m < 2) return null;
   const { size, stepM, ground } = terrain;
-  let prev = terrain.at(cells[0]!);
-  const base = ground[cells[0]!]!;
-  const path: Sample[] = [{ xy: [prev.lon, prev.lat], distance: 0, ground: base, altitude: base + cells[1]! }];
-  for (let i = 2; i < cells.length; i += 2) {
-    const from = cells[i - 2]!, to = cells[i]!, start = path.at(-1)!;
-    const cell = terrain.at(to), last = i + 2 === cells.length;
-    const scale = last ? distanceM(prev, at) / distanceM(prev, cell) : 1;
-    const length = stepM * scale * Math.hypot(to % size - from % size, Math.floor(to / size) - Math.floor(from / size));
-    const end = {
-      xy: last ? [lonNear(at.lon, prev.lon), at.lat] : [cell.lon, cell.lat],
-      distance: start.distance + length, ground: ground[to]!,
-      altitude: last && lastLossPerM !== undefined ? start.altitude - length * lastLossPerM
-        : start.altitude + scale * (ground[to]! + cells[i + 1]! - start.altitude)
-    };
-    const count = 2 * Math.ceil(length / 40);
-    for (let k = 1; k <= count; k++) {
-      const sample = k === count ? end : crossing(start, end, k / count);
-      sample.ground = height({ lon: sample.xy[0]!, lat: sample.xy[1]! });
-      if (!Number.isFinite(sample.ground)) return undefined;
-      if (sample.altitude <= sample.ground) return null;
-      path.push(sample);
+  const half = size >> 1;
+  const origin = terrain.at(cells[0]!);
+  const lonStep = lonNear(terrain.at(1).lon, terrain.at(0).lon) - terrain.at(0).lon;
+  const mercStep = mercY(terrain.at(0).lat) - mercY(terrain.at(size).lat);
+  const speed = air ? air.speedKmh / 3.6 : 0;
+  const sink = air ? sinkMs(air) : 0;
+  const originScale = Math.cos(origin.lat * Math.PI / 180);
+  const windOut = { eastMs: 0, northMs: 0 };
+  const readWind = (lon: number, lat: number, aglM: number) => {
+    const wx = metres((air!.windX ?? 0) + (lonNear(lon, origin.lon) - origin.lon) * METRES_PER_DEGREE * originScale);
+    const wy = metres((air!.windY ?? 0) + (mercY(origin.lat) - mercY(lat)) * EARTH_RADIUS_M * originScale);
+    return sampleWind(air!.field, wx, wy, aglM, windOut);
+  };
+
+  const vertices: Vertex[] = [];
+  for (let k = 0; k < m - 1; k++) {
+    const cell = cells[2 * k]!;
+    const pt = terrain.at(cell);
+    const lon = k === 0 ? pt.lon : lonNear(pt.lon, vertices[k - 1]!.xy[0]);
+    const g = ground[cell]!;
+    vertices.push({
+      xy: [lon, pt.lat],
+      x: (cell % size - half) * stepM,
+      y: (Math.floor(cell / size) - half) * stepM,
+      altitude: g + cells[2 * k + 1]!,
+      ground: g
+    });
+  }
+  const prev = vertices[m - 2]!;
+  const lastCell = cells[2 * (m - 1)]!;
+  const cellPt = terrain.at(lastCell);
+  const cellX = (lastCell % size - half) * stepM;
+  const cellY = (Math.floor(lastCell / size) - half) * stepM;
+  const dxOff = lonNear(at.lon, cellPt.lon) - cellPt.lon;
+  const dyOff = mercY(cellPt.lat) - mercY(at.lat);
+  const endX = cellX + (dxOff === 0 || !lonStep ? 0 : dxOff / lonStep * stepM);
+  const endY = cellY + (dyOff === 0 || !mercStep ? 0 : dyOff / mercStep * stepM);
+  const lastDx = endX - prev.x, lastDy = endY - prev.y, lastLen = Math.hypot(lastDx, lastDy);
+  let lastAlt: number;
+  if (air) {
+    const fromCell = cells[2 * (m - 2)]!;
+    const wx = (air.windX ?? 0) + (fromCell % size - half) * stepM;
+    const wy = (air.windY ?? 0) + (Math.floor(fromCell / size) - half) * stepM;
+    if (!sampleWind(air.field, wx, wy, cells[2 * (m - 2) + 1]!, windOut)) {
+      if (m === 2) return 'Wind gap';
+      lastAlt = -Infinity;
+    } else {
+      const lpm = lastLen > 0 ? moveLoss({ east: lastDx / lastLen, north: -lastDy / lastLen, distanceM: 1 }, speed, sink, windOut) : 0;
+      if (!Number.isFinite(lpm) && m === 2) return null;
+      lastAlt = Number.isFinite(lpm) ? prev.altitude - lastLen * lpm : -Infinity;
     }
-    prev = cell;
+  } else if (lastLossPerM !== undefined) {
+    lastAlt = prev.altitude - lastLen * lastLossPerM;
+  } else {
+    const prevCell = cells[2 * (m - 2)]!;
+    const cellLen = stepM * Math.hypot(lastCell % size - prevCell % size, Math.floor(lastCell / size) - Math.floor(prevCell / size));
+    const scale = cellLen > 0 ? lastLen / cellLen : 1;
+    lastAlt = prev.altitude + scale * (ground[lastCell]! + cells[2 * (m - 1) + 1]! - prev.altitude);
+  }
+  vertices.push({ xy: [lonNear(at.lon, prev.xy[0]), at.lat], x: endX, y: endY, altitude: lastAlt, ground: ground[lastCell]! });
+
+  const d01 = Math.hypot(vertices[1]!.x - vertices[0]!.x, vertices[1]!.y - vertices[0]!.y);
+  const stillLpm = d01 > 0 ? (vertices[0]!.altitude - vertices[1]!.altitude) / d01 : 0;
+
+  // Preserve mandatory downhill launch departure on sloped terrain (matching glide-model.ts).
+  let depIdx = 1;
+  while (depIdx < m - 1 && Math.hypot(vertices[depIdx]!.x - vertices[0]!.x, vertices[depIdx]!.y - vertices[0]!.y) < departureM) depIdx++;
+  const launchGround = height(origin);
+  const depGround = height({ lon: vertices[depIdx]!.xy[0], lat: vertices[depIdx]!.xy[1] });
+  const depDist = Math.hypot(vertices[depIdx]!.x - vertices[0]!.x, vertices[depIdx]!.y - vertices[0]!.y);
+  const slopeGrade = depDist > 0 && Number.isFinite(launchGround) && Number.isFinite(depGround) ? (launchGround - depGround) / depDist : 0;
+  const sloped = slopeGrade >= 2 / departureM;
+
+  type Segment = { samples: Sample[]; endAlt: number; endGround: number };
+  function evalSegment(aIdx: number, bIdx: number, startAlt: number, startDist: number, startGround: number): Segment | 'missing' | 'wind-gap' | 'blocked' {
+    const a = vertices[aIdx]!, b = vertices[bIdx]!;
+    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+    if (length === 0) return { samples: [], endAlt: startAlt, endGround: startGround };
+    const shortcut = bIdx > aIdx + 1;
+    if (shortcut && aIdx === 0 && bIdx > depIdx && sloped) {
+      const probeDist = Math.min(departureM, length), frac = probeDist / length;
+      const probeG = height({ lon: a.xy[0] + frac * (b.xy[0] - a.xy[0]), lat: a.xy[1] + frac * (b.xy[1] - a.xy[1]) });
+      if (!Number.isFinite(probeG) || (launchGround - probeG) / probeDist < slopeGrade * 0.8) return 'blocked';
+    }
+    const maxLoss = (a.altitude - b.altitude) + 1e-4;
+    const count = Math.max(1, 2 * Math.ceil(length / 40));
+    const ds = length / count;
+    const samples: Sample[] = [];
+    if (air) {
+      const east = dx / length, north = -dy / length;
+      if (!readWind(a.xy[0], a.xy[1], startAlt - startGround)) return 'wind-gap';
+      let alt = startAlt;
+      for (let k = 1; k <= count; k++) {
+        const lpm = moveLoss({ east, north, distanceM: 1 }, speed, sink, windOut);
+        if (!Number.isFinite(lpm)) return 'blocked';
+        alt -= ds * lpm;
+        const t = k / count;
+        const lon = a.xy[0] + t * (b.xy[0] - a.xy[0]);
+        const lat = a.xy[1] + t * (b.xy[1] - a.xy[1]);
+        const g = height({ lon, lat });
+        if (!Number.isFinite(g)) return 'missing';
+        if (alt <= g) return 'blocked';
+        if (!readWind(lon, lat, alt - g)) return 'wind-gap';
+        if (!Number.isFinite(moveLoss({ east, north, distanceM: 1 }, speed, sink, windOut))) return 'blocked';
+        samples.push({ xy: [lon, lat], distance: startDist + k * ds, altitude: alt, ground: g });
+      }
+      if (shortcut && startAlt - alt > maxLoss) return 'blocked';
+      return { samples, endAlt: alt, endGround: samples.at(-1)!.ground };
+    }
+    const lpm = shortcut ? stillLpm : (a.altitude - b.altitude) / length;
+    if (shortcut && length * lpm > maxLoss) return 'blocked';
+    for (let k = 1; k <= count; k++) {
+      const t = k / count;
+      const lon = a.xy[0] + t * (b.xy[0] - a.xy[0]);
+      const lat = a.xy[1] + t * (b.xy[1] - a.xy[1]);
+      const alt = startAlt - k * ds * lpm;
+      const g = height({ lon, lat });
+      if (!Number.isFinite(g)) return 'missing';
+      if (alt <= g) return 'blocked';
+      samples.push({ xy: [lon, lat], distance: startDist + k * ds, altitude: alt, ground: g });
+    }
+    const last = samples.at(-1)!;
+    return { samples, endAlt: last.altitude, endGround: last.ground };
+  }
+
+  const start = vertices[0]!;
+  const path: Sample[] = [{ xy: [start.xy[0], start.xy[1]], distance: 0, ground: start.ground, altitude: start.altitude }];
+  let aIdx = 0, curAlt = start.altitude, curDist = 0, curGround = start.ground;
+  while (aIdx < m - 1) {
+    let bestIdx = aIdx + 1;
+    let bestSeg: Segment | undefined;
+    if (m - 1 > aIdx + 1) {
+      const direct = evalSegment(aIdx, m - 1, curAlt, curDist, curGround);
+      if (typeof direct === 'object') {
+        bestIdx = m - 1;
+        bestSeg = direct;
+      } else if (m - 1 - aIdx <= 16) {
+        for (let b = m - 2; b > aIdx + 1; b--) {
+          const seg = evalSegment(aIdx, b, curAlt, curDist, curGround);
+          if (typeof seg === 'object') { bestIdx = b; bestSeg = seg; break; }
+        }
+      } else {
+        let lo = aIdx + 1, hi = m - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          const seg = evalSegment(aIdx, mid, curAlt, curDist, curGround);
+          if (typeof seg === 'object') { lo = mid; bestIdx = mid; bestSeg = seg; }
+          else hi = mid;
+        }
+      }
+    }
+    if (!bestSeg) {
+      const seg = evalSegment(aIdx, aIdx + 1, curAlt, curDist, curGround);
+      if (seg === 'missing') return undefined;
+      if (seg === 'wind-gap') return 'Wind gap';
+      if (seg === 'blocked') return null;
+      bestSeg = seg;
+    }
+    for (const s of bestSeg.samples) path.push(s);
+    aIdx = bestIdx;
+    curAlt = bestSeg.endAlt;
+    curDist = path.at(-1)!.distance;
+    curGround = bestSeg.endGround;
   }
   const end = path.at(-1)!;
   return { path, distance: end.distance, loss: path[0]!.altitude - end.altitude, arrival: end.altitude - end.ground };

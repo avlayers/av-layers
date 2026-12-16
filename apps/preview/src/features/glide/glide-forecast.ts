@@ -7,10 +7,11 @@ import type { WindField } from './glide-wind';
 
 type WindSource = Pick<WindDataSource, 'load' | 'loadHeights' | 'sample'>;
 const levels = [10, ...WIND_HEIGHTS];
-const stepM = 1500, half = radiusM / stepM, size = 2 * half + 1;
+const half = 8, size = 2 * half + 1;
 
 /** Copy one hour from the caller's source onto the same Mercator square as the terrain. */
-export async function windField(source: WindSource, build: PinnedBuild, frame: string, at: GeoPoint, signal: AbortSignal): Promise<WindField | null> {
+export async function windField(source: WindSource, build: PinnedBuild, frame: string, at: GeoPoint, signal: AbortSignal, spanM = radiusM): Promise<WindField | null> {
+  const stepM = spanM / half;
   const world = 512 * metresPerPixel(at.lat, 0) / stepM, y = worldY(at.lat, world);
   const lons = Array.from({ length: size }, (_, i) => lonNear(at.lon + (i - half) / world * 360, 0));
   const lats = Array.from({ length: size }, (_, i) => tileLat(y + (i - half), world));

@@ -81,7 +81,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
     const a = place(launch, origin), b = place(tip, arrival);
     if (!a || !b) return;
     if (firstStep) {
-      const next = map.project([firstStep[0]!, firstStep[1]!]);
+      const next = map.project([lonNear(firstStep[0]!, map.getCenter().lng), firstStep[1]!]);
       direction.style.transform = `rotate(${Math.atan2(next.y - a.y, next.x - a.x)}rad) translateX(19px)`;
     }
     const near = Math.abs(a.x - b.x) < 88 && Math.abs(a.y - b.y) < 64;
@@ -142,11 +142,16 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       clearTimeout(contourTimer);
       if (map.getLayoutProperty(edge, 'visibility') !== 'none') map.setLayoutProperty(edge, 'visibility', 'none');
       if (!preview) contourTimer = setTimeout(() => {
-        const mask = new Uint8Array(size * size);
-        for (let i = 0; i < mask.length; i++) mask[i] = area.image.data[4 * i + 3]! ? 1 : 0;
+        const padded = size + 2;
+        const mask = new Uint8Array(padded * padded);
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            if (area.image.data[4 * (y * size + x) + 3]) mask[(y + 1) * padded + x + 1] = 1;
+          }
+        }
         const [[west, north], [east], [, south]] = corners;
-        const coordinates = contourLines(mask, size, size, 0.5, (x, y) =>
-          [west + (x + 0.5) / size * (east - west), north + (y + 0.5) / size * (south - north)]);
+        const coordinates = contourLines(mask, padded, padded, 0.5, (x, y) =>
+          [west + (x - 0.5) / size * (east - west), north + (y - 0.5) / size * (south - north)]);
         map.getSource<GeoJSONSource>(edge)?.setData({ type: 'MultiLineString', coordinates });
         if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
       }, 120);
