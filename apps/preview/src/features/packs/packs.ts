@@ -6,7 +6,8 @@ import { flagPacks } from './pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { downloadPoints } from './pack-points';
 import { heldFrames, MAX_EXTRA_POINTS, servedRuns } from './point-inventory';
-import { POINT_FRAME_BYTES, createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { createPack, deletePack, syncLaunchPack, syncPack, type PackDownloadDeps } from './pack-download';
+import { createEstimator, POINT_FRAME_BYTES } from './pack-estimate';
 import { ASSET_CACHE, assetKey, hasPoint, clearPackStore, openPackStore, PackQuotaError, packHeld, packWhole, pointKey, servedBuilds, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
@@ -162,14 +163,75 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
-  const { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, broadcast } = session(env, room);
+  const base = baseSession(env, room);
+  const { state, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue } = base;
+  let measured = 0, wanted: SavedPlan | undefined;
+  const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
   /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
   async function room(): Promise<StorageUsage> {
     const [{ usage = null, quota = null }, persisted] = await Promise.all([
       env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? Promise.resolve({} as StorageEstimate),
       env.storage?.persisted ? env.storage.persisted().then(Boolean, () => null) : null
     ]);
-    return { usage, quota, persisted: persisted ?? packs.state.peek().persisted };
+    measured = (env.now ?? Date.now)();
+    return { usage, quota, persisted: persisted ?? state.peek().persisted };
+  }
+
+  async function follow(db: PackStore, saved: SavedPlan, download = false) {
+    const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), unpause);
+    if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
+    else if (!next.length && !env.keepWorker?.()) await worker(false);
+    return { changed, removed };
+  }
+
+  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, explicit = false, only?: string): Promise<void> {
+    if (signal.aborted) return;
+    if (explicit) {
+      if (only) paused.delete(only);
+      else paused.clear();
+      persist();
+    }
+    if (saved) await follow(db, saved, true);
+    if (signal.aborted) return;
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+    await list();
+    if (signal.aborted) return;
+    const ids = state.peek().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && (explicit || !paused.has(id)));
+    targets.clear();
+    for (const id of ids) targets.add(id);
+    for (const [index, id] of ids.entries()) {
+      if (signal.aborted || state.value.failed === 'full') break;
+      if (wanted !== saved && wanted?.dropped(id)) continue;
+      patch({ pass: { index, count: ids.length } });
+      await syncOne(db, id, signal, syncPack, at => {
+        if (at - measured > USAGE_MS) { measured = at; void room().then(patch, () => {}); }
+      });
+      targets.delete(id);
+    }
+    if (saved?.reserve.size && saved === wanted) return saved.finish(db, env, unpause);
+    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+  }
+
+  // Stop the removed pack now. Serialize the sweep behind any surviving downloads.
+  function schedule(saved: SavedPlan, apply: (target: SavedPlan) => Promise<void>) {
+    wanted = saved;
+    const active = state.peek().active;
+    if (active && saved.dropped(active.id)) activeAbort();
+    return enqueue(() => apply(wanted ?? saved));
+  }
+
+  function transfer(explicit: boolean, only?: string, saved?: SavedPlan, area?: Parameters<typeof createPack>[1]) {
+    // A queued download follows the latest saved places.
+    if (saved) wanted = saved;
+    return serial(async (signal, targets) => {
+      const db = await open();
+      if (await switchedOff(db) || signal.aborted) return;
+      if (area) await createPack(db, area, (env.now ?? Date.now)());
+      if (signal.aborted) return;
+      patch({ failed: null });
+      if (area && !saved) { void requestPersistence(); await worker(true); }
+      await refresh(db, signal, targets, saved && wanted, explicit, only);
+    }, explicit, only, () => wanted ? wanted.areas.keys() : []);
   }
 
   const estimate = createEstimator({ ...env, store: open });
@@ -194,7 +256,7 @@ export function createPacks(env: Environment): Packs {
     };
   }
   async function pointSize(pack: Pack, point: PackPoint): Promise<number | null> {
-    const db = await open(), runs = servedRuns(pack, packs.state.peek().packs, (env.now ?? Date.now)());
+    const db = await open(), runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
     if (!runs.length) return null;
     let bytes = 0;
     for (const run of runs) {
@@ -207,14 +269,22 @@ export function createPacks(env: Environment): Packs {
   }
 
   return {
-    ...packs,
+    state,
+    cancel: base.cancel,
+    remove: base.remove,
+    dispose: base.dispose,
+    launch(detail, explicit) {
+      const { site } = detail, id = launchPack(site);
+      if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
+      return transfer(explicit, id, undefined, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
+    },
     pointSize,
     add(area, saved) {
       const id = area.id ?? crypto.randomUUID();
       return transfer(true, id, saved && savedPlan(saved), { ...area, id });
     },
     sync(saved, explicit = false, only) {
-      if (saved) packs.cancel(true);
+      if (saved) base.cancel(true);
       return transfer(explicit, only, saved && savedPlan(saved));
     },
     retitle(next) {
@@ -234,7 +304,7 @@ export function createPacks(env: Environment): Packs {
       });
     },
     progress() {
-      const { active, pass } = packs.state.value, part = active?.total ? active.done / active.total : 0;
+      const { active, pass } = state.value, part = active?.total ? active.done / active.total : 0;
       return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
     },
     addPoint(id, point, replace) {
@@ -249,7 +319,7 @@ export function createPacks(env: Environment): Packs {
         const { usage, quota } = await room(), bytes = await pointSize(pack, point).catch(() => null);
         if (bytes === null) { patch({ failed: 'network' }); return; }
         if (quota !== null && usage !== null && bytes >= quota - usage) { patch({ failed: 'full' }); return; }
-        const runs = servedRuns(pack, packs.state.peek().packs, (env.now ?? Date.now)());
+        const runs = servedRuns(pack, state.peek().packs, (env.now ?? Date.now)());
         if (!runs.length) return;
         const total = runs.length;
         let done = 0;
@@ -287,9 +357,38 @@ export function createPacks(env: Environment): Packs {
   };
 }
 
-/** Standalone pages download one named launch and need no map-area estimator. */
+/** Standalone pages download one named launch and need no map-area estimator or saved-place reconciliation. */
 export function createLaunchPacks(env: Environment): Pick<Packs, 'state' | 'launch' | 'cancel' | 'remove' | 'dispose'> {
-  return session(env).packs;
+  const { state, open, paused, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, cancel, remove, dispose } = baseSession(env);
+  return {
+    state,
+    launch(detail, explicit) {
+      const { site } = detail, id = launchPack(site);
+      if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
+      return serial(async (signal, targets) => {
+        const db = await open();
+        if (await switchedOff(db) || signal.aborted) return;
+        await createPack(db, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] }, (env.now ?? Date.now)());
+        if (signal.aborted) return;
+        patch({ failed: null });
+        void requestPersistence();
+        await worker(true);
+        if (signal.aborted) return;
+        if (explicit) unpause(id);
+        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+        await list();
+        if (signal.aborted) return;
+        if (state.peek().packs.some(pack => pack.id === id) && (explicit || !paused.has(id))) {
+          await syncOne(db, id, signal, syncLaunchPack);
+          targets.delete(id);
+        }
+        await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+      }, explicit, id);
+    },
+    cancel,
+    remove,
+    dispose
+  };
 }
 
 /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
@@ -355,14 +454,13 @@ function savedPlan(saved: SavedPlaces) {
 type SavedPlan = ReturnType<typeof savedPlan>;
 type StorageUsage = Pick<PacksState, 'usage' | 'quota' | 'persisted'>;
 
-function session(env: Environment, room?: () => Promise<StorageUsage>) {
+function baseSession(env: Environment, room?: () => Promise<StorageUsage>) {
   const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
   const jobs = new Map<AbortController, { explicit: boolean; targets: Set<string> }>();
   const paused = new Set(readStored('av.packs.paused')?.split('|').filter(Boolean));
   const persist = () => writeStored('av.packs.paused', [...paused].join('|') || null);
-  let measured = 0;
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
-  let store: Promise<PackStore> | undefined, wanted: SavedPlan | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
+  let store: Promise<PackStore> | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
   /** Registers or removes the worker; a failure leaves the packs stored and no area checked (pack-panel.tsx). */
   const worker = (wanted: boolean): Promise<void> => env.worker?.(wanted).catch((error: unknown) => { console.error('Service worker registration failed', error); }) ?? Promise.resolve();
@@ -371,7 +469,6 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
   async function list(): Promise<void> {
     const packs = (await (await open()).getAll('packs')).sort((a, b) => b.createdAt - a.createdAt);
     flagPacks(packs.length > 0);
-    measured = (env.now ?? Date.now)();
     patch({ packs, ...await room?.() });
   }
   /** Asks the browser for persistent storage and records whether it granted it. */
@@ -383,10 +480,10 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
   if (channel) channel.onmessage = () => { void list(); };
 
   /** Runs `work` after the work before it, in this tab and in others; `explicit` keeps the screen on meanwhile. */
-  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string): Promise<void> => {
+  const serial = (work: (signal: AbortSignal, targets: Set<string>) => Promise<void>, explicit: boolean, only?: string, extraTargets?: () => Iterable<string>): Promise<void> => {
     const controller = new AbortController(), { signal } = controller;
     const targets = new Set(only ? [only] : state.peek().packs.map(pack => pack.id));
-    if (!only && wanted) for (const id of wanted.areas.keys()) targets.add(id);
+    if (!only && extraTargets) for (const id of extraTargets()) targets.add(id);
     jobs.set(controller, { explicit, targets });
     patch({ busy: true });
     return queue = queue.catch(() => {}).then(async () => {
@@ -417,19 +514,18 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
   }
 
   /** A pack deleted here or in another tab ends its own transfer quietly. */
-  async function syncOne(store: PackStore, id: string, outer: AbortSignal): Promise<void> {
+  async function syncOne(store: PackStore, id: string, outer: AbortSignal, runSync: typeof syncPack, onTick?: (at: number) => void): Promise<void> {
     const deps = { ...env, store }, controller = current = new AbortController(), signal = AbortSignal.any([outer, controller.signal]);
     patch({ active: { id, done: 0, total: 0 } });
     try {
       let shown = 0;
-      await syncPack(deps, id, signal, ({ done, total }) => {
+      await runSync(deps, id, signal, ({ done, total }) => {
         const at = (env.now ?? Date.now)();
         // Ten redraws a second, and the last step.
         if (signal.aborted || (done < total && at - shown < PROGRESS_MS)) return;
         shown = at;
         patch({ active: { id, done, total } });
-        // The storage line follows the download.
-        if (room && at - measured > USAGE_MS) { measured = at; void room().then(patch, () => {}); }
+        onTick?.(at);
       });
     }
     catch (error) {
@@ -448,94 +544,32 @@ function session(env: Environment, room?: () => Promise<StorageUsage>) {
     return true;
   }
 
-  const broadcast = () => { try { channel?.postMessage('changed'); } catch {} };
-
   const unpause = (id: string) => { if (paused.delete(id)) persist(); };
+  const activeAbort = () => { current?.abort(); };
+  const enqueue = (work: () => Promise<void>) => queue = queue.catch(() => {}).then(work);
 
-  async function follow(db: PackStore, saved: SavedPlan, download = false) {
-    const { next, changed, removed } = await saved.reconcile(db, (env.now ?? Date.now)(), unpause);
-    if (next.length && download && next.some(pack => !paused.has(pack.id))) { void requestPersistence(); await worker(true); }
-    else if (!next.length && !env.keepWorker?.()) await worker(false);
-    return { changed, removed };
-  }
-
-  async function refresh(db: PackStore, signal: AbortSignal, targets: Set<string>, saved?: SavedPlan, explicit = false, only?: string): Promise<void> {
-    if (signal.aborted) return;
-    if (explicit) {
-      if (only) paused.delete(only);
-      else paused.clear();
-      persist();
+  async function remove(id: string): Promise<void> {
+    unpause(id);
+    // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
+    if (state.value.active?.id === id) current?.abort();
+    const db = await open(), deps = { ...env, store: db };
+    // The sweep drops every run no pack lists, so it must not run beside a download that is recording one: with a
+    // download running, here or in another tab, the pack goes from the list now and what it held once that download ends.
+    if (!env.locks) await deletePack(deps, id);
+    else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await deletePack(deps, id); return Boolean(lock); })) {
+      await deletePack(deps, id, false);
+      void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
     }
-    if (saved) await follow(db, saved, true);
-    if (signal.aborted) return;
-    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
+    if (!(await db.count('packs')) && !env.keepWorker?.()) await worker(false);
     await list();
-    if (signal.aborted) return;
-    const ids = state.peek().packs.map(pack => pack.id).filter(id => (only ? only === id : !saved?.reserve.has(id)) && (explicit || !paused.has(id)));
-    targets.clear();
-    for (const id of ids) targets.add(id);
-    for (const [index, id] of ids.entries()) {
-      if (signal.aborted || state.value.failed === 'full') break;
-      if (wanted !== saved && wanted?.dropped(id)) continue;
-      patch({ pass: { index, count: ids.length } });
-      await syncOne(db, id, signal);
-      targets.delete(id);
-    }
-    if (saved?.reserve.size && saved === wanted) return saved.finish(db, env, unpause);
-    await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
   }
 
-  // Stop the removed pack now. Serialize the sweep behind any surviving downloads.
-  function schedule(saved: SavedPlan, apply: (target: SavedPlan) => Promise<void>) {
-    wanted = saved;
-    const active = state.peek().active;
-    if (active && saved.dropped(active.id)) current?.abort();
-    return queue = queue.catch(() => {}).then(() => apply(wanted ?? saved));
-  }
-
-  function transfer(explicit: boolean, only?: string, saved?: SavedPlan, area?: Parameters<typeof createPack>[1]) {
-    // A queued download follows the latest saved places.
-    if (saved) wanted = saved;
-    return serial(async (signal, targets) => {
-      const db = await open();
-      if (await switchedOff(db) || signal.aborted) return;
-      if (area) await createPack(db, area, (env.now ?? Date.now)());
-      if (signal.aborted) return;
-      patch({ failed: null });
-      if (area && !saved) { void requestPersistence(); await worker(true); }
-      await refresh(db, signal, targets, saved && wanted, explicit, only);
-    }, explicit, only);
+  function dispose(): void {
+    for (const controller of jobs.keys()) controller.abort();
+    channel?.close();
+    void queue.finally(() => store?.then(db => db.close())).catch(() => {});
   }
 
   void list().catch(() => {});
-  const packs: ReturnType<typeof createLaunchPacks> = {
-    state,
-    launch(detail, explicit) {
-      const { site } = detail, id = launchPack(site);
-      if (!inRange(site) || (!explicit && paused.has(id))) return Promise.resolve();
-      return transfer(explicit, id, undefined, { ...launchArea(site), launch: detail, points: [{ lat: site.lat, lon: site.lon }] });
-    },
-    async remove(id) {
-      unpause(id);
-      // Only the pack's own download stops; a pack another tab is downloading stops when its next write finds it gone.
-      if (state.value.active?.id === id) current?.abort();
-      const db = await open(), deps = { ...env, store: db };
-      // The sweep drops every run no pack lists, so it must not run beside a download that is recording one: with a
-      // download running, here or in another tab, the pack goes from the list now and what it held once that download ends.
-      if (!env.locks) await deletePack(deps, id);
-      else if (!await env.locks.request(LOCK, { ifAvailable: true }, async lock => { if (lock) await deletePack(deps, id); return Boolean(lock); })) {
-        await deletePack(deps, id, false);
-        void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
-      }
-      if (!(await db.count('packs')) && !env.keepWorker?.()) await worker(false);
-      await list();
-    },
-    cancel,
-    dispose() {
-      for (const controller of jobs.keys()) controller.abort();
-      channel?.close();
-      void queue.finally(() => store?.then(db => db.close())).catch(() => {});
-    }
-  };
-  return { packs, open, serial, transfer, schedule, follow, list, patch, switchedOff, broadcast };
+  return { state, open, paused, persist, unpause, patch, list, requestPersistence, worker, serial, syncOne, switchedOff, channel, activeAbort, enqueue, cancel, remove, dispose };
 }
