@@ -54,6 +54,17 @@ it('clears old ratings as soon as the centre moves and keeps equal palettes stab
   expect(last(t.apply)!.stars.size).toBe(0);
 });
 
+it('reads the centre once per pan while the lanes wait: later frames cost no layout', () => {
+  const t = setup(), centre = vi.fn(() => ({ lat: 47.2, lon: 8 }));
+  Object.defineProperty(t.state, 'centre', { get: centre });
+  t.stars.moved();
+  const reads = centre.mock.calls.length;
+  t.stars.moved(); t.stars.moved();
+  expect(centre).toHaveBeenCalledTimes(reads);
+  t.stars.settled(); t.stars.moved();
+  expect(centre.mock.calls.length).toBeGreaterThan(reads);
+});
+
 it('keeps unchecked scores visible', () => {
   const t = setup({ hours: [
     { id: 'h1', validMs: 0, stars: 4, unchecked: true },

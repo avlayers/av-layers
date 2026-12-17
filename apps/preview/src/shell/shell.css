@@ -322,7 +322,8 @@
   /* Glide's reach by hour: a bar under the ribbon for each hour of the chosen day, hatched where the glide falls short. */
   .ck-cells { position: absolute; inset: 32px 0 auto; height: 4px; pointer-events: none; }
   .ck-cells > .ck-cell { position: absolute; top: 0; height: 100%; }
-  .ck-ribbon[data-loading] { animation: sh-pulse 1s ease-in-out infinite alternate; }
+  /* Still, not pulsing: every pan sets the ribbon loading, and an animation as wide as the tape would redraw the screen each frame under the moving map. */
+  .ck-ribbon[data-loading] { opacity: .5; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
   .ck-nowmark[hidden] { display: none; }
   /* Stars that could not be read: a dashed ribbon and dashed lanes, so a blank day never reads as a poor one. */

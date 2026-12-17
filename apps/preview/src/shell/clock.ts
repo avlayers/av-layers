@@ -6,6 +6,9 @@ import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeli
 import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
 import { prefersReducedMotion } from '../platform/layout';
 
+/** A day on the week bar: its star lane is painted at the width last read. */
+type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElement; full: string; short: string; start: number; end: number; width: number };
+
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
 /** A frame's reach either side on the ribbon: the most any frame covers (3-hourly). */
 const HALF_STEP_MS = 1.5 * HOUR_MS;
@@ -47,7 +50,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   let gestureStart: number | null = null;
   /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
   let owed = false;
-  let chips: HTMLElement[] = [], laneWidth = 0, placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
+  let chips: HTMLElement[] = [], lanes: Lane[] = [], band: HTMLElement | null = null, laneWidth = 0, placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
   let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; y: number } | null = null;
 
   host.replaceChildren();
@@ -156,6 +159,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     return { background: stops.length ? `linear-gradient(90deg, ${stops.join(', ')})` : '', hazards };
   }
   function hazardMarks(parent: HTMLElement, hazards: readonly [number, number][]): void {
+    parent.replaceChildren();
     for (const [x0, x1] of hazards) {
       const mark = el(doc, 'i', 'ck-hazard');
       mark.style.left = `${x0.toFixed(1)}px`;
@@ -169,6 +173,39 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const starState = () => paint?.state ?? (told ? 'unavailable' : 'loading');
   /** The outlook's hours on the day the map's run ends part-way: they show on the tape past its last hour, and a tap there opens that day's Windgram. */
   const tailOnTape = (): Chip['tail'] => win.chips.flatMap(chip => !chip.outlook && !chip.link && chip.indices.length ? chip.tail : []).filter(frame => frame.ms > (win.framesMs.at(-1) ?? 0));
+  /** The stars' state and the tape's ribbon. */
+  function paintTape(): void {
+    host.dataset.stars = starState();
+    if (!band) return;
+    const stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), x(endMs), false);
+    band.style.background = stars.background;
+    band.toggleAttribute('data-loading', paint?.state === 'loading');
+    hazardMarks(band, stars.hazards);
+  }
+  /** A day's name for assistive tech, and the mark on an outlook day the stars single out. */
+  function labelChip({ chip, button }: Lane): void {
+    const label = chip.outlook && !chip.link ? win.outlookLabel(chip, paint) : null;
+    button.querySelector('.ck-chip-mark')?.remove();
+    button.toggleAttribute('data-outlook', Boolean(chip.outlook || chip.link));
+    button.toggleAttribute('data-marked', !!label?.mark);
+    if (label) button.title = label.title;
+    button.setAttribute('aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label?.name ?? `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
+    if (label?.description) button.setAttribute('aria-description', label.description); else button.removeAttribute('aria-description');
+    if (label?.mark) button.append(el(doc, 'span', 'ck-chip-mark', label.mark));
+  }
+  function paintLane({ chip, lane, start, end, width }: Lane): void {
+    const stars = ribbon(start, end, chip.indices, chip.tail, width, chip.outlook);
+    lane.style.backgroundImage = stars.background;
+    hazardMarks(lane, stars.hazards);
+  }
+  /** New stars on the tape as built: a pan changes them twice, and a rebuild each time costs it frames. */
+  function repaint(): void {
+    if (!band || lanes.some(lane => !lane.width)) { build(); return; }
+    tape.setAttribute('aria-busy', String(paint?.state === 'loading'));
+    paintTape();
+    for (const lane of lanes) { labelChip(lane); paintLane(lane); }
+    place();
+  }
   /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
   function build(): void {
     // A focused day keeps the keyboard across the redraw.
@@ -176,7 +213,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const focused = week.contains(doc.activeElement) ? chipKeyOf(doc.activeElement as HTMLElement) : undefined;
     track.replaceChildren();
     week.replaceChildren(bracket);
-    chips = []; placedDay = ''; metrics = null;
+    chips = []; lanes = []; band = null; placedDay = ''; metrics = null;
     const days = win.days;
     const off = win.off();
     host.toggleAttribute('data-off', off);
@@ -209,11 +246,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       }
       track.append(block);
     }
-    host.dataset.stars = starState();
-    const band = el(doc, 'div', 'ck-ribbon'), stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), width, false);
-    band.style.background = stars.background;
-    band.toggleAttribute('data-loading', paint?.state === 'loading');
-    hazardMarks(band, stars.hazards);
+    band = el(doc, 'div', 'ck-ribbon');
+    paintTape();
     track.append(band, hourCells);
     track.append(nowMark);
     markNow();
@@ -233,29 +267,23 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       const full = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`, short = again ? String(Number(chip.day.slice(8))) : weekday;
       const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : laneWidth >= WIDE_CHIP_PX ? full : short);
       button.append(lane, name);
-      if (chip.outlook || chip.link) {
-        const label = chip.link ? null : win.outlookLabel(chip, paint);
-        button.dataset.outlook = '';
-        if (chip.link) button.dataset.link = '';
-        button.title = chip.link ? 'Open this day in the GFS outlook' : label!.title;
-        button.setAttribute('aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label!.name);
-        if (label?.description) button.setAttribute('aria-description', label.description);
-        if (label?.mark) { button.dataset.marked = ''; button.append(el(doc, 'span', 'ck-chip-mark', label.mark)); }
-      } else {
-        button.setAttribute('aria-label', `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
-      }
+      if (chip.link) { button.dataset.link = ''; button.title = 'Open this day in the GFS outlook'; }
       if (highlighted?.includes(chip.day)) button.dataset.charted = '';
       week.append(button);
       chips.push(button);
-      // Painted once the chip has a width.
-      view.requestAnimationFrame(() => {
-        if (destroyed || !button.isConnected) return;
-        const width = lane.clientWidth, chipStars = ribbon(start, end, chip.indices, chip.tail, width, chip.outlook);
-        if (!chip.link) { laneWidth = width; name.textContent = width >= WIDE_CHIP_PX ? full : short; }
-        lane.style.backgroundImage = chipStars.background;
-        hazardMarks(lane, chipStars.hazards);
-      });
+      lanes.push({ chip, button, lane, name, full, short, start, end, width: 0 });
+      labelChip(lanes.at(-1)!);
     }
+    // Painted once the chips have a width: every width is read before any lane is written, so the week bar lays out once.
+    const drawn = lanes;
+    view.requestAnimationFrame(() => {
+      if (destroyed || drawn !== lanes) return;
+      for (const lane of drawn) lane.width = lane.lane.clientWidth;
+      for (const lane of drawn) {
+        if (!lane.chip.link) { laneWidth = lane.width; lane.name.textContent = lane.width >= WIDE_CHIP_PX ? lane.full : lane.short; }
+        paintLane(lane);
+      }
+    });
     if (focused !== undefined) (chips.find(chip => chipKeyOf(chip) === focused) ?? tape).focus({ preventScroll: true });
     place();
   }
@@ -593,7 +621,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     },
     setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
     setShowing(text) { if (!destroyed) { note.textContent = text; note.hidden = !text; } },
-    setStars(stars) { if (!destroyed) { paint = stars; told = true; build(); } },
+    setStars(stars) { if (!destroyed) { paint = stars; told = true; repaint(); } },
     rewarm() { if (!destroyed) warm(); },
     destroy() {
       if (destroyed) return;

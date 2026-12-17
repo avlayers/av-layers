@@ -411,6 +411,18 @@ it('takes no key, chip or focus while it is off, and says so', () => {
   expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['false', 0]);
 });
 
+it('paints new stars onto the tape as built: a pan changes them twice and rebuilds nothing', () => {
+  const clock = world();
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, parts = () => [...clock.host.querySelectorAll<HTMLElement>('.ck-day, .ck-ribbon, .ck-chip, .ck-lane')];
+  const built = parts(), lane = clock.host.querySelector<HTMLElement>('.ck-chip[data-day="2026-06-02"] .ck-lane')!, ribbon = clock.host.querySelector<HTMLElement>('.ck-ribbon')!;
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
+  expect(parts().every((part, index) => part === built[index])).toBe(true);
+  expect([lane.style.backgroundImage.includes('#444'), lane.querySelectorAll('.ck-hazard').length, ribbon.querySelectorAll('.ck-hazard').length, clock.host.dataset.stars]).toEqual([true, 1, 1, 'ready']);
+  clock.timeline.setStars({ stars: new Map(), palette, state: 'loading' });
+  expect(parts().every((part, index) => part === built[index])).toBe(true);
+  expect([lane.style.backgroundImage, lane.childElementCount, ribbon.childElementCount, ribbon.hasAttribute('data-loading'), clock.host.dataset.stars]).toEqual(['', 0, 0, true, 'loading']);
+});
+
 it('speaks the hour with its stars or hazard, and an empty run as no time', () => {
   const clock = world();
   const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };

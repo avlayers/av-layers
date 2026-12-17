@@ -127,7 +127,12 @@ export function createClockStars(options: ClockStarsOptions): {
     refresh,
     previous: source,
     sampled: () => sampled,
-    moved() { moving = true; if (options.pointHours() === null) { cancel(); previous?.cancel(); refresh(); } },
+    moved() {
+      // Every frame of a pan: once the lanes wait, later frames have nothing to change and must not read layout for the centre.
+      const waiting = moving && applied[1] === 'loading';
+      moving = true;
+      if (options.pointHours() === null && !waiting) { cancel(); previous?.cancel(); refresh(); }
+    },
     settled() { moving = false; refresh(); schedule(); }
   };
 }
