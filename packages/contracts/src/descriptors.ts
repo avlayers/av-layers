@@ -30,11 +30,11 @@ function snapshotFluxInputs(raw: unknown): unknown {
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
 /** Earlier star descriptors retained builds may carry, newest first. */
-export const LEGACY_STARS = ['v14', 'v13', 'v12', 'v10', 'v9', 'v7'] as const;
+export const LEGACY_STARS = ['v15', 'v14', 'v13', 'v12', 'v10', 'v9', 'v7'] as const;
 export type LegacyStar = typeof LEGACY_STARS[number];
 interface DescriptorOptions {
   /**
-   * Earlier star ratings. `v14` predates raw launch-gust convergence, boundary/input check bits, and decoupled low-cloud
+   * Earlier star ratings. `v15` strided wide terrain-reference discs to at most 9 samples per axis, `v14` predates raw launch-gust convergence, boundary/input check bits, and decoupled low-cloud
    * corroboration, `v13` omitted the lower wind-band endpoint, `v12` carried no low-cloud check bit in the reason code,
    * `v10` dropped pressure-bounded low-cloud cover abruptly
    * below 820 hPa, `v9` discarded observed lower-band winds whenever a band
@@ -63,11 +63,13 @@ const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.re
 /** Today's star rating method descriptor rewritten as an earlier generation published it. */
 function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const current = methodDescriptorSchema.parse(raw);
-  const { cloudTotalPct: _cloudTotalPct, ...v14Inputs } = current.inputs;
-  const v14 = { ...current, id: legacyStarMethodId(current.id, 'v14'),
-    requiredInputs: current.requiredInputs.filter(input => input !== 'cloudTotalPct'),
+  const v15 = { ...current, id: legacyStarMethodId(current.id, 'v15') };
+  if (generation === 'v15') return v15;
+  const { cloudTotalPct: _cloudTotalPct, ...v14Inputs } = v15.inputs;
+  const v14 = { ...v15, id: legacyStarMethodId(current.id, 'v14'),
+    requiredInputs: v15.requiredInputs.filter(input => input !== 'cloudTotalPct'),
     inputs: v14Inputs,
-    caveats: current.caveats.map((caveat, i) => i === 4 ? V14_STAR_NEIGHBOURHOOD_CAVEAT : i === current.caveats.length - 1 ? V14_STAR_INCOMPLETE_BAND_CAVEAT : caveat) };
+    caveats: v15.caveats.map((caveat, i) => i === 4 ? V14_STAR_NEIGHBOURHOOD_CAVEAT : i === v15.caveats.length - 1 ? V14_STAR_INCOMPLETE_BAND_CAVEAT : caveat) };
   if (generation === 'v14') return v14;
   if (generation === 'v13') return { ...v14, id: legacyStarMethodId(current.id, generation) };
   const v12 = { ...v14, id: legacyStarMethodId(current.id, 'v12'),
