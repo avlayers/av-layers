@@ -84,8 +84,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   tape.tabIndex = 0;
   tape.setAttribute('role', 'slider');
   tape.setAttribute('aria-label', 'Forecast time');
-  const track = el(doc, 'div', 'ck-track'), needle = el(doc, 'i', 'ck-needle');
-  tape.append(track, needle);
+  const track = el(doc, 'div', 'ck-track'), needle = el(doc, 'i', 'ck-needle'), readyLine = el(doc, 'i', 'ck-ready');
+  tape.append(track, needle, readyLine);
   const week = el(doc, 'div', 'ck-week');
   week.setAttribute('role', 'group');
   week.setAttribute('aria-label', 'Forecast days');
@@ -122,8 +122,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   /** The mark at the present moment, and whether Now has somewhere to go: an open page keeps both current as the hours pass. */
   function markNow(): void {
     const nowMs = Date.now(), index = win.selectedIndex, current = nowIndex();
-    nowMark.hidden = !(nowMs > originMs && nowMs < endMs);
-    nowMark.style.left = `${x(nowMs)}px`;
+    nowMark.toggleAttribute('hidden', !(nowMs > originMs && nowMs < endMs));
+    css(nowMark, 'left', `${x(nowMs)}px`);
     now.toggleAttribute('disabled', win.off() || !win.frames[index] || current < 0 || current === index);
     view.clearTimeout(nowTimer);
     if (!doc.hidden) nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
@@ -639,8 +639,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       if (destroyed) return;
       // Shown while any hour is still on its way, never as an empty line.
       const share = total ? String(Math.max(0.06, Math.min(1, ready / total))) : '1';
-      // On the tape, whose hairline alone reads it: on the host it would restyle the whole Clock at each step.
-      css(tape, '--ck-ready', share);
+      // A transform on the hairline itself: a step restyles nothing else and lays nothing out.
+      css(readyLine, 'transform', `scaleX(${share})`);
       host.toggleAttribute('data-loading', total > 0 && (ready < total || loading));
     },
     setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
