@@ -41,6 +41,7 @@ it('keeps no reading until the bar and the stack are both there to watch', () =>
   const t = world();
   t.node('map-dock').remove();
   expect(t.bounds.read().bottom).toBe(792);
-  t.add('map-dock', { top: 500, height: 300 });
+  const late = t.add('map-dock', { top: 500, height: 300 });
   expect(t.bounds.read().bottom).toBe(492);
+  expect(t.observed.at(-1)).toBe(late);
 });

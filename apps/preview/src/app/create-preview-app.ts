@@ -628,6 +628,8 @@ export function createPreviewApp(options: {
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();
+      // The previous run's stars, which are read at a paint.
+      clockStars.refresh();
     };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });

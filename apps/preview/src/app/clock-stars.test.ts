@@ -253,17 +253,22 @@ it('cancels the previous run\'s read on a switch away from GFS, and when the pag
 it('follows the build, the theme and the open place, and never a scrubbed hour', () => {
   const first = build(), forecast = signal({ build: first as PinnedBuild | null, selectedFrame: 'h1' }), intent = signal({ theme: 'dark', time: 1 });
   const point = signal({ open: false, hours: null as readonly PointHour[] | null, failed: false, at: 1 });
-  const stars = { refresh: vi.fn(), settled: vi.fn() }, stop = followClockStars({ forecast, intent, point }, stars);
-  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([1, 1]);
+  const order: string[] = [], stars = { refresh: vi.fn(() => { order.push('refresh'); }), settled: vi.fn(() => { order.push('settled'); }) };
+  const stop = followClockStars({ forecast, intent, point }, stars);
+  expect(order).toEqual(['refresh', 'settled']);
   // A scrubbed hour replaces all three values, with the same build, theme and place inside.
   forecast.value = { ...forecast.value, selectedFrame: 'h2' }; intent.value = { ...intent.value, time: 2 }; point.value = { ...point.value, at: 2 };
   expect(stars.refresh).toHaveBeenCalledTimes(1);
   intent.value = { ...intent.value, theme: 'light' };
-  point.value = { ...point.value, open: true, hours: [] };
-  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([3, 1]);
+  point.value = { ...point.value, open: true };
+  point.value = { ...point.value, hours: [] };
+  point.value = { ...point.value, failed: true };
+  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([5, 1]);
   forecast.value = { ...forecast.value, build: build() };
-  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([4, 2]);
-  stop();
+  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([6, 2]);
   forecast.value = { ...forecast.value, build: null };
-  expect(stars.refresh).toHaveBeenCalledTimes(4);
+  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([7, 3]);
+  stop();
+  forecast.value = { ...forecast.value, build: first };
+  expect(stars.refresh).toHaveBeenCalledTimes(7);
 });
