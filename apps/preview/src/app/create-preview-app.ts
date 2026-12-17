@@ -26,7 +26,7 @@ import { createClock } from '../shell/clock';
 import { hoverHtml } from '../shell/hover';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
-import { createClockStars } from './clock-stars';
+import { createClockStars, followClockStars } from './clock-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork } from '../platform/connection';
 import { onNetworkChange, online } from '../platform/network';
@@ -614,17 +614,7 @@ export function createPreviewApp(options: {
       palette: () => bandSwatches(ctx.intent().theme),
       apply: paint => live.timeline?.setStars(paint)
     });
-    let starsBuild: unknown = null;
-    // The slices the stars depend on: the whole forecast and intent change with every scrubbed hour.
-    const starsBuildNow = computed(() => view.forecast.value.build), starsTheme = computed(() => view.intent.value.theme);
-    const starsPlace = [computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)];
-    signal.addEventListener('abort', effect(() => {
-      const build = starsBuildNow.value;
-      void starsTheme.value;
-      for (const slice of starsPlace) void slice.value;
-      clockStars.refresh();
-      if (build !== starsBuild) { starsBuild = build; clockStars.settled(); }
-    }), { once: true });
+    signal.addEventListener('abort', followClockStars(view, clockStars), { once: true });
     // MapLibre fires move once per rendered frame.
     map.on('move', () => clockStars.moved());
     map.on('moveend', () => clockStars.settled());

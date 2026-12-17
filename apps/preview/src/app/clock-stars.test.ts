@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
 import type { StarPaint } from '../features/timeline/timeline-types';
-import { createClockStars } from './clock-stars';
+import { signal } from '@preact/signals';
+import { createClockStars, followClockStars } from './clock-stars';
 
 const prior = vi.hoisted(() => ({ get: vi.fn(), cancel: vi.fn(), create: vi.fn() }));
 vi.mock('./previous-stars', () => ({ createPreviousStars: (options: unknown) => { prior.create(options); return prior; } }));
@@ -247,4 +248,22 @@ it('cancels the previous run\'s read on a switch away from GFS, and when the pag
   prior.cancel.mockReset();
   t.controller.abort();
   expect(prior.cancel).toHaveBeenCalledTimes(1);
+});
+
+it('follows the build, the theme and the open place, and never a scrubbed hour', () => {
+  const first = build(), forecast = signal({ build: first as PinnedBuild | null, selectedFrame: 'h1' }), intent = signal({ theme: 'dark', time: 1 });
+  const point = signal({ open: false, hours: null as readonly PointHour[] | null, failed: false, at: 1 });
+  const stars = { refresh: vi.fn(), settled: vi.fn() }, stop = followClockStars({ forecast, intent, point }, stars);
+  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([1, 1]);
+  // A scrubbed hour replaces all three values, with the same build, theme and place inside.
+  forecast.value = { ...forecast.value, selectedFrame: 'h2' }; intent.value = { ...intent.value, time: 2 }; point.value = { ...point.value, at: 2 };
+  expect(stars.refresh).toHaveBeenCalledTimes(1);
+  intent.value = { ...intent.value, theme: 'light' };
+  point.value = { ...point.value, open: true, hours: [] };
+  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([3, 1]);
+  forecast.value = { ...forecast.value, build: build() };
+  expect([stars.refresh.mock.calls.length, stars.settled.mock.calls.length]).toEqual([4, 2]);
+  stop();
+  forecast.value = { ...forecast.value, build: null };
+  expect(stars.refresh).toHaveBeenCalledTimes(4);
 });

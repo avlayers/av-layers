@@ -37,12 +37,10 @@ it('reads layout once, and again only after a watched box changes size', () => {
   expect(t.observed.length).toBe(3);
 });
 
-it('watches a stack that replaces the one it read', () => {
+it('keeps no reading until the bar and the stack are both there to watch', () => {
   const t = world();
-  t.bounds.read();
   t.node('map-dock').remove();
-  const next = t.add('map-dock', { top: 500, height: 300 });
-  t.report();
+  expect(t.bounds.read().bottom).toBe(792);
+  t.add('map-dock', { top: 500, height: 300 });
   expect(t.bounds.read().bottom).toBe(492);
-  expect(t.observed.at(-1)).toBe(next);
 });

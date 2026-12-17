@@ -20,7 +20,10 @@ export function createVisibleBounds(container: HTMLElement, root: ParentNode, ch
       const box = container.getBoundingClientRect(), low = dock?.getBoundingClientRect();
       const top = (topbar?.getBoundingClientRect().bottom ?? box.top) - box.top + 8;
       const lows = low && low.height > 0 && low.top - box.top > top ? [low.top - box.top] : [];
-      return kept = { top, bottom: Math.min(box.height, ...lows) - 8, width: container.clientWidth };
+      const bounds = { top, bottom: Math.min(box.height, ...lows) - 8, width: container.clientWidth };
+      // Kept only once both edges exist to be watched.
+      if (topbar && dock) kept = bounds;
+      return bounds;
     },
     destroy() { watch?.disconnect(); }
   };
