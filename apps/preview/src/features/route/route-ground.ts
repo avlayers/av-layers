@@ -1,4 +1,4 @@
-import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
+import { decodeTerrarium, DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
 import { lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
 import { pointAlong } from './route-model';
@@ -181,18 +181,8 @@ export function groundTile(key: string, signal: AbortSignal): Promise<Int16Array
       return null;
     }
     if (!response.ok) { if (tiles.get(key) === load) tiles.delete(key); return null; }
-    const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(SIZE, SIZE) : Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
-    const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-    if (!context) { bitmap.close(); if (tiles.get(key) === load) tiles.delete(key); return null; }
-    context.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const rgba = context.getImageData(0, 0, SIZE, SIZE).data, heights = new Int16Array(SIZE * SIZE);
-    // Whole metres; preserves below-sea-level land basins (e.g. Death Valley, Dead Sea) while reading ocean bathymetry as 0 m.
-    for (let i = 0; i < heights.length; i++) {
-      const m = rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32768;
-      heights[i] = m < -500 ? 0 : m;
-    }
+    const heights = await decodeTerrarium(await response.blob());
+    if (!heights) { if (tiles.get(key) === load) tiles.delete(key); return null; }
     if (gen === generation) missingAttempts.delete(key);
     return heights;
   }).catch(() => { if (tiles.get(key) === load) tiles.delete(key); return null; });

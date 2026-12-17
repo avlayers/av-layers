@@ -1,7 +1,7 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
+import { constrainedNetwork } from '../../platform/connection';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { DEM_PACK_ZOOM, DEM_TILE_SIZE } from '../map/dem';
-import { groundTile } from '../route/route-ground';
+import { decodeTerrarium, DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
@@ -14,8 +14,11 @@ const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
 const MIN_ZOOM = AIRSPACE_MIN_ZOOM, FULL_ZOOM = 8, LABEL_ZOOM = 10;
 /** Floors above this height above local terrain (or sea level when unknown) are subdued: a faint edge, no band, no label. */
 const STRONG_FLOOR_AGL_M = 3500;
-/** Quantisation step for viewport terrain elevation so small pans over flat terrain skip filter updates. */
-const FLOOR_STEP_M = 250;
+/** Quantisation step and hysteresis deadband for viewport terrain elevation so pans near a midpoint don't flicker. */
+const FLOOR_STEP_M = 250, FLOOR_HYSTERESIS_M = 150;
+/** Coarse DEM zoom (~625 km/tile, in every offline pack) and tiny dedicated cache so panning never thrashes route-ground. */
+const AIRSPACE_DEM_ZOOM = 6, DEM_CACHE_LIMIT = 2, TERRAIN_RELIEF_ID = 'terrain-relief';
+const GRID_FRACS = [0.1, 0.3, 0.5, 0.7, 0.9] as const;
 /** Metres per CSS pixel at the equator on MapLibre's 512 px world at z0. */
 const EQUATOR_M_PER_PX = 40_075_016.7 / 512;
 
@@ -31,10 +34,12 @@ const legacyNz = (c: 'A' | 'B', p: 'NZB' | 'NZC', t: 'MBZ' | 'CFZ') =>
 const legacyNzCfz = legacyNz('B', 'NZC', 'CFZ'), legacyNzMbz = legacyNz('A', 'NZB', 'MBZ');
 const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], ['!', legacyNzCfz], filter] as FilterSpecification;
 
-/** Strong-floor threshold (m MSL) for a viewport whose highest terrain is `groundM` (m MSL). */
-export function strongFloorM(groundM: number | null | undefined): number {
-  const base = groundM != null && Number.isFinite(groundM) && groundM > 0 ? Math.round(groundM / FLOOR_STEP_M) * FLOOR_STEP_M : 0;
-  return STRONG_FLOOR_AGL_M + base;
+/** Strong-floor threshold (m MSL) for a viewport whose highest terrain is `groundM` (m MSL), with hysteresis around `currentM`. */
+export function strongFloorM(groundM: number | null | undefined, currentM?: number): number {
+  const clamped = groundM != null && Number.isFinite(groundM) && groundM > 0 ? groundM : 0;
+  const raw = STRONG_FLOOR_AGL_M + clamped;
+  if (currentM !== undefined && Math.abs(raw - currentM) < FLOOR_HYSTERESIS_M) return currentM;
+  return STRONG_FLOOR_AGL_M + Math.round(clamped / FLOOR_STEP_M) * FLOOR_STEP_M;
 }
 
 function strongStyle(floorM: number) {
@@ -52,19 +57,17 @@ function strongStyle(floorM: number) {
   };
 }
 
-/** Five viewport sample points (centre + quadrant centres), handling antimeridian bounds. */
+/** 5×5 viewport grid (10%–90%), handling antimeridian bounds. */
 function viewportSamples(bounds: { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }): readonly { lat: number; lon: number }[] {
   const s = bounds.getSouth(), n = bounds.getNorth(), w = bounds.getWest(), e = bounds.getEast();
   const span = e >= w ? e - w : e + 360 - w;
   const norm = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
-  const latMid = (s + n) / 2, lonMid = norm(w + span / 2);
-  const latLo = s + (n - s) * 0.25, latHi = s + (n - s) * 0.75;
-  const lonLo = norm(w + span * 0.25), lonHi = norm(w + span * 0.75);
-  return [
-    { lat: latMid, lon: lonMid },
-    { lat: latLo, lon: lonLo }, { lat: latLo, lon: lonHi },
-    { lat: latHi, lon: lonLo }, { lat: latHi, lon: lonHi }
-  ];
+  const out: { lat: number; lon: number }[] = [];
+  for (const fy of GRID_FRACS) {
+    const lat = s + (n - s) * fy;
+    for (const fx of GRID_FRACS) out.push({ lat, lon: norm(w + span * fx) });
+  }
+  return out;
 }
 
 function demPixel({ lat, lon }: { lat: number; lon: number }, zoom: number) {
@@ -133,6 +136,8 @@ export class AirspaceLayer {
   private destroyed = false;
   private floorM = STRONG_FLOOR_AGL_M;
   private floorAbort: AbortController | null = null;
+  private waitingForTerrain = false;
+  private readonly demCache = new Map<string, Int16Array>();
 
   constructor(private readonly map: MapLibreMap, private theme: MapTheme) {
     map.on('style.load', this.install);
@@ -145,7 +150,12 @@ export class AirspaceLayer {
     this.shown = on;
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
     if (on) this.refreshFloor();
-    else { this.floorAbort?.abort(); this.floorAbort = null; }
+    else {
+      this.floorAbort?.abort();
+      this.floorAbort = null;
+      this.clearTerrainWait();
+      this.demCache.clear();
+    }
   }
 
   /** Calls `onChange` when the tiles that failed change; returns the unsubscribe. */
@@ -176,13 +186,31 @@ export class AirspaceLayer {
     this.destroyed = true;
     this.floorAbort?.abort();
     this.floorAbort = null;
+    this.clearTerrainWait();
+    this.demCache.clear();
     this.map.off('style.load', this.install);
     this.map.off('moveend', this.refreshFloor);
     try { removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]); } catch { /* map already removed */ }
   }
 
-  private applyFloor(groundM: number | null): void {
-    const next = strongFloorM(groundM);
+  private clearTerrainWait(): void {
+    if (!this.waitingForTerrain) return;
+    this.waitingForTerrain = false;
+    this.map.off('styledata', this.onStyleData);
+  }
+
+  private readonly onStyleData = (): void => {
+    if (this.terrainHidden()) return;
+    this.clearTerrainWait();
+    this.refreshFloor();
+  };
+
+  private terrainHidden(): boolean {
+    return Boolean(this.map.getLayer(TERRAIN_RELIEF_ID) && this.map.getLayoutProperty?.(TERRAIN_RELIEF_ID, 'visibility') === 'none');
+  }
+
+  private applyFloor(groundM: number): void {
+    const next = strongFloorM(groundM, this.floorM);
     if (next === this.floorM) return;
     this.floorM = next;
     if (!this.map.getLayer(EDGE)) return;
@@ -197,10 +225,34 @@ export class AirspaceLayer {
     }
   }
 
+  private async readDemTile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
+    const cached = this.demCache.get(key);
+    if (cached) { this.demCache.delete(key); this.demCache.set(key, cached); return cached; }
+    if (signal.aborted || constrainedNetwork()) return null;
+    const [z, x, y] = key.split('/');
+    const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
+    try {
+      const response = await fetch(url, { mode: 'cors', priority: 'low', signal } as RequestInit);
+      if (!response.ok || signal.aborted) return null;
+      const heights = await decodeTerrarium(await response.blob());
+      if (!heights || signal.aborted || this.destroyed || !this.shown) return null;
+      this.demCache.delete(key);
+      if (this.demCache.size >= DEM_CACHE_LIMIT) this.demCache.delete(this.demCache.keys().next().value!);
+      this.demCache.set(key, heights);
+      return heights;
+    } catch {
+      return null;
+    }
+  }
+
   private readonly refreshFloor = (): void => {
     if (this.destroyed || !this.shown || !this.map.getLayer(EDGE)) return;
     const zoom = this.map.getZoom?.(), bounds = this.map.getBounds?.();
-    if (zoom == null || zoom < MIN_ZOOM || !bounds) return;
+    if (zoom == null || zoom < MIN_ZOOM || !bounds) {
+      this.floorAbort?.abort();
+      this.floorAbort = null;
+      return;
+    }
     const points = viewportSamples(bounds);
     let syncMax: number | null = null;
     if (typeof this.map.queryTerrainElevation === 'function') {
@@ -215,12 +267,18 @@ export class AirspaceLayer {
       this.applyFloor(syncMax);
       return;
     }
+    if (this.terrainHidden()) {
+      if (!this.waitingForTerrain) {
+        this.waitingForTerrain = true;
+        this.map.on('styledata', this.onStyleData);
+      }
+      return;
+    }
     this.floorAbort?.abort();
     const controller = this.floorAbort = new AbortController();
-    const demZoom = Math.min(DEM_PACK_ZOOM, Math.max(4, Math.floor(zoom)));
-    const pixels = points.map(p => demPixel(p, demZoom));
+    const pixels = points.map(p => demPixel(p, AIRSPACE_DEM_ZOOM));
     const keys = [...new Set(pixels.map(p => p.key))];
-    void Promise.all(keys.map(async key => [key, await groundTile(key, controller.signal)] as const)).then(entries => {
+    void Promise.all(keys.map(async key => [key, await this.readDemTile(key, controller.signal)] as const)).then(entries => {
       if (this.destroyed || controller.signal.aborted || !this.shown) return;
       const decoded = new Map(entries);
       let maxM: number | null = null;
@@ -230,7 +288,7 @@ export class AirspaceLayer {
         const m = data[p.y * DEM_TILE_SIZE + p.x]!;
         if (Number.isFinite(m)) maxM = maxM === null ? m : Math.max(maxM, m);
       }
-      this.applyFloor(maxM);
+      if (maxM !== null) this.applyFloor(maxM);
     });
   };
 

@@ -134,12 +134,21 @@ describe('build', () => {
       const classD = { record: record({ _id: d, type: 26 }), geometry: square(6.1, 45.9, 20) };
       const result = build([classG, classD]);
       expect(result.areas.map(area => [area.properties.id, area.properties.c])).toEqual([[d, 'D']]);
-      // Once the controlled copy is kept, a later twin is a copy and isn't counted.
-      expect(result.dropped).toEqual(g === 'a0' ? { 'type 26 class G': 1 } : {});
+      // Controlled sorts ahead of dropped, so the dropped twin is always skipped as a copy in either id order.
+      expect(result.dropped).toEqual({});
     }
     const classGOther = { record: record({ _id: 'a0', type: 0, icaoClass: 6, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
     const classCOther = { record: record({ _id: 'a1', type: 0, icaoClass: 2, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
     expect(build([classGOther, classCOther]).areas.map(area => area.properties.id)).toEqual(['a1']);
+    // A notice free-flight twin whose id sorts first must not hide a danger or controlled twin sharing its geometry.
+    for (const [noticeId, limitingId] of [['a0', 'a1'], ['a1', 'a0']]) {
+      const freeFlightSporting = { record: record({ _id: noticeId, type: 28, icaoClass: 8, activity: 5, name: 'SPORT' }), geometry: square(6.4, 45.9, 2) };
+      const parachuteSporting = { record: record({ _id: limitingId, type: 28, icaoClass: 8, activity: 1, name: 'SPORT' }), geometry: square(6.4, 45.9, 2) };
+      expect(build([freeFlightSporting, parachuteSporting]).areas.map(a => [a.properties.id, a.properties.k])).toEqual([[limitingId, 'danger']]);
+      const freeFlightClassG = { record: record({ _id: noticeId, type: 0, icaoClass: 6, activity: 5, name: 'ZONE' }), geometry: square(6.4, 45.9, 2) };
+      const controlledClassC = { record: record({ _id: limitingId, type: 0, icaoClass: 2, name: 'ZONE' }), geometry: square(6.4, 45.9, 2) };
+      expect(build([freeFlightClassG, controlledClassC]).areas.map(a => [a.properties.id, a.properties.k])).toEqual([[limitingId, 'ctl']]);
+    }
     // A twin with a class the build can't read is no loss once the other copy is kept, and is reported once otherwise.
     const bad = (id: string) => ({ record: record({ _id: id, icaoClass: 42 }), geometry: square(6.1, 45.9, 20) });
     expect(build([bad('a0'), { ...ctr }]).rejected).toEqual([]);
@@ -200,7 +209,11 @@ describe('tiles', () => {
     expect(tile.layers.area!.length).toBe(2);
     expect(tile.layers.area!.extent).toBe(8192);
     expect(tile.layers.label!.length).toBe(2);
-    expect(tile.layers.area!.feature(0).properties).toMatchObject({ id: 'a1', k: 'ctl', s: 'CTR ANNECY', f: '0 ft GND', lo: 0 });
+    const props = [tile.layers.area!.feature(0).properties, tile.layers.area!.feature(1).properties];
+    expect(props).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'a1', k: 'ctl', s: 'CTR ANNECY', f: '0 ft GND', lo: 0 }),
+      expect.objectContaining({ id: 'r1', k: 'nogo', s: 'R TINY' })
+    ]));
   });
 });
 
