@@ -121,6 +121,7 @@ describe('mobile touch targets and sunlight contrast', () => {
     const gap = parsePx(requiredDeclaration(row.body, 'gap'));
     const snaps = extractBlock(css, /\.as-snaps\s*\{/);
     expect(requiredDeclaration(snaps.body, 'flex-direction')).toBe('column');
+    expect(declarationValue(snaps.body, 'flex-wrap')).not.toBe('wrap');
 
     const wide = extractBlock(css, /@media\s*\(min-width:\s*761px\)\s*\{/);
     const wideTop = parsePx(requiredDeclaration(extractBlock(wide.body, /\.airspace-snap:not\(:first-child\)::before\s*\{/).body, 'top'));
@@ -129,8 +130,14 @@ describe('mobile touch targets and sunlight contrast', () => {
     expect(wideTop).toBeLessThan(0);
     expect(wideBottom).toBeLessThan(0);
 
+    const wideCoarse = extractBlock(css, /@media\s*\(min-width:\s*761px\)\s*and\s*\(pointer:\s*coarse\)\s*\{/);
+    expect(requiredDeclaration(extractBlock(wideCoarse.body, /\.airspace-snap\s*\{/).body, 'min-height')).toBe('calc(var(--av-hit) - 6px)');
+
     const phone = extractBlock(css, /@media\s*\(max-width:\s*760px\)\s*\{/);
-    expect(requiredDeclaration(extractBlock(phone.body, /\.as-snaps\s*\{/).body, 'flex-direction')).toBe('row');
+    const phoneSnaps = extractBlock(phone.body, /\.as-snaps\s*\{/);
+    expect(requiredDeclaration(phoneSnaps.body, 'flex-direction')).toBe('row');
+    expect(declarationValue(phoneSnaps.body, 'flex-wrap')).not.toBe('wrap');
+    expect(requiredDeclaration(extractBlock(phone.body, /\.airspace-snap\s*\{/).body, 'min-width')).toBe('calc(var(--av-hit) - 6px)');
     const phoneLeft = parsePx(requiredDeclaration(extractBlock(phone.body, /\.airspace-snap:not\(:first-child\)::before\s*\{/).body, 'left'));
     const phoneRight = parsePx(requiredDeclaration(extractBlock(phone.body, /\.airspace-snap:not\(:last-child\)::before\s*\{/).body, 'right'));
     expect(-phoneLeft - phoneRight).toBeLessThanOrEqual(gap);
