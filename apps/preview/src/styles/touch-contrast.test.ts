@@ -115,6 +115,29 @@ describe('mobile touch targets and sunlight contrast', () => {
     expect(coarse.body).toMatch(/calc\(100dvh\s*-\s*240px\)/);
   });
 
+  it('splits the 6 px gap between airspace azimuth presets without sibling hit-pad overlap', () => {
+    const css = read('../features/airspace/airspace-inspector.css');
+    const row = extractBlock(css, /\.as-row,\s*\.as-col\s*\{/);
+    const gap = parsePx(requiredDeclaration(row.body, 'gap'));
+    const snaps = extractBlock(css, /\.as-snaps\s*\{/);
+    expect(requiredDeclaration(snaps.body, 'flex-direction')).toBe('column');
+
+    const wide = extractBlock(css, /@media\s*\(min-width:\s*761px\)\s*\{/);
+    const wideTop = parsePx(requiredDeclaration(extractBlock(wide.body, /\.airspace-snap:not\(:first-child\)::before\s*\{/).body, 'top'));
+    const wideBottom = parsePx(requiredDeclaration(extractBlock(wide.body, /\.airspace-snap:not\(:last-child\)::before\s*\{/).body, 'bottom'));
+    expect(-wideTop - wideBottom).toBeLessThanOrEqual(gap);
+    expect(wideTop).toBeLessThan(0);
+    expect(wideBottom).toBeLessThan(0);
+
+    const phone = extractBlock(css, /@media\s*\(max-width:\s*760px\)\s*\{/);
+    expect(requiredDeclaration(extractBlock(phone.body, /\.as-snaps\s*\{/).body, 'flex-direction')).toBe('row');
+    const phoneLeft = parsePx(requiredDeclaration(extractBlock(phone.body, /\.airspace-snap:not\(:first-child\)::before\s*\{/).body, 'left'));
+    const phoneRight = parsePx(requiredDeclaration(extractBlock(phone.body, /\.airspace-snap:not\(:last-child\)::before\s*\{/).body, 'right'));
+    expect(-phoneLeft - phoneRight).toBeLessThanOrEqual(gap);
+    expect(phoneLeft).toBeLessThan(0);
+    expect(phoneRight).toBeLessThan(0);
+  });
+
   it('uses opaque light-mode backing, crisp borders, and high-contrast prefers-contrast overrides', () => {
     const css = read('./tokens.css');
     const contrast = extractBlock(css, /@media\s*\(prefers-contrast:\s*more\)\s*\{/);
