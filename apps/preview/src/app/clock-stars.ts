@@ -39,8 +39,10 @@ export function createClockStars(options: ClockStarsOptions): {
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
-    const build = options.build(), at = options.centre();
-    if (!options.api || !build?.manifest.layers.includes('star-rating') || !at) return null;
+    const build = options.build();
+    if (!options.api || !build?.manifest.layers.includes('star-rating')) return null;
+    const at = options.centre();
+    if (!at) return null;
     return { key: `${build.manifest.buildId}|${at.lat}|${at.lon}`, at, build };
   }
 

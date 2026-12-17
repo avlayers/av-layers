@@ -179,7 +179,6 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     if (!band) return;
     const stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), x(endMs), false);
     band.style.background = stars.background;
-    band.toggleAttribute('data-loading', paint?.state === 'loading');
     hazardMarks(band, stars.hazards);
   }
   /** A day's name for assistive tech, and the mark on an outlook day the stars single out. */
@@ -200,13 +199,14 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   }
   /** New stars on the tape as built: a pan changes them twice, and a rebuild each time costs it frames. */
   function repaint(): void {
-    if (!band || lanes.some(lane => !lane.width)) { build(); return; }
+    // The link's lane is never shown, so it has no width to wait for.
+    if (!band || lanes.some(lane => !lane.chip.link && !lane.width)) { build(); return; }
     tape.setAttribute('aria-busy', String(paint?.state === 'loading'));
     paintTape();
     for (const lane of lanes) { labelChip(lane); paintLane(lane); }
     place();
   }
-  /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
+  /** Rebuilds the tape and the week bar; run when the hours, days or widths change (a run has at most a few hundred frames). */
   function build(): void {
     // A focused day keeps the keyboard across the redraw.
     const chipKeyOf = (chip: HTMLElement) => `${chip.dataset.day}${'link' in chip.dataset ? ' link' : ''}`;
