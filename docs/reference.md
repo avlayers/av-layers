@@ -1321,7 +1321,7 @@ Parameters:
 Caveats:
 
 - Level 1 marks dry lightning: rain below rainMmPerHour with model lightning of at least dryLtngMinimum within lightningRadiusM and CAPE of at least dryCapeJkg within capeRadiusM. Level 2 marks rain of at least rainMmPerHour (the maximum within rainRadiusM on grids spaced up to 4.5 km) with CAPE of at least parameterisedCapeJkg (resolvingCapeJkg on those grids) somewhere within capeRadiusM; level 3 adds model lightning of at least ltngMinimum within lightningRadiusM; otherwise 0. Evaluated at every hour.
-- Uses most-unstable CAPE where the product lists it and the cell has it, otherwise the declared CAPE (mixed-layer CAPE times mixedLayerCapeFactor). Levels 1 and 3 are written only where the product lists a lightning input; without one the level is 0 or 2. Missing rain is unavailable, and so is rain of at least rainMmPerHour with no CAPE within capeRadiusM; a cell missing CAPE or lightning drops out of its neighbours' search.
+- Uses most-unstable CAPE where the product lists it and the cell has it, otherwise the declared CAPE (mixed-layer CAPE times mixedLayerCapeFactor). Levels 1 and 3 are written only where the product lists a lightning input; without one the level is 0 or 2. Missing rain is unavailable, and so is rain of at least rainMmPerHour or dry lightning of at least dryLtngMinimum with no CAPE within capeRadiusM; a cell missing CAPE or lightning drops out of its neighbours' search.
 
 ### native-surface-model-levels-v1
 

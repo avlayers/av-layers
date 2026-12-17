@@ -113,7 +113,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
     const rainAt = (i: number): number | null => Number.isNaN(rainN[i]!) ? null : rainN[i]!;
     // Bolts first: a bolt is the cell's own storm hazard (`finishStarRating`). `bolt` holds 1 for a wet bolt, 2
-    // where rain could make one but no CAPE is within reach, 3 for dry lightning, else 0.
+    // where rain or dry lightning could make one but no CAPE is within reach, 3 for dry lightning, else 0.
     const surface = frame.auxSurface?.capeJkg, unstable = frame.auxSurface?.capeMostUnstableJkg;
     const accept = (field: AuxField | undefined, j: number): number =>
       !field || field.missing[j] ? NaN : acceptDirectScalar('cape-jkg', field.values[j]!).value ?? NaN;
@@ -137,7 +137,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
         if (maxLtng >= B.dryLtngMinimum) {
           let most = -Infinity;
           around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
-          if (dryLightningBolt(r, maxLtng, most)) bolt[i] = 3;
+          bolt[i] = most === -Infinity ? 2 : dryLightningBolt(r, maxLtng, most) ? 3 : 0;
         }
       }
     }

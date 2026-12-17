@@ -32,7 +32,7 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
 const LEGACY_CLOUD_SUPPORT = 'Cloud support flags combine available positive-weight native-column diagnostics.';
 
 /** Reconstruct only the variants retained builds need. Retire each with its row in pnpm release:matrix. */
-export function publishedVariant(m: ManifestV5, product: ProductDefinition): { star?: LegacyStar; legacyLiftDelivery: boolean; legacyCloudSupport: boolean } | undefined {
+export function publishedVariant(m: ManifestV5, product: ProductDefinition): { star?: LegacyStar; legacyStormLevel?: 'v1'; legacyLiftDelivery: boolean; legacyCloudSupport: boolean } | undefined {
   const admitted = { ...product, layers: m.layers };
   const lift = m.descriptors.layers['usable-lift-msl'];
   const legacyLiftDelivery = lift?.delivery !== 'samples-only';
@@ -47,7 +47,7 @@ export function publishedVariant(m: ManifestV5, product: ProductDefinition): { s
         const method = expected.methods[expected.layers['usable-lift-msl'].methodId]!;
         method.caveats[method.caveats.length - 1] = LEGACY_CLOUD_SUPPORT;
       }
-      if (sameJsonValue(m.descriptors, expected)) return { star, legacyLiftDelivery, legacyCloudSupport };
+      if (sameJsonValue(m.descriptors, expected)) return { star, ...(stormLevel ? { legacyStormLevel: stormLevel } : {}), legacyLiftDelivery, legacyCloudSupport };
     }
   }
   return undefined;

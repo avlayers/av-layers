@@ -321,6 +321,22 @@ describe('star rating pass', () => {
     expect(runDry(0, 800, 1).level).toBe(PRECIP_STORM);
     // Missing rain preserves unavailable storm-level behavior even with dry lightning present.
     expect(runDry(0.02, 800, 0, true).level).toBeNull();
+    // Active dry lightning with missing CAPE across capeRadiusM emits unavailable (matching wet missing-CAPE contract).
+    {
+      const { frame, levels } = row(12, 0.03);
+      frame.precipitationMmPerHour!.fill(0);
+      frame.auxSurface!.capeJkg!.missing.fill(1);
+      frame.auxSurface!.lightningThreat = { values: Float32Array.of(0.02, 0, 0, 0, 0, 0), missing: new Uint8Array(6) };
+      expect(levels(resolving)[0]).toBeNull();
+    }
+    // Missing or NaN lightningThreat stays level 0 (no dry lightning).
+    for (const [value, masked] of [[0.02, 1], [NaN, 0]] as const) {
+      const { frame, levels } = row(12, 0.03);
+      frame.precipitationMmPerHour!.fill(0);
+      frame.auxSurface!.capeMostUnstableJkg = { values: new Float32Array(6).fill(800), missing: new Uint8Array(6) };
+      frame.auxSurface!.lightningThreat = { values: Float32Array.of(value, 0, 0, 0, 0, 0), missing: Uint8Array.of(masked, 0, 0, 0, 0, 0) };
+      expect(levels(resolving)[0]).toBe(0);
+    }
   });
 
   it('publishes each cell\'s storm level on frames without map-data, unavailable where rain is missing', () => {

@@ -32,8 +32,8 @@ describe('stormCandidates', () => {
       [400 * 1440 + 104, PRECIP_DRY_LIGHTNING, 0]
     ]);
     expect(lightning.levelAt(-90 + 400 / 4, -180 + 104 / 4)).toBe(PRECIP_DRY_LIGHTNING);
-    const coarse = stormCandidates(mosaic(2, 50, 10, { 12: [0, STORM | 2] }, 200), grid, geometry, everywhere);
-    expect(coarse.candidates.map(c => c.rate)).toEqual([0]);
+    const coarse = stormCandidates(mosaic(2, 50, 10, { 12: [0, STORM | 2], 14: [0, PRECIP_DRY_LIGHTNING << PRECIP_STORM_SHIFT] }, 200), grid, geometry, everywhere);
+    expect(coarse.candidates.map(c => [c.rate, c.level])).toEqual([[0, PRECIP_STORM], [0, PRECIP_DRY_LIGHTNING]]);
     // Two grid lengths of 28 km exceed the 12 km floor.
     expect(bolts.floorM).toBeCloseTo(2 * 0.25 * Math.PI / 180 * 6371000, -2);
   });
