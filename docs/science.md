@@ -227,11 +227,15 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
   ramps out over 50 hPa to 642 hPa in
   [`lowCloudBandTop`](../packages/contracts/src/layers.ts),
   [`starRatingModel`](../packages/forecast/src/star-rating.ts)). Bit 12
-  (`STAR_CHECK_LOW_CLOUD`, v15) flags decks below
-  $\min(\text{usableLiftTop}, \text{terrain} + 1{,}500\ \mathrm{m})$ with
-  corroborated low cover $\ge 75\%$ or, when low cover is unconfirmed (HRDPS),
-  total cover $\ge 85\%$ and $\ge 2$ consecutive near-saturated levels (or
-  depth $\ge 150\ \mathrm{m}$).
+  (`STAR_CHECK_LOW_CLOUD`, v15/v18) flags decks below
+  $\min(\text{usableLiftTop}, \text{terrain} + 1{,}500\ \mathrm{m})$ — trimmed
+  to $\text{surfaceLclM} - 150\ \mathrm{m}$ on soarable cumulus days
+  ($\text{top} \neq \text{null}$, $\text{cuPot} \ge 0$) when
+  $\text{surfaceLclM}$ is at least $500\ \mathrm{m}$ above the height
+  reference and at least $150\ \mathrm{m}$ above `ridgeM` — with corroborated
+  low cover $\ge 75\%$ or, when low cover is unconfirmed (HRDPS), total cover
+  $\ge 85\%$ and $\ge 2$ consecutive near-saturated levels (or depth
+  $\ge 150\ \mathrm{m}$).
 - **Rain**: on grids $\le 4.5\ \mathrm{km}$, uses wettest cell within 5 km +
   adjacent cells.
 - **Missing inputs**: missing CAPE, gust, rain, or incomplete wind profile caps
