@@ -11,7 +11,7 @@ import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
 import { verifyObjectReceipts } from '../apps/batch/src/immutable-upload.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), rollback: vi.fn(), probe: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
+const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), rollback: vi.fn(), probe: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), loadCoverage: vi.fn(), acquisitionSupport: vi.fn(), terrain: vi.fn(), terrainReference: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
@@ -29,8 +29,9 @@ vi.mock('../apps/batch/src/publication.js', async importOriginal => ({ ...await 
 vi.mock('../apps/batch/src/local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/local-file.js')>(), readLocalFile: fake.readLocal }));
 vi.mock('../apps/batch/src/identity.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/identity.js')>(), buildIdentity: fake.identity }));
 vi.mock('../apps/batch/src/storage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/storage.js')>(), r2Storage: fake.storage }));
-vi.mock('../apps/batch/src/whole-domain/coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/whole-domain/coverage.js')>(), loadBundledFineCoverage: fake.fineCoverage }));
-vi.mock('../apps/batch/src/whole-domain/terrain.js', () => ({ ensureWholeDomainTerrain: fake.terrain, TERRAIN_PREPARATION_MS: 90 * 60_000 }));
+vi.mock('../apps/batch/src/coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/coverage.js')>(), loadCoverage: fake.loadCoverage }));
+vi.mock('../apps/batch/src/whole-domain/coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/whole-domain/coverage.js')>(), loadBundledFineCoverage: fake.fineCoverage, acquisitionSupport: fake.acquisitionSupport }));
+vi.mock('../apps/batch/src/whole-domain/terrain.js', () => ({ ensureWholeDomainTerrain: fake.terrain, ensureWholeDomainTerrainReference: fake.terrainReference, TERRAIN_PREPARATION_MS: 90 * 60_000 }));
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util');
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: fake.gh }) };
@@ -59,8 +60,11 @@ beforeEach(() => {
   manifest = structuredClone(cached ??= v5ResumeFixture().manifest);
   fake.storage.mockReturnValue({});
   fake.write.mockResolvedValue(undefined);
-  fake.fineCoverage.mockResolvedValue({ mask: { coverage: { fixture: true } }, bytes: Uint8Array.of(1) });
+  fake.fineCoverage.mockResolvedValue({ mask: { coverage: { fixture: true } }, descriptor: { gridHash: 'g'.repeat(64) }, bytes: Uint8Array.of(1) });
+  fake.loadCoverage.mockResolvedValue({ fixture: true });
+  fake.acquisitionSupport.mockReturnValue({ required: new Uint8Array(1), active: Uint32Array.of(0) });
   fake.terrain.mockResolvedValue({ key: 'terrain/prepared/fixture/manifest.json' });
+  fake.terrainReference.mockResolvedValue({ key: 'terrain/prepared/reference/fixture/manifest.json' });
   fake.plan.mockResolvedValue({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
   fake.readPlan.mockResolvedValue({ model: 'gfs', buildId: manifest.buildId, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString() });
   fake.verifyServing.mockResolvedValue(undefined);
@@ -383,6 +387,7 @@ it.each(REPRESENTATIVE_MODELS)('prepares reusable %s terrain before any forecast
   await prepareForecastTerrain();
   expect(fake.fineCoverage).toHaveBeenCalledWith(getProduct(model), expect.objectContaining({ k: getProduct(model)!.terrainSubdivisionFactor }));
   expect(fake.terrain).toHaveBeenCalledWith({ catalogRef, storage: {}, sourceCacheDir: `.cache/terrain-source/${model}`, grid: expect.any(Object), coverage: { fixture: true }, coverageDescriptor: Uint8Array.of(1), signal: expect.any(AbortSignal), reuseFrom: expect.any(Function) });
+  expect(fake.terrainReference).toHaveBeenCalledWith(expect.objectContaining({ storage: {}, fineGridHash: 'g'.repeat(64), terrain: { key: 'terrain/prepared/fixture/manifest.json' } }));
   expect(log).toHaveBeenCalledWith(expect.stringContaining('terrain-ready'));
   none(fake.discover, fake.pointer, fake.plan, fake.publish);
 });

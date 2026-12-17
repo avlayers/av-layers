@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as z from '@av/contracts/zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
-import { artifactSchema, CELL_BYTES, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, matchesFrameIntervals, provenanceFrameReferenceSchema, publishesNativeProfiles, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
+import { artifactSchema, CELL_BYTES, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, isStarRatingLayer, matchesFrameIntervals, provenanceFrameReferenceSchema, publishesNativeProfiles, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
@@ -15,7 +15,8 @@ import { forecastSourcePinSchema, type ForecastSourcePin } from './provider.js';
 import { pinnedSourcePrefix } from './source.js';
 import { validateSampleGroup } from './validate.js';
 import { failureReason } from './failure.js';
-import { sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
+import { parseSparsePreparedTerrainManifest, sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
+import { parseTerrainReferenceManifest, stageTerrainReference, terrainReferenceRefSchema, validateTerrainReference } from './terrain/reference.js';
 import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './terrain/staging.js';
 import type { ObjectStorage } from './storage.js';
 import { admitWholeDomain, forecastShardGroups, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
@@ -43,7 +44,8 @@ const wholeDomainPlanSchema = z.strictObject({
   k: z.number().check(z.int(), z.positive(), z.lte(64)), nativeCoverageHash: digestSchema,
   fineCoverage: z.strictObject({ id: z.string().check(z.minLength(1), z.maxLength(128)), hash: digestSchema,
     maskKey: z.string().check(z.regex(/^coverage\/[a-f0-9]{64}\/manifest\.json$/)), maxZoom: z.number().check(z.int(), z.nonnegative()), gridHash: digestSchema }),
-  terrain: sparseTerrainRefSchema
+  terrain: sparseTerrainRefSchema,
+  terrainReference: z.optional(terrainReferenceRefSchema)
 });
 const buildPlanBase = z.strictObject({
   version: z.literal(2), model: manifestV5Schema.shape.model,
@@ -205,30 +207,72 @@ async function coverageDependencies(coverage: WholeDomainPrepared['native']): Pr
   ];
 }
 
-async function stagePlanTerrain(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, signal?: AbortSignal): Promise<void> {
-  const key = `${root}\0${plan.buildId}`;
+interface StageTerrainScope {
+  needFineTerrain: boolean;
+  needTerrainReference: boolean;
+}
+
+async function stagePlanTerrain(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, scope: StageTerrainScope, signal?: AbortSignal): Promise<void> {
+  const key = `${root}\0${plan.buildId}\0${scope.needFineTerrain ? 1 : 0}\0${scope.needTerrainReference ? 1 : 0}`;
   const current = terrainStaging.get(key);
   if (current) return current;
-  const pending = stagePlanTerrainOnce(root, plan, whole, store, signal).finally(() => {
+  const pending = stagePlanTerrainOnce(root, plan, whole, store, scope, signal).finally(() => {
     if (terrainStaging.get(key) === pending) terrainStaging.delete(key);
   });
   terrainStaging.set(key, pending);
   return pending;
 }
 
-async function stagePlanTerrainOnce(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, signal?: AbortSignal): Promise<void> {
+async function readManifestBytes(root: string, store: ObjectStorage, asset: { key: string; bytes: number }, signal?: AbortSignal): Promise<Uint8Array> {
+  try {
+    return await readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes, signal);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
+    const remote = await store.get(asset.key, undefined, asset.bytes, signal);
+    if (!remote) throw new Error(`Terrain manifest missing: ${asset.key}`);
+    return remote.bytes;
+  }
+}
+
+async function stagePlanTerrainOnce(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, scope: StageTerrainScope, signal?: AbortSignal): Promise<void> {
   if (!plan.dependencies) throw new Error('Forecast plan lacks dependency receipts');
   await verifyObjectReceipts(store, plan.dependencies, signal);
-  await stageSparsePreparedTerrain({ ref: whole.terrain, storage: store, out: root, grid: whole.plan.fine,
-    coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal });
+  if (scope.needFineTerrain) {
+    await stageSparsePreparedTerrain({ ref: whole.terrain, storage: store, out: root, grid: whole.plan.fine,
+      coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal });
+  }
+  const refTarget = { plan: whole.plan, fineGridHash: whole.fine.descriptor.gridHash, terrain: whole.terrain, activeIndices: whole.acquisitionActive };
+  if (scope.needTerrainReference && whole.terrainReference) {
+    await stageTerrainReference({ ref: whole.terrainReference, storage: store, out: root, ...refTarget, signal });
+  }
   const expected = new Map<string, { bytes: number; sha256: string }>();
   for (const coverage of [whole.native, whole.fine]) {
     for (const reference of await coverageDependencies(coverage)) expected.set(reference.key, reference);
   }
-  await validateSparsePreparedTerrain(whole.terrain, async asset => {
-    expected.set(asset.key, asset);
-    return readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
-  }, whole.plan.fine, whole.fine.mask.coverage, whole.fine.bytes, signal);
+  if (scope.needFineTerrain) {
+    await validateSparsePreparedTerrain(whole.terrain, async asset => {
+      expected.set(asset.key, asset);
+      return readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
+    }, whole.plan.fine, whole.fine.mask.coverage, whole.fine.bytes, signal);
+  } else {
+    const manifestBytes = await readManifestBytes(root, store, whole.terrain, signal);
+    const descriptor = parseSparsePreparedTerrainManifest(whole.terrain, manifestBytes, whole.plan.fine, whole.fine.mask.coverage, whole.fine.bytes);
+    expected.set(whole.terrain.key, whole.terrain);
+    for (const asset of [...descriptor.files.elevationM, ...descriptor.files.valid]) expected.set(asset.key, asset);
+  }
+  if (whole.terrainReference) {
+    if (scope.needTerrainReference) {
+      await validateTerrainReference(whole.terrainReference, async asset => {
+        expected.set(asset.key, asset);
+        return readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
+      }, refTarget, signal);
+    } else {
+      const manifestBytes = await readManifestBytes(root, store, whole.terrainReference, signal);
+      const descriptor = parseTerrainReferenceManifest(whole.terrainReference, manifestBytes, refTarget);
+      expected.set(whole.terrainReference.key, whole.terrainReference);
+      for (const asset of [...descriptor.files.ridgeM, ...descriptor.files.floorM]) expected.set(asset.key, asset);
+    }
+  }
   if (plan.dependencies.length !== expected.size || plan.dependencies.some(item => {
     const asset = expected.get(item.key);
     return !asset || asset.bytes !== item.bytes || asset.sha256 !== item.sha256;
@@ -283,6 +327,13 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
       dependencies.push(await writeImmutable(options.store!, asset.key, bytes, { contentType: asset.key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, requireDigestMetadata: true }));
       return bytes;
     }, prepared.plan.fine, prepared.fine.mask.coverage, prepared.fine.bytes, options.signal);
+    if (prepared.terrainReference) {
+      await validateTerrainReference(prepared.terrainReference, async asset => {
+        const bytes = await readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
+        dependencies.push(await writeImmutable(options.store!, asset.key, bytes, { contentType: asset.key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, requireDigestMetadata: true }));
+        return bytes;
+      }, { plan: prepared.plan, fineGridHash: prepared.fine.descriptor.gridHash, terrain: prepared.terrain, activeIndices: prepared.acquisitionActive }, options.signal);
+    }
   }
   const plan = planSchema.parse({ version: 2, model: product.modelId, ...stamp, deadlineAt, cycle: new Date(options.cycle).toISOString(),
     coverageHash: prepared.native.hash, providerId: provider.id, recipe: identity.recipe, execution, groups, wholeDomain: frozen, preparation,
@@ -373,8 +424,14 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
   const prefix = `shards/${shard}`;
   await mkdir(localPath(root, prefix));
   try {
-    if (options.store) await stagePlanTerrain(root, plan, whole, options.store, options.signal);
     const capacity = admitWholeDomain(wholeDomainCapacityInput(options.product, options.provider, whole, [plan.groups[shard]], Boolean(plan.numericWind)));
+    if (options.store) {
+      const needTerrainReference = Boolean(whole.terrainReference && options.product.layers.some(isStarRatingLayer));
+      await stagePlanTerrain(root, plan, whole, options.store, {
+        needFineTerrain: capacity.mapFrames > 0 || !needTerrainReference,
+        needTerrainReference
+      }, options.signal);
+    }
     const numericWriter = plan.numericWind && capacity.mapFrames ? createWindDataWriter(root, plan.model, plan.buildId, options.provider.maxLevels, whole.plan, capacity, options.signal, windSparsity(whole)) : undefined;
     const result = await buildWholeDomainFrames({ ...options, prepared: whole, buildId: plan.buildId, createdAt: plan.createdAt, cycle: plan.cycle,
       sourceStore: options.store, sourcePin: plan.sourcePin, hours: plan.groups[shard], deadlineAt: Date.parse(plan.deadlineAt), journalPrefix: prefix, sampleGroup: shard,
@@ -498,7 +555,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   const entries = await readdir(localPath(root, 'shards'), { withFileTypes: true });
   const expected = plan.groups.map((_, i) => String(i));
   if (entries.some(entry => !entry.isDirectory()) || !sameJsonValue(entries.map(entry => entry.name).sort(), expected.sort())) throw new Error('Missing or extra forecast shard directories');
-  if (options.store) await stagePlanTerrain(root, plan, whole, options.store, options.signal);
+  if (options.store) await stagePlanTerrain(root, plan, whole, options.store, { needFineTerrain: true, needTerrainReference: false }, options.signal);
   const receipts = await readShardReceipts(root, plan, options.product, whole, options.provider.maxLevels);
   const assembledWind = await assembleWindData(root, plan, whole, receipts, options.store, options.signal);
   const mapData = assembledWind?.reference;
@@ -595,7 +652,7 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
       || manifest.source.forcingCycle !== plan.forcingCycle
       || manifest.source.forcingModel !== plan.forcingModel) throw new Error('Manifest forecast plan identity mismatch');
   const whole = admitted.prepared;
-  await stagePlanTerrain(root, plan, whole, store, signal);
+  await stagePlanTerrain(root, plan, whole, store, { needFineTerrain: true, needTerrainReference: Boolean(whole.terrainReference) }, signal);
   for (const [hash, reference] of Object.entries(manifest.tool.pagedCoverage ?? {})) {
     const dependency = plan.dependencies!.find(item => item.key === `coverage/${hash}/paged-v1/root.json`);
     if (!dependency || dependency.bytes !== reference.bytes || dependency.sha256 !== reference.sha256) throw new Error('Manifest paged coverage identity mismatch');

@@ -74,18 +74,26 @@ interface TerrainValidation {
   onValidatedChunk?: (index: number, heights: Uint8Array, mask: Uint8Array) => Promise<void>;
 }
 
-export async function validateSparsePreparedTerrain(
-  refInput: SparseTerrainRef, read: (asset: TerrainAsset) => Promise<Uint8Array>, grid: Grid, coverage: SparseCoverage,
-  coverageDescriptor: Uint8Array, signal?: AbortSignal, { collect, onValidatedChunk }: TerrainValidation = {}
-): Promise<{ descriptor: SparsePreparedTerrain['descriptor']; elevationM?: Float32Array; valid?: Uint8Array }> {
-  signal?.throwIfAborted();
-  const expected = identity(grid, coverage, coverageDescriptor), ref = sparseTerrainRefSchema.parse(refInput), manifest = await read(ref);
-  signal?.throwIfAborted();
+export function parseSparsePreparedTerrainManifest(
+  refInput: SparseTerrainRef, manifest: Uint8Array, grid: Grid, coverage: SparseCoverage, coverageDescriptor: Uint8Array
+): SparsePreparedTerrain['descriptor'] {
+  const expected = identity(grid, coverage, coverageDescriptor), ref = sparseTerrainRefSchema.parse(refInput);
   check(ref, manifest);
   const descriptor = parseJson(manifest, descriptorSchema, PREPARED_DESCRIPTOR_MAX_BYTES);
   if (!sameGrid(descriptor.grid, expected.grid) || descriptor.gridHash !== expected.gridHash || descriptor.coverageHash !== expected.coverageHash
       || descriptor.cells !== expected.cells || ref.arrayBytes !== expected.cells * PREPARED_TERRAIN_CELL_BYTES
       || ref.key !== `${sparsePrefix(descriptor.dataId, descriptor.gridHash, descriptor.coverageHash)}/manifest.json`) throw new Error('Sparse terrain identity or coverage mismatch');
+  return descriptor;
+}
+
+export async function validateSparsePreparedTerrain(
+  refInput: SparseTerrainRef, read: (asset: TerrainAsset) => Promise<Uint8Array>, grid: Grid, coverage: SparseCoverage,
+  coverageDescriptor: Uint8Array, signal?: AbortSignal, { collect, onValidatedChunk }: TerrainValidation = {}
+): Promise<{ descriptor: SparsePreparedTerrain['descriptor']; elevationM?: Float32Array; valid?: Uint8Array }> {
+  signal?.throwIfAborted();
+  const ref = sparseTerrainRefSchema.parse(refInput), manifest = await read(ref);
+  signal?.throwIfAborted();
+  const descriptor = parseSparsePreparedTerrainManifest(ref, manifest, grid, coverage, coverageDescriptor);
   const elevationM = collect ? new Float32Array(descriptor.cells) : undefined, valid = collect ? new Uint8Array(descriptor.cells) : undefined;
   for (let i = 0; i < descriptor.files.elevationM.length; i++) {
     signal?.throwIfAborted();

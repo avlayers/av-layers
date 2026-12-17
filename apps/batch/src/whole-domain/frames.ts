@@ -14,6 +14,7 @@ import { writeFrameProvenance } from '../frame-provenance.js';
 import { createShardedSamplePackWriter } from '../sample-pack-v5.js';
 import type { ShardedSamplePackShard } from '../sample-pack-v5.js';
 import { loadSparsePreparedTerrain } from '../terrain/staging.js';
+import { loadTerrainReference } from '../terrain/reference.js';
 import type { WholeDomainPrepared } from './prepare.js';
 import { createWholeDomainDerivePool } from './derive-pool.js';
 
@@ -92,11 +93,30 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const loadTerrain = () => loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
       coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal });
     const terrainData = capacityInput.mapFrames ? await loadTerrain() : undefined;
-    // Shards without map frames load the terrain only for the star reference and drop it before acquiring frames.
+    // Shards without map frames load only the precomputed reference when present, falling back to fine DEM + inline compute.
     let reference: TerrainReference | undefined;
     if (stars) {
-      const { elevationM, valid } = terrainData ?? await loadTerrain();
-      reference = terrainReference(prepared.plan, prepared.fine.mask.coverage, elevationM, valid, prepared.acquisitionActive, signal);
+      if (prepared.terrainReference) {
+        try {
+          const loaded = await loadTerrainReference({
+            ref: prepared.terrainReference,
+            out: root,
+            plan: prepared.plan,
+            fineGridHash: prepared.fine.descriptor.gridHash,
+            terrain: prepared.terrain,
+            activeIndices: prepared.acquisitionActive,
+            signal
+          });
+          reference = { ridgeM: loaded.ridgeM, floorM: loaded.floorM };
+        } catch (error) {
+          if (signal.aborted) throw error;
+          console.error(JSON.stringify({ phase: 'terrain-reference-fallback', buildId, reason: failureReason(error) }));
+        }
+      }
+      if (!reference) {
+        const { elevationM, valid } = terrainData ?? await loadTerrain();
+        reference = terrainReference(prepared.plan, prepared.fine.mask.coverage, elevationM, valid, prepared.acquisitionActive, signal);
+      }
     }
     phase = 'open-provider';
     acquisition = await provider.open({ cycle: options.cycle, activeIndices: prepared.acquisitionActive, cacheDir, signal,

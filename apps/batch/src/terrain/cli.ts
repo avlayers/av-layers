@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { getProduct } from '@av/contracts/models';
-import { modelIdSchema, type GeographicBounds } from '@av/contracts';
+import { isStarRatingLayer, modelIdSchema, type GeographicBounds } from '@av/contracts';
 import { writeImmutable } from '../immutable-upload.js';
 import { readLocalFile } from '../local-file.js';
 import { r2Storage } from '../storage.js';
@@ -77,8 +77,8 @@ export async function runTerrain(args = process.argv.slice(2)): Promise<void> {
     if (command === 'prepare-model') {
       const model = modelIdSchema.parse(values.model), product = getProduct(model);
       if (!product) throw new Error(`No configured product for ${model}`);
-      const [{ wholeDomainPlan, loadBundledFineCoverage }, { ensureWholeDomainTerrain }] = await Promise.all([
-        import('../whole-domain/coverage.js'), import('../whole-domain/terrain.js')
+      const [{ acquisitionSupport, wholeDomainPlan, loadBundledFineCoverage }, { ensureWholeDomainTerrain, ensureWholeDomainTerrainReference }, { loadCoverage }] = await Promise.all([
+        import('../whole-domain/coverage.js'), import('../whole-domain/terrain.js'), import('../coverage.js')
       ]);
       const plan = wholeDomainPlan(product);
       if (!plan) throw new Error(`No whole-domain terrain grid for ${model}`);
@@ -86,8 +86,23 @@ export async function runTerrain(args = process.argv.slice(2)): Promise<void> {
       const ref = await ensureWholeDomainTerrain({ catalogRef, storage: store, grid: plan.fine,
         coverage: fine.mask.coverage, coverageDescriptor: fine.bytes, signal,
         sourceCacheDir: values['source-cache-dir'] ?? `.cache/terrain-source/${model}` });
+      let terrainReference: Awaited<ReturnType<typeof ensureWholeDomainTerrainReference>>;
+      if (product.layers.some(isStarRatingLayer)) {
+        const mask = await loadCoverage(product);
+        const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);
+        terrainReference = await ensureWholeDomainTerrainReference({
+          storage: store,
+          plan,
+          fineCoverage: fine.mask.coverage,
+          fineCoverageDescriptor: fine.bytes,
+          fineGridHash: fine.descriptor.gridHash,
+          terrain: ref,
+          activeIndices: active,
+          signal
+        });
+      }
       await writeJson(values.out, ref);
-      console.log(JSON.stringify({ model, ...ref }));
+      console.log(JSON.stringify({ model, ...ref, ...(terrainReference ? { terrainReference } : {}) }));
       return;
     }
     const catalog = await loadTerrainCatalog(catalogRef, store, signal);
