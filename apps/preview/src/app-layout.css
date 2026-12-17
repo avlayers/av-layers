@@ -28,12 +28,16 @@
   .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   /* Toasts (ui/toast.css): top centre between the model chip and the right column, above the point card (`--av-z-*` in tokens.css). */
   .toasts {
-    position: absolute; z-index: var(--av-z-toast); top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
+    position: absolute; z-index: var(--av-z-toast); top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 496px));
     display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
   }
   /* Phone: under the model chip, clear of the tools that can stand down the left edge, of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) {
     .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); align-items: flex-start; }
+  }
+  /* Open search takes a wide screen's top row: a notice stands under the model chip, beside the credits' button. */
+  @media (min-width: 761px) {
+    .app:has(.site-search-panel) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset)); }
   }
   /* A notice shows over the credits while they are open. */
   .app:has(.maplibregl-compact-show) .toasts { z-index: calc(var(--av-z-open) + 1); }
@@ -44,7 +48,7 @@
   /* Fixed 24px box with expanded credits floating bottom-right, so auto-close does not resize the control or shift layout. */
   .map .maplibregl-ctrl-attrib.maplibregl-compact { width: 24px; height: 24px; min-height: 24px; padding: 0; box-sizing: border-box; margin: 0; }
   .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { z-index: 1; right: auto; left: 0; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; top: 0; width: max-content; max-width: calc(100vw - var(--av-edge) - var(--rail-inset, 0px)); min-height: 24px; box-sizing: border-box; background-color: var(--av-surface); color: var(--av-text); border-radius: 12px; right: auto; left: 0; padding: 2px 8px 2px 28px; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; top: 0; width: max-content; max-width: calc(100vw - 2 * var(--av-edge) - var(--rail-inset, 0px)); min-height: 24px; box-sizing: border-box; background-color: var(--av-surface); color: var(--av-text); border-radius: 12px; right: auto; left: 0; padding: 2px 8px 2px 28px; }
   .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner a { color: inherit; }
   /* Open, the map's black mark is cut from the text colour, so it shows on a dark surface too. */
   .map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button { background: var(--av-text); mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20'%3E %3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E %3C/svg%3E"); }

@@ -285,7 +285,7 @@
   .sh-clock-ramp[data-muted] { opacity: .25; }
   .sh-bottom:not([data-place]) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
   /* A wide screen's card floats clear of the Clock; only the full-screen Windgram stands on it. */
-  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
+  @media (min-width: 761px) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
   .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); box-sizing: border-box; }
