@@ -59,10 +59,9 @@
     /* A short window's Help button makes room for the wind column; `?` still opens Help. */
     .help-button { display: none; }
   }
-  /* An upright phone's glide panel takes the foot: locate and peek stand under the model, and notices beside them. On a short screen on its side the panel has that corner, and they wait. */
+  /* An upright phone's glide panel takes the foot: locate and peek stand under the model, notices beside them. On a short screen on its side the panel has that corner, and they wait. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .app[data-glide] .sh-tools { position: fixed; top: calc(var(--topbar-clearance, 56px) + 40px); left: max(var(--av-edge), env(safe-area-inset-left)); }
-    .app[data-glide] .toasts { left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); }
   }
   @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .sh-tools { display: none; } }
   /* A wide screen's panel, however far its wing settings open, stops above locate and peek. */
@@ -241,6 +240,8 @@
     .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
     .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
+    /* Full screen reaches the top row: a notice stands under the model chip, beside the chart. */
+    .app:has(.sh-place[data-full]) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; }
   }
   /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; } }
@@ -283,6 +284,8 @@
   .sh-clock-ramp { position: absolute; z-index: 1; inset: 0 24px auto; height: 3px; border-radius: 0 0 3px 3px; background: var(--swatch-bg, none); pointer-events: none; transition: opacity var(--av-fast) var(--av-ease); }
   .sh-clock-ramp[data-muted] { opacity: .25; }
   .sh-bottom:not([data-place]) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
+  /* A wide screen's card floats clear of the Clock; only the full-screen Windgram stands on it. */
+  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place]:not(:has(.sh-place[data-full])) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
   .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
   .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); box-sizing: border-box; }

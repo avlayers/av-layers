@@ -91,7 +91,7 @@ export function createClockStars(options: ClockStarsOptions): {
     const want = target();
     if (request && request.key !== want?.key) cancel();
     // Before the first build there is nothing to lack: the lanes wait.
-    if (!want) { show(null, options.build() ? 'unavailable' : 'loading'); return; }
+    if (!want) { const built = Boolean(options.build()); show(built ? null : EMPTY, built ? 'unavailable' : 'loading'); return; }
     const cached = cache.get(want.key);
     show(cached ?? EMPTY, cached ? 'ready' : failed === want.key ? 'unavailable' : 'loading', want.at);
     if (closed && !cached && !moving) schedule();

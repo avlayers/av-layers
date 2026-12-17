@@ -68,7 +68,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     return () => {
       off();
       if (!column.contains(document.activeElement)) return;
-      if (opener?.isConnected && column.contains(opener)) opener.focus({ preventScroll: true }); else (document.activeElement as HTMLElement).blur();
+      if (opener?.isConnected && column.contains(opener)) { opener.inert = false; opener.focus({ preventScroll: true }); } else (document.activeElement as HTMLElement).blur();
     };
   }, [open]);
   const status = on ? WIND_STATUS_LABELS[wind.status] : '', failing = status && wind.status !== 'loading' ? status : '';
@@ -88,7 +88,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   };
   // The ladder's rungs are evenly spaced: the low stops pilots use most get the room.
   const at = (index: number) => stops.length > 1 ? index / (stops.length - 1) : 0;
-  const index = typeof height === 'number' ? Math.max(0, stops.indexOf(height)) : -1;
+  const index = typeof height === 'number' ? Math.max(0, stops.findLastIndex(stop => stop <= height)) : -1;
   const fromPointer = (event: PointerEvent) => {
     const box = drag.current;
     if (!box) return;
@@ -128,10 +128,13 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             if (disabled || event.button !== 0) return;
             pressY.current = event.clientY; travel.current = 0;
             // A press the browser will not capture is still a tap on its rung.
-            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* no capture: no drag */ }
+            let held = true;
+            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { held = false; }
             const box = event.currentTarget.getBoundingClientRect();
             drag.current = { top: box.top, height: box.height, rung: -1 };
             fromPointer(event);
+            // No capture, no release to wait for: the rung is chosen now.
+            if (!held) commit();
           }}
           onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) { travel.current = Math.max(travel.current, Math.abs(event.clientY - pressY.current)); fromPointer(event); } }}
           onPointerCancel={() => { commit(); setOpen(false); }}

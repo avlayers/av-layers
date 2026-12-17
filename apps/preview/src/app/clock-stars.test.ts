@@ -55,6 +55,15 @@ it('clears old ratings as soon as the centre moves and keeps equal palettes stab
   expect(last(t.apply)!.stars.size).toBe(0);
 });
 
+it('waits, rather than lacks, before the first build', () => {
+  const t = setup({ build: null });
+  t.stars.refresh();
+  expect(last(t.apply)).toMatchObject({ state: 'loading' });
+  t.state.build = build([]);
+  t.stars.refresh();
+  expect(last(t.apply)).toBeNull();
+});
+
 it('reads no centre for a build without stars', () => {
   const t = setup({ build: build([]) }), centre = vi.fn(() => ({ lat: 47.2, lon: 8 }));
   Object.defineProperty(t.state, 'centre', { get: centre });

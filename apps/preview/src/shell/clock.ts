@@ -470,7 +470,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   function down(event: PointerEvent, onWeek: boolean): void {
     if (win.off() || event.button !== 0 || drag) return;
     // First, so a press the browser will not capture starts no drag.
-    (onWeek ? week : tape).setPointerCapture(event.pointerId);
+    try { (onWeek ? week : tape).setPointerCapture(event.pointerId); } catch { return; }
     stop();
     // A wheel still coming to rest is part of this gesture now.
     view.clearTimeout(wheelRest);
