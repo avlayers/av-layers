@@ -125,7 +125,9 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   element.hidden = true;
   container.append(element);
   // Where the mouse hovers, or null while it does not.
-  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0, mouse = true;
+  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0;
+  // A touch screen has no hover until a mouse moves: a tap that a sheet's scrim took still reaches the map as a mouse move.
+  let mouse = !globalThis.matchMedia?.('(hover: none)').matches;
   const hide = () => { pointer = null; element.hidden = true; };
   const paint = () => {
     frame = 0;

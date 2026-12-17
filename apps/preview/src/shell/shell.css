@@ -62,7 +62,7 @@
   @media (max-width: 760px) {
     .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; }
     /* AGL | MSL stands at its head, off the launch the glide is drawn from. */
-    .app[data-glide] .sh-ref { top: 2px; bottom: auto; }
+    .app[data-glide] .sh-bottom .sh-ref { top: 2px; bottom: auto; }
   }
 
   /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
@@ -228,7 +228,7 @@
   .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
   .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 100px); --av-wg-chart-max-height: max(140px, var(--card-height)); }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
-  .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); }
+  .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
   /* The Clock under the sheet says the hour: the chart's own note of it would move the sheet as it came and went. */
   @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
   .sh-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }

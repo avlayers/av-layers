@@ -167,7 +167,7 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
         </button>
       ) : null}
       <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
-      <details class="sh-fold more-about" onToggle={event => {
+      <details class="more-about" onToggle={event => {
         if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('../features/controls/about').then(module => setAbout(() => module.About), () => {});
       }}>
         <summary class="more-row"><Glyph id="model" width={20} height={20} /><span class="more-row-label">About</span></summary>

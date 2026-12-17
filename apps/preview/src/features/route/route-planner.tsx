@@ -835,7 +835,7 @@ function inView(map: Map, points: readonly Turnpoint[]): boolean {
   return points.some(point => bounds.contains([point.lon, point.lat]));
 }
 
-/** Keeps `--route-strip-height` on the app, so a phone shows a tap's hint just above the strip (`app-layout.css`). */
+/** Keeps `--route-strip-height` on the app, so the map tools and the wind column stand just above the sheet (`shell.css`). */
 function placeHint(root: HTMLElement): () => void {
   const strip = root.querySelector<HTMLElement>('.route-strip'), app = root.closest<HTMLElement>('.app');
   if (!strip || !app || typeof ResizeObserver !== 'function') return () => {};

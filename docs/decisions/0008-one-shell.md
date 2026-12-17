@@ -51,7 +51,7 @@ the running build, and asked for a full swap with no flag.
 | Wind slider and switch | Wind column: TOL, ladder, SFC, switch |
 | AGL \| MSL in the dock | beside the wind column |
 | Right rail: compass, search, zoom, locate, peek, route | top right: compass, Search, Settings, and with a mouse zoom and Help; bottom left: Locate, Peek, Route |
-| Field hover card: name, key, description | the Field's name and description as its tooltip; its key in the Key sheet |
+| Field hover card: name, key, description | the Field's name as its tooltip (Dry top adds its description); description and key in the Key sheet |
 | Model chip filled in its family's colour | glass chip with the model's name |
 | Point card's day strip and hour | dropped: the Clock under the card shows both |
 | Windgram card | Place sheet: grip, one-row head, charts, 1 day \| 3 days |

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Window } from 'happy-dom';
 import { publishClearances } from './clearances';
 
-it('publishes dock, rail, topbar and summary clearances and removes them on abort', () => {
+it('publishes dock, rail and topbar clearances and removes them on abort', () => {
   const win = new Window();
   const doc = win.document as unknown as Document;
   const prevRO = globalThis.ResizeObserver;

@@ -11,8 +11,6 @@
   .sh-sheet-head h2 { margin: 0; font-size: var(--av-type-4); font-weight: 750; }
   .sh-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }
   .sh-sheet-body { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
-  .sh-sheet .sh-fold > summary { list-style: none; cursor: pointer; }
-  .sh-sheet .sh-fold > summary::-webkit-details-marker { display: none; }
   .sh-key { display: flex; flex-direction: column; padding: 0 8px; }
   .sh-help h3 { margin: 14px 8px 4px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
   .sh-help section:first-child h3 { margin-top: 0; }

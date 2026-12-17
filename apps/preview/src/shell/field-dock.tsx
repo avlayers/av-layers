@@ -69,7 +69,7 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
           // Dry top's key has no line saying what it is: its tooltip does.
           const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : record.title;
           return (
-            <button key={field} type="button" class="sh-dock-btn sh-field" data-field={field} data-elsewhere={has ? undefined : ''}
+            <button key={field} type="button" class="sh-dock-btn" data-field={field} data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-label={record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
               aria-description={selected && !has ? notes.field : undefined} aria-keyshortcuts={record.shortcut} disabled={disabled}
               onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}

@@ -65,7 +65,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
   const channel = WEATHER_CHANNELS.wind;
   return (
-    <div class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-unsupported={wind.supported ? undefined : ''} data-status={wind.status}>
+    <div class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-status={wind.status}>
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
       <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
         onClick={() => { if (failing) commands.hint(failing); }}

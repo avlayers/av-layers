@@ -16,7 +16,7 @@ export interface ClockOptions {
   preview?: FramePreference;
   /** A tap, Enter or Space on an outlook chip: the local day `YYYY-MM-DD`, and whether it is marked. */
   onOutlookDay?(day: string, marked: boolean): void;
-  /** The same on A regional model's link chip (`link` in `update`): the day to open in a temporary GFS view. */
+  /** The same on a regional model's link chip (`link` in `update`): the day to open in a temporary GFS view. */
   onLinkDay?(day: string): void;
 }
 export interface Clock {

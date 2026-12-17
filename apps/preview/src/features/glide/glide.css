@@ -126,7 +126,6 @@
       top: auto; bottom: calc(var(--row-clearance, 205px) + 6px); left: 8px; right: 8px;
       width: auto; max-height: min(45dvh, calc(100dvh - var(--row-clearance, 205px) - 95px));
     }
-    [data-glide] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; }
   }
   @media (max-width: 760px), (max-height: 560px) {
     .glide-head { height: 36px; }

@@ -55,7 +55,7 @@ it('answers each tap whose sheet cannot load, and asks again for the stylesheet 
     for (const node of records.flatMap(record => [...record.addedNodes])) {
       if (node === first || !(node instanceof HTMLLinkElement)) continue;
       copies.push(node);
-      node.dispatchEvent(new Event(online ? 'load' : 'error'));
+      if (!online) node.dispatchEvent(new Event('error'));
     }
   });
   watch.observe(document.head, { childList: true });
@@ -75,6 +75,10 @@ it('answers each tap whose sheet cannot load, and asks again for the stylesheet 
   online = true;
   vi.resetModules();
   button('settings-open').click();
+  await flush();
+  // The sheet waits for its stylesheet.
+  expect(host.querySelector('[data-sheet]')).toBeNull();
+  copies[1]!.dispatchEvent(new Event('load'));
   await flush();
   expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
   // Each failure left one link, and each next tap replaced it.

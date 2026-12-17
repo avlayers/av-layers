@@ -45,7 +45,7 @@ interface ResolvedKeyProps extends KeyProps {
 
 function ScaleStops(props: { model: LegendModel }) {
   return (
-    <div class="key-main">
+    <div>
       <p class="key-title">{props.model.title}</p>
       <div class="key-ramp" data-banded={props.model.banded ? '' : undefined}>
         {props.model.stops.map((stop, index) => (

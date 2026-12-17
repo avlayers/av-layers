@@ -467,3 +467,12 @@ it('leaves the now mark alone while the page is hidden, and catches up when it i
   expect(mark.style.left).not.toBe(before);
   expect(clock.now.disabled).toBe(false);
 });
+
+it('paints the stars of a day over its lane on the week bar, and keeps the lane under them', () => {
+  const clock = world();
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5]]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' });
+  clock.run(50);
+  const lanes = [...clock.host.querySelectorAll<HTMLElement>('.ck-lane')], painted = lanes.filter(lane => lane.style.backgroundImage);
+  expect(painted.length).toBeGreaterThan(0);
+  expect(lanes.every(lane => !lane.style.backgroundColor && !lane.style.background.includes('rgba(0, 0, 0, 0)'))).toBe(true);
+});

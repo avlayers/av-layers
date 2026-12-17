@@ -82,7 +82,7 @@ export function Help() {
           <h3>{group.title}</h3>
           {group.rows.map(row => (
             <div key={row.name} class="sh-help-row" data-keyed={row.keyed ? '' : undefined}>
-              <span class="sh-help-mark" aria-hidden="true">{row.glyph ? <Glyph id={row.glyph} class={row.glyph === 'star' ? 'star-glyph' : undefined} width={18} height={18} /> : row.mark}</span>
+              <span class="sh-help-mark" aria-hidden="true">{row.glyph ? <Glyph id={row.glyph} width={18} height={18} /> : row.mark}</span>
               <b>{row.name}</b>
               {row.keys ? <kbd data-off={!enabled && !row.always ? '' : undefined}>{row.keys}</kbd> : null}
             </div>

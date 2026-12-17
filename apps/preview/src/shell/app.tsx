@@ -156,12 +156,15 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
     document.addEventListener('error', note, true);
     try {
       // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does, and the sheets wait for it.
-      await Promise.all(stale.current.splice(0).filter(link => link.isConnected && !link.sheet).map(link => new Promise<void>((resolve, reject) => {
+      const asked = await Promise.allSettled(stale.current.splice(0).filter(link => link.isConnected && !link.sheet).map(link => new Promise<void>((resolve, reject) => {
         const copy = link.cloneNode() as HTMLLinkElement;
         copy.addEventListener('load', () => resolve(), { once: true });
         copy.addEventListener('error', () => reject(new Error('stylesheet')), { once: true });
         link.replaceWith(copy);
       })));
+      // Every copy has answered by now, so each one that failed is on record for the next tap.
+      const lost = asked.find(result => result.status === 'rejected');
+      if (lost) throw lost.reason;
       const { HelpSheet, KeySheet, LayersSheet, SettingsSheet } = await import('./sheets');
       setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet });
     } catch (error) {
