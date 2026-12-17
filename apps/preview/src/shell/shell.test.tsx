@@ -137,6 +137,11 @@ describe('WindColumn', () => {
     const calls = w.commands.setWind.mock.calls.length;
     pointer(track, 'pointermove', { clientY: 215 });
     expect(w.commands.setWind.mock.calls.length).toBe(calls);
+    // A press the browser will not capture has no release to wait for: it is saved at once.
+    pointer(track, 'pointerup', { clientY: 215 });
+    track.setPointerCapture = () => { throw new Error('NotFoundError'); };
+    pointer(track, 'pointerdown', { clientY: 100 });
+    expect(w.commands.setWind.mock.calls.at(-1)).toHaveLength(1);
   });
 
   it('brings the wind back from a peek on a tap at the height already chosen', () => {

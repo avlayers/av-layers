@@ -3,6 +3,17 @@ import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
 
+/**
+ * A site's `spotKey`, kept per site object: every hour on screen asks for each placed site's key several times, and building
+ * one formats two numbers. Sites are never moved in place (a saved place that changes is a new object).
+ */
+const keys = new WeakMap<GeoPoint, string>();
+const keyOf = (site: GeoPoint): string => {
+  let key = keys.get(site);
+  if (key === undefined) keys.set(site, key = spotKey(site));
+  return key;
+};
+
 export type LaunchHazard = 'clear' | 'hazard' | 'unknown';
 const GUST = 'wind-gust-10m';
 const LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'cape-jkg'] as const;
@@ -63,10 +74,10 @@ interface SitePriority {
 function prioritize(sites: readonly GeoPoint[], priority?: SitePriority): readonly GeoPoint[] {
   if (!priority?.selected && !priority?.saved) return sites;
   const selectedKey = priority.selected ? spotKey(priority.selected) : null;
-  const saved = !priority.saved ? null : 'has' in priority.saved ? priority.saved : new Set(priority.saved.map(spotKey));
+  const saved = !priority.saved ? null : 'has' in priority.saved ? priority.saved : new Set(priority.saved.map(keyOf));
   const selected: GeoPoint[] = [], starred: GeoPoint[] = [], rest: GeoPoint[] = [];
   for (const site of sites) {
-    const id = spotKey(site);
+    const id = keyOf(site);
     if (selectedKey !== null && id === selectedKey) selected.push(site);
     else if (saved?.has(id)) starred.push(site);
     else rest.push(site);
@@ -115,7 +126,7 @@ export class SiteHazards {
   constructor(private readonly api: Pick<ApiClient, 'samples'>, private readonly changed: () => void, private readonly now: () => number = Date.now,
     private readonly loadGust?: () => Promise<GustReader>) {}
 
-  mark(site: GeoPoint): LaunchHazard { return this.values.get(spotKey(site))?.[0] ?? 'unknown'; }
+  mark(site: GeoPoint): LaunchHazard { return this.values.get(keyOf(site))?.[0] ?? 'unknown'; }
 
   /**
    * The launch gust at the displayed build/hour for `launchFit`: `/samples`', else the map's, else null until it is read
@@ -123,15 +134,15 @@ export class SiteHazards {
    */
   gust(site: GeoPoint): number | null | undefined {
     if (!this.readable) return undefined;
-    const id = spotKey(site);
+    const id = keyOf(site);
     return this.values.get(id)?.[1] ?? this.reader?.gust(id) ?? null;
   }
 
   /** Whether `/samples` has read the launch's gust. */
-  sampled(site: GeoPoint): boolean { return this.values.get(spotKey(site))?.[1] !== undefined; }
+  sampled(site: GeoPoint): boolean { return this.values.get(keyOf(site))?.[1] !== undefined; }
 
   /** Whether `/samples` has resolved for `site` at the displayed build/hour. */
-  evaluated(site: GeoPoint): boolean { return this.values.has(spotKey(site)); }
+  evaluated(site: GeoPoint): boolean { return this.values.has(keyOf(site)); }
 
   /** Whether the displayed build publishes the hazard and gust layers needed for evaluation. */
   get supported(): boolean { return this.readable; }
@@ -157,12 +168,12 @@ export class SiteHazards {
     const points: GeoPoint[] = [], seen = new Set<string>();
     for (const point of ordered) {
       if (points.length >= limit || seen.size >= MAX_CACHED_SITES) break;
-      const id = spotKey(point);
+      const id = keyOf(point);
       if (seen.has(id)) continue;
       seen.add(id);
       if (!this.values.has(id)) points.push(point);
     }
-    const wanted = points.map(spotKey).join('|');
+    const wanted = points.map(keyOf).join('|');
     if (wanted && wanted === this.asked) return;
     if (!points.length || (wanted === this.failed && this.now() < this.failedUntil)) { this.cancelSamples(); return; }
     this.cancelSamples();
@@ -176,11 +187,11 @@ export class SiteHazards {
         let touched = 0;
         for (const point of ordered) {
           if (touched >= keep) break;
-          const id = spotKey(point), existing = this.values.get(id);
+          const id = keyOf(point), existing = this.values.get(id);
           if (existing !== undefined) { this.values.delete(id); this.values.set(id, existing); touched++; }
         }
         points.forEach((point, index) => {
-          const id = spotKey(point);
+          const id = keyOf(point);
           this.values.delete(id);
           this.values.set(id, read(response.points.find(item => item.index === index)?.sample.frames.find(item => item.id === frame), build));
           if (import.meta.env.DEV && demoted(this.values, this.reader, id)) this.demotions = (this.demotions ?? 0) + 1;
@@ -233,7 +244,7 @@ export class SiteHazards {
     const landed = () => {
       if (request.signal.aborted) return;
       this.gustRequest = null;
-      if (import.meta.env.DEV) for (const site of read.visible) if (demoted(this.values, this.reader, spotKey(site))) this.demotions = (this.demotions ?? 0) + 1;
+      if (import.meta.env.DEV) for (const site of read.visible) if (demoted(this.values, this.reader, keyOf(site))) this.demotions = (this.demotions ?? 0) + 1;
       if (this.pending) this.settle(); else this.notify(key);
     };
     this.gustTimer = setTimeout(() => {

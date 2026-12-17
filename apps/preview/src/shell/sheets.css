@@ -30,9 +30,11 @@
   }
   /* A wide screen's Layers and Key stand on the Clock, over the dock that opened them; Settings and Help drop beside the rail. */
   @media (min-width: 761px) {
-    .sh-sheet { bottom: calc(var(--av-clock-height) + 8px); border-radius: 24px; max-height: min(640px, 100dvh - var(--av-clock-height) - 28px); }
-    .sh-sheet:not([data-rail]) { width: 400px; padding: 0; }
+    .sh-sheet { bottom: calc(var(--av-clock-height) + 8px); width: 400px; border-radius: 24px; max-height: min(640px, 100dvh - var(--av-clock-height) - 28px); }
+    .sh-sheet:not([data-rail]) { padding: 0; }
     .sh-sheet[data-rail] { inset: max(12px, env(safe-area-inset-top)) var(--rail-inset) auto auto; margin: 0; animation-name: sh-drop; }
+    /* Beside them a notice stands under the model chip. */
+    .app:not([data-glide], [data-route]):has(> .sh-sheet[data-rail]) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset) - var(--av-edge)); }
   }
   @keyframes sh-drop { from { transform: translateY(-8px); opacity: 0; } }
 }
