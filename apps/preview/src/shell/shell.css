@@ -87,7 +87,7 @@
   }
   @media (hover: hover) { .sh-dock-btn:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .sh-dock-btn[aria-pressed="true"] { background-color: var(--av-accent); color: var(--av-accent-on); }
-  /* An overlay that is on is tinted and ringed; only the one Field in view is filled. */
+  /* An overlay that is on, or Layers holding the Field in view, is tinted and ringed; only a Field of the row is filled. */
   .sh-dock > .sh-dock-btn[aria-pressed="true"] { background-color: color-mix(in srgb, var(--av-accent) 14%, transparent); color: var(--av-accent); box-shadow: inset 0 0 0 2px var(--av-accent); }
   .sh-dock-btn:disabled { opacity: var(--av-disabled); cursor: default; }
   /* What the model in view lacks: dimmed until chosen; chosen, it keeps its fill, hatched, so an empty map does not read as clear sky. */
@@ -365,11 +365,12 @@
     .ck-tape, .ck-week { grid-column: 2; }
     .ck-week { padding-left: 0; }
   }
-  /* Forced colours drop backgrounds: the needle, the now mark, the chosen day and hazards keep a shape. */
+  /* Forced colours drop backgrounds and shadows: the needle, the now mark, the chosen day, hazards and an overlay that is on keep a shape. */
   @media (forced-colors: active) {
     .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
     .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
     .ck-hazard { border: 1px solid currentcolor; box-sizing: border-box; }
+    .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
   @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }
 }

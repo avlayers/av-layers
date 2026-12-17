@@ -12,8 +12,8 @@ import { Toasts } from '../features/controls/toasts';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { PointCard } from '../features/point/point-card';
 import { PointPanel } from '../features/point/point-panel';
-import { constrainedNetwork } from '../platform/connection';
 import { SiteSearch } from '../features/sites/site-search-box';
+import { constrainedNetwork } from '../platform/connection';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 import { ClockRamp, FieldDock } from './field-dock';
@@ -63,7 +63,7 @@ function TopRight({ store, commands, help, loading, onSettings, onHelp }: { stor
         <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={forecast.mapFailed || forecast.atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
         <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
       </div>
-      <button id="settings-open" type="button" class="rail-button glass" aria-haspopup="dialog" aria-busy={loading === 'settings' || undefined} aria-label="Settings" title="Settings" onClick={onSettings}>
+      <button id="settings-open" type="button" class="rail-button settings-button glass" aria-haspopup="dialog" aria-busy={loading === 'settings' || undefined} aria-label="Settings" title="Settings" onClick={onSettings}>
         <Glyph id="settings" width={21} height={21} />
         {alert ? <span class="packs-badge" /> : null}
       </button>
