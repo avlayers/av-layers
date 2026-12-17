@@ -51,7 +51,6 @@ describe('normalise', () => {
 
   it('drops by rule and rejects bad data with a reason', () => {
     expect(normalise(record({ type: 7, icaoClass: 4 }), square(6, 46, 20))).toEqual({ dropped: 'type 7 class E' });
-    expect(normalise(record({ type: 1, icaoClass: 8, activity: 5 }), square(6, 46, 20))).toEqual({ dropped: 'type 1 class - free flight' });
     expect(normalise(record({ lowerLimit: FT(4000), upperLimit: FT(4000) }), square(6, 46, 20))).toEqual({ rejected: 'floor 4000 ft MSL at or above ceiling 4000 ft MSL' });
     expect(normalise(record({ type: 10, icaoClass: 8 }), square(6, 46, 20))).toEqual({ dropped: 'type 10 class -' });
     expect(normalise(record({ type: 99 }), square(6, 46, 20))).toEqual({ rejected: 'unknown OpenAIP airspace type 99' });
@@ -59,6 +58,29 @@ describe('normalise', () => {
     expect(normalise(record({ lowerLimit: FL(999) }), square(6, 46, 20))).toEqual({ rejected: 'floor UNL' });
     const bowTie = { type: 'Polygon' as const, coordinates: [[[6, 46], [6.2, 46.2], [6.2, 46], [6, 46.2], [6, 46]]] as [number, number][][] };
     expect(normalise(record(), bowTie)).toEqual({ rejected: 'invalid geometry' });
+  });
+
+  it('keeps GLIDING and free-flight areas as notice, MTR as danger, and preserves restriction precedence over activity 5', () => {
+    const gliding = normalise(record({ type: 21, icaoClass: 8, name: 'OMARAMA WAVE BOX', lowerLimit: FT(9500), upperLimit: FL(245) }), square(170, -44.5, 20));
+    if (!('kept' in gliding)) throw new Error(JSON.stringify(gliding));
+    expect(gliding.kept[0]!.properties).toMatchObject({ k: 'notice', s: 'OMARAMA WAVE BOX' });
+    expect(gliding.labels).toEqual([]);
+
+    const freeFlight = normalise(record({ type: 28, icaoClass: 8, activity: 5, name: 'PARAGLIDING SECTOR' }), square(6, 46, 20));
+    if (!('kept' in freeFlight)) throw new Error(JSON.stringify(freeFlight));
+    expect(freeFlight.kept[0]!.properties).toMatchObject({ k: 'notice', s: 'PARAGLIDING SECTOR' });
+    expect(freeFlight.labels).toEqual([]);
+
+    const mtr = normalise(record({ type: 16, icaoClass: 8, name: 'VR-1754 MTR' }), square(-78.5, 38.5, 20));
+    if (!('kept' in mtr)) throw new Error(JSON.stringify(mtr));
+    expect(mtr.kept[0]!.properties).toMatchObject({ k: 'danger', s: 'MTR VR-1754' });
+    expect(mtr.labels).toHaveLength(1);
+
+    // P1 guardrail: restricted/prohibited/controlled zones tagged with activity=5 are never dropped or downgraded.
+    const restrictedFreeFlight = normalise(record({ type: 1, icaoClass: 8, activity: 5, name: 'R45' }), square(6, 46, 20));
+    if (!('kept' in restrictedFreeFlight)) throw new Error(JSON.stringify(restrictedFreeFlight));
+    expect(restrictedFreeFlight.kept[0]!.properties).toMatchObject({ k: 'nogo', s: 'R45' });
+    expect(restrictedFreeFlight.labels).toHaveLength(1);
   });
 
   it('reads a zero ceiling over a surface floor as unlimited', () => {
@@ -115,9 +137,9 @@ describe('build', () => {
       // Once the controlled copy is kept, a later twin is a copy and isn't counted.
       expect(result.dropped).toEqual(g === 'a0' ? { 'type 26 class G': 1 } : {});
     }
-    const freeFlight = { record: record({ _id: 'a0', type: 1, icaoClass: 8, activity: 5, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
-    const restricted = { record: record({ _id: 'a1', type: 1, icaoClass: 8, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
-    expect(build([freeFlight, restricted]).areas.map(area => area.properties.id)).toEqual(['a1']);
+    const classGOther = { record: record({ _id: 'a0', type: 0, icaoClass: 6, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
+    const classCOther = { record: record({ _id: 'a1', type: 0, icaoClass: 2, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
+    expect(build([classGOther, classCOther]).areas.map(area => area.properties.id)).toEqual(['a1']);
     // A twin with a class the build can't read is no loss once the other copy is kept, and is reported once otherwise.
     const bad = (id: string) => ({ record: record({ _id: id, icaoClass: 42 }), geometry: square(6.1, 45.9, 20) });
     expect(build([bad('a0'), { ...ctr }]).rejected).toEqual([]);

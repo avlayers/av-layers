@@ -2,7 +2,9 @@ import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
-import { airspaceFailedIn } from './airspace-layer';
+import { airspaceFailedIn, strongFloorM } from './airspace-layer';
+import { DEM_TILE_SIZE } from '../map/dem';
+import * as routeGround from '../route/route-ground';
 import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
@@ -11,12 +13,14 @@ vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7', AI
 
 /** A style as an ordered list of layer ids, with MapLibre's insert-before semantics. */
 function fakeMap(ids: string[]) {
-  const order = [...ids], sources: Record<string, Record<string, unknown>> = {}, specs: Record<string, Record<string, unknown>> = {}, handlers: (() => void)[] = [];
+  const order = [...ids], sources: Record<string, Record<string, unknown>> = {}, specs: Record<string, Record<string, unknown>> = {};
+  const handlers: Record<string, Set<() => void>> = {};
   const map = {
     order, sources, specs, styled: true,
-    on: vi.fn((_event: string, handler: () => void) => { handlers.push(handler); }),
-    off: vi.fn((_event: string, handler: () => void) => { handlers.splice(handlers.indexOf(handler), 1); }),
-    reload: (next: string[]) => { order.splice(0, order.length, ...next); for (const id in sources) delete sources[id]; handlers.forEach(handler => handler()); },
+    on: vi.fn((event: string, handler: () => void) => { (handlers[event] ??= new Set()).add(handler); }),
+    off: vi.fn((event: string, handler: () => void) => { handlers[event]?.delete(handler); }),
+    emit: (event: string) => { for (const handler of [...(handlers[event] ?? [])]) handler(); },
+    reload: (next: string[]) => { order.splice(0, order.length, ...next); for (const id in sources) delete sources[id]; map.emit('style.load'); },
     getLayer: (id: string) => order.includes(id) ? { id } : undefined, getLayersOrder: () => [...order],
     getSource: (id: string) => sources[id],
     addSource: (id: string, spec: Record<string, unknown>) => { if (!map.styled) throw new Error('Style is not done loading.'); sources[id] = spec; },
@@ -25,7 +29,12 @@ function fakeMap(ids: string[]) {
       order.splice(before ? order.indexOf(before) : order.length, 0, spec.id);
     },
     removeLayer: (id: string) => { order.splice(order.indexOf(id), 1); }, removeSource: (id: string) => { delete sources[id]; },
-    setLayoutProperty: vi.fn(), setPaintProperty: vi.fn()
+    setLayoutProperty: vi.fn(),
+    setFilter: vi.fn((id: string, filter: unknown) => { if (specs[id]) specs[id]!.filter = filter; }),
+    setPaintProperty: vi.fn((id: string, prop: string, value: unknown) => {
+      const paint = specs[id]?.paint as Record<string, unknown> | undefined;
+      if (paint) paint[prop] = value;
+    })
   };
   return map;
 }
@@ -311,5 +320,73 @@ describe('AirspaceChannel', () => {
     up = true;
     expect((await tile(66, 45)).data.byteLength).toBe(1);
     expect(heard.at(-1)).toBe(false);
+  });
+
+  it('raises the strong floor threshold in high-mountain terrain and keeps high controlled airspace banded and labeled', async () => {
+    expect(strongFloorM(null)).toBe(3500);
+    expect(strongFloorM(NaN)).toBe(3500);
+    expect(strongFloorM(-86)).toBe(3500);
+    expect(strongFloorM(100)).toBe(3500);
+    expect(strongFloorM(2200)).toBe(5750);
+    expect(strongFloorM(3000)).toBe(6500);
+
+    const map = fakeMap(BASEMAP);
+    let terrainM: number | null = 3000;
+    const bounds = { getWest: () => -107, getSouth: () => 39, getEast: () => -106, getNorth: () => 40 };
+    Object.assign(map, {
+      getBounds: () => bounds,
+      getZoom: () => 10,
+      queryTerrainElevation: vi.fn(() => terrainM)
+    });
+    const channel = new AirspaceChannel(map as unknown as Map);
+    channel.update(view());
+    await vi.waitFor(() => expect(map.setFilter).toHaveBeenCalled());
+
+    const highCtl = { k: 'ctl', lo: 4200, f: '14000 ft MSL', n: 'DENVER CTA' };
+    const veryHighCtl = { k: 'ctl', lo: 7000, f: 'FL250', n: 'UPPER CTA' };
+    const edgePaint = map.specs['av-airspace-edge']!.paint as Record<string, unknown>;
+
+    // At 3000 m terrain (strong floor = 6500 m): 4200 m floor stays strong, 7000 m stays subdued.
+    expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(true);
+    expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, veryHighCtl)).toBe(false);
+    expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(1);
+    expect(evalExpr(edgePaint['line-opacity'], 10, veryHighCtl)).toBe(0.35);
+    expect(JSON.stringify(map.specs['av-airspace-line-label']!.filter)).toContain('6500');
+    expect(JSON.stringify(map.specs['av-airspace-point-label']!.filter)).toContain('6500');
+
+    // Small terrain change within the same 250 m bucket does not churn filters.
+    map.setFilter.mockClear();
+    terrainM = 3050;
+    map.emit('moveend');
+    expect(map.setFilter).not.toHaveBeenCalled();
+
+    // Panning back to sea level restores the 3500 m threshold.
+    terrainM = 50;
+    map.emit('moveend');
+    expect(map.setFilter).toHaveBeenCalled();
+    expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(false);
+    expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(0.35);
+    channel.destroy();
+  });
+
+  it('samples DEM tiles when MapLibre 3D terrain elevation is unavailable', async () => {
+    const tile = new Int16Array(DEM_TILE_SIZE * DEM_TILE_SIZE).fill(2800);
+    const groundSpy = vi.spyOn(routeGround, 'groundTile').mockResolvedValue(tile);
+    try {
+      const map = fakeMap(BASEMAP);
+      Object.assign(map, {
+        getBounds: () => ({ getWest: () => 169.5, getSouth: () => -44.7, getEast: () => 170.5, getNorth: () => -43.7 }),
+        getZoom: () => 9
+      });
+      const channel = new AirspaceChannel(map as unknown as Map);
+      channel.update(view());
+      await vi.waitFor(() => expect(map.setFilter).toHaveBeenCalled());
+      expect(groundSpy).toHaveBeenCalled();
+      // 2800 m rounds to 2750 m → strong floor 6250 m.
+      expect(JSON.stringify(map.specs['av-airspace-line-label']!.filter)).toContain('6250');
+      channel.destroy();
+    } finally {
+      groundSpy.mockRestore();
+    }
   });
 });

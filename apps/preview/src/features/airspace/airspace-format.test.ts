@@ -28,17 +28,34 @@ describe('airspaceKind', () => {
     [7, 'D', 'ctl'], [7, 'E', 'drop'], [7, 'G', 'drop'], [7, '', 'ctl'], [0, 'C', 'ctl'], [0, 'E', 'drop'], [0, '', 'danger'], [26, 'C', 'ctl'], [15, 'A', 'ctl'], [34, 'B', 'ctl'],
     [5, '', 'radio'], [6, 'E', 'radio'], [20, '', 'radio'], [23, '', 'radio'], [24, '', 'radio'],
     [1, '', 'nogo'], [3, '', 'nogo'], [31, '', 'nogo'], [8, '', 'nogo'], [9, '', 'nogo'], [19, '', 'nogo'], [29, '', 'nogo'],
-    [2, '', 'danger'], [17, '', 'danger'], [18, '', 'danger'], [25, '', 'danger'], [28, '', 'danger'],
-    [14, '', 'notice'],
-    [10, '', 'drop'], [11, '', 'drop'], [12, '', 'drop'], [16, '', 'drop'], [21, '', 'drop'], [22, '', 'drop'],
+    [2, '', 'danger'], [16, '', 'danger'], [17, '', 'danger'], [18, '', 'danger'], [25, '', 'danger'], [28, '', 'danger'],
+    [14, '', 'notice'], [21, '', 'notice'],
+    [10, '', 'drop'], [11, '', 'drop'], [12, '', 'drop'], [22, '', 'drop'],
     [27, '', 'drop'], [30, '', 'danger'], [32, '', 'drop'], [33, '', 'drop']
   ] as const)('type %i class %j → %s', (type, cls, kind) => {
     expect(airspaceKind(type, cls)).toBe(kind);
   });
 
-  it('drops areas reserved for hang gliding and paragliding', () => {
-    expect(airspaceKind(1, '', 5)).toBe('drop');
+  it('maps free-flight activity to non-limiting notice while preserving restriction precedence', () => {
+    // Sporting, uncontrolled, and unclassified other free-flight areas draw as non-limiting notice.
+    expect(airspaceKind(28, '', 5)).toBe('notice');
     expect(airspaceKind(28, '', 1)).toBe('danger');
+    expect(airspaceKind(0, 'G', 5)).toBe('notice');
+    expect(airspaceKind(0, '', 5)).toBe('notice');
+    expect(airspaceKind(7, 'E', 5)).toBe('notice');
+    expect(airspaceKind(26, 'G', 5)).toBe('notice');
+    expect(airspaceKind(21, '', 5)).toBe('notice');
+    // Restriction rules (nogo, ctl, radio, danger) take precedence over activity 5.
+    expect(airspaceKind(1, '', 5)).toBe('nogo');
+    expect(airspaceKind(3, '', 5)).toBe('nogo');
+    expect(airspaceKind(2, '', 5)).toBe('danger');
+    expect(airspaceKind(4, 'D', 5)).toBe('ctl');
+    expect(airspaceKind(5, '', 5)).toBe('radio');
+    expect(airspaceKind(7, 'C', 5)).toBe('ctl');
+    expect(airspaceKind(0, 'C', 5)).toBe('ctl');
+    expect(airspaceKind(16, '', 5)).toBe('danger');
+    // Structural FIR/UIR/FIS types stay dropped even with activity 5.
+    expect(airspaceKind(10, '', 5)).toBe('drop');
   });
 
   it('fails on codes it does not know', () => {

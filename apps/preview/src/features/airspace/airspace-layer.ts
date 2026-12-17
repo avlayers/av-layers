@@ -1,5 +1,7 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import { themeOption, type MapTheme } from '../../themes/registry';
+import { DEM_PACK_ZOOM, DEM_TILE_SIZE } from '../map/dem';
+import { groundTile } from '../route/route-ground';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
@@ -10,22 +12,67 @@ const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', EDGE = 'av
 const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
 /** Nothing draws below z7; z7 shows strong non-notice overview, z8 adds full edges, z10 adds quiet bands and floor labels. */
 const MIN_ZOOM = AIRSPACE_MIN_ZOOM, FULL_ZOOM = 8, LABEL_ZOOM = 10;
-/** Floors above this are subdued: a faint edge, no band, no label (plan §4.3). */
-const STRONG_FLOOR_M = 3500;
+/** Floors above this height above local terrain (or sea level when unknown) are subdued: a faint edge, no band, no label. */
+const STRONG_FLOOR_AGL_M = 3500;
+/** Quantisation step for viewport terrain elevation so small pans over flat terrain skip filter updates. */
+const FLOOR_STEP_M = 250;
 /** Metres per CSS pixel at the equator on MapLibre's 512 px world at z0. */
 const EQUATOR_M_PER_PX = 40_075_016.7 / 512;
 
 const kind = ['get', 'k'] as ExpressionSpecification;
-const strong = ['<=', ['get', 'lo'], STRONG_FLOOR_M] as ExpressionSpecification;
 const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpecification;
 /** Floors at the surface (`isSurface`), as the floor's `limitKey`. */
 const surfaces = (['ft', 'm'] as const).flatMap(u => (['GND', 'MSL'] as const).map(d => limitKey({ v: 0, u, d })));
 const fromGround = ['in', ['get', 'f'], ['literal', surfaces]] as ExpressionSpecification;
+const banded = ['any', loud, fromGround] as ExpressionSpecification;
 const name = ['upcase', ['to-string', ['get', 'n']]] as ExpressionSpecification;
 const legacyNz = (c: 'A' | 'B', p: 'NZB' | 'NZC', t: 'MBZ' | 'CFZ') =>
   ['all', ['==', kind, 'ctl'], ['==', ['get', 'c'], c], ['==', ['slice', name, 0, 3], p], ['in', t, name]] as ExpressionSpecification;
 const legacyNzCfz = legacyNz('B', 'NZC', 'CFZ'), legacyNzMbz = legacyNz('A', 'NZB', 'MBZ');
 const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], ['!', legacyNzCfz], filter] as FilterSpecification;
+
+/** Strong-floor threshold (m MSL) for a viewport whose highest terrain is `groundM` (m MSL). */
+export function strongFloorM(groundM: number | null | undefined): number {
+  const base = groundM != null && Number.isFinite(groundM) && groundM > 0 ? Math.round(groundM / FLOOR_STEP_M) * FLOOR_STEP_M : 0;
+  return STRONG_FLOOR_AGL_M + base;
+}
+
+function strongStyle(floorM: number) {
+  const strong = ['<=', ['get', 'lo'], floorM] as ExpressionSpecification;
+  const tinted = ['all', strong, ['!=', kind, 'notice']] as ExpressionSpecification;
+  // Notice areas (MATZ, gliding, free-flight) and high floors: suppressed below z8, then a thin edge.
+  const width = (strongPx: ExpressionSpecification | number) => ['case', tinted, strongPx, 0.8] as ExpressionSpecification;
+  return {
+    bandFilter: area(['all', tinted, banded]),
+    bandQuietFilter: area(['all', tinted, ['!', banded]]),
+    lineLabelFilter: ['all', ['==', ['geometry-type'], 'LineString'], strong] as FilterSpecification,
+    pointLabelFilter: ['all', ['==', ['geometry-type'], 'Point'], strong] as FilterSpecification,
+    edgeWidth: ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.0, 0.75]), FULL_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification,
+    edgeOpacity: ['step', ['zoom'], ['case', tinted, 1, 0], FULL_ZOOM, ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35]] as ExpressionSpecification
+  };
+}
+
+/** Five viewport sample points (centre + quadrant centres), handling antimeridian bounds. */
+function viewportSamples(bounds: { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }): readonly { lat: number; lon: number }[] {
+  const s = bounds.getSouth(), n = bounds.getNorth(), w = bounds.getWest(), e = bounds.getEast();
+  const span = e >= w ? e - w : e + 360 - w;
+  const norm = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
+  const latMid = (s + n) / 2, lonMid = norm(w + span / 2);
+  const latLo = s + (n - s) * 0.25, latHi = s + (n - s) * 0.75;
+  const lonLo = norm(w + span * 0.25), lonHi = norm(w + span * 0.75);
+  return [
+    { lat: latMid, lon: lonMid },
+    { lat: latLo, lon: lonLo }, { lat: latLo, lon: lonHi },
+    { lat: latHi, lon: lonLo }, { lat: latHi, lon: lonHi }
+  ];
+}
+
+function demPixel({ lat, lon }: { lat: number; lon: number }, zoom: number) {
+  const n = 2 ** zoom * DEM_TILE_SIZE, sin = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180);
+  const px = Math.min(n - 1, Math.max(0, Math.floor(((lon + 180) / 360 - Math.floor((lon + 180) / 360)) * n)));
+  const py = Math.min(n - 1, Math.max(0, Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n)));
+  return { key: `${zoom}/${Math.floor(px / DEM_TILE_SIZE)}/${Math.floor(py / DEM_TILE_SIZE)}`, x: px % DEM_TILE_SIZE, y: py % DEM_TILE_SIZE };
+}
 
 /**
  * `scale` times the band width at each zoom, the width capped at half the area's inscribed radius so the band stays inside
@@ -83,9 +130,13 @@ export function airspaceFailedIn({ west, south, east, north }: { west: number; s
  */
 export class AirspaceLayer {
   private shown = false;
+  private destroyed = false;
+  private floorM = STRONG_FLOOR_AGL_M;
+  private floorAbort: AbortController | null = null;
 
   constructor(private readonly map: MapLibreMap, private theme: MapTheme) {
     map.on('style.load', this.install);
+    map.on('moveend', this.refreshFloor);
     this.install();
   }
 
@@ -93,6 +144,8 @@ export class AirspaceLayer {
     if (on === this.shown) return;
     this.shown = on;
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    if (on) this.refreshFloor();
+    else { this.floorAbort?.abort(); this.floorAbort = null; }
   }
 
   /** Calls `onChange` when the tiles that failed change; returns the unsubscribe. */
@@ -120,9 +173,66 @@ export class AirspaceLayer {
   }
 
   destroy(): void {
+    this.destroyed = true;
+    this.floorAbort?.abort();
+    this.floorAbort = null;
     this.map.off('style.load', this.install);
+    this.map.off('moveend', this.refreshFloor);
     try { removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]); } catch { /* map already removed */ }
   }
+
+  private applyFloor(groundM: number | null): void {
+    const next = strongFloorM(groundM);
+    if (next === this.floorM) return;
+    this.floorM = next;
+    if (!this.map.getLayer(EDGE)) return;
+    const style = strongStyle(next);
+    this.map.setFilter(BAND, style.bandFilter);
+    this.map.setFilter(BAND_QUIET, style.bandQuietFilter);
+    this.map.setFilter(LINE_LABEL, style.lineLabelFilter);
+    this.map.setFilter(POINT_LABEL, style.pointLabelFilter);
+    for (const id of [EDGE, DASH]) {
+      this.map.setPaintProperty(id, 'line-width', style.edgeWidth);
+      this.map.setPaintProperty(id, 'line-opacity', style.edgeOpacity);
+    }
+  }
+
+  private readonly refreshFloor = (): void => {
+    if (this.destroyed || !this.shown || !this.map.getLayer(EDGE)) return;
+    const zoom = this.map.getZoom?.(), bounds = this.map.getBounds?.();
+    if (zoom == null || zoom < MIN_ZOOM || !bounds) return;
+    const points = viewportSamples(bounds);
+    let syncMax: number | null = null;
+    if (typeof this.map.queryTerrainElevation === 'function') {
+      for (const p of points) {
+        const m = this.map.queryTerrainElevation({ lng: p.lon, lat: p.lat });
+        if (m != null && Number.isFinite(m)) syncMax = syncMax === null ? m : Math.max(syncMax, m);
+      }
+    }
+    if (syncMax !== null) {
+      this.floorAbort?.abort();
+      this.floorAbort = null;
+      this.applyFloor(syncMax);
+      return;
+    }
+    this.floorAbort?.abort();
+    const controller = this.floorAbort = new AbortController();
+    const demZoom = Math.min(DEM_PACK_ZOOM, Math.max(4, Math.floor(zoom)));
+    const pixels = points.map(p => demPixel(p, demZoom));
+    const keys = [...new Set(pixels.map(p => p.key))];
+    void Promise.all(keys.map(async key => [key, await groundTile(key, controller.signal)] as const)).then(entries => {
+      if (this.destroyed || controller.signal.aborted || !this.shown) return;
+      const decoded = new Map(entries);
+      let maxM: number | null = null;
+      for (const p of pixels) {
+        const data = decoded.get(p.key);
+        if (!data) continue;
+        const m = data[p.y * DEM_TILE_SIZE + p.x]!;
+        if (Number.isFinite(m)) maxM = maxM === null ? m : Math.max(maxM, m);
+      }
+      this.applyFloor(maxM);
+    });
+  };
 
   private readonly install = (): void => {
     const map = this.map;
@@ -135,21 +245,17 @@ export class AirspaceLayer {
         attribution: `© <a href="https://www.openaip.net" target="_blank" rel="noopener noreferrer">openAIP</a> (CC BY-NC 4.0), ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
       });
     } catch { return; }
-    const banded = ['any', loud, fromGround] as ExpressionSpecification, tinted = ['all', strong, ['!=', kind, 'notice']] as ExpressionSpecification;
-    // MATZ (notice) and high floors: suppressed below z8, then a thin edge.
-    const width = (strongPx: ExpressionSpecification | number) => ['case', tinted, strongPx, 0.8] as ExpressionSpecification;
-    const edgeWidth = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.0, 0.75]), FULL_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification;
-    const edgeOpacity = ['step', ['zoom'], ['case', tinted, 1, 0], FULL_ZOOM, ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35]] as ExpressionSpecification;
+    const { bandFilter, bandQuietFilter, lineLabelFilter, pointLabelFilter, edgeWidth, edgeOpacity } = strongStyle(this.floorM);
     // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
     // No-go, caution and ground-up areas carry it from z7; the rest from z10, with the labels.
-    // MATZ (notice) carries none.
+    // Notice areas (MATZ, gliding, free-flight) carry none.
     const bandPaint = { 'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5), 'line-opacity': 0.22 };
     map.addLayer({
-      id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', tinted, banded]),
+      id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: bandFilter,
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
     }, before);
     map.addLayer({
-      id: BAND_QUIET, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: LABEL_ZOOM, filter: area(['all', tinted, ['!', banded]]),
+      id: BAND_QUIET, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: LABEL_ZOOM, filter: bandQuietFilter,
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
     }, before);
     map.addLayer({
@@ -167,18 +273,19 @@ export class AirspaceLayer {
     const paint = { 'text-color': hue, 'text-halo-color': halo, 'text-halo-width': 1.5 };
     map.addLayer({
       id: LINE_LABEL, type: 'symbol', source: SOURCE, 'source-layer': 'label', minzoom: LABEL_ZOOM,
-      filter: ['all', ['==', ['geometry-type'], 'LineString'], strong],
+      filter: lineLabelFilter,
       layout: { ...text, 'symbol-placement': 'line', 'symbol-spacing': 400, 'text-max-angle': 30 }, paint
     }, before);
     // Above basemap labels, so a village name can't hide the only label on a small R circle. Over a launch the text sits above its icon.
     map.addLayer({
       id: POINT_LABEL, type: 'symbol', source: SOURCE, 'source-layer': 'label', minzoom: LABEL_ZOOM,
-      filter: ['all', ['==', ['geometry-type'], 'Point'], strong],
+      filter: pointLabelFilter,
       layout: {
         ...text, 'text-anchor': ['case', ['has', 'up'], 'bottom', 'center'],
         // Clears the launch disc and hazard ring, which grow with zoom (`sites-layer.ts`).
         'text-offset': ['interpolate', ['linear'], ['zoom'], LABEL_ZOOM, ['case', ['has', 'up'], ['literal', [0, -1.3]], ['literal', [0, 0]]], 13, ['case', ['has', 'up'], ['literal', [0, -2.1]], ['literal', [0, 0]]]]
       }, paint
     }, airspaceLabelBeforeId(map));
+    if (this.shown) this.refreshFloor();
   };
 }

@@ -23,7 +23,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  airspaceKind, airspaceLimit, floorLowM, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '../apps/preview/src/features/airspace/airspace-format';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
@@ -99,7 +99,7 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
   } catch (error) {
     return { rejected: (error as Error).message };
   }
-  if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}${record.activity === FREE_FLIGHT_ACTIVITY ? ' free flight' : ''}` };
+  if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}` };
   const name = record.name.replace(/\s+/g, ' ').trim();
   // A FIR or UIR filed as "other" with a class (COLOMBO FIR, class A SFC–FL460) would draw as one country-wide CTR.
   if (record.type === OTHER_TYPE && FIR_NAME.test(name)) return { dropped: 'type 0 FIR/UIR' };

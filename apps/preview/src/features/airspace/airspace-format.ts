@@ -27,12 +27,12 @@ const AIRSPACE_TYPES: Readonly<Record<number, readonly [code: string, word: stri
   13: ['ATZ', 'ATZ', 'ctl'], // any class: UK class G ATZs need permission
   14: ['MATZ', 'MATZ', 'notice'],
   15: ['AWY', 'AWY', 'classed'],
-  16: ['MTR', 'MTR', 'drop'],
+  16: ['MTR', 'MTR', 'danger'], // military training route (US)
   17: ['A', 'ALERT', 'danger'],
   18: ['W', 'WARNING', 'danger'],
   19: ['', 'PROTECTED', 'nogo'],
   20: ['HTZ', 'HTZ', 'radio'],
-  21: ['', 'GLIDING', 'drop'],
+  21: ['', 'GLIDING', 'notice'],
   22: ['TRP', 'TRP', 'drop'],
   23: ['TIZ', 'TIZ', 'radio'],
   24: ['TIA', 'TIA', 'radio'],
@@ -53,7 +53,9 @@ const AIRSPACE_TYPES: Readonly<Record<number, readonly [code: string, word: stri
 /** OpenAIP `icaoClass`: 0–6 are A–G, 8 is unclassified. */
 const ICAO_CLASS: Readonly<Record<number, string>> = { 0: 'A', 1: 'B', 2: 'C', 3: 'D', 4: 'E', 5: 'F', 6: 'G', 8: '' };
 /** OpenAIP `activity` reserved for hang gliding and paragliding: our pilots' own areas. */
-export const FREE_FLIGHT_ACTIVITY = 5;
+const FREE_FLIGHT_ACTIVITY = 5;
+/** OpenAIP `type` for aerial sporting or recreational activity (parachuting, gliding, hang gliding, paragliding). */
+const SPORTING_TYPE = 28;
 
 /** OpenAIP's NZ export files uncontrolled Class G CFZs as Class B and MBZs as Class A under type 0. */
 export const nzLegacy = (name: string, cls: string): 'cfz' | 'mbz' | null =>
@@ -66,15 +68,20 @@ export function icaoClass(code: number): string {
   return letter;
 }
 
-/** How an OpenAIP type, class and activity draw, or `drop`. Throws on a type the table doesn't list. */
+/**
+ * How an OpenAIP type, class and activity draw, or `drop`. Throws on a type the table doesn't list.
+ * Restriction rules (`nogo`, `ctl`, `radio`, `danger`) take precedence over `FREE_FLIGHT_ACTIVITY`, which maps
+ * sporting (`type 28`), uncontrolled, and unclassified `other` free-flight areas to non-limiting `notice`.
+ */
 export function airspaceKind(type: number, cls: string, activity = 0): AirspaceKind | 'drop' {
   const entry = AIRSPACE_TYPES[type];
   if (!entry) throw new Error(`unknown OpenAIP airspace type ${type}`);
-  if (activity === FREE_FLIGHT_ACTIVITY) return 'drop';
   const rule = entry[2];
+  const freeFlight = activity === FREE_FLIGHT_ACTIVITY;
   const uncontrolled = cls !== '' && 'EFG'.includes(cls);
-  if (rule === 'classed') return uncontrolled ? 'drop' : 'ctl';
-  if (rule === 'other') return uncontrolled ? 'drop' : cls ? 'ctl' : 'danger';
+  if (rule === 'classed') return uncontrolled ? (freeFlight ? 'notice' : 'drop') : 'ctl';
+  if (rule === 'other') return uncontrolled ? (freeFlight ? 'notice' : 'drop') : cls ? 'ctl' : freeFlight ? 'notice' : 'danger';
+  if (type === SPORTING_TYPE && freeFlight) return 'notice';
   return rule;
 }
 
