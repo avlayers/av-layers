@@ -1,0 +1,218 @@
+# Ridge lift Field: research and plan
+
+Research and a reviewed plan for a ridge lift map Field, dated 2026-12-17.
+Nothing here is built. [#995](https://github.com/avlayers/av-layers/issues/995)
+tracks the Field; [#332](https://github.com/avlayers/av-layers/issues/332)
+keeps the launch verdict.
+
+**Verdict.** Ridge lift can be built cheaply and is worth building as a map of
+*where* lift sits for the forecast wind. Compute the terrain half once as
+static tiles, multiply by each hour's wind on the client, and show net climb.
+The launch "soarable" verdict stays parked under #332's bar, because the wind
+forecast decides whether a ridge is on and the Field inherits its error.
+
+## Short answers
+
+- **Possible.** Ridge lift is wind deflected up a slope. Linear potential flow
+  over real terrain needs only terrain and the wind near the slope, and the
+  client already loads both. The spike below put lift on every windward face
+  and sink on every lee face, peaking at 2 to 3 m/s of rising air (w/U 0.25 to
+  0.4), in 0.1 s of terrain math.
+- **Where it runs.** The terrain half (how each slope turns a 1 m/s wind into
+  lift) never changes, so it is computed once as static terrain tiles
+  ([Constraint 4](../roadmap.md#constraints)). The weather half is one
+  multiply-add per pixel on the client: hour scrubbing stays instant and values
+  never depend on the view. Per-view terrain math on a phone costs 2 to 9 s; a
+  global product per model run costs tens of GB per run.
+- **WRF.** 1.5 to 3 km grids cannot resolve the 200 m to 3 km ridges pilots
+  soar. WRF helps as a better wind where it runs, and possibly as one small
+  100 to 300 m nest for calibration.
+- **Demand.** Narrower than thermals but real: SkySight, Airmass and Soarcast
+  all added ridge lift in 2026, all paid. It serves mountain launches that need
+  wind to start, school and evening ridge soaring on inland hills, hang glider
+  ridge runs, and every pilot's lee check. [Pilot workflows](../pilots.md)
+  exclude only coastal laminar ridge soaring.
+
+## Spike
+
+![Rising air 150 m above Massanutten and the Shenandoah ridges for an 8 m/s wind from 290°: red on windward faces, blue in the lee](img/ridge-spike-massanutten.webp)
+
+Massanutten and the Shenandoah ridges, Virginia, about 46 km across: 60 m
+terrain, wind 8 m/s from 290°, rising air 150 m above the ground. Red rises,
+blue sinks, faded below 0.25 m/s. The symmetric blue in the lee is where linear
+theory is wrong; the Field draws a lee hatch there with no value. Terrain:
+[Mapterhorn](https://mapterhorn.com/attribution).
+
+## What others do
+
+Details come from each product's own pages, checked 2026-12-17, and were not
+independently verified.
+
+| Product | What pilots see | Method | Lesson |
+|---|---|---|---|
+| [SkySight](https://skysight.io/news/100-metre-wind-and-ridge-forecast/) (Sept 2026) | 100 m wind, lift, sink, lee recirculation; app and flight instruments | AI downscaler trained on 100 m CFD runs, fed by their 900 m model; 48 GPUs, over €100k; no accuracy numbers published | Lee rotor and flow splitting need CFD-class physics. We do not match it and must not imply we do |
+| [Airmass](https://airmass.app/about) (Pro) | Ridge Lift at about 0.3 to 0.4 × ridge height above the crest; Usable Top; Lift & Sink with lee rotor as black stripes; Launch & Climb-out classes ([guide](https://airmass.app/guides/Airmass-Wx-Forecast-Layers.pdf)) | "Potential flow over real terrain" at 100 m, per model run, static tiles from zoom 8 | Closest to this plan. Lee is a hatch with no value; the usable top is what pilots act on |
+| [Soarcast](https://soarcast.net/), [Vulture](https://vulture.aero/features) | Ridge lift red and blue (Vulture overlays SkySight's) | Not published | Even a simple layer sells as a paid feature |
+| [XC Skies](https://docs.xcskies.com/home/documentation/xc-skies-layers), [Meteo-Parapente](https://portal.meteo-parapente.com/help/user-manual/), [TopMeteo](https://topmeteo.eu/en/topmeteo-home/products/) | No ridge layer | None | None |
+| [Paraglidable](https://paraglidable.com/) | Per-spot flyability probability | Neural net on about 2 M logged flights | Flight logs serve as validation truth; it cannot say where on the hill |
+| RASP | Model vertical velocity at heights | WRF at 1.3 to 4 km | Model w smears small ridges; Convergence's Terrain and wave switch already draws it |
+
+Research behind the cheap methods:
+
+- **Brandes and Ombalski (2004)**, the bird-migration standard,
+  `w = U sin(slope) cos(wind − aspect)`, over-reads by up to 5× at 160 m against
+  LES.
+- **[EVVE](https://pmc.ncbi.nlm.nih.gov/articles/PMC10976793/)** (NREL, 2024,
+  [code](https://github.com/NREL/EVVE)) adds height decay, upwind sheltering
+  and multi-scale smoothing. At the Alaiz ridge mast its mean error fell to
+  0.11 m/s at 120 m and 0.19 m/s at 40 m. Neutral air only; lee and separated
+  flow not handled.
+- **[Liechti (Technical Soaring, 2010)](https://ts.journals.publicknowledgeproject.org/index.php/ts/article/download/37/33/135)**
+  calibrated slope lift on 15 Appalachian ridge flights; ground-speed bias fell
+  from 20% to 4%. It false-alarms when wind runs along a ridge.
+- **Linear potential flow**, `w(k, z) = i (k·U) ĥ(k) e^(−|k| z)` (stratified
+  form: Smith 1980), is what Airmass names. It fails on cliffs, in the lee and
+  in strongly stable air.
+
+## Method
+
+**Terrain response tiles (built once).** From Mapterhorn terrain at zoom 11
+(about 60 m at 45° latitude), fixed tiles with a halo of at least 3 km, compute
+rising air for a 1 m/s east and a 1 m/s north wind at 50, 150 and 300 m above
+the ground. Six int8 response planes plus one relief plane (relief within 3 km)
+ship in one file per tile; flat tiles are not stored. Wavelengths over 20 km are
+dropped. The response is linear in wind only for neutral air with locally
+uniform wind; that approximation is what validation tests. Slope saturation
+(cliffs) and EVVE's upwind sheltering stay only if validation shows they help.
+One `ridge` method version covers tiles and client rules; any change bumps it,
+with before and after renders on the fixtures.
+
+**Terrain caveats.** Copernicus GLO-30 is a surface model, so forest edges and
+buildings count as terrain. The 50 m plane damps features under about 300 m,
+cells with under 30 m of relief within 3 km draw nothing, and a forest-edge
+fixture measures what is left. Regional laser data is bare earth, so values
+shift slightly at those borders.
+
+**Wind (client).** Per pixel, the model wind at ground plus height, read from
+the MSL wind levels of v6 frames (`WIND_MSL_HEIGHTS`, linear between levels).
+Below the model's ground the lowest AGL wind is used; older frames read
+unknown. New code: an MSL wind sampler and the tile loader. Reused from glide
+reach: the worker pattern and image-source drawing. The Field gets a
+client-only id `ridge` and its own line in the
+[memory budget](../decisions/0004-raster-stays-on-maplibre.md).
+
+**What the Field draws.**
+
+- **Net ridge climb** at 50 m: rising air minus 1.2 m/s (`sinkRateMps`, the
+  lift method's sink), on the Climb Field's ramp, clear at or below 0, in
+  0.5 m/s steps. A colour means the same as on Climb. The 150 and 300 m planes
+  feed only the top.
+- **Lee:** a hatch, no number, where the 150 m plane sinks at least 0.15 × the
+  wind and that wind is at least 15 km/h, extended downwind 5 × the local
+  relief (capped at 10 km, read across tile seams). It never switches off.
+- **Too strong:** 50 m wind at or above 36 km/h (the stars' strictest wind
+  hazard) or the model's 10 m gust at or above 44 km/h (the stars' gust
+  hazard).
+- **Unknown:** missing wind, a frame without MSL levels, or no terrain tile. A
+  missing gust reads unknown only where the wind alone is not already too
+  strong.
+- **Order:** unknown over too strong over lee over colour; three hatch patterns
+  distinct from each other and from the "elsewhere" hatch, checked at 320 px,
+  zoom 9 to 10 and in glare.
+- Daylight, rain and storm masks as every Field, running to sunset. Wind arrows
+  stay drawable on top.
+- **Key:** the ramp, the three hatch swatches labelled `Lee`, `Too strong` and
+  `Unknown`, and `50 m · sink 1.2 m/s`, following the [UI text](../../AGENTS.md#ui-text)
+  rules. The limits below (wind-made lift only, crest speed-up, stable air,
+  rotor reach) live in this doc and the `ⓘ` help.
+
+**Point Card line.** `Ridge +0.5 m/s · top 1,350 m`, with the wind used
+(`W 25 km/h at 50 m`) in the line's detail. Top is the MSL height where net climb first drops to 0 above
+50 m, linear between planes, or `top above 1,600 m` when climb is still
+positive at 300 m. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
+same tiles serve the pin, so map and card agree. No knots.
+
+**Stability.** No new batch field in v1. Validation bins every result by
+stability; if stable hours miss the bars, a stability field becomes a ship
+requirement (Froude below 1 reads unknown on lower slopes, top capped at the
+first inversion).
+
+**Convergence is unchanged.** Ridge and Convergence are separate Fields, never
+summed: Convergence shows model-resolved lift through the boundary layer, Ridge
+shows near-slope lift from 60 m terrain.
+
+**Licences.** The spike records each terrain source's terms for derived tiles
+and the attribution to show (GLO-30 allows it with attribution; laser sources
+that forbid it fall back to GLO-30). A decision record covers the new static
+asset kind.
+
+## Where it runs
+
+| Option | Cost | Verdict |
+|---|---|---|
+| **Static response tiles + client wind multiply** | One-off job of CPU-hours; 0.47 KB/km² measured on the spike area, about 69 GB if all land were as hilly, about $1 a month; client cost one multiply-add per pixel | Chosen: deterministic, instant hour scrubbing, same values in map, card and validation |
+| Client computes terrain response per view | 2 to 9 s per view on a phone (0.3 s per 1024² JS FFT measured in a cloud container, about 7 per view); values shift with the view's edges | No |
+| Server computes per model run, global | Tens of GB per run | No |
+| WRF nest at 100 to 300 m | One or two ridges for a few case days | Calibration only |
+| AI downscaler (SkySight's route) | Six figures of compute and CFD training data | Not now |
+
+Offline packs grow by about 2.6× their terrain bytes in hilly ground if they
+carry response tiles (measured on the spike area).
+
+## Validation before it ships
+
+Bars are fixed before any result is seen.
+
+1. **Physics.** Alaiz (EVVE's ridge mast) and Perdigão (public double-ridge mast
+   and lidar data), windward only, error in w/U binned by wind speed and
+   stability. At 40 to 120 m: within 0.1 m/s of EVVE's published errors on
+   Alaiz, and stable hours no more than 0.1 m/s worse than neutral ones, else
+   the stability field is required. At 150 to 300 m: mean absolute error at
+   most 0.3 m/s on Perdigão lidar; if missed, the card drops the top and the
+   lee hatch moves to the 50 m plane.
+2. **Pilot truth.** Straight ridge beats from flight tracks in non-convective
+   hours, from own data (the OGN collector in the thermal hotspot plan; count
+   its paraglider ridge flights first), topped up from owner or club logs. Hits:
+   forecast net climb at or above 0 where pilots held height. False alarms:
+   forecast at or above 0.5 m/s on a face pilots sled down that hour. Bar: catch
+   at least 70%, false alarms at most 10%, on at least 100 beats.
+3. **Wind honesty.** Every result carries the forecast wind error at the nearest
+   station, so each miss is labelled terrain or wind.
+
+## Build order
+
+1. **Spike, no UI.** Response tiles for four fixtures (Massanutten, an Alpine
+   face, a small inland school hill, a forest edge on farmland); bytes and build
+   time with the relief plane; licence check; physics validation;
+   view-independence test (same point, two tilings, same value, including a lee
+   crossing a tile seam).
+2. **Client Field, in Layers.** Wind multiply in a worker, hatches, key, Point
+   Card line, before and after renders at 320 px and desktop, phone timing.
+3. **Pilot truth study**, then the dock decision.
+4. **Only if validation asks:** stability field, crest speed-up planes for the
+   wind hazard, a ridge band on the route profile, #332's launch verdict.
+
+## Open owner decisions
+
+1. **Dock.** The Field dock already holds 7 buttons of 44 px, too wide at
+   320 px, so Ridge joining the row means one Field leaves it. Proposed: Ridge
+   ships in Layers once physics validation passes, then takes Convergence's
+   place in the row when pilot truth meets its bar.
+2. **Scope.** Keep coastal dunes and low cliffs out (60 m terrain misses them
+   and models miss sea-breeze timing).
+3. **Spend.** The static tile job and storage (about $1 a month), plus an
+   optional WRF calibration nest.
+4. **Offline.** Proposed: online first; packs carry response tiles later.
+5. **Priority.** P3 (Later) today; P2 (Next) proposed.
+
+**Accepted risks**: stable air is not modelled
+in v1, so an inversion can stop the climb below the printed top. The lee hatch
+is a hazard flag that validation does not score; it errs long and never
+switches off.
+
+## Review
+
+Depth: Deep, lenses: Forecaster, Pilot panel, Software engineer, Platform
+architect, Steward. Five rounds; the first round's two blocks (air speed drawn
+on the net-climb ramp) and later rounds' lee, height and hazard findings were
+fixed; round five left nothing open.
