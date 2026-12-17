@@ -9,7 +9,6 @@ import json
 import math
 import random
 import time
-import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -30,6 +29,7 @@ FIXTURES = {  # name: lat, lon, met wind direction onto the face
 COASTAL = ("torrey-pines", "dune-du-pilat", "jockeys-ridge")
 WIND_MPS, SINK_MPS = 30 / 3.6, 1.2
 PHONE_VIEW_TILES = 15  # z10 tiles touched by a 390×844 px view at zoom 9 (2.5 × 4.3 tile widths, worst alignment)
+DECODED_BYTES = sum(side * side for side in ridge.PLANE_SIDES)  # int8 codes per tile in the worker
 
 
 def shifted(fetch, by):
@@ -78,25 +78,46 @@ def render(src, x, y, tile, direction, path):
             "lee_share": float(lee.mean())}
 
 
-def deflate_bytes(data):
-    """The same coded planes as one deflate-raw stream with row deltas: the encoding WebP was measured against."""
+def webp_bytes(data):
+    """The same codes as three lossless WebP RGB images (E50 N50 | E150 N150 | E300 N300 relief), for the record."""
     t = ridge.decode_tile(data)
-    rows = [np.round(p / ridge.W_STEP).astype(np.int16) + 128 for p in t["planes"]] + [ridge.encode_relief(t["relief"])]
-    raw = b"".join(np.diff(r.astype(np.int16), axis=1, prepend=0).astype(np.int8).tobytes() for r in rows)
-    c = zlib.compressobj(9, zlib.DEFLATED, -15)
-    return len(c.compress(raw) + c.flush())
+    codes = [(np.round(p / ridge.W_STEP) + 128).astype(np.uint8) for p in t["planes"]] + [ridge.encode_relief(t["relief"])]
+    total = 0
+    for group in ((0, 1), (2, 3), (4, 5, 6)):
+        channels = [codes[i] for i in group]
+        channels += [np.full_like(channels[0], 128)] * (3 - len(channels))
+        buf = io.BytesIO()
+        Image.fromarray(np.stack(channels, -1), "RGB").save(buf, "WEBP", lossless=True, quality=50, method=4, exact=True)
+        total += buf.tell()
+    return total
 
 
-def coastal_check(src, lat, lon, tile10):
-    """Peak 50 m |w/U| over the z12 tile holding the site, at z10 and at z12."""
+def directional_peak(src, z, x, y):
+    """Largest 50 m w/U over every wind direction, from the float planes: √(E² + N²)."""
+    cell, _ = ridge.cell_m(z, y)
+    halo = ridge.halo_px(cell)
+    e, n = ridge.response(ridge.window(src.tile, z, x, y, halo)[0], cell, halo, heights=(50.0,))
+    return float(np.hypot(e, n).max())
+
+
+def coastal_check(src, lat, lon):
+    """Directional peak 50 m w/U and relief over the z12 tile holding the site, from z10 and z12 terrain."""
     x12, y12 = ridge.tile_of(lat, lon, 12)
-    data, stats = ridge.build_tile(src.tile, 12, x12, y12, src.pin)
-    peak12 = 0.0 if data is None else float(np.abs(ridge.decode_tile(data, full=True)["planes"][:2]).max())
-    q = SIZE // 4
-    sub = tile10["planes"][:2, (y12 % 4) * q:(y12 % 4 + 1) * q, (x12 % 4) * q:(x12 % 4 + 1) * q]
-    peak10 = float(np.abs(sub).max())
-    return {"peak_z10": peak10, "peak_z12": peak12, "ratio": peak10 / peak12 if peak12 else None,
-            "z12_bytes": None if data is None else len(data), "z12_cell_m": stats["cell_m"]}
+    out = {}
+    for z in (10, 12):
+        x, y = ridge.tile_of(lat, lon, z)
+        cell, _ = ridge.cell_m(z, y)
+        halo = ridge.halo_px(cell)
+        h, _ = ridge.window(src.tile, z, x, y, halo)
+        e, n = ridge.response(h, cell, halo, heights=(50.0,))
+        peak, rel = np.hypot(e, n), ridge.relief(h, cell, halo)
+        if z == 10:  # the part of the z10 tile under the z12 tile
+            q = SIZE // 4
+            part = (slice((y12 % 4) * q, (y12 % 4 + 1) * q), slice((x12 % 4) * q, (x12 % 4 + 1) * q))
+            peak, rel = peak[part], rel[part]
+        out[f"peak_z{z}"], out[f"relief_z{z}_m"] = float(peak.max()), float(rel.max())
+    out["ratio"] = out["peak_z10"] / out["peak_z12"]
+    return out
 
 
 def fixtures(src, out):
@@ -108,15 +129,17 @@ def fixtures(src, out):
         if data:
             tile = ridge.decode_tile(data, full=True)
             area = (SIZE * stats["cell_m"] / 1000) ** 2
-            row.update(kb_per_km2=len(data) / 1024 / area, deflate_bytes=deflate_bytes(data),
+            row.update(kb_per_km2=len(data) / 1024 / area, webp_bytes=webp_bytes(data),
                        phone_view_mb=PHONE_VIEW_TILES * len(data) / 1e6,
+                       phone_view_decoded_mb=PHONE_VIEW_TILES * DECODED_BYTES / 1e6,
+                       share_above_0_6=float(np.mean(np.hypot(tile["planes"][0], tile["planes"][1]) > 0.6)),
                        **render(src, x, y, tile, direction, f"{out}/{name}.png"))
             if name in ("massanutten", "forclaz"):
                 row["seam"] = seam_check(src, x, y)
-            if name in COASTAL:
-                row["coastal"] = coastal_check(src, lat, lon, tile)
             if name.startswith("forest"):
-                row["peak_w50"] = float(np.abs(tile["planes"][:2]).max())
+                row["directional_peak_w50"] = directional_peak(src, ZOOM, x, y)
+        if name in COASTAL:
+            row["coastal"] = coastal_check(src, lat, lon)
         if name in ("torrey-pines", "dune-du-pilat"):
             h, _ = ridge.window(src.tile, ZOOM, x, y, ridge.halo_px(stats["cell_m"]))
             row["window_min_m"] = float(h.min())
@@ -157,8 +180,11 @@ def estimate(src, out, per_stratum=25, seed=17):
 
     def run(job):
         (k, (x, y)) = job
+        cell, _ = ridge.cell_m(ZOOM, y)
+        ridge.window(src.tile, ZOOM, x, y, ridge.halo_px(cell))  # read first, so the CPU clock sees only compute
+        t = time.thread_time()
         data, stats = ridge.build_tile(src.tile, ZOOM, x, y, src.pin)
-        cpu = sum(v for s, v in stats.get("seconds", {}).items() if s != "read")
+        cpu = time.thread_time() - t
         return k, stats["state"] == "stored", len(data) if data else 0, cpu, stats.get("missing_by_land", 0) > 0
 
     with ThreadPoolExecutor(8) as pool:
@@ -190,8 +216,18 @@ def estimate(src, out, per_stratum=25, seed=17):
         "total_gb": [point[0], lo[0], hi[0]], "stored_tiles": [point[1], lo[1], hi[1]],
         "cpu_hours_one_core": [point[2], lo[2], hi[2]],
     }
-    json.dump(report, open(f"{out}/estimate.json", "w"), indent=1)
+    with open("/proc/cpuinfo") as f:
+        report["cpu_type"] = next((line.split(":", 1)[1].strip() for line in f if line.startswith("model name")), "")
+    with open(f"{out}/estimate.json", "w") as f:
+        json.dump(report, f, indent=1)
     print(json.dumps(report, indent=1))
+
+
+def gates(rows):
+    """Checks that must hold before a build on this terrain pin: seams within 1 step, no deep sea."""
+    failed = [f"{n} seam {r['seam']}" for n, r in rows.items() if r.get("seam") and r["seam"]["steps_max"] > 1]
+    failed += [f"{n} sea {r['window_min_m']} m" for n, r in rows.items() if r.get("window_min_m", 0) < -5]
+    return failed
 
 
 def main():
@@ -202,11 +238,16 @@ def main():
     args = p.parse_args()
     src = ridge.Mapterhorn(args.etag)
     t = time.time()
+    ridge.WORKERS = 1
     rows = fixtures(src, args.out)
-    json.dump({"etag": src.etag, "fixtures": rows}, open(f"{args.out}/fixtures.json", "w"), indent=1)
+    with open(f"{args.out}/fixtures.json", "w") as f:
+        json.dump({"etag": src.etag, "fixtures": rows}, f, indent=1)
     print("fixtures s", time.time() - t)
     if not args.skip_estimate:
         estimate(src, args.out)
+    failed = gates(rows)
+    if failed:
+        raise SystemExit("Gate failed: " + "; ".join(failed))
 
 
 if __name__ == "__main__":

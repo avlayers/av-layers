@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from functools import lru_cache
 
 import numpy as np
@@ -31,15 +32,16 @@ W_STEP = 0.01  # w/U per int8 step
 RELIEF_RADIUS_M = 3000.0
 RELIEF_MIN_M = 30.0
 RELIEF_FINE_M, RELIEF_KNEE_M, RELIEF_COARSE_M = 2, 254, 16
-HALO_M, TAPER_M = 22000.0, 4000.0
-BACKGROUND_SIGMA_M = 6000.0  # removed Gaussian background: 90% response at 17 km wavelength, 50% at 32 km
+HALO_M, TAPER_M = 40000.0, 4000.0
+BACKGROUND_SIGMA_M = 12000.0  # removed Gaussian background: ridges 10 km wide keep 96% of their peak, 16 km 88%
 BLOCK = 8  # background grid, aligned to the global pixel grid so every window agrees
 PLANE_SIDES = (SIZE, SIZE, SIZE // 2, SIZE // 2, SIZE // 4, SIZE // 4, SIZE // 4)  # E50 N50 E150 N150 E300 N300 relief
 MAX_LAT = 70.0
 EARTH_M = 2 * math.pi * 6378137.0
-HEADER = struct.Struct("<4sB8s4sBHHBHHHH")  # 31 bytes, then three u32 image lengths, padded to 64
+HEADER = struct.Struct("<4sB8s4sBHHBHHHH")  # 31 bytes, padded to 64
 HEADER_BYTES = 64
 PLANES = 7
+WORKERS = -1  # FFT threads; report.py sets 1 to time one core
 
 
 def cell_m(z, y):
@@ -92,7 +94,7 @@ def response(h, cell, halo, heights=HEIGHTS_M):
                       grid_mode=True, mode="nearest")
     d = (h - background) * _taper(size, min(math.ceil(TAPER_M / cell), halo))
     m = sfft.next_fast_len(size, real=True)
-    spec = sfft.rfft2(d, s=(m, m), workers=-1)
+    spec = sfft.rfft2(d, s=(m, m), workers=WORKERS)
     ky = (2 * np.pi * sfft.fftfreq(m, cell))[:, None]
     kx = (2 * np.pi * sfft.rfftfreq(m, cell))[None, :]
     k = np.hypot(kx, ky)
@@ -101,7 +103,7 @@ def response(h, cell, halo, heights=HEIGHTS_M):
     for z in heights:
         decay = spec * np.exp(-k * z)
         for kd in (kx, -ky):  # toward east; toward north (rows run south)
-            planes.append(sfft.irfft2(1j * kd * decay, s=(m, m), workers=-1)[crop, crop])
+            planes.append(sfft.irfft2(1j * kd * decay, s=(m, m), workers=WORKERS)[crop, crop])
     return planes
 
 
@@ -129,24 +131,29 @@ def decode_relief(code):
     return np.where(c <= knee, c * RELIEF_FINE_M, RELIEF_KNEE_M + (c - knee) * RELIEF_COARSE_M)
 
 
-IMAGES = ((0, 1), (2, 3), (4, 5, 6))  # plane indices per lossless WebP RGB image; a missing channel is 128
+def _predict(c):
+    """Residual of each int8 code from left + up − upper-left, wrapping mod 256 (`_unpredict` inverts it)."""
+    a = np.pad(c.astype(np.int16), ((1, 0), (1, 0)))
+    return (a[1:, 1:] - a[1:, :-1] - a[:-1, 1:] + a[:-1, :-1]).astype(np.int8)
+
+
+def _unpredict(d):
+    out = np.zeros((d.shape[0] + 1, d.shape[1] + 1), np.int64)
+    for r in range(d.shape[0]):  # rows in order; within a row a prefix sum of residual + up − upper-left
+        out[r + 1, 1:] = np.cumsum(d[r].astype(np.int64) + out[r, 1:] - out[r, :-1]) % 256
+    return out[1:, 1:].astype(np.uint8).view(np.int8)
 
 
 def encode_tile(z, x, y, pin, planes, relief_m):
-    """64-byte header, then three lossless WebP RGB images (planes at PLANE_SIDES, stored as value + 128)."""
-    coded = [np.clip(np.round(shrink(p, side) / W_STEP), -127, 127).astype(np.int16) + 128
-             for p, side in zip(planes, PLANE_SIDES)]
-    coded.append(encode_relief(shrink(relief_m, PLANE_SIDES[-1])))
-    images = []
-    for group in IMAGES:
-        channels = [coded[i].astype(np.uint8) for i in group]
-        channels += [np.full_like(channels[0], 128)] * (3 - len(channels))
-        buf = io.BytesIO()
-        Image.fromarray(np.stack(channels, -1), "RGB").save(buf, "WEBP", lossless=True, quality=50, method=4, exact=True)
-        images.append(buf.getvalue())
+    """64-byte header, then one deflate-raw stream: each plane at PLANE_SIDES as int8 w/U steps (relief: its uint8
+    code), gradient-predicted."""
     header = HEADER.pack(MAGIC, FORMAT, METHOD, bytes.fromhex(pin[:8]), z, x, y, PLANES, round(W_STEP * 10000),
-                         RELIEF_FINE_M, RELIEF_KNEE_M, RELIEF_COARSE_M) + struct.pack("<3I", *map(len, images))
-    return header.ljust(HEADER_BYTES, b"\0") + b"".join(images)
+                         RELIEF_FINE_M, RELIEF_KNEE_M, RELIEF_COARSE_M).ljust(HEADER_BYTES, b"\0")
+    coded = [np.clip(np.round(shrink(p, side) / W_STEP), -127, 127).astype(np.int8)
+             for p, side in zip(planes, PLANE_SIDES)]
+    coded.append(encode_relief(shrink(relief_m, PLANE_SIDES[-1])).view(np.int8))
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return header + c.compress(b"".join(_predict(p).tobytes() for p in coded)) + c.flush()
 
 
 def decode_tile(data, full=False):
@@ -154,14 +161,12 @@ def decode_tile(data, full=False):
     magic, fmt, method, pin, z, x, y, count, step, fine, knee, coarse = HEADER.unpack_from(data)
     if magic != MAGIC or fmt != FORMAT or count != PLANES:
         raise ValueError("Not a ridge tile")
-    lengths, at, coded = struct.unpack_from("<3I", data, HEADER.size), HEADER_BYTES, [None] * PLANES
-    for group, length in zip(IMAGES, lengths):
-        rgb = np.asarray(Image.open(io.BytesIO(data[at:at + length])).convert("RGB"))
-        for channel, i in enumerate(group):
-            coded[i] = rgb[..., channel]
-        at += length
-    w = [(c.astype(np.float32) - 128) * (step / 10000) for c in coded[:-1]]
-    relief_m = decode_relief(coded[-1])
+    raw, at, coded = zlib.decompress(data[HEADER_BYTES:], -15), 0, []
+    for side in PLANE_SIDES:
+        coded.append(_unpredict(np.frombuffer(raw, np.int8, side * side, at).reshape(side, side)))
+        at += side * side
+    w = [c.astype(np.float32) * (step / 10000) for c in coded[:-1]]
+    relief_m = decode_relief(coded[-1].view(np.uint8))
     if full:
         w, relief_m = np.stack([_upsample(p) for p in w]), _upsample(relief_m)
     return {"method": method.decode(), "pin": pin.hex(), "z": z, "x": x, "y": y, "planes": w, "relief": relief_m}
@@ -215,7 +220,10 @@ class Mapterhorn:
     def _head(self):
         req = urllib.request.Request(self.URL, method="HEAD", headers={"User-Agent": "ridge-build/1"})
         with urllib.request.urlopen(req, timeout=60) as r:
-            return r.headers["ETag"]
+            etag = r.headers["ETag"]
+        if not etag:
+            raise RuntimeError("Terrain archive returned no ETag to pin")
+        return etag
 
     @lru_cache(maxsize=256)
     def _get(self, offset, length):
@@ -224,13 +232,16 @@ class Mapterhorn:
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
-                    return r.read()
+                    body = r.read(length + 1) if r.status == 206 else None
+                if body is None or len(body) != length:
+                    raise RuntimeError(f"Terrain range read at {offset} returned no exact 206 body")
+                return body
             except urllib.error.HTTPError as e:
                 if e.code == 412:
                     raise RuntimeError(f"Terrain changed since pin {self.etag}") from e
-                if attempt == 3:
+                if e.code < 500 or attempt == 3:
                     raise
-            except OSError:
+            except (TimeoutError, urllib.error.URLError):
                 if attempt == 3:
                     raise
             time.sleep(2 ** attempt)

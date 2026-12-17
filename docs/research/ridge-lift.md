@@ -77,13 +77,15 @@ Research behind the cheap methods:
 
 **Terrain response tiles (built once).** [`apps/batch/src/ridge`](../../apps/batch/src/ridge/README.md)
 reads Mapterhorn terrain at zoom 10 in 512 px tiles (54 m at 45° latitude),
-pinned by the `planet.pmtiles` ETag, with a 22 km halo, and computes rising air
+pinned by the `planet.pmtiles` ETag, with a 40 km halo, and computes rising air
 for a 1 m/s east and a 1 m/s north wind at 50, 150 and 300 m above the ground.
-A 6 km Gaussian background is removed first (90% response at 17 km wavelength,
-50% at 32 km), so every tiling gives the same values. The 150 and 300 m planes
-ship at half and quarter resolution, which their height already smooths, with
-a relief plane (max − min over a 6 km square) in one lossless WebP file per
-tile; flat tiles are not stored. Latitudes beyond 70° read unknown. The response is linear in wind only for neutral air with locally
+A 12 km Gaussian background is removed first, so neighbouring tilings agree
+within one 0.01 step; a ridge 10 km wide keeps 96% of its peak and one 16 km
+wide 88%, so broad massifs and long escarpments read slightly weak. The 150
+and 300 m planes ship at half and quarter resolution, which their height
+already smooths, with a relief plane (max − min over a 6 km square), in one
+deflate file per tile; flat tiles are not stored. Latitudes beyond 70° read
+unknown. The response is linear in wind only for neutral air with locally
 uniform wind; that approximation is what validation tests. Slope saturation
 (cliffs) and EVVE's upwind sheltering stay only if validation shows they help.
 One `ridge` method version covers tiles and client rules; any change bumps it,
@@ -152,7 +154,7 @@ asset kind.
 
 | Option | Cost | Verdict |
 |---|---|---|
-| **Static response tiles + client wind multiply** | One-off job of about 32 core-hours; 23 GB for all land below 70° (measured, below), about $0.35 a month; client cost one multiply-add per pixel | Chosen: deterministic, instant hour scrubbing, same values in map, card and validation |
+| **Static response tiles + client wind multiply** | One-off job of about 130 one-core hours; 28 GB for all land below 70° (measured, below), about $0.45 a month; client cost one multiply-add per pixel | Chosen: deterministic, instant hour scrubbing, same values in map, card and validation |
 | Client computes terrain response per view | 2 to 9 s per view on a phone (0.3 s per 1024² JS FFT measured in a cloud container, about 7 per view); values shift with the view's edges | No |
 | Server computes per model run, global | Tens of GB per run | No |
 | WRF nest at 100 to 300 m | One or two ridges for a few case days | Calibration only |
@@ -169,33 +171,41 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
 
 | Fixture | Cell | KB/km² | Net climb max | Finding |
 |---|---|---|---|---|
-| Massanutten, Virginia | 60 m | 0.22 | 3.1 m/s | Seam check within 1 step on every plane |
-| Col de la Forclaz, Annecy | 53 m | 0.34 | 9.4 m/s | Seam check within 1 step; 0.01% of cells saturate at w/U 1.27 |
-| Dunstable Downs, UK | 47 m | 0.19 | 1.0 m/s | 164 m of relief draws a narrow band |
-| Torrey Pines cliff | 64 m | 0.13 | 2.7 m/s | Zoom 10 peak is 0.87 × the zoom 12 peak: no finer coastal strip needed |
-| Dune du Pilat | 55 m | 0.06 | 0.8 m/s | 0.96 × zoom 12 |
-| Jockey's Ridge, 28 m dune | 62 m | — | — | Under the 30 m relief cut even at zoom 12; 50 m w/U peaks at 0.09, so it never shows |
-| Forest edge, Sorriso (GLO-30) | 75 m | 0.08 | none | Canopy edges reach 50 m w/U 0.12: net climb 0 at the too-strong wind, never coloured |
+| Massanutten, Virginia | 60 m | 0.27 | 3.2 m/s | Seam check within 1 step on every plane |
+| Col de la Forclaz, Annecy | 53 m | 0.40 | 9.4 m/s, the w/U 1.27 clip | Seam check within 1 step; 12% of cells above w/U 0.6, where flow separates |
+| Dunstable Downs, UK | 47 m | 0.24 | 1.0 m/s | 164 m of relief draws a narrow band |
+| Torrey Pines cliff | 64 m | 0.16 | 2.7 m/s | Zoom 10 peak 0.87 × zoom 12: no finer coastal strip needed |
+| Dune du Pilat | 55 m | 0.08 | 0.8 m/s | 0.94 × zoom 12 |
+| Jockey's Ridge, 28 m dune | 62 m | — | — | Relief 27 m (28.5 m at zoom 12), under the 30 m cut; 50 m w/U peaks at 0.09 to 0.10, so it reads clear |
+| Forest edge, Sorriso (GLO-30) | 75 m | 0.11 | none | Field and forest edges reach 50 m w/U 0.14, over the 0.10 review bar: the lowest band at 36 km/h |
 
 - **View independence.** The first build removed a best-fit plane and cut
   wavelengths over 20 km; Alpine seams then differed by 3 steps. Removing a
-  6 km Gaussian background on a grid aligned to the global pixels fixed it.
-- **Bytes.** Lossless WebP is 24 to 36% smaller than deflate with row deltas.
-  A zoom 9 phone view touches about 15 tiles: 0.7 to 3.9 MB in hilly ground.
+  Gaussian background on a grid aligned to the global pixels brought every
+  plane within 1 step; the seam test reproduces the first build's failure.
+- **Bytes.** One deflate stream with a gradient predictor. Lossless WebP is
+  15 to 28% smaller, but its values come back only through canvas readback,
+  which private browsing in Safari, Firefox and Brave perturbs. A zoom 9 phone
+  view touches about 15 tiles: 1.0 to 4.6 MB to fetch and 10.6 MB of codes in
+  the worker.
 - **Global.** 190,471 land tiles below 70°, 300 sampled across latitude band
   and relief class: 181,000 stored (95% interval 178,000 to 183,000),
-  23 GB (21.6 to 24.0), about 32 core-hours at 0.3 to 0.5 s per tile plus
-  reads. R2 storage at $0.015 per GB-month (from 2027, $0.0185) is about
-  $0.35 a month. No sampled window had a missing tile beside land.
+  28 GB (26.8 to 29.6), 127 one-core hours (2.5 s per tile on a 2.1 GHz
+  Xeon) plus reads. R2 storage at $0.015 per GB-month ($0.0185 from 2027) is
+  about $0.45 a month. No sampled window had a missing tile beside land.
 - **Sea.** Mapterhorn carries no bathymetry: the Torrey Pines and Pilat
   windows bottom out at −1 and −2 m, and open-ocean tiles are absent.
 - **Licences.** All 151 sources in Mapterhorn's
   [attribution.json](https://download.mapterhorn.com/attribution.json) carry,
-  by licence name, terms that allow derived data with attribution (CC BY, CC0, public domain, Etalab, DL-DE,
-  open government licences, Copernicus). Japan's GSI tiles carry a Survey Act
-  approval issued to Mapterhorn; until its reuse terms are confirmed, the
-  global build will use GLO-30 there. The Field shows `© Mapterhorn`, as the
-  basemap does.
+  by licence name, terms that allow derived data with attribution (CC BY,
+  CC0, public domain, Etalab, DL-DE, open government licences, Copernicus).
+  Japan's GSI tiles carry a Survey Act approval issued to Mapterhorn; until
+  its reuse terms are confirmed, the global build will use GLO-30 there. The
+  Field shows `© Mapterhorn`, as the basemap does.
+- **Open for validation.** Steep Alpine faces exceed what linear theory can
+  hold, so slope saturation is decided with physics validation, whose sites
+  have gentler slopes, and with pilot truth. Canopy edges on GLO-30 farmland
+  go to the same review. Sites under 30 m of relief read clear.
 
 ## Validation before it ships
 

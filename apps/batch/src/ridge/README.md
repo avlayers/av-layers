@@ -18,8 +18,10 @@ uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.
 
 ## File format
 
-A 64-byte little-endian header (`ridge.HEADER`, then three `u32` image lengths), then three lossless WebP RGB images:
-E50 and N50 at 512², E150 and N150 at 256², E300, N300 and relief at 128². A `w/U` channel holds
-`round(w/U ÷ 0.01) + 128`; relief holds 2 m steps to 254 m, then 16 m steps (`ridge.decode_relief`). A wind blowing
-*toward* (u, v) gives `w = u·E + v·N`. Decode with
-`createImageBitmap(blob, {premultiplyAlpha: 'none', colorSpaceConversion: 'none'})`.
+A 64-byte little-endian header (`ridge.HEADER`), then one deflate-raw stream (`DecompressionStream('deflate-raw')`
+in a worker). The stream holds seven planes in order, each row-major at its own size: E50 and N50 at 512², E150 and
+N150 at 256², E300, N300 and relief at 128². A coarser plane's pixel is the block mean of the full-resolution pixels
+it covers. Each byte is an int8 code minus the prediction left + up − upper-left (wrapping mod 256; outside the plane
+reads 0), inverted by `ridge._unpredict`. A `w/U` code is `round(w/U ÷ 0.01)`; relief is the uint8 code of
+`ridge.decode_relief` (2 m steps to 254 m, then 16 m). A wind blowing *toward* (u, v) gives `w = u·E + v·N`.
+[golden.json](golden.json) gives samples at each plane's own (row, col).
