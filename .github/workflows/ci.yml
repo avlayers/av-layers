@@ -58,6 +58,7 @@ jobs:
           cache-dependency-glob: |
             scripts/masks/*.py
             apps/batch/src/terrain/*.py
+            apps/batch/src/ridge/*.py
             .github/workflows/ci.yml
       - name: Ensure browser for wind smoke
         run: command -v google-chrome >/dev/null || pnpm exec playwright install --with-deps chromium
@@ -67,6 +68,7 @@ jobs:
           SMOKE_PID=$!
           uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/test_fine_masks.py
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
+          uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python apps/batch/src/ridge/test_ridge.py
           wait $SMOKE_PID
       - name: Smoke the service worker on a built preview, and a failed hour resuming online
         run: |

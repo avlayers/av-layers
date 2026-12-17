@@ -1,0 +1,25 @@
+# Ridge response tiles
+
+Builds the terrain half of the ridge lift Field: rising air per 1 m/s of wind at 50, 150 and 300 m above the ground,
+one file per z10 tile, from Mapterhorn terrain pinned by its `planet.pmtiles` ETag. The client multiplies by the
+hour's wind; nothing here depends on weather. Method, bars and decisions:
+[ridge lift research](../../../../docs/research/ridge-lift.md).
+
+```sh
+uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 \
+  python apps/batch/src/ridge/ridge.py tile --lat 38.75 --lon -78.6 --out massanutten.ridge
+```
+
+- [ridge.py](ridge.py): window read, response, relief, the file format (`AVRG` format 1, `ridge-v1`).
+- [report.py](report.py): fixtures, real-terrain seam checks, encoding comparison, and the stratified global estimate.
+  Rerun it whenever the terrain pin changes.
+- [test_ridge.py](test_ridge.py): synthetic checks and the [golden tile](golden.ridge) the client's decoder test
+  reads. `python test_ridge.py --write-golden` regenerates it when the format number changes.
+
+## File format
+
+A 64-byte little-endian header (`ridge.HEADER`, then three `u32` image lengths), then three lossless WebP RGB images:
+E50 and N50 at 512², E150 and N150 at 256², E300, N300 and relief at 128². A `w/U` channel holds
+`round(w/U ÷ 0.01) + 128`; relief holds 2 m steps to 254 m, then 16 m steps (`ridge.decode_relief`). A wind blowing
+*toward* (u, v) gives `w = u·E + v·N`. Decode with
+`createImageBitmap(blob, {premultiplyAlpha: 'none', colorSpaceConversion: 'none'})`.
