@@ -30,7 +30,7 @@ export interface Clock {
   setHighlightedDays(days: readonly string[] | null): void;
   /** Visible note while the map still shows another hour (see `shownTimeNote`); empty clears it. */
   setShowing(text: string): void;
-  /** Each frame's stars by frame id, painted on the hours and the day chips; null leaves them plain. */
+  /** Each frame's stars by frame id, painted on the hours and the day chips; null reads as unavailable (dashed). */
   setStars(stars: StarPaint | null): void;
   /** Re-ranks the frames to warm: call when the layer, the theme or the camera changes. */
   rewarm(): void;

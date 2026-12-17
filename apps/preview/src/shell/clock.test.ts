@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); });
  * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
  * it takes the hour and echoes it through `update`.
  */
-function world(options: { link?: boolean; hours?: number; tail?: number } = {}) {
+function world(options: { link?: boolean; hours?: number; tail?: number; lane?: number; needle?: number } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
   let clock = 1000, ids = 0, selected = 30, link = !!options.link, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
@@ -28,9 +28,9 @@ function world(options: { link?: boolean; hours?: number; tail?: number } = {}) 
   Object.defineProperty(window, 'performance', { value: { now: () => clock }, configurable: true });
   const element = window.HTMLElement.prototype as unknown as HTMLElement;
   Object.defineProperties(element, {
-    clientWidth: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-tape') ? 390 : 40; } },
+    clientWidth: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-tape') ? 390 : options.lane ?? 40; } },
     offsetWidth: { configurable: true, get: () => 46 },
-    offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : this.classList.contains('ck-needle') ? CENTRE - 1 : 0; } }
+    offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : this.classList.contains('ck-needle') ? (options.needle ?? CENTRE) - 1 : 0; } }
   });
   element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 50 }) as DOMRect;
   element.setPointerCapture = () => { if (refuse) { refuse = false; throw new Error('NotFoundError'); } };
@@ -510,14 +510,20 @@ it('reads stars that are not known as unavailable only once it has been told', (
   expect(clock.host.dataset.stars).toBe('loading');
   clock.timeline.setStars(null);
   expect(clock.host.dataset.stars).toBe('unavailable');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, stars unavailable');
 });
 
-it('opens the day\u2019s Windgram from the outlook hours past the map\u2019s last, and names a wide day in full', async () => {
+it('opens the day\u2019s Windgram from the outlook hours past the map\u2019s last, which the tape paints paler', async () => {
   // The map ends at 13:00 on the fifth day; the outlook has that afternoon.
   const clock = world({ hours: 110, tail: 6 });
   await vi.dynamicImportSettled();
   clock.show(109); clock.run(700);
   clock.calls.length = 0;
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f109', 3], ['t0', 3]]), palette, state: 'ready' });
+  const ribbon = clock.host.querySelector<HTMLElement>('.ck-ribbon')!.style.background;
+  expect(ribbon).toContain('#333 ');
+  expect(ribbon).toContain('color-mix(in srgb, #333 60%, transparent)');
   clock.pointer(clock.tape, 'pointerdown', CENTRE + 4 * PX_PER_HOUR);
   clock.pointer(clock.tape, 'pointerup', CENTRE + 4 * PX_PER_HOUR);
   clock.run(700);
@@ -527,4 +533,22 @@ it('opens the day\u2019s Windgram from the outlook hours past the map\u2019s las
   clock.pointer(clock.tape, 'pointerup', CENTRE + 12 * PX_PER_HOUR);
   clock.run(700);
   expect(clock.outlooked).toHaveLength(1);
+});
+
+it('names a wide day in full, and keeps the name across a redraw', () => {
+  const clock = world({ lane: 150 });
+  const names = () => clock.chips().map(chip => chip.querySelector('.ck-chip-name')!.textContent);
+  expect(names()).toEqual(['Mon 1', 'Tue 2', 'Wed 3', 'Thu 4', 'Fri 5']);
+  // The redraw names them at once, before its frame runs.
+  clock.timeline.setStars(null);
+  expect(names()).toEqual(['Mon 1', 'Tue 2', 'Wed 3', 'Thu 4', 'Fri 5']);
+});
+
+it('reads a tap from the needle where the stylesheet stands it', () => {
+  // A wide screen's needle, a third along.
+  const clock = world({ needle: 130 });
+  clock.pointer(clock.tape, 'pointerdown', 130 + 4 * PX_PER_HOUR);
+  clock.pointer(clock.tape, 'pointerup', 130 + 4 * PX_PER_HOUR);
+  clock.run(1200);
+  expect([clock.calls.at(-1), clock.selected()]).toEqual(['34:push', 34]);
 });

@@ -163,13 +163,25 @@ describe('WindColumn', () => {
 });
 
 describe('WindColumn folded', () => {
-  it('opens the ladder from its stub, and folds it on a chosen height, a press elsewhere, or Escape', async () => {
+  it('opens the ladder from its stub, and folds it on a chosen height, a press elsewhere that does nothing else, or Escape', async () => {
+    const controller = new AbortController(), stack = createDismissStack(document, controller.signal);
     const w = world(undefined, { windVisible: true, windHeight: 'surface' });
     render(<WindColumn store={w.store} commands={w.as} />, host);
-    const root = host.querySelector<HTMLElement>('.sh-wind')!, stub = host.querySelector<HTMLButtonElement>('.sh-wind-more')!;
-    const open = async () => { stub.click(); await flush(); expect([root.hasAttribute('data-open'), stub.getAttribute('aria-expanded')]).toEqual([true, 'true']); };
+    const root = host.querySelector<HTMLElement>('.sh-wind')!, stub = host.querySelector<HTMLButtonElement>('.sh-wind-more')!, track = host.querySelector<HTMLElement>('.sh-wind-track')!;
+    const open = async () => { stub.click(); await flush(); expect([root.hasAttribute('data-open'), stub.getAttribute('aria-expanded'), document.activeElement]).toEqual([true, 'true', track]); };
     await open();
-    host.querySelector<HTMLElement>('.sh-wind-track')!.click();
+    // A tap folds it on its click, not on the release: the column must not move under the finger first.
+    track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
+    track.setPointerCapture = () => {};
+    pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointerup', { clientY: 152 });
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(true);
+    track.click();
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    // A drag ends with no click: the release folds it.
+    await open();
+    pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointerup', { clientY: 190 });
     await flush();
     expect(root.hasAttribute('data-open')).toBe(false);
     await open();
@@ -178,13 +190,21 @@ describe('WindColumn folded', () => {
     expect(root.hasAttribute('data-open')).toBe(false);
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift' }));
     await open();
-    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(stack.pressOutside(track)).toBe(false);
+    expect(root.hasAttribute('data-open')).toBe(true);
+    stack.pressOutside(document.body);
     await flush();
     expect(root.hasAttribute('data-open')).toBe(false);
+    const click = new Event('click', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    // Escape takes the ladder alone: the layer under it stays.
+    const behind = vi.fn(), off = stack.register(document.createElement('div'), behind);
     await open();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(stack.closeTop(null)).toBe(true);
     await flush();
-    expect(root.hasAttribute('data-open')).toBe(false);
+    expect([root.hasAttribute('data-open'), behind.mock.calls.length]).toEqual([false, 0]);
+    off(); controller.abort();
   });
 });
 

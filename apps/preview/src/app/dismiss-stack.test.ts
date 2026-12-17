@@ -67,6 +67,13 @@ it('closes the top popover on a press outside it and swallows that press\'s clic
   toggle(more, true);
   expect(stack.pressOutside(opener as never)).toBe(true);
   expect(click(opener).swallowed).toBe(false);
+  // The click let through spends the close: the next click is its own.
+  expect(click(map).swallowed).toBe(false);
+  // After a sheet (modal) closes, its press does nothing else, a sheet's button included.
+  const sheet = { nodeType: 1, contains: () => false };
+  stack.register(sheet as never, () => {}, true);
+  expect(stack.pressOutside(opener as never)).toBe(false);
+  expect(click(opener).swallowed).toBe(true);
   // A press that closes nothing forgets an earlier close.
   toggle(more, true);
   stack.pressOutside(map as never);

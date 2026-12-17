@@ -344,10 +344,6 @@
     }
   }
   @media (max-width: 760px) {
-    /* Whether the toasts have room over the card or stand beside the rail (app-layout.css). */
-    .app {
-      --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
-    }
     .app:has(.point-card:not([hidden], [data-collapsed])) { --row-clearance: var(--dock-clearance, 200px); }
     /* At the screen's foot the card's popovers open upwards. */
     .point-more-body, .point-cue { top: auto; bottom: calc(100% + 4px); }

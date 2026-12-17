@@ -15,7 +15,7 @@ const TAP_PX = 5;
 /** A press on the week bar moves this far before it scrubs: a day tap under a moving thumb stays a tap. */
 const WEEK_TAP_PX = 10;
 /** A day chip this wide carries `Thu 17`; a narrower one `Th`. */
-const WIDE_CHIP_PX = 64;
+const WIDE_CHIP_PX = 110;
 /** A touch that slides up this far before it scrubs abandons the press. */
 const CANCEL_UP_PX = 24;
 /** The tape rests this long before the days' frames are asked for. */
@@ -47,17 +47,16 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   let gestureStart: number | null = null;
   /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
   let owed = false;
-  let chips: HTMLElement[] = [], placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
+  let chips: HTMLElement[] = [], laneWidth = 0, placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
   let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; y: number } | null = null;
 
   host.replaceChildren();
   host.classList.add('ck');
   const read = el(doc, 'div', 'ck-read');
   const dayText = el(doc, 'span', 'ck-date'), timeText = el(doc, 'strong', 'ck-time'), utcText = el(doc, 'span', 'ck-utc'), note = el(doc, 'span', 'ck-note');
-  // The stars of the hour under the needle, on the ribbon's own colour: the ribbon's key.
-  const starText = el(doc, 'span', 'ck-stars'), starSwatchEl = el(doc, 'i', 'ck-stars-swatch'), starValue = el(doc, 'span', '');
+  // The stars of the hour under the needle: the ribbon's colour as a figure.
+  const starText = el(doc, 'span', 'ck-stars');
   starText.setAttribute('aria-hidden', 'true');
-  starText.append(starSwatchEl, starValue);
   const now = el(doc, 'button', 'ck-now', 'Now');
   now.type = 'button';
   now.title = 'Back to the current hour';
@@ -166,6 +165,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     }
   }
 
+  /** What is known of the stars: none told yet is still loading; told there are none, unavailable. */
+  const starState = () => paint?.state ?? (told ? 'unavailable' : 'loading');
   /** The outlook's hours on the day the map's run ends part-way: they show on the tape past its last hour, and a tap there opens that day's Windgram. */
   const tailOnTape = (): Chip['tail'] => win.chips.flatMap(chip => !chip.outlook && !chip.link && chip.indices.length ? chip.tail : []).filter(frame => frame.ms > (win.framesMs.at(-1) ?? 0));
   /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
@@ -208,7 +209,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       }
       track.append(block);
     }
-    host.dataset.stars = paint?.state ?? (told ? 'unavailable' : 'loading');
+    host.dataset.stars = starState();
     const band = el(doc, 'div', 'ck-ribbon'), stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), width, false);
     band.style.background = stars.background;
     band.toggleAttribute('data-loading', paint?.state === 'loading');
@@ -228,7 +229,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       button.dataset.chip = String(chips.length);
       button.disabled = off;
       const lane = el(doc, 'span', 'ck-lane'), start = localMs(chip.day, 0, win.timeZone), end = localMs(nextDay(chip.day), 0, win.timeZone);
-      const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : again ? String(Number(chip.day.slice(8))) : weekday);
+      // Named for the width the lanes last had, so a redraw does not flip the names.
+      const full = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`, short = again ? String(Number(chip.day.slice(8))) : weekday;
+      const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : laneWidth >= WIDE_CHIP_PX ? full : short);
       button.append(lane, name);
       if (chip.outlook || chip.link) {
         const label = chip.link ? null : win.outlookLabel(chip, paint);
@@ -247,9 +250,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       // Painted once the chip has a width.
       view.requestAnimationFrame(() => {
         if (destroyed || !button.isConnected) return;
-        const laneWidth = lane.clientWidth, chipStars = ribbon(start, end, chip.indices, chip.tail, laneWidth, chip.outlook);
-        // A chip with the room names its date too.
-        if (!chip.link && laneWidth >= WIDE_CHIP_PX) name.textContent = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`;
+        const width = lane.clientWidth, chipStars = ribbon(start, end, chip.indices, chip.tail, width, chip.outlook);
+        if (!chip.link) { laneWidth = width; name.textContent = width >= WIDE_CHIP_PX ? full : short; }
         lane.style.backgroundImage = chipStars.background;
         hazardMarks(lane, chipStars.hazards);
       });
@@ -267,21 +269,18 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       dayText.textContent = `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`;
       timeText.textContent = formatsNow.time.format(ms);
       utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
-      const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null, swatch = paint ? starSwatch(stars, paint.palette) : undefined;
+      const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
       const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
-      starSwatchEl.style.background = swatch ?? '';
-      starSwatchEl.hidden = !swatch;
-      starValue.textContent = typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
+      starText.textContent = typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
       tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}`);
       tape.setAttribute('aria-valuenow', String(index));
       tape.setAttribute('aria-valuemin', '0');
       tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
       const current = nowIndex();
       now.disabled = win.off() || current < 0 || current === index;
-      if (paint?.state === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
+      if (starState() === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
     } else {
-      dayText.textContent = timeText.textContent = utcText.textContent = starValue.textContent = '';
-      starSwatchEl.hidden = true;
+      dayText.textContent = timeText.textContent = utcText.textContent = starText.textContent = '';
       tape.setAttribute('aria-valuetext', 'No forecast time');
       tape.setAttribute('aria-valuenow', '0');
       tape.setAttribute('aria-valuemax', '0');
@@ -455,7 +454,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const box = tape.getBoundingClientRect(), tapMs = needleMs + (event.clientX - box.left - (measure()?.needle ?? box.width / 2)) / PX_PER_HOUR * HOUR_MS;
     const past = tailOnTape();
     if (past.length && tapMs > win.framesMs.at(-1)! + HALF_STEP_MS && tapMs < past.at(-1)!.ms + HALF_STEP_MS) {
-      settle(win.sceneIndex, 'replace');
+      settle(win.selectedIndex, 'replace');
       options.onOutlookDay?.(win.days.at(-1)!.day, false);
       return;
     }

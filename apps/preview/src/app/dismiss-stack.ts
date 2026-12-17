@@ -30,7 +30,7 @@ export const register = (el: Element, close: () => void, modal = false): (() => 
 
 export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal): DismissStack {
   let stack: Layer[] = [];
-  let closedAt = -Infinity;
+  let closedAt = -Infinity, closedPopover = false;
   const live = (layer: Layer) => !layer.popover || (layer.popover.open && layer.popover.isConnected);
   doc.addEventListener('toggle', event => {
     const details = event.target as HTMLDetailsElement | null;
@@ -41,9 +41,11 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     stack = stack.filter(live);
     stack.push({ el: details, popover: details, close: () => { details.open = false; } });
   }, { capture: true, signal });
-  // The click after a closing press would press whatever lay under the popover; another popover's summary, or a sheet's button, still opens.
+  // The click after a closing press would press whatever lay under the popover; another popover's summary still opens, and after a popover (not a sheet) so does a sheet's button.
   doc.addEventListener('click', event => {
-    if (!isNode(event.target) || (event.target as Element).closest?.('summary, [aria-haspopup="dialog"]') || !consume()) return;
+    if (!isNode(event.target)) return;
+    const opens = (event.target as Element).closest?.(closedPopover ? 'summary, [aria-haspopup="dialog"]' : 'summary');
+    if (!consume() || opens) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
@@ -71,9 +73,11 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
       for (const layer of stack) if (!layer.popover && !inside(layer, target)) { take(layer); modal ||= !!layer.modal; }
       stack = stack.filter(live);
       const open = stack.findLast(layer => layer.popover);
+      closedPopover = false;
       if (!open || inside(open, target)) { closedAt = modal ? performance.now() : -Infinity; return false; }
       take(open);
       closedAt = performance.now();
+      closedPopover = !modal;
       return true;
     },
     register(el, close, modal = false) {

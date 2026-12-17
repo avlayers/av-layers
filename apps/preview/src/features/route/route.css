@@ -311,7 +311,7 @@
 .route-strip .route-step-btn { padding: 0 10px; }
 .route-strip .route-hour-chips { gap: 2px; }
 /* All of the day's starts stay in view: the chips share the row. */
-.route-strip .route-hour-chip { flex: 1 0 28px; min-width: max-content; max-width: 36px; height: 30px; border-radius: 3px; }
+.route-strip .route-hour-chip { flex: 1 0 auto; min-width: 28px; max-width: 44px; height: 30px; border-radius: 3px; }
 .route-strip .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
 .route-strip .route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
 .route-strip .route-hour-chip::before { inset: -7px -1px; }
