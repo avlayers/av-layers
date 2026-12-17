@@ -870,7 +870,7 @@ export function LaunchPage({
   const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
   const gustWindow = windGust !== null ? gustWindowLabel(cardValues?.gustWindowH) : null;
   const windDir = cardValues?.windFromDeg != null ? compassPoint(cardValues.windFromDeg) : null;
-  const windReadout = windSpd === null ? '–' : `${windDir ? `${windDir} ` : ''}${windSpd}${windGust !== null ? ` G${windGust}` : ''} ${windSpeedUnitLabel(units)}${gustWindow ? ` · ${gustWindow}` : ''}`;
+  const windReadout = windSpd === null ? '–' : `${windDir ? `${windDir} ` : ''}${windSpd}${windGust !== null ? ` G${windGust}` : ''} ${windSpeedUnitLabel(units)}`;
   const hour = assessedHourPresentation({
     values: cardValues,
     units,
@@ -1039,7 +1039,10 @@ export function LaunchPage({
                   </div>
                   <div class="launch-kpi-grid">
                     <div class="launch-kpi">
-                      <span class="launch-kpi-label">Wind</span>
+                      <span class="launch-kpi-label">
+                        <span>Wind</span>
+                        {gustWindow ? <span class="launch-kpi-qual">{gustWindow}</span> : null}
+                      </span>
                       <span class="launch-kpi-val">{windReadout}</span>
                     </div>
                     <div class="launch-kpi">

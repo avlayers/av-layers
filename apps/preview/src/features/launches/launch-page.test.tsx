@@ -3214,6 +3214,7 @@ describe('LaunchPage audit cleanups (#943)', () => {
   it('shows instant vs interval-max gust qualifiers on LaunchPage and omits them when gust is absent (#999)', async () => {
     mocks.catalog.mockResolvedValue(['av-wrf', 'icon-eu', 'icon'].map(model => ({ model, available: true })));
     const windText = () => host.querySelector('.launch-kpi .launch-kpi-val')?.textContent;
+    const windQual = () => host.querySelector('.launch-kpi .launch-kpi-qual')?.textContent ?? null;
     const dialWindow = () => host.querySelector('.rose-gust-window')?.textContent ?? null;
     const windSeries = (b: PinnedBuild, gustMps: number | null) => ({
       model: b.manifest.model,
@@ -3247,7 +3248,8 @@ describe('LaunchPage audit cleanups (#943)', () => {
     // Instantaneous / parameterized gust model (av-wrf: valid-time -> gustWindowH === 0).
     const wrf = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000013', BASE_TIME_MS + 300_000, 'av-wrf');
     await mountModel(wrf, 9);
-    expect(windText()).toBe('W 18 G33 km/h · instant');
+    expect(windText()).toBe('W 18 G33 km/h');
+    expect(windQual()).toBe('instant');
     expect(dialWindow()).toBe('instant');
 
     // 1h interval-maximum gust model (icon-eu hourly).
@@ -3264,18 +3266,21 @@ describe('LaunchPage audit cleanups (#943)', () => {
       }
     };
     await mountModel(iconEu, 9);
-    expect(windText()).toBe('W 18 G33 km/h · 1h max');
+    expect(windText()).toBe('W 18 G33 km/h');
+    expect(windQual()).toBe('1h max');
     expect(dialWindow()).toBe('1h max');
 
     // 3h interval-maximum gust model (icon 3-hourly).
     const icon = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000015', BASE_TIME_MS + 300_000, 'icon');
     await mountModel(icon, 9);
-    expect(windText()).toBe('W 18 G33 km/h · 3h max');
+    expect(windText()).toBe('W 18 G33 km/h');
+    expect(windQual()).toBe('3h max');
     expect(dialWindow()).toBe('3h max');
 
     // Absent gust omits both G… and any qualifier.
     await mountModel(wrf, null);
     expect(windText()).toBe('W 18 km/h');
+    expect(windQual()).toBeNull();
     expect(dialWindow()).toBeNull();
   });
 });

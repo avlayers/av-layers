@@ -151,7 +151,7 @@
   .rose-north { stroke: var(--swatch-ink, var(--av-text)); }
   .rose-wedge { stroke: var(--av-surface); }
   .rose-num { font-weight: 800; text-anchor: middle; }
-  .rose-gust-window { fill: var(--av-text-muted); font-weight: 700; }
+  .rose-gust-window { fill: var(--av-text-muted); font-weight: 700; stroke: var(--av-surface); stroke-width: 2.5px; paint-order: stroke; stroke-linejoin: round; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-ref, .point-muted { color: var(--av-text-muted); font-size: 0.72rem; font-weight: 650; }

@@ -699,10 +699,19 @@
   }
 
   .launch-kpi-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 5px;
     font-size: 0.69rem;
     font-weight: 600;
     color: var(--av-text-muted);
     letter-spacing: 0.02em;
+  }
+
+  .launch-kpi-qual {
+    font-weight: 500;
+    opacity: 0.85;
   }
 
   .launch-kpi-val {
