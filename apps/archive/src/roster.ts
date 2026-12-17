@@ -30,8 +30,8 @@ const stationRevisionPrefix = (environment: Environment): string =>
 const stationRevisionKey = (environment: Environment, revision: number): string =>
   `${stationRevisionPrefix(environment)}${String(Number.MAX_SAFE_INTEGER - revision).padStart(16, '0')}.json`;
 
-const stationSnapshotKey = (environment: Environment, rosterHash: string): string =>
-  `rosters/v1/${environment}/stations/${rosterHash}.json`;
+const stationSnapshotKey = (environment: Environment, payloadSha256: string): string =>
+  `rosters/v1/${environment}/stations/${payloadSha256}.json`;
 
 /**
  * Rights-cleared public-domain station networks eligible for archive retention and redistribution.
@@ -303,7 +303,7 @@ async function readLatestStationRosterPointer(
   if (
     state.environment !== environment
     || stationRevisionKey(environment, state.revision) !== key
-    || state.snapshotKey !== stationSnapshotKey(environment, state.rosterHash)
+    || state.snapshotKey !== stationSnapshotKey(environment, state.payloadSha256)
   ) {
     throw new Error(`Invalid station roster pointer: ${key}`);
   }
@@ -349,7 +349,7 @@ export async function loadLatestStationRoster(
 
 /**
  * Compiles a public-domain station roster and writes an immutable content-addressed snapshot
- * (`rosters/v1/{env}/stations/{rosterHash}.json`) plus a monotonic append-only revision pointer
+ * (`rosters/v1/{env}/stations/{payloadSha256}.json`) plus a monotonic append-only revision pointer
  * (`rosters/v1/{env}/stations-revisions/seq-...json`).
  */
 export async function uploadPublicDomainStationRoster(options: {
@@ -366,8 +366,9 @@ export async function uploadPublicDomainStationRoster(options: {
     throw new Error('Public-domain station roster is empty after filtering');
   }
 
-  const snapshotKey = stationSnapshotKey(environment, result.compiled.rosterHash);
   const bytes = Buffer.from(`${JSON.stringify(result.acceptedInputs)}\n`, 'utf8');
+  const payloadSha256 = sha256Hex(bytes);
+  const snapshotKey = stationSnapshotKey(environment, payloadSha256);
   const snapshotPut = await putImmutableVerified(
     archiveStore,
     snapshotKey,

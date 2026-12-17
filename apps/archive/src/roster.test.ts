@@ -151,7 +151,7 @@ describe('rights-cleared station roster compiler', () => {
       environment: 'production',
       inputs: [...restrictedStations, ...publicStations]
     });
-    expect(first.key).toBe(`rosters/v1/production/stations/${first.rosterHash}.json`);
+    expect(first.key).toBe(`rosters/v1/production/stations/${first.sha256}.json`);
     expect(first.revision).toBe(1);
     expect(first.written).toBe(true);
     expect(first.acceptedCount).toBe(PUBLIC_DOMAIN_STATION_NETWORKS.length);
@@ -207,6 +207,26 @@ describe('rights-cleared station roster compiler', () => {
     expect(loaded2!.revision).toBe(2);
     expect(loaded2!.stations).toHaveLength(PUBLIC_DOMAIN_STATION_NETWORKS.length + 1);
     expect(compileRightsClearedRoster(loaded2!.stations).rosterHash).toBe(third.rosterHash);
+
+    // Updating a station's epoch/metadata at unchanged coordinates keeps rosterHash identical
+    // while advancing revision cleanly without a 412 conflict.
+    const rotatedEpochStations: StationEpochInput[] = updatedStations.map(s =>
+      s.stationId === 'KNEW'
+        ? { ...s, epochId: 'ep2', gustWindowSeconds: 3600, effectiveFrom: '2026-06-01T00:00:00.000Z' }
+        : s
+    );
+    const fourth = await uploadPublicDomainStationRoster({
+      archiveStore: store,
+      environment: 'production',
+      inputs: rotatedEpochStations
+    });
+    expect(fourth.written).toBe(true);
+    expect(fourth.revision).toBe(3);
+    expect(fourth.rosterHash).toBe(third.rosterHash);
+    expect(fourth.sha256).not.toBe(third.sha256);
+    const loaded3 = await loadLatestStationRoster(store, 'production');
+    expect(loaded3!.revision).toBe(3);
+    expect(loaded3!.stations.find(s => s.stationId === 'KNEW')?.gustWindowSeconds).toBe(3600);
 
     // Legacy fallback: reads stations-active.json when no revision pointer exists.
     store.raw.set('rosters/v1/staging/stations-active.json', {
