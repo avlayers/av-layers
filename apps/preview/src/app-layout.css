@@ -35,10 +35,6 @@
   @media (max-width: 760px) {
     .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); align-items: flex-start; }
   }
-  /* Open search takes a wide screen's top row: a notice stands under the model chip, beside the credits' button, unless glide or a route has that corner. */
-  @media (min-width: 761px) {
-    .app:not([data-glide], [data-route]):has(.site-search-panel) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset)); }
-  }
   /* A notice shows over the credits while they are open. */
   .app:has(.maplibregl-compact-show) .toasts { z-index: calc(var(--av-z-open) + 1); }
   /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls. */
@@ -54,10 +50,6 @@
   .map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button { background: var(--av-text); mask: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20'%3E %3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E %3C/svg%3E"); }
   /* Opened credits sit over the dock rather than behind it. */
   .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
-  @media (max-height: 560px) and (orientation: landscape) {
-    /* The route panel holds the left side; toasts sit beside it, under the right column's row. */
-    [data-route] .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
-  }
 
   /* Until the app's first render (a cold load on a slow link), a slim bar along the top says it is loading. */
   .app:empty::before { content: ""; position: fixed; top: env(safe-area-inset-top, 0px); left: 0; width: 35%; height: 3px; background: var(--av-accent); animation: boot-progress 1.1s ease-in-out infinite; }

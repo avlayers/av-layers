@@ -356,7 +356,7 @@
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
     .point-summary-head { gap: 4px; }
-    .point-summary-body { flex-wrap: wrap; gap: 4px 8px; }
+    .point-summary-body { flex-wrap: wrap; gap: 8px; }
     .point-actions { flex: 1 0 100%; flex-direction: row; }
     .point-actions > .point-action { flex: 1; justify-content: center; }
     .point-action-icons { display: contents; }

@@ -41,11 +41,10 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (!Number.isFinite(next.center.lat) || !Number.isFinite(next.center.lng)) return;
     // Avoid re-rendering <App /> or rebuilding the timeline's solar DOM at 60 fps mid-pan.
     if (settled || next.changed || ctx.forecast().mapCenter === null) writer.forecast({ mapCenter: next.center });
-    if (settled || next.changed || !Number.isFinite(state.lastTimelineLat)
-      || Math.abs(next.center.lat - state.lastTimelineLat) >= 0.20 || Math.abs(next.center.lng - state.lastTimelineLng) >= 0.20) {
-      state.lastTimelineLat = next.center.lat;
-      state.lastTimelineLng = next.center.lng;
-      live.timeline?.setMapCenter(next.center.lat, next.center.lng);
+    // The Clock's daylight follows the centre once the map rests: sending it mid-pan rebuilt the whole tape every few pixels when zoomed out.
+    if ((settled || next.changed || !state.clockCentred) && live.timeline) {
+      state.clockCentred = true;
+      live.timeline.setMapCenter(next.center.lat, next.center.lng);
     }
     if (!next.changed) return;
     const timeZone = camera.timeZone();

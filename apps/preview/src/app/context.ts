@@ -82,7 +82,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
   };
   const state = {
     admissionEpoch: 0, rasterPending: false, windPending: false,
-    lastTimelineLat: Number.NaN, lastTimelineLng: Number.NaN,
+    /** The Clock has been told the map's centre. */
+    clockCentred: false,
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
