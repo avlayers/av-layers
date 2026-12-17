@@ -283,7 +283,7 @@ export function renderWindgramSvg(
       }
     }
   }
-  // The time track: where a tap picks the hour, under the hour labels; the selected hour's pill rides it like the rail's thumb.
+  // The time track: where a tap picks the hour, under the hour labels; the selected hour's pill rides it like a slider's thumb.
   for (const span of hourSpans(view, stitched ? visiblePanelHourIndices(dayPanels!, view.hours) : [])) {
     parts.push(`<rect x="${fmt(span.left)}" y="${fmt(view.bottom + 3.5)}" width="${fmt(span.right - span.left)}" height="16" rx="8" class="wg-time-track" pointer-events="none"/>`);
   }

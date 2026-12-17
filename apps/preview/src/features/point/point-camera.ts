@@ -132,10 +132,10 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
 
   const originLeft = containerBox?.left ?? 0;
   const originTop = containerBox?.top ?? 0;
-  // The card, or the Windgram when it is expanded.
+  // The card, or the Windgram when it is expanded. A phone's card rides in the bottom stack under the Field dock: the stack is what covers the map.
   const summary = root.querySelector?.('#point-summary') as HTMLElement | null | undefined;
   const collapsed = !!summary && !summary.hidden;
-  const cardNode = collapsed ? summary : root.querySelector?.('#point-card');
+  const cardNode = !collapsed ? root.querySelector?.('#point-card') : width <= PHONE_MAX_WIDTH ? root.querySelector?.('#map-dock') ?? summary : summary;
   const rawCard = cardNode && !(cardNode as HTMLElement).hidden ? measureElementBox(cardNode) : null;
   const cardRect = rawCard
     ? {
@@ -147,8 +147,8 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
     : null;
   const rawTopbar = measureElementBox(root.querySelector?.('#topbar'));
   const topbarBottomPx = rawTopbar ? Math.max(0, rawTopbar.bottom - originTop) : undefined;
-  // The route strip, when open, sits above the dock.
-  const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? measureElementBox(root.querySelector?.('#map-dock'));
+  // The route strip, when open, stands over the rest; a wide screen's Field dock keeps its row on the Clock.
+  const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? (width > PHONE_MAX_WIDTH ? measureElementBox(root.querySelector?.('#field-dock')) : null) ?? measureElementBox(root.querySelector?.('#clock-foot'));
   const bottomClearancePx = rawDock ? Math.max(0, height - (rawDock.top - originTop)) : undefined;
 
   // The world copy under the camera: a point across ±180° otherwise projects a whole world away.

@@ -14,18 +14,18 @@ import { canHideSink, isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { mapDeck } from '../map/map-deck';
 import { onSettle } from '../map/settle';
-import { matches, sameOverlayState, type OverlayState, type PreviewDraw, type RasterSelection } from '../../channels/overlay-state';
+import { matches, sameOverlayState, type OverlayState, type RasterSelection } from '../../channels/overlay-state';
 import { sampleCloud, type CloudSample } from './cloud-base-prep';
-import { colourMosaic, pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
+import { pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
-import { invMercY, MAX_LAT, mercY, metresPerPixel as groundMetresPerPixel } from '../map/mercator';
+import { MAX_LAT, metresPerPixel as groundMetresPerPixel } from '../map/mercator';
 
 /** Mosaics kept for the current build and view: the selected frame and its neighbours. */
 export const LIFT_RETAINED_MOSAICS = 8;
 /** Near frames loaded as mosaics after each reveal; the rest of the near frames are only warmed. */
 const HORIZON_MOSAICS = 3;
-/** Coarse mosaics kept for the current view: day previews, and the first picture of a distant hour. */
+/** Coarse mosaics kept for the current view: the first picture of a distant hour. */
 const PREVIEW_MOSAICS = 64;
 /** Previews draw from a level at least this many times coarser than the view's. */
 const PREVIEW_COARSENING = 4;
@@ -96,12 +96,8 @@ interface Shown { selection: RasterSelection; mosaic: MosaicBox; serial: number;
 /** The layers the loaded mosaics serve: a kind, its group, and the layer its loads request. */
 interface Family { kind: NumericMapKind; group: string; layer: LayerId }
 
-const mosaicIds = new WeakMap<MosaicBox, number>();
 /** The nearest of `size` cells to grid coordinate `value`. */
 const clampCell = (value: number, size: number): number => Math.min(size - 1, Math.max(0, Math.round(value)));
-let nextMosaicId = 0;
-/** A number unique to each mosaic object, for preview keys. */
-const mosaicId = (mosaic: MosaicBox) => { let id = mosaicIds.get(mosaic); if (id === undefined) mosaicIds.set(mosaic, id = ++nextMosaicId); return id; };
 const normalize = (lon: number) => lon - 360 * Math.floor((lon + 180) / 360);
 const mapFrames = (build: PinnedBuild) => renderedFrames(build.manifest).map(frame => frame.id);
 
@@ -161,23 +157,6 @@ export function mosaicCrop(mosaic: MosaicBox, grid: Grid, bounds: readonly [numb
   }
   const crop = { x: x0, y: top.y, width: x1 - x0, height: bottom.y - top.y };
   return crop.width && crop.height && [crop.x, crop.y, crop.width, crop.height].every(Number.isFinite) ? crop : null;
-}
-
-/** The centred part of a lon/lat box with `aspect` (width / height) on a Mercator map. */
-function fitBox(box: readonly [number, number, number, number], aspect: number): [number, number, number, number] {
-  const [west, south, east, north] = box;
-  const width = (east - west) * Math.PI / 180, bottom = mercY(south), top = mercY(north), height = top - bottom;
-  if (width / height > aspect) { const half = height * aspect * 90 / Math.PI, middle = (west + east) / 2; return [middle - half, south, middle + half, north]; }
-  const middle = (top + bottom) / 2, half = width / aspect / 2;
-  return [west, invMercY(middle - half), east, invMercY(middle + half)];
-}
-
-function scratchCanvas(width: number, height: number): OffscreenCanvas | HTMLCanvasElement | null {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = width; canvas.height = height;
-  return canvas;
 }
 
 function deckHost(map: Map): LiftLayerHost {
@@ -376,39 +355,6 @@ export class LiftMapOverlay implements LiftSurface {
     this.intent = [...frames]; this.near = near;
     // Held, the intent waits for the next select.
     if (this.drawn && !this.held) this.warmHorizon();
-  }
-
-  drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
-    if (!(width > 0) || !(height > 0)) return 'unavailable';
-    const found = this.previewMosaic(build, layer, frame);
-    if (found === 'missing') { this.loadPreviews(); return this.failed.has(frame) ? 'unavailable' : 'pending'; }
-    if (typeof found === 'string') return found;
-    const { mosaic, grid, visible, kind } = found;
-    if (!mosaic.width || !mosaic.height) return 'ready';
-    const crop = mosaicCrop(mosaic, grid, fitBox(visible, width / height)), canvas = crop ? scratchCanvas(width, height) : null;
-    const context = canvas?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
-    if (!crop || !canvas || !context) return 'unavailable';
-    const image = context.createImageData(width, height);
-    colourMosaic(kind.picture(mosaic, layer, grid, this.theme, this.ascentOnly), kind.ramp(layer, this.theme), image, crop);
-    context.putImageData(image, 0, 0);
-    target.drawImage(canvas, 0, 0);
-    return 'ready';
-  }
-
-  previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
-    const found = this.previewMosaic(build, layer, frame);
-    return typeof found === 'string' ? null : `${layer}|${frame}|${mosaicId(found.mosaic)}|${this.theme}|${canHideSink(layer) && this.ascentOnly}|${found.visible.join(',')}`;
-  }
-
-  /** What a day preview of `frame` draws from: the frame's mosaic in this view, `missing` while none is loaded, or why it cannot draw. */
-  private previewMosaic(build: PinnedBuild, layer: LayerId, frame: string): { mosaic: MosaicBox; kind: NumericMapKind; grid: Grid; visible: readonly [number, number, number, number] } | 'missing' | Exclude<PreviewDraw, 'ready'> {
-    const kind = this.kindFor(layer);
-    if (this.disposed || !kind || build.expiresAtMs <= Date.now()) return 'unavailable';
-    const grid = kind.grid(build), visible = liftViewOf(this.map)?.visible;
-    if (!grid || !visible || !mapFrames(build).includes(frame) || this.unavailable(build, layer)) return 'unavailable';
-    if (build !== this.build || !this.inFamily(layer)) return 'pending';
-    const mosaic = this.mosaicFor(frame) ?? this.previews.get(frame);
-    return mosaic ? { mosaic, kind, grid, visible } : 'missing';
   }
 
   refresh(): void {

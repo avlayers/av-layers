@@ -16,7 +16,7 @@ export { launchPack, ROUTE_PACK, routePackBounds };
 export type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
 export interface PackState { readonly status: PackStatus; readonly percent?: number }
 
-/** For the rail button and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
+/** For the Settings button's mark and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
 export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
 export const packStates = signal<ReadonlyMap<string, PackState>>(new Map());
 /** Models with a live run held on the device, updated by the packs chunk once loaded. */
@@ -114,7 +114,7 @@ export interface PackWiring extends Pick<PackSession, 'escape' | 'retitle'> {
 }
 
 /**
- * The download panel's handle in the startup bundle. Its chunk loads when the rail button is first
+ * The download panel's handle in the startup bundle. Its chunk loads when Offline areas is first
  * pressed, or on a device that holds packs, has a saved launch or keeps the route offline: shortly
  * after start, and when the app comes back to the front `REFRESH_MS` after the last check, to fetch new runs.
  */

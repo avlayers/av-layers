@@ -38,7 +38,7 @@ export function contains(crop: RasterCrop, view: View): boolean {
  * The view's pixel rectangle inside `crop` (crop-relative, at the crop's zoom), or null when the crop
  * does not cover it. Whole-world wraps shift the view onto the crop's copy of the world.
  */
-export function viewInCrop(crop: RasterCrop, view: View): { x: number; y: number; width: number; height: number } | null {
+function viewInCrop(crop: RasterCrop, view: View): { x: number; y: number; width: number; height: number } | null {
   const current = planRasterCrop(view, crop.zoom, { marginFractionPerEdge: 0, gutterPixelsPerEdge: 0 });
   if (!current) return null;
   const shift = Math.round((crop.left + crop.right - current.left - current.right) / (2 * crop.worldSize)) * crop.worldSize;

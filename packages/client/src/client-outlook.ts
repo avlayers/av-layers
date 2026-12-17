@@ -2,7 +2,7 @@ import { zoneClock } from './client-time.ts';
 import type { PointHourStars } from './client-view.ts';
 
 /**
- * One local day of a build's frames, classified for the GFS 7-day outlook: the rail draws `map` and `outlook` days as
+ * One local day of a build's frames, classified for the GFS 7-day outlook: the Clock draws `map` and `outlook` days as
  * chips, and only `map` days rank for the Windgram's best day.
  * - `map`: a map frame at or after local 12:00, or map frames and no outlook afternoon. Its point-only (tail) frames,
  *   such as the 16:00 and 19:00 of a 12Z run whose map ends at 13:00, belong to it.
@@ -67,7 +67,7 @@ export const wholeStars = (stars: number): number => Math.floor(stars + 0.5);
 
 /**
  * An outlook day's figure from its hours' stars (`dayStars`): `hazard`, `about N stars` for the best rounded to whole
- * stars, or empty (nothing rated). The rail chip and the Windgram banner name it.
+ * stars, or empty (nothing rated). The Clock's chip and the Windgram banner name it.
  */
 export function outlookDayFigure(hours: Iterable<{ readonly validMs: number; readonly stars: PointHourStars | undefined }>, timeZone: string): string {
   const best = dayStars(hours, timeZone);
@@ -76,7 +76,7 @@ export function outlookDayFigure(hours: Iterable<{ readonly validMs: number; rea
   return `about ${whole} star${whole === 1 ? '' : 's'}`;
 }
 
-/** `Saturday 12, outlook, about 3 stars`: an outlook day's accessible name on the rail and the Windgram; `figure` may be empty. */
+/** `Saturday 12, outlook, about 3 stars`: an outlook day's accessible name on the Clock and the Windgram; `figure` may be empty. */
 export function outlookDayName(day: string, figure: string): string {
   return `${new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' })} ${Number(day.slice(8))}, outlook${figure && `, ${figure}`}`;
 }

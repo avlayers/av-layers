@@ -3,9 +3,8 @@ import { h, render } from 'preact';
 import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '~tests/forecast-fixture';
 import { ApiClient, type PreparationBudget } from '@av/client';
-import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
+import type { ClockOptions } from '../features/timeline/timeline-types';
 import type { PointSessionOptions } from '../features/point/point-session';
-import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
@@ -14,7 +13,7 @@ import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -51,7 +50,6 @@ vi.mock('../features/lazy', () => ({
     mocks.beforePointSession?.();
     return session;
   },
-  createWindControls: (_host: unknown, options: WindControlsOptions) => { mocks.windControls = options; return { state: { visible: false }, setUnits() {}, setStatus() {}, setQuality() {}, setState() {}, destroy() {} }; }
 }));
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
 vi.mock('../features/map/map-controller', () => ({
@@ -96,10 +94,10 @@ vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.s
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
 vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
 vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
-vi.mock('../features/timeline/timeline-controller', () => ({
-  createCompactTimeline(_host: unknown, options: CompactTimelineOptions) {
+vi.mock('../shell/clock', () => ({
+  createClock(_host: unknown, options: ClockOptions) {
     timelineOptions = options;
-    return { update() {}, setMapCenter() {}, setOffsetMinutes() {}, pause() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
+    return { update() {}, setMapCenter() {}, setTimeZone() {}, setReadiness() {}, setHighlightedDays() {}, setShowing() {}, setStars() {}, rewarm() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
   }
 }));
 
@@ -107,8 +105,8 @@ import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
 import { packsProgress } from './pack-wiring';
 
-let timelineOptions: CompactTimelineOptions;
-let cancelled: { changed: boolean; delivered: boolean } | null;
+let timelineOptions: ClockOptions;
+let cancelled: { changed: boolean } | null;
 let map: {
   on(type: string, handler: (...args: never[]) => void): void;
   off(): void;
@@ -175,7 +173,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     },
     setInterval: () => 1, clearInterval() {}
   });
-  const hosts = new Map<string, object>(['#map', '#wind-controls', '#compact-timeline', ...(startup?.installHost ? ['#install-host'] : [])].map(id => [id, { hidden: false }]));
+  const hosts = new Map<string, object>(['#map', '#clock', ...(startup?.installHost ? ['#install-host'] : [])].map(id => [id, { hidden: false }]));
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', querySelector: (selector: string) => hosts.get(selector) ?? null });
   vi.stubGlobal('window', win);
   vi.stubGlobal('localStorage', localStorage);
@@ -191,7 +189,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.resolveAutoBuild.mockReset().mockImplementation((_api, options: { signal: AbortSignal }) => new Promise((resolve, reject) => requests.push({ resolve, reject, signal: options.signal })));
   mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
-  mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
+  mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset();
   mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
@@ -208,7 +206,6 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   await until(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
   map.fire('click', { lngLat: { lat: 40, lng: -100 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
-  if (wind) await until(() => expect(mocks.windControls).not.toBeNull());
   writes.length = 0;
   return { app, build, frames, requests, writes, location, stored, hosts };
 }
@@ -368,15 +365,10 @@ it('reloads after a lost GPU context returns, once online and no pack download r
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-it('keeps wind gesture URL writes on the final control commit', async () => {
+it('writes the wind height to the URL when the wind column sets it', async () => {
   const test = await harness(true);
-  const control = mocks.windControls!;
-  control.onChange({ style: 'hybrid', visible: true, paused: false, height: 1500 });
-  control.onChange({ style: 'hybrid', visible: true, paused: false, height: 2000 });
+  test.app.commands.setWind({ style: 'hybrid', visible: true, paused: false, height: 2000 });
   expect(test.app.store.view.intent.value.windHeight).toBe(2000);
-  expect(test.writes).toHaveLength(0);
-  control.onCommit!();
-  expect(test.writes).toHaveLength(1);
   expect(new URLSearchParams(test.location.search).get('wheight')).toBe('2000');
 });
 
@@ -478,7 +470,7 @@ it.each([1, 0])('preserves a point-only selection when same-build Auto resolves 
   const test = await harness();
   timelineOptions.onIntent?.(1);
   timelineOptions.onSelect(1, 'none');
-  cancelled = { changed: true, delivered: true };
+  cancelled = { changed: true };
   const previousRequests = test.requests.length;
   pointSelect(test.frames[2]!.id);
   expect(test.requests).toHaveLength(previousRequests + 1);
@@ -501,7 +493,7 @@ it('repairs the current URL after an intervening camera write and a drag returne
   timelineOptions.onIntent?.(0);
   expect(stale.signal.aborted).toBe(true);
   timelineOptions.onSelect(0, 'none');
-  cancelled = { changed: true, delivered: false };
+  cancelled = { changed: true };
   pointSelect(test.frames[2]!.id);
   const params = new URLSearchParams(test.location.search);
   expect(params.get('t')).toBe(test.frames[0]!.validTime);
@@ -1091,7 +1083,7 @@ it('keeps a Field the model in view lacks chosen: Lift draws, the link and the o
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
 });
 
-it('chooses CAPE from ⋯ with its own overlays, leaves it by V or a row Field, and never reopens on it', async () => {
+it('chooses CAPE from Layers with its own overlays, leaves it by V or a dock Field, and never reopens on it', async () => {
   const test = await harness(true);
   const intent = () => test.app.store.view.intent.value, stored = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}');
   test.app.commands.selectLayer('star-rating');
@@ -1110,7 +1102,7 @@ it('chooses CAPE from ⋯ with its own overlays, leaves it by V or a row Field, 
   expect(stored().last).toBe('lift');
 });
 
-it('keeps the ⋯ switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
+it('keeps the Layers switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
   const test = await harness(true, '?model=auto&wind=0&clouds=1&rain=1&isobars=0&convlines=1&ascent=1&lat=40&lon=-100&z=6');
   const intent = () => test.app.store.view.intent.value, more = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}').more;
   const switches = () => [intent().isobarsVisible, intent().convergenceLinesVisible, intent().ascentOnly, intent().terrainWave];

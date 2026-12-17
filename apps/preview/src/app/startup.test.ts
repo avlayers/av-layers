@@ -25,11 +25,11 @@ describe('resolveDisplay', () => {
     return [display.windVisible, display.cloudsVisible, display.rainVisible, display.isobarsVisible, display.convergenceLinesVisible, display.ascentOnly, display.terrainWave];
   };
 
-  it('opens a visit without a view link on the Field shown last, with its row toggles and the ⋯ switches', () => {
+  it('opens a visit without a view link on the Field shown last, with its dock switches and the Layers switches', () => {
     const { initial } = createStartup('', remembered, true);
     expect(initial.intent.customLayer).toBe('thermal-velocity');
     expect(overlays('')).toEqual([false, true, false, true, false, true, false]);
-    // A Field never shown starts from its defaults: Climb with wind only; the ⋯ switches start on but isobars.
+    // A Field never shown starts from its defaults: Climb with wind only; the Layers switches start on but isobars.
     expect(overlays('', memoryStorage({ [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, last: 'thermal-velocity' }) }))).toEqual([true, false, false, false, true, true, true]);
   });
 
@@ -41,7 +41,7 @@ describe('resolveDisplay', () => {
 
   it('shows a link exactly as sent, and an old view link without flags with the old defaults', () => {
     expect(createStartup('?lat=-45&lon=168.75&z=10', remembered, true).initial.intent.customLayer).toBeNull();
-    // A link opens a Field only: CAPE from ⋯, and anything else (a lift layer, rain) on Lift.
+    // A link opens a Field only: CAPE from Layers, and anything else (a lift layer, rain) on Lift.
     const linked = (layer: string) => createStartup(`?lat=-45&lon=168.75&z=10&layer=${layer}`, remembered, true).initial.intent.customLayer;
     expect(['cape-jkg', 'usable-lift-agl', 'precip-rate'].map(linked)).toEqual(['cape-jkg', null, null]);
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity&wind=1&clouds=0&rain=1&isobars=0&convlines=1&ascent=0')).toEqual([true, false, true, false, true, false, false]);

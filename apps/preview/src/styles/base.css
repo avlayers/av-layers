@@ -7,7 +7,7 @@
 :where(.app) table { width: 100%; border-collapse: collapse; font-size: 0.69rem; }
 :where(.app) :is(th, td) { padding: 3px 4px; border-bottom: 1px solid var(--av-border-subtle); text-align: left; white-space: nowrap; }
 :where(.app) th { color: var(--av-text-muted); font-weight: 650; }
-/* <kbd> names a key in the shortcut list, the legend and the Field card. */
+/* <kbd> names a key in Help and the Field's key. */
 :where(.app) kbd { font: 600 0.66rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--av-keycap-edge); border-radius: 4px; background: var(--av-keycap); color: var(--av-keycap-ink); }
 /* Every target reaches --av-hit: `::before` pads each short axis around the padding box, 1 px over for a border. A view trims it where neighbours touch; Windgram hour bars, 3 px apart, keep their box. */
 :where(.app :is(button, summary):not([class*="maplibregl"], .av-point-bar)) { position: relative; }

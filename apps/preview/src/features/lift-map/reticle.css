@@ -1,13 +1,12 @@
 @layer features {
   /* Value under a hovering pointer; follows the pointer and never takes input. */
   .map-readout {
-    position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; display: flex; align-items: center; gap: 5px;
-    padding: 4px 8px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums;
-    background: var(--av-surface-inverse); color: var(--av-text-inverse); box-shadow: var(--av-shadow-raised);
+    position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; display: flex; align-items: center; font-weight: 700; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums;
+    background: var(--av-surface-inverse); color: var(--av-text-inverse); box-shadow: var(--av-shadow-raised); gap: 8px; padding: 5px 10px; border-radius: var(--av-radius-pill); font-size: var(--av-type-2);
   }
   .map-readout[hidden] { display: none; }
-  /* The open card already reads the point; the hover value would only peek out from under it. */
-  .app:has(.point-summary:not([hidden])) .map-readout { display: none; }
+  /* A phone-width window's card lies across the map's foot: the hover value would only peek out from under it. */
+  @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .map-readout { display: none; } }
   /* The touch reticle: a ring at the centre of the visible map and its chip below; neither takes input, so a pan goes straight through. */
   .map-reticle { position: absolute; z-index: 2; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
   .map-reticle[hidden] { display: none; }
@@ -40,4 +39,5 @@
   .readout-hazard[data-hatch] { background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px); }
   .readout-chip { flex: none; padding: 0 5px; border-radius: 5px; font-size: 0.69rem; font-weight: 650; box-shadow: inset 0 0 0 1px var(--av-border-inverse); }
   .readout-glyph { flex: none; color: color-mix(in srgb, var(--av-text-inverse) 60%, transparent); }
+  .map-readout .reticle-tag { font-size: var(--av-type-1); font-weight: 650; opacity: .75; }
 }

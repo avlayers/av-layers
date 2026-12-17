@@ -102,7 +102,7 @@ export interface TexelSample {
  * k + 0.5: the bilinear blend of the four nearest texels, or the nearest texel where one of them
  * is a gap (or no-lift, on a `nearestStatus` picture). No-lift texels count as zero when `zeroNoLift` is set, and not at all on a `hazardShare` picture. Returns false, with the
  * nearest texel's status in `out.status`, where the map draws nothing for want of data.
- * It allocates nothing, since day previews call it per pixel.
+ * It allocates nothing: it runs per pixel.
  */
 export function sampleTexel(picture: NumericPicture, x: number, y: number, out: TexelSample): boolean {
   const { values: raw, flags, width, height, zeroNoLift } = picture;
@@ -189,7 +189,7 @@ const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, h
  * Colours one point at texel coordinate (`x`, `y`) into `out` as straight-alpha RGBA (alpha 0 =
  * discarded), from `sampleTexel`; (`px`, `py`) is the output pixel for the hatch. This is the numeric map fragment shader (lift-map-layer.ts) on
  * the CPU at opacity 1; the GPU layer is tested against it. The shader also multiplies alpha by
- * the layer opacity. It allocates nothing, since day previews call it per pixel.
+ * the layer opacity. It allocates nothing: it runs per pixel.
  */
 export function colourTexel(picture: NumericPicture, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset = 0, px = 0, py = 0): void {
   const { zeroNoLift, noLift } = picture;
@@ -221,14 +221,3 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   out[offset + 3] = Math.round(alpha);
 }
 
-/** Texel-space rectangle drawn into a target image. */
-interface TexelCrop { x: number; y: number; width: number; height: number }
-
-/** Colours `crop` of a picture into `target`, sampling each pixel centre. */
-export function colourMosaic(picture: NumericPicture, ramp: Uint8Array, target: ImageData, crop: TexelCrop): void {
-  const { width, height, data } = target;
-  for (let row = 0; row < height; row++) {
-    const y = crop.y + (row + 0.5) * crop.height / height;
-    for (let column = 0; column < width; column++) colourTexel(picture, crop.x + (column + 0.5) * crop.width / width, y, ramp, data, (row * width + column) * 4, column, height - 1 - row);
-  }
-}

@@ -3,7 +3,7 @@ import { createDismissStack } from './dismiss-stack';
 
 /** A `<details>` stand-in: a popover when `popover`, holding `inner`. */
 function details(popover = true) {
-  const summary = { nodeType: 1, focus: vi.fn(), closest: (selector: string) => selector === 'summary' ? summary : null };
+  const summary = { nodeType: 1, focus: vi.fn(), closest: (selector: string) => selector.split(', ').includes('summary') ? summary : null };
   const inner = { nodeType: 1, closest: () => null };
   const node = {
     nodeType: 1, tagName: 'DETAILS', open: false, isConnected: true, summary, inner, holds: [] as unknown[],
@@ -62,6 +62,18 @@ it('closes the top popover on a press outside it and swallows that press\'s clic
   toggle(more, true);
   expect(stack.pressOutside(other.summary as never)).toBe(true);
   expect(click(other.summary).swallowed).toBe(false);
+  // A sheet's button opens its sheet with the same press that closed the popover.
+  const opener = { nodeType: 1, closest: (selector: string) => selector.includes('[aria-haspopup="dialog"]') ? opener : null };
+  toggle(more, true);
+  expect(stack.pressOutside(opener as never)).toBe(true);
+  expect(click(opener).swallowed).toBe(false);
+  // The click let through spends the close: the next click is its own.
+  expect(click(map).swallowed).toBe(false);
+  // After a sheet (modal) closes, its press does nothing else, a sheet's button included.
+  const sheet = { nodeType: 1, contains: () => false };
+  stack.register(sheet as never, () => {}, true);
+  expect(stack.pressOutside(opener as never)).toBe(false);
+  expect(click(opener).swallowed).toBe(true);
   // A press that closes nothing forgets an earlier close.
   toggle(more, true);
   stack.pressOutside(map as never);
@@ -108,3 +120,14 @@ it('closes the popover holding a clicked [data-dismiss] control', () => {
   expect(models.open).toBe(false);
 });
 
+
+it('swallows the click of the press that closes a modal layer, so a tap off a sheet does nothing to the map', () => {
+  const { stack, click } = setup();
+  const sheet = { nodeType: 1, contains: () => false }, map = { nodeType: 1, closest: () => null };
+  const close = vi.fn();
+  stack.register(sheet as never, close, true);
+  expect(stack.pressOutside(map as never)).toBe(false);
+  expect(close).toHaveBeenCalledOnce();
+  expect(click(map).swallowed).toBe(true);
+  expect(click(map).swallowed).toBe(false);
+});

@@ -105,8 +105,8 @@ describe('openDay from an outlook chip', () => {
     expect(t.opened).toEqual([true, false]);
   });
 
-  it('opens a marked chip where the rail read its change, past a place near the centre, and draws that change', async () => {
-    // The rail read its mark off the centre (a phone's sheet moves the visible centre); a saved place lies near the centre.
+  it('opens a marked chip where the Clock read its change, past a place near the centre, and draws that change', async () => {
+    // The Clock read its mark off the centre (a phone's sheet moves the visible centre); a saved place lies near the centre.
     const sampled = { lat: 39.8, lon: -100 }, stars = { now: build, build, stars: new Map() };
     const source = { at: (_build: unknown, at: GeoPoint) => at.lat === sampled.lat && at.lon === sampled.lon ? stars : null, subscribe: () => () => {} } as never;
     const t = setup({ saved: { lat: 40.05, lon: -100 }, zoom: 6 }, () => Promise.resolve(source));

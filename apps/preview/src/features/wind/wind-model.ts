@@ -5,7 +5,7 @@ import { WIND_HEIGHTS, WIND_MSL_HEIGHTS } from '@av/contracts/wind-data';
 export type { WindReference };
 export type WindStyle = 'trails' | 'barbs' | 'hybrid';
 export type WindHeight = 'surface' | number | 'lift';
-export type WindUnits = 'metric' | 'imperial';
+type WindUnits = 'metric' | 'imperial';
 export type WindStatus = 'ready' | 'loading' | 'unavailable' | 'below-terrain';
 
 export interface WindControlState {
@@ -18,7 +18,7 @@ export interface WindControlState {
 const WIND_STYLES: readonly WindStyle[] = ['trails', 'barbs', 'hybrid'];
 export const windStopsFor = (reference: WindReference = 'agl'): readonly number[] =>
   reference === 'msl' ? WIND_MSL_HEIGHTS : WIND_HEIGHTS;
-/** Labelled major tick indices for each ladder; every imperial label stays <= 4 characters inside the 24 px tick gutter. */
+/** Labelled major tick indices for each ladder; every imperial label stays <= 4 characters beside the wind column's ladder. */
 export const windLabelledTicks = (reference: WindReference = 'agl'): readonly number[] =>
   reference === 'msl' ? [0, 4, 8, 11] : [0, 2, 5, 9];
 export const WIND_STYLE_LABELS: Record<WindStyle, string> = {
@@ -33,7 +33,7 @@ const METRES_PER_FOOT = 0.3048;
 const isWindStyle = (value: unknown): value is WindStyle => WIND_STYLES.includes(value as WindStyle);
 const isWindReference = (value: unknown): value is WindReference => value === 'agl' || value === 'msl';
 
-export function snapWindHeight(value: unknown, reference: WindReference = 'agl'): number | undefined {
+function snapWindHeight(value: unknown, reference: WindReference = 'agl'): number | undefined {
   const stops = windStopsFor(reference);
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? stops.reduce((best, stop) => Math.abs(stop - value) < Math.abs(best - value) ? stop : best)
@@ -113,9 +113,9 @@ export function windStopLabel(metres: number, units: WindUnits): string {
   return formatNumber(windStopValue(metres, units));
 }
 
-/** A height in a few characters for a small badge: "TOL", "ground", "500" or "1k". */
+/** A height in a few characters for a small badge: "TOL", "SFC", "500" or "1k". */
 export function compactWindHeight(height: WindHeight, units: WindUnits): string {
-  if (height === 'surface') return 'ground';
+  if (height === 'surface') return 'SFC';
   if (height === 'lift') return 'TOL';
   const value = windStopValue(height, units);
   return value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);

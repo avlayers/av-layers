@@ -1,8 +1,8 @@
 /**
  * One stack of open layers, most recently opened on top: the popovers (`<details>` in `POPOVERS`) and the
- * layers views `register` (the Field hover card, the launch search). Escape closes the top one. A press
+ * layers views `register` (the sheets, the launch search, the open wind ladder). Escape closes the top one. A press
  * outside closes every registered layer it misses and the top popover; the click of a press that closed a
- * popover is swallowed, so a map tap that closes one neither moves nor opens the point. Opening a popover
+ * popover or a sheet (`modal`) is swallowed, so a map tap that closes one neither moves nor opens the point. Opening a popover
  * closes the popovers outside it, and a click on a `[data-dismiss]` control closes the popover holding it.
  */
 export interface DismissStack {
@@ -10,15 +10,15 @@ export interface DismissStack {
   closeTop(target?: EventTarget | null): boolean;
   /** Closes the registered layers outside `target`, and the top popover unless `target` is inside it; true when it closed a popover. */
   pressOutside(target: EventTarget | null): boolean;
-  /** Puts `el` on the stack until the returned call takes it off; `close` hides it. */
-  register(el: Element, close: () => void): () => void;
+  /** Puts `el` on the stack until the returned call takes it off; `close` hides it. `modal`: the press that closes it does nothing else. */
+  register(el: Element, close: () => void, modal?: boolean): () => void;
   readonly open: readonly HTMLDetailsElement[];
 }
 
 /** The app's popovers (`details.pop`, and the Windgram's key); inline `<details>` stay out. */
 const POPOVERS = '.pop, .av-windgram-key-pop';
 
-interface Layer { readonly el: Element; close(): void; readonly popover?: HTMLDetailsElement }
+interface Layer { readonly el: Element; close(): void; readonly popover?: HTMLDetailsElement; readonly modal?: boolean }
 
 const isNode = (target: EventTarget | null): target is Node => !!target && typeof (target as Node).nodeType === 'number';
 const inside = (layer: Layer, target: EventTarget | null | undefined) => isNode(target ?? null) && layer.el.contains(target as Node);
@@ -26,11 +26,11 @@ const inside = (layer: Layer, target: EventTarget | null | undefined) => isNode(
 let current: DismissStack | null = null;
 
 /** Registers a layer on the app's stack (see `DismissStack.register`); a no-op without one. */
-export const register = (el: Element, close: () => void): (() => void) => current?.register(el, close) ?? (() => {});
+export const register = (el: Element, close: () => void, modal = false): (() => void) => current?.register(el, close, modal) ?? (() => {});
 
 export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal): DismissStack {
   let stack: Layer[] = [];
-  let closedAt = -Infinity;
+  let closedAt = -Infinity, closedPopover = false;
   const live = (layer: Layer) => !layer.popover || (layer.popover.open && layer.popover.isConnected);
   doc.addEventListener('toggle', event => {
     const details = event.target as HTMLDetailsElement | null;
@@ -41,9 +41,11 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     stack = stack.filter(live);
     stack.push({ el: details, popover: details, close: () => { details.open = false; } });
   }, { capture: true, signal });
-  // The click after a closing press would press whatever lay under the popover; another popover's summary still opens.
+  // The click after a closing press would press whatever lay under the popover; another popover's summary still opens, and after a popover (not a sheet) so does a sheet's button.
   doc.addEventListener('click', event => {
-    if (!isNode(event.target) || (event.target as Element).closest?.('summary') || !consume()) return;
+    if (!isNode(event.target)) return;
+    const opens = (event.target as Element).closest?.(closedPopover ? 'summary, [aria-haspopup="dialog"]' : 'summary');
+    if (!consume() || opens) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
@@ -67,16 +69,19 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
       return true;
     },
     pressOutside(target) {
-      for (const layer of stack) if (!layer.popover && !inside(layer, target)) take(layer);
+      let modal = false;
+      for (const layer of stack) if (!layer.popover && !inside(layer, target)) { take(layer); modal ||= !!layer.modal; }
       stack = stack.filter(live);
       const open = stack.findLast(layer => layer.popover);
-      if (!open || inside(open, target)) { closedAt = -Infinity; return false; }
+      closedPopover = false;
+      if (!open || inside(open, target)) { closedAt = modal ? performance.now() : -Infinity; return false; }
       take(open);
       closedAt = performance.now();
+      closedPopover = !modal;
       return true;
     },
-    register(el, close) {
-      const layer: Layer = { el, close };
+    register(el, close, modal = false) {
+      const layer: Layer = { el, close, modal };
       stack.push(layer);
       return () => { stack = stack.filter(item => item !== layer); };
     },

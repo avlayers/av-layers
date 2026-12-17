@@ -2,7 +2,6 @@ import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { MapTheme } from '../themes/registry';
 import type { MapChannel } from './channel';
-import type { PreviewDraw } from './overlay-state';
 
 /**
  * What the app drives on the forecast layer channel: the lift map, the palette raster, or the
@@ -14,9 +13,6 @@ export interface LiftSurface extends MapChannel {
   prepare(layer: LayerId, frame: string): void;
   /** Frames to prepare, most urgent first; the first `near` at full detail (see `frameIntent`). */
   preferPreviewFrames(frames: readonly string[], near?: number): void;
-  drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw;
-  /** Names the picture `drawPreview` would draw now; null when it cannot say. */
-  previewKey?(build: PinnedBuild, layer: LayerId, frame: string): string | null;
   refresh(): void;
   setOpacity(value: number): void;
   setTheme(theme: MapTheme): void;

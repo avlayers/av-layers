@@ -1,0 +1,62 @@
+@layer features {
+  /* A Field the model in view lacks: dimmed, still choosable; chosen, it keeps the accent fill, hatched. */
+  .more-field[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
+
+  .packs-row-state { color: var(--av-accent); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+  [data-tone] > .packs-row-state { color: var(--av-text-warn); }
+
+  /* Rows of the Layers and Settings sheets. */
+  .more-row {
+    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 48px; padding: 0 8px; box-sizing: border-box;
+    border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
+    color: var(--av-text-strong); font-size: var(--av-type-3); font-weight: 650; text-align: left; cursor: pointer;
+  }
+  .more-row:last-child { border-bottom: 0; }
+  /* A switch among the key's rows sits on their grid. */
+  .sh-key .more-row { gap: 12px; padding: 0; }
+  .more-about > summary { list-style: none; }
+  .more-about > summary::-webkit-details-marker { display: none; }
+  div.more-row { cursor: default; }
+  .more-row-label { flex: 1; white-space: nowrap; }
+  /* An expert Field: a Field dock in Layers, pressed with the accent fill, above a divider. */
+  .more-field { margin-top: 4px; border-bottom: 0; border-radius: 8px; }
+  .more-field[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .more-field[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .more-field-ramp { width: 56px; height: 6px; border-radius: var(--av-radius-pill); background: var(--swatch-bg); box-shadow: 0 0 0 1px var(--av-ramp-edge); }
+  .more-divider { height: 1px; margin: 4px 0 0; background: var(--av-border); }
+  /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
+  .more-row[data-idle] { color: var(--av-text-muted); }
+  .more-choices { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--av-surface-subtle); }
+  .more-choices button, .more-pause {
+    height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none;
+    color: var(--av-text); font-size: 0.75rem; font-weight: 650; cursor: pointer;
+  }
+  .more-choices button { height: auto; min-height: 32px; padding-inline: 12px; font-size: var(--av-type-2);
+  }
+  /* Touching choices and swatches 4 px apart split the gap; the ends pad outward. */
+  .more-choices > :not(:first-child)::before { left: 0; }
+  .more-choices > :not(:last-child)::before { right: 0; }
+  .more-swatch:not(:first-child)::before { left: -3px; }
+  .more-swatch:not(:last-child)::before { right: -3px; }
+  .more-choices button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .more-pause { display: grid; place-items: center; width: 28px; padding: 0; background: var(--av-surface-subtle); }
+  .more-swatches { display: inline-flex; flex: none; gap: 4px; }
+  .more-swatch { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--av-border); border-radius: 8px; background: var(--swatch-bg); cursor: pointer; }
+  .more-swatch[aria-pressed="true"]:not(:focus-visible) { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
+  .more-swatch[aria-pressed="true"]::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--av-halo); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); filter: drop-shadow(0 0 1.5px var(--av-scrim)); }
+  .more-swatch[data-ink="dark"][aria-pressed="true"]::after { border-color: var(--av-ink); filter: none; }
+  /* About, in Settings (about.tsx). */
+  .about { padding: 6px 0 8px; font-size: 0.75rem; color: var(--av-text); }
+  .about p { margin: 0; }
+  .about-models { margin: 6px 0; font-variant-numeric: tabular-nums; }
+  .about-models :is(th, td) { padding: 1px 0; }
+  .about-models th { padding-right: 8px; }
+  .about-models td:last-child { padding-left: 6px; text-align: right; }
+  .about-sources { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0 0 8px; }
+  .about-sources dt { color: var(--av-text-muted); }
+  .about-sources dd { margin: 0; }
+  .about a { color: inherit; }
+  .about-clear { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+  .about-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .about-links a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 650; }
+}

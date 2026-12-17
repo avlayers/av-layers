@@ -105,9 +105,9 @@ function formatValue(value: number, unit: string, units: UnitSystem, digits: num
 
 interface MapReadoutOptions {
   read(lat: number, lon: number): NumericReadout | null;
-  units(): UnitSystem;
   enabled(): boolean;
-  hazards?: HazardLookup;
+  /** The readout's markup. */
+  html(readout: NumericReadout, lat: number, lon: number): string;
 }
 
 /** The readout as a map channel: display changes repaint it, and `refresh` repaints it when the picture under a still pointer changes. */
@@ -125,14 +125,16 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   element.hidden = true;
   container.append(element);
   // Where the mouse hovers, or null while it does not.
-  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0, mouse = true;
+  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0;
+  // A touch screen has no hover until a mouse moves: a tap that a sheet's scrim took still reaches the map as a mouse move.
+  let mouse = !globalThis.matchMedia?.('(hover: none)').matches;
   const hide = () => { pointer = null; element.hidden = true; };
   const paint = () => {
     frame = 0;
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
     const readout = options.read(pointer.lat, pointer.lon);
     if (!readout) { element.hidden = true; return; }
-    element.innerHTML = readoutHtml(readout, options.units(), options.hazards);
+    element.innerHTML = options.html(readout, pointer.lat, pointer.lon);
     element.hidden = false;
     const width = element.offsetWidth, height = element.offsetHeight;
     // Flip to the pointer's other side near the right and bottom edges, which clip.

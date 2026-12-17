@@ -54,8 +54,8 @@ const CHROME_THEMES = { light: 'stone', dark: 'slate' } as const;
 interface ScreenState { input?: 'mouse' | 'touch'; act?(page: Page, viewport: Viewport): Promise<void> }
 const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
   idle: {},
-  menu: { act: page => page.click('#more-menu > summary') },
-  key: { act: page => page.click('#legend-key-toggle') },
+  menu: { act: page => page.click('#layers-open') },
+  key: { act: page => page.click('#layer-picker [aria-pressed="true"]') },
   point: { act: (page, { width, height, touch }) => touch ? page.touchscreen.tap(width / 2, height / 2) : page.mouse.click(width / 2, height / 2) },
   windgram: { act: page => page.keyboard.press('f') },
   toasts: {
@@ -66,14 +66,6 @@ const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
         if (text && !text.textContent) text.textContent = 'Sample notice';
       }
     })
-  },
-  hover: { input: 'mouse', act: page => page.hover('#layer-picker button:nth-child(2)') },
-  timeline: {
-    input: 'mouse',
-    act: async page => {
-      const box = await page.locator('.ct-track').boundingBox();
-      if (box) await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
-    }
   },
   reticle: {
     input: 'touch',

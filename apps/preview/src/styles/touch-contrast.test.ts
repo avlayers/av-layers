@@ -69,50 +69,32 @@ function requiredDeclaration(block: string, prop: string): string {
 }
 
 describe('mobile touch targets and sunlight contrast', () => {
-  it('gives coarse-pointer right-rail buttons a 48×42 px box and 46 px exclusive vertical pitch', () => {
-    const css = read('../features/controls/right-rail.css');
-    const base = extractBlock(css, /\.rail-button,\s*\.north-compass\s*\{/);
-    expect(parsePx(requiredDeclaration(base.body, 'width'))).toBe(48);
-
-    const mobile = extractBlock(css, /@media\s*\(max-width:\s*760px\),\s*\(pointer:\s*coarse\)\s*\{/);
-    const rail = extractBlock(mobile.body, /\.right-rail\s*\{/);
-    const button = extractBlock(mobile.body, /\.rail-button\s*\{/);
-    const gap = parsePx(requiredDeclaration(rail.body, 'gap'));
-    const height = parsePx(requiredDeclaration(button.body, 'height'));
-    expect(height).toBe(42);
-    expect(gap).toBe(4);
-    expect(height + gap).toBeGreaterThanOrEqual(44);
-
-    const windChip = extractBlock(css, /\.wind-chip\s*\{/);
-    expect(mobile.end).toBeLessThan(windChip.start);
+  it('gives right-rail buttons a 44×44 px box', () => {
+    const base = extractBlock(read('../features/controls/right-rail.css'), /\.rail-button,\s*\.north-compass\s*\{/);
+    expect(parsePx(requiredDeclaration(base.body, 'width'))).toBe(44);
+    expect(parsePx(requiredDeclaration(base.body, 'height'))).toBe(44);
   });
 
-  it('gives coarse-pointer route Undo/Close a 36×36 px box padded to 44 px without bleeding into route-head', () => {
+  it('pads route Undo/Close to a 42×44 px target that stays inside the gap of the head', () => {
     const css = read('../features/route/route.css');
-    const head = extractBlock(css, /\.route-head\s*\{/);
-    expect(parsePx(requiredDeclaration(head.body, 'height'))).toBe(44);
-
-    const mobile = extractBlock(css, /@media\s*\(max-width:\s*760px\),\s*\(pointer:\s*coarse\)\s*\{/);
-    const top = extractBlock(mobile.body, /\.route-top\s*\{/);
-    const close = extractBlock(mobile.body, /\.route-close\s*\{/);
-    const closePad = extractBlock(mobile.body, /\.route-close::before\s*\{/);
-    expect(parsePx(requiredDeclaration(top.body, 'height'))).toBe(36);
-
+    const head = extractBlock(css, /\.route-strip \.route-head\s*\{/);
+    const close = extractBlock(css, /\.route-strip \.route-close\s*\{/);
+    const closePad = extractBlock(css, /\.route-strip \.route-close::before\s*\{/);
     const width = parsePx(requiredDeclaration(close.body, 'width'));
     const height = parsePx(requiredDeclaration(close.body, 'height'));
     const inset = parseInset(requiredDeclaration(closePad.body, 'inset'));
-    expect(width).toBe(36);
-    expect(height).toBe(36);
-    expect(inset.bottom).toBe(0);
-    expect(width - inset.left - inset.right).toBeGreaterThanOrEqual(44);
+    expect(width - inset.left - inset.right).toBeGreaterThanOrEqual(42);
     expect(height - inset.top - inset.bottom).toBeGreaterThanOrEqual(44);
+    // Neighbouring targets meet in the gap and never overlap.
+    expect(-inset.left - inset.right).toBeLessThanOrEqual(parsePx(requiredDeclaration(head.body, 'gap')));
 
     const landscape = extractBlock(css, /@media\s*\(max-height:\s*560px\)\s*and\s*\(orientation:\s*landscape\)\s*\{/);
     const landscapeProfile = extractBlock(landscape.body, /\[data-route\]\s*\.route-profile,\s*\[data-route\]\s*\.route-strip\[data-sheet="full"\]\s*\.route-profile\s*\{/);
     expect(parsePx(requiredDeclaration(landscapeProfile.body, 'height'))).toBe(190);
 
-    const coarse = extractBlock(css, /@media\s*\(pointer:\s*coarse\)\s*\{\s*\.route-strip\[data-sheet="full"\]/);
-    expect(coarse.body).toMatch(/calc\(100dvh\s*-\s*240px\)/);
+    // The tallest sheet stops under the top row on a wide screen and under the right column on a phone.
+    expect(css).toMatch(/^\.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - var\(--row-clearance, 254px\) - var\(--topbar-clearance, 64px\) - 212px\)\); \}$/m);
+    expect(css).toMatch(/\[data-route\] \.route-strip\[data-sheet="full"\] \.route-profile \{ height: max\(100px, min\(390px, 100dvh - 240px, 100dvh - var\(--rail-clearance, 0px\) - 212px\)\); \}/);
   });
 
   it('splits the 6 px gap between airspace azimuth presets without sibling hit-pad overlap', () => {

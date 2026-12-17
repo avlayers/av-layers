@@ -4,7 +4,7 @@ import type { AirspaceLayer } from './airspace-layer';
 import { AIRSPACE_MIN_ZOOM } from './airspace-release';
 
 /**
- * The ⋯ Airspace switch on the map: loads the layer module on the first show, then shows and hides it (hidden while
+ * The Layers Airspace switch on the map: loads the layer module on the first show, then shows and hides it (hidden while
  * peeking). `onFailed` hears whether a tile in view failed to load, so the switch can say the blank there is unknown.
  */
 export class AirspaceChannel implements MapChannel {

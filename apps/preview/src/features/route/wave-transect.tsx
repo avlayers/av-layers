@@ -57,15 +57,22 @@ function interpolateAtZ(col: TransectColumn, field: 'theta' | 'w' | 'rh' | 'uAlo
 interface RectCell { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number }
 interface IsentropeContour { readonly thetaK: number; readonly segments: readonly [number, number, number, number][] }
 
+/** The top of the air a foot-launched pilot uses: about FL195, or this far over the route's highest ground where that is higher. */
+const FLYABLE_TOP_M = 6000, OVER_TERRAIN_M = 3000;
+
+/**
+ * The section's height range: from the lowest ground to the flyable top, within the model's levels. It follows the
+ * terrain alone, so the axis holds still from hour to hour.
+ */
 function altitudeRange(transect: TransectResponse): { minZ: number; maxZ: number } {
-  let minZ = Infinity, maxZ = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity, peak = -Infinity;
   for (const col of transect.columns) {
-    if (col.terrainM !== null) minZ = Math.min(minZ, col.terrainM);
+    if (col.terrainM !== null) { minZ = Math.min(minZ, col.terrainM); peak = Math.max(peak, col.terrainM); }
     for (const z of col.z) if (z !== null) { minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
   }
-  if (!Number.isFinite(minZ) || !Number.isFinite(maxZ) || maxZ <= minZ) return { minZ: 0, maxZ: 6000 };
+  if (!Number.isFinite(minZ) || !Number.isFinite(maxZ) || maxZ <= minZ) return { minZ: 0, maxZ: FLYABLE_TOP_M };
   const floor = Math.max(0, Math.floor(minZ / 500) * 500);
-  const ceil = Math.min(12_000, Math.ceil(maxZ / 500) * 500);
+  const ceil = Math.ceil(Math.min(maxZ, Math.max(FLYABLE_TOP_M, peak + OVER_TERRAIN_M)) / 500) * 500;
   return { minZ: floor, maxZ: Math.max(floor + 1000, ceil) };
 }
 

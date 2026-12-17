@@ -17,7 +17,7 @@ forecast misses with the
 [forecast form](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml)
 and defects with the
 [bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
-(also linked from **About** in the app's `⋯` menu).
+(also linked from **About** in the app's Settings).
 
 ## Quick start
 

@@ -37,7 +37,7 @@ interface Preferences {
   windgramTheme(): WindgramTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(reference?: WindReference): StoredWindPreferences | null;
-  /** Each Field's row toggles, the ⋯ switches and the Field shown last (`av.fields.v1`). */
+  /** Each Field's dock toggles, the Layers switches and the Field shown last (`av.fields.v1`). */
   fields(): StoredFields;
   /** Named launches opened, latest first; each a name and coordinates. */
   recentSites(): Site[];
@@ -59,7 +59,7 @@ type PreviewQuery = ReturnType<typeof previewQuery>;
 type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
-/** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the ⋯ switches say. */
+/** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
 function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'>): LayerId | null {
   if (query.layer) return query.layer;
   const { last, more } = preferences.fields();
@@ -68,7 +68,7 @@ function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'
 
 /**
  * The overlays a view opens with: the link's flags, where a view link lacks one (links from before every
- * flag was written) that flag's old default; without a view link, the Field's remembered row toggles and the ⋯ switches.
+ * flag was written) that flag's old default; without a view link, the Field's remembered dock toggles and the Layers switches.
  * A link to Convergence says whether terrain and wave draw.
  */
 function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet & MoreSet {
@@ -93,7 +93,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
 
 /**
  * Display settings in their one precedence: URL value, then stored preference, then default.
- * Startup and history restore both read it; history restore keeps the ⋯ settings the view has.
+ * Startup and history restore both read it; history restore keeps the Layers and Settings choices the view has.
  */
 export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(query.reference), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();

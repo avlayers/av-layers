@@ -148,7 +148,7 @@ async function readSnapshot(page: Page): Promise<CompactViewportSnapshot> {
     // Named functions inside page.evaluate are rewritten by tsx/esbuild to call __name, which the page does not define.
     const targets = [
       ['rightRail', '#right-rail'],
-      ['timeline', '.ct-rail'],
+      ['timeline', '#clock'],
       ['dock', '#map-dock'],
       ['pointSummary', '#point-summary'],
       ['siteSearchPanel', '#site-search-panel'],
@@ -172,7 +172,7 @@ async function readSnapshot(page: Page): Promise<CompactViewportSnapshot> {
     }
     const rightRailControls: Array<{ id: string; rect: ViewportRect }> = [];
     for (const child of Array.from(document.querySelectorAll('#right-rail > *'))) {
-      const target = child.id === 'wind-height' ? child.querySelector('summary') : child;
+      const target = child;
       if (!target || (target as HTMLElement).hidden) continue;
       const style = getComputedStyle(target);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
@@ -212,31 +212,33 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
   page.on('pageerror', error => pageErrors.push(`[${tag}] ${error.message}`));
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
-    await page.locator('.ct-track').waitFor({ state: 'visible', timeout: timeoutMs });
-    await page.locator('.ct-chip').first().waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.locator('.ck-track').waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.locator('.ck-chip').first().waitFor({ state: 'visible', timeout: timeoutMs });
     await page.locator('#right-rail').waitFor({ state: 'visible', timeout: timeoutMs });
     await settleFrames(page);
 
     const isCoarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
     assert(isCoarse, `${tag}: expected coarse-pointer media query to match`);
 
-    // 1. Map load state: zero horizontal overflow, #right-rail clear of bottom timeline, and unclipped day-chip tap pad.
+    // 1. Map load state: zero horizontal overflow, #right-rail clear of the Clock, and a day chip that takes a tap at its centre and 9 px above itself (its 44 px target).
     const mapLoad = await readSnapshot(page);
     assertNoHorizontalOverflow(mapLoad, `${tag} map load`);
     assertRightRailClear(mapLoad, `${tag} map load`);
     const chipPad = await page.evaluate(() => {
-      const chip = document.querySelector('.ct-chip');
-      if (!chip) return { found: false as const, hit: false, target: 'missing' };
+      const chip = document.querySelector('.ck-chip');
+      if (!chip) return { found: false as const, hit: false, pad: false, target: 'missing' };
       const r = chip.getBoundingClientRect();
-      const target = document.elementFromPoint(r.left + r.width / 2, r.top - 7);
+      const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), above = document.elementFromPoint(r.left + r.width / 2, r.top - 9);
       return {
         found: true as const,
-        hit: target === chip,
+        hit: target === chip || chip.contains(target),
+        pad: above === chip || chip.contains(above),
         target: target ? `${target.tagName.toLowerCase()}${target.className ? `.${target.className}` : ''}` : 'null'
       };
     });
-    assert(chipPad.found, `${tag} map load: .ct-chip is missing`);
-    assert(chipPad.hit, `${tag} map load: point 7px above .ct-chip hit ${chipPad.target} instead of .ct-chip`);
+    assert(chipPad.found, `${tag} map load: .ck-chip is missing`);
+    assert(chipPad.hit, `${tag} map load: the centre of .ck-chip hit ${chipPad.target}`);
+    assert(chipPad.pad, `${tag} map load: 9 px above .ck-chip misses its target`);
 
     // 2. PointCard open state: tap map center away from right rail/dock.
     const mapBox = await page.locator('#map').boundingBox();
@@ -247,7 +249,7 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     const pointOpen = await readSnapshot(page);
     assertNoHorizontalOverflow(pointOpen, `${tag} PointCard open`);
     assert(await page.locator('#point-summary .point-day').count() === 0, `${tag} duplicate hour selector`);
-    assert(await page.locator('.ct-rail [role="slider"]').count() === 1, `${tag} missing hour selector`);
+    assert(await page.locator('#clock [role="slider"]').count() === 1, `${tag} missing hour selector`);
     assert(pointOpen.pointSummary !== null, `${tag} PointCard open: #point-summary is missing`);
     assertRectWithinViewport(pointOpen.pointSummary, pointOpen, `${tag} PointCard open: #point-summary`);
     await page.locator('#point-close').tap();
@@ -318,7 +320,7 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
     await page.waitForFunction(() => document.querySelector('#route-strip')?.getAttribute('data-sheet') === 'peek', undefined, { timeout: timeoutMs });
     await settleFrames(page);
     assert(await page.locator('.route-summary').getAttribute('aria-expanded') === 'false', `${tag}: .route-summary aria-expanded did not become false in peek`);
-    assert(await page.locator('.route-peek').isVisible(), `${tag}: .route-peek handle is not visible in peek state`);
+    assert(await page.locator('.route-grip').isVisible(), `${tag}: .route-grip is not visible in peek state`);
     const routePeek = await readSnapshot(page);
     assertNoHorizontalOverflow(routePeek, `${tag} RoutePlanner peek`);
     assertRightRailClear(routePeek, `${tag} RoutePlanner peek`);

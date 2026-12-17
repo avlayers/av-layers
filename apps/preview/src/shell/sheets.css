@@ -1,0 +1,38 @@
+/* The sheets (Layers, Key, Settings, Help): loaded with them, apart from the first forecast. */
+@layer shell {
+  .sh-sheet {
+    position: absolute; z-index: var(--av-z-open); inset: auto 0 0; margin-inline: auto; width: min(100%, 520px); max-height: min(78dvh, 640px); box-sizing: border-box;
+    display: flex; flex-direction: column; padding: 0 0 env(safe-area-inset-bottom); border-radius: 24px 24px 0 0; outline: 0;
+    background: var(--av-surface-popover); color: var(--av-text); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge);
+    animation: sh-rise var(--av-mid) var(--av-ease);
+  }
+  .sh-scrim { position: absolute; z-index: var(--av-z-open); inset: 0; background: color-mix(in srgb, var(--av-scrim) 35%, transparent); animation: sh-fade var(--av-fast) var(--av-ease); }
+  /* The Key's opacity and the Layers' switches are judged against the map: no dimming under them. */
+  .sh-scrim[data-clear] { background: none; animation: none; }
+  /* A notice raised from a sheet shows over it. */
+  .app:has(> .sh-sheet) .toasts { z-index: calc(var(--av-z-open) + 1); }
+  .sh-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 52px; padding: 0 8px 0 20px; }
+  .sh-sheet-head h2 { margin: 0; font-size: var(--av-type-4); font-weight: 750; }
+  .sh-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }
+  .sh-sheet-body { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
+  .sh-key { display: flex; flex-direction: column; padding: 0 8px; }
+  .sh-help h3 { margin: 14px 8px 4px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .sh-help section:first-child h3 { margin-top: 0; }
+  .sh-help-row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: var(--av-type-2); }
+  .sh-help-mark { display: grid; place-items: center; color: var(--av-text-control); font-size: var(--av-type-1); font-weight: 750; letter-spacing: .03em; }
+  .sh-help-row > b { font-weight: 650; white-space: nowrap; }
+  .sh-help kbd { padding: 2px 6px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-1); font-weight: 650; white-space: nowrap; }
+  .sh-help kbd[data-off] { opacity: var(--av-disabled); }
+  .sh-help-keys { margin-top: 10px; border-top: 1px solid var(--av-border-subtle); }
+  @media (hover: none) and (pointer: coarse) { .sh-help :is(kbd, .sh-help-keys, [data-keyed]) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sh-sheet { animation: none; }
+  }
+  /* A wide screen's Layers and Key stand on the Clock, over the dock that opened them; Settings and Help drop beside the rail. */
+  @media (min-width: 761px) {
+    .sh-sheet { bottom: calc(var(--av-clock-height) + 8px); border-radius: 24px; max-height: min(640px, 100dvh - var(--av-clock-height) - 28px); }
+    .sh-sheet:not([data-rail]) { width: 400px; padding: 0; }
+    .sh-sheet[data-rail] { inset: max(12px, env(safe-area-inset-top)) var(--rail-inset) auto auto; margin: 0; animation-name: sh-drop; }
+  }
+  @keyframes sh-drop { from { transform: translateY(-8px); opacity: 0; } }
+}

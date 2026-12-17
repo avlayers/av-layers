@@ -77,7 +77,7 @@ export function createPointDataSource(
     }) ? previous : groupFrames(frames, forecast.site.timeZone);
     grouped = calendar;
 
-    // One day rule with the rail: map days rank with every hour they hold (a 12Z run's Saturday afternoon tail
+    // One day rule with the Clock: map days rank with every hour they hold (a 12Z run's Saturday afternoon tail
     // frames too); outlook days never become the best day. The pick waits for every hour of the map days only.
     const classified = classifyForecastDays(frames, index => mapFrameIds.has(frames[index]!.id), forecast.site.timeZone);
     const mapDays = classified.filter(day => day.kind === 'map'), ranked = mapDays.flatMap(day => [...day.map, ...day.tail].map(index => frames[index]!));

@@ -1,0 +1,41 @@
+@layer features {
+  /* The bottom stack: place sheet, Field dock and Clock (shell.css lays it out). Its height is published as --dock-clearance. */
+  .map-controls {
+    position: absolute;
+    z-index: var(--av-z-chrome);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    pointer-events: none;
+  }
+  /* The map's scale bar. */
+  .distance-scale {
+    width: var(--scale-width);
+    border: 1px solid var(--av-text-muted);
+    border-top: 0;
+    padding: 0 3px 1px;
+    background: color-mix(in srgb, var(--av-surface-glass) 76%, transparent);
+    font-size: 0.56rem;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* An open popover in the stack (the Windgram's key, the airspace inspector, a hazard cue, the open wind ladder) shows over the toasts and the top row. */
+  .map-controls:has([open], .airspace-inspector, :not(details) > .point-cue, .sh-wind[data-open]) { z-index: var(--av-z-open); }
+  .day-views { display: none; z-index: 4; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); }
+  .day-view { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border: 0; border-radius: var(--av-radius-pill); background: none; color: var(--av-text-muted); font-size: 0.75rem; font-weight: 750; white-space: nowrap; cursor: pointer; }
+  /* 44 px tall targets; the two halves split the gap between them. */
+  .day-view::before { inset: -10px -1px; }
+  .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
+  /* Under Models either half returns to the days. */
+  .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  @media (max-width: 520px) {
+    .windgram-bar:has(.wg-height:not([hidden])) ~ .day-views .day-view {
+      padding: 0 4px;
+      & > * { display: none; }
+      &::after { content: attr(data-short); }
+    }
+  }
+  /* Room for the view switch beside it on the narrowest phones. */
+  @media (max-width: 400px) { .day-view { padding: 0 8px; } .day-view > .glyph { display: none; } .windgram-bar .wg-view-btn { width: 28px; } }
+}

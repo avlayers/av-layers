@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, otherRowLayers, parseStoredFields, referenceOff } from './field-overlays';
 
-it('reads stored row toggles and ⋯ switches flag by flag over the defaults, and drops anything malformed', () => {
+it('reads stored row toggles and Layers switches flag by flag over the defaults, and drops anything malformed', () => {
   expect(parseStoredFields(JSON.stringify({ sets: { lift: { wind: false, ascentOnly: true }, 'thermal-velocity': {}, bogus: {} }, more: { terrainWave: false, isobars: 'yes' }, last: 'star-rating' }))).toEqual({
     sets: { lift: { ...DEFAULT_OVERLAYS.lift, wind: false }, 'thermal-velocity': DEFAULT_OVERLAYS['thermal-velocity'] },
     more: { ...DEFAULT_MORE, terrainWave: false },
@@ -13,7 +13,7 @@ it('reads stored row toggles and ⋯ switches flag by flag over the defaults, an
   for (const text of [null, '', '{', '"x"', JSON.stringify({ sets: 3, more: 4, last: 'nope' })]) expect(parseStoredFields(text)).toEqual(empty);
 });
 
-it('carries isobars over from the per-Field sets stored before the ⋯ switches were shared', () => {
+it('carries isobars over from the per-Field sets stored before the Layers switches were shared', () => {
   const old = (last: string) => parseStoredFields(JSON.stringify({ sets: { lift: { isobars: true, convergenceLines: false }, 'bl-convergence': { ascentOnly: false } }, last })).more;
   expect(old('lift')).toEqual({ ...DEFAULT_MORE, isobars: true });
   expect(old('bl-convergence')).toEqual(DEFAULT_MORE);

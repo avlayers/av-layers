@@ -13,7 +13,6 @@ import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHa
 import { departure, frameHalfStepMs, flightScore, hourCondition, planFlight, readFlight, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { clearedGround, crux, hazardRuns, integrateRoute, legWinds, verdict as routeVerdict, type GroundLine } from './route-reading';
-import { peekShape } from './route-strip';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -715,7 +714,7 @@ describe('route start hours', () => {
     expect(profileCells.has(18671)).toBe(false);
 
     // Every single one of the 21 crossed native donor cells (injected at all frames) is caught on BOTH
-    // unselected departure chips AND selected profile (verdict, ownHour, hazardRuns, peekShape, chart columns).
+    // unselected departure chips AND selected profile (verdict, ownHour, hazardRuns, chart columns).
     for (const targetCell of expectedCells) {
       const forecast = new RouteForecast({ routePack: makePackFactory((_f, c) => c === targetCell) });
       // Selected profile at f006
@@ -727,12 +726,6 @@ describe('route start hours', () => {
       expect(shown, `selected verdict for cell ${targetCell}`).toEqual({ kind: 'hazard', factor: 'gusts' });
       const runs = hazardRuns(profileSamples, pValues, length, hSpans);
       expect(runs.length, `hazardRuns for cell ${targetCell}`).toBeGreaterThan(0);
-      const peek = peekShape({
-        points: route, cumulative, startMs, speedMps, buildId: build.manifest.buildId, legSpeedMps: [speedMps], legs: legWinds(route, profileSamples, pValues),
-        samples: profileSamples, values: pValues, hazardSpans: hSpans,
-        groundAt: [0, length], ground: new Float32Array([500, 500]), groundLow: new Float32Array([500, 500]), groundMid: new Float32Array([500, 500]), turnpointGround: [500, 500]
-      });
-      expect(peek?.hazards.length, `peekShape hazards for cell ${targetCell}`).toBeGreaterThan(0);
       const chartCols = applyHazardSpans(profileSamples, pValues, length, hSpans);
       expect(chartCols.some(c => c?.hazard === 'gusts'), `chart column hazard for cell ${targetCell}`).toBe(true);
       expect(ownHour({ condition: 'good', hazard: false }, shown, false)).toEqual({ condition: 'hazard', hazard: true });

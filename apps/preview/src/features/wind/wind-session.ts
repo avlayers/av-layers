@@ -50,7 +50,7 @@ interface WindSessionOptions {
   };
   readonly state: () => {
     build: PinnedBuild | null; selectedFrame: string | null; height: WindHeight; reference?: WindReference; visible: boolean;
-    /** The slider height that leaving Ground or Top of lift returns to. */
+    /** The ladder height that leaving Surface or Top of lift returns to. */
     fixedHeight?: number;
     mapReady: boolean; expired: boolean; mapFailed: boolean; aborted: boolean;
   };
@@ -111,8 +111,8 @@ const slotHeight = (slot: string, reference: WindReference): WindHeight | null =
 };
 
 /**
- * Heights to ready next to `height`, most likely switch first: one stop either side and the Top of lift and Ground
- * buttons (or, from a button, the slider height a tap returns to, the other button, and that height's neighbours; a
+ * Heights to ready next to `height`, most likely switch first: one stop either side and the Top of lift and Surface
+ * buttons (or, from a button, the ladder height a tap returns to, the other button, and that height's neighbours; a
  * drag passes through the stops on its way). Four, so with the grid on screen they fit the prepared-grid store.
  */
 function warmOrder(height: WindHeight, fixedHeight: number | undefined, reference: WindReference = 'agl'): WindHeight[] {

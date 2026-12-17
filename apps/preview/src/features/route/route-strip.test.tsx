@@ -7,7 +7,7 @@ import { createStartup } from '../../app/startup';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { SITE_TILES } from '../sites/site-tiles';
 import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
-import { peekShape, RouteStrip, type RouteActions } from './route-strip';
+import { RouteStrip, type RouteActions } from './route-strip';
 import { verdictBadge } from './route-verdict';
 import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
@@ -82,7 +82,7 @@ it('holds the arrival back while the profile still reads its ground speeds', () 
     theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
     selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={null} hoursStale actions={{} as RouteActions}
   />);
-  expect(html).toContain('→ </span>…');
+  expect(html).toContain('→ …');
   expect(html).toContain('13:00 to loading');
   expect(html).not.toContain('13:16');
 });
@@ -153,28 +153,58 @@ it.each([undefined, { atM: 39_855, m: 2320 }])('draws the least clearance from t
   }
 });
 
-it('draws the folded handle from the route\'s ground, broken where it is unknown, with hazard runs', () => {
+it('steps the profile height from the grip: tap folds and restores, a drag steps one or two, arrows step one', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const sheet = vi.fn(), actions = { hint: vi.fn(), sheet } as unknown as RouteActions;
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
-  const sample = (atM: number) => ({ atM, lat: 0, lon: 0, leg: 0, etaMs: 0, frame: 'f' });
-  const covered = routeSampleValues({ layers: {} });
   const profile: RouteProfile = {
-    points, cumulative: [0, 1000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10], legs: [],
-    samples: [sample(0), sample(500), sample(1000)], values: [covered, { ...covered, hazard: 'gusts' } as never, covered],
-    groundAt: [0, 250, 500, 750, 1000], ground: new Float32Array([1000, 1200, NaN, 1100, 1300]), groundLow: new Float32Array(5), groundMid: new Float32Array(5), turnpointGround: [],
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
-  const shape = peekShape(profile)!;
-  expect(shape.ground.match(/M/g)).toHaveLength(2);
-  expect(shape.ground.startsWith('M0 18L0 17L45 11L45 18Z')).toBe(true);
-  expect(shape.hazards).toEqual([[45, 135]]);
-  expect(peekShape({ ...profile, ground: new Float32Array(5).fill(NaN) })).toBeNull();
-  // Lone points between gaps draw nothing.
-  expect(peekShape({ ...profile, ground: new Float32Array([1000, NaN, 1100, NaN, 1200]) })).toBeNull();
-  // A long ground keeps its last point.
-  const long = 1000, many = { ...profile, groundAt: Array.from({ length: long }, (_, i) => i), ground: new Float32Array(long).fill(1000).map((v, i) => v + i) };
-  expect(peekShape(many)!.ground.endsWith('L180 18Z')).toBe(true);
-  // Unreached storm downstream of a stall does not draw a red hazard bar on the folded peek handle.
-  const stalled = peekShape({ ...profile, values: [covered, null, null], unreached: [null, null, { ...covered, hazard: 'storm' } as never] })!;
-  expect(stalled.hazards).toEqual([]);
+  const show = (at: 'peek' | 'half' | 'full') => {
+    render(<RouteStrip
+      points={points} profile={profile} verdict={null} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet={at}
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={actions}
+    />, host);
+    sheet.mockClear();
+    return host.querySelector<HTMLElement>('.route-grip')!;
+  };
+  const drag = (grip: HTMLElement, dy: number) => {
+    const fire = (type: string, clientY: number) => { const event = new win.Event(type, { bubbles: true }); Object.assign(event, { clientY, pointerId: 1, button: 0 }); grip.dispatchEvent(event as unknown as Event); };
+    // As a browser does: the click follows every release, a drag's too.
+    fire('pointerdown', 400); fire('pointerup', 400 + dy); fire('click', 400 + dy);
+  };
+  const key = (grip: HTMLElement, name: string) => { const event = new win.Event('keydown', { bubbles: true }); Object.assign(event, { key: name }); grip.dispatchEvent(event as unknown as Event); };
+  try {
+    let grip = show('half');
+    expect(grip.getAttribute('aria-label')).toBe('Profile height: small');
+    drag(grip, 3);
+    expect(sheet).toHaveBeenLastCalledWith('peek');
+    grip = show('peek');
+    drag(grip, 0);
+    expect(sheet).toHaveBeenLastCalledWith('half');
+    drag(grip, -40);
+    expect(sheet).toHaveBeenLastCalledWith('half');
+    drag(grip, -200);
+    expect(sheet).toHaveBeenLastCalledWith('full');
+    drag(grip, 60);
+    expect(sheet).toHaveBeenCalledTimes(3);
+    grip = show('full');
+    drag(grip, 200);
+    expect(sheet).toHaveBeenLastCalledWith('peek');
+    key(grip, 'ArrowDown');
+    expect(sheet).toHaveBeenLastCalledWith('half');
+    key(grip, 'ArrowUp');
+    expect(sheet).toHaveBeenCalledTimes(2);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
 });
 
 it('marks an arrival timed over a long stretch without forecast, and offers a retry after a failed read', () => {
@@ -203,7 +233,7 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   expect(draw(null, { ...profile, unforecastM: 0 })).not.toContain('≈');
   const short = { ...known, points: [points[0]!, { lat: 0, lon: 30_100 / 111_195 }], cumulative: [0, 30_100] };
   expect(draw(null, { ...short, unforecastM: 2910 })).toMatch(/no forecast for 2.9 km.*≈/s);
-  expect(draw(null, { ...short, unforecastM: 16_000 })).toMatch(/→ <\/span>—/);
+  expect(draw(null, { ...short, unforecastM: 16_000 })).toMatch(/→ —/);
   // A route of `km` sampled each kilometre, its last `gapKm` past the run: 2 km, or 5 % up to 10 km, marks it
   // rough, and past half of it there is no arrival.
   const gap = (km: number, gapKm: number) => {
@@ -217,11 +247,11 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   expect(gap(30, 2)).toContain('≈');
   expect(gap(300, 9)).not.toContain('≈');
   expect(gap(300, 11)).toContain('≈');
-  expect(gap(100, 60)).toMatch(/→ <\/span>—/);
+  expect(gap(100, 60)).toMatch(/→ —/);
   expect(gap(100, 60)).toMatch(/no forecast for 60\.\d km of it/);
   // A forecast that failed has no arrival; terrain that failed keeps it. Both offer the retry.
   expect(draw('forecast')).toContain("Forecast didn't load: retry");
-  expect(draw('forecast')).toMatch(/→ <\/span>—/);
+  expect(draw('forecast')).toMatch(/→ —/);
   // …and in place of the verdict, which a failed read does not have.
   expect(draw('forecast')).not.toContain('route-verdict');
   expect(draw('terrain')).toContain('route-verdict');
@@ -320,7 +350,7 @@ it('terminal retime detects later headwind stall across summary head, map line, 
     selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
     hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
   />);
-  expect(html).toContain('10:30 → </span>—');
+  expect(html).toContain('10:30 → —');
   expect(html).not.toContain('18:13');
   expect(html).toContain('Headwind 18 km/h on leg 2');
   expect(html).toContain('−18');
@@ -406,7 +436,7 @@ it('terminal retime detects later headwind stall across summary head, map line, 
     selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
     hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
   />);
-  expect(fasterHtml).not.toContain('10:30 → </span>—');
+  expect(fasterHtml).not.toContain('10:30 → —');
   expect(clockText(turnpointEtaMs(faster.profile, 2), 'Asia/Yerevan', startMs)).not.toBe('—');
 });
 

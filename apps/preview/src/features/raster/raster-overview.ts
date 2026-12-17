@@ -4,11 +4,10 @@ import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { remapMaskFor } from '../../layers/registry';
 import { MAX_TILE_BYTES, RASTER_TILE_SIZE } from '@av/contracts/format';
-import type { PreviewDraw } from '../../channels/overlay-state';
 import type { RasterCrop } from '../sky/raster-crop';
 import { OverviewDisplay, type OverviewImage as Image } from './overview-display';
 import { PreviewAttempts } from './preview-attempts';
-import { canonicalZoom, contains, previewCrop, viewBounds as bounds, viewInCrop } from './overview-geometry';
+import { canonicalZoom, contains, previewCrop, viewBounds as bounds } from './overview-geometry';
 import { constrainedNetwork } from '../../platform/connection';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { remapTileToBitmap, shouldRemapTile } from './tile-remap';
@@ -170,30 +169,6 @@ export class RasterOverview {
     if (!active) return;
     for (const job of active.jobs) if (job.frame === frame) for (const tile of job.tiles) tile.handle?.promote();
     this.pump();
-  }
-
-  /**
-   * Draws `frame`'s overview into `target` (`width` × `height` device pixels): the current map view,
-   * centre-cropped to the target's aspect so every caller crops the same way. The overview keeps its
-   * bitmaps; this only copies pixels.
-   */
-  drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
-    const context = this.context;
-    if (!this.supported || this.disposed || build.expiresAtMs <= Date.now() || !(width > 0) || !(height > 0)) return 'unavailable';
-    if (!context || context.build !== build || context.layer !== layer) return context || this.deferred ? 'pending' : 'unavailable';
-    if (!context.frames.includes(frame)) return 'unavailable';
-    const image = this.previews.get(frame);
-    const region = viewInCrop(context.preview, bounds(this.map));
-    // A frame whose overview failed shows a plain date rather than waiting forever.
-    if (!image && this.attempts.failed(frame)) return 'unavailable';
-    if (!image || image === this.failedImage || !region) return 'pending';
-    const scaleX = image.bitmap.width / context.preview.width, scaleY = image.bitmap.height / context.preview.height;
-    const aspect = width / height;
-    let sw = region.width, sh = region.height;
-    if (sw / sh > aspect) sw = sh * aspect; else sh = sw / aspect;
-    const sx = region.x + (region.width - sw) / 2, sy = region.y + (region.height - sh) / 2;
-    target.drawImage(image.bitmap, sx * scaleX, sy * scaleY, sw * scaleX, sh * scaleY, 0, 0, width, height);
-    return 'ready';
   }
 
   /**

@@ -151,7 +151,7 @@ describe('point card values', () => {
     await test.session.open({ lat: 40, lon: -100 });
     await test.session.expand();
     expect(render.mock.calls.at(-1)![3]).toMatchObject({ previous: null });
-    // Loaded later by the rail (on GFS only): the session listens from then on, asking once.
+    // Loaded later by the Clock (on GFS only): the session listens from then on, asking once.
     previous.value = { stars: new Map() };
     const calls = render.mock.calls.length;
     resolve(source);
@@ -167,7 +167,7 @@ describe('point card values', () => {
     expect(previous.listeners.size).toBe(0);
   });
 
-  it('draws without the previous run where the rail has none (off GFS)', async () => {
+  it('draws without the previous run where the Clock has none (off GFS)', async () => {
     const asked = vi.fn(() => undefined), test = harness(asked);
     render.mockClear();
     render.mockReturnValue(vi.fn() as never);

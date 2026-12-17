@@ -108,7 +108,7 @@ function rating(frame: Frame) {
   return { status, stars, hazard, rated: hazard || raw !== null, gust, rain, gusts, raining } as const;
 }
 
-/** The hour's star status and shown stars alone, for status-only views (day strip, rail, outlook). */
+/** The hour's star status and shown stars alone, for status-only views (day strip, Clock, outlook). */
 export function hourStars(frame: Frame): Pick<HourAssessment, 'status' | 'stars'> {
   const { status, stars } = rating(frame);
   return { status, stars };

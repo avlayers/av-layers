@@ -24,13 +24,6 @@
   --av-text-inverse: #f1f5f9;
   --av-border-inverse: #334155;
   --av-accent-inverse: #f59e0b;
-  /* Model chip, by family; the same in both themes. */
-  --av-model-auto: #2b547e;
-  --av-model-global: #245f86;
-  --av-model-wrf: #1f7668;
-  --av-model-icon: #624d89;
-  --av-model-rrfs: #965e39;
-  --av-model-shade: #162c3f;
   /* A <kbd> keycap stays light in both themes. */
   --av-keycap: #f8fafc;
   --av-keycap-edge: #cbd5e1;
@@ -48,7 +41,7 @@
   --av-link: #1c6b8a;
   --av-location: #287bd2;
   --av-marker: #f97316;
-  /* The timeline playhead: the same orange in both themes. */
+  /* The Clock's needle: the same orange in both themes. */
   --av-playhead: #f97316;
   --av-alt: #60a5fa;
   --av-focus-inset: -2px;
@@ -71,9 +64,20 @@
   --av-weight-strong: 700;
   --av-disabled: 0.45;
   --av-hit: 44px;
+  /* The shell's scale: type 11/13/15/17/22 px, one motion curve at two speeds, the screen-edge margin, and the Clock's height (read row, tape, week). */
+  --av-type-1: .6875rem;
+  --av-type-2: .8125rem;
+  --av-type-3: .9375rem;
+  --av-type-4: 1.0625rem;
+  --av-type-5: 1.375rem;
+  --av-ease: cubic-bezier(.22, 1, .36, 1);
+  --av-fast: 180ms;
+  --av-mid: 260ms;
+  --av-edge: 16px;
+  --av-clock-height: calc(126px + env(safe-area-inset-bottom));
   /*
    * Stacking over the map, lowest first: chrome (top bar, right column, dock, route and download sheets), the point
-   * card, toasts, then chrome holding an open popover or hover card, whose body sits at `pop` inside it. So an open
+   * card, toasts, then chrome holding an open popover or sheet, whose body sits at `pop` inside it. So an open
    * popover is never under the card or a toast, and a toast never under the card.
    */
   --av-z-chrome: 3;
@@ -147,7 +151,12 @@
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;
   --av-shadow-marker: 0 0 0 1.5px #f8fafc, 0 0 0 6px #fbbf2440, 0 2px 6px #00000080;
+  --av-swatch-edge: #ffffff26;
+}
 
+/* A wide screen's Clock is two rows (shell.css). */
+@media (min-width: 761px) {
+  :root, #app { --av-clock-height: calc(90px + env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-contrast: more) {
@@ -155,6 +164,7 @@
   #app {
     --av-surface-subtle: #e8eef5;
     --av-surface-inverse: #0f172a;
+    --av-swatch-edge: #334155;
     --av-border: #334155;
     --av-border-subtle: #64748b;
     --av-text: #020617;
@@ -166,6 +176,7 @@
 
   #app[data-chrome="dark"] {
     --av-surface-glass: #111b27;
+    --av-swatch-edge: #94a3b8;
     --av-border: #94a3b8;
     --av-border-subtle: #64748b;
     --av-text: #f8fafc;

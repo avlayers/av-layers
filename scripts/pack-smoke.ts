@@ -221,7 +221,7 @@ try {
   // Download the area in view, then draw a forecast from the device with the network cut.
   await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=9.5`);
   await presented(page);
-  await page.locator('#more-menu > summary').click();
+  await page.locator('#settings-open').click();
   await page.locator('#packs-button').click();
   const download = page.locator('.packs-download');
   await download.waitFor({ timeout: 15_000 });
@@ -246,8 +246,11 @@ try {
   check('a framed area downloads', stored, `estimate ${size}`);
   const assets = await page.evaluate(async () => (await (await caches.open('av-assets-v1')).keys()).map(request => request.url));
   check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(isTerrain)
-    && await page.locator('#packs-button[data-tone="warn"]').count() === 0, `${assets.length} files`);
-  check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
+    && await page.locator('#settings-open .packs-badge').count() === 0, `${assets.length} files`);
+  const closed = await page.evaluate(() => !document.querySelector('.packs-sheet'));
+  await page.locator('#settings-open').click();
+  check('Settings marks the area held once the panel is closed', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && closed);
+  await page.locator('#settings-sheet .sh-sheet-close').click();
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
   // Publish a new shell while this map stays open. One reload must reach its HTML with the area still held.
   const old = await readFile(index, 'utf8'), next = old.replace('<body>', '<body data-updated>');
@@ -259,7 +262,7 @@ try {
   await page.reload({ waitUntil: 'commit' });
   check('one reload opens the waiting shell', await page.locator('body[data-updated]').waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false));
   await presented(page);
-  await page.locator('#more-menu > summary').click();
+  await page.locator('#settings-open').click();
   await page.locator('#packs-button').click();
   check('a frame already held offers no download', await page.locator('.packs-download[data-status="whole"]').waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await page.locator('.packs-menu > summary').click();
@@ -300,6 +303,11 @@ try {
   await page.reload();
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
+  // Settings holds the offline areas and is not in the startup bundle: it has to open with no network.
+  await page.locator('#settings-open').click();
+  check('Settings opens offline', await page.locator('#settings-sheet').waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await page.keyboard.press('Escape');
+  await page.locator('#settings-sheet').waitFor({ state: 'detached', timeout: 5_000 }).catch(() => {});
   // Terrain finer than the area holds reads as missing, so the map climbs to the held tile under it; elsewhere the failure stands.
   const terrainUrl = (url: URL) => isTerrain(url.href);
   await context.route(terrainUrl, route => route.abort('internetdisconnected'));

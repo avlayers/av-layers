@@ -78,9 +78,9 @@ vi.mock('../features/wind/wind-overlay', () => ({
 
 import { createWindWiring } from './wind-wiring';
 
-const opened: Array<{ session: { destroy(): void }; destroyControls(): void }> = [];
+const opened: Array<{ session: { destroy(): void } }> = [];
 afterEach(() => {
-  for (const wiring of opened.splice(0)) { wiring.destroyControls(); wiring.session.destroy(); }
+  for (const wiring of opened.splice(0)) { wiring.session.destroy(); }
   wind.loads.length = 0; wind.sources.length = 0; wind.loadGate = null;
 });
 
@@ -116,12 +116,11 @@ function harness() {
     getZoom: () => 5,
     getBounds: () => ({ getWest: () => 44.27798057856188, getEast: () => 44.72201942143812, getSouth: () => 40.104612670852696, getNorth: () => 40.29538732914732 })
   } as unknown as MapLibreMap;
-  const root = { querySelector: () => null } as unknown as HTMLElement;
   const cache = { isBuildUnavailable: () => false, allocatedBytes: 0, clear: vi.fn() } as unknown as WindDataCache;
-  const preparationChanged = vi.fn();
+  const preparationChanged = vi.fn(), saved = vi.fn(), writeUrl = vi.fn();
   const wiring = createWindWiring({
-    root, map, store,
-    preferences: { setWind: vi.fn() } as unknown as Parameters<typeof createWindWiring>[0]['preferences'],
+    map, store,
+    preferences: { setWind: saved } as unknown as Parameters<typeof createWindWiring>[0]['preferences'],
     apiBaseUrl: 'https://api.test', lowMemory: false,
     scheduler: { fetch: vi.fn() as unknown as typeof fetch },
     cache, budget: createPreparationBudget(256 * 1024 * 1024),
@@ -131,13 +130,13 @@ function harness() {
     syncChannels: vi.fn(),
     preparationChanged,
     pointWindChanged: vi.fn(),
-    writeUrl: vi.fn(),
+    writeUrl,
     destroyed: () => false,
     aborted: () => false
   });
   opened.push(wiring);
   return {
-    wiring, build, frames, store, raster, preparationChanged,
+    wiring, build, frames, store, raster, preparationChanged, saved, writeUrl,
     selectFrame(frame: string) {
       store.writer.forecast({ selectedFrame: frame });
       shownHour = { build, frame };
@@ -180,6 +179,15 @@ describe('wind wiring horizon readiness and protected bytes', () => {
     expect(wiring.readyFrames()?.has(frames[25]!)).toBe(true);
     expect(wiring.readyFrames()?.has(frames[26]!)).toBe(true);
     expect(wind.loads).not.toContain(frames[27]!);
+  });
+
+  it('follows a drag live and saves the height and writes the URL once, at its end', () => {
+    const f = harness(), state = { style: 'trails', visible: true, paused: false } as const;
+    for (const height of [500, 1000, 1500]) f.wiring.set({ ...state, height }, 'live');
+    expect(f.store.view.intent.value.windHeight).toBe(1500);
+    expect([f.saved.mock.calls.length, f.writeUrl.mock.calls.length]).toEqual([0, 0]);
+    f.wiring.set({ ...state, height: 1500 });
+    expect([f.saved.mock.calls.length, f.writeUrl.mock.calls.length]).toEqual([1, 1]);
   });
 
   it('keeps 40-frame protection on 4G and re-evaluates readiness when connection toggles', async () => {

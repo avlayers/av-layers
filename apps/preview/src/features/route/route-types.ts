@@ -103,7 +103,7 @@ export interface RouteSessionDeps {
   readonly openPoint: (at: { lat: number; lon: number }) => void;
   readonly openGlide?: RouteHost['openGlide'];
   readonly closePoint: () => void;
-  /** Mirrors whether the planner is open, for the rail button. */
+  /** Mirrors whether the planner is open, for the Route button. */
   readonly opened: (open: boolean) => void;
   /** Syncs the route's offline pack when Offline is toggled or the saved route changes. */
   readonly routeOffline?: (awake?: boolean) => void;

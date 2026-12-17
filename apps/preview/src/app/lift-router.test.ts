@@ -13,7 +13,7 @@ function surface(name: string, log: string[]) {
   const unavailable = new Set<string>();
   const stub = {
     select: vi.fn((build: PinnedBuild, layer: string, frame: string) => log.push(`${name}.select ${layer} ${frame}`)),
-    isPrepared: vi.fn(() => false), prepare: vi.fn(), preferPreviewFrames: vi.fn(), drawPreview: vi.fn(() => 'pending' as const),
+    isPrepared: vi.fn(() => false), prepare: vi.fn(), preferPreviewFrames: vi.fn(),
     refresh: vi.fn(), setOpacity: vi.fn(), setTheme: vi.fn(), setWindActive: vi.fn(), relievePressure: vi.fn(() => false),
     update: vi.fn(), clear: vi.fn(() => log.push(`${name}.clear`)), destroy: vi.fn(), hold: vi.fn(() => log.push(`${name}.hold`)),
     unavailable: (build: PinnedBuild) => unavailable.has(build.manifest.buildId),
@@ -208,20 +208,14 @@ it('never falls back or retires on a replayed failure', () => {
   expect(f.states.at(-1)?.displayed).toBe(rain);
 });
 
-it('draws day previews of the selected build from the surface on screen and re-sends the intent on a switch', () => {
+it('re-sends the frame intent to the lift map on a switch', () => {
   const f = fixture(), other = f.v4.manifest.frames[1]!.id;
   f.router.preferPreviewFrames([other]);
   f.router.select(f.v4, 'usable-lift-msl', f.frame);
   expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other], 1);
   f.lift.stub.lastFailure = 'frame';
   f.lift.emit({ replacementFailed: true });
-  const context = {} as CanvasRenderingContext2D;
-  f.router.drawPreview(f.v4, 'usable-lift-msl', other, context, 4, 4);
-  expect(f.raster.stub.drawPreview).toHaveBeenCalled();
-  expect(f.lift.stub.drawPreview).not.toHaveBeenCalled();
   f.router.select(f.v4, 'usable-lift-msl', other);
-  f.router.drawPreview(f.v4, 'usable-lift-msl', f.frame, context, 4, 4);
-  expect(f.lift.stub.drawPreview).toHaveBeenCalledTimes(1);
   expect(f.lift.stub.preferPreviewFrames).toHaveBeenLastCalledWith([other], 1);
 });
 

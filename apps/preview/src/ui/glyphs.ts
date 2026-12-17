@@ -36,8 +36,6 @@ const GLYPHS = {
   // Two contour lines, one bold.
   'convergence-lines': row(path('M3 16c3-4.5 6-4.5 9-1s6 3.5 9-1', { 'stroke-width': '2.4' }), path('M3 9.5c3-3.5 6-3.5 9-.8s6 2.7 9-.8')),
   ascent: row(path('M12 20V4M5 11l7-7 7 7')),
-  // Wave over a ridge: the Terrain and wave switch.
-  'terrain-wave': row(path('M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8')),
   // A parcel rising from the ground between cloud flanks: CAPE.
   parcel: row(circle('12', '19', '1.9'), path('M12 16.5V4.5M8.6 7.9 12 4.5l3.4 3.4'), path('M5.5 20.5c1.6-1.4 2.4-3.4 2.4-6.2M18.5 20.5c-1.6-1.4-2.4-3.4-2.4-6.2')),
   'star-outline': row(path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')),
@@ -107,6 +105,8 @@ const GLYPHS = {
   compass: glyph('0 0 24 24', { fill: 'currentColor' }, path('M12 2.5 16 12H8z', { class: 'compass-north' }), path('M8 12h8l-4 9.5z')),
   locate: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' }, circle('12', '12', '6.8'), circle('12', '12', '2.2'), path('M12 2v3.5m0 13V22M2 12h3.5m13 0H22')),
   search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
+  // The conventional gear: Feather's `settings` outline (MIT, THIRD_PARTY_NOTICES.txt).
+  settings: glyph('0 0 24 24', stroke('1.7'), circle('12', '12', '3'), path('M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
   'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
   plus: glyph('0 0 24 24', stroke('2', false), path('M12 5v14M5 12h14')),

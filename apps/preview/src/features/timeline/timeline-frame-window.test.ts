@@ -14,11 +14,10 @@ it('groups local days with gap days and keeps each frame instant', () => {
   expect(win.framesMs).toEqual(frames.map(frame => Date.parse(frame.validTime)));
 });
 
-it('matches frames by id and valid time, and bumps the revision on replace', () => {
+it('matches frames by id and valid time', () => {
   const win = createFrameWindow({});
   expect(win.off()).toBe(true);
   win.setFrames(frames);
-  expect(win.revision).toBe(1);
   expect(win.sameFrames(frames.map(frame => ({ ...frame })))).toBe(true);
   expect(win.sameFrames([...frames.slice(0, 2), { id: 'f2', validTime: '2026-03-15T12:00:00Z' }])).toBe(false);
   expect(win.off()).toBe(false);
@@ -28,13 +27,11 @@ it('matches frames by id and valid time, and bumps the revision on replace', () 
 
 it('ignores repeat offsets and centres that round to the same 0.01 degree', () => {
   const win = createFrameWindow({ latitude: 47.001, longitude: 8.002 });
-  expect(win.centerKey()).toBe('47.00|8.00');
   expect(win.setCenter(47.004, 8.001)).toBe(false);
   expect(win.setCenter(91, 8)).toBe(false);
   expect(win.setCenter(47.02, 8)).toBe(true);
   expect(win.setTimeZone('UTC')).toBe(false);
   expect(win.setTimeZone('Etc/GMT-1')).toBe(true);
-  expect(createFrameWindow({}).centerKey()).toBe('|');
   expect(createFrameWindow({}).dayLight('2026-03-13')).toBeNull();
 });
 

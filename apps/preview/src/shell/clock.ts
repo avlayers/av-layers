@@ -1,0 +1,611 @@
+import { localMs, nextDay } from '@av/client';
+import { starFigure, starSwatch } from '../layers/bands';
+import { localTimeFromMs, nearestFrameIndexForDay } from '../features/timeline/day-scale';
+import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
+import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeline-types';
+import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
+import { prefersReducedMotion } from '../platform/layout';
+
+const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
+/** A frame's reach either side on the ribbon: the most any frame covers (3-hourly). */
+const HALF_STEP_MS = 1.5 * HOUR_MS;
+/** Tape scale: about 30 hours across a phone. */
+const PX_PER_HOUR = 13;
+const TAP_PX = 5;
+/** A press on the week bar moves this far before it scrubs: a day tap under a moving thumb stays a tap. */
+const WEEK_TAP_PX = 10;
+/** A day chip this wide carries `Thu 17`; a narrower one `Th`. */
+const WIDE_CHIP_PX = 64;
+/** A touch that slides up this far before it scrubs abandons the press. */
+const CANCEL_UP_PX = 24;
+/** The tape rests this long before the days' frames are asked for. */
+const WARM_REST_MS = 150;
+/** Wheel travel to tape travel: one mouse notch (100 px) is about two hours. */
+const WHEEL_GAIN = 0.28;
+
+const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
+  const node = doc.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+/**
+ * The Clock (`Clock`), drawn as one continuous time tape under a
+ * fixed needle. The tape scrolls through every map frame of the run without paging; a ribbon carries each hour's stars
+ * (hazard hours hatched), nights dim, and the week bar under it is a coarser handle on the same time. The selected
+ * frame is the one nearest the needle.
+ */
+export function createClock(host: HTMLElement, options: ClockOptions): Clock {
+  const doc = host.ownerDocument, view = doc.defaultView!;
+  const win = createFrameWindow(options);
+  let paint: StarPaint | null = null, told = false, highlighted: readonly string[] | null = null, destroyed = false;
+  /** The time under the needle; the selected frame's own time at rest. */
+  let needleMs = 0, originMs = 0, endMs = 0;
+  let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0, wheelRest = 0, nowTimer = 0;
+  /** The scene's hour when the gesture in progress began; null at rest. */
+  let gestureStart: number | null = null;
+  /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
+  let owed = false;
+  let chips: HTMLElement[] = [], laneWidth = 0, placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
+  let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; y: number } | null = null;
+
+  host.replaceChildren();
+  host.classList.add('ck');
+  const read = el(doc, 'div', 'ck-read');
+  const dayText = el(doc, 'span', 'ck-date'), timeText = el(doc, 'strong', 'ck-time'), utcText = el(doc, 'span', 'ck-utc'), note = el(doc, 'span', 'ck-note');
+  // The stars of the hour under the needle: the ribbon's colour as a figure.
+  const starText = el(doc, 'span', 'ck-stars');
+  starText.setAttribute('aria-hidden', 'true');
+  const now = el(doc, 'button', 'ck-now', 'Now');
+  now.type = 'button';
+  now.title = 'Back to the current hour';
+  read.append(dayText, timeText, utcText, note, starText, now);
+  const tape = el(doc, 'div', 'ck-tape');
+  tape.tabIndex = 0;
+  tape.setAttribute('role', 'slider');
+  tape.setAttribute('aria-label', 'Forecast time');
+  const track = el(doc, 'div', 'ck-track'), needle = el(doc, 'i', 'ck-needle');
+  tape.append(track, needle);
+  const week = el(doc, 'div', 'ck-week');
+  week.setAttribute('role', 'group');
+  week.setAttribute('aria-label', 'Forecast days');
+  const bracket = el(doc, 'i', 'ck-bracket');
+  /**
+   * The chosen day's daylight hours as cells (`.ck-cells > .ck-cell[data-index]`): the glide
+   * view marks each with its reach and warms that hour's wind, so a scrub across them redraws at once.
+   */
+  const hourCells = el(doc, 'div', 'ck-cells');
+  function cells(day: string): void {
+    const group = win.days.find(item => item.day === day), light = group && win.dayLight(day);
+    hourCells.replaceChildren(...(group?.indices ?? []).flatMap(index => {
+      const ms = win.framesMs[index]!, step = (win.framesMs[index + 1] ?? ms + HOUR_MS) - ms;
+      if (light && (ms < light.sunrise - HOUR_MS || ms > light.sunset + HOUR_MS)) return [];
+      const cell = el(doc, 'i', 'ck-cell');
+      cell.dataset.index = String(index);
+      cell.style.left = `${x(ms - step / 2) + 1}px`;
+      cell.style.width = `${Math.max(2, x(originMs + step) - 2)}px`;
+      return [cell];
+    }));
+  }
+  host.append(read, tape, week);
+
+  const x = (ms: number) => (ms - originMs) / HOUR_MS * PX_PER_HOUR;
+  const clampMs = (ms: number) => Math.max(win.framesMs[0] ?? 0, Math.min(win.framesMs.at(-1) ?? 0, ms));
+  function nearest(ms: number): number {
+    const all = win.framesMs;
+    let lo = 0, hi = all.length - 1;
+    if (hi < 0) return -1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (all[mid]! < ms) lo = mid + 1; else hi = mid; }
+    return lo > 0 && ms - all[lo - 1]! <= all[lo]! - ms ? lo - 1 : lo;
+  }
+  const nowMark = el(doc, 'i', 'ck-nowmark');
+  /** The mark at the present moment, and whether Now has somewhere to go: an open page keeps both current as the hours pass. */
+  function markNow(): void {
+    const nowMs = Date.now(), index = win.selectedIndex, current = nowIndex();
+    nowMark.hidden = !(nowMs > originMs && nowMs < endMs);
+    nowMark.style.left = `${x(nowMs)}px`;
+    now.disabled = win.off() || !win.frames[index] || current < 0 || current === index;
+    view.clearTimeout(nowTimer);
+    if (!doc.hidden) nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
+  }
+  const seen = () => { if (!destroyed && !doc.hidden) markNow(); };
+  doc.addEventListener('visibilitychange', seen);
+  /** The hour in progress: the last frame at or before now, as the app opens on; -1 once the run has passed. */
+  function nowIndex(): number {
+    const all = win.framesMs, nowMs = Date.now();
+    if (!all.length || nowMs > all.at(-1)! + 2 * HALF_STEP_MS) return -1;
+    let index = 0;
+    while (index + 1 < all.length && all[index + 1]! <= nowMs) index++;
+    return index;
+  }
+  function coverage(index: number): [number, number] {
+    const at = win.framesMs[index]!, before = win.framesMs[index - 1], after = win.framesMs[index + 1];
+    const half = (gap: number | undefined, other: number | undefined) => Math.min(HALF_STEP_MS, (gap ?? other ?? HOUR_MS) / 2);
+    const gapBefore = before === undefined ? undefined : at - before, gapAfter = after === undefined ? undefined : after - at;
+    return [at - half(gapBefore, gapAfter), at + half(gapAfter, gapBefore)];
+  }
+  let formatted: { zone: string; date: Intl.DateTimeFormat; time: Intl.DateTimeFormat; utc: Intl.DateTimeFormat } | null = null;
+  /** The read row's formatters, built once per time zone: `place` runs every scrub frame. */
+  const formats = () => formatted?.zone === win.timeZone ? formatted : formatted = {
+    zone: win.timeZone,
+    date: new Intl.DateTimeFormat('en', { timeZone: win.timeZone, weekday: 'short', day: 'numeric' }),
+    time: new Intl.DateTimeFormat('en', { timeZone: win.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    utc: new Intl.DateTimeFormat('en', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  };
+  const dayName = (day: string, length: number) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T12:00:00Z`)).slice(0, length);
+
+  /** Stars as hard bands, as the data has them: one colour per frame's reach, hazard hours as hatched marks. */
+  function ribbon(from: number, to: number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: [number, number][] } {
+    const stops: string[] = [], hazards: [number, number][] = [], place = (ms: number) => Math.max(0, Math.min(width, (ms - from) / (to - from) * width));
+    if (!paint || paint.state !== 'ready') return { background: '', hazards };
+    let cursor = 0;
+    // The outlook's hours past the map's are fainter: less certain.
+    const spans = [...indices.map(index => [win.frames[index]!.id, ...coverage(index), faint] as const), ...tail.map(frame => [frame.id, frame.ms - HALF_STEP_MS, frame.ms + HALF_STEP_MS, true] as const)];
+    for (const [id, start, end, pale] of spans) {
+      const x0 = place(start), x1 = place(end), stars = paint.stars.get(id) ?? null;
+      if (x1 <= x0) continue;
+      if (stars === 'hazard') { const last = hazards.at(-1); if (last && Math.abs(last[1] - x0) < 0.5) last[1] = x1; else hazards.push([x0, x1]); continue; }
+      const color = starSwatch(stars, paint.palette);
+      if (!color) continue;
+      if (x0 > cursor) stops.push(`transparent ${cursor.toFixed(1)}px ${x0.toFixed(1)}px`);
+      stops.push(`${pale ? `color-mix(in srgb, ${color} 60%, transparent)` : color} ${x0.toFixed(1)}px ${x1.toFixed(1)}px`);
+      cursor = x1;
+    }
+    if (stops.length) stops.push(`transparent ${cursor.toFixed(1)}px 100%`);
+    return { background: stops.length ? `linear-gradient(90deg, ${stops.join(', ')})` : '', hazards };
+  }
+  function hazardMarks(parent: HTMLElement, hazards: readonly [number, number][]): void {
+    for (const [x0, x1] of hazards) {
+      const mark = el(doc, 'i', 'ck-hazard');
+      mark.style.left = `${x0.toFixed(1)}px`;
+      mark.style.width = `${Math.max(3, x1 - x0).toFixed(1)}px`;
+      if (paint?.palette.hatch) mark.style.setProperty('--swatch-bg', paint.palette.hatch);
+      parent.append(mark);
+    }
+  }
+
+  /** What is known of the stars: none told yet is still loading; told there are none, unavailable. */
+  const starState = () => paint?.state ?? (told ? 'unavailable' : 'loading');
+  /** The outlook's hours on the day the map's run ends part-way: they show on the tape past its last hour, and a tap there opens that day's Windgram. */
+  const tailOnTape = (): Chip['tail'] => win.chips.flatMap(chip => !chip.outlook && !chip.link && chip.indices.length ? chip.tail : []).filter(frame => frame.ms > (win.framesMs.at(-1) ?? 0));
+  /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
+  function build(): void {
+    // A focused day keeps the keyboard across the redraw.
+    const chipKeyOf = (chip: HTMLElement) => `${chip.dataset.day}${'link' in chip.dataset ? ' link' : ''}`;
+    const focused = week.contains(doc.activeElement) ? chipKeyOf(doc.activeElement as HTMLElement) : undefined;
+    track.replaceChildren();
+    week.replaceChildren(bracket);
+    chips = []; placedDay = ''; metrics = null;
+    const days = win.days;
+    const off = win.off();
+    host.toggleAttribute('data-off', off);
+    tape.tabIndex = off ? -1 : 0;
+    tape.setAttribute('aria-disabled', String(off));
+    tape.setAttribute('aria-busy', String(paint?.state === 'loading'));
+    if (!days.length) { originMs = endMs = 0; place(); if (focused !== undefined) tape.focus({ preventScroll: true }); return; }
+    originMs = localMs(days[0]!.day, 0, win.timeZone);
+    endMs = localMs(nextDay(days.at(-1)!.day), 0, win.timeZone);
+    const width = x(endMs);
+    track.style.width = `${width}px`;
+    const { time } = formats();
+    for (const group of days) {
+      const start = localMs(group.day, 0, win.timeZone), end = localMs(nextDay(group.day), 0, win.timeZone), light = win.dayLight(group.day);
+      const block = el(doc, 'div', 'ck-day');
+      block.style.left = `${x(start)}px`;
+      block.style.width = `${x(end) - x(start)}px`;
+      block.append(el(doc, 'b', 'ck-day-name', `${dayName(group.day, 3)} ${Number(group.day.slice(8))}`));
+      for (let ms = start + 3 * HOUR_MS; ms < end; ms += 3 * HOUR_MS) {
+        const label = el(doc, 'span', 'ck-hour', time.format(ms).slice(0, 2));
+        label.style.left = `${x(ms) - x(start)}px`;
+        block.append(label);
+      }
+      if (light) for (const [from, to] of [[start, light.sunrise], [light.sunset, end]] as const) {
+        if (to <= from) continue;
+        const night = el(doc, 'i', 'ck-night');
+        night.style.left = `${x(from) - x(start)}px`;
+        night.style.width = `${x(to) - x(from)}px`;
+        block.append(night);
+      }
+      track.append(block);
+    }
+    host.dataset.stars = starState();
+    const band = el(doc, 'div', 'ck-ribbon'), stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), width, false);
+    band.style.background = stars.background;
+    band.toggleAttribute('data-loading', paint?.state === 'loading');
+    hazardMarks(band, stars.hazards);
+    track.append(band, hourCells);
+    track.append(nowMark);
+    markNow();
+
+    // A weekday that comes round again on a long outlook is named by its date.
+    const named = new Set<string>();
+    for (const chip of win.chips) {
+      const weekday = dayName(chip.day, 2), again = !chip.link && named.has(weekday);
+      if (!chip.link) named.add(weekday);
+      const button = el(doc, 'button', 'ck-chip');
+      button.type = 'button';
+      button.dataset.day = chip.day;
+      button.dataset.chip = String(chips.length);
+      button.disabled = off;
+      const lane = el(doc, 'span', 'ck-lane'), start = localMs(chip.day, 0, win.timeZone), end = localMs(nextDay(chip.day), 0, win.timeZone);
+      // Named for the width the lanes last had, so a redraw does not flip the names.
+      const full = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`, short = again ? String(Number(chip.day.slice(8))) : weekday;
+      const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : laneWidth >= WIDE_CHIP_PX ? full : short);
+      button.append(lane, name);
+      if (chip.outlook || chip.link) {
+        const label = chip.link ? null : win.outlookLabel(chip, paint);
+        button.dataset.outlook = '';
+        if (chip.link) button.dataset.link = '';
+        button.title = chip.link ? 'Open this day in the GFS outlook' : label!.title;
+        button.setAttribute('aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label!.name);
+        if (label?.description) button.setAttribute('aria-description', label.description);
+        if (label?.mark) { button.dataset.marked = ''; button.append(el(doc, 'span', 'ck-chip-mark', label.mark)); }
+      } else {
+        button.setAttribute('aria-label', `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
+      }
+      if (highlighted?.includes(chip.day)) button.dataset.charted = '';
+      week.append(button);
+      chips.push(button);
+      // Painted once the chip has a width.
+      view.requestAnimationFrame(() => {
+        if (destroyed || !button.isConnected) return;
+        const width = lane.clientWidth, chipStars = ribbon(start, end, chip.indices, chip.tail, width, chip.outlook);
+        if (!chip.link) { laneWidth = width; name.textContent = width >= WIDE_CHIP_PX ? full : short; }
+        lane.style.backgroundImage = chipStars.background;
+        hazardMarks(lane, chipStars.hazards);
+      });
+    }
+    if (focused !== undefined) (chips.find(chip => chipKeyOf(chip) === focused) ?? tape).focus({ preventScroll: true });
+    place();
+  }
+
+  /** Moves the tape under the needle and the bracket over the week bar; no layout is read on the scrub path beyond two widths. */
+  function place(): void {
+    track.style.transform = `translate3d(${(-x(needleMs)).toFixed(2)}px,0,0)`;
+    const index = win.selectedIndex, frame = win.frames[index], formatsNow = formats();
+    if (frame) {
+      const ms = win.framesMs[index]!, date = formatsNow.date.formatToParts(ms);
+      dayText.textContent = `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`;
+      timeText.textContent = formatsNow.time.format(ms);
+      utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
+      const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
+      const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
+      starText.textContent = stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
+      starText.toggleAttribute('data-hazard', stars === 'hazard');
+      tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}`);
+      tape.setAttribute('aria-valuenow', String(index));
+      tape.setAttribute('aria-valuemin', '0');
+      tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
+      const current = nowIndex();
+      now.disabled = win.off() || current < 0 || current === index;
+      if (starState() === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
+    } else {
+      dayText.textContent = timeText.textContent = utcText.textContent = starText.textContent = '';
+      tape.setAttribute('aria-valuetext', 'No forecast time');
+      tape.setAttribute('aria-valuenow', '0');
+      tape.setAttribute('aria-valuemax', '0');
+      now.disabled = true;
+    }
+    const selectedDay = win.selectedDay(), geo = measure();
+    if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) { const on = chip.dataset.day === selectedDay && !('link' in chip.dataset); chip.toggleAttribute('data-selected', on); if (on) chip.setAttribute('aria-current', 'date'); else chip.removeAttribute('aria-current'); } rove(); cells(selectedDay); }
+    if (geo) {
+      const span = (px: number) => px / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
+      const left = Math.max(geo.start, at(needleMs - span(geo.needle))), right = Math.min(geo.end, at(needleMs + span(geo.tape - geo.needle)));
+      bracket.style.left = `${left.toFixed(1)}px`;
+      bracket.style.width = `${Math.max(8, right - left).toFixed(1)}px`;
+      bracket.hidden = false;
+    } else bracket.hidden = true;
+  }
+  /** The week bar's geometry, read once per build or resize: a scrub reads no layout. */
+  function measure(): typeof metrics {
+    if (metrics) return metrics;
+    const first = chips[0];
+    if (!first || !tape.clientWidth) return null;
+    const day = chips[1] ? chips[1].offsetLeft - first.offsetLeft : first.offsetWidth;
+    // The needle (2 px wide) stands where the stylesheet puts it: mid-tape on a phone, a third along on a wide screen, where the hours ahead get the room.
+    return metrics = { tape: tape.clientWidth, needle: needle.offsetLeft + 1, start: first.offsetLeft, end: chips.at(-1)!.offsetLeft + chips.at(-1)!.offsetWidth, day, left: week.getBoundingClientRect().left };
+  }
+
+  /** Shows `index` on the map while a gesture runs: at most one hour per frame, and no history or stored view written. */
+  function preview(index: number): void {
+    pendingIndex = index;
+    if (pending) return;
+    pending = view.requestAnimationFrame(() => {
+      pending = 0;
+      const next = pendingIndex;
+      pendingIndex = -1;
+      if (destroyed || next < 0 || next === win.sceneIndex) return;
+      win.sceneIndex = next;
+      owed = true;
+      options.onSelect(next, 'none');
+    });
+  }
+  /**
+   * The gesture's one committed choice: `push` when a pointer moved the hour (the app decides what that writes),
+   * `replace` for a key, a cancelled press or a scrub that came back.
+   */
+  function commit(index: number, history: 'push' | 'replace'): void {
+    const start = gestureStart ?? win.sceneIndex;
+    gestureStart = null;
+    pendingIndex = -1;
+    // Nothing to write only when the scene already holds this hour, committed.
+    if (index < 0 || !owed && index === win.sceneIndex) return;
+    owed = false;
+    win.sceneIndex = index;
+    options.onSelect(index, index === start ? 'replace' : history);
+  }
+  /** Ends a drag, a coast or a wheel in progress with nothing committed: another control has the hour now. */
+  function drop(): void {
+    stop();
+    view.clearTimeout(wheelRest);
+    drag = null;
+    pendingIndex = -1;
+    gestureStart = null;
+    owed = false;
+    host.toggleAttribute('data-scrubbing', false);
+  }
+  /** Each day's frame nearest the selected clock time: asked for once the tape rests. */
+  function warm(): void {
+    view.clearTimeout(warmTimer);
+    warmTimer = view.setTimeout(() => {
+      if (destroyed || drag || motion) return;
+      const minute = win.selectedMinute();
+      options.preview?.prefer(win.off() ? [] : win.days.flatMap(group => {
+        if (group.indices.includes(win.selectedIndex)) return [win.selectedIndex];
+        const index = nearestFrameIndexForDay(win.frames, group.indices, win.timeZone, minute === null ? 12 : Math.floor(minute / 60), minute === null ? 0 : minute % 60);
+        return index >= 0 ? [index] : [];
+      }));
+    }, WARM_REST_MS);
+  }
+  /** Puts `ms` under the needle; the nearest frame becomes the selection and reaches the scene on the next frame. */
+  function scrubTo(ms: number): void {
+    needleMs = clampMs(ms);
+    const index = nearest(needleMs);
+    if (index >= 0 && index !== win.selectedIndex) {
+      win.selectedIndex = index;
+      options.onIntent?.(index);
+      preview(index);
+    }
+    place();
+  }
+  const stop = () => { if (motion) view.cancelAnimationFrame(motion); motion = 0; };
+  /**
+   * Glides the tape to `index`'s own time: longer for a longer way, instant under reduced motion. The scene gets the
+   * target at once, committed as `history`, so the map loads one hour while the tape and the read row run through
+   * those between; `null` follows an hour the scene already holds.
+   */
+  function settle(index: number, history: 'push' | 'replace' | null = 'push'): void {
+    stop();
+    const target = win.framesMs[index];
+    if (target === undefined) { gestureStart = null; return; }
+    // Whatever ends a gesture ends a wheel's wait too.
+    view.clearTimeout(wheelRest);
+    const from = needleMs, distance = Math.abs(x(target) - x(from));
+    if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; place(); if (history) commit(index, history); warm(); return; }
+    const duration = Math.min(700, 200 + distance * 0.8), started = view.performance.now();
+    const step = (t: number) => {
+      const k = Math.min(1, (t - started) / duration);
+      needleMs = from + (target - from) * (1 - (1 - k) ** 3);
+      win.selectedIndex = k < 1 ? nearest(needleMs) : index;
+      if (k === 1) needleMs = target;
+      place();
+      motion = k < 1 ? view.requestAnimationFrame(step) : 0;
+      if (!motion) warm();
+    };
+    motion = view.requestAnimationFrame(step);
+    if (history) commit(index, history);
+  }
+  /** After a flick: the tape coasts on, then settles on the frame it stops nearest. */
+  function coast(velocity: number): void {
+    stop();
+    if (prefersReducedMotion(view) || Math.abs(velocity) < 0.15) { settle(win.selectedIndex); return; }
+    let v = velocity, last = view.performance.now();
+    const step = (t: number) => {
+      const dt = Math.min(32, t - last);
+      last = t;
+      const before = needleMs;
+      scrubTo(needleMs - v * dt / PX_PER_HOUR * HOUR_MS);
+      v *= 0.94 ** (dt / 16);
+      if (Math.abs(v) < 0.04 || needleMs === before) { motion = 0; settle(win.selectedIndex); return; }
+      motion = view.requestAnimationFrame(step);
+    };
+    motion = view.requestAnimationFrame(step);
+  }
+
+  const weekMs = (clientX: number): number => {
+    const at = measure();
+    return at ? originMs + (clientX - at.left - at.start) / at.day * DAY_MS : needleMs;
+  };
+  function down(event: PointerEvent, onWeek: boolean): void {
+    if (win.off() || event.button !== 0 || drag) return;
+    // First, so a press the browser will not capture starts no drag.
+    (onWeek ? week : tape).setPointerCapture(event.pointerId);
+    stop();
+    // A wheel still coming to rest is part of this gesture now.
+    view.clearTimeout(wheelRest);
+    gestureStart ??= win.sceneIndex;
+    drag = { id: event.pointerId, x: event.clientX, ms: needleMs, moved: 0, lastX: event.clientX, lastT: event.timeStamp, v: 0, week: onWeek, y: event.clientY };
+    host.toggleAttribute('data-scrubbing', true);
+  }
+  function move(event: PointerEvent): void {
+    if (!drag || event.pointerId !== drag.id) return;
+    drag.moved = Math.max(drag.moved, Math.abs(event.clientX - drag.x));
+    if (drag.moved < (drag.week ? WEEK_TAP_PX : TAP_PX)) {
+      // A finger that slides up off the press takes it back.
+      if (event.pointerType === 'touch' && drag.y - event.clientY >= CANCEL_UP_PX) cancel(event);
+      return;
+    }
+    if (drag.week) { scrubTo(weekMs(event.clientX)); return; }
+    const dt = Math.max(1, event.timeStamp - drag.lastT);
+    drag.v = 0.6 * drag.v + 0.4 * (event.clientX - drag.lastX) / dt;
+    drag.lastX = event.clientX;
+    drag.lastT = event.timeStamp;
+    scrubTo(drag.ms - (event.clientX - drag.x) / PX_PER_HOUR * HOUR_MS);
+  }
+  function up(event: PointerEvent): void {
+    if (!drag || event.pointerId !== drag.id) return;
+    const { moved, week: onWeek, v, lastT } = drag;
+    drag = null;
+    host.toggleAttribute('data-scrubbing', false);
+    if (moved >= (onWeek ? WEEK_TAP_PX : TAP_PX)) { if (onWeek || event.timeStamp - lastT > 90) settle(win.selectedIndex); else coast(v); return; }
+    // A tap between two chips takes the day under it.
+    if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((event.clientX - at.left - at.start) / at.day)))] ?? null : null); return; }
+    // A tap on the tape brings that moment under the needle; one on the outlook's hours past the map's opens that day's Windgram.
+    const box = tape.getBoundingClientRect(), tapMs = needleMs + (event.clientX - box.left - (measure()?.needle ?? box.width / 2)) / PX_PER_HOUR * HOUR_MS;
+    const past = tailOnTape();
+    if (past.length && tapMs > win.framesMs.at(-1)! + HALF_STEP_MS && tapMs < past.at(-1)!.ms + HALF_STEP_MS) {
+      settle(win.selectedIndex, 'replace');
+      options.onOutlookDay?.(win.days.at(-1)!.day, false);
+      return;
+    }
+    const at = nearest(clampMs(tapMs));
+    settle(at >= 0 ? at : win.selectedIndex);
+  }
+  /** A cancelled press, or a release the page never saw (the capture was taken away), rests on the hour it reached. */
+  function cancel(event: PointerEvent): void {
+    if (!drag || event.pointerId !== drag.id) return;
+    drag = null;
+    host.toggleAttribute('data-scrubbing', false);
+    settle(win.selectedIndex, 'replace');
+  }
+  /** One tab stop on the week bar. */
+  function rove(): void {
+    for (const chip of chips) chip.tabIndex = 'selected' in chip.dataset ? 0 : -1;
+  }
+  /**
+   * A day chip keeps the map's clock time and changes the day; an outlook chip opens that day's Windgram.
+   * A press that chooses no hour leaves the tape on the map's, and commits one a wheel left owed.
+   */
+  function pressChip(button: HTMLElement | null, history: 'push' | 'replace' = 'push'): void {
+    if (win.off()) return;
+    const chip = button && win.chips[Number(button.dataset.chip)];
+    if (!chip || !button) { settle(win.sceneIndex, history); return; }
+    if (chip.link || chip.outlook) {
+      settle(win.sceneIndex, history);
+      if (chip.link) options.onLinkDay?.(chip.day); else options.onOutlookDay?.(chip.day, 'marked' in button.dataset);
+      return;
+    }
+    const local = localTimeFromMs(win.framesMs[win.sceneIndex] ?? needleMs, win.timeZone);
+    const index = nearestFrameIndexForDay(win.frames, chip.indices, win.timeZone, local?.hour ?? 13, local?.minute ?? 0);
+    gestureStart ??= win.sceneIndex;
+    if (index >= 0) options.onIntent?.(index);
+    settle(index >= 0 ? index : win.sceneIndex, history);
+  }
+  const tapeDown = (event: PointerEvent) => down(event, false), weekDown = (event: PointerEvent) => down(event, true);
+  const wheel = (event: WheelEvent) => {
+    if (win.off()) return;
+    event.preventDefault();
+    // The finger on the tape wins.
+    if (drag) return;
+    stop();
+    gestureStart ??= win.sceneIndex;
+    scrubTo(needleMs + (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * WHEEL_GAIN / PX_PER_HOUR * HOUR_MS);
+    view.clearTimeout(wheelRest);
+    wheelRest = view.setTimeout(() => settle(win.selectedIndex), 140);
+  };
+  const key = (event: KeyboardEvent) => {
+    if (win.off() || event.altKey || event.ctrlKey || event.metaKey) return;
+    // Mid-glide the read row is still on its way: a key steps from the hour already chosen.
+    const index = motion && !owed && !drag ? win.sceneIndex : win.selectedIndex, group = win.selectedGroup();
+    const next = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? stepFrameIndex(win.frames, index, -1) : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? stepFrameIndex(win.frames, index, 1)
+      : event.key === 'PageUp' ? stepDayIndex(win.frames, index, -1, win.timeZone) : event.key === 'PageDown' ? stepDayIndex(win.frames, index, 1, win.timeZone)
+      : event.key === 'Home' ? group?.indices[0] ?? -1 : event.key === 'End' ? group?.indices.at(-1) ?? -1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (next !== index) { gestureStart ??= win.sceneIndex; options.onIntent?.(next); settle(next, 'replace'); }
+  };
+  /** The week bar is one tab stop (the selected day); the arrows walk its days, and a click that no pointer made (Enter, Space, a screen reader) presses the day. */
+  const chipKey = (event: KeyboardEvent) => {
+    const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0, at = chips.indexOf(event.target as HTMLElement);
+    if (!by || at < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    chips[at + by]?.focus();
+  };
+  const chipClick = (event: MouseEvent) => { if (event.detail === 0) pressChip((event.target as HTMLElement).closest<HTMLElement>('.ck-chip'), 'replace'); };
+  const toNow = () => {
+    const index = win.off() ? -1 : nowIndex();
+    if (index < 0) return;
+    // Now hides once it is there: focus moves to the tape first, so it is never lost.
+    if (doc.activeElement === now) tape.focus({ preventScroll: true });
+    gestureStart ??= win.sceneIndex;
+    options.onIntent?.(index);
+    settle(index);
+  };
+  tape.addEventListener('pointerdown', tapeDown);
+  week.addEventListener('pointerdown', weekDown);
+  for (const node of [tape, week]) { node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', cancel); node.addEventListener('lostpointercapture', cancel); }
+  tape.addEventListener('wheel', wheel, { passive: false });
+  tape.addEventListener('keydown', key);
+  week.addEventListener('keydown', chipKey);
+  week.addEventListener('click', chipClick);
+  now.addEventListener('click', toNow);
+  const resized = new view.ResizeObserver(() => { if (!destroyed) build(); });
+  resized.observe(week);
+
+  return {
+    update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = false) {
+      if (destroyed) return;
+      const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame), same = win.sameFrames(nextFrames, tail, link);
+      const built = same && nextDisabled === win.disabled && track.childElementCount > 0;
+      const busy = drag !== null || motion !== 0 || owed || pending !== 0, own = nextIndex >= 0 && nextIndex === win.sceneIndex;
+      // The scene echoing the tape's own choice, at rest or mid-gesture: the tape already shows where the pilot is going.
+      if (built && own && (busy || nextIndex === win.selectedIndex)) { warm(); return; }
+      // The tape's own hour with something else redrawn around it (the outlook's days, its link): the gesture goes on and commits at its end.
+      const keep = busy && own && !nextDisabled && nextFrames.length === win.frames.length && nextFrames.every((frame, index) => frame.id === win.frames[index]!.id && frame.validTime === win.frames[index]!.validTime);
+      // Anything else is another control's choice, and it wins over a gesture in progress.
+      if (!keep) drop();
+      if (!same) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) build(); }, link); }
+      win.sceneIndex = nextIndex;
+      win.disabled = nextDisabled;
+      if (!same) win.syncDays();
+      if (keep) { build(); return; }
+      // Another control chose the hour (a key, the card, a link): the tape glides there.
+      if (built && nextIndex >= 0) { settle(nextIndex, null); return; }
+      win.selectedIndex = nextIndex;
+      needleMs = win.framesMs[nextIndex] ?? win.framesMs[0] ?? 0;
+      build();
+      warm();
+    },
+    cancelGesture() {
+      // A coast or a wheel still coming to rest is a gesture too: its hour is on the map and not yet committed.
+      if (destroyed || !drag && !owed) return null;
+      const state = { changed: owed };
+      drop();
+      // Back to the hour the map shows.
+      settle(win.sceneIndex, null);
+      return state;
+    },
+    setTimeZone(next) {
+      if (destroyed || !win.setTimeZone(next)) return;
+      win.syncDays();
+      build();
+      warm();
+    },
+    setMapCenter(latitude, longitude) { if (!destroyed && win.setCenter(latitude, longitude)) build(); },
+    setReadiness(ready, total, loading = false) {
+      if (destroyed) return;
+      // Shown while any hour is still on its way, never as an empty line.
+      host.style.setProperty('--ck-ready', total ? String(Math.max(0.06, Math.min(1, ready / total))) : '1');
+      host.toggleAttribute('data-loading', total > 0 && (ready < total || loading));
+    },
+    setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
+    setShowing(text) { if (!destroyed) { note.textContent = text; note.hidden = !text; } },
+    setStars(stars) { if (!destroyed) { paint = stars; told = true; build(); } },
+    rewarm() { if (!destroyed) warm(); },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      stop();
+      if (pending) view.cancelAnimationFrame(pending);
+      view.clearTimeout(wheelRest);
+      view.clearTimeout(warmTimer);
+      view.clearTimeout(nowTimer);
+      doc.removeEventListener('visibilitychange', seen);
+      resized.disconnect();
+      host.replaceChildren();
+    }
+  };
+}

@@ -4,7 +4,7 @@ import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAIL
 import { encodeLift } from '@av/contracts/wind-data';
 import { planSample, sampleCells } from '@av/forecast/sampler';
 import { MAP_THEMES } from '../../themes/registry';
-import { HATCH_WASH, colourMosaic, colourTexel, hatchLine, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
+import { HATCH_WASH, colourTexel, hatchLine, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 
 /** A mosaic from rows of [msl, mslStatus, agl, aglStatus]. */
 function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosaic {
@@ -57,15 +57,6 @@ it('colours every status branch like the lift map shader', () => {
   expect(colour(grid, 'usable-lift-agl', 0.5, 2.5, ramp)).toEqual([0, 0, 0, 0]);
   expect(colour(grid, 'usable-lift-msl', 0.5, 2.5, ramp)).toEqual([0, 0, 0, 0]);
   expect(colour(grid, 'usable-lift-agl', 0.5, 0.5, ramp)).toEqual([15, 7, 9, 255]);
-});
-
-it('colours a crop of the mosaic at each pixel centre', () => {
-  const ramp = liftRamp('classic'), grid = mosaic([[[1000, STATUS_VALID, 0, STATUS_VALID], [4000, STATUS_VALID, 0, STATUS_VALID]]]);
-  const target = { width: 2, height: 1, data: new Uint8ClampedArray(8) } as unknown as ImageData;
-  colourMosaic(liftPicture(grid, 'usable-lift-msl', 'classic'), ramp, target, { x: 0, y: 0, width: 2, height: 1 });
-  expect([...target.data.subarray(0, 4)]).toEqual(colour(grid, 'usable-lift-msl', 0.5, 0.5, ramp));
-  expect([...target.data.subarray(4, 8)]).toEqual(colour(grid, 'usable-lift-msl', 1.5, 0.5, ramp));
-  expect(target.data[3]).toBe(255);
 });
 
 it('blends stars smoothly over rated cells only, so a hazard never lowers its neighbour', () => {

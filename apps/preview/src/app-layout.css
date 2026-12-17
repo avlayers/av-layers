@@ -14,8 +14,8 @@
   .topbar {
     position: absolute;
     z-index: var(--av-z-chrome);
-    top: 12px;
-    left: max(12px, env(safe-area-inset-left));
+    top: max(12px, env(safe-area-inset-top));
+    left: max(var(--av-edge), env(safe-area-inset-left));
     right: var(--rail-inset);
     display: flex;
     flex-direction: column;
@@ -23,66 +23,40 @@
     gap: 5px;
     pointer-events: none;
   }
-  .topbar:has([open], .topbar-hover-card) { z-index: var(--av-z-open); }
+  .topbar:has([open]) { z-index: var(--av-z-open); }
   .topbar > * { pointer-events: auto; }
-  .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .timebar, .compact-timeline-host { display: contents; }
+  .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   /* Toasts (ui/toast.css): top centre under the top bar, above the point card (`--av-z-*` in tokens.css). */
   .toasts {
-    position: absolute; z-index: var(--av-z-toast); top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
+    position: absolute; z-index: var(--av-z-toast); top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
     display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
-  }
-  /* Over a full-screen Windgram: just above the dock. */
-  @media (min-width: 761px) {
-    .app:has(.point-card[data-wg-fit]:not([hidden])) .toasts { top: auto; bottom: calc(var(--dock-clearance, 0px) + 16px); }
   }
   /* Phone: under the model chip, clear of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) {
-    .toasts { left: max(12px, env(safe-area-inset-left)); transform: none; width: calc(100% - max(12px, env(safe-area-inset-left)) - 4px - var(--rail-inset)); align-items: flex-start; }
-    /* Clear of the open Windgram's ✕ and ⓘ, wherever its top lands: under the right column or beside it. */
-    .app:has(.point-card:not([hidden], [data-collapsed])) .toasts {
-      width: calc(100% - max(12px, env(safe-area-inset-left)) - 150px - min(var(--card-beside), var(--rail-inset) + 8px));
-    }
-    /* A hint alone sits just above an open point card, by the finger that tapped it; other notices stay up top. */
-    .app:has(.point-summary:not([hidden])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) { top: auto; bottom: calc(var(--row-clearance) + var(--summary-clearance, var(--summary-height)) + 12px); }
+    .toasts { left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 34px - var(--rail-inset)); align-items: flex-start; }
   }
-  /* The same just above the route strip, where a tap on its badge shows the hint, unless a strip menu is open over that
-     spot; a phone on its side has the strip up top. */
-  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .app[data-route]:not(:has(.point-summary:not([hidden]), .route-strip [open])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) {
-      top: auto; bottom: calc(var(--route-strip-foot) + var(--route-strip-height, 0px) + 12px);
-    }
-  }
-  /* Above the dock, and on a phone above the Field row. */
-  .map .maplibregl-ctrl-bottom-left { bottom: var(--row-clearance, var(--dock-clearance, 0px)); left: env(safe-area-inset-left, 0px); }
-  /*
-   * The ⓘ centres under the right column, 6px off whatever is below it. Where the centred dock (820px at most)
-   * leaves that column free, it drops to the corner, level with the dock's foot.
-   */
-  .map .maplibregl-ctrl-bottom-right { right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(env(safe-area-inset-bottom, 0px), min(var(--row-clearance, var(--dock-clearance, 0px)), (820px + 2 * var(--rail-inset) - 100vw) * 1000)); }
+  /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls; a phone's toasts start beside their button. */
+  .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--av-edge), env(safe-area-inset-left)); visibility: visible; }
+  /* The map's own logo, above the bottom stack. */
+  .map .maplibregl-ctrl-bottom-left { left: env(safe-area-inset-left, 0px); bottom: calc(var(--dock-clearance, 0px) + 150px); }
   /* Fixed 24px box with expanded credits floating bottom-right, so auto-close does not resize the control or shift layout. */
-  .map .maplibregl-ctrl-attrib.maplibregl-compact { width: 24px; height: 24px; min-height: 24px; padding: 0; box-sizing: border-box; margin: 0 12px 6px 0; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { z-index: 1; }
-  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; right: 0; bottom: 0; width: max-content; max-width: calc(100vw - 48px); min-height: 24px; padding: 2px 28px 2px 8px; box-sizing: border-box; background-color: inherit; border-radius: 12px; }
-  /* On a phone, level with the distance scale: 6px above the Field row. */
-  @media (max-width: 760px) { .map .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: 2px; } }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact { width: 24px; height: 24px; min-height: 24px; padding: 0; box-sizing: border-box; margin: 0; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button { z-index: 1; right: auto; left: 0; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner { position: absolute; top: 0; width: max-content; max-width: calc(100vw - 2 * var(--av-edge) - var(--rail-inset, 0px)); min-height: 24px; box-sizing: border-box; background-color: var(--av-surface); color: var(--av-text); border-radius: 12px; right: auto; left: 0; padding: 2px 8px 2px 28px; }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-inner a { color: inherit; }
   /* Opened credits sit over the dock rather than behind it. */
   .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
-  /* Where the route strip or the download sheet reaches the corner (a phone), the credits move under the right column. */
-  @media (max-width: 760px) { [data-route] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; } }
-  @media (max-width: 520px) { [data-packs] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; } }
-  /*
-   * Short, wide screens (a phone in landscape): the wind rail on the right runs down to the dock, so the dock
-   * stops short of it and the attribution button drops to the free corner under the rail.
-   */
   @media (max-height: 560px) and (orientation: landscape) {
-    .map .maplibregl-ctrl-bottom-right { top: auto; bottom: env(safe-area-inset-bottom, 0px); }
-    .map .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: 6px; }
     /* The route panel holds the top-left corner; toasts sit beside it. */
-    [data-route] .toasts { top: 12px; left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
+    [data-route] .toasts { left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
   }
 
   /* Until the app's first render (a cold load on a slow link), a slim bar along the top says it is loading. */
   .app:empty::before { content: ""; position: fixed; top: env(safe-area-inset-top, 0px); left: 0; width: 35%; height: 3px; background: var(--av-accent); animation: boot-progress 1.1s ease-in-out infinite; }
   @keyframes boot-progress { from { translate: -100% 0; } to { translate: 290% 0; } }
+  /* A phone on its side: the top row stays one line however narrow, and gives way before the map's height does. */
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) {
+    .topbar-row { flex-wrap: nowrap; align-self: stretch; max-width: 100%; pointer-events: none; }
+    .topbar-row > * { pointer-events: auto; }
+  }
 }

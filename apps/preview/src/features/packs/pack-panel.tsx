@@ -202,7 +202,7 @@ export function RowState({ pack, state, onRetry, now = Date.now(), status = stat
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */
 function Mark({ pack, state, pending, now = Date.now(), onRetry }: { pack: Pack; state: Packs['state']['value']; pending: boolean; now?: number; onRetry(): void }) {
   const status = pending ? 'waiting' : statusOf(pack, state, now), [west, south, east, north] = pack.bounds, at = `${west},${north},${east < west ? east + 360 : east},${south}`;
-  // An area that follows a star or the route says so only while it is not whole: the rail's mark covers the rest.
+  // An area that follows a star or the route says so only while it is not whole: the Settings button's mark covers the rest.
   if (status === 'whole' && followsSaved(pack)) return null;
   if (status === 'stopped') return <button type="button" class="packs-mark" data-status="stopped" data-at={at} aria-label={`Retry ${pack.name}`} onClick={onRetry}><Glyph id="retry" width={12} height={12} /></button>;
   return (
@@ -444,7 +444,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopProgress = effect(() => {
     void clock.value;
     const state = packs.state.value, { packs: held, busy, failed, active } = state, fraction = packs.progress(), served = shell.value;
-    // Whole percents: the rail and per-pack controls redraw at most a hundred times a download.
+    // Whole percents: the progress marks redraw at most a hundred times a download.
     const now = Date.now(), states = new Map<string, PackState>();
     for (const pack of held) {
       const status = statusOf(pack, state, now);
@@ -610,7 +610,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       map.off('moveend', measure);
       listOpen.value = false; picked.value = null; draw();
       render(null, host);
-      deps.root.querySelector<HTMLElement>('#more-menu > summary')?.focus();
+      deps.root.querySelector<HTMLElement>('#settings-open')?.focus();
     }
   }
   map.on('style.load', draw);

@@ -9,44 +9,35 @@ import type { PinnedBuild } from '@av/client';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore, emptyOverlay, type PreviewIntent } from '../../stores/app-store';
-import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
-import { BottomDock } from './bottom-dock';
+import { spectrumGradientCss } from './legend-model';
+import { LayerKey } from './layer-key';
 
-describe('bottom-dock-model', () => {
-  it('formats spectrum hairline gradients and stop summaries cleanly', () => {
-    expect(spectrumGradientCss([])).toBe('transparent');
-    expect(spectrumGradientCss([{ color: '#112233', label: '0' }])).toBe('#112233');
-    expect(spectrumGradientCss([
-      { color: '#112233', label: '0' },
-      { color: '#445566', label: '' },
-      { color: '#778899', label: '4.5k' }
-    ])).toBe('linear-gradient(90deg, #112233 0%, #445566 50%, #778899 100%)');
-    expect(legendRangeSummary([
-      { color: '#112233', label: '0' },
-      { color: '#445566', label: '' },
-      { color: '#778899', label: '4.5k' }
-    ])).toBe('0–4.5k');
-  });
+it('formats a ramp as one gradient', () => {
+  expect(spectrumGradientCss([])).toBe('transparent');
+  expect(spectrumGradientCss([{ color: '#112233', label: '0' }])).toBe('#112233');
+  expect(spectrumGradientCss([
+    { color: '#112233', label: '0' },
+    { color: '#445566', label: '' },
+    { color: '#778899', label: '4.5k' }
+  ])).toBe('linear-gradient(90deg, #112233 0%, #445566 50%, #778899 100%)');
 });
 
-describe('BottomDock capsule view', () => {
-  /** The dock for `build` showing `layer`, with `intent` over the startup defaults. */
+describe('LayerKey', () => {
+  /** The key for `build` showing `layer`, with `intent` over the startup defaults. */
   function dock(build: PinnedBuild, layer: LayerId, intent: Partial<PreviewIntent> = {}, frameId = build.manifest.frames[0]!.id!): string {
     const store = createPreviewStore(createStartup('', null, false).initial);
     store.writer.forecast({ build, selectedFrame: frameId });
     store.writer.overlay({ ...emptyOverlay, displayed: { build, layer, frame: frameId } });
     store.writer.intent(intent);
-    return renderToString(<BottomDock store={store} commands={{} as PreviewCommands} />);
+    return renderToString(<LayerKey store={store} commands={{} as PreviewCommands} />);
   }
 
-  it('renders the capsule dock', () => {
+  it('holds the ramp, opacity and no ascent switch for Lift, and no AGL | MSL of its own', () => {
     const html = dock(fixtureBuild(), 'usable-lift-agl');
-    expect(html).toContain('capsule-spectrum-lip');
-    expect(html).toContain('capsule-ref-seg');
-    expect(html).toContain('id="compact-timeline"');
-    expect(html).toContain('id="frame-status"');
-    expect(html).not.toContain('Split ribbon');
+    expect(html).toContain('class="key-ramp"');
+    expect(html).toContain('id="opacity"');
     expect(html).not.toContain('ascent-only');
+    expect(html).not.toMatch(/id="reference"|<kbd/);
   });
 
   it('keys the Convergence field with its ascent-only switch and the lines over another field', () => {

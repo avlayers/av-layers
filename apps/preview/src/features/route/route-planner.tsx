@@ -78,7 +78,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const p = profile.value;
     return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
   });
-  // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
+  // A new route opens as the slim bar, leaving the map to the line; the grip brings up the profile.
   const sheet = signal<Sheet>(edits?.sheet ?? (fresh ? 'peek' : readSheet()));
   void loadSection();
   const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);
@@ -548,7 +548,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     );
   };
   render(<Strip />, host.root);
-  const stopHintPlace = placeHint(host.root);
+  const stopStripHeight = publishStripHeight(host.root);
   // A read that lost tiles reads again once the network is back or the page is shown again.
   let wasOnline = online.peek();
   function retryMissing() {
@@ -610,7 +610,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     destroy() {
       disposed = true;
       clearTimeout(timer); controller?.abort(); cancelAnimationFrame(scrubFrame);
-      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace(); stopNetwork();
+      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopStripHeight(); stopNetwork();
       document.removeEventListener('visibilitychange', shown);
       render(null, host.root);
       editor.destroy();
@@ -835,8 +835,8 @@ function inView(map: Map, points: readonly Turnpoint[]): boolean {
   return points.some(point => bounds.contains([point.lon, point.lat]));
 }
 
-/** Keeps `--route-strip-height` on the app, so a phone shows a tap's hint just above the strip (`app-layout.css`). */
-function placeHint(root: HTMLElement): () => void {
+/** Keeps `--route-strip-height` on the app, so the map tools and the wind column stand just above the sheet (`shell.css`). */
+function publishStripHeight(root: HTMLElement): () => void {
   const strip = root.querySelector<HTMLElement>('.route-strip'), app = root.closest<HTMLElement>('.app');
   if (!strip || !app || typeof ResizeObserver !== 'function') return () => {};
   const observer = new ResizeObserver(() => app.style.setProperty('--route-strip-height', `${Math.round(strip.getBoundingClientRect().height)}px`));

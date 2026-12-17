@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Map } from 'maplibre-gl';
 import { createPreparationBudget, type RasterTileResponse, type RasterTileSourceProtocol } from '@av/client';
 import { MAX_TILE_BYTES } from '@av/contracts/format';
-import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { until } from '~tests/preview-map-until';
@@ -866,24 +865,6 @@ it('does not let a background coarse job with one compressed and one stalled til
   for (let tick = 0; tick < 8 && !f.overview.ready(b, AGL, third.id); tick++) await Promise.resolve();
   expect(f.overview.ready(b, AGL, third.id)).toBe(true);
   expect(f.overview.quality(b, AGL, third.id)).toBe('overview');
-});
-
-it('copies the current view of a ready frame, centre-cropped to the target, and reports pending or unavailable otherwise', async () => {
-  const f = fixture(), b = build(3), frames = b.manifest.frames, target = { drawImage: vi.fn() };
-  const draw = (frame: string, layer: LayerId = AGL) => f.overview.drawPreview(b, layer, frame, target as unknown as CanvasRenderingContext2D, 60, 36);
-  expect(draw(frames[0].id)).toBe('unavailable');
-  f.view(LOCAL, 4);
-  f.overview.select(b, AGL, frames[0].id);
-  expect(draw(frames[2].id)).toBe('pending');
-  expect(draw(frames[0].id, MSL)).toBe('pending');
-  expect(draw('not-a-frame')).toBe('unavailable');
-  await f.readyCount(3);
-  expect(draw(frames[2].id)).toBe('ready');
-  const [image, , , sw, sh, dx, dy, dw, dh] = target.drawImage.mock.calls[0]!;
-  expect((image as Bitmap).kind).toBe('overview');
-  expect([dx, dy, dw, dh]).toEqual([0, 0, 60, 36]);
-  expect((sw as number) / (sh as number)).toBeCloseTo(60 / 36, 5);
-  expect(bitmaps.filter(bitmap => bitmap.kind === 'overview').every(bitmap => bitmap.close.mock.calls.length === 0)).toBe(true);
 });
 
 /** Request position of a frame's first tile, Infinity when it has none. */

@@ -32,25 +32,27 @@ pnpm --filter @av/preview build
 
 ## Core interactions
 
-- **Fields and overlays**: one row holds the active Field (Dry top, Climb,
-  Convergence, or Stars), wind/cloud/rain toggles, and `⋯` (isobars,
-  convergence lines, terrain & wave, ascent only, wind style, theme, units,
-  airspace, offline areas). Each Field remembers its row toggles; `⋯` switches
-  apply globally. State persists in `av.fields.v1` and URL flags.
+- **Fields and overlays**: the Field dock above the Clock holds the active
+  Field (Dry top, Climb, Convergence, or Stars), cloud and rain toggles, and
+  Layers (expert Fields, isobars, convergence lines, wind style, airspace). A
+  tap on the active Field opens its key (ramp, opacity, the Field's switches). The wind column (top of lift, a ladder of
+  heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
+  holds units, themes, offline areas, Help and About. Sheets load after the
+  first forecast. State persists in `av.fields.v1` and URL flags.
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
   model with the chosen Field when its grid spacing is <= 2× the finest model's.
   Open pages pin their `buildId` and poll the catalog for newer cycles, offering
   **Update** in place (within the 15 s
   [pointer cache](../../docs/serving-budgets.md)).
-- **Timeline**: star-coloured day chips sit above folded-night hour cells.
-  Press/drag to scrub; hold a day chip (450 ms) for a lift overview preview. On
+- **Clock** ([shell/clock.ts](src/shell/clock.ts)): one continuous tape under
+  a fixed needle, with a star-coloured ribbon and a week bar of day chips.
+  Drag to scrub across days; arrow keys step an hour. On
   GFS, outlook chips past the map horizon open the day's Windgram and mark large
   run-to-run shifts (`↑`/`↓` via [previous-stars.ts](src/app/previous-stars.ts)
   and [`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)).
 - **Point card and Windgram**: click the map or a launch to open a point card
-  with wind rose, wind/gust, ceiling, climb, stars/hazards, a 06–21 local day
-  strip, save star, external map links, and Windgram/Sounding views. The
+  with wind rose, wind/gust, ceiling, climb, stars/hazards, save star, external map links, and Windgram/Sounding views. The
   Windgram pre-renders at idle behind the card; on touch, a center reticle reads
   the active Field and wind while panning.
 - **Route planner** (`X` or card `⋯ → Route`): drag turnpoints/midpoints,
@@ -69,7 +71,7 @@ pnpm --filter @av/preview build
   - [Map themes](src/themes/README.md): Stone, Slate, Chart, and Classic over
     Mapterhorn DEM hillshade and OpenFreeMap vectors.
 - **Keyboard shortcuts**: press `?` for all keyboard shortcuts
-  ([shortcut-list.ts](src/features/controls/shortcut-list.ts)).
+  ([help.tsx](src/shell/help.tsx)); [shortcuts.ts](src/app/shortcuts.ts) acts on them.
 
 ## Rendering and browser targets
 
@@ -94,8 +96,9 @@ pnpm --filter @av/preview build
 
 ## Source layout
 
-- `src/index.tsx`, `src/launches.tsx`, `src/app.tsx`: page entry points and the
-  map shell.
+- `src/index.tsx`, `src/launches.tsx`: page entry points.
+- `src/shell/`: the map shell ([app.tsx](src/shell/app.tsx)): top bar, right
+  column, wind column, Field dock, place sheet, Clock and sheets.
 - `src/app/`: composition and wiring, from
   [create-preview-app.ts](src/app/create-preview-app.ts).
 - `src/stores/`: the Signals app store.

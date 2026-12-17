@@ -7,7 +7,7 @@ const order = firstRule(read('./index.css')).replace('@layer', '').split(',').ma
 
 describe('cascade layers', () => {
   it('declares the order first, from the first stylesheet of both pages', () => {
-    expect(order).toEqual(['reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'utilities']);
+    expect(order).toEqual(['reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'shell', 'utilities']);
     for (const entry of ['../index.tsx', '../launches.tsx', '../windgram-fixtures.ts']) expect(read(entry).match(/import '[^']+\.css'/)?.[0]).toBe("import './styles/index.css'");
   });
 
@@ -15,7 +15,8 @@ describe('cascade layers', () => {
     expect(firstRule(read('../features/map/maplibre.css'))).toBe('@layer vendor ');
     const views = readdirSync(new URL('..', import.meta.url), { recursive: true }).map(String)
       .filter(path => path.endsWith('.css') && !path.startsWith('styles/') && !path.startsWith('ui/') && path !== 'features/map/maplibre.css');
-    for (const path of ['./windgram-fixtures.css', ...views.map(path => `../${path}`)]) expect(firstRule(read(path)), path).toBe('@layer features ');
+    // The shell places the views, so its sheet sits in its own layer above theirs.
+    for (const path of ['./windgram-fixtures.css', ...views.map(path => `../${path}`)]) expect(firstRule(read(path)), path).toBe(path.startsWith('../shell/') ? '@layer shell ' : '@layer features ');
   });
 
   it('layers the Windgram package sheets in features, below utilities', () => {

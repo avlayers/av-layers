@@ -71,7 +71,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
         rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
       for (const channel of live.channels) channel.update(display);
-      live.wind?.syncHostVisibility();
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
     },
@@ -127,7 +126,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const previews = new Set(all ?? (compatible ? raster.previewReadyFrames ?? [] : []));
       const details = new Set(all ?? (compatible ? raster.detailDrawableFrames ?? raster.detailReadyFrames ?? [] : []));
       const readiness = preparedAxisReadiness(frames, previews, details, live.wind?.readyFrames() ?? null);
-      live.timeline?.setReadiness?.(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
+      live.timeline?.setReadiness(readiness.overviewReady, readiness.overviewTotal, !all && raster.viewLoading);
     },
 
     updateScale() {
@@ -153,13 +152,13 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         freshness: (ctx.intent().model === AUTO_MODEL_ID ? `${current.manifest.model} · ` : '') + formatBuildFreshness(current.manifest, current.expiresAtMs, now),
         runAge: formatRunAge(runCycle(current.manifest), now)
       });
-      // A first catalog read can say GFS publishes its outlook, which adds the regional rail's link.
+      // A first catalog read can say GFS publishes its outlook, which adds the regional model's link chip.
       void ctx.forecastSession.checkNewRun().then(read => { if (read) ops.updateTimeUi(); });
     },
 
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
-      // A rail of another model ends in a link to GFS's outlook where GFS can answer: online, its latitude band holds the
+      // Another model's Clock ends in a link to GFS's outlook where GFS can answer: online, its latitude band holds the
       // open point (else the map centre), and its build has frames past the map. A pinned run (`run=`) shows none: the
       // view would load GFS at that run.
       const lat = live.point?.at()?.lat ?? live.map?.getCenter().lat ?? NaN, [, south, , north] = MODEL_OPTIONS.find(option => option.modelId === OUTLOOK_MODEL)!.bounds;
@@ -247,7 +246,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     setUnits(units) {
       writer.intent({ units });
       ctx.startup.preferences.setUnits(units);
-      live.wind?.setUnits(units);
       ops.syncChannels();
       live.point?.relabel(units);
       ops.updateScale(); live.point?.feature.syncSelection();
@@ -270,12 +268,12 @@ export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, sign
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '', newRunState: 'offered' })); }),
     effect(() => {
       const note = shownTimeNote(view.overlay.value, view.forecast.value.timeZone);
-      untracked(() => ctx.live.timeline?.setShowing?.(note));
+      untracked(() => ctx.live.timeline?.setShowing(note));
     }),
-    // Day previews follow overview readiness, the requested layer, lift visibility and the theme.
+    // The frames to prepare follow overview readiness, the requested layer, lift visibility and the theme.
     effect(() => {
       void view.overlay.value; void view.intent.value.liftVisible; void view.intent.value.theme;
-      untracked(() => ctx.live.timeline?.refreshPreviews?.());
+      untracked(() => ctx.live.timeline?.rewarm());
     })
   ];
   signal.addEventListener('abort', () => { for (const dispose of disposers) dispose(); }, { once: true });

@@ -102,7 +102,7 @@ export function cycleLabel(build: PinnedBuild, now: PinnedBuild): string {
 export const shiftFigures = ({ now, was }: OutlookShift): string =>
   typeof now === 'number' && typeof was === 'number' ? `${was}→${now}★` : `${figure(was)}→${figure(now)}`;
 
-/** `4★ → 2★ since 06Z`: the rail chip's tooltip, after its `Outlook: less certain`. */
+/** `4★ → 2★ since 06Z`: the Clock chip's tooltip, after its `Outlook: less certain`. */
 export const shiftTitle = ({ now, was }: OutlookShift, cycle: string): string => `${figure(was)} → ${figure(now)} since ${cycle}`;
 
 /** `was 4 stars at 06Z` or `was hazard at 06Z`: the clause an accessible name ends with. */

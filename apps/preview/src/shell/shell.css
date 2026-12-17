@@ -1,0 +1,376 @@
+/*
+ * The shell: where each view sits and the shell's own controls (classes `sh-*`; the Clock's are `ck-*`). Type, motion, the edge
+ * margin and colours come from tokens.css; radii 24/14/8, one card shadow, 44 px targets.
+ */
+@layer shell {
+  .app {
+    --row-clearance: var(--dock-clearance, 150px);
+    font-size: var(--av-type-3);
+  }
+
+  /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
+  .sh-bottom { inset: auto 0 0; }
+  .sh-stack { display: flex; flex: 1 1 100%; flex-direction: column; align-items: center; min-width: 0; pointer-events: none; }
+  .sh-stack > * { pointer-events: auto; }
+  .sh-float {
+    position: absolute; inset: auto 0 100%; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px;
+    padding: 0 max(var(--av-edge), env(safe-area-inset-right)) 10px max(var(--av-edge), env(safe-area-inset-left)); pointer-events: none;
+    transition: opacity var(--av-fast) var(--av-ease), visibility 0s;
+  }
+  .sh-float > * { pointer-events: auto; }
+  .sh-tools { display: flex; flex-direction: column; gap: 8px; }
+  .distance-scale { flex: none; align-self: flex-end; margin: 0 auto 2px 0; }
+  /* A wide screen's charts, or a sideways phone's sheet, are a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
+  @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) { .sh-float { bottom: var(--av-clock-height); } }
+  @media (min-width: 761px) { .sh-bottom[data-place="detail"] .distance-scale { visibility: hidden; } }
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .sh-bottom[data-place] .distance-scale { visibility: hidden; } }
+  /* A small phone on its side has the dock where the scale would lie. */
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .distance-scale { display: none; } }
+  /* The charts take the screen: the map's own controls step aside and return with the glance. */
+  @media (max-width: 760px) {
+    .sh-bottom[data-place="detail"] :is(.sh-float, .sh-dock) { opacity: 0; visibility: hidden; transition: opacity var(--av-fast) var(--av-ease), visibility 0s var(--av-fast); }
+    .sh-bottom[data-place="detail"] .sh-dock { position: absolute; }
+  }
+  /* Offline areas is for downloading only: the foot waits, and locate stands under the right column, clear of the frame. */
+  .app[data-packs] .sh-bottom > :not(.sh-float), .app[data-packs] .sh-float > :not(.sh-tools), .app[data-packs] .sh-tools > :not(.locate) { display: none; }
+  .app[data-packs] .sh-tools { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); }
+  /* Glide draws its own picture: the Fields step aside and its panel has the route step; locate and peek stay. The scale would lie under a phone's panel. */
+  .app[data-glide] :is(.route-button, .sh-dock, .sh-clock-ramp) { display: none; }
+  @media (max-width: 760px) { .app[data-glide] .distance-scale { visibility: hidden; } }
+  /* Route takes a phone's foot, upright or on its side: locate, peek, the route switch and the wind stay, above its strip. */
+  @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
+    .app[data-route] .sh-bottom { display: flex; }
+    .app[data-route] .sh-stack { display: none; }
+    /* Clear of the sheet and of its grip's target above it. */
+    .app[data-route] .sh-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 10px); }
+    .app[data-route] .distance-scale { visibility: hidden; }
+  }
+  @media (max-width: 760px) {
+    /* The profile at full height is the view; the map's tools come back when it steps down. */
+    .app[data-route]:has(.route-strip[data-sheet="full"]) .sh-float { display: none; }
+    /* A short phone has no room for the ladder above the sheet, and a shorter one none for TOL and SFC: the switch stays. */
+    .app[data-route] .sh-wind { --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 730px, 150px)); }
+    .app[data-route] .sh-wind-end { height: clamp(0px, (100dvh - 700px) * 1000, 44px); overflow: hidden; }
+  }
+  /* On its side the planner is a 380 px panel down the left: the tools stand at the foot beside it. The scale leaves the row, so the wind column fits a 568 px screen. */
+  @media (max-height: 560px) and (orientation: landscape) {
+    .app[data-route] .sh-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
+    .app[data-route] .distance-scale { display: none; }
+    /* A short window's Help button makes room for the wind column; `?` still opens Help. */
+    .help-button { display: none; }
+  }
+  /* An upright phone's glide panel takes the foot: locate and peek stand under the model, and notices beside them. On a short screen on its side the panel has that corner, and they wait. */
+  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    .app[data-glide] .sh-tools { position: fixed; top: calc(var(--topbar-clearance, 56px) + 40px); left: max(var(--av-edge), env(safe-area-inset-left)); }
+    .app[data-glide] .toasts { left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); }
+  }
+  @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .sh-tools { display: none; } }
+  /* A wide screen's panel, however far its wing settings open, stops above locate and peek. */
+  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .app[data-glide] .glide-panel { max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - 132px); } }
+  /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
+  @media (max-width: 760px) {
+    .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; }
+    /* AGL | MSL stands at its head, off the launch the glide is drawn from. */
+    .app[data-glide] .sh-bottom .sh-ref { top: 2px; bottom: auto; }
+  }
+
+  /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
+  .sh-dock {
+    display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * 8px); margin-bottom: 8px; padding: 4px; box-sizing: border-box;
+    border-radius: 24px; background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
+  }
+  .sh-fields { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; }
+  .sh-dock-btn {
+    position: relative; display: grid; place-items: center; flex: 0 1 auto; width: 44px; min-width: 28px; height: 44px; padding: 0;
+    border: 0; border-radius: 20px; background: none; color: var(--av-text-control); cursor: pointer;
+    transition: background var(--av-fast) var(--av-ease), color var(--av-fast) var(--av-ease);
+  }
+  @media (hover: hover) { .sh-dock-btn:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
+  .sh-dock-btn[aria-pressed="true"] { background-color: var(--av-accent); color: var(--av-accent-on); }
+  /* An overlay that is on, or Layers holding the Field in view, is tinted and ringed; only a Field of the row is filled. */
+  .sh-dock > .sh-dock-btn[aria-pressed="true"] { background-color: color-mix(in srgb, var(--av-accent) 14%, transparent); color: var(--av-accent); box-shadow: inset 0 0 0 2px var(--av-accent); }
+  .sh-dock-btn:disabled { opacity: var(--av-disabled); cursor: default; }
+  /* What the model in view lacks: dimmed until chosen; chosen, it keeps its fill, hatched, so an empty map does not read as clear sky. */
+  .sh-dock-btn[data-elsewhere]:not([aria-pressed="true"]) { opacity: .5; }
+  .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .sh-dock > .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-accent) 40%, transparent) 4px 6px); }
+  .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
+  .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
+  .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
+  /* The chosen Field opens its key: a caret says so. */
+  .sh-fields > .sh-dock-btn[aria-pressed="true"]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
+  .sh-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
+  /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
+  @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } }
+  @keyframes sh-pulse { to { opacity: .35; } }
+
+  /* Wind column: Top of lift, the ladder, SFC, the switch. The pill names a rung between the ends. */
+  /* The ladder takes the height the screen has. Its width follows the text size, so a rung's label always fits. */
+  .sh-wind { --wind-track: clamp(84px, 100dvh - 580px, 150px); --wind-width: calc(22px + 1.875rem); position: relative; }
+  /* A phone's glance leaves less room: the ladder folds away and TOL, SFC and the pill remain. */
+  @media (max-width: 760px) { .sh-bottom[data-place="glance"] .sh-wind { --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 730px, 150px)); } }
+  .sh-wind-col {
+    display: flex; flex-direction: column; align-items: center; width: var(--wind-width); border-radius: 24px;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); color: var(--av-text);
+  }
+  .sh-wind-end, .sh-wind-switch { position: relative; display: grid; place-items: center; width: var(--wind-width); height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--av-text-control); cursor: pointer; }
+  /* A phone under 600 px tall has no room for the ends above an open place: the switch and the pill stay. */
+  @media (max-width: 760px) { .sh-bottom[data-place="glance"] .sh-wind-end { height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; } }
+  .sh-wind-end { z-index: 0; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
+  .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
+  .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 8px 5px; border-radius: 14px; background: var(--av-accent); }
+  /* The folded ladder's stub: the ladder in small, which opens it. It has height only while the track has none; its target reaches 44 px. */
+  .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, (60px - var(--wind-track)) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
+  .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
+  .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
+  .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
+  .sh-wind-switch[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
+  .sh-wind-track { user-select: none; position: relative; width: var(--wind-width); height: var(--wind-track); overflow: hidden; touch-action: none; cursor: ns-resize; }
+  .sh-wind-rail { position: absolute; right: 10px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
+  .sh-wind-rung { position: absolute; right: 13px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
+  .sh-wind-rung[data-major] { width: 8px; background: var(--av-text-muted); }
+  .sh-wind-rung > span { position: absolute; right: 11px; top: -6px; font-style: normal; font-size: var(--av-type-1); font-weight: 650; line-height: 12px; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .sh-wind-thumb {
+    position: absolute; right: 3.5px; bottom: calc(var(--at) * (100% - 16px)); width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
+    border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);
+    transition: bottom var(--av-fast) var(--av-ease);
+  }
+  /* Under a pressed finger the thumb and its pill keep up with it. */
+  .sh-wind:has(.sh-wind-track:active) :is(.sh-wind-thumb, .sh-wind-pill) { transition: none; }
+  .sh-wind-pill {
+    position: absolute; right: calc(100% + 6px); bottom: calc(82px + var(--at) * (var(--wind-track) - 16px)); display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 14px; white-space: nowrap;
+    transition: bottom var(--av-fast) var(--av-ease);
+    background: var(--av-surface-inverse); color: var(--av-text-inverse); font-size: var(--av-type-2); font-variant-numeric: tabular-nums; box-shadow: var(--av-shadow-raised);
+  }
+  .sh-wind-pill[hidden] { display: none; }
+  /* AGL | MSL at the column's foot, beside the wind switch and under the pill that reads in it. It stays full strength while the wind is off: the Dry top Field reads in it too. */
+  .sh-ref {
+    position: absolute; right: calc(100% + 6px); bottom: 2px; display: flex; padding: 2px; border-radius: 20px;
+    background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
+  }
+  .sh-ref button {
+    position: relative; min-width: 44px; height: 36px; padding: 0 9px; border: 0; border-radius: 18px; background: none; color: var(--av-text-muted);
+    font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .03em; cursor: pointer;
+  }
+  .sh-ref button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .sh-ref button[aria-disabled="true"] { opacity: var(--av-disabled); }
+  .sh-ref button::before { content: ""; position: absolute; inset: -4px 0; }
+  /*
+   * A wide screen's charts are 840 px across. A window under 1168 px has no map left at the column's side, so the switch stands on
+   * the column and the pill on the switch (`--narrow` is huge there and 0 px from 1168 px up); the ladder folds away unless the
+   * window is 760 px tall, so the stack clears the rail.
+   */
+  @media (min-width: 761px) {
+    /* Full screen may take all the width there is: the same stack. */
+    .sh-bottom[data-place="detail"]:has(.sh-place[data-full]) .sh-wind { --narrow: 100000px; --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 580px, 150px)); }
+    .sh-bottom[data-place="detail"] .sh-wind {
+      --narrow: max(0px, (1168px - 100vw) * 1000);
+      --wind-track: clamp(0px, max((100dvh - 760px) * 1000, (100vw - 1168px) * 1000), clamp(84px, 100dvh - 580px, 150px));
+    }
+    .sh-bottom[data-place="detail"] .sh-ref { right: max(0px, calc(100% + 6px) - var(--narrow)); bottom: max(2px, min(calc(100% + 6px), var(--narrow))); }
+    /* Under 600 px of height that stack reaches the Help button, which steps aside; `?` still opens Help. */
+    .app:has(.sh-bottom[data-place="detail"]) .help-button { max-height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
+    .sh-bottom[data-place="detail"] .sh-wind-pill {
+      right: max(0px, calc(100% + 6px) - var(--narrow));
+      bottom: max(calc(82px + var(--at) * (var(--wind-track) - 16px)), min(calc(100% + 52px), var(--narrow)));
+    }
+  }
+  /*
+   * A phone on its side has the dock at the column's foot: the switch sits above the dock's row and the pill above the switch. With a
+   * place open its sheet is there too: the switch stands on the column and the pill on the switch, as beside a narrow window's charts.
+   */
+  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) {
+    .sh-ref { bottom: 56px; }
+    .sh-wind-pill { bottom: 102px; }
+    .sh-bottom[data-place] .sh-ref { right: 0; bottom: calc(100% + 6px); }
+    .sh-bottom[data-place] .sh-wind-pill { right: 0; bottom: calc(100% + 52px); }
+  }
+  .sh-wind-pill > span { font-size: var(--av-type-1); font-weight: 650; opacity: .75; }
+  /* On with no wind to draw (unavailable, below terrain): hatched, so it never reads as calm. */
+  .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
+  .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
+  /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. */
+  @media (max-height: 560px) { .sh-wind { --wind-track: 16px; } .sh-wind-track { display: none; } .sh-wind:not([data-open]) .sh-wind-more { height: 32px; } .map-zoom { display: none; } }
+  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone. Three times the attribute: over every rule that folds it. */
+  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(60px, 100dvh - 594px, 110px); }
+  .app .sh-bottom .sh-wind[data-open] .sh-wind-end { height: 44px; }
+  .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
+
+  /* Place sheet: the glance, then the charts, one surface. */
+  .sh-place {
+    position: relative; width: min(100%, 840px); box-sizing: border-box; padding: 0 8px 6px;
+    border-radius: 24px 24px 0 0; background: var(--av-surface); color: var(--av-text); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
+    animation: sh-rise var(--av-mid) var(--av-ease);
+  }
+  .sh-place[hidden] { display: none; }
+  /* The open charts leave the map a margin narrower than the hover readout: it draws over them. */
+  .app:has(.sh-bottom[data-place="detail"]) .map-readout { z-index: var(--av-z-toast); }
+  /* A wide screen's sheet, or a phone's on its side, clears the tools and the wind column with its switch on the Clock beside it. */
+  @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
+    .sh-place { width: min(840px, 100% - 220px); }
+    /* As wide as the chart at its own shape. */
+    .sh-place[data-full] { width: fit-content; min-width: min(520px, 100% - 220px); max-width: calc(100% - 220px); }
+  }
+  /* A phone on its side has no height for charts above the Clock: they take its room and the top row's, and both return with the glance. */
+  @media (max-height: 560px) and (orientation: landscape) {
+    .sh-bottom[data-place="detail"] :is(.sh-clock, .sh-dock, .sh-float) { display: none; }
+    .app:has(.sh-bottom[data-place="detail"]) .topbar:not(:has([open])) { visibility: hidden; }
+  }
+  @keyframes sh-rise { from { transform: translateY(24px); opacity: 0; } }
+  @keyframes sh-fade { from { opacity: 0; } }
+  .sh-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+  /* Its target is its strip and the gap above it, the sheet's full width: the dock above and the head's buttons below keep theirs. */
+  .sh-grip::before { content: ""; position: absolute; inset: -8px 0 0; }
+  .sh-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
+  .point-summary {
+    position: relative; min-height: 104px; padding: 0 4px 4px;
+  }
+  .point-head-tools { margin-left: auto; }
+  .point-summary-head { height: 36px; }
+  /*
+   * A wide screen keeps the card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
+   * map, the dock and the thumbs' controls stay where they were. The sheet then holds only the charts, laid out unseen until they open.
+   */
+  @media (min-width: 761px) {
+    .point-summary {
+      position: fixed; inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
+    }
+    .sh-place { order: -1; animation-name: sh-fade; }
+    .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
+    .sh-bottom[data-place="glance"] .sh-grip { display: none; }
+    .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
+  }
+  /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
+  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; } }
+  .point-card {
+    --card-reserve: 154px;
+    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - var(--card-reserve));
+    --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
+    position: relative;
+  }
+  /* A wide screen's charts leave the dock its row under them. */
+  @media (min-width: 761px) { .point-card { --card-reserve: 222px; } }
+  /* A phone on its side gives the charts the Clock's room too; the height holds before they open, as they are drawn then. */
+  @media (max-height: 560px) and (orientation: landscape) { .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 128px); } }
+  /* Laid out unseen at its final width, so opening the charts only reveals them. */
+  .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
+  .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 100px); --av-wg-chart-max-height: max(140px, var(--card-height)); }
+  /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
+  .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; max-height: min(520px, 60dvh); }
+  /* The Clock under the sheet has the map's hour, and the chart marks its own (its hour on the axis, its days underlined on the week bar): the chart's line of text saying both would move the sheet as it came and went. */
+  @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
+  .sh-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
+  .sh-place-bar[hidden] { display: none; }
+  .sh-place-bar .windgram-bar { order: 2; }
+  .sh-place-bar:has(.av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
+  /* Under Models either half returns to the days. */
+  .sh-place:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
+  /* While the charts are open the top chrome keeps only the model: Search and Settings return with the map. */
+  @media (max-width: 760px) { .app:has(.sh-bottom[data-place="detail"]) .right-rail:not(:has([open], .site-search-panel)) { visibility: hidden; } }
+
+  /* The value under the mouse: the wind as the reticle says it, then the Field. */
+  .sh-hover-wind, .sh-hover-field { display: inline-flex; align-items: center; gap: 6px; }
+  .sh-hover-field { padding-left: 8px; border-left: 1px solid var(--av-border-inverse); }
+  .sh-hover-arrow { flex: none; fill: none; stroke: var(--swatch-bg, currentColor); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .sh-hover-wind > .tier-pill { box-sizing: border-box; min-width: 62px; text-align: center; }
+  .sh-hover-wind > .tier-pill + span { min-width: 30px; }
+
+  /* Clock: one continuous tape under a fixed needle, the read row above it, the week below. */
+  .sh-clock { position: relative; width: 100%; background: var(--av-surface); color: var(--av-text); box-shadow: 0 -1px 0 var(--av-border-subtle); }
+  /* The chosen Field's ramp along the Clock's top edge, low to high, clear of the rounded corners. */
+  .sh-clock-ramp { position: absolute; z-index: 1; inset: 0 24px auto; height: 3px; border-radius: 0 0 3px 3px; background: var(--swatch-bg, none); pointer-events: none; transition: opacity var(--av-fast) var(--av-ease); }
+  .sh-clock-ramp[data-muted] { opacity: .25; }
+  .sh-bottom:not([data-place]) .sh-clock { border-radius: 24px 24px 0 0; box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); }
+  .ck { user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+  .ck[data-off] { opacity: var(--av-disabled); pointer-events: none; }
+  .ck-read { display: flex; align-items: baseline; gap: 8px; height: 36px; padding: 6px max(var(--av-edge), env(safe-area-inset-right)) 0 max(var(--av-edge), env(safe-area-inset-left)); box-sizing: border-box; }
+  /* As wide as its longest value (`Wed 30`), so the time beside it never moves. */
+  .ck-date { min-width: 3.6em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
+  .ck-time { font-size: var(--av-type-5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
+  .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* On the narrowest phones the UTC gives way first. */
+  .ck-utc { flex: 0 1 auto; min-width: 0; }
+  /* The map still on another hour says so in place of the UTC and the stars. */
+  .ck-note { min-width: 0; }
+  .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
+  /* As wide as its longest value (`4½★`), so nothing beside it moves. */
+  .ck-stars { flex: none; min-width: 2.2em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-stars[data-hazard] { color: var(--av-hazard); }
+  .ck-now {
+    position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
+    background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
+    transition: opacity var(--av-fast) var(--av-ease);
+  }
+  .ck-now::before { content: ""; position: absolute; inset: -8px 0; }
+  /* Its room is kept, so the row never shifts. */
+  .ck-now:disabled { opacity: 0; pointer-events: none; }
+  .ck-tape { position: relative; height: 50px; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -2px; }
+  .ck[data-scrubbing] .ck-tape { cursor: grabbing; }
+  /* Hours still loading: a hairline along the tape's top grows to full and goes. */
+  .ck[data-loading] .ck-tape::after { content: ""; position: absolute; inset: 0 auto auto 0; width: calc(var(--ck-ready, 1) * 100%); height: 2px; background: var(--av-accent); opacity: .5; }
+  .ck-track { position: absolute; left: var(--ck-needle, 50%); top: 0; height: 100%; will-change: transform; }
+  .ck-day { position: absolute; top: 0; height: 100%; box-sizing: border-box; border-left: 1px solid var(--av-border-subtle); }
+  .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
+  .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
+  /* A tick at each hour (13 px, the tape's scale in clock.ts) under the ribbon. */
+  .ck-day::after { content: ""; position: absolute; inset: 31px 0 auto 1px; height: 3px; background: repeating-linear-gradient(90deg, transparent 0 12px, var(--av-text-faint) 12px 13px); opacity: .6; }
+  .app[data-glide] .ck-day::after { display: none; }
+  .ck-hour::before { content: ""; position: absolute; left: 50%; bottom: 13px; width: 1px; height: 4px; background: var(--av-text-faint); }
+  .ck-night { position: absolute; top: 17px; height: 14px; background: color-mix(in srgb, var(--av-scrim) 30%, transparent); }
+  .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
+  /* Glide's reach by hour: a bar under the ribbon for each hour of the chosen day, hatched where the glide falls short. */
+  .ck-cells { position: absolute; inset: 32px 0 auto; height: 4px; pointer-events: none; }
+  .ck-cells > .ck-cell { position: absolute; top: 0; height: 100%; }
+  .ck-ribbon[data-loading] { animation: sh-pulse 1s ease-in-out infinite alternate; }
+  .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
+  .ck-nowmark[hidden] { display: none; }
+  /* Stars that could not be read: a dashed ribbon and dashed lanes, so a blank day never reads as a poor one. */
+  .ck[data-stars="unavailable"] :is(.ck-ribbon, .ck-lane) { background: none; box-shadow: none; outline: 1px dashed var(--av-text-faint); outline-offset: -1px; }
+  .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }
+  .ck-needle { position: absolute; left: var(--ck-needle, 50%); top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--av-playhead); pointer-events: none; }
+  .ck-needle::before { content: ""; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid var(--av-playhead); border-bottom: 0; }
+  .ck-week {
+    position: relative; display: flex; gap: 4px; touch-action: none;
+    padding: 6px max(var(--av-edge), env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(var(--av-edge), env(safe-area-inset-left));
+  }
+  .ck-chip {
+    position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
+    border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; cursor: pointer;
+  }
+  /* Each day's target runs 44 px tall, from above its lane to the screen's foot. */
+  .ck-chip::before { content: ""; position: absolute; inset: -10px -2px -6px; }
+  .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
+  .ck-chip[data-outlook] .ck-lane { background-color: transparent; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
+  /* The seam to the global model: its name, no lane. */
+  .ck-chip[data-link] { flex: 0 0 auto; justify-content: flex-end; align-items: center; min-width: 40px; padding: 0 2px; color: var(--av-link); white-space: nowrap; }
+  .ck-chip[data-link] .ck-lane { display: none; }
+  .ck-chip[data-selected] { color: var(--av-text); font-weight: 800; }
+  .ck-chip[data-charted] .ck-chip-name { text-decoration: underline; text-underline-offset: 2px; }
+  .ck-chip-mark { position: absolute; right: 2px; bottom: 0; font-size: var(--av-type-1); }
+  .ck-bracket { position: absolute; top: 3px; height: 12px; box-sizing: border-box; border: 2px solid var(--av-playhead); border-radius: 5px; pointer-events: none; }
+  /* A wide screen's Clock is two rows: the read-out stands at the tape's left, and the needle a third along, so the hours ahead get the room. */
+  @media (min-width: 761px) {
+    .ck { --ck-needle: 33%; display: grid; grid-template-columns: 208px minmax(0, 1fr); }
+    .ck-read {
+      grid-row: 1 / 3; display: grid; grid-template: "date time now" auto "utc utc stars" auto / auto auto 1fr; align-content: center; align-items: baseline; gap: 6px 8px;
+      height: auto; padding-top: 0; padding-right: 12px;
+    }
+    .ck-date { grid-area: date; }
+    .ck-time { grid-area: time; }
+    .ck-now { grid-area: now; justify-self: end; }
+    .ck-utc { grid-area: utc; }
+    .ck-note { grid-row: 2; grid-column: 1 / -1; }
+    .ck-stars { grid-area: stars; justify-self: end; text-align: right; }
+    .ck-tape, .ck-week { grid-column: 2; }
+    .ck-week { padding-left: 0; }
+  }
+  /* Forced colours drop backgrounds and shadows: the needle, the now mark, the chosen day, hazards and an overlay that is on keep a shape. */
+  @media (forced-colors: active) {
+    .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
+    .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
+    .ck-hazard { border: 1px solid currentcolor; box-sizing: border-box; }
+    .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }
+}

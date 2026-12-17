@@ -1,17 +1,19 @@
 import { sunriseSunsetInRange } from '@av/solar';
-import { zoneDateKey } from '@av/client';
+import { localMs, nextDay, zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
-import { buildHourScale, localMs, nextDay, type DayLight, type HourScale } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
 import type { OutlookLabel } from './timeline-outlook';
-import type { StarPaint } from './timeline-view';
+import type { StarPaint } from './timeline-types';
 import { lruSet } from '../../platform/lru';
+
+/** A day's sunrise and sunset, in ms. */
+interface DayLight { readonly sunrise: number; readonly sunset: number }
 
 /**
  * The frames the timeline offers, grouped into local days, with the selected frame, the frame last
- * delivered to the scene, and the map centre that places each day's night caps.
+ * delivered to the scene, and the map centre that places each day's night shading.
  */
-export interface FrameWindow {
+interface FrameWindow {
   readonly frames: readonly TimelineFrame[];
   /** Each frame's valid time in ms, ascending with `frames`. */
   readonly framesMs: readonly number[];
@@ -21,8 +23,6 @@ export interface FrameWindow {
    * outlook days past the map. `tail` holds the chip's point-only frames, painted on its lane after its map frames.
    */
   readonly chips: readonly Chip[];
-  /** Bumped whenever `frames` is replaced. */
-  readonly revision: number;
   /** IANA zone the days, clocks and solar ribbon use. */
   readonly timeZone: string;
   /** Frame the track shows; leads `sceneIndex` during a gesture. */
@@ -41,7 +41,7 @@ export interface FrameWindow {
   /** Regroups days and chips; returns whether either changed. */
   syncDays(): boolean;
   /**
-   * Sets the point-only frames past the map, and whether a regional rail ends in a link to the GFS outlook; call
+   * Sets the point-only frames past the map, and whether a regional model's Clock ends in a link to the GFS outlook; call
    * `syncDays` after. The first tail or link loads the outlook code, then calls `loaded`, after which a `syncDays` adds
    * the outlook chips.
    */
@@ -50,32 +50,25 @@ export interface FrameWindow {
   outlookLabel(chip: Chip, paint: StarPaint | null): OutlookLabel;
   setTimeZone(next: string): boolean;
   setCenter(latitude: number, longitude: number): boolean;
-  /** Rounded centre used in paint cache keys. */
-  centerKey(): string;
   /** Sunrise and sunset at the centre on `day`; null when the whole day is open (polar, or no centre). */
   dayLight(day: string): DayLight | null;
-  hourScale(width: number): HourScale;
-  clearSolar(): void;
 }
-
 
 export interface Chip extends DayGroup {
   readonly outlook: boolean;
   readonly tail: readonly { readonly id: string; readonly ms: number }[];
-  /** The map ends before this day's afternoon does: its hour track links to the outlook afternoon. */
-  readonly afternoon: boolean;
-  /** A regional rail's last chip: a button that opens this day in a temporary GFS view. */
+  /** A regional model's last chip: a button that opens this day in a temporary GFS view. */
   readonly link?: boolean;
 }
 
 interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }
 
 const SOLAR_CACHE_DAYS = 24;
-/** The rail's outlook code, once a build with tail frames has loaded it. */
+/** The Clock's outlook code, once a build with tail frames has loaded it. */
 let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlookChipLabel'> | null = null;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
-  let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
+  let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '';
   let tail: readonly TimelineFrame[] = [], chips: readonly Chip[] = [], link = false;
   let timeZone = options.timeZone || 'UTC';
   let latitude = Number.isFinite(options.latitude) ? options.latitude! : Number.NaN;
@@ -88,7 +81,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     get framesMs() { return framesMs; },
     get days() { return days; },
     get chips() { return chips; },
-    get revision() { return revision; },
     get timeZone() { return timeZone; },
     selectedIndex: -1,
     sceneIndex: -1,
@@ -108,11 +100,10 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     setFrames(next) {
       frames = next.slice();
       framesMs = frames.map(frame => Date.parse(frame.validTime));
-      revision++;
     },
     syncDays() {
       const next = localDayGroups(frames, timeZone);
-      const nextChips = (tail.length || link) && outlook ? outlook.outlookChips(next, frames, tail, timeZone, link) : next.map(group => ({ ...group, outlook: false, afternoon: false, tail: [] }));
+      const nextChips = (tail.length || link) && outlook ? outlook.outlookChips(next, frames, tail, timeZone, link) : next.map(group => ({ ...group, outlook: false, tail: [] }));
       const signature = nextChips.map(chip => `${chip.day}:${chip.indices.join('.')}:${chip.outlook}:${chip.tail.length}`).join('|');
       chips = nextChips;
       if (signature === daySignature) return false;
@@ -141,7 +132,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       hasCenter = true;
       return true;
     },
-    centerKey: () => hasCenter ? `${latitude.toFixed(2)}|${longitude.toFixed(2)}` : '|',
     dayLight(day) {
       if (!hasCenter || !day) return null;
       const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${day},${timeZone}`;
@@ -154,12 +144,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
         ? { sunrise: Math.max(start, span.sunrise), sunset: Math.min(end, span.sunset) } : null;
       lruSet(lightCache, key, light, SOLAR_CACHE_DAYS);
       return light;
-    },
-    hourScale(width) {
-      const selected = win.selectedIndex >= 0 ? framesMs[win.selectedIndex] ?? null : null;
-      return buildHourScale(width, days, timeZone, win.dayLight, framesMs, selected);
-    },
-    clearSolar: () => { lightCache.clear(); }
+    }
   };
   return win;
 }

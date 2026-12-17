@@ -19,7 +19,7 @@ export interface PointCardState {
   readonly failed: boolean;
   /** The point lies wholly outside the build's coverage domain. */
   readonly outside?: boolean;
-  /** Every loaded hour's stars, for the card's day strip. */
+  /** Every loaded hour's stars, for the Clock. */
   readonly hours: readonly PointHour[];
   /** The airspace over the point this hour, while the Airspace switch is on; null otherwise. */
   readonly airspace: CardAirspace | null;
@@ -67,7 +67,7 @@ export interface PointSessionOptions {
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the windgram. */
   readonly compare?: PointCompareView;
-  /** The previous run's stars the rail reads, loaded only for a GFS build with outlook days: the Windgram marks with them. */
+  /** The previous run's stars the Clock reads, loaded only for a GFS build with outlook days: the Windgram marks with them. */
   readonly previous?: () => Promise<PreviousStarsSource | undefined> | undefined;
   readonly publish: {
     open(point: GeoPoint): void;
@@ -137,7 +137,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     const context = lastRendered?.context;
     if (context && lastRendered === progress && previousAt(context) !== shownPrevious) renderWindgram();
   };
-  /** Listens once the rail has loaded them: asked at each draw, so a later switch to GFS still finds them. */
+  /** Listens once the Clock has loaded them: asked at each draw, so a later switch to GFS still finds them. */
   const watchPrevious = (): void => {
     watching ??= options.previous?.()?.then(found => {
       if (disposed || !found) return;

@@ -37,10 +37,10 @@ it('gives Lift and every field layer a Field button glyph and hover copy', () =>
 
 it('names the model chip by the chosen model, Auto by the model it resolved to', () => {
   const build = fixtureBuild();
-  expect(modelChip('auto', null, null)).toEqual({ name: 'Auto', km: null, emblem: 'auto', auto: true });
-  expect(modelChip('auto', build, null)).toEqual({ name: 'Auto · GFS', km: formatModelResolutionKm('gfs'), emblem: 'gfs', auto: true });
-  expect(modelChip('icon-eu', build, null)).toMatchObject({ name: 'ICON-EU', emblem: 'icon-eu', auto: false });
-  expect(modelChip('auto', build, 'gfs')).toEqual({ name: 'Synthetic fixture', km: null, emblem: 'gfs', auto: false });
+  expect(modelChip('auto', null, null)).toEqual({ name: 'Auto', km: null, auto: true });
+  expect(modelChip('auto', build, null)).toEqual({ name: 'Auto · GFS', km: formatModelResolutionKm('gfs'), auto: true });
+  expect(modelChip('icon-eu', build, null)).toMatchObject({ name: 'ICON-EU', auto: false });
+  expect(modelChip('auto', build, 'gfs')).toEqual({ name: 'Synthetic fixture', km: null, auto: false });
 });
 
 it('lists Auto first, badged with its resolved grid, then every model', () => {

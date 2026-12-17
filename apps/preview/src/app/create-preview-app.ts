@@ -9,7 +9,6 @@ import { createLocationController } from '../features/location/location-controll
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
 import { installNorthCompass } from '../features/map/north-compass';
-import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import type { ChannelView, MapChannel } from '../channels/channel';
 import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
@@ -23,10 +22,11 @@ import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
 import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
-import { createCompactTimeline } from '../features/timeline/timeline-controller';
+import { createClock } from '../shell/clock';
+import { hoverHtml } from '../shell/hover';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
-import { createRailStars } from './rail-stars';
+import { createClockStars } from './clock-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork } from '../platform/connection';
 import { onNetworkChange, online } from '../platform/network';
@@ -49,12 +49,12 @@ import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
-import { installMapReticle, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
+import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
-import { singleKeysEnabled } from '../features/controls/shortcut-list';
+import { singleKeysEnabled } from '../features/controls/single-keys';
 import { apiBaseUrl, offlineFixture, type Services } from './services';
 import { reportLiftFallback } from './lift-fallback-report';
 import type { DiscoveryHandoff } from './discovery-handoff';
@@ -135,7 +135,7 @@ export function createPreviewApp(options: {
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
-    for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
+    if (!root.querySelector('#clock')) throw new Error('Missing element #clock');
     let map: maplibregl.Map;
     try { map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true }); }
     catch (error) {
@@ -168,17 +168,17 @@ export function createPreviewApp(options: {
     let sites: SitesChannel | null = null;
     let readout: MapReadout | null = null, reticle: MapReticle | null = null;
     const wind = live.wind = createWindWiring({
-      root, map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
+      map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
       raster: () => live.overlay,
       sky: () => live.sky,
       shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
-      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); },
+      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); readout?.refresh(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
-    // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
-    const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
+    // The frames to prepare are ranked again as each overview frame lands, not only when the overlay's own state changes.
+    const onPreviewsChanged = () => live.timeline?.rewarm();
     // Lift and scalar-field layers draw from numeric map-data (`services.mapSource`) on the GPU; other layers and builds without readable map-data use the palette raster.
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
@@ -294,7 +294,12 @@ export function createPreviewApp(options: {
       return storm ? { ...reading, storm } : reading;
     };
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
-    readout = installMapReadout(map, { read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards });
+    /** The wind drawn on the map at the wind column's height, or null while it is hidden or not ready for the shown hour. */
+    const windAt = (lat: number, lon: number) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null;
+    readout = installMapReadout(map, {
+      read: readShown, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking,
+      html: (reading, lat, lon) => hoverHtml(reticleParts(reading, windAt(lat, lon), ctx.intent().windHeight, ctx.intent().units, hazards, ctx.intent().reference), ctx.intent().units)
+    });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {
       // Pages answers a missing path with the app shell.
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
@@ -322,13 +327,6 @@ export function createPreviewApp(options: {
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
 
-    /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */
-    const previewCard = (index: number) => {
-      const current = ctx.build(), requested = view.overlay.value.requested, frame = current ? renderedFrames(current.manifest)[index] : undefined;
-      return current && frame && requested?.build === current && ctx.intent().liftVisible ? { build: current, layer: requested.layer, frame: frame.id } : null;
-    };
-    const geography = createPreviewGeography(map, () => ctx.intent().theme, () => live.timeline?.refreshPreviews?.(), () => ctx.intent().liftVisible);
-    ctx.lifecycle.signal.addEventListener('abort', () => geography.destroy(), { once: true });
     let preferredIndices: readonly number[] = [];
     const applyPreferred = (indices: readonly number[]) => {
       preferredIndices = indices;
@@ -341,7 +339,7 @@ export function createPreviewApp(options: {
       live.sky?.preferFrames(intent.frames);
       convergence.preferFrames(intent.frames);
     };
-    live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
+    live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
       onSelect: (index, mode = 'replace') => {
@@ -354,29 +352,17 @@ export function createPreviewApp(options: {
         live.glide?.previewHour(index);
         ops.prepareFrameIndex(index);
       },
-      // A marked chip opens where the rail read its mark, so its Windgram shows the same change.
-      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? railStars.sampled() : undefined)).catch(() => {}); },
+      // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
+      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
       onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
-      // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
+      // The hours the Clock shows, so their pictures are prepared first.
       preview: {
-        draw(index, target, width, height) {
-          const card = previewCard(index);
-          if (!card) return 'unavailable';
-          geography.drawBase(target, width, height);
-          const drawn = overlay.drawPreview(card.build, card.layer, card.frame, target, width, height);
-          if (drawn === 'ready') geography.drawLines(target, width, height);
-          return drawn;
-        },
-        key(index) {
-          const card = previewCard(index), surface = card ? overlay.previewKey(card.build, card.layer, card.frame) : null;
-          return surface === null ? null : `${card!.build.manifest.buildId}|${surface}|${ctx.intent().theme}|${geography.version}`;
-        },
         prefer(indices) { applyPreferred(indices); }
       }
     });
-    // Previews follow the view once it settles; repainting every card on each move frame costs more than it shows.
-    map.on('moveend', () => live.timeline?.refreshPreviews?.());
-    // The regional rail's link to the GFS outlook shows only online.
+    // The frames to prepare follow the view once it settles.
+    map.on('moveend', () => live.timeline?.rewarm());
+    // The regional model's link chip to the GFS outlook shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
     ctx.lifecycle.signal.addEventListener('abort', onNetworkChange(() => applyPreferred(preferredIndices)), { once: true });
 
@@ -425,7 +411,7 @@ export function createPreviewApp(options: {
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => { void commands.selectModel(model); },
       onWindgramExit: () => state.outlook?.exit?.(),
-      previous: () => railStars.previous(),
+      previous: () => clockStars.previous(),
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);
@@ -473,7 +459,7 @@ export function createPreviewApp(options: {
     live.locationController.prime();
 
     const signal = ctx.lifecycle.signal;
-    /** Steps the selection with `pick` (shared with the rail's own keys); false when there is nothing to step. */
+    /** Steps the selection with `pick` (shared with the Clock's own keys); false when there is nothing to step. */
     const stepWith = (pick: (frames: ReturnType<typeof renderedFrames>, index: number, step: number) => number, step: number) => {
       const current = ctx.build();
       if (!current || !ctx.forecastSession.ensureLive()) return false;
@@ -507,7 +493,8 @@ export function createPreviewApp(options: {
       const full = view.point.value.full ?? false;
       if (full !== wasFull) { wasFull = full; refit(); }
     }), { once: true });
-    const dock = root.querySelector('#map-controls');
+    // The Clock, not the stack that holds the card itself: the card's own height must not refit it.
+    const dock = root.querySelector('#clock-foot');
     if (dock && typeof ResizeObserver === 'function') {
       const dockWatch = new ResizeObserver(() => { if (view.point.value.full) refit(); });
       dockWatch.observe(dock);
@@ -605,41 +592,42 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', stopCredits, { once: true });
     const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
-    /** The map between the top bar and the dock; on a phone also above the Field row (when it sits low) and an open card. */
+    /** The map between the top bar and the bottom stack; on a phone also above an open card. */
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
       const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
-      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-row', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
+      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
       return { top, bottom: Math.min(box.height, ...lows) - 8 };
     };
     reticle = installMapReticle(map, {
       read: readShown, hazards,
-      wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
+      wind: windAt,
       height: () => ctx.intent().windHeight,
       reference: () => ctx.intent().reference,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
       bounds: visibleBounds
     });
+    commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
-    const railStars = createRailStars({
+    const clockStars = createClockStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
       centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),
       palette: () => bandSwatches(ctx.intent().theme),
-      apply: paint => live.timeline?.setStars?.(paint)
+      apply: paint => live.timeline?.setStars(paint)
     });
     let starsBuild: unknown = null;
     signal.addEventListener('abort', effect(() => {
       const build = ctx.build();
       void view.point.value; void ctx.intent().theme;
-      railStars.refresh();
-      if (build !== starsBuild) { starsBuild = build; railStars.settled(); }
+      clockStars.refresh();
+      if (build !== starsBuild) { starsBuild = build; clockStars.settled(); }
     }), { once: true });
     // MapLibre fires move once per rendered frame.
-    map.on('move', () => railStars.moved());
-    map.on('moveend', () => railStars.settled());
+    map.on('move', () => clockStars.moved());
+    map.on('moveend', () => clockStars.settled());
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;

@@ -2,25 +2,23 @@ import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
 import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel } from '@av/client';
 import { type ComponentType } from 'preact';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
-import { isPhoneLayout, PHONE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
-import { mapHours } from './day-strip';
-import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, DayStrip, EdgeBadge, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
-/** A press this long on an icon action names it (field-row's long press). */
+/** A press this long on an icon action names it. */
 const PRESS_MS = 400;
 
 /** Shared star toggle for the point card and Windgram heads. A pack status draws the download on the card's star. */
@@ -117,7 +115,7 @@ export function pointLaunchHref(
   });
 }
 
-/** The card for the store's point while its Windgram is closed: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
+/** The card for the store's point while its Windgram is closed: place and height; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions. */
 function Nearest({ at, model, build, frame, units, open, list }: {
   at: GeoPoint; model: string; build: string; frame: string; units: UnitSystem;
   open(point: GeoPoint & { name: string }): void; list(): void;
@@ -147,16 +145,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const glide = commands.glideFromHere;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false, outside = point.outside ?? false;
-  const [phone, setPhone] = useState(() => isPhoneLayout());
-  useLayoutEffect(() => {
-    const query = globalThis.matchMedia?.(PHONE_MEDIA);
-    if (!query) return;
-    const sync = () => setPhone(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
-  const { units, reference, theme } = intent, { timeZone } = forecast;
+  const { units, reference, theme } = intent;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
   const arrived = useRef(false);
   const destination = !!back && point.open && point.at?.lat === back.to.lat && point.at.lon === back.to.lon;
@@ -169,7 +158,6 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
   const child = forecast.build;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
-  const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
   const agl = reference === 'agl';
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
     : launchM !== undefined && dryMsl !== undefined ? aboveLaunch(dryMsl - launchM, units) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
@@ -276,7 +264,6 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         ) : elevation === null ? null : (
           <span class="point-summary-elev" data-lead="">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
         )}
-        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span><br />{cardHour(validMs, timeZone)}</>}</span>
         <span class="point-head-tools">
           {glide && (
             <button type="button" class="point-close" data-point-action="glide" aria-label="Glide" title="Glide from here" onClick={glide}>
@@ -354,9 +341,6 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
           {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}
-      {phone ? null : validMs === null || failed || outside ? <span class="point-day" aria-hidden="true" /> : (
-        <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
-      )}
     </section>
     {inspectorOpen && open && at && Inspector ? (
       <Inspector

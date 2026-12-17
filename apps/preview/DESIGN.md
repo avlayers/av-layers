@@ -17,11 +17,18 @@ both pages:
 | `base` | focus ring, element defaults, reduced motion | `styles/base.css` |
 | `ui` | primitives | `ui/<primitive>.css` |
 | `features` | one sheet beside each view, Windgram sheets | `features/**.css`, `src/app-layout.css` |
+| `shell` | where each view sits on screen, and the shell's own controls (classes `sh-*`, the Clock's `ck-*`) | `shell/shell.css`, `shell/sheets.css` (loaded with the sheets) |
 | `utilities` | single-purpose classes (`.glass`, `.sr-only`) | `styles/utilities.css` |
 
 A later layer wins regardless of specificity. A view sheet wraps itself in
 `@layer features { … }`; `@av/windgram` wraps its adopted sheets the same way.
 `!important` appears only in `base.css`.
+
+One sheet owns each fact. A view's look (its sizes, type, colours, the rows of
+its menu) lives in the sheet beside it; `shell.css` sets only where the view
+sits and how much room it gets, so no rule there repeats a property its view
+sheet sets. `features/controls/sheet-rows.css` and `key.css` hold the rows of
+the sheets and the Field's key, and load with the sheets.
 
 ## Tokens
 
@@ -32,8 +39,7 @@ sheet reads `data-chrome`. The Windgram package reads `--av-wg-*` only;
 
 Every token has a reader. Add one when a second rule needs the value: name it
 by role (`warn`), give a colour a dark value, and read it in the same change.
-A set that holds in both themes (`--av-model-*` for the model chip,
-`--av-keycap*`) says so in a comment; a lone value stays in its rule.
+A set that holds in both themes (`--av-keycap*`) says so in a comment; a lone value stays in its rule.
 Data colours (lift ramps, barb speeds, tiers) stay in their records; a view
 passes them as `--swatch-bg` and `--swatch-ink`.
 
@@ -46,8 +52,9 @@ islands write the same markup. A primitive lands with its first caller.
 |---|---|---|---|
 | Glyph | `svg.glyph` from [`ui/glyphs.ts`](src/ui/glyphs.ts) | `width`, `height` | `aria-hidden` |
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
-| Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into; the wind slider brings its own surface | `open` |
+| Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into | `open` |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
+| Sheet | `div.sh-scrim` + `section.sh-sheet[role=dialog]` > `header.sh-sheet-head` + `div.sh-sheet-body` ([`shell/sheets.tsx`](src/shell/sheets.tsx)) | `data-rail`: drops beside the right rail on a wide screen | mounted while open; focus returns to its opener |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
 in TSX, `glyphHtml('tol', { width: 11, height: 11 })` in islands. Records name
@@ -95,7 +102,8 @@ Scripts read their queries from [`platform/layout.ts`](src/platform/layout.ts).
 a press outside closes the top popover (`details.pop`) and returns focus.
 Opening a popover closes the others outside it, and a control marked
 `data-dismiss` closes the popover holding it. A layer that is no `<details>`
-(the Field hover card, the launch search) joins with `register(el, close)`.
+(a sheet, the launch search) joins with `register(el, close)`; a sheet passes
+`modal`, so the press that closes it does nothing to the map under it.
 Document `keydown` and `pointerdown` listeners live only there and in
 [`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
 planner its undo and delete keys.
@@ -113,9 +121,9 @@ with `:has([open])`. Chrome keeps clear of the right column with
   and calls `PreviewCommands`. `app.tsx` only lays the views out.
 - DOM side effects of a choice (closing its popover) belong to the dismiss
   stack.
-- Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
-  `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`, `north-compass.ts`) stay imperative where
-  per-frame cost matters. Only the first five set `innerHTML`
+- Imperative islands (`shell/clock.ts`, `map-reticle.ts`, `map-readout.ts`,
+  `route-editor.ts`, `north-compass.ts`) stay imperative where
+  per-frame cost matters. Only `map-reticle.ts`, `map-readout.ts` and `route-editor.ts` set `innerHTML`
   ([ESLint](../../eslint.config.mjs)).
 
 ## Rules

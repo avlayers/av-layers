@@ -1,0 +1,554 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Window } from 'happy-dom';
+import { createClock } from './clock';
+
+const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 13, CENTRE = 195;
+/** A week chip's press point: chips sit 50 px apart from 16 px in. */
+const chipX = (index: number) => 16 + index * 50 + 20;
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(DAY0 + 10.5 * HOUR); });
+afterEach(() => { vi.useRealTimers(); });
+
+/**
+ * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
+ * it takes the hour and echoes it through `update`.
+ */
+function world(options: { link?: boolean; hours?: number; tail?: number; lane?: number; needle?: number } = {}) {
+  const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
+  let clock = 1000, ids = 0, selected = 30, link = !!options.link, refuse = false;
+  const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
+  Object.assign(window, {
+    requestAnimationFrame: (run: (time: number) => void) => { frames.set(++ids, run); return ids; },
+    cancelAnimationFrame: (id: number) => { frames.delete(id); },
+    setTimeout: (run: () => void, ms = 0) => { timers.set(++ids, { at: clock + ms, run }); return ids; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+  });
+  Object.defineProperty(window, 'performance', { value: { now: () => clock }, configurable: true });
+  const element = window.HTMLElement.prototype as unknown as HTMLElement;
+  Object.defineProperties(element, {
+    clientWidth: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-tape') ? 390 : options.lane ?? 40; } },
+    offsetWidth: { configurable: true, get: () => 46 },
+    offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : this.classList.contains('ck-needle') ? (options.needle ?? CENTRE) - 1 : 0; } }
+  });
+  element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 50 }) as DOMRect;
+  element.setPointerCapture = () => { if (refuse) { refuse = false; throw new Error('NotFoundError'); } };
+  const host = doc.createElement('div');
+  doc.body.append(host);
+  const list = Array.from({ length: options.hours ?? 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date(DAY0 + index * HOUR).toISOString() }));
+  const calls: string[] = [], warmed: number[][] = [], opened: string[] = [], outlooked: string[] = [];
+  /** The outlook's hours past the map's last, as the app passes them once a place is open. */
+  const tail = Array.from({ length: options.tail ?? 0 }, (_, index) => ({ id: `t${index}`, validTime: new Date(DAY0 + (list.length + index) * HOUR).toISOString() }));
+  let shown: readonly { id: string; validTime: string }[] = list;
+  const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, tail, link); };
+  const timeline = createClock(host, {
+    timeZone: 'UTC',
+    onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
+    onLinkDay(day) { opened.push(day); },
+    onOutlookDay(day) { outlooked.push(day); },
+    preview: { prefer: (indices: readonly number[]) => { warmed.push([...indices]); } }
+  });
+  show(selected);
+  const tape = host.querySelector<HTMLElement>('.ck-tape')!, week = host.querySelector<HTMLElement>('.ck-week')!, track = host.querySelector<HTMLElement>('.ck-track')!;
+  const tick = (ms = 16) => {
+    clock += ms;
+    for (const [id, timer] of [...timers]) if (timer.at <= clock) { timers.delete(id); timer.run(); }
+    const due = [...frames.values()];
+    frames.clear();
+    for (const run of due) run(clock);
+  };
+  const run = (ms: number) => { for (let time = 0; time < ms; time += 16) tick(); };
+  const pointer = (target: HTMLElement, type: string, x: number, id = 1) => {
+    const event = new window.PointerEvent(type, { pointerId: id, clientX: x, button: 0, bubbles: true });
+    Object.defineProperty(event, 'timeStamp', { value: clock });
+    target.dispatchEvent(event as unknown as Event);
+  };
+  /** A drag along the tape; `hold` rests before the release, so it settles and does not coast. */
+  const drag = (from: number, to: number, steps = 12, hold = 120) => {
+    pointer(tape, 'pointerdown', from);
+    for (let step = 1; step <= steps; step++) { tick(); pointer(tape, 'pointermove', from + (to - from) * step / steps); }
+    run(hold);
+    pointer(tape, 'pointerup', to);
+  };
+  run(400);
+  calls.length = 0;
+  return {
+    host,
+    doc, window, timeline, calls, warmed, opened, outlooked, tape, week, tick, run, pointer, drag, show,
+    /** The app redraws the hour it holds with the Clock's link changed, as it does when the device goes offline. */
+    redraw: () => { link = !link; show(selected); },
+    /** The app disables the Clock on the hour it holds, as when the forecast expires. */
+    disable: () => show(selected, true),
+    /** Another run's frames arrive: the same ids a day later. */
+    nextRun: () => { shown = list.map(frame => ({ id: frame.id, validTime: new Date(Date.parse(frame.validTime) + 24 * HOUR).toISOString() })); show(selected); },
+    /** The browser refuses the next pointer capture. */
+    refuseCapture: () => { refuse = true; },
+    key: (name: string) => tape.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }) as unknown as Event),
+    wheel: (deltaY: number) => tape.dispatchEvent(Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaX: 0, deltaY }) as unknown as Event),
+    /** Hours from the first frame to the needle. */
+    needle: () => -Number(/translate3d\((-?[\d.]+)px/.exec(track.style.transform)![1]) / PX_PER_HOUR,
+    read: () => host.querySelector('.ck-time')!.textContent,
+    now: host.querySelector<HTMLButtonElement>('.ck-now')!,
+    chips: () => [...host.querySelectorAll<HTMLElement>('.ck-chip')],
+    gliding: () => frames.size,
+    selected: () => selected
+  };
+}
+
+it('shows scrubbed hours uncommitted and commits the release once', () => {
+  const clock = world();
+  clock.drag(CENTRE, CENTRE - 10 * PX_PER_HOUR);
+  clock.run(1200);
+  expect(clock.calls.slice(0, -1).every(call => call.endsWith(':none'))).toBe(true);
+  expect(clock.calls.at(-1)).toBe('40:push');
+  expect(clock.calls.filter(call => !call.endsWith(':none'))).toHaveLength(1);
+  expect([clock.selected(), clock.read(), clock.needle()]).toEqual([40, '16:00', 40]);
+});
+
+it('commits a scrub that returns to its hour as a replace, and a still tap as nothing', () => {
+  const clock = world();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (const x of [150, 100, 150, CENTRE]) { clock.tick(); clock.pointer(clock.tape, 'pointermove', x); }
+  clock.run(150);
+  clock.pointer(clock.tape, 'pointerup', CENTRE);
+  clock.run(800);
+  expect(clock.calls.at(-1)).toBe('30:replace');
+  clock.calls.length = 0;
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  clock.pointer(clock.tape, 'pointerup', CENTRE);
+  clock.run(400);
+  expect(clock.calls).toEqual([]);
+});
+
+it('commits a tapped day at the same clock time and glides there once, and a press stops the glide', () => {
+  const clock = world();
+  clock.pointer(clock.week, 'pointerdown', chipX(3));
+  clock.pointer(clock.week, 'pointerup', chipX(3));
+  expect(clock.calls).toEqual(['78:push']);
+  expect(clock.gliding()).toBe(1);
+  clock.run(64);
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  const held = clock.needle();
+  clock.run(160);
+  expect(clock.needle()).toBe(held);
+  clock.pointer(clock.tape, 'pointerup', CENTRE);
+  clock.run(1500);
+  // The tape rests on the hour it was caught at, and the map follows it there.
+  expect(clock.selected()).toBe(Math.round(held));
+  expect(clock.needle()).toBe(clock.selected());
+});
+
+it('commits a scrub back to the hour a link chip was pressed at, and each key press', async () => {
+  const clock = world({ link: true });
+  // The outlook chips load with their own code.
+  await vi.dynamicImportSettled();
+  const link = clock.chips().findIndex(chip => 'link' in chip.dataset);
+  expect(link).toBeGreaterThan(0);
+  clock.pointer(clock.week, 'pointerdown', chipX(link));
+  clock.pointer(clock.week, 'pointerup', chipX(link));
+  expect(clock.opened).toHaveLength(1);
+  // Another control moves the hour on, then the pilot scrubs back.
+  clock.show(33);
+  clock.run(700);
+  clock.drag(CENTRE, CENTRE + 3 * PX_PER_HOUR);
+  clock.run(1200);
+  expect(clock.calls.at(-1)).toBe('30:push');
+  expect([clock.selected(), clock.read()]).toEqual([30, '06:00']);
+  clock.calls.length = 0;
+  for (const key of ['ArrowRight', 'ArrowUp', 'ArrowDown']) { clock.key(key); clock.run(700); }
+  expect(clock.calls).toEqual(['31:replace', '32:replace', '31:replace']);
+});
+
+it('takes a wheel still coming to rest into the drag that follows', () => {
+  const clock = world();
+  clock.wheel(100);
+  clock.tick();
+  clock.tick();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 20; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * 8); }
+  clock.run(200);
+  expect(clock.calls.every(call => call.endsWith(':none'))).toBe(true);
+  // The finger holds the tape against a wheel.
+  const held = clock.needle();
+  clock.wheel(500);
+  clock.tick();
+  expect(clock.needle()).toBe(held);
+  clock.pointer(clock.tape, 'pointerup', CENTRE - 160);
+  clock.run(1200);
+  expect(clock.calls.filter(call => !call.endsWith(':none'))).toEqual([`${clock.selected()}:push`]);
+  expect(clock.needle()).toBe(clock.selected());
+});
+
+it('gives way to another control: its hour ends a coast and nothing more is committed', () => {
+  const clock = world();
+  clock.drag(CENTRE, 120, 5, 0);
+  clock.run(64);
+  const coasting = clock.needle();
+  clock.tick();
+  expect(clock.needle()).toBeGreaterThan(coasting);
+  clock.show(60);
+  const mark = clock.calls.length;
+  clock.run(1500);
+  expect(clock.calls.slice(mark)).toEqual([]);
+  expect([clock.needle(), clock.read()]).toEqual([60, '12:00']);
+  // The next scrub starts from that hour.
+  clock.drag(CENTRE, CENTRE + 2 * PX_PER_HOUR);
+  clock.run(1200);
+  expect(clock.calls.at(-1)).toBe('58:push');
+});
+
+it('reports a coast as a gesture to cancel, and a finished one as none', () => {
+  const clock = world();
+  clock.drag(CENTRE, 120, 5, 0);
+  clock.run(64);
+  expect(clock.timeline.cancelGesture()).toEqual({ changed: true });
+  const mark = clock.calls.length;
+  clock.run(1500);
+  expect(clock.calls.slice(mark)).toEqual([]);
+  expect(clock.needle()).toBe(clock.selected());
+  expect(clock.timeline.cancelGesture()).toBeNull();
+});
+
+it('keeps a drag through a redraw of its own hour, and commits it', () => {
+  const clock = world(), before = clock.chips()[0]!;
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 8; step++) {
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR);
+    if (step === 4) { clock.tick(); clock.redraw(); }
+  }
+  // The tape was drawn again under the finger.
+  expect(before.isConnected).toBe(false);
+  clock.run(120);
+  clock.pointer(clock.tape, 'pointerup', CENTRE - 8 * PX_PER_HOUR);
+  clock.run(1200);
+  expect(clock.calls.filter(call => !call.endsWith(':none'))).toEqual(['38:push']);
+  expect([clock.selected(), clock.needle()]).toEqual([38, 38]);
+});
+
+it('ends a held drag when another control takes the hour', () => {
+  const clock = world();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 4; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR); }
+  clock.tick();
+  clock.show(60);
+  const mark = clock.calls.length;
+  clock.pointer(clock.tape, 'pointermove', 0);
+  clock.run(700);
+  clock.pointer(clock.tape, 'pointerup', 0);
+  clock.run(700);
+  expect(clock.calls.slice(mark)).toEqual([]);
+  expect([clock.selected(), clock.needle()]).toEqual([60, 60]);
+});
+
+it.each(['disable', 'nextRun'] as const)('ends a held drag on %s, with nothing committed', change => {
+  const clock = world();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 4; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR); }
+  clock.tick();
+  clock[change]();
+  const mark = clock.calls.length;
+  clock.pointer(clock.tape, 'pointermove', 0);
+  clock.run(300);
+  clock.pointer(clock.tape, 'pointerup', 0);
+  clock.run(700);
+  expect(clock.calls.slice(mark)).toEqual([]);
+});
+
+it('starts no drag on a press the browser will not capture', () => {
+  const clock = world();
+  clock.refuseCapture();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 4; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR); }
+  clock.run(300);
+  expect([clock.calls, clock.needle()]).toEqual([[], 30]);
+  clock.drag(CENTRE, CENTRE - 2 * PX_PER_HOUR);
+  clock.run(1200);
+  expect(clock.calls.at(-1)).toBe('32:push');
+});
+
+it('holds its place when the app redraws the map\'s hour during a wheel', () => {
+  const clock = world();
+  clock.wheel(100);
+  clock.tick();
+  expect(clock.calls).toEqual(['32:none']);
+  clock.wheel(100);
+  const at = clock.needle();
+  clock.show(32);
+  clock.tick();
+  expect(clock.needle()).toBe(at);
+  clock.run(400);
+  expect(clock.calls.at(-1)).toBe('34:push');
+  expect(clock.needle()).toBe(34);
+});
+
+it('lets a key pressed after a wheel finish its own glide', () => {
+  const clock = world();
+  clock.wheel(100);
+  clock.tick();
+  clock.key('PageDown');
+  clock.run(1500);
+  expect(clock.calls.filter(call => !call.endsWith(':none'))).toEqual(['56:replace']);
+  expect(clock.needle()).toBe(56);
+});
+
+it('keeps the map\'s clock time for a day pressed while the tape glides', () => {
+  const clock = world();
+  clock.key('PageDown');
+  clock.run(64);
+  clock.pointer(clock.week, 'pointerdown', chipX(3));
+  clock.pointer(clock.week, 'pointerup', chipX(3));
+  clock.run(1500);
+  expect(clock.calls).toEqual(['54:replace', '78:push']);
+  expect(clock.needle()).toBe(78);
+});
+
+it('keeps the keyboard on a focused day across a redraw', () => {
+  const clock = world(), chip = clock.chips()[2]!;
+  chip.focus();
+  clock.redraw();
+  expect(chip.isConnected).toBe(false);
+  expect((clock.doc.activeElement as HTMLElement).dataset.day).toBe(chip.dataset.day);
+});
+
+it('warms each day at the selected clock time once the tape rests', () => {
+  const clock = world();
+  expect(clock.warmed.at(-1)).toEqual([6, 30, 54, 78, 102]);
+  clock.drag(CENTRE, CENTRE - 2 * PX_PER_HOUR);
+  const during = clock.warmed.length;
+  clock.run(1200);
+  expect(clock.warmed.length).toBeGreaterThan(during);
+  expect(clock.warmed.at(-1)).toEqual([8, 32, 56, 80, 104]);
+});
+
+it('keeps the chosen day\'s hours as the cells glide marks, one row that outlives a redraw', () => {
+  const clock = world();
+  const row = clock.host.querySelector('.ck-cells')!, indices = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')].map(cell => Number(cell.dataset.index));
+  expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => 24 + hour));
+  clock.show(6);
+  clock.run(2000);
+  expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
+  clock.redraw();
+  expect(clock.host.querySelector('.ck-cells')).toBe(row);
+  expect(indices()).toEqual(Array.from({ length: 24 }, (_, hour) => hour));
+});
+
+it('ends a drag whose release never arrived', () => {
+  const clock = world();
+  clock.pointer(clock.tape, 'pointerdown', CENTRE);
+  for (let step = 1; step <= 4; step++) {
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - step * PX_PER_HOUR);
+    // Another finger's cancel is not this drag's.
+    clock.pointer(clock.tape, 'pointercancel', 0, 2);
+  }
+  clock.run(100);
+  clock.pointer(clock.tape, 'lostpointercapture', CENTRE - 4 * PX_PER_HOUR);
+  clock.run(800);
+  expect(clock.calls.at(-1)).toBe('34:replace');
+  clock.pointer(clock.tape, 'pointermove', 0);
+  clock.run(400);
+  expect([clock.selected(), clock.needle()]).toEqual([34, 34]);
+});
+
+it('goes to the hour in progress and keeps focus when Now hides', () => {
+  const clock = world();
+  expect(clock.now.disabled).toBe(false);
+  clock.now.focus();
+  clock.now.click();
+  clock.run(1500);
+  expect(clock.calls).toEqual(['10:push']);
+  expect(clock.now.disabled).toBe(true);
+  expect(clock.doc.activeElement).toBe(clock.tape);
+});
+
+it('opens GFS from the link chip of a day the map only half covers, by pointer and by key', async () => {
+  // The map ends at 13:00 on the fifth day: that day keeps its chip and the link chip names the same day.
+  const clock = world({ link: true, hours: 110 });
+  await vi.dynamicImportSettled();
+  const chips = clock.chips(), link = chips.findIndex(chip => 'link' in chip.dataset);
+  expect(chips[link]!.dataset.day).toBe(chips[link - 1]!.dataset.day);
+  clock.pointer(clock.week, 'pointerdown', chipX(link));
+  clock.pointer(clock.week, 'pointerup', chipX(link));
+  expect(clock.opened).toEqual(['2026-06-05']);
+  chips[link]!.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
+  expect(clock.opened).toHaveLength(2);
+  expect(clock.calls.filter(call => !call.endsWith(':none'))).toEqual([]);
+  // On the day the link shares with its own chip: one tab stop, and the day's own chip is the current one.
+  clock.show(100); clock.run(700);
+  const shared = clock.chips();
+  expect(shared[link - 1]!.getAttribute('aria-current')).toBe('date');
+  expect(shared.filter(chip => chip.tabIndex === 0)).toHaveLength(1);
+  expect(shared[link]!.hasAttribute('aria-current')).toBe(false);
+});
+
+it('steps a key pressed mid-glide from the hour already chosen', () => {
+  const clock = world();
+  clock.tape.focus();
+  clock.key('PageDown');
+  clock.run(150);
+  clock.key('ArrowRight');
+  clock.run(1200);
+  expect(clock.calls).toEqual(['54:replace', '55:replace']);
+  expect(clock.selected()).toBe(55);
+  clock.calls.length = 0;
+  clock.key('PageDown'); clock.run(120); clock.key('PageDown'); clock.run(1200);
+  expect(clock.selected()).toBe(103);
+});
+
+it('takes no key, chip or focus while it is off, and says so', () => {
+  const clock = world();
+  clock.disable();
+  expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['true', -1]);
+  expect(clock.chips().every(chip => (chip as HTMLButtonElement).disabled)).toBe(true);
+  expect(clock.now.disabled).toBe(true);
+  clock.chips()[3]!.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
+  clock.key('ArrowRight');
+  clock.run(700);
+  expect(clock.calls).toEqual([]);
+  clock.show(30);
+  expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['false', 0]);
+});
+
+it('speaks the hour with its stars or hazard, and an empty run as no time', () => {
+  const clock = world();
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, 3½ stars');
+  expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('3½★');
+  clock.key('ArrowRight'); clock.run(700);
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, hazard');
+  expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('⚠');
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f31', 1]]), palette, state: 'ready' });
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, 1 star');
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
+  clock.key('ArrowRight'); clock.run(700);
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 08:00 UTC');
+  clock.timeline.setStars({ stars: new Map(), palette, state: 'loading' });
+  expect(clock.tape.getAttribute('aria-busy')).toBe('true');
+  clock.timeline.update([], null);
+  expect([clock.tape.getAttribute('aria-valuetext'), clock.tape.getAttribute('aria-valuenow'), clock.tape.getAttribute('aria-disabled')]).toEqual(['No forecast time', '0', 'true']);
+});
+
+it('names a weekday that comes round again by its date', () => {
+  const clock = world({ hours: 9 * 24 });
+  expect(clock.chips().map(chip => chip.querySelector('.ck-chip-name')!.textContent)).toEqual(['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su', '8', '9']);
+});
+
+it('marks stars that could not be read, so a blank ribbon is not a poor day', () => {
+  const clock = world();
+  clock.timeline.setStars({ stars: new Map(), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'unavailable' });
+  expect(clock.host.dataset.stars).toBe('unavailable');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, stars unavailable');
+});
+
+it('keeps Now and the now mark current on a page left open', () => {
+  const clock = world();
+  clock.show(10); clock.run(700);
+  const mark = clock.host.querySelector<HTMLElement>('.ck-nowmark')!, before = mark.style.left;
+  expect(clock.now.disabled).toBe(true);
+  vi.setSystemTime(DAY0 + 12.5 * HOUR);
+  clock.tick(61_000);
+  expect(clock.now.disabled).toBe(false);
+  expect(mark.style.left).not.toBe(before);
+  clock.now.click();
+  clock.run(700);
+  expect(clock.selected()).toBe(12);
+});
+
+it('leaves the now mark alone while the page is hidden, and catches up when it is seen', () => {
+  const clock = world();
+  clock.show(10); clock.run(700);
+  const doc = clock.window.document as unknown as Document, mark = clock.host.querySelector<HTMLElement>('.ck-nowmark')!, before = mark.style.left;
+  let hidden = true;
+  Object.defineProperty(doc, 'hidden', { get: () => hidden, configurable: true });
+  clock.tick(61_000);
+  vi.setSystemTime(DAY0 + 12.5 * HOUR);
+  clock.tick(10 * 61_000);
+  expect(mark.style.left).toBe(before);
+  hidden = false;
+  doc.dispatchEvent(new clock.window.Event('visibilitychange') as unknown as Event);
+  expect(mark.style.left).not.toBe(before);
+  expect(clock.now.disabled).toBe(false);
+});
+
+it('paints the stars of a day over its lane on the week bar, and keeps the lane under them', () => {
+  const clock = world();
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5]]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' });
+  clock.run(50);
+  const lanes = [...clock.host.querySelectorAll<HTMLElement>('.ck-lane')], painted = lanes.filter(lane => lane.style.backgroundImage);
+  expect(painted.length).toBeGreaterThan(0);
+  expect(lanes.every(lane => !lane.style.backgroundColor && !lane.style.background.includes('rgba(0, 0, 0, 0)'))).toBe(true);
+});
+
+it('shows the hairline while any hour is still on its way, and never empty', () => {
+  const clock = world();
+  clock.timeline.setReadiness(0, 10, false);
+  expect([clock.host.hasAttribute('data-loading'), clock.host.style.getPropertyValue('--ck-ready')]).toEqual([true, '0.06']);
+  clock.timeline.setReadiness(10, 10, true);
+  expect([clock.host.hasAttribute('data-loading'), clock.host.style.getPropertyValue('--ck-ready')]).toEqual([true, '1']);
+  clock.timeline.setReadiness(10, 10, false);
+  expect(clock.host.hasAttribute('data-loading')).toBe(false);
+});
+
+it('takes back a touch press that slides up off the tape', () => {
+  const clock = world();
+  const touch = (type: string, x: number, y: number) => {
+    const event = new clock.window.PointerEvent(type, { pointerId: 1, pointerType: 'touch', clientX: x, clientY: y, button: 0, bubbles: true });
+    clock.tape.dispatchEvent(event as unknown as Event);
+  };
+  touch('pointerdown', CENTRE + 5 * PX_PER_HOUR, 40);
+  touch('pointermove', CENTRE + 5 * PX_PER_HOUR + 2, 10);
+  touch('pointerup', CENTRE + 5 * PX_PER_HOUR + 2, 10);
+  clock.run(700);
+  expect([clock.calls, clock.selected()]).toEqual([[], 30]);
+});
+
+it('reads stars that are not known as unavailable only once it has been told', () => {
+  const clock = world();
+  expect(clock.host.dataset.stars).toBe('loading');
+  clock.timeline.setStars(null);
+  expect(clock.host.dataset.stars).toBe('unavailable');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, stars unavailable');
+});
+
+it('opens the day\u2019s Windgram from the outlook hours past the map\u2019s last, which the tape paints paler', async () => {
+  // The map ends at 13:00 on the fifth day; the outlook has that afternoon.
+  const clock = world({ hours: 110, tail: 6 });
+  await vi.dynamicImportSettled();
+  clock.show(109); clock.run(700);
+  clock.calls.length = 0;
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f109', 3], ['t0', 3]]), palette, state: 'ready' });
+  const ribbon = clock.host.querySelector<HTMLElement>('.ck-ribbon')!.style.background;
+  expect(ribbon).toContain('#333 ');
+  expect(ribbon).toContain('color-mix(in srgb, #333 60%, transparent)');
+  clock.pointer(clock.tape, 'pointerdown', CENTRE + 4 * PX_PER_HOUR);
+  clock.pointer(clock.tape, 'pointerup', CENTRE + 4 * PX_PER_HOUR);
+  clock.run(700);
+  expect([clock.outlooked, clock.calls, clock.selected()]).toEqual([['2026-06-05'], [], 109]);
+  // Past the outlook's last hour a tap is the tape's own: it stays on the last hour.
+  clock.pointer(clock.tape, 'pointerdown', CENTRE + 12 * PX_PER_HOUR);
+  clock.pointer(clock.tape, 'pointerup', CENTRE + 12 * PX_PER_HOUR);
+  clock.run(700);
+  expect(clock.outlooked).toHaveLength(1);
+});
+
+it('names a wide day in full, and keeps the name across a redraw', () => {
+  const clock = world({ lane: 150 });
+  const names = () => clock.chips().map(chip => chip.querySelector('.ck-chip-name')!.textContent);
+  expect(names()).toEqual(['Mon 1', 'Tue 2', 'Wed 3', 'Thu 4', 'Fri 5']);
+  // The redraw names them at once, before its frame runs.
+  clock.timeline.setStars(null);
+  expect(names()).toEqual(['Mon 1', 'Tue 2', 'Wed 3', 'Thu 4', 'Fri 5']);
+});
+
+it('reads a tap from the needle where the stylesheet stands it', () => {
+  // A wide screen's needle, a third along.
+  const clock = world({ needle: 130 });
+  clock.pointer(clock.tape, 'pointerdown', 130 + 4 * PX_PER_HOUR);
+  clock.pointer(clock.tape, 'pointerup', 130 + 4 * PX_PER_HOUR);
+  clock.run(1200);
+  expect([clock.calls.at(-1), clock.selected()]).toEqual(['34:push', 34]);
+});

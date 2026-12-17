@@ -43,9 +43,9 @@ function letterOf(event: KeyboardEvent): string | null {
 }
 
 /**
- * Keyboard shortcuts and outside-press dismissal; `SHORTCUT_LIST` names every key. Escape closes
+ * Keyboard shortcuts and outside-press dismissal; the `?` sheet (`shell/help.tsx`) names every key. Escape closes
  * the top popover, then goes back one level on the point. Single-character keys (fields, layers, units, opacity, peek, search,
- * themes, the point view) can be turned off from the `?` list; Escape, the arrows (hours) and Page
+ * themes, the point view) can be turned off from the `?` sheet; Escape, the arrows (hours) and Page
  * Up/Down (days) always work. A key whose target this view lacks says why. Closing a point opened
  * from the keyboard returns focus to where F was pressed.
  */
@@ -65,8 +65,8 @@ export function installShortcuts(options: ShortcutOptions): void {
     const popover = root.querySelector<HTMLDetailsElement>(selector);
     if (!popover) return;
     popover.open = !popover.open;
-    // The help list takes focus itself, so a stray Space cannot flip its switch.
-    if (popover.open) (popover.querySelector<HTMLElement>('.shortcut-help-body, [aria-pressed="true"], button, input') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
+    // The list takes focus on its choice, so the arrow keys start there.
+    if (popover.open) (popover.querySelector<HTMLElement>('[aria-pressed="true"], button, input') ?? popover.querySelector<HTMLElement>('summary'))?.focus();
   };
   /** Single-character shortcuts; true when the key was one. */
   const character = (event: KeyboardEvent): boolean => {
@@ -76,7 +76,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       if (input) input.focus(); else root.querySelector<HTMLElement>('#site-search-open')?.click();
       return true;
     }
-    if (key === '?') { togglePopover('#shortcut-help'); return true; }
+    if (key === '?') { root.querySelector<HTMLElement>('#help-open')?.click(); return true; }
     // The map canvas handles + and - itself while it has focus.
     if ((key === '+' || key === '=' || key === '-') && !(event.target instanceof Node && options.zoom?.owns(event.target))) {
       if (key === '-') options.zoom?.out(); else options.zoom?.in();

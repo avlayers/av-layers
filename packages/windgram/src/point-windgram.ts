@@ -191,7 +191,7 @@ function createPointWindgram(
   // Models shows the 3-day window whatever day view is kept underneath it.
   const activeMode = (): PointViewMode => comparing && supportsMultiDay ? '3d' : viewMode;
   let windowAnchorKey: string | null = initialWindowStartKey;
-  // The window opens on today, unless the hour handed in is an outlook hour (a day picked past the map on the rail).
+  // The window opens on today, unless the hour handed in is an outlook hour (a day picked past the map on the Clock).
   let keepWindowAnchor = options.frameId === null || renderedFrames(build.manifest).some(frame => frame.id === options.frameId);
   let onFrame = options.onFrame;
   let onViewModeChange = options.onViewModeChange;

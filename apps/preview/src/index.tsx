@@ -11,12 +11,10 @@ import './ui/toast.css';
 import './ui/switch.css';
 import './app-layout.css';
 import './features/controls/model-picker.css';
-import './features/controls/field-row.css';
 import './features/controls/right-rail.css';
 import './features/sites/site-search.css';
 import './features/location/location.css';
-import './features/controls/dock.css';
-import './features/controls/key.css';
+import './features/controls/map-controls.css';
 import './features/point/point-card.css';
 import './features/lift-map/reticle.css';
 
@@ -57,7 +55,8 @@ try {
   const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
   const handoff = startDiscovery(services, model, autoHint, queryRun(params), params.get('t'));
   // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
-  const [{ createPreviewApp }, { App }, firstVisit] = await Promise.all([import('./app/create-preview-app'), import('./app'),
+  const [[createPreviewApp, App], firstVisit] = await Promise.all([
+    Promise.all([import('./app/create-preview-app').then(module => module.createPreviewApp), import('./shell/app').then(module => module.App)]),
     bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
   const app = createPreviewApp({
     services, handoff, firstVisit,

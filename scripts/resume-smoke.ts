@@ -12,7 +12,7 @@ const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
 /** The UTC time the readout states, as `HH:MM`, and the readout's text. */
-const readout = (page: Page) => page.locator('#compact-timeline').innerText().then(text => ({ text: text.split('\n').slice(0, 3).join(' '), utc: /\((\d\d:\d\d) UTC(?:, [A-Z][a-z]{2} \d+)?\)/.exec(text)?.[1] }));
+const readout = (page: Page) => page.locator('#clock .ck-read').innerText().then(text => ({ text: text.replaceAll('\n', ' '), utc: /\((\d\d:\d\d) UTC(?:, [A-Z][a-z]{2} \d+)?\)/.exec(text)?.[1] }));
 const linkUtc = (page: Page) => new URL(page.url()).searchParams.get('t')?.slice(11, 16);
 /** Waits up to `ms` for `test`, polling. */
 async function eventually(test: () => Promise<boolean>, ms = 15_000): Promise<boolean> {
@@ -33,7 +33,7 @@ try {
   const second = new Date((Math.floor(data.now / 3_600_000) + 2) * 3_600_000), secondUtc = second.toISOString().slice(11, 16);
   // The map clock follows the open place's zone: Central time at the fixture's centre.
   const clock = (date: Date, minute = false) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', ...(minute ? { minute: '2-digit' } : {}), hourCycle: 'h23', timeZone: 'America/Chicago' }).format(date);
-  const secondLabel = clock(second), beforeLabel = clock(new Date(second.getTime() - 3_600_000), true);
+  const beforeLabel = clock(new Date(second.getTime() - 3_600_000), true);
   let offline = true;
   await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b|\/data-layout$/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
   const page = await context.newPage(), errors: string[] = [];
@@ -45,10 +45,7 @@ try {
   // Before the tap, the map shows the opening hour; stepping there passes through the hour before. Either may stay drawn.
   const drawn = new Set([clock(new Date(Date.parse(new URL(page.url()).searchParams.get('t') ?? '')), true), beforeLabel]);
   check('the readout shows the linked time', !!first.utc && first.utc === linkUtc(page), `${first.text} | t=${linkUtc(page)}`);
-  // The hour row labels only some hours (the selected day, wide enough cells, daylight): tap the label when it shows,
-  // else step there with the arrow key.
-  const label = page.locator('#compact-timeline').getByText(secondLabel, { exact: true });
-  if (await label.count() === 1 && await label.isVisible()) await label.tap();
+  // The Clock steps an hour with the arrow keys.
   const linkTime = () => Date.parse(new URL(page.url()).searchParams.get('t') ?? '');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // The focused map takes arrow keys as pans.
   for (let step = 0; step < 4 && linkTime() !== second.getTime(); step++) {

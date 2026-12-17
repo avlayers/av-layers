@@ -1,20 +1,20 @@
 @layer features {
 /*
- * The route strip: above the dock on a desktop, from the dock's left edge to 820 px or the right column, clear of the
- * credits' corner; above the Field row on a phone. Nothing under it moves.
+ * The route strip: over the Field dock on a wide screen, 820 px at most, between the map tools at its left and the wind column
+ * with AGL | MSL at its right; at a phone's foot. Nothing under it moves.
  */
 .route-strip {
   position: absolute; z-index: var(--av-z-chrome);
-  left: max(8px, env(safe-area-inset-left), 50% - 410px); right: max(var(--rail-inset), 50% - 410px);
+  left: max(env(safe-area-inset-left) + 68px, 50% - 410px); right: max(env(safe-area-inset-right) + 180px, 50% - 410px);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
-  padding: 0 8px;
-  border: 1px solid var(--av-border); border-radius: 13px;
-  background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
+  padding: 0 12px 4px;
+  border: 0; border-radius: 20px;
+  background: var(--av-surface-glass); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
   color: var(--av-text); font-size: 0.75rem;
 }
 .route-strip:has([open]) { z-index: var(--av-z-open); }
 @media (max-width: 760px) {
-  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); right: 8px; border-radius: 11px; }
+  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); left: max(8px, env(safe-area-inset-left)); right: 8px; padding: 0 8px 4px; border-radius: 11px; }
 }
 .route-head { display: flex; align-items: center; gap: 4px; height: 44px; }
 .route-summary {
@@ -36,7 +36,6 @@
 .route-step { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 0.66rem; font-weight: 650; }
 /* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
 .route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
-.route-tool.route-retry { flex: none; margin-right: auto; color: var(--av-text-warn); }
 /* ↻ and the dated shift action sit right after the summary, not out with the tools. */
 .route-summary:has(+ .route-retry), .route-summary:has(+ .route-shift) { flex: 0 1 auto; }
 .route-shift {
@@ -53,11 +52,9 @@
 .route-offline-dot[data-status="stopped"] { background: var(--av-text-warn); }
 .route-menu[open] > .route-tool > .route-offline-dot { background: var(--av-accent-on); }
 .route-tool::-webkit-details-marker { display: none; }
-/* Folded, the size button is the way up: it wears the accent. */
-.route-size[data-grow] { background: var(--av-accent); color: var(--av-accent-on); }
 .route-tool[data-highlight] { color: var(--av-accent); box-shadow: inset 0 0 0 1.5px var(--av-accent); background: color-mix(in srgb, var(--av-accent) 14%, transparent); }
 .route-tool[aria-pressed="true"], .route-menu[open] > .route-tool { background: var(--av-accent); color: var(--av-accent-on); }
-@media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-hover); } }
+@media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-track); } }
 .route-menu { position: relative; }
 .route-pop {
   right: 0; bottom: calc(100% + 8px);
@@ -134,43 +131,19 @@
 .route-recent-name { overflow: hidden; font: 700 0.81rem/1.15 var(--av-font-sans); white-space: nowrap; text-overflow: ellipsis; }
 .route-recent-meta { grid-column: 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); font-variant-numeric: tabular-nums; }
 .route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); }
-/* Undo top-left; close top-right, as on the app's other cards. */
-.route-top { display: flex; justify-content: space-between; height: 26px; margin: 0 -4px; }
-/* Folded, the handle between them opens the profile: the route's ground in thumbnail, its hazards in red. */
-.route-peek {
-  position: relative; display: grid; place-items: center; flex: 0 1 180px; min-width: 0; height: 22px; margin: 3px 23px 0; padding: 0;
-  border: 1.5px solid var(--av-accent); border-radius: 7px; background: var(--av-surface-subtle); color: var(--av-accent); cursor: pointer; touch-action: none;
-}
-.route-peek::before { content: ""; position: absolute; inset: 0 0 -22px; }
-.route-peek > svg:not(.route-peek-up) { width: 100%; border-radius: 0 0 6px 6px; }
-/* The chevron sits in the sky over the ground, or alone before there is a profile. */
-.route-peek-up { position: absolute; top: 2px; left: calc(50% - 5px); }
-.route-peek[data-bare] > .route-peek-up { position: static; width: 14px; height: 9px; }
-.route-peek-ground { fill: var(--av-accent); fill-opacity: 0.8; }
-.route-peek-hazard { fill: var(--av-hazard); }
-.route-peek[data-dim] > svg:not(.route-peek-up) { opacity: 0.45; transition: opacity 0.2s 0.15s; }
-@media (hover: hover) { .route-peek:hover { background: var(--av-surface-hover); } }
 .route-close { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
 .route-close::before { content: ""; position: absolute; inset: -9px -7px; }
-@media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-hover); } }
-/* Coarse-pointer and phone widths: 36×36 px visual Undo/Close padded to 44 px hit area while keeping route-head at 44 px. */
-@media (max-width: 760px), (pointer: coarse) {
-  .route-top { align-items: center; height: 36px; }
-  .route-peek { margin: 0 23px; }
-  .route-peek::before { inset: -11px 0; }
-  .route-close { width: 36px; height: 36px; }
-  .route-close::before { inset: -8px -4px 0; }
-}
+@media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-track); } }
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
   .route-chips > button { height: 36px; }
-  /* Also read by app-layout.css, which puts a hint just above the strip. */
+  /* Read by shell.css, which stands the map tools just above the sheet. */
   .app { --route-strip-foot: calc(env(safe-area-inset-bottom, 0px) + 6px); }
   /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
   [data-route] .route-strip { bottom: var(--route-strip-foot); --dock-clearance: 0px; }
-  /* The sheet stops under the right column and the credits below it, so both stay in view; 100 px is the least chart drawn. */
-  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 0px) - 242px, 200px); }
-  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 240px, 100dvh - var(--rail-clearance, 0px) - 182px)); }
+  /* The sheet leaves room above it for the map tools and for the wind switch under the right column; 100 px is the least chart drawn. */
+  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 108px) - 274px, 200px); }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 240px, 100dvh - var(--rail-clearance, 0px) - 212px)); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
@@ -182,19 +155,18 @@
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
   /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
-  .route-start { display: none; }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
-  /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
+  /* Route focus: the planner takes the screen; the bottom stack and top bar come back when it closes. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-route] :is(.map-controls, .field-row, .topbar) { display: none; }
+  [data-route] :is(.map-controls, .topbar) { display: none; }
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }
   .route-grid > .route-narrow { display: grid; }
 }
 /* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
-@media (max-width: 520px) { .route-start { display: none; } .route-tools { gap: 0; } .route-tool { min-width: 40px; } }
+@media (max-width: 520px) { .route-tools { gap: 0; } .route-tool { min-width: 40px; } }
 @media (max-width: 400px) {
   .route-distance { font-size: 0.88rem; }
   .route-summary { gap: 6px; }
@@ -252,10 +224,8 @@
 
 /* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
 .route-profile { position: relative; height: 200px; margin-top: 2px; touch-action: none; user-select: none; outline: none; }
-.route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px)); }
-@media (pointer: coarse) {
-  .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 240px)); }
-}
+/* The tallest sheet stops under the top row, so the model stays in reach. */
+.route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - var(--row-clearance, 254px) - var(--topbar-clearance, 64px) - 212px)); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
 .route-out-of-horizon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; }
@@ -297,4 +267,53 @@
 .route-mode button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
 .wave-svg { display: block; width: 100%; height: 100%; border-radius: 6px; }
 .wave-empty { display: grid; place-items: center; }
+
+/* The sheet: a grip, the answer with Undo and Close, the profile, then the tools at its foot. */
+.route-strip .route-grip { position: relative; display: grid; place-items: center; width: 100%; height: 16px; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; }
+/* The grip takes a finger from the gap above the sheet. */
+.route-strip .route-grip::before { content: ""; position: absolute; inset: -8px 0 0; }
+.route-strip .route-grip > i { width: 36px; height: 4px; border-radius: 2px; background: var(--av-surface-track); }
+.route-strip .route-head { gap: 12px; height: 40px; }
+.route-strip .route-summary { display: grid; align-content: center; gap: 2px; height: 40px; padding: 0 2px; }
+.route-strip .route-stat, .route-strip .route-when { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.route-strip .route-when { height: 14px; gap: 6px; font-size: 0.6875rem; }
+.route-strip .route-distance { font-size: 0.9375rem; line-height: 20px; }
+.route-strip .route-verdict { height: 20px; min-width: 24px; padding: 0 6px; border-radius: 6px; font-size: 0.75rem; }
+.route-strip .route-times { flex: 0 1 auto; }
+.route-strip .route-close { position: relative; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
+.route-strip .route-close::before { inset: -7px -6px; }
+.route-strip .route-close:disabled { opacity: var(--av-disabled); cursor: default; }
+/* Like the shift action, it keeps Undo and Close at the head's right end. */
+.route-strip .route-close.route-retry { margin-right: auto; color: var(--av-text-warn); }
+.route-strip .route-shift { border-radius: var(--av-radius-pill); }
+.route-strip .route-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.route-strip .route-tools { gap: 8px; margin-left: auto; }
+.route-strip .route-tool, .route-strip .route-tool.route-touch:is([data-highlight], .route-strip [aria-pressed="true"]) { min-width: 36px; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+/* A tool in use, or pointed out, keeps its own fill. */
+.route-strip .route-tool:not([aria-pressed="true"], [data-highlight], .route-menu[open] > *) { background: var(--av-surface-hover); }
+.route-strip .route-tool::before { inset: -4px; }
+.route-strip .route-mode { padding: 3px; border-radius: var(--av-radius-pill); }
+.route-strip .route-mode button { height: 30px; padding: 0 12px; border-radius: var(--av-radius-pill); font-size: 0.8125rem; }
+/* The menus: one rounded card, 44 px rows. */
+.route-strip .route-pop { min-width: 272px; padding: 8px; border: 0; border-radius: 18px; box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); }
+.route-strip .route-pop > button, .route-strip .route-pop-action, .route-strip .route-offline-toggle { min-height: 44px; border-radius: 12px; font-size: 0.8125rem; }
+.route-strip .route-row > button, .route-strip .route-chips > button { min-height: 36px; border-radius: 10px; }
+.route-strip .route-row { gap: 4px; }
+.route-strip .route-speed-mode { padding: 3px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover); }
+.route-strip .route-speed-mode > button { height: 30px; border-radius: var(--av-radius-pill); }
+.route-strip .route-speed-head > button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--av-surface-hover); }
+.route-strip .route-grid > button { border-radius: 12px; }
+.route-strip .route-pop hr, .route-strip .route-grid { border-color: var(--av-border-subtle); }
+/* The start: the day, then its hours joined as one ribbon like the Clock's, each in the colour of the route flown from it. */
+.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); }
+/* A pill with a verdict keeps its tone's fill. */
+.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill:not([data-tone="hazard"], [data-tone="warn"], [data-tone="good"]) { background: var(--av-surface-hover); }
+.route-strip .route-step-btn { padding: 0 10px; }
+.route-strip .route-hour-chips { gap: 2px; }
+/* All of the day's starts stay in view: the chips share the row. */
+.route-strip .route-hour-chip { flex: 1 0 28px; min-width: 28px; max-width: 36px; height: 30px; border-radius: 3px; }
+.route-strip .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
+.route-strip .route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
+.route-strip .route-hour-chip::before { inset: -7px -1px; }
+.route-strip .route-grid:last-child { padding-bottom: 0; border-bottom: 0; }
 }

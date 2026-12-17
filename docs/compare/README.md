@@ -44,7 +44,7 @@ OpenFreeMap.
 Governador Valadares, Brazil, Sun 13 Dec, GFS 28 km.
 
 - **Stars.** Daylight hours rated up to 5★ for paraglider thermal soaring,
-  hazards marked, on the map and in the timeline ([how](../science.md#star-rating)).
+  hazards marked, on the map and along the Clock ([how](../science.md#star-rating)).
 - **Launch fit.** ParaglidingEarth and OpenStreetMap launches with their good
   wind sectors drawn round the forecast wind, hour by hour.
 - **Any point.** Windgram, Sounding, Meteogram, and Models side by side.

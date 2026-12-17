@@ -3,7 +3,7 @@ import type { LayerId } from '@av/contracts/layers';
 import type { ChannelView } from '../channels/channel';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { LiftMapOverlay, NumericReadout } from '../features/lift-map/lift-map-overlay';
-import type { OverlayState, PreviewDraw, RasterSelection } from '../channels/overlay-state';
+import type { OverlayState, RasterSelection } from '../channels/overlay-state';
 import { emptyOverlay } from '../stores/app-store';
 import type { MapTheme } from '../themes/registry';
 
@@ -110,19 +110,6 @@ export class LiftRouter implements LiftSurface {
   /** The numeric map's value under a point, when it is the surface on screen; null otherwise. */
   readAt(lat: number, lon: number): NumericReadout | null {
     return this.target === 'lift' ? this.lift.readAt(lat, lon) : null;
-  }
-
-  drawPreview(build: PinnedBuild, layer: LayerId, frame: string, target: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number): PreviewDraw {
-    return this.surface(this.previewSurface(build, layer, frame)).drawPreview(build, layer, frame, target, width, height);
-  }
-
-  previewKey(build: PinnedBuild, layer: LayerId, frame: string): string | null {
-    return this.surface(this.previewSurface(build, layer, frame)).previewKey?.(build, layer, frame) ?? null;
-  }
-
-  /** Day previews of the selected build and layer come from the surface on screen, which has that build loaded, even for frames the other surface would draw. */
-  private previewSurface(build: PinnedBuild, layer: LayerId, frame: string): Target {
-    return this.last?.build === build && this.last.layer === layer ? this.target : this.targetFor(build, layer, frame);
   }
 
   refresh(): void { this.both(surface => surface.refresh()); }

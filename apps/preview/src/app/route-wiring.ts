@@ -3,7 +3,7 @@ import type { RoutePlannerModule, RouteSessionDeps, RouteWiring } from '../featu
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 
-/** Whether the planner is open, for the rail button. */
+/** Whether the planner is open, for the Route button. */
 export const routeOpen = signal(false);
 
 /**
