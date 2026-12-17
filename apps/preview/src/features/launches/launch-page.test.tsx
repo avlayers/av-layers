@@ -1393,7 +1393,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       expected: {
         status: 'valid' as const,
         ringHazard: true,
-        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33 (instant)',
         starsText: '2½★',
         verdictHazard: false,
         verdictLabel: 'Storm nearby'
@@ -1417,7 +1417,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       expected: {
         status: 'hazard' as const,
         ringHazard: true,
-        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33 (instant)',
         starsText: null,
         verdictHazard: true,
         verdictLabel: 'Gusts'
@@ -1429,7 +1429,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
       expected: {
         status: null,
         ringHazard: false,
-        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33 (instant)',
         starsText: null,
         verdictHazard: false,
         verdictLabel: null
@@ -1488,7 +1488,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     function expectWind(host: HTMLElement, build: PinnedBuild) {
       const east = build === icon;
       expect(host.querySelector('.rose-wedge')?.getAttribute('transform')).toBe(`rotate(${east ? 90 : 270}.0 32 32)`);
-      expect(readSurface(host).ariaLabel).toBe(east ? 'Wind from the east, 18 km/h, gusts 33 (3h max)' : 'Wind from the west, 18 km/h, gusts 33');
+      expect(readSurface(host).ariaLabel).toBe(east ? 'Wind from the east, 18 km/h, gusts 33 (3h max)' : 'Wind from the west, 18 km/h, gusts 33 (instant)');
     }
 
     const route = openCard(`?model=gfs&run=${run}&t=${validTime}&units=metric`);
@@ -1636,7 +1636,7 @@ describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
     expect(suppressed.stars).toBeNull();
     expect(suppressed.status).toBeNull();
     expect(suppressed.hazard).toBe(false);
-    expect(suppressed.ariaLabel).toBe('Wind from the west, 18 km/h, gusts 33');
+    expect(suppressed.ariaLabel).toBe('Wind from the west, 18 km/h, gusts 33 (instant)');
   });
 });
 
@@ -3209,5 +3209,73 @@ describe('LaunchPage audit cleanups (#943)', () => {
     expect(new URL(win.location.href).searchParams.get('units')).toBe('imperial');
     const mapHref = host.querySelector<HTMLAnchorElement>('a.launch-map-btn')?.getAttribute('href') ?? '';
     expect(new URL(mapHref, win.location.origin).searchParams.get('units')).toBe('imperial');
+  });
+
+  it('shows instant vs interval-max gust qualifiers on LaunchPage and omits them when gust is absent (#999)', async () => {
+    mocks.catalog.mockResolvedValue(['av-wrf', 'icon-eu', 'icon'].map(model => ({ model, available: true })));
+    const windText = () => host.querySelector('.launch-kpi .launch-kpi-val')?.textContent;
+    const dialWindow = () => host.querySelector('.rose-gust-window')?.textContent ?? null;
+    const windSeries = (b: PinnedBuild, gustMps: number | null) => ({
+      model: b.manifest.model,
+      buildId: b.manifest.buildId,
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: 1200,
+      frames: b.manifest.frames.map(frame => ({
+        ...starHour(3.5, 'climb', 0, {
+          'wind-10m-u': 5,
+          'wind-10m-v': 0,
+          ...(gustMps !== null ? { 'wind-gust-10m': gustMps } : {})
+        }),
+        id: frame.id,
+        validTime: frame.validTime,
+        intervalStart: frame.intervalStart,
+        intervalEnd: frame.intervalEnd
+      }))
+    }) as unknown as PointSeries;
+
+    const mountModel = async (build: PinnedBuild, gustMps: number | null) => {
+      render(null, host);
+      mocks.latest.mockResolvedValue(build);
+      mocks.seriesLoad.mockImplementationOnce((b: PinnedBuild | null, _fid: string | null, cb: { onProgress: (s: PointSeries, t: number, l: boolean) => void }) => {
+        if (b) cb.onProgress(windSeries(b, gustMps), b.manifest.frames.length, false);
+        return Promise.resolve();
+      });
+      mount({ route: makeRoute({ model: build.manifest.model }) });
+      await flushEffects();
+    };
+
+    // Instantaneous / parameterized gust model (av-wrf: valid-time -> gustWindowH === 0).
+    const wrf = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000013', BASE_TIME_MS + 300_000, 'av-wrf');
+    await mountModel(wrf, 9);
+    expect(windText()).toBe('W 18 G33 km/h · instant');
+    expect(dialWindow()).toBe('instant');
+
+    // 1h interval-maximum gust model (icon-eu hourly).
+    const iconEuBase = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000014', BASE_TIME_MS + 300_000, 'icon-eu');
+    const iconEu: PinnedBuild = {
+      ...iconEuBase,
+      manifest: {
+        ...iconEuBase.manifest,
+        frames: iconEuBase.manifest.frames.map(f => ({
+          ...f,
+          intervalStart: new Date(Date.parse(f.validTime) - 3_600_000).toISOString(),
+          intervalEnd: f.validTime
+        }))
+      }
+    };
+    await mountModel(iconEu, 9);
+    expect(windText()).toBe('W 18 G33 km/h · 1h max');
+    expect(dialWindow()).toBe('1h max');
+
+    // 3h interval-maximum gust model (icon 3-hourly).
+    const icon = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000015', BASE_TIME_MS + 300_000, 'icon');
+    await mountModel(icon, 9);
+    expect(windText()).toBe('W 18 G33 km/h · 3h max');
+    expect(dialWindow()).toBe('3h max');
+
+    // Absent gust omits both G… and any qualifier.
+    await mountModel(wrf, null);
+    expect(windText()).toBe('W 18 km/h');
+    expect(dialWindow()).toBeNull();
   });
 });

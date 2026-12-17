@@ -29,9 +29,10 @@ const speed = (mps: number | null, units: UnitSystem): string => mps === null ? 
 /** The dial's face once the launch gust puts launches off. */
 const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
 const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
-/** Short label for an interval-maximum gust window (`1h max`, `3h max`), or null for instantaneous gusts. */
+/** Short label for a gust's time support (`1h max`, `3h max`, or `instant`), or null when unknown. */
 export function gustWindowLabel(hours: number | null | undefined): string | null {
-  if (hours == null || !Number.isFinite(hours) || hours <= 0) return null;
+  if (hours == null || !Number.isFinite(hours) || hours < 0) return null;
+  if (hours === 0) return 'instant';
   const rounded = Math.round(hours * 10) / 10;
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
 }
