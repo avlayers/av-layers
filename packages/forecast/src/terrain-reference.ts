@@ -8,9 +8,6 @@ import { STAR_RATING_PARAMETERS as P } from '@av/soaring';
 /** Per native cell (dense, NaN where unknown): high (`ridgeM`) and low (`floorM`) fine-terrain percentiles over a disc. */
 export interface TerrainReference { readonly ridgeM: Float32Array; readonly floorM: Float32Array }
 
-/** Samples per disc axis at most; wider discs are strided. */
-const MAX_SAMPLES_PER_AXIS = 9;
-
 // Local copy: the hot loop reads it per sample, and imported bindings can be getters.
 const B: number = SAMPLE_BLOCK_SIZE, MASK_BYTES = B * B / 8;
 const BITS = Uint8Array.from({ length: 256 }, (_, v) => { let c = 0; for (let x = v; x; x &= x - 1) c++; return c; });
@@ -40,19 +37,57 @@ function offsetLookup(coverage: SparseCoverage) {
   };
 }
 
-/** Nearest-rank percentile of ascending `sorted`. */
-const percentile = (sorted: Float64Array, p: number): number => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]!;
+/** 0-based nearest-rank index for percentile `p` over `count` samples. */
+const percentileRank = (count: number, p: number): number => Math.min(count - 1, Math.max(0, Math.ceil(p * count) - 1));
+
+function swap(values: Float32Array, i: number, j: number): void {
+  const tmp = values[i]!;
+  values[i] = values[j]!;
+  values[j] = tmp;
+}
+
+/**
+ * Partitions `values[left..right]` in place (Floyd-Rivest / Hoare quickselect) so `values[k]` holds the
+ * `k`-th smallest value, with `[left..k-1] <= values[k] <= [k+1..right]`. Inputs must be finite.
+ * @internal
+ */
+export function quickselect(values: Float32Array, k: number, left = 0, right = values.length - 1): number {
+  while (right > left) {
+    if (right - left > 600) {
+      const n = right - left + 1, m = k - left + 1, z = Math.log(n), s = 0.5 * Math.exp((2 * z) / 3);
+      const sd = 0.5 * Math.sqrt((z * s * (n - s)) / n) * (m - n / 2 < 0 ? -1 : 1);
+      quickselect(values, k, Math.max(left, Math.floor(k - (m * s) / n + sd)), Math.min(right, Math.floor(k + ((n - m) * s) / n + sd)));
+    }
+    const t = values[k]!;
+    let i = left, j = right;
+    swap(values, left, k);
+    if (values[right]! > t) swap(values, left, right);
+    while (i < j) {
+      swap(values, i, j);
+      i++;
+      j--;
+      while (values[i]! < t) i++;
+      while (values[j]! > t) j--;
+    }
+    if (values[left]! === t) swap(values, left, j);
+    else { j++; swap(values, j, right); }
+    if (j <= k) left = j + 1;
+    if (k <= j) right = j - 1;
+  }
+  return values[k]!;
+}
 
 /**
  * Builds a `TerrainReference` for the native cells in `nativeIndices` from sparse fine terrain (`elevationM` and
- * `valid` in fine-coverage offset order). A cell whose disc has fine terrain over less than
- * `terrainReferenceMinimumShare` of its samples stays NaN, so the star pass falls back to model terrain.
+ * `valid` in fine-coverage offset order). Samples every fine cell within the disc radius; a cell whose disc has
+ * finite fine terrain over less than `terrainReferenceMinimumShare` of its samples stays NaN, so the star pass
+ * falls back to model terrain.
  */
 export function terrainReference(plan: WholeDomainGrid, fine: SparseCoverage, elevationM: Float32Array, valid: Uint8Array, nativeIndices: Iterable<number>, signal?: AbortSignal): TerrainReference {
   const { native, k } = plan, cells = native.width * native.height;
   const ridgeM = new Float32Array(cells).fill(NaN), floorM = new Float32Array(cells).fill(NaN);
   const geometry = prepareGridGeometry(native);
-  const values = new Float64Array(MAX_SAMPLES_PER_AXIS * MAX_SAMPLES_PER_AXIS);
+  let values = new Float32Array(512);
   const lookup = offsetLookup(fine);
   let visited = 0;
   for (const index of nativeIndices) {
@@ -61,23 +96,33 @@ export function terrainReference(plan: WholeDomainGrid, fine: SparseCoverage, el
     const point = geometry.gridToGeographic(x, y), metrics = point && geometry.rotationAndMetrics(point.lat, point.lon);
     if (!metrics || !(metrics.metersPerColumn > 0) || !(metrics.metersPerRow > 0)) continue;
     const radius = Math.max(P.terrainReferenceRadiusM, P.terrainReferenceSpacings * Math.sqrt(metrics.metersPerColumn * metrics.metersPerRow));
+    const radiusSq = radius * radius;
     const fx = metrics.metersPerColumn / k, fy = metrics.metersPerRow / k;
     const hx = Math.ceil(radius / fx), hy = Math.ceil(radius / fy);
-    const sx = Math.max(1, Math.ceil((2 * hx + 1) / MAX_SAMPLES_PER_AXIS)), sy = Math.max(1, Math.ceil((2 * hy + 1) / MAX_SAMPLES_PER_AXIS));
+    const maxSamples = (2 * hx + 1) * (2 * hy + 1);
+    if (maxSamples > values.length) values = new Float32Array(maxSamples);
     let inside = 0, count = 0;
-    for (let dy = -Math.floor(hy / sy) * sy; dy <= hy; dy += sy) {
-      for (let dx = -Math.floor(hx / sx) * sx; dx <= hx; dx += sx) {
-        if ((dx * fx) ** 2 + (dy * fy) ** 2 > radius ** 2) continue;
+    const baseX = x * k, baseY = y * k;
+    for (let dy = -hy; dy <= hy; dy++) {
+      const dyM2 = (dy * fy) ** 2;
+      if (dyM2 > radiusSq) continue;
+      const fineY = baseY + dy;
+      for (let dx = -hx; dx <= hx; dx++) {
+        if ((dx * fx) ** 2 + dyM2 > radiusSq) continue;
         inside++;
-        const offset = lookup(x * k + dx, y * k + dy);
+        const offset = lookup(baseX + dx, fineY);
         if (offset < 0 || !valid[offset]) continue;
-        values[count++] = elevationM[offset]!;
+        const elevation = elevationM[offset]!;
+        if (!Number.isFinite(elevation)) continue;
+        values[count++] = elevation;
       }
     }
     if (count === 0 || count < P.terrainReferenceMinimumShare * inside) continue;
-    const sorted = values.subarray(0, count).sort();
-    ridgeM[index] = percentile(sorted, P.terrainReferenceHighPercentile);
-    floorM[index] = percentile(sorted, P.terrainReferenceLowPercentile);
+    const highRank = percentileRank(count, P.terrainReferenceHighPercentile);
+    const lowRank = percentileRank(count, P.terrainReferenceLowPercentile);
+    const ridge = quickselect(values, highRank, 0, count - 1);
+    ridgeM[index] = ridge;
+    floorM[index] = lowRank === highRank ? ridge : quickselect(values, lowRank, 0, highRank - 1);
   }
   return { ridgeM, floorM };
 }

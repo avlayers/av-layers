@@ -111,7 +111,8 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 15 tapers both interval-max gust
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 16 evaluates the terrain reference
+ * over every fine DEM cell inside the disc without stride sampling. Version 15 tapers both interval-max gust
  * excess and convective gust allowance linearly over 24–36 km/h on raw gust, adds bit 13 (`STAR_CHECK_BOUNDARY_INCOMPLETE`)
  * for the 15 km hazard neighbourhood and bit 14 (`STAR_CHECK_HAZARD_INPUT_MISSING`) for missing CAPE/gust/rain, and
  * decouples bit 12 (`STAR_CHECK_LOW_CLOUD`) from `capF < 3` using profile+cover corroboration (including total-cover
@@ -137,7 +138,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 15;
+const STAR_RATING_METHOD_VERSION = 16;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave

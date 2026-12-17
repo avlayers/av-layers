@@ -203,9 +203,10 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
   $q = (2\min(c, h_s) + \max(c, h_s)) / 3$.
 - Cumulus adds up to +¼★ above 1,000 m; blue tops subtract up to ¼★. Strong
   thermals cap quality above 3.6 m/s (4.2 m/s flat).
-- **Relief & ridge**: 90th minus 10th fine-DEM percentiles within
-  $\max(10\ \mathrm{km}, \tfrac{3}{4}\Delta x)$ (fallback: 3×3 model terrain).
-  Mountain rules ramp in across 200–400 m relief.
+- **Relief & ridge**: 90th minus 10th fine-DEM percentiles over every cell
+  within $\max(10\ \mathrm{km}, \tfrac{3}{4}\Delta x)$ (exact full disc from
+  v16; fallback: 3×3 model terrain). Mountain rules ramp in across 200–400 m
+  relief.
 
 ### Caps (lowest names the limiting factor)
 
