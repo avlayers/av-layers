@@ -254,8 +254,9 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
     if (!product) throw new Error(`No forecast product for ${model}`);
     const wholeDomain = configuredWholeDomain(model, process.env, store);
     const started = Date.now();
-    const [{ wholeDomainPlan, loadBundledFineCoverage }, { ensureWholeDomainTerrain, TERRAIN_PREPARATION_MS }] = await Promise.all([
-      import('../apps/batch/src/whole-domain/coverage.js'), import('../apps/batch/src/whole-domain/terrain.js')
+    const [{ acquisitionSupport, wholeDomainPlan, loadBundledFineCoverage }, { ensureWholeDomainTerrain, ensureWholeDomainTerrainReference, TERRAIN_PREPARATION_MS }, { loadCoverage }, { isStarRatingLayer }] = await Promise.all([
+      import('../apps/batch/src/whole-domain/coverage.js'), import('../apps/batch/src/whole-domain/terrain.js'),
+      import('../apps/batch/src/coverage.js'), import('@av/contracts')
     ]);
     const plan = wholeDomainPlan(product);
     if (!plan) throw new Error(`No whole-domain terrain grid for ${model}`);
@@ -270,7 +271,24 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
         if (retriesLeft && retryable(error)) console.error(JSON.stringify({ phase: 'terrain-retry', model, attempt: attemptNumber, error: String(error), ...(fits() ? {} : { skipped: 'no time for another attempt' }) }));
       }
     });
-    console.log(JSON.stringify({ phase: 'terrain-ready', model, ...ref }));
+    let referenceRef: Awaited<ReturnType<typeof ensureWholeDomainTerrainReference>>;
+    if (product.layers.some(isStarRatingLayer)) {
+      const mask = await loadCoverage(product);
+      const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);
+      referenceRef = await pRetry(() => ensureWholeDomainTerrainReference({
+        storage: store,
+        plan,
+        fineCoverage: fine.mask.coverage,
+        fineCoverageDescriptor: fine.bytes,
+        fineGridHash: fine.descriptor.gridHash,
+        terrain: ref,
+        activeIndices: active,
+        signal
+      }), {
+        retries: TERRAIN_ATTEMPTS - 1, minTimeout: 0, signal, shouldRetry: ({ error }) => retryable(error) && fits()
+      });
+    }
+    console.log(JSON.stringify({ phase: 'terrain-ready', model, ...ref, ...(referenceRef ? { terrainReference: referenceRef } : {}) }));
   }, store);
 }
 

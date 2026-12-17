@@ -33,6 +33,7 @@ interface WholeDomainCapacityInput {
   fineLayers: number;
   columns: Pick<PreparedPackedTerrainColumns, 'byteLength' | 'workspaceBufferBytes' | 'workspaceObjectBudgetBytes' | 'outputBufferBytes'>;
   terrainBytes: number;
+  precomputedTerrainReference?: boolean;
   windWorkingSetBytes?: number;
 }
 
@@ -44,6 +45,7 @@ type CapacityGeometry = {
   acquisitionActive: Uint32Array;
   columns: WholeDomainCapacityInput['columns'];
   terrain?: { arrayBytes: number };
+  terrainReference?: { arrayBytes: number };
 };
 
 function partitionForecastHours(hours: readonly number[], count: number): number[][] {
@@ -98,6 +100,7 @@ export function wholeDomainCapacityInput(product: ProductDefinition, provider: P
     fine, columns: geometry.columns,
     nativeMaskBytes: dense.output.byteLength + dense.halo.byteLength + dense.tiles.byteLength,
     terrainBytes: geometry.terrain?.arrayBytes ?? fine.coverage.offsets[fine.coverage.blockIds.length]! * PREPARED_TERRAIN_CELL_BYTES,
+    ...(geometry.terrainReference ? { precomputedTerrainReference: true } : {}),
     maxLevels: provider.maxLevels, retainedGeometryFields: provider.retainedGeometryFields ?? 0,
     sourceMappingBytesPerCell: provider.sourceMappingBytesPerCell ?? 0,
     auxiliarySurfaceFields: provider.auxiliarySurfaceFields ?? 0, auxiliaryLevelFields: provider.auxiliaryLevelFields ?? 0,
@@ -119,7 +122,7 @@ export interface WholeDomainCapacity {
   /** `shardMapFrames` bounds the map frames one shard's receipt lists. */
   frames: number; mapFrames: number; shardMapFrames: number; nativeLayers: number; fineLayers: number; tiles: 0;
   nativeStoredCells: number; fineStoredCells: number; nativeSampleBytes: number; fineSampleBytes: number; profileBytes: number; numericBytes: number;
-  deriveWorkers: number; prefetchFrameCount: 0 | 1; deriveFrameCopyBytes: number; workingSet: Record<string, number>; estimatedPeakBytes: number; violations: string[];
+  deriveWorkers: number; prefetchFrameCount: 0 | 1; deriveFrameCopyBytes: number; workingSet: Record<string, number>; estimatedPeakBytes: number; terrainPhaseBytes: number; violations: string[];
 }
 
 export function admitWholeDomain(input: WholeDomainCapacityInput): WholeDomainCapacity {
@@ -138,8 +141,9 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     ...(mapFrames && windWorkingSetBytes !== undefined ? { windWorkingSetBytes } : {}) }));
   const worst = shards.reduce((max, shard) => shard.capacity.estimatedPeakBytes > max.capacity.estimatedPeakBytes ? shard : max).capacity;
   const { workingSet, estimatedPeakBytes, prefetchFrameCount, deriveWorkers, deriveFrameCopyBytes } = worst;
+  const terrainPhaseBytes = Math.max(...shards.map(shard => shard.capacity.terrainPhaseBytes));
   return { ...planned, capacity: { ...planned.capacity, shardMapFrames: Math.max(...groupShapes.map(([, mapFrames]) => mapFrames)),
-    workingSet, estimatedPeakBytes, prefetchFrameCount, deriveWorkers, deriveFrameCopyBytes,
+    workingSet, estimatedPeakBytes, terrainPhaseBytes, prefetchFrameCount, deriveWorkers, deriveFrameCopyBytes,
     violations: [...budgetViolations, ...new Set(shards.flatMap(shard => shard.shardViolations))] } };
 }
 
@@ -230,15 +234,19 @@ function planCapacity(input: WholeDomainCapacityInput) {
   const estimatedPeakBytes = Object.values(workingSet).reduce((sum, bytes) => sum + bytes, 0);
   const budgetViolations: string[] = [], shardViolations: string[] = [];
   if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) budgetViolations.push('aggregate scalar and profile bytes exceed the build budget');
-  // Star-only shards load the terrain and build the reference before acquiring any frame: a phase of its own.
-  const terrainPhaseBytes = stars && !mapFrames ? terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) + workingSet.terrainReference
-    + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve : 0;
+  // Star-only shards load only the precomputed reference when available; otherwise they load the fine DEM first.
+  const terrainPhaseBytes = stars && !mapFrames
+    ? (input.precomputedTerrainReference
+        ? Math.min(workingSet.terrainReference, ASSET_MAX_BYTES * 1.25)
+        : terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25))
+      + workingSet.terrainReference + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve
+    : 0;
   if (Math.max(estimatedPeakBytes, terrainPhaseBytes) > BUILD_BUDGETS.workingSetBytes) shardViolations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
   if (fineFields > 512 * 1024 * 1024) shardViolations.push('live fine packed fields exceed the inline budget');
   const violations = [...budgetViolations, ...shardViolations];
   const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles: 0, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, deriveWorkers, prefetchFrameCount,
     deriveFrameCopyBytes: deriveWorkers ? deriveJobCopyBytes + Math.max(0, BUILD_BUDGETS.workingSetBytes - estimatedPeakBytes) : 0,
-    workingSet, estimatedPeakBytes, violations };
+    workingSet, estimatedPeakBytes, terrainPhaseBytes, violations };
   return { capacity, layouts, profileLayout, assemblyBufferBytes: largestShard, budgetViolations, shardViolations };
 }

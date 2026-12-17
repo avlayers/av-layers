@@ -1,7 +1,8 @@
-import type { Grid, SparseCoverage } from '@av/contracts';
+import type { Grid, SparseCoverage, WholeDomainGrid } from '@av/contracts';
 import type { TerrainAsset, TerrainStorage } from '../terrain/contract.js';
 import { MAX_SPARSE_TERRAIN_BYTES, prepareSparseTerrain, type SparseTerrainOptions, type SparseTerrainRef } from '../terrain/sparse.js';
-import { loadTerrainCatalog, stageSparsePreparedTerrain } from '../terrain/staging.js';
+import { prepareTerrainReference, stageTerrainReference, type TerrainReferenceRef } from '../terrain/reference.js';
+import { loadSparsePreparedTerrain, loadTerrainCatalog, stageSparsePreparedTerrain } from '../terrain/staging.js';
 import { openTerrainSourceCache } from '../terrain/source-cache.js';
 
 /** One terrain preparation attempt's limit. */
@@ -42,5 +43,53 @@ export async function prepareWholeDomainTerrain(options: WholeDomainTerrainOptio
   console.error(JSON.stringify({ phase: 'terrain-preparation', stage: 'staging', key: ref.key }));
   await stageSparsePreparedTerrain({ ref, storage: options.storage, out: options.out, grid: options.grid,
     coverage: options.coverage, coverageDescriptor: options.coverageDescriptor, signal });
+  return ref;
+}
+
+interface EnsureWholeDomainTerrainReferenceInput {
+  storage: TerrainStorage;
+  plan: WholeDomainGrid;
+  fineCoverage: SparseCoverage;
+  fineCoverageDescriptor: Uint8Array;
+  fineGridHash: string;
+  terrain: SparseTerrainRef;
+  activeIndices: Uint32Array;
+  cacheOnly?: boolean;
+  signal?: AbortSignal;
+  readFineTerrain?: () => Promise<{ elevationM: Float32Array; valid: Uint8Array }>;
+}
+
+/** Prepare or verify the reusable precomputed `terrainReference` asset independently of a forecast cycle. */
+export async function ensureWholeDomainTerrainReference(options: EnsureWholeDomainTerrainReferenceInput): Promise<TerrainReferenceRef | undefined> {
+  const deadline = AbortSignal.timeout(TERRAIN_PREPARATION_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  return prepareTerrainReference({ ...options, signal });
+}
+
+export async function prepareWholeDomainTerrainReference(
+  options: EnsureWholeDomainTerrainReferenceInput & { out: string }
+): Promise<TerrainReferenceRef | undefined> {
+  const deadline = AbortSignal.timeout(TERRAIN_PREPARATION_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const readFineTerrain = options.readFineTerrain ?? (() => loadSparsePreparedTerrain({
+    ref: options.terrain,
+    out: options.out,
+    grid: options.plan.fine,
+    coverage: options.fineCoverage,
+    coverageDescriptor: options.fineCoverageDescriptor,
+    signal
+  }));
+  const ref = await prepareTerrainReference({ ...options, readFineTerrain, signal });
+  if (!ref) return undefined;
+  await stageTerrainReference({
+    ref,
+    storage: options.storage,
+    out: options.out,
+    plan: options.plan,
+    fineGridHash: options.fineGridHash,
+    terrain: options.terrain,
+    activeIndices: options.activeIndices,
+    signal
+  });
   return ref;
 }
