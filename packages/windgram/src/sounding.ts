@@ -3,7 +3,7 @@
 
 import { formatNumber } from '@av/client';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
-import { PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING } from '@av/contracts/wind-data';
 import { windFromComponents } from '@av/soaring';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { DRY_LAPSE, parcelLclM, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
@@ -78,8 +78,8 @@ export function renderSounding(input: SoundingInput): Sounding {
   const columns = input.hours.map(hour => ({ hour, column: soundingColumn(hour) }));
   const drawable = columns.filter((c): c is { hour: PublishedForecastHour; column: SoundingColumn } => c.column !== null);
   const selected = columns[input.index]?.column ?? null;
-  // The map's bolt at the point (`storm-level` 2 or 3), as the Windgram draws it.
-  const storm = (input.hours[input.index]?.stormLevel ?? 0) >= PRECIP_STORM;
+  // The map's bolt at the point (`storm-level` 1, 2 or 3), as the Windgram draws it.
+  const storm = (input.hours[input.index]?.stormLevel ?? 0) >= PRECIP_DRY_LIGHTNING;
   const valleyCeiling = selected?.belowGroundBridgeExceeded ?? false;
   const frame = (body: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}${storm ? ', storm' : ''}${valleyCeiling ? ', valley ceiling' : ''}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;

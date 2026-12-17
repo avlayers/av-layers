@@ -14,20 +14,21 @@ it.each(index)('classifies the retained writer $file', entry => {
   };
   const manifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const build = classify(manifest, { ...getProduct(corpus.model)!, ...corpus.product }), writer = WRITERS[entry.sourceRevision.slice(0, 8)]!;
-  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyCloudSupport: true, liftRaster: true });
+  expect(build).toMatchObject({ star: writer, stormLevel: true, legacyStormLevel: 'v1', legacyCloudSupport: true, liftRaster: true });
 });
 
-const build = (model: string, buildId: string, uses: { star?: string; liftRaster?: boolean; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
+const build = (model: string, buildId: string, uses: { star?: string; legacyStormLevel?: 'v1'; liftRaster?: boolean; stormLevel?: boolean; expiresAt?: string; packsUntil?: string }) => ({
   model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
   legacyCloudSupport: false, liftRaster: false, stormLevel: true, ...uses
 });
 
 it('dates each capability by the builds that still use it', () => {
   const rows = Object.fromEntries(matrix([
-    build('gfs', '1', { star: 'v9', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
+    build('gfs', '1', { star: 'v9', legacyStormLevel: 'v1', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
     build('icon', '1', { star: 'v7' }), build('icon', '3', { star: 'v7' }), build('icon', '4', {})
   ], 6).map(row => [row.id, row]));
   expect(rows['earlier cloud support caveat']).toMatchObject({ builds: 0, until: null });
+  expect(rows['storm-level v1 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z', device: false });
   // The API reads a legacy star build until it expires; each variant is dated on its own.
   expect(rows['star v9 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
   expect(rows['star v7 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
@@ -107,7 +108,7 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
   const rawManifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const fixtureManifest = {
     ...rawManifest,
-    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v9', legacyLiftDelivery: true })
+    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v9', legacyStormLevel: 'v1', legacyLiftDelivery: true })
   };
 
   const requested: string[] = [];

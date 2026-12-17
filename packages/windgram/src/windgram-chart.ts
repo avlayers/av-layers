@@ -1,6 +1,6 @@
 import { outlookDayName } from '@av/client';
 import { cappedPeakNetClimbMps, climbBandForNet, displayedWindSpeed } from '@av/contracts/units';
-import { PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING } from '@av/contracts/wind-data';
 import { cloudDrawing, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import {
@@ -53,10 +53,10 @@ function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; la
 /** The storm bolt's height in the sky strip, chart units. */
 const STORM_BOLT = 10;
 
-/** The x of each shown hour where the map draws a bolt at the point (`storm-level` 2 or 3, alike). */
+/** The x of each shown hour where the map draws a bolt at the point (`storm-level` 1, 2 or 3, alike). */
 const stormHourXs = (view: WindgramView) =>
   [...(view.dayPanels?.length ? visiblePanelHourIndices(view.dayPanels, view.hours) : view.hours.keys())]
-    .filter(i => (view.sourceHours[i]?.stormLevel ?? 0) >= PRECIP_STORM).map(i => view.hours[i]!.x);
+    .filter(i => (view.sourceHours[i]?.stormLevel ?? 0) >= PRECIP_DRY_LIGHTNING).map(i => view.hours[i]!.x);
 
 const majorTick = (label: string) => Number(label.replace(/[^\d.-]/g, '')) % 1000 === 0;
 

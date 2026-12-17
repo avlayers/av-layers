@@ -151,7 +151,7 @@ describe('native method metadata', () => {
     expect(method && [method.id, method.requiredInputs, method.outputs, method.spatialSupport])
       .toEqual(bands ? ['native-cloud-bands-v1', ['cloudMidPct', 'cloudHighPct'], ['cloud-cover-mid', 'cloud-cover-high'], 'column'] : undefined);
     const level = descriptors.methods[descriptors.layers['storm-level']!.methodId]!;
-    expect([level.id, level.requiredInputs, Object.keys(level.inputs)]).toEqual(['native-storm-level-v1', storm, storm]);
+    expect([level.id, level.requiredInputs, Object.keys(level.inputs)]).toEqual(['native-storm-level-v2', storm, storm]);
     for (const layer of ['thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const) {
       const method = descriptors.methods[descriptors.layers[layer]!.methodId]!;
       expect(method.requiredInputs).toContain(pressure);

@@ -1,5 +1,5 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
@@ -147,9 +147,9 @@ const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
-/** A storm level in the map key's words: "Storm", "Storm, model lightning" at level 3, or null below a bolt. */
+/** A storm level in the map key's words: "Dry lightning" at level 1, "Storm" at level 2, "Storm, model lightning" at level 3, or null below a bolt. */
 export const stormWord = (level: number | null): string | null =>
-  (level ?? 0) < PRECIP_STORM ? null : level! >= PRECIP_LIGHTNING ? 'Storm, model lightning' : 'Storm';
+  (level ?? 0) < PRECIP_DRY_LIGHTNING ? null : level! >= PRECIP_LIGHTNING ? 'Storm, model lightning' : level! >= PRECIP_STORM ? 'Storm' : 'Dry lightning';
 
 /** The hour's stars and what limits them, or the hazard, then storm, unstable and rain warnings. */
 function starText(hour: HourAssessment): string {

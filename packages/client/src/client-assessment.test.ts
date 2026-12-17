@@ -4,6 +4,7 @@ import { fixtureBuild } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import type { PinnedBuild } from './client-types';
 import { assessHour, boltLevel, checkedHour, hourStars } from './client-assessment';
+import { stormWord } from './client-view';
 
 const build = fixtureBuild({ layers: ['usable-lift-msl', 'star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'] });
 /** The same build as a star method v8 writer publishes it. */
@@ -42,6 +43,13 @@ it('reads the star cell, its limit and the hazards, storm first', () => {
   expect(assessHour(starHour('hazard', 'storm', STAR_FLAG_STORM, { 'storm-level': 0 }), v7).hazards).toEqual([{ id: 'storm', level: null }]);
   expect(boltLevel(assessHour(starHour(0, 'night', 0, { 'storm-level': 2 }), v7))).toBe(2);
   expect(boltLevel(assessHour(starHour('hazard', 'storm', 0, { 'storm-level': 0 }), v7))).toBeNull();
+  // Level 1 (dry lightning) surfaces as a storm hazard even when rain is 0.
+  const dryLightning = assessHour(starHour('hazard', 'storm', STAR_FLAG_STORM, { 'precip-rate': 0, 'storm-level': 1 }), v13);
+  expect(dryLightning.stormLevel).toEqual({ kind: 'level', level: 1 });
+  expect(dryLightning.hazards).toEqual([{ id: 'storm', level: 1 }]);
+  expect(boltLevel(dryLightning)).toBe(1);
+  expect(checkedHour(dryLightning)).toBe('warning');
+  expect(stormWord(1)).toBe('Dry lightning');
 });
 
 it('makes a ring hour a storm-ring hazard and keeps a storm or showers cell from naming its own ring', () => {

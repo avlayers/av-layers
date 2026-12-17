@@ -66,7 +66,7 @@ export interface PublishedForecastHour {
   readonly precipWindowH?: number | null;
   /** True when the fine DEM lies >1,000 m below donor terrain and lift reverts to donor clearance. */
   readonly belowGroundBridgeExceeded?: boolean;
-  /** The map's bolt at the point (`boltLevel`: 2 or 3); null or absent without one. */
+  /** The map's bolt at the point (`boltLevel`: 1, 2 or 3); null or absent without one. */
   readonly stormLevel?: number | null;
 }
 

@@ -327,6 +327,13 @@ export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pic
   rainMmPerHour >= B.rainMmPerHour && capeNearJkg >= (model.convectionResolving ? B.resolvingCapeJkg : B.parameterisedCapeJkg);
 
 /**
+ * Dry lightning at any hour (models with `lightningThreat`, e.g. RRFS): rain below `rainMmPerHour`, model lightning
+ * within `lightningRadiusM` at least `dryLtngMinimum`, and largest bolt CAPE within `capeRadiusM` at least `dryCapeJkg`.
+ */
+export const dryLightningBolt = (rainMmPerHour: number, ltngNear: number, capeNearJkg: number): boolean =>
+  rainMmPerHour < B.rainMmPerHour && ltngNear >= B.dryLtngMinimum && capeNearJkg >= B.dryCapeJkg;
+
+/**
  * Completes a column with its rain (the neighbourhood maximum on convection-resolving models;
  * null when missing), storms around it (`near` 2 within the dilation radius, 1 within the ring) and whether the cell
  * holds a storm bolt (`stormBolt`), which is its storm at every hour.

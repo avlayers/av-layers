@@ -17,7 +17,7 @@ it.each(['gfs', 'icon', 'hrdps'].flatMap(modelId => LEGACY_STARS.map(generation 
     expect({ layers: { 'star-rating': descriptors.layers['star-rating'], 'star-rating-reason': descriptors.layers['star-rating-reason'] }, method: descriptors.methods[methodId] })
       .toEqual(publishedStar(generation)[modelId]);
     expect(createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!).layers['star-rating']!.methodId)
-      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v16`);
+      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v17`);
   });
 
 it('describes today\'s method apart from every earlier generation', () => {
@@ -77,6 +77,15 @@ it('gives the storm level the most-unstable CAPE and lightning inputs each produ
   expect(inputs('gfs')).toEqual({ precipitationMmPerHour: 'interval-mean', capeJkg: 'valid-time', capeMostUnstableJkg: 'valid-time' });
   expect(inputs('rrfs')).toEqual({ precipitationMmPerHour: 'interval-mean', capeJkg: 'valid-time', capeMostUnstableJkg: 'valid-time', lightningThreat: 'interval-maximum' });
   for (const model of ['icon', 'icon-eu', 'hrdps', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']) expect(Object.keys(inputs(model))).toEqual(['precipitationMmPerHour', 'capeJkg']);
+  const rrfsCurrent = createWholeDomainDescriptors(getProduct('rrfs')!);
+  expect(rrfsCurrent.layers['storm-level']!.methodId).toBe('native-storm-level-v2');
+  expect(rrfsCurrent.methods['native-storm-level-v2']!.parameters).toMatchObject({ dryLtngMinimum: 0.015, dryCapeJkg: 400 });
+  expect(rrfsCurrent.methods[rrfsCurrent.layers['star-rating']!.methodId]!.requiredInputs).toContain('lightningThreat');
+  const rrfsLegacy = createWholeDomainDescriptors(getProduct('rrfs')!, { legacyStar: 'v16', legacyStormLevel: 'v1' });
+  expect(rrfsLegacy.layers['storm-level']!.methodId).toBe('native-storm-level-v1');
+  expect(rrfsLegacy.methods['native-storm-level-v1']!.parameters).not.toHaveProperty('dryLtngMinimum');
+  expect(rrfsLegacy.methods['native-storm-level-v1']!.parameters).not.toHaveProperty('dryCapeJkg');
+  expect(rrfsLegacy.methods[rrfsLegacy.layers['star-rating']!.methodId]!.requiredInputs).not.toContain('lightningThreat');
 });
 
 it('admits a build published before the storm level against today\'s descriptors', () => {

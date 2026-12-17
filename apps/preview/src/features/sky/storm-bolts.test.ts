@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { FieldMosaic } from '@av/client';
 import { BOLT_POINTS as WINDGRAM_BOLT } from '@av/windgram/glyphs';
 import { BOLT_POINTS } from './bolt-shape';
@@ -25,11 +25,15 @@ describe('stormCandidates', () => {
     const bolts = stormCandidates(mosaic(1, 100, 10, { 3: [250, STORM], 12: [80, STORM | 2], 7: [10, STORM], 5: [400, 0] }), grid, geometry, everywhere);
     // A native cell with no rain of its own (unavailable, or under 0.15 mm/h) gets no bolt.
     expect(bolts.candidates).toEqual([{ lon: -180 + 103 / 4, lat: -90 + 400 / 4, rate: 2.5, id: 400 * 1440 + 103, level: PRECIP_STORM }]);
-    // Level 3 (model lightning) is a storm and keeps its level; level 1 (risk) is not.
-    const lightning = stormCandidates(mosaic(1, 100, 10, { 3: [250, PRECIP_LIGHTNING << PRECIP_STORM_SHIFT], 4: [250, 1 << PRECIP_STORM_SHIFT] }), grid, geometry, everywhere);
-    expect(lightning.candidates.map(c => [c.id, c.level])).toEqual([[400 * 1440 + 103, PRECIP_LIGHTNING]]);
-    const coarse = stormCandidates(mosaic(2, 50, 10, { 12: [0, STORM | 2] }, 200), grid, geometry, everywhere);
-    expect(coarse.candidates.map(c => c.rate)).toEqual([0]);
+    // Level 3 (model lightning) and level 1 (dry lightning) are storms and keep their levels; level 1 renders even when rain = 0 at stride = 1.
+    const lightning = stormCandidates(mosaic(1, 100, 10, { 3: [250, PRECIP_LIGHTNING << PRECIP_STORM_SHIFT], 4: [0, PRECIP_DRY_LIGHTNING << PRECIP_STORM_SHIFT] }), grid, geometry, everywhere);
+    expect(lightning.candidates.map(c => [c.id, c.level, c.rate])).toEqual([
+      [400 * 1440 + 103, PRECIP_LIGHTNING, 2.5],
+      [400 * 1440 + 104, PRECIP_DRY_LIGHTNING, 0]
+    ]);
+    expect(lightning.levelAt(-90 + 400 / 4, -180 + 104 / 4)).toBe(PRECIP_DRY_LIGHTNING);
+    const coarse = stormCandidates(mosaic(2, 50, 10, { 12: [0, STORM | 2], 14: [0, PRECIP_DRY_LIGHTNING << PRECIP_STORM_SHIFT] }, 200), grid, geometry, everywhere);
+    expect(coarse.candidates.map(c => [c.rate, c.level])).toEqual([[0, PRECIP_STORM], [0, PRECIP_DRY_LIGHTNING]]);
     // Two grid lengths of 28 km exceed the 12 km floor.
     expect(bolts.floorM).toBeCloseTo(2 * 0.25 * Math.PI / 180 * 6371000, -2);
   });

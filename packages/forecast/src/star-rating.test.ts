@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts';
 import { PRODUCTS } from '@av/contracts/models';
-import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '~tests/science-fixtures.js';
 import { decodeStarReason, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
@@ -287,10 +287,56 @@ describe('star rating pass', () => {
       return storm(resolving).storm![0];
     };
     expect([level(Math.fround(0.01)), level(0.02), level(0.004), level(0)]).toEqual([PRECIP_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_STORM]);
-    expect([level(0.02, 1), level(0.02, 2), level(0.02, 0, 0), level(0.02, 0, 1, true)]).toEqual([PRECIP_LIGHTNING, PRECIP_STORM, 0, PRECIP_STORM]);
+    expect([level(0.02, 1), level(0.02, 2), level(0.02, 0, 0), level(0.02, 0, 1, true)]).toEqual([PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_DRY_LIGHTNING, PRECIP_STORM]);
     // Only RRFS carries a lightning source, so GFS and every other product stop at level 2.
     const sources = PRODUCTS.filter(product => Object.hasOwn((product.upstream as { auxSurface?: object } | undefined)?.auxSurface ?? {}, 'lightningThreat'));
     expect(sources.map(product => product.modelId)).toEqual(['rrfs']);
+  });
+
+  it('surfaces dry RRFS lightning threat as level 1 and a 0-star storm hazard without a rain gate (#575)', () => {
+    const resolving = { ...PARAMETERISED, convectionResolving: true };
+    const runDry = (threat: number, mucape: number, rain = 0, rainMissing = false) => {
+      const { frame, derive, storm, levels } = row(12, 0.03);
+      frame.precipitationMmPerHour!.fill(rain);
+      if (rainMissing) frame.missing.precipitation![0] = 1;
+      frame.auxSurface!.capeJkg = { values: new Float32Array(6).fill(0), missing: new Uint8Array(6) };
+      frame.auxSurface!.capeMostUnstableJkg = { values: new Float32Array(6).fill(mucape), missing: new Uint8Array(6) };
+      frame.auxSurface!.lightningThreat = { values: Float32Array.of(threat, 0, 0, 0, 0, 0), missing: new Uint8Array(6) };
+      return { cell: derive(resolving)[0]!, storm: storm(resolving).storm![0], level: levels(resolving)[0] };
+    };
+    // Synthetic dry thunderstorm: rain = 0, LTNG = 0.02 (>= 0.015), MUCAPE = 800 (>= 400) -> level 1 + 0★ storm hazard.
+    const dryStorm = runDry(0.02, 800);
+    expect([dryStorm.storm, dryStorm.level]).toEqual([PRECIP_DRY_LIGHTNING, PRECIP_DRY_LIGHTNING]);
+    expect(dryStorm.cell).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'storm' } });
+    expect(dryStorm.cell.reason.flags & STAR_FLAG_STORM).toBe(STAR_FLAG_STORM);
+    // Dry anvil-tail noise: LTNG = 0.01 (< 0.015) or MUCAPE = 200 (< 400) -> suppressed (level 0, no storm hazard).
+    for (const [ltng, cape] of [[0.01, 800], [0.02, 200]] as const) {
+      const noise = runDry(ltng, cape);
+      expect([noise.storm, noise.level]).toEqual([0, 0]);
+      expect(noise.cell.reason.factor).not.toBe('storm');
+      expect(noise.cell.status).toBe(STATUS_VALID);
+    }
+    // Wet lightning (level 3) and wet storm (level 2) take precedence when rain >= 0.3 mm/h.
+    expect(runDry(0.02, 800, 1).level).toBe(PRECIP_LIGHTNING);
+    expect(runDry(0, 800, 1).level).toBe(PRECIP_STORM);
+    // Missing rain preserves unavailable storm-level behavior even with dry lightning present.
+    expect(runDry(0.02, 800, 0, true).level).toBeNull();
+    // Active dry lightning with missing CAPE across capeRadiusM emits unavailable (matching wet missing-CAPE contract).
+    {
+      const { frame, levels } = row(12, 0.03);
+      frame.precipitationMmPerHour!.fill(0);
+      frame.auxSurface!.capeJkg!.missing.fill(1);
+      frame.auxSurface!.lightningThreat = { values: Float32Array.of(0.02, 0, 0, 0, 0, 0), missing: new Uint8Array(6) };
+      expect(levels(resolving)[0]).toBeNull();
+    }
+    // Missing or NaN lightningThreat stays level 0 (no dry lightning).
+    for (const [value, masked] of [[0.02, 1], [NaN, 0]] as const) {
+      const { frame, levels } = row(12, 0.03);
+      frame.precipitationMmPerHour!.fill(0);
+      frame.auxSurface!.capeMostUnstableJkg = { values: new Float32Array(6).fill(800), missing: new Uint8Array(6) };
+      frame.auxSurface!.lightningThreat = { values: Float32Array.of(value, 0, 0, 0, 0, 0), missing: Uint8Array.of(masked, 0, 0, 0, 0, 0) };
+      expect(levels(resolving)[0]).toBe(0);
+    }
   });
 
   it('publishes each cell\'s storm level on frames without map-data, unavailable where rain is missing', () => {

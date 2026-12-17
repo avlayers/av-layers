@@ -1,4 +1,4 @@
-import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
 import { decodeStarReason, shownStars, STAR_RATING_PARAMETERS, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_CHECK_GUSTS, STAR_CHECK_HAZARD_INPUT_MISSING, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
   type StarFactor } from '@av/soaring';
@@ -9,7 +9,7 @@ import type { FrameSample, PinnedBuild } from './client-types.ts';
 // project the same record.
 
 /** A hazard to fly in; `storm-ring` is a storm within the star rating's ring of a rated cell. */
-export type Hazard = { readonly id: 'storm'; readonly level: 2 | 3 | null }
+export type Hazard = { readonly id: 'storm'; readonly level: 1 | 2 | 3 | null }
   | { readonly id: 'storm-nearby' | 'storm-ring' | 'showers' | 'rain' | 'gusts' | 'wind-low' | 'wind-aloft' };
 export type HazardId = Hazard['id'];
 /** What a view may show that never makes a launch red: unstable air, a storm-risk cap, rain under the hazard threshold. */
@@ -22,7 +22,7 @@ export type MissingCheck = 'gust' | 'rain' | 'cape' | 'storm' | 'reason' | 'wind
 /** A raw layer the frame did not ask for, asked for without a value, or its value. */
 type Reading<T> = { readonly state: 'unread' } | { readonly state: 'missing' } | ({ readonly state: 'value' } & T);
 /** The cell's storm level: none on a build without the layer, unknown where the build could not decide. */
-type StormLevel = { readonly kind: 'absent' } | { readonly kind: 'unknown' } | { readonly kind: 'level'; readonly level: 0 | 2 | 3 };
+type StormLevel = { readonly kind: 'absent' } | { readonly kind: 'unknown' } | { readonly kind: 'level'; readonly level: 0 | 1 | 2 | 3 };
 /** Where the star cell was read: the nearest native cell (`/samples`), a fine pack's resampled cell, or a route pack's native donor. */
 
 export interface HourAssessment {
@@ -75,7 +75,7 @@ type Frame = Pick<FrameSample, 'layers'>;
 
 const UNREAD = { state: 'unread' } as const, MISSING = { state: 'missing' } as const;
 const ABSENT: StormLevel = { kind: 'absent' }, UNKNOWN: StormLevel = { kind: 'unknown' };
-const LEVELS = { 0: { kind: 'level', level: 0 }, 2: { kind: 'level', level: 2 }, 3: { kind: 'level', level: 3 } } as const;
+const LEVELS = { 0: { kind: 'level', level: 0 }, 1: { kind: 'level', level: 1 }, 2: { kind: 'level', level: 2 }, 3: { kind: 'level', level: 3 } } as const;
 /** The layer's value; null where asked for without one, undefined where not asked for. */
 const read = (frame: Frame, layer: LayerId): number | null | undefined => {
   const cell = frame.layers[layer];
@@ -130,7 +130,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   const hazardInputs: HourAssessment['hazardInputs'] = !v15Checks || decoded === null ? 'unknown'
     : (checks & STAR_CHECK_HAZARD_INPUT_MISSING) !== 0 ? 'missing' : 'read';
   const storm = read(frame, 'storm-level');
-  const bolt = storm == null ? 0 : storm >= PRECIP_LIGHTNING ? 3 : storm >= PRECIP_STORM ? 2 : 0, level = bolt || null;
+  const bolt = storm == null ? 0 : storm >= PRECIP_LIGHTNING ? 3 : storm >= PRECIP_STORM ? 2 : storm >= PRECIP_DRY_LIGHTNING ? 1 : 0, level = bolt || null;
   const stormLevel = storm === undefined ? ABSENT : storm === null ? UNKNOWN : LEVELS[bolt];
 
   const ids: HazardId[] = [], add = (id: HazardId) => { if (!ids.includes(id)) ids.push(id); };
@@ -166,8 +166,8 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   };
 }
 
-/** The map's bolt at the point (`PRECIP_STORM` or `PRECIP_LIGHTNING`), or null. */
-export const boltLevel = (assessment: Pick<HourAssessment, 'hazards'>): 2 | 3 | null => {
+/** The map's bolt at the point (`PRECIP_DRY_LIGHTNING`, `PRECIP_STORM` or `PRECIP_LIGHTNING`), or null. */
+export const boltLevel = (assessment: Pick<HourAssessment, 'hazards'>): 1 | 2 | 3 | null => {
   const storm = assessment.hazards.find(hazard => hazard.id === 'storm');
   return storm?.id === 'storm' ? storm.level : null;
 };
