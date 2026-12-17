@@ -183,9 +183,15 @@ describe('WindColumn folded', () => {
     track.click();
     await flush();
     expect(root.hasAttribute('data-open')).toBe(false);
-    // A drag ends with no click: the release folds it.
+    // A drag ends with no click: the release folds it, wherever it ends.
     await open();
-    pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointerup', { clientY: 190 });
+    track.hasPointerCapture = () => true;
+    pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointermove', { clientY: 190 }); pointer(track, 'pointerup', { clientY: 152 });
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    // So does a press the browser cancels.
+    await open();
+    pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointercancel');
     await flush();
     expect(root.hasAttribute('data-open')).toBe(false);
     await open();

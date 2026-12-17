@@ -62,12 +62,14 @@
     /* A short window's Help button makes room for the wind column; `?` still opens Help. */
     .help-button { display: none; }
   }
-  /* An upright phone's glide panel takes the foot: locate and peek stand under the model, and notices beside them. On its side the panel has that corner, and they wait. */
+  /* An upright phone's glide panel takes the foot: locate and peek stand under the model, and notices beside them. On a short screen on its side the panel has that corner, and they wait. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .app[data-glide] .sh-tools { position: fixed; top: calc(var(--topbar-clearance, 56px) + 40px); left: max(var(--av-edge), env(safe-area-inset-left)); }
     .app[data-glide] .toasts { left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); }
   }
   @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .sh-tools { display: none; } }
+  /* A wide screen's panel, however far its wing settings open, stops above locate and peek. */
+  @media (min-width: 761px) { .app[data-glide] .glide-panel { max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - 132px); } }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
   @media (max-width: 760px) {
     .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; }
@@ -304,7 +306,7 @@
   .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
   .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
   /* A tick at each hour (13 px, the tape's scale in clock.ts) under the ribbon. */
-  .ck-day::after { content: ""; position: absolute; inset: 31px 0 auto 12px; height: 3px; background: repeating-linear-gradient(90deg, transparent 0 12px, var(--av-text-faint) 12px 13px); opacity: .6; }
+  .ck-day::after { content: ""; position: absolute; inset: 31px 0 auto 1px; height: 3px; background: repeating-linear-gradient(90deg, transparent 0 12px, var(--av-text-faint) 12px 13px); opacity: .6; }
   .app[data-glide] .ck-day::after { display: none; }
   .ck-hour::before { content: ""; position: absolute; left: 50%; bottom: 13px; width: 1px; height: 4px; background: var(--av-text-faint); }
   .ck-night { position: absolute; top: 17px; height: 14px; background: color-mix(in srgb, var(--av-scrim) 30%, transparent); }

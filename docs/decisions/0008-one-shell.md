@@ -74,7 +74,8 @@ were made in the owner's project thread, outside this repository.
   in the sheet: the chart marks its hour, the week bar underlines its days and
   the Clock has the map's.
 - The Clock's read row names the weekday and day of the month, not the month.
-- A short screen is tight: the wind ladder folds to a stub that opens it over
+- A short screen is tight: glide on a landscape screen under 560 px tall has
+  no locate or peek, the wind ladder folds to a stub that opens it over
   the map, and on a phone on its side an open card covers the map tools.
 - The wind column is always in view and each day is a button, so the map
   carries more targets than before (25 against 19 on a phone) and a little

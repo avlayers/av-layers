@@ -53,7 +53,11 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
     track.current?.focus({ preventScroll: true });
     const off = register(column, () => setOpen(false), true);
     // Folded, the track may be gone: the keyboard returns to what opened it.
-    return () => { off(); if (column.contains(document.activeElement) && opener?.isConnected) opener.focus({ preventScroll: true }); };
+    return () => {
+      off();
+      if (!column.contains(document.activeElement)) return;
+      if (opener?.isConnected && column.contains(opener)) opener.focus({ preventScroll: true }); else (document.activeElement as HTMLElement).blur();
+    };
   }, [open]);
   const status = on ? WIND_STATUS_LABELS[wind.status] : '', failing = status && wind.status !== 'loading' ? status : '';
   const set = (next: WindHeight) => {
@@ -99,7 +103,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           onPointerCancel={() => setOpen(false)}
           // A pressed rung keeps no focus: the arrow keys go on stepping the hour, and the single keys work.
           // The open ladder folds once the press is over: on a tap's click, so that click does not land on what moves under the finger, and on a drag's release, which has no click.
-          onPointerUp={event => { if (event.pointerType === 'mouse') event.currentTarget.blur(); if (Math.max(travel.current, Math.abs(event.clientY - pressY.current)) > DRAG_PX) setOpen(false); }}
+          onPointerUp={event => { if (event.button !== 0) return; if (event.pointerType === 'mouse') event.currentTarget.blur(); if (Math.max(travel.current, Math.abs(event.clientY - pressY.current)) > DRAG_PX) setOpen(false); }}
           onClick={() => setOpen(false)}
           onKeyDown={event => {
             const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : 0;
