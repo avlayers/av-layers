@@ -574,6 +574,24 @@ it('prefetches and retains 750 m overview wind alongside surface when launches a
   expect(first.heights.has('agl:750')).toBe(true);
 });
 
+it('retains 750 m AGL on the installed job during capacity trimHistory at z >= 6', async () => {
+  wind.overview = true;
+  const test = harness(6, 4);
+  const ids = test.framesA.map(frame => frame.id);
+  await ready(test);
+  show(test);
+  const first = wind.sources.find(source => source.frame === ids[0])!;
+  await until(() => expect(first.heights.has('agl:750')).toBe(true));
+
+  // Trigger capacity pressure on another frame so trimHistory runs while `first` is installed at z >= 6.
+  wind.capacity.add(ids[3]!);
+  test.setFrame(ids[3]!);
+  test.session.update();
+  await until(() => expect(first.trimHeights).toHaveBeenCalledWith('surface', 750, 'agl', 'agl', true));
+  expect(first.heights.has('agl:750')).toBe(true);
+  wind.capacity.delete(ids[3]!);
+});
+
 it('does not retry a rejected 750 m overview prefetch across subsequent reconcile/update calls on the same job', async () => {
   wind.overview = true;
   const test = harness(5);

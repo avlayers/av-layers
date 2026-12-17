@@ -14,7 +14,7 @@ import { WIND_FRAME_PREPARED_BYTES } from './memory-budget';
 const wind = vi.hoisted(() => ({
   loads: [] as string[],
   loadGate: null as ((frame: string) => Promise<void> | null) | null,
-  sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; sample: ReturnType<typeof vi.fn>; groundAt: ReturnType<typeof vi.fn> }>
+  sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; hasHeight: ReturnType<typeof vi.fn>; sample: ReturnType<typeof vi.fn>; groundAt: ReturnType<typeof vi.fn> }>
 }));
 
 vi.mock('@av/client/wind', async importOriginal => {
@@ -235,5 +235,28 @@ describe('wind wiring horizon readiness and protected bytes', () => {
     expect(launch.sample(40.2, 44.5, 'surface')).toMatchObject({ mps: 5 });
     expect(launch.sample(40.2, 44.5, 750)).toMatchObject({ mps: 5 });
     expect(wind.sources[0]!.sample).toHaveBeenCalledWith(40.2, 44.5, 750, 'agl');
+  });
+
+  it('omits pointWind().aloft until 750 m AGL is loaded, then returns sampled wind or null on invalid sample', async () => {
+    stubConnection({ saveData: true, effectiveType: '4g' });
+    const { wiring, frames } = harness();
+    const intent = frameIntent(frames, frames[0]!, 1, [], true);
+    wiring.session.preferFrames(intent.frames, intent.near);
+    wiring.session.update();
+    await until(() => expect(wiring.session.installed).toMatchObject({ frame: frames[0]!, height: 'surface' }));
+
+    const source = wind.sources[0]!;
+    // (a) 750 m AGL not loaded yet -> pointWind().aloft is undefined so point-session falls back to frame.profile.
+    source.hasHeight.mockReturnValue(false);
+    expect(wiring.pointWind()?.aloft).toBeUndefined();
+
+    // (b) 750 m AGL loaded -> fresh pointWind().aloft returns the sampled bilinear wind.
+    source.hasHeight.mockReturnValue(true);
+    const loaded = wiring.pointWind()!;
+    expect(loaded.aloft?.(40.2, 44.5)).toEqual({ mps: 5, fromDeg: expect.any(Number) });
+
+    // (c) 750 m AGL loaded but sample is non-valid -> aloft() returns null.
+    source.sample.mockReturnValueOnce({ u: null, v: null, status: 'unavailable' });
+    expect(loaded.aloft?.(40.2, 44.5)).toBeNull();
   });
 });

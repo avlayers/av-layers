@@ -178,10 +178,10 @@ describe('point card values', () => {
     test.session.dispose();
   });
 
-  it('re-publishes the card when bilinear 750 m aloft wind arrives or changes via syncAloft', async () => {
+  it('falls back to profile 750 m wind while map aloft is unloaded, switches when bilinear arrives, and suppresses fallback on loaded-invalid null', async () => {
     const test = harness(), { build } = test.series.current!;
     const cards: Array<{ values: { aloft?: { mps: number; fromDeg: number } | null } | null }> = [];
-    let mapAloft: { mps: number; fromDeg: number } | null | undefined = null;
+    let mapAloft: { mps: number; fromDeg: number } | null | undefined = undefined;
     const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
     test.series.load = async (_h, _f, view) => {
       view.onProgress({
@@ -206,20 +206,20 @@ describe('point card values', () => {
       publish: { ...test.options.publish, card: card => cards.push(card) }
     });
     await session.open({ lat: 40, lon: -100 });
-    // Map wind active but 750 m not loaded yet -> aloft stays null (no single-donor lee leak).
-    expect(cards.at(-1)?.values?.aloft).toBeNull();
+    // Map 750 m not loaded yet (undefined) -> falls back to profile 750 m wind so Lee stays visible.
+    expect(cards.at(-1)?.values?.aloft).toMatchObject({ mps: expect.closeTo(8, 6), fromDeg: expect.closeTo(0, 6) });
     const countBefore = cards.length;
     // Unchanged aloft -> no redundant card publish.
     session.syncAloft?.();
     expect(cards).toHaveLength(countBefore);
-    // Bilinear 750 m arrives -> card updates immediately.
+    // Bilinear 750 m arrives -> card switches immediately.
     mapAloft = { mps: 15 / 3.6, fromDeg: 180 };
     session.syncAloft?.();
     expect(cards.at(-1)?.values?.aloft).toEqual({ mps: 15 / 3.6, fromDeg: 180 });
-    // Wind layer turned off (undefined) -> falls back to profile 750 m wind.
-    mapAloft = undefined;
+    // Loaded 750 m sample is non-valid (null) -> suppresses profile fallback.
+    mapAloft = null;
     session.syncAloft?.();
-    expect(cards.at(-1)?.values?.aloft).toMatchObject({ mps: expect.closeTo(8, 6), fromDeg: expect.closeTo(0, 6) });
+    expect(cards.at(-1)?.values?.aloft).toBeNull();
     session.dispose();
   });
 

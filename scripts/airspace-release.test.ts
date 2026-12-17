@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { GeoJSONVT } from '@maplibre/geojson-vt';
+import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   archiveAssetName,
@@ -19,7 +21,7 @@ import {
   type GitHubRelease,
   type ReleaseClient
 } from './airspace-release.js';
-import { TILE_FORMAT } from '../apps/preview/src/features/airspace/airspace-format.js';
+import { TILE_EXTENT, TILE_FORMAT, TILE_ZOOM, tileKey } from '../apps/preview/src/features/airspace/airspace-format.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -47,10 +49,43 @@ interface FixtureRelease {
   readonly date: string;
   readonly sourceRevision: string;
   readonly tileKeys: readonly number[];
+  readonly equipmentTags?: readonly (5 | 6)[];
+  readonly tileBytesOverride?: Uint8Array | null;
   readonly draft?: boolean;
   readonly omitManifest?: boolean;
   readonly overrideManifest?: string;
   readonly tamperArchive?: boolean;
+}
+
+const TILES_PER_AXIS = 2 ** TILE_ZOOM;
+
+function encodeFixtureTile(key: number, equipmentTags: readonly (5 | 6)[]): Uint8Array {
+  const x = Math.floor(key / TILES_PER_AXIS);
+  const y = key % TILES_PER_AXIS;
+  const lon = ((x + 0.5) / TILES_PER_AXIS) * 360 - 180;
+  const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / TILES_PER_AXIS))) * 180) / Math.PI;
+  const ring = [
+    [lon - 0.05, lat - 0.01],
+    [lon + 0.05, lat - 0.01],
+    [lon + 0.05, lat + 0.01],
+    [lon - 0.05, lat + 0.01],
+    [lon - 0.05, lat - 0.01]
+  ];
+  const features = [
+    { type: 'Feature' as const, geometry: { type: 'Polygon' as const, coordinates: [ring] }, properties: { id: 'ctr-1', k: 'ctl' } },
+    ...equipmentTags.map((e, i) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'Polygon' as const, coordinates: [ring] },
+      properties: { id: `eq-${e}-${i}`, k: 'radio', e }
+    }))
+  ];
+  const index = new GeoJSONVT(
+    { type: 'FeatureCollection', features } as unknown as GeoJSON.FeatureCollection,
+    { maxZoom: TILE_ZOOM, indexMaxZoom: TILE_ZOOM, indexMaxPoints: 0, extent: TILE_EXTENT }
+  );
+  const area = index.getTile(TILE_ZOOM, x, y);
+  if (!area?.features.length) throw new Error(`Fixture tile ${x}/${y} produced no features`);
+  return fromGeojsonVt({ area }, { version: 2, extent: TILE_EXTENT });
 }
 
 async function buildFixtureClient(specs: readonly FixtureRelease[]): Promise<{
@@ -65,9 +100,22 @@ async function buildFixtureClient(specs: readonly FixtureRelease[]): Promise<{
   for (const spec of specs) {
     const relDir = join(storeDir, spec.tag);
     const tilesDir = join(relDir, 'tiles');
-    await mkdir(join(tilesDir, '7', '64'), { recursive: true });
+    await mkdir(tilesDir, { recursive: true });
     await writeFile(join(tilesDir, 'tiles.json'), JSON.stringify(spec.tileKeys));
-    await writeFile(join(tilesDir, '7', '64', '45.pbf'), Buffer.from(`pbf-${spec.tag}`));
+    if (spec.format >= 2) {
+      const equipmentTags = spec.equipmentTags ?? [5, 6];
+      for (const [index, key] of spec.tileKeys.entries()) {
+        if (spec.tileBytesOverride === null) continue;
+        const x = Math.floor(key / TILES_PER_AXIS);
+        const y = key % TILES_PER_AXIS;
+        await mkdir(join(tilesDir, String(TILE_ZOOM), String(x)), { recursive: true });
+        const bytes = spec.tileBytesOverride ?? encodeFixtureTile(key, index === 0 ? equipmentTags : []);
+        await writeFile(join(tilesDir, String(TILE_ZOOM), String(x), `${y}.pbf`), bytes);
+      }
+    } else {
+      await mkdir(join(tilesDir, String(TILE_ZOOM), '64'), { recursive: true });
+      await writeFile(join(tilesDir, String(TILE_ZOOM), '64', '45.pbf'), Buffer.from(`pbf-${spec.tag}`));
+    }
 
     const archiveName = archiveAssetName(spec.format);
     const archivePath = join(relDir, archiveName);
@@ -175,6 +223,27 @@ describe('selectAirspaceReleases', () => {
       { tag_name: 'airspace-2026-12-14-1', draft: false, published_at: '2026-12-14T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] }
     ];
     expect(() => selectAirspaceReleases(v1Only, 2)).toThrow(/No published airspace release found for tile format v2 \(published formats: v1\)/);
+    expect(() => selectAirspaceReleases(v1Only, undefined)).toThrow(/No published airspace release found for tile format v2 \(published formats: v1\)/);
+  });
+
+  it('requires v2 as primary while retaining v1 as secondary when format is omitted', () => {
+    const v2AndV1: GitHubRelease[] = [
+      { tag_name: 'airspace-2026-12-17-15', draft: false, published_at: '2026-12-17T05:00:00Z', assets: [{ name: 'tiles-v2.tgz' }, { name: 'manifest-v2.json' }] },
+      { tag_name: 'airspace-2026-12-13-2', draft: false, published_at: '2026-12-13T05:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] }
+    ];
+    expect(selectAirspaceReleases(v2AndV1, undefined).selected.map(r => r.tag_name)).toEqual([
+      'airspace-2026-12-17-15',
+      'airspace-2026-12-13-2'
+    ]);
+
+    const newerV1AndOlderV2: GitHubRelease[] = [
+      { tag_name: 'airspace-2026-12-18-1', draft: false, published_at: '2026-12-18T05:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] },
+      { tag_name: 'airspace-2026-12-17-15', draft: false, published_at: '2026-12-17T05:00:00Z', assets: [{ name: 'tiles-v2.tgz' }, { name: 'manifest-v2.json' }] }
+    ];
+    expect(selectAirspaceReleases(newerV1AndOlderV2, undefined).selected.map(r => r.tag_name)).toEqual([
+      'airspace-2026-12-17-15',
+      'airspace-2026-12-18-1'
+    ]);
   });
 
   it('fails closed when the newest matching release is missing its manifest', () => {
@@ -332,6 +401,68 @@ describe('fetchAirspaceReleases', () => {
       'Skipping unverified legacy airspace release airspace-2026-11-10-1 without manifest-v1.json',
       'Airspace airspace-2026-11-15-2 is 29 days old'
     ]);
+  });
+
+  it('passes equipment canary when primary v2 tiles expose e: 5 and e: 6 and fails closed when either is missing', async () => {
+    const tile = tileKey(64, 45);
+    const okDest = await makeTempDir();
+    const { client: okClient } = await buildFixtureClient([
+      { tag: 'airspace-2026-12-13-2', publishedAt: '2026-12-13T05:00:00Z', format: 1, date: '2026-12-13', sourceRevision: SHA_A, tileKeys: [tile] },
+      { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], equipmentTags: [5, 6] }
+    ]);
+    const ok = await fetchAirspaceReleases({
+      repo: 'avlayers/av-layers',
+      destRoot: okDest,
+      nowMs: Date.parse('2026-12-17T12:00:00Z'),
+      client: okClient
+    });
+    expect(ok.primaryTag).toBe('airspace-2026-12-17-15');
+    expect(ok.stagedTags).toEqual(['airspace-2026-12-17-15', 'airspace-2026-12-13-2']);
+
+    for (const [equipmentTags, expectedPattern] of [
+      [[], /failed equipment canary: missing e: 5 \(TMZ\), e: 6 \(RMZ\)/],
+      [[5], /failed equipment canary: missing e: 6 \(RMZ\)/],
+      [[6], /failed equipment canary: missing e: 5 \(TMZ\)/]
+    ] as const) {
+      const badDest = await makeTempDir();
+      const { client: badClient } = await buildFixtureClient([
+        { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], equipmentTags }
+      ]);
+      await expect(fetchAirspaceReleases({
+        repo: 'avlayers/av-layers',
+        destRoot: badDest,
+        nowMs: Date.parse('2026-12-17T12:00:00Z'),
+        client: badClient
+      })).rejects.toThrow(expectedPattern);
+      expect(existsSync(join(badDest, 'airspace-2026-12-17-15'))).toBe(false);
+    }
+  });
+
+  it('fails closed without staging when a primary v2 tile is missing or corrupt', async () => {
+    const tile = tileKey(64, 45);
+    const missingDest = await makeTempDir();
+    const { client: missingClient } = await buildFixtureClient([
+      { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], tileBytesOverride: null }
+    ]);
+    await expect(fetchAirspaceReleases({
+      repo: 'avlayers/av-layers',
+      destRoot: missingDest,
+      nowMs: Date.parse('2026-12-17T12:00:00Z'),
+      client: missingClient
+    })).rejects.toThrow(/is missing tile 7\/64\/45\.pbf/);
+    expect(existsSync(join(missingDest, 'airspace-2026-12-17-15'))).toBe(false);
+
+    const corruptDest = await makeTempDir();
+    const { client: corruptClient } = await buildFixtureClient([
+      { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], tileBytesOverride: Buffer.from([0xff, 0xff, 0xff, 0xff]) }
+    ]);
+    await expect(fetchAirspaceReleases({
+      repo: 'avlayers/av-layers',
+      destRoot: corruptDest,
+      nowMs: Date.parse('2026-12-17T12:00:00Z'),
+      client: corruptClient
+    })).rejects.toThrow(/failed to decode tile 7\/64\/45\.pbf/);
+    expect(existsSync(join(corruptDest, 'airspace-2026-12-17-15'))).toBe(false);
   });
 });
 

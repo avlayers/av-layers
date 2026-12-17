@@ -77,6 +77,12 @@ Live queue:
 Live queue:
 [`P3:later`](https://github.com/avlayers/av-layers/issues?q=is%3Aissue+is%3Aopen+label%3AP3%3Alater).
 
+- **Ridge lift Field** (`apps/preview`, `scripts`,
+  [#995](https://github.com/avlayers/av-layers/issues/995),
+  [research](research/ridge-lift.md)): net ridge climb 50 m above the slope
+  from static terrain-response tiles times the forecast wind, with lee,
+  too-strong and unknown hatches; physics and pilot-truth bars before it ships;
+  dock, scope, spend and priority wait on owner decisions.
 - **Ridge soaring** (`apps/preview`,
   [#332](https://github.com/avlayers/av-layers/issues/332), parked 2026-12-10):
   soarable launch-fit tier waits on crest-station history validation (< 5%

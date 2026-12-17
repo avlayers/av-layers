@@ -23,7 +23,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  airspaceKind, airspaceLimit, floorLowM, floorText, TILE_FORMAT, tileKey, icaoClass, nzLegacy, isSurface, labelPriority, limitKey, limitMetres, shortName,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '../apps/preview/src/features/airspace/airspace-format';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
@@ -99,7 +99,7 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
   } catch (error) {
     return { rejected: (error as Error).message };
   }
-  if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}${record.activity === FREE_FLIGHT_ACTIVITY ? ' free flight' : ''}` };
+  if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}` };
   const name = record.name.replace(/\s+/g, ' ').trim();
   // A FIR or UIR filed as "other" with a class (COLOMBO FIR, class A SFC–FL460) would draw as one country-wide CTR.
   if (record.type === OTHER_TYPE && FIR_NAME.test(name)) return { dropped: 'type 0 FIR/UIR' };
@@ -199,6 +199,16 @@ export function shrinkGuard(previous: Counts, next: Counts, exports?: { before: 
 
 interface Rejected { id: string; country: string; name: string; reason: string }
 
+const SEVERITY_RANK: Readonly<Record<string, number>> = { nogo: 0, ctl: 1, danger: 2, radio: 3, notice: 4 };
+/** Sort rank so a higher-severity twin always claims a deduplicated geometry before a `notice` copy. */
+function severityRank(record: OpenAipAirspace): number {
+  try {
+    return SEVERITY_RANK[airspaceKind(record.type, icaoClass(record.icaoClass), record.activity)] ?? 5;
+  } catch {
+    return 6;
+  }
+}
+
 /** Normalises and dedupes every record, and returns the outputs in a fixed order. */
 export function build(records: readonly { record: OpenAipAirspace; geometry: PolygonGeometry }[], launches: readonly Launch[] = []) {
   const areas: AreaFeature[] = [];
@@ -208,9 +218,10 @@ export function build(records: readonly { record: OpenAipAirspace; geometry: Pol
   const dropped: Record<string, number> = {};
   // Every id visited and every copy kept; copies already counted as dropped (null) or rejected.
   const seen = new Set<string>(), reported = new Map<string, Rejected | null>();
-  for (const { record, geometry } of [...records].sort((a, b) => a.record._id.localeCompare(b.record._id))) {
+  const ordered = [...records].sort((a, b) => severityRank(a.record) - severityRank(b.record) || a.record._id.localeCompare(b.record._id));
+  for (const { record, geometry } of ordered) {
     // Border records come in both countries' exports, sometimes as copies under a new id. Only a kept record claims its
-    // copy, so a dropped or rejected twin (class G, free flight) that sorts first can't hide a controlled one.
+    // copy, and higher-severity records sort first, so a dropped, rejected, or notice twin can't hide a limiting one.
     const copy = `${record.type}|${JSON.stringify([record.lowerLimit, record.upperLimit])}|${JSON.stringify(geometry.coordinates)}`;
     if (seen.has(record._id) || seen.has(copy)) continue;
     seen.add(record._id);

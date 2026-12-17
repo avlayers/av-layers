@@ -27,9 +27,10 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
   [airspace-layer.ts](airspace-layer.ts) when `Layers → Airspace` (`Z`) is enabled.
   Tiles load from `/airspace/<AIRSPACE_TAG>/7/<x>/<y>.pbf` via the `av-airspace`
   protocol (missing tiles resolve empty).
-- Rendering: z7 shows strong edges and ground-up tints (floor <= 3,500 m); z8
-  adds MATZ/notice and high-floor edges; z10 adds quiet tints and floor labels.
-  Layer order lives in [sky-layer-order.ts](../sky/sky-layer-order.ts).
+- Rendering: z7 shows strong edges and ground-up tints (floor <= 3,500 m above
+  local terrain); z8 adds MATZ/gliding/free-flight notice and high-floor edges;
+  z10 adds quiet tints and floor labels. Layer order lives in
+  [sky-layer-order.ts](../sky/sky-layer-order.ts).
 - [airspace-query.ts](airspace-query.ts) (lazy) and
   [airspace-tiles.ts](airspace-tiles.ts) decode the same tiles for Windgram and
   route profile airspace bounds (flight levels use hourly pressure; routes

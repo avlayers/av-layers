@@ -35,15 +35,18 @@ function basemapPreconnect(): Plugin {
 }
 
 /**
- * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages) and served by `vite preview`,
- * so the smoke run reads the app under it. It names the API origin the build reads (`AV_API_BASE`, the app's same
- * localhost fallback) and the basemap hosts in features/map (basemap.ts, dem.ts; OpenFreeMap's tile index names its tile
- * host at runtime). A new host, or a Cloudflare script injection such as Web Analytics, goes here too.
+ * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages), the launch Pages
+ * Function (`launch-worker.ts`), and `vite preview`, so the smoke run reads the app under it. It names the API origin
+ * the build reads (`AV_API_BASE`, the app's same localhost fallback), the basemap hosts in features/map (basemap.ts,
+ * dem.ts; OpenFreeMap's tile index names its tile host at runtime), and Cloudflare Web Analytics
+ * (`static.cloudflareinsights.com` script, `cloudflareinsights.com` beacon).
+ * @internal
  */
-function pagesPolicy(base: string | undefined): string {
+export function pagesPolicy(base: string | undefined): string {
   const api = new URL(base ?? 'http://localhost:8787').origin, hosts = `${api} https://tiles.openfreemap.org https://tiles.mapterhorn.com`;
   return [
-    "default-src 'self'", "style-src 'self' 'unsafe-inline'", `connect-src 'self' ${hosts}`, `img-src 'self' data: blob: ${hosts}`,
+    "default-src 'self'", "script-src 'self' https://static.cloudflareinsights.com", "style-src 'self' 'unsafe-inline'",
+    `connect-src 'self' ${hosts} https://cloudflareinsights.com`, `img-src 'self' data: blob: ${hosts}`,
     "font-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
   ].join('; ');
 }
