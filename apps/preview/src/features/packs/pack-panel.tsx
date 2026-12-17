@@ -19,7 +19,7 @@ import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
 import { decodeRoute } from '../route/route-model';
-import { autoDownload, online, type SyncPolicy } from '../../platform/network';
+import { autoDownload, canDetectWifi, online, type SyncPolicy } from '../../platform/network';
 import './packs.css';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
@@ -341,6 +341,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
   const order = useMemo(() => listed(held, state, now).map(pack => pack.id), [listOpen.value, ids]);
   const [expanded, setExpanded] = useState('');
   const keep = keepNoted(tab, held.length);
+  const wifiDetect = canDetectWifi();
   const next = held.find(pack => pack.id === (picked.value ?? order[0]));
   // The frame is what downloads: measured once drawn, and again when the line moves its bottom edge.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `onFrame` is the session's one `measure`
@@ -357,12 +358,12 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
           </summary>
           <div class="packs-pop pop-body">
             <div class="packs-network">
-              <select aria-label="Automatic downloads" value={syncPolicy()} onChange={event => {
+              <select aria-label="Automatic downloads" value={wifiDetect ? syncPolicy() : syncPolicy() === 'any' ? 'any' : 'manual'} onChange={event => {
                 setSyncPolicy(event.currentTarget.value as SyncPolicy);
                 onPolicy();
               }}>
                 <option value="manual">Manual</option>
-                <option value="wifi">Wi-Fi when detected</option>
+                {wifiDetect ? <option value="wifi">Wi-Fi when detected</option> : null}
                 <option value="any">Any network</option>
               </select>
               {busy ? <button type="button" class="packs-name" onClick={() => packs.cancel()}>Cancel</button> : null}

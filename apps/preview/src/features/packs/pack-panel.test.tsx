@@ -255,6 +255,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     online?: boolean;
     connection?: { saveData?: boolean; effectiveType?: string; type?: string };
     model?: ModelId | null;
+    storage?: Record<string, string>;
   }) {
     vi.useFakeTimers();
     vi.setSystemTime(options.now);
@@ -269,7 +270,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     const mapContainer = doc.createElement('div');
     doc.body.append(root, mapContainer);
 
-    const stored = new Map<string, string>([['av.packs', '1']]);
+    const stored = new Map<string, string>([['av.packs', '1'], ...Object.entries(options.storage ?? {})]);
     const localStorage = {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => { stored.set(key, value); },
@@ -389,6 +390,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
       doc,
       root,
       host,
+      stored,
       mapContainer,
       fakeMap,
       sources,
@@ -465,7 +467,7 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.fakeMap.emit('remove');
   });
 
-  it('waits for a tap on an unknown connection and stores the download preference', async () => {
+  it('shows Manual without Wi-Fi when the browser cannot detect Wi-Fi, preserves stored wifi, and shows all options when type is reported', async () => {
     const env = await mountSession({ now: Date.now(), packs: [], online: true });
     const session = env.panelMod.createPackSession({
       root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
@@ -473,7 +475,8 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     });
     session.toggle();
     const select = env.host.querySelector('select')!;
-    expect(select.value).toBe('wifi');
+    expect([...select.options].map(option => option.value)).toEqual(['manual', 'any']);
+    expect(select.value).toBe('manual');
     await session.sync();
     expect(env.sync).not.toHaveBeenCalled();
     await session.retry();
@@ -488,6 +491,35 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     env.fakeMap.emit('remove');
     env.dom.dispatchEvent(new env.dom.Event('online'));
     expect(env.sync).toHaveBeenCalledOnce();
+
+    // Stored 'wifi' renders as Manual without overwriting localStorage when connection.type is absent.
+    const storedWifi = await mountSession({
+      now: Date.now(), packs: [], online: true, connection: { effectiveType: '4g' }, storage: { 'av.packs.network': 'wifi' }
+    });
+    const storedSession = storedWifi.panelMod.createPackSession({
+      root: storedWifi.root as unknown as HTMLElement, map: storedWifi.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: storedWifi.progress, hint: () => {}
+    });
+    storedSession.toggle();
+    const storedSelect = storedWifi.host.querySelector('select')!;
+    expect([...storedSelect.options].map(option => option.value)).toEqual(['manual', 'any']);
+    expect(storedSelect.value).toBe('manual');
+    expect(storedWifi.stored.get('av.packs.network')).toBe('wifi');
+    storedWifi.fakeMap.emit('remove');
+
+    // When connection.type is reported, all three options are shown and default is 'wifi'.
+    for (const type of ['wifi', 'cellular']) {
+      const detected = await mountSession({ now: Date.now(), packs: [], online: true, connection: { type } });
+      const detectedSession = detected.panelMod.createPackSession({
+        root: detected.root as unknown as HTMLElement, map: detected.fakeMap as never, launch: () => null,
+        launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: detected.progress, hint: () => {}
+      });
+      detectedSession.toggle();
+      const detectedSelect = detected.host.querySelector('select')!;
+      expect([...detectedSelect.options].map(option => option.value)).toEqual(['manual', 'wifi', 'any']);
+      expect(detectedSelect.value).toBe('wifi');
+      detected.fakeMap.emit('remove');
+    }
   });
 
   it('refreshes progress, marks, panel rows, and HELD/SCRIM GeoJSON via expiry timers on an offline metered device and clears timers on map remove', async () => {

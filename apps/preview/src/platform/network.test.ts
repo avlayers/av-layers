@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { constrainedNetwork } from './connection';
-import { autoDownload, onNetworkChange } from './network';
+import { autoDownload, canDetectWifi, onNetworkChange } from './network';
 
 const nav = (connection: object) => ({ connection }) as unknown as Navigator;
 
@@ -14,6 +14,15 @@ it('only trusts an explicit Wi-Fi type by default, and honours manual and constr
   expect(autoDownload('manual', wifi)).toBe(false);
   for (const link of [{ saveData: true }, { effectiveType: '2g' }]) expect(autoDownload('any', nav(link))).toBe(false);
   expect(autoDownload('any', { onLine: false } as Navigator)).toBe(false);
+});
+
+it('reports Wi-Fi detection only when navigator.connection.type is a string', () => {
+  expect(canDetectWifi(undefined)).toBe(false);
+  expect(canDetectWifi({} as Navigator)).toBe(false);
+  expect(canDetectWifi(nav({}))).toBe(false);
+  expect(canDetectWifi(nav({ effectiveType: '4g' }))).toBe(false);
+  expect(canDetectWifi(nav({ type: 'wifi' }))).toBe(true);
+  expect(canDetectWifi(nav({ type: 'cellular' }))).toBe(true);
 });
 
 it('detects Save-Data and 2G connections as constrained', () => {
