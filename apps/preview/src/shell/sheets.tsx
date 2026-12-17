@@ -26,7 +26,7 @@ interface Props { readonly store: PreviewStore; readonly commands: PreviewComman
 
 /**
  * A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it.
- * On a wide screen it drops from the row that opened it: the top bar, or the right rail (`rail`).
+ * On a wide screen it stands on the Clock, over the dock that opened it, or drops beside the right rail (`rail`).
  */
 function Sheet({ id, title, rail, clear, onClose, children }: { id: string; title: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null);

@@ -1,6 +1,6 @@
 @layer features {
 /*
- * The route strip: on the Clock on a wide screen, 820 px at most, between the map tools at its left and the wind column
+ * The route strip: over the Field dock on a wide screen, 820 px at most, between the map tools at its left and the wind column
  * with AGL | MSL at its right; at a phone's foot. Nothing under it moves.
  */
 .route-strip {

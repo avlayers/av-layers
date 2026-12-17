@@ -497,8 +497,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(!intersects(layout.column, layout.dock), `${width}px wind column overlaps the Field dock`);
         assert(!intersects(layout.rail, layout.clock), `${width}px right column overlaps the Clock`);
         assert(!intersects(layout.dock, layout.clock), `${width}px Field dock overlaps the Clock`);
-        // The map keeps its room: a phone's Field dock and Clock together, or a wide screen's Clock alone, take no more than this.
-        const stackCap = width >= 761 ? 132 : 200, stack = layout.innerHeight - (width >= 761 ? layout.clock.top : layout.dock.top);
+        // The map keeps its room: the Field dock and Clock together take no more than this.
+        const stackCap = width >= 761 ? 160 : 200, stack = layout.innerHeight - layout.dock.top;
         assert(stack <= stackCap, `${width}px bottom stack is ${stack}px tall, cap ${stackCap}`);
         assert(layout.clippedRungs.length === 0, `${width}px wind ladder labels are clipped: ${layout.clippedRungs.join(', ')}`);
         assert(layout.hasStatusDom, `${width}px forecast status region is missing`);
