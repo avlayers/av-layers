@@ -31,6 +31,7 @@ const REQUIRED_EQUIPMENT_TAGS = [
   { code: 5, label: 'TMZ' },
   { code: 6, label: 'RMZ' }
 ] as const;
+const REQUIRED_EQUIPMENT_CODES = new Set<number>(REQUIRED_EQUIPMENT_TAGS.map(({ code }) => code));
 
 const isIsoCalendarDate = (value: string): boolean => {
   if (!DATE_RE.test(value)) return false;
@@ -135,19 +136,18 @@ async function verifyPrimaryEquipmentCanary(
     } catch (error) {
       throw new Error(`Airspace release ${tag} is missing tile ${TILE_ZOOM}/${x}/${y}.pbf: ${(error as Error).message}`);
     }
-    let layer: VectorTile['layers'][string] | undefined;
     try {
-      layer = new VectorTile(new PbfReader(bytes)).layers.area;
+      const layer = new VectorTile(new PbfReader(bytes)).layers.area;
+      if (!layer) continue;
+      for (let i = 0; i < layer.length; i++) {
+        const { k, e } = layer.feature(i).properties;
+        if (k === 'radio' && typeof e === 'number' && REQUIRED_EQUIPMENT_CODES.has(e)) {
+          seen.add(e);
+          if (seen.size === REQUIRED_EQUIPMENT_CODES.size) return;
+        }
+      }
     } catch (error) {
       throw new Error(`Airspace release ${tag} failed to decode tile ${TILE_ZOOM}/${x}/${y}.pbf: ${(error as Error).message}`);
-    }
-    if (!layer) continue;
-    for (let i = 0; i < layer.length; i++) {
-      const equipment = layer.feature(i).properties.e;
-      if (equipment === 5 || equipment === 6) {
-        seen.add(equipment);
-        if (seen.size === REQUIRED_EQUIPMENT_TAGS.length) return;
-      }
     }
   }
   const missing = REQUIRED_EQUIPMENT_TAGS

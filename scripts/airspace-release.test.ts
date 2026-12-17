@@ -50,6 +50,7 @@ interface FixtureRelease {
   readonly sourceRevision: string;
   readonly tileKeys: readonly number[];
   readonly equipmentTags?: readonly (5 | 6)[];
+  readonly tileBytesOverride?: Uint8Array | null;
   readonly draft?: boolean;
   readonly omitManifest?: boolean;
   readonly overrideManifest?: string;
@@ -104,10 +105,11 @@ async function buildFixtureClient(specs: readonly FixtureRelease[]): Promise<{
     if (spec.format >= 2) {
       const equipmentTags = spec.equipmentTags ?? [5, 6];
       for (const [index, key] of spec.tileKeys.entries()) {
+        if (spec.tileBytesOverride === null) continue;
         const x = Math.floor(key / TILES_PER_AXIS);
         const y = key % TILES_PER_AXIS;
         await mkdir(join(tilesDir, String(TILE_ZOOM), String(x)), { recursive: true });
-        const bytes = encodeFixtureTile(key, index === 0 ? equipmentTags : []);
+        const bytes = spec.tileBytesOverride ?? encodeFixtureTile(key, index === 0 ? equipmentTags : []);
         await writeFile(join(tilesDir, String(TILE_ZOOM), String(x), `${y}.pbf`), bytes);
       }
     } else {
@@ -434,6 +436,33 @@ describe('fetchAirspaceReleases', () => {
       })).rejects.toThrow(expectedPattern);
       expect(existsSync(join(badDest, 'airspace-2026-12-17-15'))).toBe(false);
     }
+  });
+
+  it('fails closed without staging when a primary v2 tile is missing or corrupt', async () => {
+    const tile = tileKey(64, 45);
+    const missingDest = await makeTempDir();
+    const { client: missingClient } = await buildFixtureClient([
+      { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], tileBytesOverride: null }
+    ]);
+    await expect(fetchAirspaceReleases({
+      repo: 'avlayers/av-layers',
+      destRoot: missingDest,
+      nowMs: Date.parse('2026-12-17T12:00:00Z'),
+      client: missingClient
+    })).rejects.toThrow(/is missing tile 7\/64\/45\.pbf/);
+    expect(existsSync(join(missingDest, 'airspace-2026-12-17-15'))).toBe(false);
+
+    const corruptDest = await makeTempDir();
+    const { client: corruptClient } = await buildFixtureClient([
+      { tag: 'airspace-2026-12-17-15', publishedAt: '2026-12-17T05:00:00Z', format: 2, date: '2026-12-17', sourceRevision: SHA_B, tileKeys: [tile], tileBytesOverride: Buffer.from([0xff, 0xff, 0xff, 0xff]) }
+    ]);
+    await expect(fetchAirspaceReleases({
+      repo: 'avlayers/av-layers',
+      destRoot: corruptDest,
+      nowMs: Date.parse('2026-12-17T12:00:00Z'),
+      client: corruptClient
+    })).rejects.toThrow(/failed to decode tile 7\/64\/45\.pbf/);
+    expect(existsSync(join(corruptDest, 'airspace-2026-12-17-15'))).toBe(false);
   });
 });
 
