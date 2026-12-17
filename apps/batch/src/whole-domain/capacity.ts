@@ -237,7 +237,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
   // Star-only shards load only the precomputed reference when available; otherwise they load the fine DEM first.
   const terrainPhaseBytes = stars && !mapFrames
     ? (input.precomputedTerrainReference
-        ? Math.min(workingSet.terrainReference, ASSET_MAX_BYTES * 1.25)
+        ? Math.min(workingSet.terrainReference, ASSET_MAX_BYTES * 2)
         : terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25))
       + workingSet.terrainReference + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve
     : 0;
