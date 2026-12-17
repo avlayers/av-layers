@@ -78,7 +78,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const p = profile.value;
     return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
   });
-  // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
+  // A new route opens as the slim bar, leaving the map to the line; the grip brings up the profile.
   const sheet = signal<Sheet>(edits?.sheet ?? (fresh ? 'peek' : readSheet()));
   void loadSection();
   const undo = edits?.undo ?? [], canUndo = signal(undo.length > 0);

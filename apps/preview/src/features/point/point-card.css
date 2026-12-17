@@ -77,7 +77,7 @@
   .point-summary-title { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; line-height: 1.08; }
   .point-summary-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .point-launch { flex: none; }
-  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--av-type-4); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
   .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
   .point-place-input { flex: 1 1 80px; min-width: 60px; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
@@ -113,6 +113,8 @@
     /* Full screen: the top bar, right column and Field dock step aside while it fills the screen; M and / still open theirs. */
     .app:has(.point-card[data-wg-fit]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }
   }
+  /* A wide screen's card floats beside its point. */
+  @media (min-width: 761px) { .point-summary { border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
     /* Centred and as wide as the chart at its own shape. */
     .point-card[data-wg-fit] {
@@ -139,8 +141,7 @@
   .rose-gust-window { fill: var(--av-text-muted); font-weight: 700; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
-  .point-ref, .point-muted { color: var(--av-text-muted); font-size: 0.72rem; font-weight: 650; }
-  .point-ref { font-size: 0.66rem; }
+  .point-ref { color: var(--av-text-muted); font-size: 0.66rem; font-weight: 650; }
   .parent-check {
     position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; gap: 2px; align-items: center;
     height: 18px; padding: 0 5px; border: 0; border-radius: var(--av-radius-pill);
@@ -330,15 +331,10 @@
   .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 0.69rem; line-height: 1.35; }
   .point-site a { color: inherit; }
 
-  .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 0.66rem; }
-  .meta dt { color: var(--av-text-muted); }
-  .meta dd { margin: 0; overflow-wrap: anywhere; }
 
   .point-body :focus-visible,
   .point-body:focus-visible { outline-offset: var(--av-focus-inset); }
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    /* The phone card sits at the screen's foot: ⋯ opens upward, over the map. */
-    .point-more-body { top: auto; bottom: calc(100% + 4px); }
     /* A phone is narrower than the chart's shape at full height: the chart keeps it and pans sideways. */
     .point-card[data-wg-fit] {
       --av-wg-chart-max-width: none;
@@ -353,19 +349,13 @@
       --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
     }
     .app:has(.point-card:not([hidden], [data-collapsed])) { --row-clearance: var(--dock-clearance, 200px); }
-    .point-cue { top: auto; bottom: calc(100% + 4px); }
+    /* At the screen's foot the card's popovers open upwards. */
+    .point-more-body, .point-cue { top: auto; bottom: calc(100% + 4px); }
     .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
     .point-settings-body { width: min(252px, 100vw - 92px); }
-    /* ⓘ keeps to its glyph. */
-    .point-info-trigger {
-      width: 26px;
-      padding: 0;
-      justify-content: center;
-      gap: 0;
-    }
-    .point-info-trigger .point-info-coords {
-      display: none;
-    }
+    /* The place keeps the room the head's buttons leave, and none on the narrowest phones. */
+    .point-info-trigger { padding: 0 6px; }
+    .point-info-trigger .point-info-coords { max-width: min(100vw - 296px, max(0px, (100vw - 340px) * 1000)); overflow: hidden; text-overflow: ellipsis; }
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {

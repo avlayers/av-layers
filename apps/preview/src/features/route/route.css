@@ -303,7 +303,9 @@
 .route-strip .route-grid > button { border-radius: 12px; }
 .route-strip .route-pop hr, .route-strip .route-grid { border-color: var(--av-border-subtle); }
 /* The start: the day, then its hours joined as one ribbon like the Clock's, each in the colour of the route flown from it. */
-.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-surface-hover); }
+.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); }
+/* A pill with a verdict keeps its tone's fill. */
+.route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill:not([data-tone="hazard"], [data-tone="warn"], [data-tone="good"]) { background: var(--av-surface-hover); }
 .route-strip .route-step-btn, .route-strip .route-sens-pill { padding: 0 10px; }
 .route-strip .route-hour-chips { gap: 2px; }
 .route-strip .route-hour-chip { min-width: 36px; height: 30px; border-radius: 3px; }

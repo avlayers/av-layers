@@ -39,8 +39,7 @@ sheet reads `data-chrome`. The Windgram package reads `--av-wg-*` only;
 
 Every token has a reader. Add one when a second rule needs the value: name it
 by role (`warn`), give a colour a dark value, and read it in the same change.
-A set that holds in both themes (`--av-model-*` for the model chip,
-`--av-keycap*`) says so in a comment; a lone value stays in its rule.
+A set that holds in both themes (`--av-keycap*`) says so in a comment; a lone value stays in its rule.
 Data colours (lift ramps, barb speeds, tiers) stay in their records; a view
 passes them as `--swatch-bg` and `--swatch-ink`.
 

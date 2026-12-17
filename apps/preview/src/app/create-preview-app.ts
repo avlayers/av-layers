@@ -353,7 +353,7 @@ export function createPreviewApp(options: {
         ops.prepareFrameIndex(index);
       },
       // A marked chip opens where the Clock read its mark, so its Windgram shows the same change.
-      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? railStars.sampled() : undefined)).catch(() => {}); },
+      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? clockStars.sampled() : undefined)).catch(() => {}); },
       onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
       // The hours the Clock shows, so their pictures are prepared first.
       preview: {
@@ -411,7 +411,7 @@ export function createPreviewApp(options: {
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => { void commands.selectModel(model); },
       onWindgramExit: () => state.outlook?.exit?.(),
-      previous: () => railStars.previous(),
+      previous: () => clockStars.previous(),
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);
@@ -609,7 +609,7 @@ export function createPreviewApp(options: {
     });
     commands.showReticle = () => { if (!store.view.point.value.open) reticle?.hold(); };
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
-    const railStars = createClockStars({
+    const clockStars = createClockStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
       centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
@@ -621,12 +621,12 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', effect(() => {
       const build = ctx.build();
       void view.point.value; void ctx.intent().theme;
-      railStars.refresh();
-      if (build !== starsBuild) { starsBuild = build; railStars.settled(); }
+      clockStars.refresh();
+      if (build !== starsBuild) { starsBuild = build; clockStars.settled(); }
     }), { once: true });
     // MapLibre fires move once per rendered frame.
-    map.on('move', () => railStars.moved());
-    map.on('moveend', () => railStars.settled());
+    map.on('move', () => clockStars.moved());
+    map.on('moveend', () => clockStars.settled());
     // A load that could not reach the server tries again once the network is back or the page is shown again.
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;

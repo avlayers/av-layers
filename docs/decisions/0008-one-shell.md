@@ -17,7 +17,7 @@ the running build, and asked for a full swap with no flag.
   Time has one place (the Clock, a continuous tape under a fixed needle), the
   Field one (the Field dock), wind one (the wind column, with AGL | MSL), and
   everything secondary opens as a sheet (Layers, Key, Settings, Help), loaded
-  on first open.
+  after the first forecast.
 - The old shell was deleted in the same change: the compact timeline, the
   Field row, the `⋯` menu, the wind slider and their tests.
 - Controllers keep finding their hosts by id (`#map`, `#clock`,
@@ -46,10 +46,12 @@ the running build, and asked for a full swap with no flag.
 | Shortcut list | Help sheet |
 | Wind slider and switch | Wind column: TOL, ladder, SFC, switch |
 | AGL \| MSL in the dock | beside the wind column |
-| Right rail: search, zoom, locate, peek, route, downloads | top right: Search, Settings, and with a mouse zoom and Help; bottom left: Locate, Peek, Route |
+| Right rail: compass, search, zoom, locate, peek, route | top right: compass, Search, Settings, and with a mouse zoom and Help; bottom left: Locate, Peek, Route |
+| Field hover card: name, key, description | the Field's name as its tooltip; its key and what it draws in the Key sheet |
+| Model chip filled in its family's colour | glass chip with the model's name |
 | Point card's day strip and hour | dropped: the Clock under the card shows both |
 | Windgram card | Place sheet: grip, one-row head, charts, 1 day \| 3 days |
-| Route strip's size button | grip with three heights |
+| Route strip's size button and folded thumbnail | grip with three heights; folded, the head's verdict and numbers |
 | Hover readout: the Field | the wind, then the Field |
 | Map credits, bottom right | under the model chip |
 
@@ -63,7 +65,7 @@ were made in the owner's project thread, outside this repository.
   that drew day previews from the overlays went with them. Escape no longer
   abandons a scrub.
 - The Clock's read row names the weekday and day of the month, not the month.
-- A phone on its side is tight: under about 370 px of height the wind ladder
+- A phone on its side is tight: under 560 px of height the wind ladder
   folds to its ends and switch, and an open card covers the map tools.
 - On a wide screen the Clock's left half is empty at the start of the range.
 - The Place sheet's grip is 24 px tall across the sheet's width, and the chart

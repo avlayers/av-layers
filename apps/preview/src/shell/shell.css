@@ -8,8 +8,6 @@
     font-size: var(--av-type-3);
   }
 
-  /* Top: the model chip left; Search over Settings right. */
-  /* The search host stands as tall as its button, so Settings clears it. */
   /* A wide screen's Field dock stands in the top row, beside the model. */
   .topbar .sh-dock { margin: 0; }
 
@@ -168,7 +166,6 @@
     .sh-bottom[data-place] .sh-wind-pill { right: 0; bottom: calc(100% + 52px); }
   }
   .sh-wind-pill > span { font-size: var(--av-type-1); font-weight: 650; opacity: .75; }
-  /* Loading, unavailable or below the terrain: the pill is hatched and its title says which. */
   /* On with no wind to draw (unavailable, below terrain): hatched, so it never reads as calm. */
   .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
@@ -204,15 +201,8 @@
     position: relative; min-height: 104px; padding: 0 4px 4px;
   }
   .point-summary .point-summary-tail { display: none; }
-  .point-summary-place { font-size: var(--av-type-4); }
   .point-head-tools { margin-left: auto; }
   .point-summary-head { height: 36px; }
-  /* At the screen's foot the card's popovers open upwards. */
-  @media (max-width: 760px) {
-    .point-more-body { top: auto; bottom: calc(100% + 4px); }
-    .point-cue { top: auto; bottom: calc(100% + 4px); }
-    .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
-  }
   /*
    * A wide screen keeps the card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
    * map, the dock and the thumbs' controls stay where they were. The sheet then holds only the charts, laid out unseen until they open.
@@ -220,7 +210,6 @@
   @media (min-width: 761px) {
     .point-summary {
       position: fixed; z-index: var(--av-z-card); inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
-      border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
     }
     .point-summary .point-summary-tail { display: block; }
     .sh-place { animation-name: sh-fade; }
@@ -238,10 +227,7 @@
   .point-card[data-collapsed] { position: absolute; inset: auto 8px 0; }
   .point-card[data-wg-fit] { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 100px); --av-wg-chart-max-height: max(140px, var(--card-height)); }
   /* The Windgram's key opens over the chart from the bar's right end, where its button is. */
-  .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); border-radius: 14px; }
-  /* The key's way to the sample Windgrams: a button, so it is found. */
-  .wg-key-head .wg-key-examples { margin-left: auto; padding: 4px 10px; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font-size: var(--av-type-1); font-weight: 700; text-decoration: none; }
-  .wg-key-head .wg-key-examples::after { content: " ↗"; }
+  .sh-place-bar .av-windgram-key-pop > .av-windgram-key { inset: auto 0 calc(100% + 8px) auto; width: min(380px, 100%); max-height: min(520px, 60dvh); }
   /* The Clock under the sheet says the hour: the chart's own note of it would move the sheet as it came and went. */
   @media not ((max-height: 560px) and (orientation: landscape)) { .sh-place .av-windgram-panel .av-point-time { display: none; } }
   .sh-place-bar { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0 0; }
@@ -271,7 +257,10 @@
   .ck-date { min-width: 3.6em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
   .ck-time { font-size: var(--av-type-5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
   .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ck-note[hidden] { display: none; }
+  /* The map still on another hour says so in the UTC's place, whole. */
+  .ck-utc { flex: none; }
+  .ck-note { min-width: 0; }
+  .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) .ck-utc { display: none; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;

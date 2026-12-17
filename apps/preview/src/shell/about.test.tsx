@@ -2,11 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
-import { createStartup } from '../../app/startup';
-import type { PreviewCommands } from '../../app/preview-commands';
-import { createPreviewStore } from '../../stores/app-store';
-import { About, type ReportView } from './about';
-import { SettingsSheet } from '../../shell/sheets';
+import { createStartup } from '../app/startup';
+import type { PreviewCommands } from '../app/preview-commands';
+import { createPreviewStore } from '../stores/app-store';
+import { About, type ReportView } from '../features/controls/about';
+import { SettingsSheet } from './sheets';
 
 describe('About', () => {
   let host: HTMLElement;

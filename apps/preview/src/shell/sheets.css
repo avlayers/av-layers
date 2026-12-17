@@ -1,4 +1,4 @@
-/* The sheets (Layers, Key, Settings, Help): loaded with them on the first open. */
+/* The sheets (Layers, Key, Settings, Help): loaded with them, apart from the first forecast. */
 @layer shell {
   .sh-sheet {
     position: absolute; z-index: var(--av-z-open); inset: auto 0 0; margin-inline: auto; width: min(100%, 520px); max-height: min(78dvh, 640px); box-sizing: border-box;

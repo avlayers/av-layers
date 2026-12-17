@@ -10,7 +10,6 @@
     font-weight: 700;
     letter-spacing: 0.01em;
     user-select: none;
-    --model-color: var(--av-model-global);
     width: 224px;
     min-height: 44px;
     padding: 0 10px 0 12px;
@@ -21,10 +20,6 @@
     box-shadow: var(--av-shadow-card);
     font-size: var(--av-type-2);
   }
-  .model-selected:is([data-model^="av-wrf"], [data-model^="wrf-"]) { --model-color: var(--av-model-wrf); }
-  .model-selected[data-model^="icon"] { --model-color: var(--av-model-icon); }
-  .model-selected[data-model="rrfs"] { --model-color: var(--av-model-rrfs); }
-  .model-selected[data-auto] { --model-color: var(--av-model-auto); }
   .model-emblem {
     flex: none;
     width: 14px;
@@ -180,7 +175,6 @@
   .model-button[aria-pressed="true"] .model-held { color: var(--av-accent-on); }
   .model-button[aria-pressed="true"] .model-choice-sub { color: color-mix(in srgb, var(--av-accent-on) 80%, var(--av-accent)); }
   .model-button[aria-pressed="true"] .model-choice-km { background: color-mix(in srgb, var(--av-accent-on) 14%, transparent); color: var(--av-accent-on); }
-  .model-selected .model-emblem { width: 18px; height: 18px; color: var(--model-color); opacity: 1; }
   .model-selected .model-run { font-size: var(--av-type-1); color: var(--av-text-muted); }
   .model-selected .model-res-badge { padding: 2px 6px; border: 0; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font-size: var(--av-type-1); }
   /* The model list and the search panel share one caption style. */

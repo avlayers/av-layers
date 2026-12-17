@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
@@ -23,9 +24,28 @@ function Freshness({ store }: { store: PreviewStore }) {
   return <p id="freshness" class="sr-only">{store.view.notices.value.freshness}</p>;
 }
 
+/** The map's scale bar. */
+function Scale({ store }: { store: PreviewStore }) {
+  const notices = store.view.notices.value;
+  return <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${notices.scaleWidth}px` }}>{notices.scaleText}</p>;
+}
+
+/** What the map draws, for screen readers. */
+function FrameStatus({ store }: { store: PreviewStore }) {
+  return <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>;
+}
+
+/** The bottom of the screen, which knows whether a place is open; its children come from `App`, so a point update redraws none of them here. */
+function Bottom({ store, children }: { store: PreviewStore; children: ComponentChildren }) {
+  const point = store.view.point.value;
+  return <div id="map-controls" class="map-controls sh-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>{children}</div>;
+}
+
 type SheetId = 'layers' | 'key' | 'settings' | 'help';
 /** A drag on the Place sheet's grip this far switches between the glance and the charts. */
 const GRIP_PX = 24;
+/** How long after the shell mounts the sheets' code is fetched. */
+const WARM_MS = 4000;
 
 /**
  * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key presses
@@ -120,7 +140,7 @@ function useWide(): boolean {
 }
 
 /**
- * The page layout: each view reads its own slice of `store` and calls `commands`. Model top left, Search and Settings top
+ * The page layout: each view reads its own slice of `store` and calls `commands`, and `App` itself reads none. Model top left, Search and Settings top
  * right, map tools at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
  * sheet and Clock. A wide screen has no thumb to serve: its Field dock stands beside the model, so nothing
  * moves when the charts open. The controllers find their hosts by the ids given here.
@@ -128,15 +148,17 @@ function useWide(): boolean {
 export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const close = useCallback(() => setSheet(null), []);
-  // The sheets and their styles load on the first open.
+  // The sheets and their styles load apart from the first forecast.
   const [sheets, setSheets] = useState<Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'LayersSheet' | 'SettingsSheet'> | null>(null);
+  const load = useCallback(() => import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet })), []);
+  // Warmed once the first forecast has had its turn, so the sheets open out of signal too.
+  useEffect(() => { const id = setTimeout(() => void load().catch(() => {}), WARM_MS); return () => clearTimeout(id); }, [load]);
   useEffect(() => {
-    if (!sheet || sheets) return;
     // Out of reach of the network and the cache, the tap still gets an answer.
-    void import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }), () => { close(); commands.hint('Offline: try again'); });
-  }, [sheet, sheets, close, commands]);
+    if (sheet && !sheets) void load().catch(() => { close(); commands.hint("Couldn't load: try again"); });
+  }, [sheet, sheets, load, close, commands]);
   const loading = sheets ? null : sheet;
-  const notices = store.view.notices.value, point = store.view.point.value, wide = useWide();
+  const wide = useWide();
   const dock = <FieldDock store={store} commands={commands} loading={loading === 'layers' || loading === 'key'} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
   return (
     <>
@@ -144,19 +166,19 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
       <div id="map" class="map" />
       <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} />{wide ? dock : null}</div></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
-      <div id="map-controls" class="map-controls sh-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>
+      <Bottom store={store}>
         <div class="sh-float">
           <MapTools store={store} commands={commands} />
-          <p class="distance-scale" aria-label="Map scale" style={{ '--scale-width': `${notices.scaleWidth}px` }}>{notices.scaleText}</p>
+          <Scale store={store} />
           <WindColumn store={store} commands={commands} />
         </div>
         <div id="map-dock" class="sh-stack">
           {wide ? null : dock}
           <PlaceSheet store={store} commands={commands} />
           <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="clock" /></footer>
-          <p id="frame-status" class="sr-only" role="status" aria-live="polite" data-quality={store.view.overlay.value.quality ?? 'none'}>{overlayStatus(store.view).frameStatus}</p>
+          <FrameStatus store={store} />
         </div>
-      </div>
+      </Bottom>
       {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
       {sheets && sheet === 'key' ? <sheets.KeySheet store={store} commands={commands} onClose={close} /> : null}
       {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}

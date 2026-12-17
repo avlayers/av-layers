@@ -239,7 +239,7 @@
     max-height: calc(100% - 38px);
     overflow-y: auto;
     padding: 11px 12px;
-    border-radius: 10px;
+    border-radius: 14px;
     border: 1px solid var(--av-wg-key-border);
     background: var(--av-wg-key-bg);
     backdrop-filter: blur(10px);
@@ -267,12 +267,19 @@
     color: var(--av-wg-key-muted);
   }
 
+  /* The way to the sample Windgrams: a button, so it is found. */
   .wg-key-head .wg-key-examples {
     margin-left: auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--av-wg-seg-active-bg);
+    color: var(--av-wg-seg-active-fg);
     font-size: 10.5px;
     font-weight: 700;
-    color: var(--av-wg-key-link);
+    text-decoration: none;
   }
+
+  .wg-key-head .wg-key-examples::after { content: " ↗"; }
 
   .wg-key-spectrum {
     margin-bottom: 9px;

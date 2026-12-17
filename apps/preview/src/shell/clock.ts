@@ -98,9 +98,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const nowMs = Date.now(), index = win.selectedIndex, current = nowIndex();
     nowMark.hidden = !(nowMs > originMs && nowMs < endMs);
     nowMark.style.left = `${x(nowMs)}px`;
-    now.disabled = !win.frames[index] || current < 0 || current === index;
+    now.disabled = win.off() || !win.frames[index] || current < 0 || current === index;
     view.clearTimeout(nowTimer);
-    nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
+    if (!doc.hidden) nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
   }
   const seen = () => { if (!destroyed && !doc.hidden) markNow(); };
   doc.addEventListener('visibilitychange', seen);
@@ -254,13 +254,13 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       timeText.textContent = formatsNow.time.format(ms);
       utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
       const stars = paint?.stars.get(frame.id);
-      const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} stars` : '';
+      const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
       tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${rating}`);
       tape.setAttribute('aria-valuenow', String(index));
       tape.setAttribute('aria-valuemin', '0');
       tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
       const current = nowIndex();
-      now.disabled = current < 0 || current === index;
+      now.disabled = win.off() || current < 0 || current === index;
       if (paint?.state === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
     } else {
       dayText.textContent = timeText.textContent = utcText.textContent = '';
@@ -439,7 +439,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     host.toggleAttribute('data-scrubbing', false);
     settle(win.selectedIndex, 'replace');
   }
-  /** One tab stop on the week bar, and Now out of the tab order while it is hidden. */
+  /** One tab stop on the week bar. */
   function rove(): void {
     for (const chip of chips) chip.tabIndex = 'selected' in chip.dataset ? 0 : -1;
   }
