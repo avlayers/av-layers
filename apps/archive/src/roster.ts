@@ -1,6 +1,27 @@
 import { createHash } from 'node:crypto';
+import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
-import { sha256Hex } from './storage.js';
+import { putImmutableVerified, sha256Hex, type ArchiveWriteStore } from './storage.js';
+
+/**
+ * Rights-cleared public-domain station networks eligible for archive retention and redistribution.
+ * @internal
+ */
+export const PUBLIC_DOMAIN_STATION_NETWORKS = [
+  'awc',
+  'iem',
+  'raws',
+  'ndbc',
+  'eccc',
+  'snotel',
+  'wmo_nz'
+] as const;
+export type PublicDomainStationNetwork = (typeof PUBLIC_DOMAIN_STATION_NETWORKS)[number];
+const PUBLIC_DOMAIN_NETWORK_SET: ReadonlySet<string> = new Set(PUBLIC_DOMAIN_STATION_NETWORKS);
+
+export function isPublicDomainStationNetwork(network: string): network is PublicDomainStationNetwork {
+  return PUBLIC_DOMAIN_NETWORK_SET.has(network);
+}
 
 const licenseCapabilitiesSchema = z.strictObject({
   allowRetention: z.boolean(),
@@ -165,4 +186,107 @@ export function compileRightsClearedRoster(inputs: readonly StationEpochInput[])
   }
   const rosterHash = sha256Hex(Buffer.from(JSON.stringify(coords)));
   return { version: 1, rosterHash, coords, sources, rejectedCount };
+}
+
+interface PublicDomainRosterCompilation {
+  readonly compiled: CompiledRoster;
+  readonly acceptedInputs: readonly StationEpochInput[];
+  readonly rejectedCount: number;
+  readonly rejectedByNetwork: number;
+  readonly rejectedByLicense: number;
+}
+
+/**
+ * Filters raw station epoch records strictly to rights-cleared public-domain networks
+ * (`awc`, `iem`, `raws`, `ndbc`, `eccc`, `snotel`, `wmo_nz`) with retention, evaluation,
+ * and redistribution allowed, then compiles and validates the accepted roster.
+ */
+export function compilePublicDomainRoster(inputs: readonly StationEpochInput[]): PublicDomainRosterCompilation {
+  const accepted: StationEpochInput[] = [];
+  let rejectedByNetwork = 0;
+  let rejectedByLicense = 0;
+
+  for (const raw of inputs) {
+    const item = stationEpochInputSchema.parse(raw);
+    if (!isPublicDomainStationNetwork(item.sourceNetwork)) {
+      rejectedByNetwork++;
+      continue;
+    }
+    if (!item.license.allowRetention || !item.license.allowEvaluation || !item.license.allowRedistribution) {
+      rejectedByLicense++;
+      continue;
+    }
+    accepted.push(item);
+  }
+
+  accepted.sort((a, b) =>
+    a.sourceNetwork.localeCompare(b.sourceNetwork)
+    || a.stationId.localeCompare(b.stationId)
+    || Date.parse(a.effectiveFrom) - Date.parse(b.effectiveFrom)
+    || a.epochId.localeCompare(b.epochId)
+  );
+  const compiled = compileRightsClearedRoster(accepted);
+  return {
+    compiled,
+    acceptedInputs: accepted,
+    rejectedCount: rejectedByNetwork + rejectedByLicense + compiled.rejectedCount,
+    rejectedByNetwork,
+    rejectedByLicense
+  };
+}
+
+interface UploadPublicDomainRosterResult {
+  readonly key: string;
+  readonly environment: Environment;
+  readonly written: boolean;
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly rosterHash: string;
+  readonly acceptedCount: number;
+  readonly uniqueCoords: number;
+  readonly networks: readonly string[];
+  readonly rejectedCount: number;
+  readonly rejectedByNetwork: number;
+  readonly rejectedByLicense: number;
+}
+
+/**
+ * Compiles a public-domain station roster and writes the canonical `StationEpochInput[]` JSON
+ * to `rosters/v1/{env}/stations-active.json` via append-only verified upload.
+ */
+export async function uploadPublicDomainStationRoster(options: {
+  readonly archiveStore: ArchiveWriteStore;
+  readonly environment: Environment;
+  readonly inputs: readonly StationEpochInput[];
+  readonly signal?: AbortSignal;
+}): Promise<UploadPublicDomainRosterResult> {
+  const { archiveStore, environment, inputs, signal } = options;
+  const result = compilePublicDomainRoster(inputs);
+  if (result.acceptedInputs.length === 0) {
+    throw new Error('Public-domain station roster is empty after filtering');
+  }
+  const key = `rosters/v1/${environment}/stations-active.json`;
+  const bytes = Buffer.from(`${JSON.stringify(result.acceptedInputs)}\n`, 'utf8');
+  const put = await putImmutableVerified(
+    archiveStore,
+    key,
+    bytes,
+    'application/json',
+    signal,
+    { rosterHash: result.compiled.rosterHash }
+  );
+  return {
+    key,
+    environment,
+    written: put.written,
+    sha256: put.sha256,
+    bytes: put.bytes,
+    rosterHash: result.compiled.rosterHash,
+    acceptedCount: result.acceptedInputs.length,
+    uniqueCoords: result.compiled.coords.length,
+    networks: Object.keys(result.compiled.sources),
+    rejectedCount: result.rejectedCount,
+    rejectedByNetwork: result.rejectedByNetwork,
+    rejectedByLicense: result.rejectedByLicense
+  };
 }
