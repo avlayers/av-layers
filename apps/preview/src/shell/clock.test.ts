@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); });
  * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
  * it takes the hour and echoes it through `update`.
  */
-function world(options: { link?: boolean; hours?: number } = {}) {
+function world(options: { link?: boolean; hours?: number; tail?: number } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
   let clock = 1000, ids = 0, selected = 30, link = !!options.link, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
@@ -30,20 +30,23 @@ function world(options: { link?: boolean; hours?: number } = {}) {
   Object.defineProperties(element, {
     clientWidth: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-tape') ? 390 : 40; } },
     offsetWidth: { configurable: true, get: () => 46 },
-    offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : 0; } }
+    offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : this.classList.contains('ck-needle') ? CENTRE - 1 : 0; } }
   });
   element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 390, height: 50 }) as DOMRect;
   element.setPointerCapture = () => { if (refuse) { refuse = false; throw new Error('NotFoundError'); } };
   const host = doc.createElement('div');
   doc.body.append(host);
   const list = Array.from({ length: options.hours ?? 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date(DAY0 + index * HOUR).toISOString() }));
-  const calls: string[] = [], warmed: number[][] = [], opened: string[] = [];
+  const calls: string[] = [], warmed: number[][] = [], opened: string[] = [], outlooked: string[] = [];
+  /** The outlook's hours past the map's last, as the app passes them once a place is open. */
+  const tail = Array.from({ length: options.tail ?? 0 }, (_, index) => ({ id: `t${index}`, validTime: new Date(DAY0 + (list.length + index) * HOUR).toISOString() }));
   let shown: readonly { id: string; validTime: string }[] = list;
-  const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, [], link); };
+  const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, tail, link); };
   const timeline = createClock(host, {
     timeZone: 'UTC',
     onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
     onLinkDay(day) { opened.push(day); },
+    onOutlookDay(day) { outlooked.push(day); },
     preview: { prefer: (indices: readonly number[]) => { warmed.push([...indices]); } }
   });
   show(selected);
@@ -72,7 +75,7 @@ function world(options: { link?: boolean; hours?: number } = {}) {
   calls.length = 0;
   return {
     host,
-    doc, window, timeline, calls, warmed, opened, tape, week, tick, run, pointer, drag, show,
+    doc, window, timeline, calls, warmed, opened, outlooked, tape, week, tick, run, pointer, drag, show,
     /** The app redraws the hour it holds with the Clock's link changed, as it does when the device goes offline. */
     redraw: () => { link = !link; show(selected); },
     /** The app disables the Clock on the hour it holds, as when the forecast expires. */
@@ -412,14 +415,16 @@ it('speaks the hour with its stars or hazard, and an empty run as no time', () =
   const clock = world();
   const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
-  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00, 3½ stars');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, 3½ stars');
+  expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('3½★');
   clock.key('ArrowRight'); clock.run(700);
-  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00, hazard');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, hazard');
+  expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('');
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f31', 1]]), palette, state: 'ready' });
-  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00, 1 star');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, 1 star');
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
   clock.key('ArrowRight'); clock.run(700);
-  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 08:00');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 08:00 UTC');
   clock.timeline.setStars({ stars: new Map(), palette, state: 'loading' });
   expect(clock.tape.getAttribute('aria-busy')).toBe('true');
   clock.timeline.update([], null);
@@ -435,7 +440,7 @@ it('marks stars that could not be read, so a blank ribbon is not a poor day', ()
   const clock = world();
   clock.timeline.setStars({ stars: new Map(), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'unavailable' });
   expect(clock.host.dataset.stars).toBe('unavailable');
-  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00, stars unavailable');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, stars unavailable');
 });
 
 it('keeps Now and the now mark current on a page left open', () => {
@@ -475,4 +480,51 @@ it('paints the stars of a day over its lane on the week bar, and keeps the lane 
   const lanes = [...clock.host.querySelectorAll<HTMLElement>('.ck-lane')], painted = lanes.filter(lane => lane.style.backgroundImage);
   expect(painted.length).toBeGreaterThan(0);
   expect(lanes.every(lane => !lane.style.backgroundColor && !lane.style.background.includes('rgba(0, 0, 0, 0)'))).toBe(true);
+});
+
+it('shows the hairline while any hour is still on its way, and never empty', () => {
+  const clock = world();
+  clock.timeline.setReadiness(0, 10, false);
+  expect([clock.host.hasAttribute('data-loading'), clock.host.style.getPropertyValue('--ck-ready')]).toEqual([true, '0.06']);
+  clock.timeline.setReadiness(10, 10, true);
+  expect([clock.host.hasAttribute('data-loading'), clock.host.style.getPropertyValue('--ck-ready')]).toEqual([true, '1']);
+  clock.timeline.setReadiness(10, 10, false);
+  expect(clock.host.hasAttribute('data-loading')).toBe(false);
+});
+
+it('takes back a touch press that slides up off the tape', () => {
+  const clock = world();
+  const touch = (type: string, x: number, y: number) => {
+    const event = new clock.window.PointerEvent(type, { pointerId: 1, pointerType: 'touch', clientX: x, clientY: y, button: 0, bubbles: true });
+    clock.tape.dispatchEvent(event as unknown as Event);
+  };
+  touch('pointerdown', CENTRE + 5 * PX_PER_HOUR, 40);
+  touch('pointermove', CENTRE + 5 * PX_PER_HOUR + 2, 10);
+  touch('pointerup', CENTRE + 5 * PX_PER_HOUR + 2, 10);
+  clock.run(700);
+  expect([clock.calls, clock.selected()]).toEqual([[], 30]);
+});
+
+it('reads stars that are not known as unavailable only once it has been told', () => {
+  const clock = world();
+  expect(clock.host.dataset.stars).toBe('loading');
+  clock.timeline.setStars(null);
+  expect(clock.host.dataset.stars).toBe('unavailable');
+});
+
+it('opens the day\u2019s Windgram from the outlook hours past the map\u2019s last, and names a wide day in full', async () => {
+  // The map ends at 13:00 on the fifth day; the outlook has that afternoon.
+  const clock = world({ hours: 110, tail: 6 });
+  await vi.dynamicImportSettled();
+  clock.show(109); clock.run(700);
+  clock.calls.length = 0;
+  clock.pointer(clock.tape, 'pointerdown', CENTRE + 4 * PX_PER_HOUR);
+  clock.pointer(clock.tape, 'pointerup', CENTRE + 4 * PX_PER_HOUR);
+  clock.run(700);
+  expect([clock.outlooked, clock.calls, clock.selected()]).toEqual([['2026-06-05'], [], 109]);
+  // Past the outlook's last hour a tap is the tape's own: it stays on the last hour.
+  clock.pointer(clock.tape, 'pointerdown', CENTRE + 12 * PX_PER_HOUR);
+  clock.pointer(clock.tape, 'pointerup', CENTRE + 12 * PX_PER_HOUR);
+  clock.run(700);
+  expect(clock.outlooked).toHaveLength(1);
 });

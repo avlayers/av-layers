@@ -28,7 +28,7 @@ interface Props { readonly store: PreviewStore; readonly commands: PreviewComman
  * A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it.
  * On a wide screen it drops from the row that opened it: the top bar, or the right rail (`rail`).
  */
-function Sheet({ id, title, rail, onClose, children }: { id: string; title: string; rail?: boolean; onClose: () => void; children: ComponentChildren }) {
+function Sheet({ id, title, rail, clear, onClose, children }: { id: string; title: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = sheet.current, opener = document.activeElement as HTMLElement | null;
@@ -39,7 +39,7 @@ function Sheet({ id, title, rail, onClose, children }: { id: string; title: stri
   }, [onClose]);
   return (
     <>
-      <div class="sh-scrim" onClick={onClose} />
+      <div class="sh-scrim" data-clear={clear ? '' : undefined} onClick={onClose} />
       <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-label={title} tabIndex={-1}>
         <header class="sh-sheet-head">
           <h2>{title}</h2>
@@ -51,8 +51,9 @@ function Sheet({ id, title, rail, onClose, children }: { id: string; title: stri
   );
 }
 
-const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean, idle: string | null, act: () => void) => (
-  <button id={id} type="button" role="switch" class="more-row" aria-checked={on} data-idle={idle ? '' : undefined} title={idle ?? undefined} aria-description={idle ?? undefined} onClick={act}>
+/** A switch row. One that would draw nothing here says why when it is turned on (`say`). */
+const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean, idle: string | null, act: () => void, say?: (text: string) => void) => (
+  <button id={id} type="button" role="switch" class="more-row" aria-checked={on} data-idle={idle ? '' : undefined} title={idle ?? undefined} aria-description={idle ?? undefined} onClick={() => { if (idle && !on) say?.(idle); act(); }}>
     {glyph ? <Glyph id={glyph} width={20} height={20} /> : null}<span class="more-row-label">{label}</span><span class="switch" aria-hidden="true" />
   </button>
 );
@@ -66,7 +67,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
   return (
-    <Sheet id="layers-sheet" title="Layers" onClose={onClose}>
+    <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
       {expert.map(field => {
         const has = available(field), selected = field === shown, record = fieldButton(field);
         const legend = has && forecast.build ? legendModel(forecast.build, field, intent.units, intent.theme) : null;
@@ -81,9 +82,9 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
         );
       })}
       <div class="more-divider" role="separator" />
-      {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
+      {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
-      {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
+      {switchRow(lines.id, lines.shortLabel, lines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'), commands.hint)}
       <div class="more-row" role="group" aria-label="Wind style">
         <Glyph id="wind" width={20} height={20} /><span class="more-row-label">Wind</span>
         <span class="more-choices">
@@ -109,11 +110,11 @@ export function KeySheet({ store, commands, onClose }: Props) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value;
   const requested = intent.requestedLayer ?? 'lift';
   return (
-    <Sheet id="key-sheet" title={fieldButton(requested).title} onClose={onClose}>
+    <Sheet id="key-sheet" title={fieldButton(requested).title} clear onClose={onClose}>
       <div class="sh-key">
         <LayerKey store={store} commands={commands} />
         {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
-          forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave)) : null}
+          forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
       </div>
     </Sheet>
   );
@@ -168,7 +169,11 @@ export function SettingsSheet({ store, commands, onClose, onHelp }: Props & { re
       ) : null}
       <button id="settings-help" type="button" class="more-row" aria-haspopup="dialog" onClick={onHelp}><Glyph id="info" width={20} height={20} /><span class="more-row-label">Help</span></button>
       <details class="more-about" onToggle={event => {
-        if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('../features/controls/about').then(module => setAbout(() => module.About), () => {});
+        const details = event.currentTarget as HTMLDetailsElement;
+        if (!details.open) return;
+        // Its rows grow below the scrolled sheet: bring them into view once drawn.
+        const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
+        if (About) reveal(); else void import('../features/controls/about').then(module => { setAbout(() => module.About); reveal(); }, () => {});
       }}>
         <summary class="more-row"><Glyph id="model" width={20} height={20} /><span class="more-row-label">About</span></summary>
         {About ? <About view={() => {

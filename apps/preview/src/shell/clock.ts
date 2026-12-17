@@ -14,6 +14,10 @@ const PX_PER_HOUR = 13;
 const TAP_PX = 5;
 /** A press on the week bar moves this far before it scrubs: a day tap under a moving thumb stays a tap. */
 const WEEK_TAP_PX = 10;
+/** A day chip this wide carries `Thu 17`; a narrower one `Th`. */
+const WIDE_CHIP_PX = 64;
+/** A touch that slides up this far before it scrubs abandons the press. */
+const CANCEL_UP_PX = 24;
 /** The tape rests this long before the days' frames are asked for. */
 const WARM_REST_MS = 150;
 /** Wheel travel to tape travel: one mouse notch (100 px) is about two hours. */
@@ -35,7 +39,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const doc = host.ownerDocument, view = doc.defaultView!;
   const win = createFrameWindow(options);
-  let paint: StarPaint | null = null, highlighted: readonly string[] | null = null, destroyed = false;
+  let paint: StarPaint | null = null, told = false, highlighted: readonly string[] | null = null, destroyed = false;
   /** The time under the needle; the selected frame's own time at rest. */
   let needleMs = 0, originMs = 0, endMs = 0;
   let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0, wheelRest = 0, nowTimer = 0;
@@ -43,17 +47,21 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   let gestureStart: number | null = null;
   /** An hour reached the map uncommitted (`'none'`) since the last commit: the gesture owes one. */
   let owed = false;
-  let chips: HTMLElement[] = [], placedDay = '', metrics: { tape: number; start: number; end: number; day: number; left: number } | null = null;
-  let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean } | null = null;
+  let chips: HTMLElement[] = [], placedDay = '', metrics: { tape: number; needle: number; start: number; end: number; day: number; left: number } | null = null;
+  let drag: { id: number; x: number; ms: number; moved: number; lastX: number; lastT: number; v: number; week: boolean; y: number } | null = null;
 
   host.replaceChildren();
   host.classList.add('ck');
   const read = el(doc, 'div', 'ck-read');
   const dayText = el(doc, 'span', 'ck-date'), timeText = el(doc, 'strong', 'ck-time'), utcText = el(doc, 'span', 'ck-utc'), note = el(doc, 'span', 'ck-note');
+  // The stars of the hour under the needle, on the ribbon's own colour: the ribbon's key.
+  const starText = el(doc, 'span', 'ck-stars'), starSwatchEl = el(doc, 'i', 'ck-stars-swatch'), starValue = el(doc, 'span', '');
+  starText.setAttribute('aria-hidden', 'true');
+  starText.append(starSwatchEl, starValue);
   const now = el(doc, 'button', 'ck-now', 'Now');
   now.type = 'button';
   now.title = 'Back to the current hour';
-  read.append(dayText, timeText, utcText, note, now);
+  read.append(dayText, timeText, utcText, note, starText, now);
   const tape = el(doc, 'div', 'ck-tape');
   tape.tabIndex = 0;
   tape.setAttribute('role', 'slider');
@@ -133,15 +141,16 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const stops: string[] = [], hazards: [number, number][] = [], place = (ms: number) => Math.max(0, Math.min(width, (ms - from) / (to - from) * width));
     if (!paint || paint.state !== 'ready') return { background: '', hazards };
     let cursor = 0;
-    const spans = [...indices.map(index => [win.frames[index]!.id, ...coverage(index)] as const), ...tail.map(frame => [frame.id, frame.ms - HALF_STEP_MS, frame.ms + HALF_STEP_MS] as const)];
-    for (const [id, start, end] of spans) {
+    // The outlook's hours past the map's are fainter: less certain.
+    const spans = [...indices.map(index => [win.frames[index]!.id, ...coverage(index), faint] as const), ...tail.map(frame => [frame.id, frame.ms - HALF_STEP_MS, frame.ms + HALF_STEP_MS, true] as const)];
+    for (const [id, start, end, pale] of spans) {
       const x0 = place(start), x1 = place(end), stars = paint.stars.get(id) ?? null;
       if (x1 <= x0) continue;
       if (stars === 'hazard') { const last = hazards.at(-1); if (last && Math.abs(last[1] - x0) < 0.5) last[1] = x1; else hazards.push([x0, x1]); continue; }
       const color = starSwatch(stars, paint.palette);
       if (!color) continue;
       if (x0 > cursor) stops.push(`transparent ${cursor.toFixed(1)}px ${x0.toFixed(1)}px`);
-      stops.push(`${faint ? `color-mix(in srgb, ${color} 60%, transparent)` : color} ${x0.toFixed(1)}px ${x1.toFixed(1)}px`);
+      stops.push(`${pale ? `color-mix(in srgb, ${color} 60%, transparent)` : color} ${x0.toFixed(1)}px ${x1.toFixed(1)}px`);
       cursor = x1;
     }
     if (stops.length) stops.push(`transparent ${cursor.toFixed(1)}px 100%`);
@@ -157,6 +166,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     }
   }
 
+  /** The outlook's hours on the day the map's run ends part-way: they show on the tape past its last hour, and a tap there opens that day's Windgram. */
+  const tailOnTape = (): Chip['tail'] => win.chips.flatMap(chip => !chip.outlook && !chip.link && chip.indices.length ? chip.tail : []).filter(frame => frame.ms > (win.framesMs.at(-1) ?? 0));
   /** Rebuilds the tape and the week bar; cheap enough to run on every data change (a run has at most a few hundred frames). */
   function build(): void {
     // A focused day keeps the keyboard across the redraw.
@@ -197,8 +208,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       }
       track.append(block);
     }
-    host.dataset.stars = paint?.state ?? 'loading';
-    const band = el(doc, 'div', 'ck-ribbon'), stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), [], width, false);
+    host.dataset.stars = paint?.state ?? (told ? 'unavailable' : 'loading');
+    const band = el(doc, 'div', 'ck-ribbon'), stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), width, false);
     band.style.background = stars.background;
     band.toggleAttribute('data-loading', paint?.state === 'loading');
     hazardMarks(band, stars.hazards);
@@ -217,13 +228,14 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       button.dataset.chip = String(chips.length);
       button.disabled = off;
       const lane = el(doc, 'span', 'ck-lane'), start = localMs(chip.day, 0, win.timeZone), end = localMs(nextDay(chip.day), 0, win.timeZone);
-      button.append(lane, el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : again ? String(Number(chip.day.slice(8))) : weekday));
+      const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : again ? String(Number(chip.day.slice(8))) : weekday);
+      button.append(lane, name);
       if (chip.outlook || chip.link) {
         const label = chip.link ? null : win.outlookLabel(chip, paint);
         button.dataset.outlook = '';
         if (chip.link) button.dataset.link = '';
         button.title = chip.link ? 'Open this day in the GFS outlook' : label!.title;
-        button.setAttribute('aria-label', chip.link ? `${dayName(chip.day, 3)}: GFS outlook` : label!.name);
+        button.setAttribute('aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label!.name);
         if (label?.description) button.setAttribute('aria-description', label.description);
         if (label?.mark) { button.dataset.marked = ''; button.append(el(doc, 'span', 'ck-chip-mark', label.mark)); }
       } else {
@@ -236,6 +248,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       view.requestAnimationFrame(() => {
         if (destroyed || !button.isConnected) return;
         const laneWidth = lane.clientWidth, chipStars = ribbon(start, end, chip.indices, chip.tail, laneWidth, chip.outlook);
+        // A chip with the room names its date too.
+        if (!chip.link && laneWidth >= WIDE_CHIP_PX) name.textContent = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`;
         lane.style.backgroundImage = chipStars.background;
         hazardMarks(lane, chipStars.hazards);
       });
@@ -253,9 +267,12 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       dayText.textContent = `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`;
       timeText.textContent = formatsNow.time.format(ms);
       utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
-      const stars = paint?.stars.get(frame.id);
+      const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null, swatch = paint ? starSwatch(stars, paint.palette) : undefined;
       const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
-      tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${rating}`);
+      starSwatchEl.style.background = swatch ?? '';
+      starSwatchEl.hidden = !swatch;
+      starValue.textContent = typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
+      tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}`);
       tape.setAttribute('aria-valuenow', String(index));
       tape.setAttribute('aria-valuemin', '0');
       tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
@@ -263,7 +280,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       now.disabled = win.off() || current < 0 || current === index;
       if (paint?.state === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
     } else {
-      dayText.textContent = timeText.textContent = utcText.textContent = '';
+      dayText.textContent = timeText.textContent = utcText.textContent = starValue.textContent = '';
+      starSwatchEl.hidden = true;
       tape.setAttribute('aria-valuetext', 'No forecast time');
       tape.setAttribute('aria-valuenow', '0');
       tape.setAttribute('aria-valuemax', '0');
@@ -272,8 +290,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const selectedDay = win.selectedDay(), geo = measure();
     if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) { const on = chip.dataset.day === selectedDay && !('link' in chip.dataset); chip.toggleAttribute('data-selected', on); if (on) chip.setAttribute('aria-current', 'date'); else chip.removeAttribute('aria-current'); } rove(); cells(selectedDay); }
     if (geo) {
-      const half = geo.tape / 2 / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
-      const left = Math.max(geo.start, at(needleMs - half)), right = Math.min(geo.end, at(needleMs + half));
+      const span = (px: number) => px / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
+      const left = Math.max(geo.start, at(needleMs - span(geo.needle))), right = Math.min(geo.end, at(needleMs + span(geo.tape - geo.needle)));
       bracket.style.left = `${left.toFixed(1)}px`;
       bracket.style.width = `${Math.max(8, right - left).toFixed(1)}px`;
       bracket.hidden = false;
@@ -285,7 +303,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const first = chips[0];
     if (!first || !tape.clientWidth) return null;
     const day = chips[1] ? chips[1].offsetLeft - first.offsetLeft : first.offsetWidth;
-    return metrics = { tape: tape.clientWidth, start: first.offsetLeft, end: chips.at(-1)!.offsetLeft + first.offsetWidth, day, left: week.getBoundingClientRect().left };
+    // The needle (2 px wide) stands where the stylesheet puts it: mid-tape on a phone, a third along on a wide screen, where the hours ahead get the room.
+    return metrics = { tape: tape.clientWidth, needle: needle.offsetLeft + 1, start: first.offsetLeft, end: chips.at(-1)!.offsetLeft + first.offsetWidth, day, left: week.getBoundingClientRect().left };
   }
 
   /** Shows `index` on the map while a gesture runs: at most one hour per frame, and no history or stored view written. */
@@ -406,13 +425,17 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     // A wheel still coming to rest is part of this gesture now.
     view.clearTimeout(wheelRest);
     gestureStart ??= win.sceneIndex;
-    drag = { id: event.pointerId, x: event.clientX, ms: needleMs, moved: 0, lastX: event.clientX, lastT: event.timeStamp, v: 0, week: onWeek };
+    drag = { id: event.pointerId, x: event.clientX, ms: needleMs, moved: 0, lastX: event.clientX, lastT: event.timeStamp, v: 0, week: onWeek, y: event.clientY };
     host.toggleAttribute('data-scrubbing', true);
   }
   function move(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.id) return;
     drag.moved = Math.max(drag.moved, Math.abs(event.clientX - drag.x));
-    if (drag.moved < (drag.week ? WEEK_TAP_PX : TAP_PX)) return;
+    if (drag.moved < (drag.week ? WEEK_TAP_PX : TAP_PX)) {
+      // A finger that slides up off the press takes it back.
+      if (event.pointerType === 'touch' && drag.y - event.clientY >= CANCEL_UP_PX) cancel(event);
+      return;
+    }
     if (drag.week) { scrubTo(weekMs(event.clientX)); return; }
     const dt = Math.max(1, event.timeStamp - drag.lastT);
     drag.v = 0.6 * drag.v + 0.4 * (event.clientX - drag.lastX) / dt;
@@ -428,8 +451,15 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     if (moved >= (onWeek ? WEEK_TAP_PX : TAP_PX)) { if (onWeek || event.timeStamp - lastT > 90) settle(win.selectedIndex); else coast(v); return; }
     // A tap between two chips takes the day under it.
     if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((event.clientX - at.left - at.start) / at.day)))] ?? null : null); return; }
-    // A tap on the tape brings that moment under the needle.
-    const box = tape.getBoundingClientRect(), at = nearest(clampMs(needleMs + (event.clientX - box.left - box.width / 2) / PX_PER_HOUR * HOUR_MS));
+    // A tap on the tape brings that moment under the needle; one on the outlook's hours past the map's opens that day's Windgram.
+    const box = tape.getBoundingClientRect(), tapMs = needleMs + (event.clientX - box.left - (measure()?.needle ?? box.width / 2)) / PX_PER_HOUR * HOUR_MS;
+    const past = tailOnTape();
+    if (past.length && tapMs > win.framesMs.at(-1)! + HALF_STEP_MS && tapMs < past.at(-1)!.ms + HALF_STEP_MS) {
+      settle(win.sceneIndex, 'replace');
+      options.onOutlookDay?.(win.days.at(-1)!.day, false);
+      return;
+    }
+    const at = nearest(clampMs(tapMs));
     settle(at >= 0 ? at : win.selectedIndex);
   }
   /** A cancelled press, or a release the page never saw (the capture was taken away), rests on the hour it reached. */
@@ -557,12 +587,13 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     setMapCenter(latitude, longitude) { if (!destroyed && win.setCenter(latitude, longitude)) build(); },
     setReadiness(ready, total, loading = false) {
       if (destroyed) return;
-      host.style.setProperty('--ck-ready', total ? String(ready / total) : '1');
-      host.toggleAttribute('data-loading', loading && ready < total);
+      // Shown while any hour is still on its way, never as an empty line.
+      host.style.setProperty('--ck-ready', total ? String(Math.max(0.06, Math.min(1, ready / total))) : '1');
+      host.toggleAttribute('data-loading', total > 0 && (ready < total || loading));
     },
     setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
     setShowing(text) { if (!destroyed) { note.textContent = text; note.hidden = !text; } },
-    setStars(stars) { if (!destroyed) { paint = stars; build(); } },
+    setStars(stars) { if (!destroyed) { paint = stars; told = true; build(); } },
     rewarm() { if (!destroyed) warm(); },
     destroy() {
       if (destroyed) return;

@@ -3,7 +3,7 @@ import { createDismissStack } from './dismiss-stack';
 
 /** A `<details>` stand-in: a popover when `popover`, holding `inner`. */
 function details(popover = true) {
-  const summary = { nodeType: 1, focus: vi.fn(), closest: (selector: string) => selector === 'summary' ? summary : null };
+  const summary = { nodeType: 1, focus: vi.fn(), closest: (selector: string) => selector.split(', ').includes('summary') ? summary : null };
   const inner = { nodeType: 1, closest: () => null };
   const node = {
     nodeType: 1, tagName: 'DETAILS', open: false, isConnected: true, summary, inner, holds: [] as unknown[],
@@ -62,6 +62,11 @@ it('closes the top popover on a press outside it and swallows that press\'s clic
   toggle(more, true);
   expect(stack.pressOutside(other.summary as never)).toBe(true);
   expect(click(other.summary).swallowed).toBe(false);
+  // A sheet's button opens its sheet with the same press that closed the popover.
+  const opener = { nodeType: 1, closest: (selector: string) => selector.includes('[aria-haspopup="dialog"]') ? opener : null };
+  toggle(more, true);
+  expect(stack.pressOutside(opener as never)).toBe(true);
+  expect(click(opener).swallowed).toBe(false);
   // A press that closes nothing forgets an earlier close.
   toggle(more, true);
   stack.pressOutside(map as never);

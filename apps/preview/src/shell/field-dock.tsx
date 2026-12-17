@@ -66,18 +66,18 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shown, record = fieldButton(field), fill = ramp(field);
-          // Dry top's key has no line saying what it is: its tooltip does.
+          // Dry top's key has no line saying what it is: its tooltip, and a long press, do.
           const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : record.title;
           return (
             <button key={field} type="button" class="sh-dock-btn" data-field={field} data-elsewhere={has ? undefined : ''}
-              aria-pressed={selected} aria-label={record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
+              aria-pressed={selected} aria-haspopup={selected ? 'dialog' : undefined} aria-label={selected ? `${record.title} · key and opacity` : record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
               aria-description={selected && !has ? notes.field : undefined} aria-keyshortcuts={record.shortcut} disabled={disabled}
               onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
               onPointerDown={event => {
                 press.current = null;
                 if (disabled || event.pointerType !== 'touch') return;
                 if (has) commands.prepareLayer(field);
-                const held = { field, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(record.title); }, PRESS_MS) };
+                const held = { field, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(tip); }, PRESS_MS) };
                 press.current = held;
               }}
               onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}

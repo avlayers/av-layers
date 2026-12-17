@@ -39,8 +39,10 @@ the running build, and asked for a full swap with no flag.
 
 | Before | Now |
 |---|---|
-| Compact timeline: hour cells, day chips | Clock: tape, read row with Now, week bar |
-| Held-press day preview, hover ghost, 3★+ bracket, afternoon link | dropped |
+| Compact timeline: hour cells, day chips | Clock: tape, read row with Now, week bar; on a wide screen the read row stands at the tape's left |
+| 3★+ bracket | the needle hour's stars in the read row, on the ribbon's colour |
+| Afternoon link | the outlook's hours on the tape past the map's last; a tap opens that day's Windgram |
+| Held-press day preview, hover ghost | dropped |
 | Field row and its legend | Field dock; the chosen Field opens its Key sheet |
 | Clouds and Rain switches | Field dock |
 | `⋯` menu: expert Fields, isobars, convergence lines, wind style, airspace | Layers sheet |
@@ -48,7 +50,7 @@ the running build, and asked for a full swap with no flag.
 | `⋯` menu: Terrain and wave | Key sheet |
 | `⋯` menu: units, theme, offline areas, About | Settings sheet |
 | Shortcut list | Help sheet |
-| Wind slider and switch | Wind column: TOL, ladder, SFC, switch |
+| Wind slider and switch | Wind column: TOL, ladder, SFC, switch; where a screen folds the ladder, its stub opens it |
 | AGL \| MSL in the dock | beside the wind column |
 | Right rail: compass, search, zoom, locate, peek, route | top right: compass, Search, Settings, and with a mouse zoom and Help; bottom left: Locate, Peek, Route |
 | Field hover card: name, key, description | the Field's name as its tooltip (Dry top adds its description); description and key in the Key sheet |
@@ -65,13 +67,20 @@ were made in the owner's project thread, outside this repository.
 ## Consequences
 
 - Dropped with the old timeline, by the owner's call: the held-press day
-  preview, the hover ghost, the 3★+ bracket and the afternoon link. The code
-  that drew day previews from the overlays went with them. Escape no longer
-  abandons a scrub.
+  preview and the hover ghost. The code that drew day previews from the
+  overlays went with them. Escape no longer abandons a scrub; a touch that
+  slides up off the tape still takes its press back.
+- The Windgram's line of text naming its hour beside the map's is not shown
+  in the sheet: the chart marks its hour, the week bar underlines its days and
+  the Clock has the map's.
 - The Clock's read row names the weekday and day of the month, not the month.
-- A phone on its side is tight: under 560 px of height the wind ladder
-  folds to its ends and switch, and an open card covers the map tools.
-- On a wide screen the Clock's left half is empty at the start of the range.
+- A short screen is tight: the wind ladder folds to a stub that opens it over
+  the map, and on a phone on its side an open card covers the map tools.
+- The wind column is always in view and each day is a button, so the map
+  carries more targets than before (25 against 19 on a phone) and a little
+  less of the screen is map (69% against 73% on a 390 × 844 phone).
+- On a wide screen the needle stands a third along the tape; at the start of
+  the range the tape's first stretch is still empty.
 - The Place sheet's grip is 24 px tall across the sheet's width, and the chart
   head's buttons 40 px: the Field dock above and the chart below keep their
   room.

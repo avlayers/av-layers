@@ -87,7 +87,7 @@
   /* Under ⋯, right-aligned to it, so it opens over the card wherever the card sits. */
   .point-more-body, .point-cue { top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 4px; }
   /* The card's menu, as the model list and the search results: 44 px rows on one surface. */
-  .point-more-body { gap: 0; padding: 6px; }
+  .point-more-body { gap: 0; padding: 6px; max-height: calc(100dvh - 160px); overflow-y: auto; overscroll-behavior: contain; }
   .point-more-body > .point-action { min-height: 44px; padding: 0 10px; white-space: nowrap; border-radius: 8px; background: none; font-size: var(--av-type-2); font-weight: 650; }
   .point-more-body > .point-action::before { content: none; }
   .point-close {
@@ -115,9 +115,9 @@
   /* A wide screen's card floats beside its point. */
   @media (min-width: 761px) { .point-summary { border-radius: 14px; background: var(--av-surface); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge); } }
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    /* Centred and as wide as the chart at its own shape. */
+    /* Centred and as wide as the chart at its own shape, inside the sheet (shell.css: the window less 220 px, and its padding). */
     .point-card[data-wg-fit] {
-      --av-wg-chart-max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)) - 14px);
+      --av-wg-chart-max-width: calc(100vw - 236px);
     }
   }
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
@@ -347,7 +347,6 @@
     /* Whether the toasts have room over the card or stand beside the rail (app-layout.css). */
     .app {
       --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
-      --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
     }
     .app:has(.point-card:not([hidden], [data-collapsed])) { --row-clearance: var(--dock-clearance, 200px); }
     /* At the screen's foot the card's popovers open upwards. */

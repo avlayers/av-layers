@@ -162,6 +162,32 @@ describe('WindColumn', () => {
   });
 });
 
+describe('WindColumn folded', () => {
+  it('opens the ladder from its stub, and folds it on a chosen height, a press elsewhere, or Escape', async () => {
+    const w = world(undefined, { windVisible: true, windHeight: 'surface' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    const root = host.querySelector<HTMLElement>('.sh-wind')!, stub = host.querySelector<HTMLButtonElement>('.sh-wind-more')!;
+    const open = async () => { stub.click(); await flush(); expect([root.hasAttribute('data-open'), stub.getAttribute('aria-expanded')]).toEqual([true, 'true']); };
+    await open();
+    host.querySelector<HTMLElement>('.sh-wind-track')!.click();
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    await open();
+    host.querySelector<HTMLButtonElement>('.sh-wind-end')!.click();
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift' }));
+    await open();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    await open();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+  });
+});
+
 describe('WindColumn with none to draw', () => {
   it('says which on a tap at the hatched pill or the height already chosen', () => {
     const w = world(undefined, { windVisible: true, windHeight: 1000, reference: 'msl' });
@@ -204,6 +230,22 @@ describe('sheets', () => {
     expect(stack.closeTop(null)).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(2);
     opener.remove(); controller.abort();
+  });
+
+  it('says why a switch will draw nothing when it is turned on, and stays quiet when it is turned off', () => {
+    const w = world(undefined, { convergenceLinesVisible: false });
+    const commands = { ...w.commands, toggleWeatherLayer: vi.fn(), setAirspace: vi.fn() };
+    render(<LayersSheet store={w.store} commands={commands as unknown as PreviewCommands} onClose={vi.fn()} onKey={vi.fn()} />, host);
+    const lines = host.querySelector<HTMLButtonElement>('#toggle-convergence-lines')!;
+    expect(lines.title).not.toBe('');
+    lines.click();
+    expect(commands.hint).toHaveBeenCalledWith(lines.title);
+    expect(commands.toggleWeatherLayer).toHaveBeenCalledWith('convergenceLines');
+    commands.hint.mockClear();
+    w.store.writer.intent({ convergenceLinesVisible: true });
+    render(<LayersSheet store={w.store} commands={commands as unknown as PreviewCommands} onClose={vi.fn()} onKey={vi.fn()} />, host);
+    host.querySelector<HTMLButtonElement>('#toggle-convergence-lines')!.click();
+    expect(commands.hint).not.toHaveBeenCalled();
   });
 
   it('opens the key from the chosen expert Field, chooses another, and offers Help from Settings', () => {

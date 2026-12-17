@@ -34,10 +34,6 @@
   /* Phone: under the model chip, clear of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) {
     .toasts { left: max(12px, env(safe-area-inset-left)); transform: none; width: calc(100% - max(12px, env(safe-area-inset-left)) - 4px - var(--rail-inset)); align-items: flex-start; }
-    /* Clear of the open Windgram's ✕ and ⓘ, wherever its top lands: under the right column or beside it. */
-    .app:has(.point-card:not([hidden], [data-collapsed])) .toasts {
-      width: calc(100% - max(12px, env(safe-area-inset-left)) - 150px - min(var(--card-beside), var(--rail-inset) + 8px));
-    }
   }
   /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls. */
   .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--av-edge), env(safe-area-inset-left)); visibility: visible; }

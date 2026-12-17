@@ -7,6 +7,10 @@
     animation: sh-rise var(--av-mid) var(--av-ease);
   }
   .sh-scrim { position: absolute; z-index: var(--av-z-open); inset: 0; background: color-mix(in srgb, var(--av-scrim) 35%, transparent); animation: sh-fade var(--av-fast) var(--av-ease); }
+  /* The Key's opacity and the Layers' switches are judged against the map: no dimming under them. */
+  .sh-scrim[data-clear] { background: none; animation: none; }
+  /* A notice raised from a sheet shows over it. */
+  .app:has(> .sh-sheet) .toasts { z-index: calc(var(--av-z-open) + 1); }
   .sh-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 52px; padding: 0 8px 0 20px; }
   .sh-sheet-head h2 { margin: 0; font-size: var(--av-type-4); font-weight: 750; }
   .sh-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--av-text-muted); cursor: pointer; }

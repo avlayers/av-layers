@@ -2,6 +2,8 @@
   [data-glide] :is(.map-readout, .map-reticle) { display: none; }
   [data-glide] .maplibregl-canvas { cursor: crosshair; }
   .app[data-glide] { --row-clearance: var(--dock-clearance, 128px); }
+  /* Each hour's bar says its clearance under a mouse. */
+  [data-glide] .ck-cell { pointer-events: auto; }
   [data-glide] .ck-cell::after {
     content: ''; position: absolute; inset: 0;
     background: var(--glide-hour); border-radius: 2px;

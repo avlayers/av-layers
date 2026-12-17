@@ -41,9 +41,9 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     stack = stack.filter(live);
     stack.push({ el: details, popover: details, close: () => { details.open = false; } });
   }, { capture: true, signal });
-  // The click after a closing press would press whatever lay under the popover; another popover's summary still opens.
+  // The click after a closing press would press whatever lay under the popover; another popover's summary, or a sheet's button, still opens.
   doc.addEventListener('click', event => {
-    if (!isNode(event.target) || (event.target as Element).closest?.('summary') || !consume()) return;
+    if (!isNode(event.target) || (event.target as Element).closest?.('summary, [aria-haspopup="dialog"]') || !consume()) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });

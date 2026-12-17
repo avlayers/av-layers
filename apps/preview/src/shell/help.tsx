@@ -33,7 +33,8 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
     { glyph: 'plus', name: 'Zoom', keys: '+ / −', keyed: true },
     { glyph: 'map', name: 'Map style', keys: '[ / ]' },
     { mark: 'km', name: 'Units', keys: 'U' },
-    { glyph: 'settings', name: 'Settings' }
+    { glyph: 'settings', name: 'Settings' },
+    { mark: '?', name: 'Help', keys: '?', keyed: true }
   ] },
   { title: 'Fields', rows: [
     ...ROW_FIELDS.map((field): HelpRow => { const record = fieldButton(field); return { glyph: field === 'star-rating' ? 'star' : record.glyph, name: record.title, keys: record.shortcut }; }),

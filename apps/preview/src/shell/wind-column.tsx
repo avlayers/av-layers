@@ -1,4 +1,4 @@
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../app/preview-commands';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { controlsDisabled } from '../features/forecast/forecast-model';
@@ -40,7 +40,16 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value;
   const { windHeight: height, reference, units } = intent, stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
   const disabled = controlsDisabled(forecast), on = intent.windVisible && !intent.peeking && wind.supported && !disabled;
-  const track = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
+  // Where the screen folds the ladder away, its stub opens it over the map until a height is chosen or a press lands elsewhere.
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: Event) => { if (!(event.target instanceof Node && root.current?.contains(event.target))) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', key); };
+  }, [open]);
   const status = on ? WIND_STATUS_LABELS[wind.status] : '', failing = status && wind.status !== 'loading' ? status : '';
   const set = (next: WindHeight) => {
     if (!wind.supported) { commands.hint(NO_WIND); return; }
@@ -65,7 +74,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const name = height === 'surface' ? 'Surface' : height === 'lift' ? 'Top of lift' : `${windStopLabel(height, units)} ${unit} ${refLabel}`;
   const channel = WEATHER_CHANNELS.wind;
   return (
-    <div class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-status={wind.status}>
+    <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={wind.status}>
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
       <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
         onClick={() => { if (failing) commands.hint(failing); }}
@@ -74,11 +83,16 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
       </output>
       <Reference store={store} commands={commands} />
       <div class="sh-wind-col">
-        <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>TOL</span></button>
+        <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => { set('lift'); setOpen(false); }}><span>TOL</span></button>
+        <button type="button" class="sh-wind-more" aria-label="Wind heights" title="Wind heights" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)} />
         <div ref={track} class="sh-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
           aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={ladder.indexOf(height)} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
           onPointerDown={event => { if (disabled || event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event); }}
           onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) fromPointer(event); }}
+          // A pressed rung keeps no focus: the arrow keys go on stepping the hour, and the single keys work.
+          onPointerUp={event => { if (event.pointerType === 'mouse') event.currentTarget.blur(); }}
+          // Folded again on the click, after the press has ended: the column must not move under a finger still down.
+          onClick={() => setOpen(false)}
           onKeyDown={event => {
             const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : 0;
             if (!by || disabled) return;
@@ -92,7 +106,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           ))}
           {index >= 0 ? <i class="sh-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
         </div>
-        <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
+        <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => { set('surface'); setOpen(false); }}><span>SFC</span></button>
         <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
           data-status={failing ? wind.status : undefined}
           aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}
