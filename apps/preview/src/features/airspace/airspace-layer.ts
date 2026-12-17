@@ -1,7 +1,8 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import { constrainedNetwork } from '../../platform/connection';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { decodeTerrarium, DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
+import { DEM_TILE_SIZE, DEM_TILES } from '../map/dem';
+import { decodeTerrarium } from '../map/dem-decode';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
@@ -264,6 +265,7 @@ export class AirspaceLayer {
     if (syncMax !== null) {
       this.floorAbort?.abort();
       this.floorAbort = null;
+      this.clearTerrainWait();
       this.applyFloor(syncMax);
       return;
     }

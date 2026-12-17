@@ -1,4 +1,5 @@
-import { decodeTerrarium, DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
+import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
+import { decodeTerrarium } from '../map/dem-decode';
 import { lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
 import { pointAlong } from './route-model';
