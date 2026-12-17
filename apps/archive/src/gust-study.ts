@@ -1,26 +1,20 @@
+import { gustWindowExcessKmh } from '@av/soaring';
+import { STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
 import * as z from 'zod';
 
 const KMH_PER_MPS = 3.6;
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
+const DEFAULT_EMBARGO_HOURS = 24;
+/** Convective velocity scale weight matching `av-wrf/src/av_wrf/core/thermo.py:194-197`. */
+const CONVECTIVE_EDDY_FACTOR = (0.5 * 0.40) / 12;
 
-/**
- * Gust taper constants mirrored from `packages/soaring/src/parameters.ts` and
- * `packages/soaring/src/star-rating.ts:224-230` (kept local so `@av/archive` avoids
- * altering workspace lockfile/producer hashes).
- */
-const STAR_GUST_ANCHORS: readonly (readonly [number, number])[] = [[24, 5], [30, 3], [36, 1], [40, 0.5]];
-const STAR_GUST_SUPPORT_ANCHORS: readonly (readonly [number, number])[] = [[0, 0], [1, 3], [3, 6]];
-const CONVECTIVE_GUST_KMH_PER_MPS = 4.3;
-const MAXIMUM_CONVECTIVE_GUST_KMH = 8;
-const STAR_GUST_TAPER_START_KMH = 24;
-const STAR_GUST_TAPER_OFF_KMH = 36;
-const STAR_GUST_HAZARD_KMH = 44;
+const [[STAR_GUST_TAPER_START_KMH], , [STAR_GUST_TAPER_OFF_KMH]] = STAR_GUST_ANCHORS;
+const DEFAULT_TAIL_THRESHOLD_MPS = STAR_GUST_TAPER_OFF_KMH / KMH_PER_MPS; // 10 m/s = 36 km/h
 
 /** @internal */
 export const BASELINE_IFS_GUST_COEFF = 7.71;
 const DEFAULT_IFS_GUST_COEFF_CANDIDATES: readonly number[] = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.25, 7.5, 7.71];
-const DEFAULT_TAIL_THRESHOLD_MPS = STAR_GUST_TAPER_OFF_KMH / KMH_PER_MPS; // 10 m/s = 36 km/h
 
 const gustStudySampleSchema = z.strictObject({
   stationId: z.string().min(1),
@@ -29,7 +23,6 @@ const gustStudySampleSchema = z.strictObject({
   forecastWind10mMps: z.number().finite().nonnegative(),
   forecastGustMps: z.number().finite().nonnegative(),
   uStarMps: z.number().finite().nonnegative().nullable().optional(),
-  convectiveGustMps: z.number().finite().nonnegative().nullable().optional(),
   wStarMps: z.number().finite().nonnegative().nullable().optional(),
   elevationM: z.number().finite().nullable().optional(),
   gustWindowH: z.number().finite().nonnegative().optional(),
@@ -61,7 +54,7 @@ interface GustMetricsSummary {
 }
 
 interface CandidateSplitMetrics {
-  readonly overall: GustMetricsSummary | null;
+  readonly overall: GustMetricsSummary;
   readonly byRegime: Readonly<Record<string, GustMetricsSummary>>;
 }
 
@@ -75,6 +68,7 @@ interface GustStudyReport {
   readonly version: 1;
   readonly baselineCoeff: number;
   readonly tailThresholdMps: number;
+  readonly embargoHours: number;
   readonly totalInputSamples: number;
   readonly excludedNonComparable: number;
   readonly excludedEmbargo: number;
@@ -86,11 +80,13 @@ interface GustStudyReport {
   readonly baselineHoldoutComparison: {
     readonly baselineCoeff: number;
     readonly recommendedCoeff: number;
-    readonly deltaRmseMps: number | null;
-    readonly deltaMaeMps: number | null;
-    readonly deltaBiasMps: number | null;
-    readonly deltaMissedExceedance36Kmh: number | null;
-    readonly deltaFalseAlarm36Kmh: number | null;
+    readonly deltaRmseMps: number;
+    readonly deltaMaeMps: number;
+    readonly deltaBiasMps: number;
+    readonly deltaTailBiasMps: number | null;
+    readonly deltaMissedExceedance36Kmh: number;
+    readonly deltaMissedHazard44Kmh: number;
+    readonly deltaFalseAlarm36Kmh: number;
   };
 }
 
@@ -126,8 +122,8 @@ function round(value: number, decimals = 4): number {
 }
 
 /**
- * Evaluates the star-rating gust cap (`capB`) using the linear 24–36 km/h taper from
- * `packages/soaring/src/star-rating.ts:224-230`.
+ * Evaluates the star-rating gust cap (`capB`) using the linear 24–36 km/h taper and parameters
+ * from `packages/soaring/src/star-rating.ts:224-230`.
  * @internal
  */
 export function evaluateStarGustCap(
@@ -138,8 +134,11 @@ export function evaluateStarGustCap(
 ): { effectiveGustKmh: number; taper: number; starCap: number } {
   const gustKmh = rawGustMps * KMH_PER_MPS;
   const windKmh = wind10mMps * KMH_PER_MPS;
-  const excess = lerpAnchors(gustWindowH, STAR_GUST_SUPPORT_ANCHORS);
-  const convective = Math.min(CONVECTIVE_GUST_KMH_PER_MPS * Math.max(0, wStarMps), MAXIMUM_CONVECTIVE_GUST_KMH);
+  const excess = gustWindowExcessKmh(gustWindowH);
+  const convective = Math.min(
+    STAR_RATING_PARAMETERS.convectiveGustKmhPerMps * Math.max(0, wStarMps),
+    STAR_RATING_PARAMETERS.maximumConvectiveGustKmh
+  );
   const taper = clamp01((STAR_GUST_TAPER_OFF_KMH - gustKmh) / (STAR_GUST_TAPER_OFF_KMH - STAR_GUST_TAPER_START_KMH));
   const effectiveGustKmh = Math.max(windKmh, gustKmh - taper * (excess + convective));
   const starCap = lerpAnchors(effectiveGustKmh, STAR_GUST_ANCHORS);
@@ -147,23 +146,23 @@ export function evaluateStarGustCap(
 }
 
 /**
- * Projects a matched WRF gust to candidate `IFS_GUST_COEFF`. Uses explicit `uStarMps` when
- * available (`U10 + coeff * u* + G_conv`), otherwise rescales the baseline mechanical excess.
+ * Projects a matched WRF gust to candidate `IFS_GUST_COEFF`, matching
+ * `av-wrf/src/av_wrf/core/thermo.py:194-197` verbatim.
  * @internal
  */
 export function predictGustMps(sample: GustStudySample, coeff: number, baselineCoeff = BASELINE_IFS_GUST_COEFF): number {
-  const conv = sample.convectiveGustMps ?? 0;
   if (typeof sample.uStarMps === 'number' && Number.isFinite(sample.uStarMps)) {
-    return sample.forecastWind10mMps + coeff * sample.uStarMps + conv;
+    const uStar = Math.max(0, sample.uStarMps);
+    const wStar = Math.max(0, sample.wStarMps ?? 0);
+    return sample.forecastWind10mMps + coeff * Math.cbrt(uStar ** 3 + CONVECTIVE_EDDY_FACTOR * wStar ** 3);
   }
-  const mechanicalExcess = Math.max(0, sample.forecastGustMps - sample.forecastWind10mMps - conv);
-  return sample.forecastWind10mMps + (coeff / baselineCoeff) * mechanicalExcess + conv;
+  const turbulentExcess = Math.max(0, sample.forecastGustMps - sample.forecastWind10mMps);
+  return sample.forecastWind10mMps + (coeff / baselineCoeff) * turbulentExcess;
 }
 
 function classifyRegime(sample: GustStudySample): string {
   if (sample.regime) return sample.regime;
-  if ((sample.elevationM ?? 0) >= 1200) return 'mountain-ridge';
-  if ((sample.wStarMps ?? 0) >= 1.5) return 'convective';
+  if ((sample.wStarMps ?? 0) >= STAR_RATING_PARAMETERS.windLeniencyStartMps) return 'convective';
   if (sample.forecastWind10mMps >= 7) return 'strong-mechanical';
   return 'light-wind';
 }
@@ -182,9 +181,7 @@ function summarizeSamples(
   coeff: number,
   baselineCoeff: number,
   tailThresholdMps: number
-): GustMetricsSummary | null {
-  if (samples.length === 0) return null;
-
+): GustMetricsSummary {
   let sumErr = 0;
   let sumAbsErr = 0;
   let sumSqErr = 0;
@@ -235,7 +232,7 @@ function summarizeSamples(
     if (predKmh < STAR_GUST_TAPER_OFF_KMH && obsKmh >= STAR_GUST_TAPER_OFF_KMH) {
       missedExceedance36Kmh++;
     }
-    if (predKmh < STAR_GUST_HAZARD_KMH && obsKmh >= STAR_GUST_HAZARD_KMH) {
+    if (predKmh < STAR_RATING_PARAMETERS.gustHazardKmh && obsKmh >= STAR_RATING_PARAMETERS.gustHazardKmh) {
       missedHazard44Kmh++;
     }
   }
@@ -277,9 +274,8 @@ function summarizeSplit(
     grouped.set(regime, list);
   }
   const byRegime: Record<string, GustMetricsSummary> = {};
-  for (const [regime, list] of [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const summary = summarizeSamples(list, coeff, baselineCoeff, tailThresholdMps);
-    if (summary) byRegime[regime] = summary;
+  for (const [regime, list] of [...grouped.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    byRegime[regime] = summarizeSamples(list, coeff, baselineCoeff, tailThresholdMps);
   }
   return {
     overall: summarizeSamples(samples, coeff, baselineCoeff, tailThresholdMps),
@@ -289,12 +285,12 @@ function summarizeSplit(
 
 /**
  * Runs a reproducible stratified `IFS_GUST_COEFF` residual sweep (4.5–7.71 by default)
- * with week-4 temporal holdout and `star-rating.ts:224-230` gust taper impact evaluation.
+ * with week-4 temporal holdout (default 24 h embargo) and `star-rating.ts:224-230` gust taper impact evaluation.
  */
 export function runIfsGustCoeffSweep(options: RunIfsGustCoeffSweepOptions): GustStudyReport {
   const baselineCoeff = options.baselineCoeff ?? BASELINE_IFS_GUST_COEFF;
   const tailThresholdMps = options.tailThresholdMps ?? DEFAULT_TAIL_THRESHOLD_MPS;
-  const embargoHours = options.embargoHours ?? 0;
+  const embargoHours = options.embargoHours ?? DEFAULT_EMBARGO_HOURS;
   if (!Number.isFinite(baselineCoeff) || baselineCoeff <= 0) {
     throw new RangeError(`Invalid baselineCoeff: ${baselineCoeff}`);
   }
@@ -366,6 +362,9 @@ export function runIfsGustCoeffSweep(options: RunIfsGustCoeffSweepOptions): Gust
   if (calibration.length === 0) {
     throw new Error('Calibration split is empty before holdoutStartUtc');
   }
+  if (holdout.length === 0) {
+    throw new Error('Holdout split is empty at or after holdoutStartUtc');
+  }
 
   const results: GustCoeffCandidateResult[] = candidates.map(coeff => ({
     coeff,
@@ -375,8 +374,8 @@ export function runIfsGustCoeffSweep(options: RunIfsGustCoeffSweepOptions): Gust
 
   let best = results[0]!;
   for (const r of results.slice(1)) {
-    const bestCal = best.calibration.overall!;
-    const currCal = r.calibration.overall!;
+    const bestCal = best.calibration.overall;
+    const currCal = r.calibration.overall;
     if (
       currCal.rmseMps < bestCal.rmseMps
       || (currCal.rmseMps === bestCal.rmseMps && currCal.maeMps < bestCal.maeMps)
@@ -394,6 +393,7 @@ export function runIfsGustCoeffSweep(options: RunIfsGustCoeffSweepOptions): Gust
     version: 1,
     baselineCoeff,
     tailThresholdMps: round(tailThresholdMps),
+    embargoHours,
     totalInputSamples: options.samples.length,
     excludedNonComparable,
     excludedEmbargo,
@@ -405,15 +405,15 @@ export function runIfsGustCoeffSweep(options: RunIfsGustCoeffSweepOptions): Gust
     baselineHoldoutComparison: {
       baselineCoeff,
       recommendedCoeff: best.coeff,
-      deltaRmseMps: baselineHoldout && bestHoldout ? round(bestHoldout.rmseMps - baselineHoldout.rmseMps) : null,
-      deltaMaeMps: baselineHoldout && bestHoldout ? round(bestHoldout.maeMps - baselineHoldout.maeMps) : null,
-      deltaBiasMps: baselineHoldout && bestHoldout ? round(bestHoldout.biasMps - baselineHoldout.biasMps) : null,
-      deltaMissedExceedance36Kmh: baselineHoldout && bestHoldout
-        ? bestHoldout.starImpact.missedExceedance36Kmh - baselineHoldout.starImpact.missedExceedance36Kmh
+      deltaRmseMps: round(bestHoldout.rmseMps - baselineHoldout.rmseMps),
+      deltaMaeMps: round(bestHoldout.maeMps - baselineHoldout.maeMps),
+      deltaBiasMps: round(bestHoldout.biasMps - baselineHoldout.biasMps),
+      deltaTailBiasMps: baselineHoldout.tailBiasMps !== null && bestHoldout.tailBiasMps !== null
+        ? round(bestHoldout.tailBiasMps - baselineHoldout.tailBiasMps)
         : null,
-      deltaFalseAlarm36Kmh: baselineHoldout && bestHoldout
-        ? bestHoldout.starImpact.falseAlarm36Kmh - baselineHoldout.starImpact.falseAlarm36Kmh
-        : null
+      deltaMissedExceedance36Kmh: bestHoldout.starImpact.missedExceedance36Kmh - baselineHoldout.starImpact.missedExceedance36Kmh,
+      deltaMissedHazard44Kmh: bestHoldout.starImpact.missedHazard44Kmh - baselineHoldout.starImpact.missedHazard44Kmh,
+      deltaFalseAlarm36Kmh: bestHoldout.starImpact.falseAlarm36Kmh - baselineHoldout.starImpact.falseAlarm36Kmh
     }
   };
 }

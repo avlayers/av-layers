@@ -1,7 +1,37 @@
 import { createHash } from 'node:crypto';
+import { encodeBoundedJson, MAX_MANIFEST_BYTES, parseBoundedJson } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
-import { putImmutableVerified, sha256Hex, type ArchiveWriteStore } from './storage.js';
+import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
+
+export const MAX_ROSTER_SNAPSHOT_BYTES = 32 * 1024 * 1024;
+export const MAX_ROSTER_JSON_TOKENS = 2_000_000;
+export const MAX_ROSTER_CONTAINER_ENTRIES = 100_000;
+
+const MAX_POINTER_RETRIES = 4;
+const environmentSchema = z.enum(['staging', 'production']);
+const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+
+const stationRosterPointerSchema = z.strictObject({
+  version: z.literal(1),
+  revision: z.number().int().positive(),
+  environment: environmentSchema,
+  rosterHash: sha256Schema,
+  snapshotKey: z.string().min(1),
+  payloadSha256: sha256Schema,
+  acceptedCount: z.number().int().positive(),
+  updatedAt: z.string().datetime()
+});
+type StationRosterPointer = z.infer<typeof stationRosterPointerSchema>;
+
+const stationRevisionPrefix = (environment: Environment): string =>
+  `rosters/v1/${environment}/stations-revisions/seq-`;
+
+const stationRevisionKey = (environment: Environment, revision: number): string =>
+  `${stationRevisionPrefix(environment)}${String(Number.MAX_SAFE_INTEGER - revision).padStart(16, '0')}.json`;
+
+const stationSnapshotKey = (environment: Environment, rosterHash: string): string =>
+  `rosters/v1/${environment}/stations/${rosterHash}.json`;
 
 /**
  * Rights-cleared public-domain station networks eligible for archive retention and redistribution.
@@ -237,6 +267,8 @@ export function compilePublicDomainRoster(inputs: readonly StationEpochInput[]):
 
 interface UploadPublicDomainRosterResult {
   readonly key: string;
+  readonly pointerKey: string;
+  readonly revision: number;
   readonly environment: Environment;
   readonly written: boolean;
   readonly sha256: string;
@@ -250,43 +282,161 @@ interface UploadPublicDomainRosterResult {
   readonly rejectedByLicense: number;
 }
 
+async function readLatestStationRosterPointer(
+  store: ArchiveReadStore,
+  environment: Environment,
+  signal?: AbortSignal
+): Promise<StationRosterPointer | null> {
+  environmentSchema.parse(environment);
+  const [latest] = await store.list(stationRevisionPrefix(environment), signal, { limit: 1 });
+  if (!latest) return null;
+  const { key } = latest;
+  const obj = await store.get(key, undefined, MAX_MANIFEST_BYTES, signal);
+  if (!obj) {
+    throw new Error(`Missing station roster pointer: ${key}`);
+  }
+  const head = await store.head(key, signal);
+  if (head?.metadata?.sha256 && head.metadata.sha256 !== sha256Hex(obj.bytes)) {
+    throw new Error(`Unverified station roster pointer: ${key}`);
+  }
+  const state = stationRosterPointerSchema.parse(parseBoundedJson(obj.bytes));
+  if (
+    state.environment !== environment
+    || stationRevisionKey(environment, state.revision) !== key
+    || state.snapshotKey !== stationSnapshotKey(environment, state.rosterHash)
+  ) {
+    throw new Error(`Invalid station roster pointer: ${key}`);
+  }
+  return state;
+}
+
 /**
- * Compiles a public-domain station roster and writes the canonical `StationEpochInput[]` JSON
- * to `rosters/v1/{env}/stations-active.json` via append-only verified upload.
+ * Loads the latest station roster snapshot from append-only revision pointers
+ * (`rosters/v1/{env}/stations-revisions/seq-*`), falling back to legacy
+ * `rosters/v1/{env}/stations-active.json` if no revision pointer exists.
+ */
+export async function loadLatestStationRoster(
+  store: ArchiveReadStore,
+  environment: Environment,
+  signal?: AbortSignal
+): Promise<{ readonly key: string; readonly revision: number | null; readonly stations: readonly StationEpochInput[] } | null> {
+  environmentSchema.parse(environment);
+  const pointer = await readLatestStationRosterPointer(store, environment, signal);
+  if (pointer) {
+    const obj = await store.get(pointer.snapshotKey, undefined, MAX_ROSTER_SNAPSHOT_BYTES, signal);
+    if (!obj) {
+      throw new Error(`Missing station roster snapshot referenced by pointer: ${pointer.snapshotKey}`);
+    }
+    if (sha256Hex(obj.bytes) !== pointer.payloadSha256) {
+      throw new Error(`Station roster snapshot digest mismatch: ${pointer.snapshotKey}`);
+    }
+    const parsed = parseBoundedJson(obj.bytes, MAX_ROSTER_JSON_TOKENS, MAX_ROSTER_CONTAINER_ENTRIES);
+    if (!Array.isArray(parsed)) {
+      throw new Error(`${pointer.snapshotKey} must contain a JSON array of StationEpochInput records`);
+    }
+    return { key: pointer.snapshotKey, revision: pointer.revision, stations: parsed as StationEpochInput[] };
+  }
+
+  const legacyKey = `rosters/v1/${environment}/stations-active.json`;
+  const legacyObj = await store.get(legacyKey, undefined, MAX_ROSTER_SNAPSHOT_BYTES, signal);
+  if (!legacyObj) return null;
+  const parsed = parseBoundedJson(legacyObj.bytes, MAX_ROSTER_JSON_TOKENS, MAX_ROSTER_CONTAINER_ENTRIES);
+  if (!Array.isArray(parsed)) {
+    throw new Error(`${legacyKey} must contain a JSON array of StationEpochInput records`);
+  }
+  return { key: legacyKey, revision: null, stations: parsed as StationEpochInput[] };
+}
+
+/**
+ * Compiles a public-domain station roster and writes an immutable content-addressed snapshot
+ * (`rosters/v1/{env}/stations/{rosterHash}.json`) plus a monotonic append-only revision pointer
+ * (`rosters/v1/{env}/stations-revisions/seq-...json`).
  */
 export async function uploadPublicDomainStationRoster(options: {
   readonly archiveStore: ArchiveWriteStore;
   readonly environment: Environment;
   readonly inputs: readonly StationEpochInput[];
+  readonly updatedAt?: string;
   readonly signal?: AbortSignal;
 }): Promise<UploadPublicDomainRosterResult> {
-  const { archiveStore, environment, inputs, signal } = options;
+  const { archiveStore, environment, inputs, updatedAt = new Date().toISOString(), signal } = options;
+  environmentSchema.parse(environment);
   const result = compilePublicDomainRoster(inputs);
   if (result.acceptedInputs.length === 0) {
     throw new Error('Public-domain station roster is empty after filtering');
   }
-  const key = `rosters/v1/${environment}/stations-active.json`;
+
+  const snapshotKey = stationSnapshotKey(environment, result.compiled.rosterHash);
   const bytes = Buffer.from(`${JSON.stringify(result.acceptedInputs)}\n`, 'utf8');
-  const put = await putImmutableVerified(
+  const snapshotPut = await putImmutableVerified(
     archiveStore,
-    key,
+    snapshotKey,
     bytes,
     'application/json',
     signal,
     { rosterHash: result.compiled.rosterHash }
   );
-  return {
-    key,
-    environment,
-    written: put.written,
-    sha256: put.sha256,
-    bytes: put.bytes,
-    rosterHash: result.compiled.rosterHash,
-    acceptedCount: result.acceptedInputs.length,
-    uniqueCoords: result.compiled.coords.length,
-    networks: Object.keys(result.compiled.sources),
-    rejectedCount: result.rejectedCount,
-    rejectedByNetwork: result.rejectedByNetwork,
-    rejectedByLicense: result.rejectedByLicense
-  };
+
+  let base = await readLatestStationRosterPointer(archiveStore, environment, signal);
+  for (let attempt = 0; attempt < MAX_POINTER_RETRIES; attempt++) {
+    if (base && base.rosterHash === result.compiled.rosterHash && base.payloadSha256 === snapshotPut.sha256) {
+      return {
+        key: snapshotKey,
+        pointerKey: stationRevisionKey(environment, base.revision),
+        revision: base.revision,
+        environment,
+        written: false,
+        sha256: snapshotPut.sha256,
+        bytes: snapshotPut.bytes,
+        rosterHash: result.compiled.rosterHash,
+        acceptedCount: result.acceptedInputs.length,
+        uniqueCoords: result.compiled.coords.length,
+        networks: Object.keys(result.compiled.sources),
+        rejectedCount: result.rejectedCount,
+        rejectedByNetwork: result.rejectedByNetwork,
+        rejectedByLicense: result.rejectedByLicense
+      };
+    }
+
+    const nextRevision = (base?.revision ?? 0) + 1;
+    const pointerKey = stationRevisionKey(environment, nextRevision);
+    const pointer: StationRosterPointer = {
+      version: 1,
+      revision: nextRevision,
+      environment,
+      rosterHash: result.compiled.rosterHash,
+      snapshotKey,
+      payloadSha256: snapshotPut.sha256,
+      acceptedCount: result.acceptedInputs.length,
+      updatedAt
+    };
+    const pointerBytes = encodeBoundedJson(pointer, MAX_MANIFEST_BYTES);
+    try {
+      await putImmutableVerified(archiveStore, pointerKey, pointerBytes, 'application/json', signal);
+      return {
+        key: snapshotKey,
+        pointerKey,
+        revision: nextRevision,
+        environment,
+        written: true,
+        sha256: snapshotPut.sha256,
+        bytes: snapshotPut.bytes,
+        rosterHash: result.compiled.rosterHash,
+        acceptedCount: result.acceptedInputs.length,
+        uniqueCoords: result.compiled.coords.length,
+        networks: Object.keys(result.compiled.sources),
+        rejectedCount: result.rejectedCount,
+        rejectedByNetwork: result.rejectedByNetwork,
+        rejectedByLicense: result.rejectedByLicense
+      };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (await archiveStore.head(pointerKey, signal)) {
+        base = await readLatestStationRosterPointer(archiveStore, environment, signal);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error(`Failed to advance station roster revision for ${environment} after ${MAX_POINTER_RETRIES} conflicts`);
 }

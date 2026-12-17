@@ -197,6 +197,7 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
 
     await writeFile(obsInputPath, JSON.stringify([
       {
+        sourceNetwork: 'awc',
         icaoId: 'KDEN',
         obsTime: '2026-12-15T18:00:00.000Z',
         wspd: 10,
@@ -232,8 +233,9 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
     vi.spyOn(console, 'log').mockImplementation((msg: unknown) => { logs.push(String(msg)); });
 
     await main(['upload-station-roster', '--archive', archiveDir, '--env', 'production', '--input', rosterInputPath]);
-    const uploadSummary = JSON.parse(logs.at(-1)!) as { key: string; acceptedCount: number; rejectedByNetwork: number };
-    expect(uploadSummary.key).toBe('rosters/v1/production/stations-active.json');
+    const uploadSummary = JSON.parse(logs.at(-1)!) as { key: string; revision: number; acceptedCount: number; rejectedByNetwork: number };
+    expect(uploadSummary.key).toMatch(/^rosters\/v1\/production\/stations\/[a-f0-9]{64}\.json$/);
+    expect(uploadSummary.revision).toBe(1);
     expect(uploadSummary.acceptedCount).toBe(1);
     expect(uploadSummary.rejectedByNetwork).toBe(1);
 

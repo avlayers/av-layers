@@ -13,7 +13,14 @@ import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } fro
 import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupBuildInput, type MatchupMode, type ObservationRecord } from './matchup.js';
 import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
-import { compilePublicDomainRoster, compileRightsClearedRoster, uploadPublicDomainStationRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
+import {
+  compilePublicDomainRoster,
+  compileRightsClearedRoster,
+  loadLatestStationRoster,
+  uploadPublicDomainStationRoster,
+  type StationEpochInput,
+  type StationEpochMapping
+} from './roster.js';
 import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type GenerateHoldoutSplitsOptions } from './splits.js';
 import { archiveStationObservations, readArchivedObservations, type RawStationObservation, type StationObsFetchSource } from './station-obs.js';
 import { listedObjects, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
@@ -222,10 +229,15 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       'tail-threshold-mps',
       'out'
     ]));
-    const raw = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as
-      | GustStudySample[]
-      | { samples: GustStudySample[] };
-    const samples = Array.isArray(raw) ? raw : raw.samples;
+    const raw: unknown = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8'));
+    const samples = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object' && Array.isArray((raw as { samples?: unknown }).samples)
+        ? (raw as { samples: unknown[] }).samples
+        : null;
+    if (!samples) {
+      throw new Error('gust-study --input must contain a JSON array or { "samples": [...] }');
+    }
     const candidatesRaw = optionalFlagValue(args, 'candidates');
     const candidates = candidatesRaw
       ? candidatesRaw.split(',').map(v => Number(v.trim()))
@@ -235,7 +247,7 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     const tailRaw = optionalFlagValue(args, 'tail-threshold-mps');
     const holdoutStartUtc = optionalFlagValue(args, 'holdout-start');
     const report = runIfsGustCoeffSweep({
-      samples,
+      samples: samples as GustStudySample[],
       ...(candidates ? { candidates } : {}),
       ...(baselineRaw !== undefined ? { baselineCoeff: Number(baselineRaw) } : {}),
       ...(holdoutStartUtc ? { holdoutStartUtc } : {}),
@@ -418,14 +430,19 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     console.log(JSON.stringify(compiled, null, 2));
   } else if (command === 'upload-station-roster') {
     assertAllowedFlags(args, new Set(['archive', 'env', 'input']));
-    const raw = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as
-      | StationEpochInput[]
-      | { stations: StationEpochInput[] };
-    const inputs = Array.isArray(raw) ? raw : raw.stations;
+    const raw: unknown = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8'));
+    const inputs = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object' && Array.isArray((raw as { stations?: unknown }).stations)
+        ? (raw as { stations: unknown[] }).stations
+        : null;
+    if (!inputs) {
+      throw new Error('upload-station-roster --input must contain a JSON array or { "stations": [...] }');
+    }
     const result = await uploadPublicDomainStationRoster({
       archiveStore,
       environment: flagValue(args, 'env') as Environment,
-      inputs
+      inputs: inputs as StationEpochInput[]
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'archive-station-obs') {
@@ -439,24 +456,35 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
     }
     let inputs: RawStationObservation[] = [];
     if (inputPath) {
-      const parsed = JSON.parse((await readFile(inputPath)).toString('utf8')) as
-        | RawStationObservation[]
-        | { observations: RawStationObservation[] };
-      inputs = Array.isArray(parsed) ? parsed : parsed.observations;
+      const parsed: unknown = JSON.parse((await readFile(inputPath)).toString('utf8'));
+      const rows = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { observations?: unknown }).observations)
+          ? (parsed as { observations: unknown[] }).observations
+          : null;
+      if (!rows) {
+        throw new Error('archive-station-obs --input must contain a JSON array or { "observations": [...] }');
+      }
+      inputs = rows as RawStationObservation[];
     }
     let sources: StationObsFetchSource[] = [];
     if (sourcesPath) {
-      sources = JSON.parse((await readFile(sourcesPath)).toString('utf8')) as StationObsFetchSource[];
-    }
-    let rosterStations: StationEpochInput[] | undefined;
-    if (rosterPath) {
-      rosterStations = JSON.parse((await readFile(rosterPath)).toString('utf8')) as StationEpochInput[];
-    } else {
-      const activeObj = await archiveStore.get(`rosters/v1/${env}/stations-active.json`);
-      if (activeObj) {
-        const parsedRoster = parseBoundedJson(activeObj.bytes, MAX_MANIFEST_JSON_TOKENS);
-        if (Array.isArray(parsedRoster)) rosterStations = parsedRoster as StationEpochInput[];
+      const parsed: unknown = JSON.parse((await readFile(sourcesPath)).toString('utf8'));
+      if (!Array.isArray(parsed)) {
+        throw new Error('archive-station-obs --sources must contain a JSON array');
       }
+      sources = parsed as StationObsFetchSource[];
+    }
+    let rosterStations: readonly StationEpochInput[] | undefined;
+    if (rosterPath) {
+      const parsed: unknown = JSON.parse((await readFile(rosterPath)).toString('utf8'));
+      if (!Array.isArray(parsed)) {
+        throw new Error('archive-station-obs --roster must contain a JSON array');
+      }
+      rosterStations = parsed as StationEpochInput[];
+    } else {
+      const latest = await loadLatestStationRoster(archiveStore, env);
+      if (latest) rosterStations = latest.stations;
     }
     const concurrencyRaw = optionalFlagValue(args, 'concurrency');
     const timeoutRaw = optionalFlagValue(args, 'timeout-ms');
@@ -466,7 +494,7 @@ export async function main(rawArgs: readonly string[]): Promise<void> {
       environment: env,
       inputs,
       sources,
-      ...(rosterStations ? { rosterStations } : {}),
+      ...(rosterStations !== undefined ? { rosterStations } : {}),
       ...(concurrencyRaw !== undefined ? { concurrency: Number(concurrencyRaw) } : {}),
       ...(timeoutRaw !== undefined ? { timeoutMs: Number(timeoutRaw) } : {}),
       ...(nowUtc ? { nowUtc } : {})

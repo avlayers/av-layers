@@ -5,6 +5,7 @@ import {
   compilePublicDomainRoster,
   compileRightsClearedRoster,
   compileSpatialCellId,
+  loadLatestStationRoster,
   PUBLIC_DOMAIN_STATION_NETWORKS,
   uploadPublicDomainStationRoster,
   type StationEpochInput
@@ -150,27 +151,72 @@ describe('rights-cleared station roster compiler', () => {
       environment: 'production',
       inputs: [...restrictedStations, ...publicStations]
     });
-    expect(first.key).toBe('rosters/v1/production/stations-active.json');
+    expect(first.key).toBe(`rosters/v1/production/stations/${first.rosterHash}.json`);
+    expect(first.revision).toBe(1);
     expect(first.written).toBe(true);
     expect(first.acceptedCount).toBe(PUBLIC_DOMAIN_STATION_NETWORKS.length);
     expect(first.rejectedByNetwork).toBe(2);
     expect(first.rejectedByLicense).toBe(1);
 
-    // Uploaded JSON is directly readable by cycle.ts as StationEpochInput[].
-    const stored = await store.get('rosters/v1/production/stations-active.json');
-    expect(stored).not.toBeNull();
-    const parsed = JSON.parse(Buffer.from(stored!.bytes).toString('utf8')) as StationEpochInput[];
-    expect(parsed).toHaveLength(PUBLIC_DOMAIN_STATION_NETWORKS.length);
-    expect(compileRightsClearedRoster(parsed).rosterHash).toBe(first.rosterHash);
+    // loadLatestStationRoster resolves revision 1 cleanly and matches rosterHash.
+    const loaded1 = await loadLatestStationRoster(store, 'production');
+    expect(loaded1).not.toBeNull();
+    expect(loaded1!.revision).toBe(1);
+    expect(loaded1!.stations).toHaveLength(PUBLIC_DOMAIN_STATION_NETWORKS.length);
+    expect(compileRightsClearedRoster(loaded1!.stations).rosterHash).toBe(first.rosterHash);
 
-    // Re-uploading the same stations in reversed order is idempotent.
+    // Re-uploading the same stations in reversed order is idempotent (no new revision).
     const second = await uploadPublicDomainStationRoster({
       archiveStore: store,
       environment: 'production',
       inputs: [...publicStations].reverse()
     });
     expect(second.written).toBe(false);
+    expect(second.revision).toBe(1);
     expect(second.sha256).toBe(first.sha256);
+
+    // Uploading a second, different roster advances revision to 2 without 412 bricking.
+    const updatedStations: StationEpochInput[] = [
+      ...publicStations,
+      {
+        sourceNetwork: 'awc',
+        stationId: 'KNEW',
+        epochId: 'ep1',
+        lat: 41.2,
+        lon: -111.9,
+        elevationM: 1400,
+        sensorHeightM: 10,
+        gustWindowSeconds: 600,
+        effectiveFrom: '2026-01-01T00:00:00.000Z',
+        effectiveTo: null,
+        isPrivate: false,
+        license: PUBLIC_LICENSE
+      }
+    ];
+    const third = await uploadPublicDomainStationRoster({
+      archiveStore: store,
+      environment: 'production',
+      inputs: updatedStations
+    });
+    expect(third.written).toBe(true);
+    expect(third.revision).toBe(2);
+    expect(third.rosterHash).not.toBe(first.rosterHash);
+
+    const loaded2 = await loadLatestStationRoster(store, 'production');
+    expect(loaded2).not.toBeNull();
+    expect(loaded2!.revision).toBe(2);
+    expect(loaded2!.stations).toHaveLength(PUBLIC_DOMAIN_STATION_NETWORKS.length + 1);
+    expect(compileRightsClearedRoster(loaded2!.stations).rosterHash).toBe(third.rosterHash);
+
+    // Legacy fallback: reads stations-active.json when no revision pointer exists.
+    store.raw.set('rosters/v1/staging/stations-active.json', {
+      bytes: Buffer.from(JSON.stringify(publicStations.slice(0, 1))),
+      etag: 'legacy'
+    });
+    const legacy = await loadLatestStationRoster(store, 'staging');
+    expect(legacy).not.toBeNull();
+    expect(legacy!.revision).toBeNull();
+    expect(legacy!.stations).toHaveLength(1);
 
     // Empty public-domain result throws instead of uploading an empty roster.
     await expect(uploadPublicDomainStationRoster({

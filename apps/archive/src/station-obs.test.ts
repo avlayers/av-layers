@@ -38,14 +38,30 @@ const ROSTER: StationEpochInput[] = [
     effectiveTo: null,
     isPrivate: false,
     license: PUBLIC_LICENSE
+  },
+  // Non-redistributable station in roster must be filtered out by compilePublicDomainRoster.
+  {
+    sourceNetwork: 'awc',
+    stationId: 'KNO_REDIST',
+    epochId: 'knr-ep1',
+    lat: 39.0,
+    lon: -105.0,
+    elevationM: 1500,
+    sensorHeightM: 10,
+    gustWindowSeconds: 600,
+    effectiveFrom: '2026-01-01T00:00:00.000Z',
+    effectiveTo: null,
+    isPrivate: false,
+    license: { allowRetention: true, allowEvaluation: true, allowMlTraining: false, allowRedistribution: false }
   }
 ];
 
 describe('public-domain station observation archiver', () => {
-  it('normalizes wind vectors/units, rejects restricted networks, resolves epochs, and deduplicates revisions', () => {
+  it('normalizes wind vectors/units, requires explicit public-domain network, enforces rights-cleared roster, and deduplicates revisions', () => {
     const raw: RawStationObservation[] = [
-      // AWC METAR shape: west wind (270 deg) at 10 kt -> u = +5.1444, v = 0; gust 20 kt -> 10.2889 m/s
+      // AWC METAR shape with explicit sourceNetwork
       {
+        sourceNetwork: 'awc',
         icaoId: 'KDEN',
         obsTime: 1797264000, // 2026-12-14T16:00:00.000Z
         wspd: 10,
@@ -69,6 +85,13 @@ describe('public-domain station observation archiver', () => {
         revision: 2,
         receivedAt: '2026-12-14T16:05:00.000Z'
       },
+      // Missing sourceNetwork even with icaoId -> must NOT infer 'awc'
+      {
+        icaoId: 'KDEN',
+        obsTime: '2026-12-14T17:00:00.000Z',
+        wspd: 8,
+        wdir: 270
+      },
       // RAWS observation in km/h
       {
         sourceNetwork: 'raws',
@@ -88,6 +111,14 @@ describe('public-domain station observation archiver', () => {
         windSpeedMps: 4,
         windDirDeg: 90,
         gustMps: 8
+      },
+      // Non-redistributable station in roster -> rejectedUnmapped
+      {
+        sourceNetwork: 'awc',
+        stationId: 'KNO_REDIST',
+        observedAt: '2026-12-14T16:00:00.000Z',
+        windSpeedMps: 4,
+        windDirDeg: 90
       },
       // Public network but station not in active roster -> rejectedUnmapped
       {
@@ -113,8 +144,8 @@ describe('public-domain station observation archiver', () => {
       rosterStations: ROSTER
     });
 
-    expect(out.rejectedByNetwork).toBe(1);
-    expect(out.rejectedUnmapped).toBe(1);
+    expect(out.rejectedByNetwork).toBe(2); // synoptic + missing sourceNetwork
+    expect(out.rejectedUnmapped).toBe(2); // KNO_REDIST + KUNKNOWN
     expect(out.rejectedInvalid).toBe(0);
     expect(out.deduplicatedCount).toBe(1);
     expect(out.records).toHaveLength(3);
@@ -139,20 +170,33 @@ describe('public-domain station observation archiver', () => {
 
     const rawsBadQc = out.records[2]!;
     expect(rawsBadQc.qcPassed).toBe(false);
+
+    // Explicit empty rosterStations still enforces membership and rejects all records.
+    const emptyRosterOut = normalizeAndDeduplicateObservations(
+      [{ sourceNetwork: 'awc', stationId: 'KDEN', observedAt: '2026-12-14T16:00:00.000Z', windSpeedMps: 5, windDirDeg: 90 }],
+      { nowUtc: '2026-12-14T18:10:00.000Z', rosterStations: [] }
+    );
+    expect(emptyRosterOut.records).toHaveLength(0);
+    expect(emptyRosterOut.rejectedUnmapped).toBe(1);
   });
 
-  it('fetches via injectable fetch with bounded concurrency, partitions by UTC date, and round-trips through Zstd archive', async () => {
+  it('fetches via injectable fetch with bounded concurrency, retries transient 5xx, isolates per-source failures, and round-trips Zstd', async () => {
     const store = createMemoryArchiveStore();
     let inFlight = 0;
     let peakInFlight = 0;
+    let awcAttempts = 0;
 
     const mockFetch = vi.fn(async (input: string | URL | Request): Promise<Response> => {
       inFlight++;
       peakInFlight = Math.max(peakInFlight, inFlight);
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await new Promise(resolve => setTimeout(resolve, 5));
       inFlight--;
       const url = String(input);
       if (url.includes('awc')) {
+        awcAttempts++;
+        if (awcAttempts === 1) {
+          return new Response('temporary outage', { status: 503 });
+        }
         return new Response(JSON.stringify([
           {
             icaoId: 'KDEN',
@@ -174,6 +218,9 @@ describe('public-domain station observation archiver', () => {
           }
         ]), { status: 200, headers: { 'content-type': 'application/json' } });
       }
+      if (url.includes('iem')) {
+        return new Response('not found', { status: 404 });
+      }
       return new Response(JSON.stringify({
         observations: [
           {
@@ -193,17 +240,22 @@ describe('public-domain station observation archiver', () => {
       sources: [
         { network: 'awc', url: 'https://example.test/awc.json' },
         { network: 'raws', url: 'https://example.test/raws.json' },
+        { network: 'iem', url: 'https://example.test/iem.json' },
         { network: 'commercial_restricted', url: 'https://example.test/blocked.json' }
       ],
       rosterStations: ROSTER,
       fetchFn: mockFetch,
       concurrency: 1,
       timeoutMs: 5000,
+      maxFetchAttempts: 2,
+      retryBaseDelayMs: 1,
       nowUtc: '2026-12-15T00:05:00.000Z'
     });
 
     expect(peakInFlight).toBe(1);
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(awcAttempts).toBe(2); // retried 503 once and succeeded
+    expect(result.sourceFailures).toHaveLength(1);
+    expect(result.sourceFailures[0]!.network).toBe('iem');
     expect(result.rejectedByNetwork).toBe(1);
     expect(result.archivedCount).toBe(3);
     expect(result.partitions).toHaveLength(2);
@@ -212,6 +264,14 @@ describe('public-domain station observation archiver', () => {
     expect(result.partitions[0]!.written).toBe(true);
     expect(result.partitions[1]!.dateUtc).toBe('2026-12-15');
     expect(result.partitions[1]!.count).toBe(1);
+
+    // Rejects non-https URLs.
+    await expect(archiveStationObservations({
+      archiveStore: store,
+      environment: 'production',
+      sources: [{ network: 'awc', url: 'http://insecure.example/awc.json' }],
+      fetchFn: mockFetch
+    })).rejects.toThrow('https');
 
     // Re-running with identical data is idempotent (written === false).
     const rerun = await archiveStationObservations({
@@ -228,7 +288,7 @@ describe('public-domain station observation archiver', () => {
     });
     expect(rerun.partitions.every(p => !p.written)).toBe(true);
 
-    // Round-trip read returns all 3 deduplicated ObservationRecords.
+    // Round-trip read returns all 3 deduplicated ObservationRecords and validates datesUtc.
     const readBack = await readArchivedObservations(store, 'production', ['2026-12-14', '2026-12-15']);
     expect(readBack).toHaveLength(3);
     expect(readBack.map(r => `${r.stationId}@${r.observedAt}`)).toEqual([
@@ -236,5 +296,6 @@ describe('public-domain station observation archiver', () => {
       'RWS01@2026-12-14T23:00:00.000Z',
       'KDEN@2026-12-15T00:00:00.000Z'
     ]);
+    await expect(readArchivedObservations(store, 'production', ['2026-02-30'])).rejects.toThrow('Invalid UTC date');
   });
 });
