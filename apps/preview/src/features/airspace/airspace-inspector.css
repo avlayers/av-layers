@@ -14,9 +14,18 @@
   .airspace-shelf { cursor: pointer; }
   .airspace-shelf[data-dim] { opacity: 0.22; }
   .as-col { flex: none; flex-direction: column; width: 78px; }
-  .as-ring { touch-action: none; cursor: grab; }
+  .as-ring { flex: none; touch-action: none; cursor: grab; }
   .airspace-compass-deg { font-size: 0.69rem; font-weight: 700; color: var(--av-text-muted); }
-  .as-snaps { flex-wrap: wrap; justify-content: center; }
+  .as-snaps { flex-direction: column; }
+  .airspace-snap { white-space: nowrap; }
+  /* Neighbours 6 px apart split the gap; outer edges keep their 44 px hit pad. */
+  @media (min-width: 761px) {
+    .airspace-snap:not(:first-child)::before { top: -3px; }
+    .airspace-snap:not(:last-child)::before { bottom: -3px; }
+  }
+  @media (min-width: 761px) and (pointer: coarse) {
+    .airspace-snap { min-height: calc(var(--av-hit) - 6px); }
+  }
   .airspace-strip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.74rem; color: var(--av-text-soft); border-top: 1px solid var(--av-border-subtle); }
   .airspace-strip[data-selected] { color: var(--av-text); }
   @media (max-width: 760px) {
@@ -27,6 +36,10 @@
     }
     .as-stage { flex-direction: column; }
     .as-svg { flex: none; width: 100%; height: auto; }
-    .as-col { width: auto; flex-direction: row; }
+    .as-col { width: auto; flex-direction: row; flex-wrap: wrap; justify-content: center; row-gap: 14px; }
+    .as-snaps { flex-direction: row; }
+    .airspace-snap { min-width: calc(var(--av-hit) - 6px); }
+    .airspace-snap:not(:first-child)::before { left: -3px; }
+    .airspace-snap:not(:last-child)::before { right: -3px; }
   }
 }
