@@ -55,8 +55,8 @@
   /* Opened credits sit over the dock rather than behind it. */
   .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
   @media (max-height: 560px) and (orientation: landscape) {
-    /* The route panel holds the left side; toasts sit beside it. */
-    [data-route] .toasts { left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
+    /* The route panel holds the left side; toasts sit beside it, under the right column's row. */
+    [data-route] .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
   }
 
   /* Until the app's first render (a cold load on a slow link), a slim bar along the top says it is loading. */
