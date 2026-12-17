@@ -183,6 +183,8 @@
     animation: sh-rise var(--av-mid) var(--av-ease);
   }
   .sh-place[hidden] { display: none; }
+  /* The open charts leave the map a margin narrower than the hover readout: it draws over them. */
+  .app:has(.sh-bottom[data-place="detail"]) .map-readout { z-index: var(--av-z-toast); }
   /* A wide screen's sheet, or a phone's on its side, clears the tools and the wind column with its switch on the Clock beside it. */
   @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) {
     .sh-place { width: min(840px, 100% - 220px); }

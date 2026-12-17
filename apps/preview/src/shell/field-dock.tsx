@@ -89,7 +89,7 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
                 // The chosen Field's button is its key: the ramp's numbers, opacity and what the Field is.
                 if (selected) onKey(); else commands.selectLayer(field);
               }}>
-              {field === 'star-rating' ? <Glyph id="star" class="star-glyph" width={22} height={22} /> : record.glyph && <Glyph id={record.glyph} width={22} height={22} />}
+              {field === 'star-rating' ? <Glyph id="star" width={22} height={22} /> : record.glyph && <Glyph id={record.glyph} width={22} height={22} />}
               <span class="sh-ramp" style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />
             </button>
           );

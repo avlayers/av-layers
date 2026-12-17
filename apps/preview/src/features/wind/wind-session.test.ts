@@ -307,7 +307,7 @@ describe('wind session acquisition and presentation status', () => {
     await vi.advanceTimersByTimeAsync(599);
     expect(wind.warmed).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
-    // One stop either side, then Top of lift and Ground; the ones already prepared are kept first.
+    // One stop either side, then Top of lift and Surface; the ones already prepared are kept first.
     await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750, 250, 'lift', 'surface']));
     expect(wind.sources[0]!.keepHeights).toHaveBeenCalledWith([750, 250, 'lift', 'surface'], 'agl');
     expect(wind.warmed.every(item => item.frame === test.framesA[0]!.id && !item.signal.aborted)).toBe(true);

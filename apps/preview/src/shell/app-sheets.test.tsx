@@ -89,6 +89,36 @@ it('answers each tap whose sheet cannot load, and asks again for the stylesheet 
   links[0]!.remove();
 });
 
+it('asks again for every stylesheet that failed, one that failed late included', async () => {
+  let online = false, round = 0;
+  const firsts = [document.createElement('link'), document.createElement('link')];
+  for (const link of firsts) link.rel = 'stylesheet';
+  const copies: HTMLLinkElement[][] = [];
+  const watch = new MutationObserver(records => {
+    const added = records.flatMap(record => [...record.addedNodes]).filter((node): node is HTMLLinkElement => node instanceof HTMLLinkElement && !firsts.includes(node));
+    if (!added.length) return;
+    copies.push(added);
+    // Offline, the second copy fails a moment after the first.
+    added.forEach((link, index) => setTimeout(() => link.dispatchEvent(new Event(online ? 'load' : 'error')), index * 10));
+  });
+  watch.observe(document.head, { childList: true });
+  const { button } = await mount(() => {
+    if (!round++) for (const link of firsts) { document.head.append(link); link.dispatchEvent(new Event('error')); }
+    if (!online) throw new Error('offline');
+    return { LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null };
+  });
+  for (let tap = 0; tap < 2; tap++) { button('settings-open').click(); await flush(); await flush(); }
+  online = true;
+  vi.resetModules();
+  button('settings-open').click();
+  await flush(); await flush();
+  expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
+  expect(copies.map(list => list.length)).toEqual([2, 2]);
+  expect([...document.head.querySelectorAll('link[rel="stylesheet"]')]).toEqual(copies[1]);
+  watch.disconnect();
+  for (const link of copies[1]!) link.remove();
+});
+
 it('says nothing about a load that fails after its sheet was closed', async () => {
   let fail = () => {};
   const gate = new Promise<never>((_, reject) => { fail = () => reject(new Error('offline')); });
