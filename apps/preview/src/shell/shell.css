@@ -94,7 +94,8 @@
   .sh-dock-btn[data-elsewhere]:not([aria-pressed="true"]) { opacity: .5; }
   .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .sh-dock > .sh-dock-btn[data-elsewhere][aria-pressed="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-accent) 40%, transparent) 4px 6px); }
-  .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
+  /* Busy for a moment (an hour stepping past, a pan) never starts the pulse. */
+  .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
   .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
   /* The chosen Field opens its key: a caret says so. */
@@ -125,7 +126,7 @@
   .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
   .sh-wind-switch[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-  .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
+  .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
   .sh-wind-track { user-select: none; position: relative; width: var(--wind-width); height: var(--wind-track); overflow: hidden; touch-action: none; cursor: ns-resize; }
   .sh-wind-rail { position: absolute; right: 10px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-rung { position: absolute; right: 13px; bottom: calc(8px + var(--at) * (100% - 16px)); width: 5px; height: 1px; background: var(--av-text-faint); }
@@ -308,7 +309,8 @@
   .ck-tape { position: relative; height: 50px; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -2px; }
   .ck[data-scrubbing] .ck-tape { cursor: grabbing; }
   /* Hours still loading: a hairline along the tape's top grows to full and goes. */
-  .ck[data-loading] .ck-tape::after { content: ""; position: absolute; inset: 0 auto auto 0; width: calc(var(--ck-ready, 1) * 100%); height: 2px; background: var(--av-accent); opacity: .5; }
+  .ck-ready { display: none; position: absolute; inset: 0 0 auto; height: 2px; background: var(--av-accent); opacity: .5; transform-origin: 0 0; pointer-events: none; }
+  .ck[data-loading] .ck-ready { display: block; }
   .ck-track { position: absolute; left: var(--ck-needle, 50%); top: 0; height: 100%; will-change: transform; }
   .ck-day { position: absolute; top: 0; height: 100%; box-sizing: border-box; border-left: 1px solid var(--av-border-subtle); }
   .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }

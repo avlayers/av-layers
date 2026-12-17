@@ -13,7 +13,8 @@ export function Toasts({ store, commands }: { store: PreviewStore; commands: Pre
         <p key={toast.id ?? 'fixture'} id={toast.id} class="toast glass" data-tone={toast.tone} role={toast.tone === 'error' ? 'alert' : 'status'} hidden={!toast.text} title={toast.title || undefined}>
           <Glyph id={toast.tone} class="toast-glyph" width={16} height={16} />
           <span class="toast-text">
-            {toast.text}
+            {/* Null when empty: an empty string is rewritten into its text node at every render. */}
+            {toast.text || null}
             {toast.update && <> <button type="button" onClick={() => commands.updateRun()}>Update</button></>}
             {toast.link && <> <a href={toast.link.href}>{toast.link.label}</a></>}
           </span>

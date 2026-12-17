@@ -6,6 +6,22 @@ import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeli
 import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
 import { prefersReducedMotion } from '../platform/layout';
 
+/** Writes that leave an equal value alone: the Clock is told the same thing many times a second while the map loads. Flags go through `toggleAttribute`, which does the same. */
+const text = (node: Element, value: string): void => { if (node.textContent !== value) node.textContent = value; };
+/** By the value last written here, not the browser's reading of it, which it may spell differently. */
+const styled = new WeakMap<HTMLElement, Map<string, string>>();
+const css = (node: HTMLElement, name: string, value: string): void => {
+  let last = styled.get(node);
+  if (!last) styled.set(node, last = new Map());
+  if (last.get(name) === value) return;
+  last.set(name, value);
+  node.style.setProperty(name, value);
+};
+const attr = (node: Element, name: string, value: string | null): void => {
+  if (node.getAttribute(name) === value) return;
+  if (value === null) node.removeAttribute(name); else node.setAttribute(name, value);
+};
+
 /** A day on the week bar: its star lane is painted at the width last read. */
 type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElement; full: string; short: string; start: number; end: number; width: number };
 
@@ -68,8 +84,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   tape.tabIndex = 0;
   tape.setAttribute('role', 'slider');
   tape.setAttribute('aria-label', 'Forecast time');
-  const track = el(doc, 'div', 'ck-track'), needle = el(doc, 'i', 'ck-needle');
-  tape.append(track, needle);
+  const track = el(doc, 'div', 'ck-track'), needle = el(doc, 'i', 'ck-needle'), readyLine = el(doc, 'i', 'ck-ready');
+  tape.append(track, needle, readyLine);
   const week = el(doc, 'div', 'ck-week');
   week.setAttribute('role', 'group');
   week.setAttribute('aria-label', 'Forecast days');
@@ -106,9 +122,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   /** The mark at the present moment, and whether Now has somewhere to go: an open page keeps both current as the hours pass. */
   function markNow(): void {
     const nowMs = Date.now(), index = win.selectedIndex, current = nowIndex();
-    nowMark.hidden = !(nowMs > originMs && nowMs < endMs);
-    nowMark.style.left = `${x(nowMs)}px`;
-    now.disabled = win.off() || !win.frames[index] || current < 0 || current === index;
+    nowMark.toggleAttribute('hidden', !(nowMs > originMs && nowMs < endMs));
+    css(nowMark, 'left', `${x(nowMs)}px`);
+    now.toggleAttribute('disabled', win.off() || !win.frames[index] || current < 0 || current === index);
     view.clearTimeout(nowTimer);
     if (!doc.hidden) nowTimer = view.setTimeout(() => { if (!destroyed) markNow(); }, 60_000);
   }
@@ -158,7 +174,12 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     if (stops.length) stops.push(`transparent ${cursor.toFixed(1)}px 100%`);
     return { background: stops.length ? `linear-gradient(90deg, ${stops.join(', ')})` : '', hazards };
   }
+  /** The hazard marks each ribbon and lane holds, so equal stars draw nothing again. */
+  const marked = new WeakMap<HTMLElement, string>();
   function hazardMarks(parent: HTMLElement, hazards: readonly [number, number][]): void {
+    const drawn = `${hazards.join()}|${paint?.palette.hatch ?? ''}`;
+    if (marked.get(parent) === drawn) return;
+    marked.set(parent, drawn);
     parent.replaceChildren();
     for (const [x0, x1] of hazards) {
       const mark = el(doc, 'i', 'ck-hazard');
@@ -175,33 +196,35 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const tailOnTape = (): Chip['tail'] => win.chips.flatMap(chip => !chip.outlook && !chip.link && chip.indices.length ? chip.tail : []).filter(frame => frame.ms > (win.framesMs.at(-1) ?? 0));
   /** The stars' state and the tape's ribbon. */
   function paintTape(): void {
-    host.dataset.stars = starState();
+    attr(host, 'data-stars', starState());
     if (!band) return;
     const stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), x(endMs), false);
-    band.style.background = stars.background;
+    css(band, 'background', stars.background);
     hazardMarks(band, stars.hazards);
   }
   /** A day's name for assistive tech, and the mark on an outlook day the stars single out. */
   function labelChip({ chip, button }: Lane): void {
     const label = chip.outlook && !chip.link ? win.outlookLabel(chip, paint) : null;
-    button.querySelector('.ck-chip-mark')?.remove();
+    const mark = button.querySelector('.ck-chip-mark');
     button.toggleAttribute('data-outlook', Boolean(chip.outlook || chip.link));
     button.toggleAttribute('data-marked', !!label?.mark);
-    if (label) button.title = label.title;
-    button.setAttribute('aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label?.name ?? `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
-    if (label?.description) button.setAttribute('aria-description', label.description); else button.removeAttribute('aria-description');
-    if (label?.mark) button.append(el(doc, 'span', 'ck-chip-mark', label.mark));
+    if (label) attr(button, 'title', label.title);
+    attr(button, 'aria-label', chip.link ? `GFS outlook from ${dayName(chip.day, 3)}` : label?.name ?? `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`);
+    attr(button, 'aria-description', label?.description || null);
+    if (!label?.mark) mark?.remove();
+    else if (mark) text(mark, label.mark);
+    else button.append(el(doc, 'span', 'ck-chip-mark', label.mark));
   }
   function paintLane({ chip, lane, start, end, width }: Lane): void {
     const stars = ribbon(start, end, chip.indices, chip.tail, width, chip.outlook);
-    lane.style.backgroundImage = stars.background;
+    css(lane, 'background-image', stars.background);
     hazardMarks(lane, stars.hazards);
   }
   /** New stars on the tape as built: a pan changes them twice, and a rebuild each time costs it frames. */
   function repaint(): void {
     // The link's lane is never shown, so it has no width to wait for.
     if (!band || lanes.some(lane => !lane.chip.link && !lane.width)) { build(); return; }
-    tape.setAttribute('aria-busy', String(paint?.state === 'loading'));
+    attr(tape, 'aria-busy', String(paint?.state === 'loading'));
     paintTape();
     for (const lane of lanes) { labelChip(lane); paintLane(lane); }
     place();
@@ -290,40 +313,39 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
 
   /** Moves the tape under the needle and the bracket over the week bar; no layout is read on the scrub path beyond two widths. */
   function place(): void {
-    track.style.transform = `translate3d(${(-x(needleMs)).toFixed(2)}px,0,0)`;
+    css(track, 'transform', `translate3d(${(-x(needleMs)).toFixed(2)}px,0,0)`);
     const index = win.selectedIndex, frame = win.frames[index], formatsNow = formats();
     if (frame) {
       const ms = win.framesMs[index]!, date = formatsNow.date.formatToParts(ms);
-      dayText.textContent = `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`;
-      timeText.textContent = formatsNow.time.format(ms);
-      utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
+      text(dayText, `${date.find(part => part.type === 'weekday')?.value ?? ''} ${date.find(part => part.type === 'day')?.value ?? ''}`);
+      text(timeText, formatsNow.time.format(ms));
+      text(utcText, win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`);
       const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
       const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
-      starText.textContent = stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
+      text(starText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
       starText.toggleAttribute('data-hazard', stars === 'hazard');
-      tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}`);
-      tape.setAttribute('aria-valuenow', String(index));
-      tape.setAttribute('aria-valuemin', '0');
-      tape.setAttribute('aria-valuemax', String(win.frames.length - 1));
+      attr(tape, 'aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}${starState() === 'unavailable' ? ', stars unavailable' : ''}`);
+      attr(tape, 'aria-valuenow', String(index));
+      attr(tape, 'aria-valuemin', '0');
+      attr(tape, 'aria-valuemax', String(win.frames.length - 1));
       const current = nowIndex();
-      now.disabled = win.off() || current < 0 || current === index;
-      if (starState() === 'unavailable') tape.setAttribute('aria-valuetext', `${tape.getAttribute('aria-valuetext')}, stars unavailable`);
+      now.toggleAttribute('disabled', win.off() || current < 0 || current === index);
     } else {
-      dayText.textContent = timeText.textContent = utcText.textContent = starText.textContent = '';
-      tape.setAttribute('aria-valuetext', 'No forecast time');
-      tape.setAttribute('aria-valuenow', '0');
-      tape.setAttribute('aria-valuemax', '0');
-      now.disabled = true;
+      for (const part of [dayText, timeText, utcText, starText]) text(part, '');
+      attr(tape, 'aria-valuetext', 'No forecast time');
+      attr(tape, 'aria-valuenow', '0');
+      attr(tape, 'aria-valuemax', '0');
+      now.toggleAttribute('disabled', true);
     }
     const selectedDay = win.selectedDay(), geo = measure();
     if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) { const on = chip.dataset.day === selectedDay && !('link' in chip.dataset); chip.toggleAttribute('data-selected', on); if (on) chip.setAttribute('aria-current', 'date'); else chip.removeAttribute('aria-current'); } rove(); cells(selectedDay); }
     if (geo) {
       const span = (px: number) => px / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
       const left = Math.max(geo.start, at(needleMs - span(geo.needle))), right = Math.min(geo.end, at(needleMs + span(geo.tape - geo.needle)));
-      bracket.style.left = `${left.toFixed(1)}px`;
-      bracket.style.width = `${Math.max(8, right - left).toFixed(1)}px`;
-      bracket.hidden = false;
-    } else bracket.hidden = true;
+      css(bracket, 'left', `${left.toFixed(1)}px`);
+      css(bracket, 'width', `${Math.max(8, right - left).toFixed(1)}px`);
+      bracket.toggleAttribute('hidden', false);
+    } else bracket.toggleAttribute('hidden', true);
   }
   /** The week bar's geometry, read once per build or resize: a scrub reads no layout. */
   function measure(): typeof metrics {
@@ -616,11 +638,13 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     setReadiness(ready, total, loading = false) {
       if (destroyed) return;
       // Shown while any hour is still on its way, never as an empty line.
-      host.style.setProperty('--ck-ready', total ? String(Math.max(0.06, Math.min(1, ready / total))) : '1');
+      const share = total ? String(Math.max(0.06, Math.min(1, ready / total))) : '1';
+      // A transform on the hairline itself: a step restyles nothing else and lays nothing out.
+      css(readyLine, 'transform', `scaleX(${share})`);
       host.toggleAttribute('data-loading', total > 0 && (ready < total || loading));
     },
     setHighlightedDays(days) { if (!destroyed) { highlighted = days; for (const chip of chips) chip.toggleAttribute('data-charted', !!days?.includes(chip.dataset.day ?? '')); } },
-    setShowing(text) { if (!destroyed) { note.textContent = text; note.hidden = !text; } },
+    setShowing(showing) { if (!destroyed) { text(note, showing); note.toggleAttribute('hidden', !showing); } },
     setStars(stars) { if (!destroyed) { paint = stars; told = true; repaint(); } },
     rewarm() { if (!destroyed) warm(); },
     destroy() {

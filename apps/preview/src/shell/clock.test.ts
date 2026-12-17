@@ -429,6 +429,20 @@ it('repaints beside the outlook link, whose hidden lane never has a width', () =
   expect(clock.chips().every((chip, index) => chip === built[index])).toBe(true);
 });
 
+it('writes nothing when told what it already shows', async () => {
+  const clock = world({ link: true });
+  const paint = { stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' as const };
+  const tell = () => { clock.timeline.setStars(paint); clock.timeline.setShowing('Cloud 14:00'); clock.timeline.setReadiness(4, 10, true); clock.show(30); };
+  tell(); clock.run(700);
+  const records: MutationRecord[] = [], observer = new clock.window.MutationObserver(list => { records.push(...list as unknown as MutationRecord[]); });
+  observer.observe(clock.host as never, { subtree: true, childList: true, attributes: true, characterData: true });
+  expect(clock.host.querySelectorAll('.ck-hazard').length).toBeGreaterThan(1);
+  tell();
+  await Promise.resolve();
+  observer.disconnect();
+  expect(records.map(record => `${record.type} ${record.attributeName ?? ''} ${(record.target as Element).className ?? ''}`)).toEqual([]);
+});
+
 it('speaks the hour with its stars or hazard, and an empty run as no time', () => {
   const clock = world();
   const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
@@ -503,9 +517,9 @@ it('paints the stars of a day over its lane on the week bar, and keeps the lane 
 it('shows the hairline while any hour is still on its way, and never empty', () => {
   const clock = world();
   clock.timeline.setReadiness(0, 10, false);
-  expect([clock.host.hasAttribute('data-loading'), clock.host.style.getPropertyValue('--ck-ready')]).toEqual([true, '0.06']);
+  expect([clock.host.hasAttribute('data-loading'), clock.host.querySelector<HTMLElement>('.ck-ready')!.style.transform]).toEqual([true, 'scaleX(0.06)']);
   clock.timeline.setReadiness(10, 10, true);
-  expect([clock.host.hasAttribute('data-loading'), clock.host.style.getPropertyValue('--ck-ready')]).toEqual([true, '1']);
+  expect([clock.host.hasAttribute('data-loading'), clock.host.querySelector<HTMLElement>('.ck-ready')!.style.transform]).toEqual([true, 'scaleX(1)']);
   clock.timeline.setReadiness(10, 10, false);
   expect(clock.host.hasAttribute('data-loading')).toBe(false);
 });
