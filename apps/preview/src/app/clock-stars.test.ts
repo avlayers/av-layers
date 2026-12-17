@@ -54,6 +54,29 @@ it('clears old ratings as soon as the centre moves and keeps equal palettes stab
   expect(last(t.apply)!.stars.size).toBe(0);
 });
 
+it('reads no centre for a build without stars', () => {
+  const t = setup({ build: build([]) }), centre = vi.fn(() => ({ lat: 47.2, lon: 8 }));
+  Object.defineProperty(t.state, 'centre', { get: centre });
+  t.stars.moved(); t.stars.settled();
+  expect(centre).not.toHaveBeenCalled();
+  expect(last(t.apply)).toBeNull();
+});
+
+it('reads the centre once per pan while the lanes wait: later frames cost no layout', async () => {
+  const t = setup(), centre = vi.fn(() => ({ lat: 47.2, lon: 8 }));
+  Object.defineProperty(t.state, 'centre', { get: centre });
+  t.stars.moved();
+  const reads = centre.mock.calls.length;
+  t.stars.moved(); t.stars.moved();
+  expect(centre).toHaveBeenCalledTimes(reads);
+  t.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(last(t.apply)).toMatchObject({ state: 'ready' });
+  const settled = centre.mock.calls.length;
+  t.stars.moved();
+  expect(centre.mock.calls.length).toBeGreaterThan(settled);
+});
+
 it('keeps unchecked scores visible', () => {
   const t = setup({ hours: [
     { id: 'h1', validMs: 0, stars: 4, unchecked: true },

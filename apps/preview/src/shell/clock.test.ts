@@ -28,7 +28,7 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
   Object.defineProperty(window, 'performance', { value: { now: () => clock }, configurable: true });
   const element = window.HTMLElement.prototype as unknown as HTMLElement;
   Object.defineProperties(element, {
-    clientWidth: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-tape') ? 390 : options.lane ?? 40; } },
+    clientWidth: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-tape') ? 390 : this.closest('[data-link]') ? 0 : options.lane ?? 40; } },
     offsetWidth: { configurable: true, get: () => 46 },
     offsetLeft: { configurable: true, get(this: HTMLElement) { return this.classList.contains('ck-chip') ? 16 + [...this.parentElement!.querySelectorAll('.ck-chip')].indexOf(this) * 50 : this.classList.contains('ck-needle') ? (options.needle ?? CENTRE) - 1 : 0; } }
   });
@@ -409,6 +409,24 @@ it('takes no key, chip or focus while it is off, and says so', () => {
   expect(clock.calls).toEqual([]);
   clock.show(30);
   expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['false', 0]);
+});
+
+it('paints new stars onto the tape as built: a pan changes them twice and rebuilds nothing', () => {
+  const clock = world();
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, parts = () => [...clock.host.querySelectorAll<HTMLElement>('.ck-day, .ck-ribbon, .ck-chip, .ck-lane')];
+  const built = parts(), lane = clock.host.querySelector<HTMLElement>('.ck-chip[data-day="2026-06-02"] .ck-lane')!, ribbon = clock.host.querySelector<HTMLElement>('.ck-ribbon')!;
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
+  expect(parts().every((part, index) => part === built[index])).toBe(true);
+  expect([lane.style.backgroundImage.includes('#444'), lane.querySelectorAll('.ck-hazard').length, ribbon.querySelectorAll('.ck-hazard').length, clock.host.dataset.stars]).toEqual([true, 1, 1, 'ready']);
+  clock.timeline.setStars({ stars: new Map(), palette, state: 'loading' });
+  expect(parts().every((part, index) => part === built[index])).toBe(true);
+  expect([lane.style.backgroundImage, lane.childElementCount, ribbon.childElementCount, clock.tape.getAttribute('aria-busy'), clock.host.dataset.stars]).toEqual(['', 0, 0, 'true', 'loading']);
+});
+
+it('repaints beside the outlook link, whose hidden lane never has a width', () => {
+  const clock = world({ link: true }), built = clock.chips();
+  clock.timeline.setStars({ stars: new Map([['f30', 3.5]]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' });
+  expect(clock.chips().every((chip, index) => chip === built[index])).toBe(true);
 });
 
 it('speaks the hour with its stars or hazard, and an empty run as no time', () => {
