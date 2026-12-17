@@ -40,7 +40,7 @@ the running build, and asked for a full swap with no flag.
 | Before | Now |
 |---|---|
 | Compact timeline: hour cells, day chips | Clock: tape, read row with Now, week bar; on a wide screen the read row stands at the tape's left |
-| 3★+ bracket | the needle hour's stars in the read row, on the ribbon's colour |
+| 3★+ bracket | the needle hour's stars as a figure in the read row |
 | Afternoon link | the outlook's hours on the tape past the map's last; a tap opens that day's Windgram |
 | Held-press day preview, hover ghost | dropped |
 | Field row and its legend | Field dock; the chosen Field opens its Key sheet |

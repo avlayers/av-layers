@@ -62,12 +62,15 @@
     /* A short window's Help button makes room for the wind column; `?` still opens Help. */
     .help-button { display: none; }
   }
+  /* An upright phone's glide panel takes the foot: locate and peek stand under the model, and notices beside them. On its side the panel has that corner, and they wait. */
+  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    .app[data-glide] .sh-tools { position: fixed; top: calc(var(--topbar-clearance, 56px) + 40px); left: max(var(--av-edge), env(safe-area-inset-left)); }
+    .app[data-glide] .toasts { left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); }
+  }
+  @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .sh-tools { display: none; } }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
   @media (max-width: 760px) {
     .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; }
-    /* Locate and peek stand under the model, clear of the panel. */
-    .app[data-glide] .sh-tools { position: fixed; top: calc(var(--topbar-clearance, 56px) + 40px); left: max(var(--av-edge), env(safe-area-inset-left)); }
-    .app[data-glide] .toasts { left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); }
     /* AGL | MSL stands at its head, off the launch the glide is drawn from. */
     .app[data-glide] .sh-bottom .sh-ref { top: 2px; bottom: auto; }
   }
@@ -119,10 +122,6 @@
   .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, (60px - var(--wind-track)) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
   .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }
   .sh-wind-more::after { content: ""; position: absolute; inset: 9px 13px 9px auto; width: 8px; background: repeating-linear-gradient(var(--av-text-muted) 0 1px, transparent 1px 6px); }
-  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone. Twice the attribute: over every rule that folds it. */
-  .app .sh-bottom .sh-wind[data-open][data-open] { z-index: 2; --wind-track: clamp(60px, 100dvh - 594px, 110px); }
-  .app .sh-bottom .sh-wind[data-open] .sh-wind-end { height: 44px; }
-  .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
   .sh-wind-switch { border-top: 1px solid var(--av-border-subtle); border-radius: 0 0 24px 24px; }
   .sh-wind-switch[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .sh-wind-switch[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
@@ -190,6 +189,10 @@
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. */
   @media (max-height: 560px) { .sh-wind { --wind-track: 16px; } .sh-wind-track { display: none; } .sh-wind:not([data-open]) .sh-wind-more { height: 32px; } .map-zoom { display: none; } }
+  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone. Three times the attribute: over every rule that folds it. */
+  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(60px, 100dvh - 594px, 110px); }
+  .app .sh-bottom .sh-wind[data-open] .sh-wind-end { height: 44px; }
+  .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
 
   /* Place sheet: the glance, then the charts, one surface on the Clock. */
   .sh-place {
@@ -277,12 +280,13 @@
   .ck-date { min-width: 3.6em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); white-space: nowrap; }
   .ck-time { font-size: var(--av-type-5); font-weight: 750; line-height: 1; letter-spacing: -.01em; }
   .ck-utc, .ck-note { font-size: var(--av-type-1); color: var(--av-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* The map still on another hour says so in the UTC's place, whole. */
   /* On the narrowest phones the UTC gives way first. */
   .ck-utc { flex: 0 1 auto; min-width: 0; }
+  /* The map still on another hour says so in place of the UTC and the stars. */
+  .ck-note { min-width: 0; }
+  .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★`), so nothing beside it moves. */
   .ck-stars { flex: none; min-width: 2.2em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
-  .ck-read:has(.ck-note:not([hidden])) .ck-stars { display: none; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
@@ -300,7 +304,8 @@
   .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
   .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
   /* A tick at each hour (13 px, the tape's scale in clock.ts) under the ribbon. */
-  .ck-day::after { content: ""; position: absolute; inset: 31px 0 auto; height: 3px; background: repeating-linear-gradient(90deg, var(--av-text-faint) 0 1px, transparent 1px 13px); opacity: .6; }
+  .ck-day::after { content: ""; position: absolute; inset: 31px 0 auto 12px; height: 3px; background: repeating-linear-gradient(90deg, transparent 0 12px, var(--av-text-faint) 12px 13px); opacity: .6; }
+  .app[data-glide] .ck-day::after { display: none; }
   .ck-hour::before { content: ""; position: absolute; left: 50%; bottom: 13px; width: 1px; height: 4px; background: var(--av-text-faint); }
   .ck-night { position: absolute; top: 17px; height: 14px; background: color-mix(in srgb, var(--av-scrim) 30%, transparent); }
   .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }

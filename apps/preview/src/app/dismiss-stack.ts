@@ -1,6 +1,6 @@
 /**
  * One stack of open layers, most recently opened on top: the popovers (`<details>` in `POPOVERS`) and the
- * layers views `register` (the sheets, the launch search). Escape closes the top one. A press
+ * layers views `register` (the sheets, the launch search, the open wind ladder). Escape closes the top one. A press
  * outside closes every registered layer it misses and the top popover; the click of a press that closed a
  * popover or a sheet (`modal`) is swallowed, so a map tap that closes one neither moves nor opens the point. Opening a popover
  * closes the popovers outside it, and a click on a `[data-dismiss]` control closes the popover holding it.

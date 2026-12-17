@@ -44,13 +44,16 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value;
   const { windHeight: height, reference, units } = intent, stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
   const disabled = controlsDisabled(forecast), on = intent.windVisible && !intent.peeking && wind.supported && !disabled;
-  const track = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), pressY = useRef(0);
+  const track = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), pressY = useRef(0), travel = useRef(0);
   // Where the screen folds the ladder away, its stub opens it over the map until a height is chosen, a press lands elsewhere (and does nothing else) or Escape.
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
+    const column = root.current!, opener = document.activeElement as HTMLElement | null;
     track.current?.focus({ preventScroll: true });
-    return register(root.current!, () => setOpen(false), true);
+    const off = register(column, () => setOpen(false), true);
+    // Folded, the track may be gone: the keyboard returns to what opened it.
+    return () => { off(); if (column.contains(document.activeElement) && opener?.isConnected) opener.focus({ preventScroll: true }); };
   }, [open]);
   const status = on ? WIND_STATUS_LABELS[wind.status] : '', failing = status && wind.status !== 'loading' ? status : '';
   const set = (next: WindHeight) => {
@@ -86,14 +89,17 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
       <Reference store={store} commands={commands} />
       <div class="sh-wind-col">
         <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => { set('lift'); setOpen(false); }}><span>TOL</span></button>
-        <button type="button" class="sh-wind-more" aria-label="Wind heights" title="Wind heights" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)} />
+        <button type="button" class="sh-wind-more" aria-label="Wind heights" title="Wind heights" aria-expanded={open} disabled={disabled}
+          // With the ladder in view the stub has no height: a key press on it opens nothing.
+          onClick={event => { if (event.currentTarget.offsetHeight) setOpen(true); }} />
         <div ref={track} class="sh-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
           aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={ladder.indexOf(height)} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
-          onPointerDown={event => { if (disabled || event.button !== 0) return; pressY.current = event.clientY; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event); }}
-          onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) fromPointer(event); }}
+          onPointerDown={event => { if (disabled || event.button !== 0) return; pressY.current = event.clientY; travel.current = 0; event.currentTarget.setPointerCapture(event.pointerId); fromPointer(event); }}
+          onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) { travel.current = Math.max(travel.current, Math.abs(event.clientY - pressY.current)); fromPointer(event); } }}
+          onPointerCancel={() => setOpen(false)}
           // A pressed rung keeps no focus: the arrow keys go on stepping the hour, and the single keys work.
           // The open ladder folds once the press is over: on a tap's click, so that click does not land on what moves under the finger, and on a drag's release, which has no click.
-          onPointerUp={event => { if (event.pointerType === 'mouse') event.currentTarget.blur(); if (Math.abs(event.clientY - pressY.current) > DRAG_PX) setOpen(false); }}
+          onPointerUp={event => { if (event.pointerType === 'mouse') event.currentTarget.blur(); if (Math.max(travel.current, Math.abs(event.clientY - pressY.current)) > DRAG_PX) setOpen(false); }}
           onClick={() => setOpen(false)}
           onKeyDown={event => {
             const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : 0;

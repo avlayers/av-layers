@@ -168,7 +168,11 @@ describe('WindColumn folded', () => {
     const w = world(undefined, { windVisible: true, windHeight: 'surface' });
     render(<WindColumn store={w.store} commands={w.as} />, host);
     const root = host.querySelector<HTMLElement>('.sh-wind')!, stub = host.querySelector<HTMLButtonElement>('.sh-wind-more')!, track = host.querySelector<HTMLElement>('.sh-wind-track')!;
-    const open = async () => { stub.click(); await flush(); expect([root.hasAttribute('data-open'), stub.getAttribute('aria-expanded'), document.activeElement]).toEqual([true, 'true', track]); };
+    // With the ladder in view the stub has no height, and a key press on it opens nothing.
+    stub.click(); await flush();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    Object.defineProperty(stub, 'offsetHeight', { value: 32 });
+    const open = async () => { stub.focus(); stub.click(); await flush(); expect([root.hasAttribute('data-open'), stub.getAttribute('aria-expanded'), document.activeElement]).toEqual([true, 'true', track]); };
     await open();
     // A tap folds it on its click, not on the release: the column must not move under the finger first.
     track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
@@ -203,7 +207,7 @@ describe('WindColumn folded', () => {
     await open();
     expect(stack.closeTop(null)).toBe(true);
     await flush();
-    expect([root.hasAttribute('data-open'), behind.mock.calls.length]).toEqual([false, 0]);
+    expect([root.hasAttribute('data-open'), behind.mock.calls.length, document.activeElement]).toEqual([false, 0, stub]);
     off(); controller.abort();
   });
 });
