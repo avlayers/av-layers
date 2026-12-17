@@ -137,9 +137,9 @@ describe('point-camera', () => {
     expect(y!).toBeGreaterThan(cardOnly!);
   });
 
-  it('keeps a wide screen\'s point above the Clock, whose top is the map\'s foot', () => {
-    const y = frame({ width: 1280, height: 720 }, 660, { '#point-summary': [300, 408, 700, 1050], '#clock-foot': [594, 720] });
+  it('keeps a wide screen\'s point above the Field dock on the Clock', () => {
+    const y = frame({ width: 1280, height: 720 }, 600, { '#point-summary': [300, 408, 700, 1050], '#field-dock': [570, 622], '#clock-foot': [630, 720] });
     expect(y).not.toBeNull();
-    expect(y!).toBeLessThan(594);
+    expect(y!).toBeLessThan(570);
   });
 });

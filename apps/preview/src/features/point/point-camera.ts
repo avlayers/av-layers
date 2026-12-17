@@ -147,8 +147,8 @@ export function easePointIntoClearView(map: PannablePointMap, root: ParentNode, 
     : null;
   const rawTopbar = measureElementBox(root.querySelector?.('#topbar'));
   const topbarBottomPx = rawTopbar ? Math.max(0, rawTopbar.bottom - originTop) : undefined;
-  // The route strip, when open, sits above the Clock.
-  const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? measureElementBox(root.querySelector?.('#clock-foot'));
+  // The route strip, when open, stands over the rest; a wide screen's Field dock keeps its row on the Clock.
+  const rawDock = measureElementBox(root.querySelector?.('#route-strip')) ?? (width > PHONE_MAX_WIDTH ? measureElementBox(root.querySelector?.('#field-dock')) : null) ?? measureElementBox(root.querySelector?.('#clock-foot'));
   const bottomClearancePx = rawDock ? Math.max(0, height - (rawDock.top - originTop)) : undefined;
 
   // The world copy under the camera: a point across ±180° otherwise projects a whole world away.

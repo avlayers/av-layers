@@ -109,7 +109,7 @@
   .point-card-full { display: none; }
   @media not ((max-height: 560px) and (orientation: landscape)) {
     .point-card-full { display: grid; }
-    /* Full screen: the top bar, right column and Field dock step aside while it fills the screen; M and / still open theirs. */
+    /* Full screen: the top bar and right column step aside while it fills the screen; M and / still open theirs. */
     .app:has(.point-card[data-wg-fit]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }
   }
   /* A wide screen's card floats beside its point. */

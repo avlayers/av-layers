@@ -193,7 +193,7 @@
   .app .sh-bottom .sh-wind[data-open] .sh-wind-end { height: 44px; }
   .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
 
-  /* Place sheet: the glance, then the charts, one surface on the Clock. */
+  /* Place sheet: the glance, then the charts, one surface. */
   .sh-place {
     position: relative; width: min(100%, 840px); box-sizing: border-box; padding: 0 8px 6px;
     border-radius: 24px 24px 0 0; background: var(--av-surface); color: var(--av-text); box-shadow: var(--av-shadow-card), 0 0 0 1px var(--av-swatch-edge);
@@ -235,17 +235,18 @@
     .sh-place { order: -1; animation-name: sh-fade; }
     .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
-    /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
-    .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; }
     .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
   }
+  /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
+  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; } }
   .point-card {
-    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 154px);
+    --card-reserve: 154px;
+    --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - var(--card-reserve));
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
     position: relative;
   }
   /* A wide screen's charts leave the dock its row under them. */
-  @media (min-width: 761px) { .point-card { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 222px); } }
+  @media (min-width: 761px) { .point-card { --card-reserve: 222px; } }
   /* A phone on its side gives the charts the Clock's room too; the height holds before they open, as they are drawn then. */
   @media (max-height: 560px) and (orientation: landscape) { .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 128px); } }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */

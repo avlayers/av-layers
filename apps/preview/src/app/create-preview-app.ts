@@ -591,11 +591,11 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', stopCredits, { once: true });
     const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
-    /** The map between the top bar and the dock; on a phone also above the Field dock and an open card. */
+    /** The map between the top bar and the bottom stack; on a phone also above an open card. */
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
       const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
-      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-dock', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
+      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
       return { top, bottom: Math.min(box.height, ...lows) - 8 };
     };
     reticle = installMapReticle(map, {
