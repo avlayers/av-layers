@@ -150,10 +150,12 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
 } as const);
 
 /**
- * Storm bolts on the rain field and the `storm-level` layer (outside the star method): rain at the cell (the `rainRadiusM`
- * neighbourhood maximum on convection-resolving grids) with most-unstable CAPE where the model has it (else the
- * declared parcel × its factor) somewhere within `capeRadiusM`. A bolt with model lightning (RRFS LTNG) at least
- * `ltngMinimum` within `lightningRadiusM` is level 3: half LTNG's 0.01 packing step, so Float32 0.01 passes and zero fails.
+ * Storm bolts on the rain field and the `storm-level` layer: rain at the cell (the `rainRadiusM` neighbourhood
+ * maximum on convection-resolving grids) with most-unstable CAPE where the model has it (else the declared parcel ×
+ * its factor) somewhere within `capeRadiusM` marks level 2; model lightning (RRFS LTNG) at least `ltngMinimum` within
+ * `lightningRadiusM` raises it to level 3 (half LTNG's 0.01 packing step, so Float32 0.01 passes and zero fails).
+ * Below `rainMmPerHour`, model lightning at least `dryLtngMinimum` (passes packed 0.02, filters 0.01 anvil-tail noise)
+ * within `lightningRadiusM` with CAPE at least `dryCapeJkg` within `capeRadiusM` marks level 1 (dry lightning).
  * Scores in docs/science.md#storm-bolts.
  */
 export const STORM_BOLT_PARAMETERS = /* @__PURE__ */ Object.freeze({
@@ -162,5 +164,7 @@ export const STORM_BOLT_PARAMETERS = /* @__PURE__ */ Object.freeze({
   resolvingCapeJkg: 600,
   capeRadiusM: 15000,
   lightningRadiusM: 5000,
-  ltngMinimum: 0.005
+  ltngMinimum: 0.005,
+  dryLtngMinimum: 0.015,
+  dryCapeJkg: 400
 } as const);

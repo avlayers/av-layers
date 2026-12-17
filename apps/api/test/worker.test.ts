@@ -12,6 +12,7 @@ import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
 import starV14Fixture from '../../../packages/contracts/src/fixtures/star-v14-descriptors.json' with { type: 'json' };
 import starV15Fixture from '../../../packages/contracts/src/fixtures/star-v15-descriptors.json' with { type: 'json' };
+import starV16Fixture from '../../../packages/contracts/src/fixtures/star-v16-descriptors.json' with { type: 'json' };
 import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
@@ -242,7 +243,7 @@ describe('read-only worker', () => {
     const star = current.layers['star-rating']!.methodId, convergence = current.layers['bl-convergence']!.methodId;
     const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
     const sameContentV12V2 = earlier(earlier(current, star, 'native-star-rating-v12'), convergence, 'native-convergence-v2');
-    const later = earlier(current, star, 'native-star-rating-v17'), renamed = earlier(current, star, 'other-star-rating-v1');
+    const later = earlier(current, star, 'native-star-rating-v18'), renamed = earlier(current, star, 'other-star-rating-v1');
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
@@ -254,7 +255,8 @@ describe('read-only worker', () => {
     };
     const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
     const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
-    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV15Fixture.gfs), 200], [published(starV14Fixture.gfs), 200], [published(JSON.parse(JSON.stringify(starV14Fixture.gfs).replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"'))), 200],
+    const legacyStormV1 = createWholeDomainDescriptors(gfs, { legacyStormLevel: 'v1' });
+    const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [legacyStormV1, 200], [published(starV16Fixture.gfs), 200], [published(starV15Fixture.gfs), 200], [published(starV14Fixture.gfs), 200], [published(JSON.parse(JSON.stringify(starV14Fixture.gfs).replace(/(native-star-rating(?:-model-levels)?)-v14"/g, '$1-v13"'))), 200],
       [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);

@@ -107,7 +107,7 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
   const rawManifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const fixtureManifest = {
     ...rawManifest,
-    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v9', legacyLiftDelivery: true })
+    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v9', legacyStormLevel: 'v1', legacyLiftDelivery: true })
   };
 
   const requested: string[] = [];

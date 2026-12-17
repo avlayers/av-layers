@@ -38,14 +38,17 @@ export function publishedVariant(m: ManifestV5, product: ProductDefinition): { s
   const legacyLiftDelivery = lift?.delivery !== 'samples-only';
   const legacyCloudSupport = m.descriptors.methods[lift?.methodId]?.caveats.at(-1) === LEGACY_CLOUD_SUPPORT;
   const version = LEGACY_STARS.find(v => m.descriptors.layers['star-rating']?.methodId.endsWith(`-${v}`));
+  const legacyStormLevel = m.descriptors.layers['storm-level']?.methodId === 'native-storm-level-v1' ? 'v1' as const : undefined;
   // Earlier method ids may also carry today's content.
   for (const star of version ? [version, undefined] : [undefined]) {
-    const expected = withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyStar: star, legacyLiftDelivery }), m);
-    if (legacyCloudSupport) {
-      const method = expected.methods[expected.layers['usable-lift-msl'].methodId]!;
-      method.caveats[method.caveats.length - 1] = LEGACY_CLOUD_SUPPORT;
+    for (const stormLevel of legacyStormLevel ? [legacyStormLevel, undefined] : [undefined]) {
+      const expected = withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyStar: star, legacyStormLevel: stormLevel, legacyLiftDelivery }), m);
+      if (legacyCloudSupport) {
+        const method = expected.methods[expected.layers['usable-lift-msl'].methodId]!;
+        method.caveats[method.caveats.length - 1] = LEGACY_CLOUD_SUPPORT;
+      }
+      if (sameJsonValue(m.descriptors, expected)) return { star, legacyLiftDelivery, legacyCloudSupport };
     }
-    if (sameJsonValue(m.descriptors, expected)) return { star, legacyLiftDelivery, legacyCloudSupport };
   }
   return undefined;
 }

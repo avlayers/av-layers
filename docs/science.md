@@ -241,7 +241,7 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 - **Hazards** (0 stars, hatched):
   - Rain >= 1 mm/h, showers, or storms (deep Cu + CAPE + rain, or
-    [storm bolt](#storm-bolts)).
+    [storm bolt](#storm-bolts), including dry RRFS lightning from v17).
   - Source gust >= 44 km/h.
   - Wind: low/near >= 45 km/h (36 km/h full relief), clear >= 45 km/h (40 km/h
     full relief), or >= 38 km/h in both low and upper bands.
@@ -262,9 +262,13 @@ Values store in 0.05 steps rounded down and display at the half-star at or below
 
 ## Storm bolts
 
-[`stormBolt`](../packages/soaring/src/star-rating.ts) (`STORM_BOLT_PARAMETERS`)
-marks thunderstorm-capable rain at any hour:
+[`stormBolt`](../packages/soaring/src/star-rating.ts) and
+[`dryLightningBolt`](../packages/soaring/src/star-rating.ts)
+(`STORM_BOLT_PARAMETERS`) mark thunderstorm and dry-lightning cells at any hour:
 
+- **Level 1 (dry lightning, RRFS only, v2)**: rain < 0.3 mm/h, `lightningThreat`
+  (`LTNG`, UPP LTG3) >= 0.015 (passing packed 0.02, filtering 0.01 anvil-tail
+  noise) within 5 km + adjacent cells, and max CAPE within 15 km >= 400 J/kg.
 - **Level 2**: rain >= 0.3 mm/h (wettest within 5 km on grids $\le 4.5\ \mathrm{km}$)
   and max CAPE within 15 km >= 400 J/kg (600 J/kg on grids $\le 4.5\ \mathrm{km}$).
   Uses `capeMostUnstableJkg` (`CAPE:255-0 mb`) on GFS/RRFS and declared parcel ×
@@ -272,9 +276,11 @@ marks thunderstorm-capable rain at any hour:
 - **Level 3 (RRFS only)**: level 2 plus `lightningThreat` (`LTNG`, UPP LTG3)
   >= 0.005 within 5 km + adjacent cells.
 - **Delivery & display**: published in `precip-rate` map-data flags and the
-  `storm-level` sample layer (`native-storm-level-v1`). Preview thins bolts to
-  one per 64 px (level 3 yellow diamond first, then wettest; min ground floor
-  12–14 km; native cell >= 0.15 mm/h). Point views read `storm-level` via
+  `storm-level` sample layer (`native-storm-level-v2`). Pyramid aggregation uses
+  `Math.max` (`0 < 1 < 2 < 3`). Preview thins bolts to one per 64 px (level 3
+  yellow diamond first, then level 2, then level 1, then wettest; min ground
+  floor 12–14 km; native wet cells require >= 0.15 mm/h while level 1 renders
+  dry). Point views read `storm-level` via
   [`assessHour`](../packages/client/src/client-assessment.ts) (point card,
   Meteogram, Windgram sky strip, Sounding, red launch ring, and map readout).
 

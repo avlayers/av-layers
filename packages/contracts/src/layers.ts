@@ -102,7 +102,7 @@ export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'conv
 export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') => {
   const columnOnly = group === 'storm-level' || group === 'cloud-bands';
   return `native-${group}${coordinate === 'model-levels' && !columnOnly ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
-    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' || columnOnly ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
+    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'storm-level' ? STORM_LEVEL_METHOD_VERSION : group === 'surface' || columnOnly ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
 };
 /**
  * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 3 caps the climb at the
@@ -111,7 +111,9 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 16 evaluates the terrain reference
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 17 triggers the storm hazard on dry
+ * RRFS lightning (`lightningThreat >= dryLtngMinimum` within `lightningRadiusM` and CAPE `>= dryCapeJkg` within
+ * `capeRadiusM` when rain `< rainMmPerHour`). Version 16 evaluates the terrain reference
  * over every fine DEM cell inside the disc without stride sampling. Version 15 tapers both interval-max gust
  * excess and convective gust allowance linearly over 24–36 km/h on raw gust, adds bit 13 (`STAR_CHECK_BOUNDARY_INCOMPLETE`)
  * for the 15 km hazard neighbourhood and bit 14 (`STAR_CHECK_HAZARD_INPUT_MISSING`) for missing CAPE/gust/rain, and
@@ -138,7 +140,9 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 16;
+const STAR_RATING_METHOD_VERSION = 17;
+/** Version 2 adds level 1 (`PRECIP_DRY_LIGHTNING`) for dry RRFS lightning with CAPE nearby; version 1 emitted only 0, 2 or 3. */
+const STORM_LEVEL_METHOD_VERSION = 2;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave
@@ -238,7 +242,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   // Status no-lift means a forecast hazard; value 0 is night or no thermals.
   'star-rating': nativeLayer('star-rating', { label: 'Star rating (experimental)', quantity: 'paraglider-thermal-star-rating', units: 'stars', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile', supportsNoLift: true }),
   'star-rating-reason': nativeLayer('star-rating', { label: 'Star rating reason', quantity: 'paraglider-thermal-star-rating-reason', units: 'code', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile' }),
-  // The map's storm bolt at each cell: 0, 2 (`PRECIP_STORM`) or 3 (`PRECIP_LIGHTNING`), as map-data's rain flags carry it.
+  // The map's storm bolt at each cell: 0, 1 (`PRECIP_DRY_LIGHTNING`), 2 (`PRECIP_STORM`) or 3 (`PRECIP_LIGHTNING`), as map-data's rain flags carry it.
   'storm-level': nativeLayer('storm-level', { label: 'Storm level', quantity: 'storm-level', units: 'code', verticalReference: 'surface', timeSupport: 'interval-mean' }),
   // The source's own middle and high cloud layers; their pressure bounds are in each layer's definition.
   'cloud-cover-mid': nativeLayer('cloud-bands', { label: 'Middle cloud cover', quantity: 'cloud-cover-mid', units: '%', verticalReference: 'surface' }),

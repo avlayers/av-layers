@@ -7,9 +7,9 @@
  * `finishStarRating`, where a bolt is the cell's storm. The storm level marks the bolts at any hour, level 3 with
  * model lightning nearby. Used by `prepareNativeFields`.
  */
-import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRECIP_DRY_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, lowCloudBandTop, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
-import { finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { dryLightningBolt, finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_CHECK_BOUNDARY_INCOMPLETE, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField, NormalizedFrame } from './inputs.js';
@@ -96,7 +96,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
   }
 
-  /** Writes every rated cell through `write`, then names each storm bolt cell and its level (`PRECIP_STORM`, `PRECIP_LIGHTNING`) through `storm`, or NaN where rain could make a bolt but no CAPE is within reach. */
+  /** Writes every rated cell through `write`, then names each storm bolt cell and its level (`PRECIP_DRY_LIGHTNING`, `PRECIP_STORM`, `PRECIP_LIGHTNING`) through `storm`, or NaN where rain could make a bolt but no CAPE is within reach. */
   function finish(write: (i: number, rating: StarRating) => void, storm?: (i: number, level: number) => void): void {
     const source = frame.precipitationMmPerHour, missing = frame.missing.precipitation;
     for (let i = 0; i < n; i++) if (source && missing && !missing[i] && source[i]! >= 0) rain[i] = source[i]!;
@@ -112,8 +112,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       }
     }
     const rainAt = (i: number): number | null => Number.isNaN(rainN[i]!) ? null : rainN[i]!;
-    // Bolts first: a bolt by day is the cell's own storm hazard (`finishStarRating`). `bolt` holds 1 for a bolt, 2
-    // where rain could make one but no CAPE is within reach, else 0.
+    // Bolts first: a bolt is the cell's own storm hazard (`finishStarRating`). `bolt` holds 1 for a wet bolt, 2
+    // where rain could make one but no CAPE is within reach, 3 for dry lightning, else 0.
     const surface = frame.auxSurface?.capeJkg, unstable = frame.auxSurface?.capeMostUnstableJkg;
     const accept = (field: AuxField | undefined, j: number): number =>
       !field || field.missing[j] ? NaN : acceptDirectScalar('cape-jkg', field.values[j]!).value ?? NaN;
@@ -123,11 +123,23 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       cape[j] = Number.isNaN(mu) ? accept(surface, j) * model.capeFactor : mu;
     }
     const bolt = new Uint8Array(n);
+    const lightning = frame.auxSurface?.lightningThreat;
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
-      let most = -Infinity;
-      around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
-      bolt[i] = most === -Infinity ? 2 : stormBolt(rainN[i]!, most, model) ? 1 : 0;
+      if (state[i] !== READY) continue;
+      const r = rainN[i]!;
+      if (r >= B.rainMmPerHour) {
+        let most = -Infinity;
+        around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
+        bolt[i] = most === -Infinity ? 2 : stormBolt(r, most, model) ? 1 : 0;
+      } else if (lightning && r < B.rainMmPerHour) {
+        let maxLtng = -Infinity;
+        around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! > maxLtng) maxLtng = lightning.values[j]!; });
+        if (maxLtng >= B.dryLtngMinimum) {
+          let most = -Infinity;
+          around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
+          if (dryLightningBolt(r, maxLtng, most)) bolt[i] = 3;
+        }
+      }
     }
     // Storm and showers cells, then their dilation (2) and ring (1). A source whose four neighbours are all sources
     // adds nothing its edge does not.
@@ -229,13 +241,13 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
         }
       }
       if (boundaryIncomplete) checks[i] = checks[i]! | STAR_CHECK_BOUNDARY_INCOMPLETE;
-      write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2, bolt[i] === 1));
+      write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2, bolt[i] === 1 || bolt[i] === 3));
     }
     if (!storm) return;
-    const lightning = frame.auxSurface?.lightningThreat;
     for (let i = 0; i < n; i++) {
       // Rain enough for a bolt but no CAPE within reach: the level is unknown.
       if (bolt[i] === 2) { storm(i, NaN); continue; }
+      if (bolt[i] === 3) { storm(i, PRECIP_DRY_LIGHTNING); continue; }
       if (bolt[i] !== 1) continue;
       let flash = false;
       if (lightning) around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! >= B.ltngMinimum) flash = true; });
