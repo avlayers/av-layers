@@ -26,7 +26,7 @@ import { createClock } from '../shell/clock';
 import { hoverHtml } from '../shell/hover';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
-import { createClockStars } from './clock-stars';
+import { createClockStars, followClockStars } from './clock-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork } from '../platform/connection';
 import { onNetworkChange, online } from '../platform/network';
@@ -49,8 +49,9 @@ import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
+import { createVisibleBounds } from '../features/map/visible-bounds';
 import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
-import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
+import { COARSE_MEDIA } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -592,13 +593,8 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', stopCredits, { once: true });
     const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
-    /** The map between the top bar and the bottom stack; on a phone also above an open card. */
-    const visibleBounds = () => {
-      const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-      const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
-      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
-      return { top, bottom: Math.min(box.height, ...lows) - 8 };
-    };
+    const visible = createVisibleBounds(map.getContainer(), root, () => reticle?.refresh()), visibleBounds = visible.read;
+    signal.addEventListener('abort', visible.destroy, { once: true });
     reticle = installMapReticle(map, {
       read: readShown, hazards,
       wind: windAt,
@@ -618,13 +614,7 @@ export function createPreviewApp(options: {
       palette: () => bandSwatches(ctx.intent().theme),
       apply: paint => live.timeline?.setStars(paint)
     });
-    let starsBuild: unknown = null;
-    signal.addEventListener('abort', effect(() => {
-      const build = ctx.build();
-      void view.point.value; void ctx.intent().theme;
-      clockStars.refresh();
-      if (build !== starsBuild) { starsBuild = build; clockStars.settled(); }
-    }), { once: true });
+    signal.addEventListener('abort', followClockStars(view, clockStars), { once: true });
     // MapLibre fires move once per rendered frame.
     map.on('move', () => clockStars.moved());
     map.on('moveend', () => clockStars.settled());
@@ -638,6 +628,8 @@ export function createPreviewApp(options: {
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();
+      // The previous run's stars, which are read at a paint.
+      clockStars.refresh();
     };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });

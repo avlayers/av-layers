@@ -1,3 +1,4 @@
+import { computed, effect, untracked, type ReadonlySignal } from '@preact/signals';
 import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
 import type { PreviousStarsSource } from './previous-stars';
@@ -137,4 +138,24 @@ export function createClockStars(options: ClockStarsOptions): {
     },
     settled() { moving = false; refresh(); schedule(); }
   };
+}
+
+/**
+ * Refreshes the stars when the build, the theme or the open place changes, and settles them on a new build.
+ * Only those: the forecast and intent signals change whole with every scrubbed hour, and a refresh reads the map's centre.
+ */
+export function followClockStars(
+  view: { forecast: ReadonlySignal<{ build: PinnedBuild | null }>; intent: ReadonlySignal<{ theme: unknown }>; point: ReadonlySignal<{ open: boolean; hours?: unknown; failed?: unknown }> },
+  stars: { refresh(): void; settled(): void }
+): () => void {
+  const slices = [computed(() => view.forecast.value.build), computed(() => view.intent.value.theme), computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)];
+  let settledFor: unknown = null;
+  return effect(() => {
+    const [build] = slices.map(slice => slice.value);
+    // Untracked: `refresh` reads those same signals whole.
+    untracked(() => {
+      stars.refresh();
+      if (build !== settledFor) { settledFor = build; stars.settled(); }
+    });
+  });
 }
