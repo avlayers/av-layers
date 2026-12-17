@@ -11,9 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { VectorTile } from '@mapbox/vector-tile';
 import pRetry from 'p-retry';
+import { PbfReader } from 'pbf';
 import * as z from 'zod';
-import { TILE_FORMAT } from '../apps/preview/src/features/airspace/airspace-format.js';
+import { TILE_FORMAT, TILE_ZOOM } from '../apps/preview/src/features/airspace/airspace-format.js';
 
 const execFile = promisify(execFileCallback);
 
@@ -24,6 +26,11 @@ const PRODUCTION_TAG_RE = /^airspace-(\d{4}-\d{2}-\d{2})-\d+$/;
 const ARCHIVE_FORMAT_RE = /^tiles-v(\d+)\.tgz$/;
 const MAX_STALE_DAYS = 21;
 const RETAINED_RELEASES = 2;
+const TILES_PER_AXIS = 2 ** TILE_ZOOM;
+const REQUIRED_EQUIPMENT_TAGS = [
+  { code: 5, label: 'TMZ' },
+  { code: 6, label: 'RMZ' }
+] as const;
 
 const isIsoCalendarDate = (value: string): boolean => {
   if (!DATE_RE.test(value)) return false;
@@ -91,19 +98,63 @@ export const manifestAssetName = (format: number): string => `manifest-v${format
 export const sha256Hex = (bytes: Uint8Array): string =>
   createHash('sha256').update(bytes).digest('hex');
 
-export function parseTileCount(tilesJsonText: string): number {
+function parseTileKeys(tilesJsonText: string): number[] {
   let parsed: unknown;
   try { parsed = JSON.parse(tilesJsonText); }
   catch (error) { throw new Error(`Invalid tiles.json: ${(error as Error).message}`); }
   if (!Array.isArray(parsed) || parsed.length === 0) {
     throw new Error('tiles.json must be a non-empty array of tile keys');
   }
+  const keys: number[] = [];
   for (const key of parsed) {
     if (typeof key !== 'number' || !Number.isInteger(key) || key < 0) {
       throw new Error(`tiles.json contains invalid tile key: ${String(key)}`);
     }
+    keys.push(key);
   }
-  return parsed.length;
+  return keys;
+}
+
+export function parseTileCount(tilesJsonText: string): number {
+  return parseTileKeys(tilesJsonText).length;
+}
+
+async function verifyPrimaryEquipmentCanary(
+  stageDir: string,
+  tileKeys: readonly number[],
+  tag: string
+): Promise<void> {
+  const seen = new Set<number>();
+  for (const key of tileKeys) {
+    const x = Math.floor(key / TILES_PER_AXIS);
+    const y = key % TILES_PER_AXIS;
+    const tilePath = join(stageDir, String(TILE_ZOOM), String(x), `${y}.pbf`);
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFile(tilePath);
+    } catch (error) {
+      throw new Error(`Airspace release ${tag} is missing tile ${TILE_ZOOM}/${x}/${y}.pbf: ${(error as Error).message}`);
+    }
+    let layer: VectorTile['layers'][string] | undefined;
+    try {
+      layer = new VectorTile(new PbfReader(bytes)).layers.area;
+    } catch (error) {
+      throw new Error(`Airspace release ${tag} failed to decode tile ${TILE_ZOOM}/${x}/${y}.pbf: ${(error as Error).message}`);
+    }
+    if (!layer) continue;
+    for (let i = 0; i < layer.length; i++) {
+      const equipment = layer.feature(i).properties.e;
+      if (equipment === 5 || equipment === 6) {
+        seen.add(equipment);
+        if (seen.size === REQUIRED_EQUIPMENT_TAGS.length) return;
+      }
+    }
+  }
+  const missing = REQUIRED_EQUIPMENT_TAGS
+    .filter(({ code }) => !seen.has(code))
+    .map(({ code, label }) => `e: ${code} (${label})`)
+    .join(', ');
+  throw new Error(`Airspace release ${tag} primary tiles failed equipment canary: missing ${missing}`);
 }
 
 /** Builds and validates an airspace release manifest from the packed archive and tile index. */
@@ -150,30 +201,32 @@ export function verifyArchiveDigest(archiveBytes: Uint8Array, manifest: Airspace
   }
 }
 
-// Keep the last verified v1 tag usable until two v2 releases are available.
-function releaseFormat(release: GitHubRelease, requested?: number) {
-  return (requested === undefined ? [TILE_FORMAT, 1] : [requested])
-    .find(version => release.assets.some(asset => asset.name === archiveAssetName(version)));
+// Primary releases must match the requested/current format; retained secondary releases may fall back to v1 so open tabs keep working.
+function releaseFormat(release: GitHubRelease, requested?: number, allowLegacyFallback = true): number | undefined {
+  const formats = requested === undefined
+    ? (allowLegacyFallback ? [TILE_FORMAT, 1] : [TILE_FORMAT])
+    : [requested];
+  return formats.find(version => release.assets.some(asset => asset.name === archiveAssetName(version)));
 }
 
 /**
- * Selects up to `limit` newest published `airspace-*` releases for `format`.
- * Fails closed when no release matches `format` or when the newest matching release lacks its manifest.
- * Older pre-manifest releases are skipped so verified deploys stay green while never serving unverified tiles.
+ * Selects up to `limit` newest published `airspace-*` releases.
+ * Fails closed when no release matches `format ?? TILE_FORMAT` or when the primary release lacks its manifest.
+ * Retained secondary releases (`index > 0`) may fall back to v1 when `format` is omitted so open tabs keep working.
+ * Older pre-manifest secondary releases are skipped so verified deploys stay green while never serving unverified tiles.
  */
 export function selectAirspaceReleases(
   releases: readonly GitHubRelease[],
   format: number | undefined,
   limit = RETAINED_RELEASES
 ): { readonly selected: readonly GitHubRelease[]; readonly skippedLegacy: readonly string[] } {
-  const publishedAirspace = releases.filter(
-    release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name)
-  );
-  const matching = publishedAirspace
-    .filter(release => releaseFormat(release, format) !== undefined)
+  const primaryFormat = format ?? TILE_FORMAT;
+  const publishedAirspace = releases
+    .filter(release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name))
     .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.tag_name.localeCompare(a.tag_name));
 
-  if (matching.length === 0) {
+  const primary = publishedAirspace.find(release => releaseFormat(release, primaryFormat, false) !== undefined);
+  if (!primary) {
     const otherFormats = [...new Set(
       publishedAirspace.flatMap(release =>
         release.assets
@@ -183,13 +236,19 @@ export function selectAirspaceReleases(
       )
     )].sort((a, b) => a - b);
     const available = otherFormats.length > 0 ? ` (published formats: ${otherFormats.map(value => `v${value}`).join(', ')})` : '';
-    throw new Error(`No published airspace release found for tile format v${format ?? TILE_FORMAT}${available}`);
+    throw new Error(`No published airspace release found for tile format v${primaryFormat}${available}`);
   }
+
+  const secondaryCandidates = publishedAirspace.filter(
+    release => release !== primary && releaseFormat(release, format, true) !== undefined
+  );
+  const candidates = [primary, ...secondaryCandidates].slice(0, limit);
 
   const selected: GitHubRelease[] = [];
   const skippedLegacy: string[] = [];
-  for (const [index, release] of matching.slice(0, limit).entries()) {
-    const manifestName = manifestAssetName(releaseFormat(release, format)!);
+  for (const [index, release] of candidates.entries()) {
+    const version = index === 0 ? primaryFormat : releaseFormat(release, format, true)!;
+    const manifestName = manifestAssetName(version);
     const hasManifest = release.assets.some(asset => asset.name === manifestName);
     if (!hasManifest) {
       if (index === 0) {
@@ -265,8 +324,9 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
   const stagedTags: string[] = [];
   const manifests: Record<string, AirspaceReleaseManifest> = {};
 
-  for (const release of selected) {
-    const format = releaseFormat(release, requested)!;
+  const primaryFormat = requested ?? TILE_FORMAT;
+  for (const [index, release] of selected.entries()) {
+    const format = index === 0 ? primaryFormat : releaseFormat(release, requested, true)!;
     const archiveName = archiveAssetName(format), manifestName = manifestAssetName(format);
     const tag = release.tag_name;
     const tagMatch = PRODUCTION_TAG_RE.exec(tag);
@@ -293,9 +353,12 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
       verifyArchiveDigest(archiveBytes, manifest, tag);
 
       await client.extractArchive(archivePath, stageDir);
-      const actualTileCount = parseTileCount(await readFile(join(stageDir, 'tiles.json'), 'utf8'));
-      if (actualTileCount !== manifest.tileCount) {
-        throw new Error(`Airspace release ${tag} tile count mismatch: manifest has ${manifest.tileCount}, tiles.json has ${actualTileCount}`);
+      const tileKeys = parseTileKeys(await readFile(join(stageDir, 'tiles.json'), 'utf8'));
+      if (tileKeys.length !== manifest.tileCount) {
+        throw new Error(`Airspace release ${tag} tile count mismatch: manifest has ${manifest.tileCount}, tiles.json has ${tileKeys.length}`);
+      }
+      if (index === 0 && format >= 2) {
+        await verifyPrimaryEquipmentCanary(stageDir, tileKeys, tag);
       }
 
       const destDir = join(options.destRoot, tag);
