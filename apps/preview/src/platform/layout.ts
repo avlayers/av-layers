@@ -2,7 +2,7 @@
 
 /** The one phone breakpoint: at or below this width the app uses its phone layout. */
 export const PHONE_MAX_WIDTH = 760;
-export const PHONE_MEDIA = `(max-width: ${PHONE_MAX_WIDTH}px)`;
+const PHONE_MEDIA = `(max-width: ${PHONE_MAX_WIDTH}px)`;
 /** A finger is the main pointer. */
 export const COARSE_MEDIA = '(pointer: coarse)';
 /** A finger is the only pointer: phones and tablets (DESIGN.md `touch`). */

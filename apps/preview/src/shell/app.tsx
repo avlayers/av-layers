@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { effect } from '@preact/signals';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
 import { routeOpen } from '../app/route-wiring';
@@ -12,7 +12,6 @@ import { Toasts } from '../features/controls/toasts';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { PointCard } from '../features/point/point-card';
 import { PointPanel } from '../features/point/point-panel';
-import { isPhoneLayout, PHONE_MEDIA } from '../platform/layout';
 import { SiteSearch } from '../features/sites/site-search-box';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
@@ -126,20 +125,6 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
   );
 }
 
-/** Whether the window is wider than a phone, kept current as it resizes or turns. */
-function useWide(): boolean {
-  const [wide, setWide] = useState(() => !isPhoneLayout());
-  useLayoutEffect(() => {
-    const query = globalThis.matchMedia?.(PHONE_MEDIA);
-    if (!query) return;
-    const sync = () => setWide(!query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
-  return wide;
-}
-
 type Sheets = Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'LayersSheet' | 'SettingsSheet'>;
 
 /**
@@ -195,8 +180,7 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
 /**
  * The page layout: each view reads its own slice of `store` and calls `commands`, and `App` itself reads none. Model top left, Search and Settings top
  * right, map tools at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
- * sheet and Clock. A wide screen has no thumb to serve: its Field dock stands beside the model, so nothing
- * moves when the charts open. The controllers find their hosts by the ids given here.
+ * sheet and Clock. The controllers find their hosts by the ids given here.
  */
 export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
@@ -204,13 +188,12 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
   const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
   const sheets = useSheets(store, sheet !== null, fail);
   const loading = sheets ? null : sheet;
-  const wide = useWide();
   const dock = <FieldDock store={store} commands={commands} loading={loading === 'layers' || loading === 'key'} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
   return (
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
-      <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} />{wide ? dock : null}</div></header>
+      <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
       <Bottom store={store}>
         <div class="sh-float">
@@ -219,7 +202,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
           <WindColumn store={store} commands={commands} />
         </div>
         <div id="map-dock" class="sh-stack">
-          {wide ? null : dock}
+          {dock}
           <PlaceSheet store={store} commands={commands} />
           <footer id="clock-foot" class="sh-clock"><ClockRamp store={store} /><div id="clock" /></footer>
           <FrameStatus store={store} />

@@ -8,9 +8,6 @@
     font-size: var(--av-type-3);
   }
 
-  /* A wide screen's Field dock stands in the top row, beside the model. */
-  .topbar .sh-dock { margin: 0; }
-
   /* The bottom stack: Field dock, Place sheet, Clock. The float row (tools left, wind right) rides on its top edge. */
   .sh-bottom { inset: auto 0 0; }
   .sh-stack { display: flex; flex: 1 1 100%; flex-direction: column; align-items: center; min-width: 0; pointer-events: none; }
@@ -238,12 +235,15 @@
     .sh-place { animation-name: sh-fade; }
     .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
+    .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
   }
   .point-card {
     --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 154px);
     --av-wg-chart-max-height: min(420px, max(130px, var(--card-height)));
     position: relative;
   }
+  /* A wide screen's dock rides on the charts, which leave it its row; full screen takes that too. */
+  @media (min-width: 761px) { .point-card { --card-height: calc(100dvh - var(--av-clock-height) - max(12px, env(safe-area-inset-top)) - 214px); } }
   /* A phone on its side gives the charts the Clock's room too; the height holds before they open, as they are drawn then. */
   @media (max-height: 560px) and (orientation: landscape) { .point-card { --card-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - 128px); } }
   /* Laid out unseen at its final width, so opening the charts only reveals them. */

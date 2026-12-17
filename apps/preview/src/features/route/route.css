@@ -225,7 +225,7 @@
 
 /* The Windgram's scale: Small is the everyday size, Large reads like the point card's Windgram. */
 .route-profile { position: relative; height: 200px; margin-top: 2px; touch-action: none; user-select: none; outline: none; }
-/* The tallest sheet stops under the top row, so the model and the Fields stay in reach. */
+/* The tallest sheet stops under the top row, so the model stays in reach. */
 .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - var(--row-clearance, 254px) - var(--topbar-clearance, 64px) - 212px)); }
 .route-profile:focus-visible { box-shadow: 0 0 0 2px var(--av-accent); border-radius: 7px; }
 .route-profile[data-empty] { border-radius: 6px; background: var(--av-wg-frame); }
