@@ -2,7 +2,10 @@ import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
-import { airspaceFailedIn } from './airspace-layer';
+import { airspaceFailedIn, strongFloorM } from './airspace-layer';
+import { DEM_TILE_SIZE } from '../map/dem';
+import * as demDecode from '../map/dem-decode';
+import * as connection from '../../platform/connection';
 import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
@@ -11,12 +14,14 @@ vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7', AI
 
 /** A style as an ordered list of layer ids, with MapLibre's insert-before semantics. */
 function fakeMap(ids: string[]) {
-  const order = [...ids], sources: Record<string, Record<string, unknown>> = {}, specs: Record<string, Record<string, unknown>> = {}, handlers: (() => void)[] = [];
+  const order = [...ids], sources: Record<string, Record<string, unknown>> = {}, specs: Record<string, Record<string, unknown>> = {};
+  const handlers: Record<string, Set<() => void>> = {};
   const map = {
     order, sources, specs, styled: true,
-    on: vi.fn((_event: string, handler: () => void) => { handlers.push(handler); }),
-    off: vi.fn((_event: string, handler: () => void) => { handlers.splice(handlers.indexOf(handler), 1); }),
-    reload: (next: string[]) => { order.splice(0, order.length, ...next); for (const id in sources) delete sources[id]; handlers.forEach(handler => handler()); },
+    on: vi.fn((event: string, handler: () => void) => { (handlers[event] ??= new Set()).add(handler); }),
+    off: vi.fn((event: string, handler: () => void) => { handlers[event]?.delete(handler); }),
+    emit: (event: string) => { for (const handler of [...(handlers[event] ?? [])]) handler(); },
+    reload: (next: string[]) => { order.splice(0, order.length, ...next); for (const id in sources) delete sources[id]; map.emit('style.load'); },
     getLayer: (id: string) => order.includes(id) ? { id } : undefined, getLayersOrder: () => [...order],
     getSource: (id: string) => sources[id],
     addSource: (id: string, spec: Record<string, unknown>) => { if (!map.styled) throw new Error('Style is not done loading.'); sources[id] = spec; },
@@ -25,7 +30,15 @@ function fakeMap(ids: string[]) {
       order.splice(before ? order.indexOf(before) : order.length, 0, spec.id);
     },
     removeLayer: (id: string) => { order.splice(order.indexOf(id), 1); }, removeSource: (id: string) => { delete sources[id]; },
-    setLayoutProperty: vi.fn(), setPaintProperty: vi.fn()
+    getLayoutProperty: vi.fn((id: string, prop: string) => (specs[id]?.layout as Record<string, unknown> | undefined)?.[prop]),
+    setLayoutProperty: vi.fn((id: string, prop: string, value: unknown) => {
+      if (specs[id]) ((specs[id]!.layout ??= {}) as Record<string, unknown>)[prop] = value;
+    }),
+    setFilter: vi.fn((id: string, filter: unknown) => { if (specs[id]) specs[id]!.filter = filter; }),
+    setPaintProperty: vi.fn((id: string, prop: string, value: unknown) => {
+      const paint = specs[id]?.paint as Record<string, unknown> | undefined;
+      if (paint) paint[prop] = value;
+    })
   };
   return map;
 }
@@ -311,5 +324,133 @@ describe('AirspaceChannel', () => {
     up = true;
     expect((await tile(66, 45)).data.byteLength).toBe(1);
     expect(heard.at(-1)).toBe(false);
+  });
+
+  it('raises the strong floor threshold in high-mountain terrain with hysteresis and antimeridian support', async () => {
+    expect(strongFloorM(null)).toBe(3500);
+    expect(strongFloorM(NaN)).toBe(3500);
+    expect(strongFloorM(-86)).toBe(3500);
+    expect(strongFloorM(100)).toBe(3500);
+    expect(strongFloorM(2200)).toBe(5750);
+    expect(strongFloorM(3000)).toBe(6500);
+    // Hysteresis deadband (150 m) prevents oscillation across 125 m bucket midpoints.
+    expect(strongFloorM(130, 3500)).toBe(3500);
+    expect(strongFloorM(160, 3500)).toBe(3750);
+    expect(strongFloorM(130, 3750)).toBe(3750);
+    expect(strongFloorM(90, 3750)).toBe(3500);
+    expect(strongFloorM(2870, 6500)).toBe(6500);
+    expect(strongFloorM(3130, 6500)).toBe(6500);
+
+    const map = fakeMap(BASEMAP);
+    let terrainM: number | null = 3000;
+    let bounds = { getWest: () => -107, getSouth: () => 39, getEast: () => -106, getNorth: () => 40 };
+    const sampledLons: number[] = [];
+    Object.assign(map, {
+      getBounds: () => bounds,
+      getZoom: () => 10,
+      queryTerrainElevation: vi.fn(({ lng }: { lng: number; lat: number }) => { sampledLons.push(lng); return terrainM; })
+    });
+    const channel = new AirspaceChannel(map as unknown as Map);
+    channel.update(view());
+    await vi.waitFor(() => expect(map.setFilter).toHaveBeenCalled());
+    // 5×5 grid samples 25 points across the viewport.
+    expect(sampledLons).toHaveLength(25);
+
+    const highCtl = { k: 'ctl', lo: 4200, f: '14000 ft MSL', n: 'DENVER CTA' };
+    const veryHighCtl = { k: 'ctl', lo: 7000, f: 'FL250', n: 'UPPER CTA' };
+    const edgePaint = map.specs['av-airspace-edge']!.paint as Record<string, unknown>;
+
+    // At 3000 m terrain (strong floor = 6500 m): 4200 m floor stays strong, 7000 m stays subdued.
+    expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(true);
+    expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, veryHighCtl)).toBe(false);
+    expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(1);
+    expect(evalExpr(edgePaint['line-opacity'], 10, veryHighCtl)).toBe(0.35);
+    expect(JSON.stringify(map.specs['av-airspace-line-label']!.filter)).toContain('6500');
+    expect(JSON.stringify(map.specs['av-airspace-point-label']!.filter)).toContain('6500');
+
+    // Terrain fluctuation near a bucket midpoint (2870 m vs 6500 m) does not churn filters.
+    map.setFilter.mockClear();
+    terrainM = 2870;
+    map.emit('moveend');
+    expect(map.setFilter).not.toHaveBeenCalled();
+
+    // Antimeridian viewport samples longitudes across ±180° (never around 0°).
+    sampledLons.length = 0;
+    bounds = { getWest: () => 179, getSouth: () => -18, getEast: () => -179, getNorth: () => -16 };
+    terrainM = 50;
+    map.emit('moveend');
+    expect(sampledLons).toHaveLength(25);
+    expect(sampledLons.every(lon => Math.abs(lon) >= 179)).toBe(true);
+    expect(map.setFilter).toHaveBeenCalled();
+    expect(evalExpr(map.specs['av-airspace-band-quiet']!.filter, 10, highCtl)).toBe(false);
+    expect(evalExpr(edgePaint['line-opacity'], 10, highCtl)).toBe(0.35);
+    channel.destroy();
+  });
+
+  it('fetches coarse z6 DEM tiles with cancellation, caches them, respects constrainedNetwork and terrainHidden, and retains floor on offline failure', async () => {
+    const tile2800 = new Int16Array(DEM_TILE_SIZE * DEM_TILE_SIZE).fill(2800);
+    const decodeSpy = vi.spyOn(demDecode, 'decodeTerrarium').mockResolvedValue(tile2800);
+    const constrainedSpy = vi.spyOn(connection, 'constrainedNetwork').mockReturnValue(false);
+    let fetchOk = true;
+    const signals: AbortSignal[] = [];
+    const fetchSpy = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      return fetchOk ? new Response(new Uint8Array([1])) : new Response(null, { status: 503 });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const map = fakeMap([...BASEMAP, 'terrain-relief']);
+      map.specs['terrain-relief'] = { id: 'terrain-relief', layout: { visibility: 'none' } };
+      let bounds = { getWest: () => 169.5, getSouth: () => -44.7, getEast: () => 170.5, getNorth: () => -43.7 };
+      Object.assign(map, { getBounds: () => bounds, getZoom: () => 9 });
+      const channel = new AirspaceChannel(map as unknown as Map);
+      channel.update(view());
+      await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+      // While terrain-relief is hidden at startup, no DEM fetch runs.
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Revealing terrain-relief triggers the z6 DEM fetch.
+      map.setLayoutProperty('terrain-relief', 'visibility', 'visible');
+      map.emit('styledata');
+      await vi.waitFor(() => expect(map.setFilter).toHaveBeenCalled());
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(String(fetchSpy.mock.calls[0]![0])).toContain('/6/');
+      // 2800 m rounds to 2750 m → strong floor 6250 m.
+      expect(JSON.stringify(map.specs['av-airspace-line-label']!.filter)).toContain('6250');
+
+      // Failed/offline DEM fetch over a new region retains the last known floor (6250 m) instead of collapsing to 3500 m.
+      map.setFilter.mockClear();
+      fetchOk = false;
+      bounds = { getWest: () => -107, getSouth: () => 39, getEast: () => -106, getNorth: () => 40 };
+      map.emit('moveend');
+      await settle();
+      expect(map.setFilter).not.toHaveBeenCalled();
+      expect(JSON.stringify(map.specs['av-airspace-line-label']!.filter)).toContain('6250');
+
+      // constrainedNetwork() skips uncached fetches.
+      fetchSpy.mockClear();
+      fetchOk = true;
+      constrainedSpy.mockReturnValue(true);
+      bounds = { getWest: () => 44, getSouth: () => 40, getEast: () => 45, getNorth: () => 41 };
+      map.emit('moveend');
+      await settle();
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Hiding the layer aborts an in-flight DEM fetch.
+      constrainedSpy.mockReturnValue(false);
+      let aborted = false;
+      fetchSpy.mockImplementationOnce((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { aborted = true; reject(new DOMException('aborted', 'AbortError')); }, { once: true });
+      }));
+      map.emit('moveend');
+      await settle();
+      channel.update(view({ airspaceVisible: false }));
+      expect(aborted).toBe(true);
+      channel.destroy();
+    } finally {
+      decodeSpy.mockRestore();
+      constrainedSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
