@@ -49,8 +49,9 @@ import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
+import { createVisibleBounds } from '../features/map/visible-bounds';
 import { installMapReticle, reticleParts, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
-import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
+import { COARSE_MEDIA } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
 import { installShortcuts } from './shortcuts';
@@ -592,13 +593,8 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', stopCredits, { once: true });
     const stopModelCredit = effect(() => setModelCredit(map, activeModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
-    /** The map between the top bar and the bottom stack; on a phone also above an open card. */
-    const visibleBounds = () => {
-      const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-      const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
-      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top).filter(y => y > top);
-      return { top, bottom: Math.min(box.height, ...lows) - 8 };
-    };
+    const visible = createVisibleBounds(map.getContainer(), root, () => reticle?.refresh()), visibleBounds = visible.read;
+    signal.addEventListener('abort', visible.destroy, { once: true });
     reticle = installMapReticle(map, {
       read: readShown, hazards,
       wind: windAt,
@@ -619,9 +615,11 @@ export function createPreviewApp(options: {
       apply: paint => live.timeline?.setStars(paint)
     });
     let starsBuild: unknown = null;
+    // The slices the stars depend on: the whole forecast and intent change with every scrubbed hour.
+    const starsOf = [computed(() => view.forecast.value.build), computed(() => view.intent.value.theme), computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)] as const;
     signal.addEventListener('abort', effect(() => {
-      const build = ctx.build();
-      void view.point.value; void ctx.intent().theme;
+      const build = starsOf[0].value;
+      for (const slice of starsOf) void slice.value;
       clockStars.refresh();
       if (build !== starsBuild) { starsBuild = build; clockStars.settled(); }
     }), { once: true });

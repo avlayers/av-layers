@@ -13,12 +13,26 @@ function world() {
   document.body.append(container);
   const handlers = new Map<string, (event: unknown) => void>();
   const map = { getContainer: () => container, getCanvasContainer: () => canvas, on: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler), off: () => {} } as unknown as MapLibre;
-  vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 1; });
+  // Returns 0, so a later move paints again: the readout takes a pending frame's id as "one is owed".
+  vi.stubGlobal('requestAnimationFrame', (paint: () => void) => { paint(); return 0; });
   installMapReadout(map, { read: () => ({}) as NumericReadout, enabled: () => true, html: () => 'value' });
-  const move = () => handlers.get('mousemove')!({ lngLat: { lat: 46, lng: 7 }, point: { x: 10, y: 10 } });
+  const move = (x = 10) => handlers.get('mousemove')!({ lngLat: { lat: 46, lng: 7 }, point: { x, y: 10 } });
   const pointer = (pointerType: string) => canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType }));
   return { chip: container.querySelector<HTMLElement>('.map-readout')!, move, pointer };
 }
+
+it('measures itself once for words of the same length, and at every move near an edge', () => {
+  const { chip, move } = world();
+  let measured = 0;
+  Object.defineProperty(chip, 'offsetWidth', { get: () => { measured++; return 80; } });
+  Object.defineProperty(chip.parentElement!, 'clientWidth', { get: () => 400 });
+  Object.defineProperty(chip.parentElement!, 'clientHeight', { get: () => 400 });
+  move(); move(); move();
+  expect([measured, chip.innerHTML, chip.hidden, chip.style.transform]).toEqual([1, 'value', false, 'translate(24px, 24px)']);
+  // Near the right edge the exact width places it, so every move measures.
+  move(300); move(310);
+  expect([measured, chip.style.transform]).toEqual([3, 'translate(216px, 24px)']);
+});
 
 it('reads under a mouse from the first move, and hides for a finger', () => {
   const { chip, move, pointer } = world();

@@ -13,6 +13,8 @@ import type { StarHazards } from '../point/star-hazards';
 /** Why a point has no value, in the point card's words. */
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
 const OFFSET_PX = 14;
+/** How far from the edge the readout is measured at every move: more than equal-length words can differ by. */
+const EDGE_SLACK_PX = 24;
 
 /**
  * One reading as its value in display units, or why there is none; a coarse value reads `≈` and a block's peak `≤`, an up/down field signs
@@ -125,7 +127,7 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
   element.hidden = true;
   container.append(element);
   // Where the mouse hovers, or null while it does not.
-  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0;
+  let pointer: { lat: number; lon: number; x: number; y: number } | null = null, frame = 0, shown = '', size = { width: 0, height: 0 };
   // A touch screen has no hover until a mouse moves: a tap that a sheet's scrim took still reaches the map as a mouse move.
   let mouse = !globalThis.matchMedia?.('(hover: none)').matches;
   const hide = () => { pointer = null; element.hidden = true; };
@@ -134,9 +136,15 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     if (!pointer || !options.enabled()) { element.hidden = true; return; }
     const readout = options.read(pointer.lat, pointer.lon);
     if (!readout) { element.hidden = true; return; }
-    element.innerHTML = options.html(readout, pointer.lat, pointer.lon);
+    const html = options.html(readout, pointer.lat, pointer.lon);
+    // Written only when what it says changes. Measured when that is longer or shorter (figures are tabular, so equal lengths take all but equal room),
+    // and always near the right and bottom edges, where the exact size places it: elsewhere a move only follows the pointer and reads no layout.
+    const nearEdge = pointer.x + OFFSET_PX + size.width + EDGE_SLACK_PX > container.clientWidth || pointer.y + OFFSET_PX + size.height + EDGE_SLACK_PX > container.clientHeight;
+    const resized = html.length !== shown.length || element.hidden || nearEdge;
+    if (html !== shown) element.innerHTML = shown = html;
     element.hidden = false;
-    const width = element.offsetWidth, height = element.offsetHeight;
+    if (resized) size = { width: element.offsetWidth, height: element.offsetHeight };
+    const { width, height } = size;
     // Flip to the pointer's other side near the right and bottom edges, which clip.
     const x = pointer.x + OFFSET_PX + width > container.clientWidth ? pointer.x - OFFSET_PX - width : pointer.x + OFFSET_PX;
     const y = pointer.y + OFFSET_PX + height > container.clientHeight ? pointer.y - OFFSET_PX - height : pointer.y + OFFSET_PX;

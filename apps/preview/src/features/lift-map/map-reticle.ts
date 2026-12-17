@@ -1,6 +1,7 @@
 import { windFromComponents, type UnitSystem } from '@av/client';
 import { classifyParagliderWind, compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { Map } from 'maplibre-gl';
+import type { VisibleBounds } from '../map/visible-bounds';
 import { compactWindHeight, type WindHeight } from '../wind/wind-model';
 import { swatchHtml, windSwatch } from '../point/tier-colours';
 import { COARSE_MEDIA } from '../../platform/layout';
@@ -24,7 +25,7 @@ interface ReticleOptions {
   /** False while peeking, a model is pending or the run has expired. */
   enabled(): boolean;
   /** The visible map between the chrome, in map-container pixels. */
-  bounds(): { top: number; bottom: number };
+  bounds(): VisibleBounds;
 }
 
 export interface MapReticle {
@@ -64,13 +65,13 @@ export function nearestTurn(previous: number | null, bearing: number): number {
 }
 
 /** Where the ring sits: the middle of the visible map, raised by half the chip below it. */
-function ringAt(container: HTMLElement, { top, bottom }: { top: number; bottom: number }): { x: number; y: number } {
-  return { x: container.clientWidth / 2, y: Math.round((top + bottom - CHIP_GAP_PX) / 2) };
+function ringAt({ top, bottom, width }: VisibleBounds): { x: number; y: number } {
+  return { x: width / 2, y: Math.round((top + bottom - CHIP_GAP_PX) / 2) };
 }
 
 /** The point at the centre of the visible map (between `bounds`), where the touch reticle reads. */
-export function visibleCentre(map: Map, bounds: { top: number; bottom: number }): { lat: number; lon: number } {
-  const { x, y } = ringAt(map.getContainer(), bounds), lngLat = map.unproject([x, y]);
+export function visibleCentre(map: Map, bounds: VisibleBounds): { lat: number; lon: number } {
+  const { x, y } = ringAt(bounds), lngLat = map.unproject([x, y]);
   return { lat: lngLat.lat, lon: lngLat.lng };
 }
 
@@ -107,7 +108,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     frame = 0;
     if (root.hidden) return;
     if (!options.enabled()) { hide(); return; }
-    const { x, y } = ringAt(container, options.bounds()), lngLat = map.unproject([x, y]);
+    const { x, y } = ringAt(options.bounds()), lngLat = map.unproject([x, y]);
     at = { lat: lngLat.lat, lon: lngLat.lng };
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
