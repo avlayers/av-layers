@@ -4,7 +4,7 @@ import { decodeLayerState, type PointSampleRow } from './extract.js';
 import { resolveAsOf, type LedgerSegment } from './ledger.js';
 import type { StationEpochMapping } from './roster.js';
 
-const observationRecordSchema = z.strictObject({
+export const observationRecordSchema = z.strictObject({
   stationId: z.string().min(1),
   epochId: z.string().min(1),
   observedAt: z.string().datetime(),

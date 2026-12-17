@@ -38,15 +38,15 @@ import {
   compileCoordinateId,
   compileRightsClearedRoster,
   compileSpatialCellId,
-  type StationEpochInput
+  loadLatestStationRoster,
+  MAX_ROSTER_CONTAINER_ENTRIES,
+  MAX_ROSTER_JSON_TOKENS,
+  MAX_ROSTER_SNAPSHOT_BYTES
 } from './roster.js';
 import { sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const DEFAULT_WHOLE_SHARD_THRESHOLD_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_DURATION_MS = 35 * 60 * 1000;
-const MAX_ROSTER_SNAPSHOT_BYTES = 32 * 1024 * 1024;
-const MAX_ROSTER_JSON_TOKENS = 2_000_000;
-const MAX_ROSTER_CONTAINER_ENTRIES = 100_000;
 const RECENT_LIVE_BUILD_WINDOW_MS = 5 * 86_400_000;
 const COMPACT_DISCOVERY_CONCURRENCY = 8;
 
@@ -328,16 +328,11 @@ async function compileAndPersistActiveRoster(options: {
     probes.push({ modelId: product.modelId, label: `${product.modelId}:${label}`, coordId: entry.coordId });
   }
 
-  // 2. Optional rights-cleared stations from `rosters/v1/{env}/stations-active.json`.
+  // 2. Optional rights-cleared stations from latest revision pointer (falling back to legacy `stations-active.json`).
   const stationCoordIds = new Set<string>();
-  const activeStationsKey = `rosters/v1/${environment}/stations-active.json`;
-  const stationsObj = await archiveStore.get(activeStationsKey, undefined, MAX_ROSTER_SNAPSHOT_BYTES, signal);
-  if (stationsObj) {
-    const parsedStations = parseBoundedJson(stationsObj.bytes, MAX_ROSTER_JSON_TOKENS, MAX_ROSTER_CONTAINER_ENTRIES);
-    if (!Array.isArray(parsedStations)) {
-      throw new Error(`${activeStationsKey} must contain a JSON array of StationEpochInput records`);
-    }
-    const compiledStations = compileRightsClearedRoster(parsedStations as StationEpochInput[]);
+  const latestStationRoster = await loadLatestStationRoster(archiveStore, environment, signal);
+  if (latestStationRoster) {
+    const compiledStations = compileRightsClearedRoster(latestStationRoster.stations);
     for (const c of compiledStations.coords) {
       addCoord(c.latE5, c.lonE5);
       stationCoordIds.add(c.coordId);

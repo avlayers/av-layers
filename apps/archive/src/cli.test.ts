@@ -154,4 +154,104 @@ describe('archive CLI run-cycle summary and permanently_lost gating', () => {
       }
     }
   });
+
+  it('runs upload-station-roster, archive-station-obs, read-station-obs, and gust-study subcommands', async () => {
+    const workDir = await mkdtemp(join(tmpdir(), 'av-archive-cli-obs-'));
+    tempDirs.push(workDir);
+    const archiveDir = join(workDir, 'archive');
+    const rosterInputPath = join(workDir, 'stations.json');
+    const obsInputPath = join(workDir, 'obs.json');
+    const studyInputPath = join(workDir, 'matchups.json');
+    const studyOutPath = join(workDir, 'report.json');
+
+    await writeFile(rosterInputPath, JSON.stringify([
+      {
+        sourceNetwork: 'awc',
+        stationId: 'KDEN',
+        epochId: 'ep1',
+        lat: 39.8561,
+        lon: -104.6737,
+        elevationM: 1655,
+        sensorHeightM: 10,
+        gustWindowSeconds: 600,
+        effectiveFrom: '2026-01-01T00:00:00.000Z',
+        effectiveTo: null,
+        isPrivate: false,
+        license: { allowRetention: true, allowEvaluation: true, allowMlTraining: true, allowRedistribution: true }
+      },
+      {
+        sourceNetwork: 'synoptic',
+        stationId: 'SYN1',
+        epochId: 'ep1',
+        lat: 39.9,
+        lon: -105.0,
+        elevationM: 1700,
+        sensorHeightM: 10,
+        gustWindowSeconds: 600,
+        effectiveFrom: '2026-01-01T00:00:00.000Z',
+        effectiveTo: null,
+        isPrivate: false,
+        license: { allowRetention: true, allowEvaluation: true, allowMlTraining: true, allowRedistribution: true }
+      }
+    ]));
+
+    await writeFile(obsInputPath, JSON.stringify([
+      {
+        sourceNetwork: 'awc',
+        icaoId: 'KDEN',
+        obsTime: '2026-12-15T18:00:00.000Z',
+        wspd: 10,
+        wdir: 270,
+        wgst: 18,
+        temp: 10,
+        dewp: -2
+      }
+    ]));
+
+    await writeFile(studyInputPath, JSON.stringify([
+      {
+        stationId: 'KDEN',
+        validUtc: '2026-12-01T18:00:00.000Z',
+        observedGustMps: 9.0,
+        forecastWind10mMps: 5.0,
+        forecastGustMps: 5.0 + 7.71 * 0.8,
+        uStarMps: 0.8,
+        elevationM: 1655
+      },
+      {
+        stationId: 'KDEN',
+        validUtc: '2026-12-25T18:00:00.000Z',
+        observedGustMps: 9.0,
+        forecastWind10mMps: 5.0,
+        forecastGustMps: 5.0 + 7.71 * 0.8,
+        uStarMps: 0.8,
+        elevationM: 1655
+      }
+    ]));
+
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((msg: unknown) => { logs.push(String(msg)); });
+
+    await main(['upload-station-roster', '--archive', archiveDir, '--env', 'production', '--input', rosterInputPath]);
+    const uploadSummary = JSON.parse(logs.at(-1)!) as { key: string; revision: number; acceptedCount: number; rejectedByNetwork: number };
+    expect(uploadSummary.key).toMatch(/^rosters\/v1\/production\/stations\/[a-f0-9]{64}\.json$/);
+    expect(uploadSummary.revision).toBe(1);
+    expect(uploadSummary.acceptedCount).toBe(1);
+    expect(uploadSummary.rejectedByNetwork).toBe(1);
+
+    await main(['archive-station-obs', '--archive', archiveDir, '--env', 'production', '--input', obsInputPath, '--now', '2026-12-15T18:05:00.000Z']);
+    const obsSummary = JSON.parse(logs.at(-1)!) as { archivedCount: number; partitions: { dateUtc: string }[] };
+    expect(obsSummary.archivedCount).toBe(1);
+    expect(obsSummary.partitions[0]!.dateUtc).toBe('2026-12-15');
+
+    await main(['read-station-obs', '--archive', archiveDir, '--env', 'production', '--dates', '2026-12-15']);
+    const readRecords = JSON.parse(logs.at(-1)!) as { stationId: string; epochId: string }[];
+    expect(readRecords).toHaveLength(1);
+    expect(readRecords[0]).toMatchObject({ stationId: 'KDEN', epochId: 'ep1' });
+
+    await main(['gust-study', '--input', studyInputPath, '--candidates', '5.0,6.0,7.71', '--out', studyOutPath]);
+    const report = JSON.parse(await readFile(studyOutPath, 'utf8')) as { recommendedCoeff: number; holdoutCount: number };
+    expect(report.recommendedCoeff).toBe(5.0);
+    expect(report.holdoutCount).toBe(1);
+  });
 });

@@ -197,6 +197,9 @@ importers:
       '@av/forecast':
         specifier: workspace:*
         version: link:../../packages/forecast
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../../packages/soaring
       '@aws-sdk/client-s3':
         specifier: 3.1160.0
         version: 3.1160.0
