@@ -35,9 +35,9 @@
   @media (max-width: 760px) {
     .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; width: calc(100% - max(var(--av-edge), env(safe-area-inset-left)) - 56px - var(--rail-inset)); align-items: flex-start; }
   }
-  /* Open search takes a wide screen's top row: a notice stands under the model chip, beside the credits' button. */
+  /* Open search takes a wide screen's top row: a notice stands under the model chip, beside the credits' button, unless glide or a route has that corner. */
   @media (min-width: 761px) {
-    .app:has(.site-search-panel) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset)); }
+    .app:not([data-glide], [data-route]):has(.site-search-panel) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset)); }
   }
   /* A notice shows over the credits while they are open. */
   .app:has(.maplibregl-compact-show) .toasts { z-index: calc(var(--av-z-open) + 1); }

@@ -241,7 +241,7 @@
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
     .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
     /* Full screen reaches the top row: a notice stands under the model chip, beside the chart. */
-    .app:has(.sh-place[data-full]) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; }
+    .app:not([data-glide], [data-route]):has(.sh-place[data-full]) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; }
   }
   /* The dock keeps its place on the Clock and the charts stand on it; full screen takes its row too. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .sh-bottom[data-place="detail"] .sh-place:not([data-full]) { margin-bottom: 8px; border-radius: 24px; } }

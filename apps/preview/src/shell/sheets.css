@@ -34,7 +34,7 @@
     .sh-sheet:not([data-rail]) { padding: 0; }
     .sh-sheet[data-rail] { inset: max(12px, env(safe-area-inset-top)) var(--rail-inset) auto auto; margin: 0; animation-name: sh-drop; }
     /* Beside them a notice stands under the model chip. */
-    .app:has(> .sh-sheet[data-rail]) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset) - var(--av-edge)); }
+    .app:not([data-glide], [data-route]):has(> .sh-sheet[data-rail]) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset) - var(--av-edge)); }
   }
   @keyframes sh-drop { from { transform: translateY(-8px); opacity: 0; } }
 }
