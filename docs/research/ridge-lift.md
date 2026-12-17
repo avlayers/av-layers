@@ -29,9 +29,8 @@ forecast decides whether a ridge is on and the Field inherits its error.
   100 to 300 m nest for calibration.
 - **Demand.** Narrower than thermals but real: SkySight, Airmass and Soarcast
   all added ridge lift in 2026, all paid. It serves mountain launches that need
-  wind to start, school and evening ridge soaring on inland hills, hang glider
-  ridge runs, and every pilot's lee check. [Pilot workflows](../pilots.md)
-  exclude only coastal laminar ridge soaring.
+  wind to start, school, evening and coastal ridge soaring, hang glider ridge
+  runs, and every pilot's lee check ([pilot workflows](../pilots.md)).
 
 ## Spike
 
@@ -181,29 +180,37 @@ Bars are fixed before any result is seen.
 
 ## Build order
 
-1. **Spike, no UI.** Response tiles for four fixtures (Massanutten, an Alpine
-   face, a small inland school hill, a forest edge on farmland); bytes and build
+1. **Spike, no UI.** Response tiles for six fixtures (Massanutten, an Alpine
+   face, a small inland school hill, a forest edge on farmland, a coastal
+   cliff, a coastal dune); bytes and build
    time with the relief plane; licence check; physics validation;
    view-independence test (same point, two tilings, same value, including a lee
    crossing a tile seam).
 2. **Client Field, in Layers.** Wind multiply in a worker, hatches, key, Point
    Card line, before and after renders at 320 px and desktop, phone timing.
-3. **Pilot truth study**, then the dock decision.
-4. **Only if validation asks:** stability field, crest speed-up planes for the
+3. **Pilot truth study**, then Ridge takes Climb's place in the dock.
+4. **Offline packs** carry response tiles ([#1008](https://github.com/avlayers/av-layers/issues/1008)).
+5. **Only if validation asks:** stability field, crest speed-up planes for the
    wind hazard, a ridge band on the route profile, #332's launch verdict.
 
-## Open owner decisions
+## Owner decisions
 
-1. **Dock.** The Field dock already holds 7 buttons of 44 px, too wide at
-   320 px, so Ridge joining the row means one Field leaves it. Proposed: Ridge
-   ships in Layers once physics validation passes, then takes Convergence's
-   place in the row when pilot truth meets its bar.
-2. **Scope.** Keep coastal dunes and low cliffs out (60 m terrain misses them
-   and models miss sea-breeze timing).
-3. **Spend.** The static tile job and storage (about $1 a month), plus an
-   optional WRF calibration nest.
-4. **Offline.** Proposed: online first; packs carry response tiles later.
-5. **Priority.** P3 (Later) today; P2 (Next) proposed.
+Decided by the owner on 2026-12-17:
+
+1. **Dock.** Ridge takes Climb's place in the Field dock; Climb moves to
+   Layers. Ridge ships in Layers once physics validation passes and enters the
+   dock when pilot truth meets its bar.
+2. **Scope.** Coastal dunes and cliffs are in scope. The tiles cover all
+   terrain, so coastal ridges get the Field like any other. The spike adds a
+   coastal cliff and a dune fixture: if 60 m terrain or the 30 m relief cut
+   loses them, coastal strips build from Mapterhorn's finer laser terrain
+   where it exists, and pilot truth includes coastal beats.
+3. **Offline.** Online first; packs carrying response tiles is
+   [#1008](https://github.com/avlayers/av-layers/issues/1008).
+4. **Priority.** P2 (Next).
+
+Open: **spend**, the static tile job and storage (about $1 a month), plus an
+optional WRF calibration nest.
 
 **Accepted risks**: stable air is not modelled
 in v1, so an inversion can stop the climb below the printed top. The lee hatch

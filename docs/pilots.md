@@ -4,7 +4,7 @@ The pilots AV Layers serves, the decisions they make, and the conditions they ma
 
 ## Scope and invariants
 
-- **Craft and terrain.** Foot-launched and winch-towed paragliding and hang gliding across mountain sites, flatland tow strips, hike and fly summits, vol-biv corridors, tandem operations, school hills, and XC tasks. Coastal laminar ridge soaring and sailplane polar workflows stay out of scope.
+- **Craft and terrain.** Foot-launched and winch-towed paragliding and hang gliding across mountain sites, flatland tow strips, hike and fly summits, vol-biv corridors, tandem operations, school hills, coastal dunes and cliffs, and XC tasks. Sailplane polar workflows stay out of scope.
 - **Accountless continuity.** Nobody signs in. Whatever a pilot set up on one device or sent to a friend opens in the same state elsewhere and survives losing signal.
 - **One session.** Wherever a pilot enters and however they move through the app, the place, the time they asked about, the model, and their units stay put.
 
