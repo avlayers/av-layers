@@ -275,7 +275,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
       return {
         build: installed.build, frame: installed.frame, height: installed.height, reference: installed.reference, overview: installed.isOverview,
         sample: (lat, lon) => source.sample(lat, lon, installed.height, installed.reference),
-        ...(intent().windVisible ? {
+        ...(intent().windVisible && source.hasHeight(ALOFT_M, 'agl') ? {
           aloft(lat: number, lon: number) {
             // Lee-rotor detection is strictly pinned to 750 m AGL regardless of `intent.reference`.
             if (!source.hasHeight(ALOFT_M, 'agl')) return null;

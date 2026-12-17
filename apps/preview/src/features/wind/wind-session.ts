@@ -158,7 +158,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     const s = state(), ref = refOf(s);
     for (const job of [...jobs.values(), ...parked.values()]) {
       if (job !== installed) job.terrainWarmed = false;
-      job.source.trimHeights?.(s.height, undefined, ref, 'agl', job === installed);
+      job.source.trimHeights?.(s.height, job === installed && map.getZoom() >= 6 ? ALOFT_M : undefined, ref, 'agl', job === installed);
     }
     upgrade?.source.trimHeights(s.height, undefined, ref);
   };
