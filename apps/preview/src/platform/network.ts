@@ -17,9 +17,10 @@ export function meteredNetwork(nav: Navigator | undefined = globalThis.navigator
 
 export type SyncPolicy = 'manual' | 'wifi' | 'any';
 
-/** True when the browser exposes `navigator.connection.type`, so Wi-Fi can be detected. */
+/** True when the browser reports a known network link type (`navigator.connection.type`), so Wi-Fi can be detected. */
 export function canDetectWifi(nav: Navigator | undefined = globalThis.navigator): boolean {
-  return typeof (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type === 'string';
+  const type = (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type;
+  return typeof type === 'string' && type !== '' && type !== 'unknown';
 }
 
 /** Automatic downloads require a positive match. A fast connection can still be cellular. */

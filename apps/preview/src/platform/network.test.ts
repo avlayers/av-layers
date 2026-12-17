@@ -16,11 +16,14 @@ it('only trusts an explicit Wi-Fi type by default, and honours manual and constr
   expect(autoDownload('any', { onLine: false } as Navigator)).toBe(false);
 });
 
-it('reports Wi-Fi detection only when navigator.connection.type is a string', () => {
+it('reports Wi-Fi detection only when navigator.connection.type is a known link type', () => {
   expect(canDetectWifi(undefined)).toBe(false);
   expect(canDetectWifi({} as Navigator)).toBe(false);
   expect(canDetectWifi(nav({}))).toBe(false);
   expect(canDetectWifi(nav({ effectiveType: '4g' }))).toBe(false);
+  expect(canDetectWifi(nav({ type: '' }))).toBe(false);
+  expect(canDetectWifi(nav({ type: 'unknown' }))).toBe(false);
+  expect(canDetectWifi(nav({ type: 'none' }))).toBe(true);
   expect(canDetectWifi(nav({ type: 'wifi' }))).toBe(true);
   expect(canDetectWifi(nav({ type: 'cellular' }))).toBe(true);
 });
