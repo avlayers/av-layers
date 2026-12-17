@@ -616,10 +616,12 @@ export function createPreviewApp(options: {
     });
     let starsBuild: unknown = null;
     // The slices the stars depend on: the whole forecast and intent change with every scrubbed hour.
-    const starsOf = [computed(() => view.forecast.value.build), computed(() => view.intent.value.theme), computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)] as const;
+    const starsBuildNow = computed(() => view.forecast.value.build), starsTheme = computed(() => view.intent.value.theme);
+    const starsPlace = [computed(() => view.point.value.open), computed(() => view.point.value.hours), computed(() => view.point.value.failed)];
     signal.addEventListener('abort', effect(() => {
-      const build = starsOf[0].value;
-      for (const slice of starsOf) void slice.value;
+      const build = starsBuildNow.value;
+      void starsTheme.value;
+      for (const slice of starsPlace) void slice.value;
       clockStars.refresh();
       if (build !== starsBuild) { starsBuild = build; clockStars.settled(); }
     }), { once: true });

@@ -25,12 +25,18 @@ it('measures itself once for words of the same length, and at every move near an
   const { chip, move } = world();
   let measured = 0;
   Object.defineProperty(chip, 'offsetWidth', { get: () => { measured++; return 80; } });
-  Object.defineProperty(chip.parentElement!, 'clientWidth', { get: () => 400 });
-  Object.defineProperty(chip.parentElement!, 'clientHeight', { get: () => 400 });
-  move(); move(); move();
+  // The map's size is read while layout is clean: never after the readout has written its words.
+  const written = () => { throw new Error('layout read after a write'); };
+  let clean = true;
+  for (const side of ['clientWidth', 'clientHeight']) Object.defineProperty(chip.parentElement!, side, { get: () => clean ? 400 : written() });
+  const html = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+  Object.defineProperty(chip, 'innerHTML', { get() { return html.get!.call(this); }, set(value: string) { clean = false; html.set!.call(this, value); } });
+  // Each move is its own frame: the browser has laid out again by the next one.
+  const step = (x?: number) => { clean = true; move(x); };
+  step(); step(); step();
   expect([measured, chip.innerHTML, chip.hidden, chip.style.transform]).toEqual([1, 'value', false, 'translate(24px, 24px)']);
   // Near the right edge the exact width places it, so every move measures.
-  move(300); move(310);
+  step(300); step(310);
   expect([measured, chip.style.transform]).toEqual([3, 'translate(216px, 24px)']);
 });
 

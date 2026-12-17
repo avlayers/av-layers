@@ -139,15 +139,18 @@ export function installMapReadout(map: Map, options: MapReadoutOptions): MapRead
     const html = options.html(readout, pointer.lat, pointer.lon);
     // Written only when what it says changes. Measured when that is longer or shorter (figures are tabular, so equal lengths take all but equal room),
     // and always near the right and bottom edges, where the exact size places it: elsewhere a move only follows the pointer and reads no layout.
-    const nearEdge = pointer.x + OFFSET_PX + size.width + EDGE_SLACK_PX > container.clientWidth || pointer.y + OFFSET_PX + size.height + EDGE_SLACK_PX > container.clientHeight;
-    const resized = html.length !== shown.length || element.hidden || nearEdge;
+    // The map's own size is read before the write, while layout is clean.
+    const mapWidth = container.clientWidth, mapHeight = container.clientHeight;
+    const nearEdge = pointer.x + OFFSET_PX + size.width + EDGE_SLACK_PX > mapWidth || pointer.y + OFFSET_PX + size.height + EDGE_SLACK_PX > mapHeight;
+    // No width yet: it was last measured while a card hid it.
+    const resized = html.length !== shown.length || element.hidden || nearEdge || !size.width;
     if (html !== shown) element.innerHTML = shown = html;
     element.hidden = false;
     if (resized) size = { width: element.offsetWidth, height: element.offsetHeight };
     const { width, height } = size;
     // Flip to the pointer's other side near the right and bottom edges, which clip.
-    const x = pointer.x + OFFSET_PX + width > container.clientWidth ? pointer.x - OFFSET_PX - width : pointer.x + OFFSET_PX;
-    const y = pointer.y + OFFSET_PX + height > container.clientHeight ? pointer.y - OFFSET_PX - height : pointer.y + OFFSET_PX;
+    const x = pointer.x + OFFSET_PX + width > mapWidth ? pointer.x - OFFSET_PX - width : pointer.x + OFFSET_PX;
+    const y = pointer.y + OFFSET_PX + height > mapHeight ? pointer.y - OFFSET_PX - height : pointer.y + OFFSET_PX;
     element.style.transform = `translate(${Math.round(Math.max(0, x))}px, ${Math.round(Math.max(0, y))}px)`;
   };
   const schedule = () => { if (pointer) frame ||= requestAnimationFrame(paint); };
