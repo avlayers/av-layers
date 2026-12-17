@@ -493,6 +493,19 @@ describe('strong thermals beneath a low deck', () => {
       thermalTopM: GROUND + 750, effectiveCloudLimitM: GROUND + 600, surfaceLclM: GROUND + 600, saturatedLayerM: GROUND + 550
     };
     expect(stars(mountainStratus).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Big-mountain ridge-engulfing deck (reliefM = 1200, ridgeM = zM + 1200 => heightRefM = zM + 600, surfaceLclM - heightRefM = 500, but surfaceLclM - 150 < ridgeM).
+    const bigMountainStratus: StarRatingInput = {
+      ...input({ w: 2.4, h: 1100, cuPot: 200, relief: 1200, ridge: 1200, wair: 10, g10: 15, low: 90 }),
+      thermalTopM: GROUND + 1300, effectiveCloudLimitM: GROUND + 1100, surfaceLclM: GROUND + 1100, saturatedLayerM: GROUND + 1000
+    };
+    expect(stars(bigMountainStratus).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Blue day (cuPot = -50 < 0): saturation within 150 m below surfaceLclM still sets STAR_CHECK_LOW_CLOUD.
+    const blueDayDeck: StarRatingInput = {
+      ...input({ w: 3.0, h: 1300, cuPot: -50, wair: 10, g10: 15, low: 90 }),
+      thermalTopM: GROUND + 1250, effectiveCloudLimitM: GROUND + 1300, surfaceLclM: GROUND + 1300, saturatedLayerM: GROUND + 1175
+    };
+    expect(starLiftTopM(blueDayDeck)!).toBeGreaterThan(GROUND + 1175);
+    expect(stars(blueDayDeck).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
     // Non-soarable overcast morning (w = 0.5 => top === null, cuPot = +100) still sets STAR_CHECK_LOW_CLOUD.
     const overcastMorning: StarRatingInput = {
       ...input({ w: 0.5, h: 600, cuPot: 100, wair: 10, g10: 15, low: 95 }),

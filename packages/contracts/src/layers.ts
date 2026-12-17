@@ -112,8 +112,8 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
  * Bump with any change to the star rating's inputs, constants or outputs. Version 18 keeps the low-cloud check off
- * cumulus bases by trimming the deck ceiling to 150 m below `surfaceLclM` on cumulus days (`top !== null`, `cuPot >= 0`)
- * when `surfaceLclM` is at least 500 m above the height reference. Version 17 triggers the storm hazard on dry
+ * cumulus bases by trimming the deck ceiling to 150 m below `surfaceLclM` on soarable cumulus days (`top !== null`,
+ * `cuPot >= 0`) when `surfaceLclM` is at least 500 m above the height reference and at least 150 m above `ridgeM`. Version 17 triggers the storm hazard on dry
  * RRFS lightning (`lightningThreat >= dryLtngMinimum` within `lightningRadiusM` and CAPE `>= dryCapeJkg` within
  * `capeRadiusM` when rain `< rainMmPerHour`). Version 16 evaluates the terrain reference
  * over every fine DEM cell inside the disc without stride sampling. Version 15 tapers both interval-max gust

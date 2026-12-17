@@ -122,7 +122,7 @@ export interface StarRating {
 }
 
 const KMH = 3.6;
-/** Low-cloud deck corroboration bounds: below min(usableLiftTop, terrain + 1500 m) (trimmed to surfaceLclM - 150 m on cumulus days with surfaceLclM >= 500 m above heightRefM) with >= 75% low cover or >= 85% total cover + multi-level deck. */
+/** Low-cloud deck corroboration bounds: below min(usableLiftTop, terrain + 1500 m) (trimmed to surfaceLclM - 150 m on soarable cumulus days with surfaceLclM >= heightRefM + 500 m and >= ridgeM + 150 m) with >= 75% low cover or >= 85% total cover + multi-level deck. */
 const LOW_CLOUD_DECK_MAX_AGL_M = 1500, LOW_CLOUD_LCL_MARGIN_M = 150, LOW_CLOUD_CU_LCL_MIN_AGL_M = 500, LOW_CLOUD_DECK_PERCENT = 75, LOW_CLOUD_FALLBACK_TOTAL_PERCENT = 85;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const finite = (x: number | null | undefined): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -249,7 +249,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp =
   const heightRefM = zM + P.heightReferenceRidgeShare * m * (input.ridgeM - zM);
   const baseDeckLimitM = top !== null ? Math.min(top, zM + LOW_CLOUD_DECK_MAX_AGL_M) : zM + LOW_CLOUD_DECK_MAX_AGL_M;
   const surfaceLclM = finite(input.surfaceLclM) ? input.surfaceLclM : null;
-  const deckLimitM = top !== null && cuPot !== null && cuPot >= 0 && surfaceLclM !== null && surfaceLclM - heightRefM >= LOW_CLOUD_CU_LCL_MIN_AGL_M
+  const deckLimitM = top !== null && cuPot !== null && cuPot >= 0 && surfaceLclM !== null
+    && surfaceLclM - heightRefM >= LOW_CLOUD_CU_LCL_MIN_AGL_M && surfaceLclM - LOW_CLOUD_LCL_MARGIN_M >= input.ridgeM
     ? Math.min(baseDeckLimitM, surfaceLclM - LOW_CLOUD_LCL_MARGIN_M)
     : baseDeckLimitM;
   const confirmedLowDeck = lowConfirmed > 0 && finite(input.lowCloudPercent) && input.lowCloudPercent >= LOW_CLOUD_DECK_PERCENT
