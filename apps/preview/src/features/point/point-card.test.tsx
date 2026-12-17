@@ -10,7 +10,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { AirspaceBox, DayStrip, hazardCue } from './point-widgets';
+import { AirspaceBox, DayStrip, gustWindowLabel, hazardCue } from './point-widgets';
 import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
@@ -83,7 +83,17 @@ it('says the ground wind and the launch sectors, and when the sectors come from 
   expect(roseLabel(null, 'metric', 2)).toBe('Ground wind unavailable. Good wind N');
   expect(roseLabel({ ...values, gustWindowH: 1 }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33 (1h max)');
   expect(roseLabel({ ...values, gustWindowH: 3 }, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33 (3h max). Tailwind. Good wind N, NW · possible NE');
+  expect(roseLabel({ ...values, gustWindowH: 0 }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33 (instant)');
   expect(roseLabel({ ...values, gustWindowH: null }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33');
+  expect(gustWindowLabel(0)).toBe('instant');
+  expect(gustWindowLabel(1)).toBe('1h max');
+  expect(gustWindowLabel(3)).toBe('3h max');
+  expect(gustWindowLabel(1.5)).toBe('1.5h max');
+  expect(gustWindowLabel(null)).toBeNull();
+  expect(gustWindowLabel(undefined)).toBeNull();
+  expect(gustWindowLabel(-1)).toBeNull();
+  expect(gustWindowLabel(Number.NaN)).toBeNull();
+  expect(gustWindowLabel(Number.POSITIVE_INFINITY)).toBeNull();
 });
 
 /** An hour's assessment from its star status, reason and storm level, as the card reads it. */
@@ -444,9 +454,17 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
     expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
-    // From the launch mark's raw off gust (36 km/h) the face is the hazard, and interval-maximum gusts show their window.
+    // From the launch mark's raw off gust (36 km/h) the face is the hazard, and interval-maximum or instantaneous gusts show their support.
     expect(dial({ windMps: 1.4, gustMps: 10, launchGustKmh: 36, gustWindowH: 1 })).toEqual(['var(--av-hazard)', ['5', 'km/h', 'G36', '1h max']]);
     expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 3 })[1]).toEqual(['5', 'km/h', 'G35', '3h max']);
+    expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0 })[1]).toEqual(['5', 'km/h', 'G35', 'instant']);
+    expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('62');
+    // South launch sector clears the gust-window label below the green arc.
+    store.writer.point({ open: true, site: { lat: 46, lon: 7, wind: 2 << 8 }, card: { ...values, windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 0, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    expect(host.querySelector('.rose-gust-window')?.getAttribute('y')).toBe('70');
+    store.writer.point({ site: undefined });
+    expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: null })[1]).toEqual(['5', 'km/h', 'G35']);
     expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
   } finally {
     render(null, host);

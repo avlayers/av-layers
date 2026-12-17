@@ -29,9 +29,10 @@ const speed = (mps: number | null, units: UnitSystem): string => mps === null ? 
 /** The dial's face once the launch gust puts launches off. */
 const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
 const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
-/** Short label for an interval-maximum gust window (`1h max`, `3h max`), or null for instantaneous gusts. */
+/** Short label for a gust's time support (`1h max`, `3h max`, or `instant`), or null when unknown. */
 export function gustWindowLabel(hours: number | null | undefined): string | null {
-  if (hours == null || !Number.isFinite(hours) || hours <= 0) return null;
+  if (hours == null || !Number.isFinite(hours) || hours < 0) return null;
+  if (hours === 0) return 'instant';
   const rounded = Math.round(hours * 10) / 10;
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
 }
@@ -358,7 +359,7 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
       {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text>
-        : gustWindow ? <text x="32" y="62" class="rose-num rose-gust-window" font-size="7.5">{gustWindow}</text> : null}
+        : gustWindow ? <text x="32" y={sectors && sectorLevel(sectors, 4) ? 70 : 62} class="rose-num rose-gust-window" font-size="7.5">{gustWindow}</text> : null}
     </svg>
   );
 }
