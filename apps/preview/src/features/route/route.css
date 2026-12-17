@@ -14,7 +14,7 @@
 }
 .route-strip:has([open]) { z-index: var(--av-z-open); }
 @media (max-width: 760px) {
-  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); left: max(8px, env(safe-area-inset-left)); right: 8px; border-radius: 11px; }
+  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); left: max(8px, env(safe-area-inset-left)); right: 8px; padding: 0 8px 4px; border-radius: 11px; }
 }
 .route-head { display: flex; align-items: center; gap: 4px; height: 44px; }
 .route-summary {
@@ -55,7 +55,7 @@
 .route-tool::-webkit-details-marker { display: none; }
 .route-tool[data-highlight] { color: var(--av-accent); box-shadow: inset 0 0 0 1.5px var(--av-accent); background: color-mix(in srgb, var(--av-accent) 14%, transparent); }
 .route-tool[aria-pressed="true"], .route-menu[open] > .route-tool { background: var(--av-accent); color: var(--av-accent-on); }
-@media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-hover); } }
+@media (hover: hover) { .route-tool:hover:not(:disabled):not([aria-pressed="true"]):not(.route-menu[open] > *) { background: var(--av-surface-track); } }
 .route-menu { position: relative; }
 .route-pop {
   right: 0; bottom: calc(100% + 8px);
@@ -134,7 +134,7 @@
 .route-recent-when { grid-column: 3; grid-row: 1 / span 2; color: var(--av-text-muted); font: 600 0.72rem/1 var(--av-font-sans); }
 .route-close { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
 .route-close::before { content: ""; position: absolute; inset: -9px -7px; }
-@media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-hover); } }
+@media (hover: hover) { .route-close:hover:not(:disabled) { background: var(--av-surface-track); } }
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
   .route-chips > button { height: 36px; }
@@ -310,11 +310,10 @@
 .route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill:not([data-tone="hazard"], [data-tone="warn"], [data-tone="good"]) { background: var(--av-surface-hover); }
 .route-strip .route-step-btn { padding: 0 10px; }
 .route-strip .route-hour-chips { gap: 2px; }
-.route-strip .route-hour-chip { min-width: 36px; height: 30px; border-radius: 3px; }
+/* All of the day's starts stay in view: the chips share the row. */
+.route-strip .route-hour-chip { flex: 1 0 28px; min-width: 28px; max-width: 36px; height: 30px; border-radius: 3px; }
 .route-strip .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }
 .route-strip .route-hour-chip:last-child { border-radius: 3px 15px 15px 3px; }
 .route-strip .route-hour-chip::before { inset: -7px -1px; }
-.route-strip .route-grip:focus-visible { outline: none; }
-.route-strip .route-grip:focus-visible > i { outline: 2px solid var(--av-focus); outline-offset: 3px; }
 .route-strip .route-grid:last-child { padding-bottom: 0; border-bottom: 0; }
 }

@@ -121,7 +121,7 @@
   .windgram .wg-day-banner.is-selected .wg-day-banner-label,
   .windgram .wg-day-banner.is-best .wg-day-banner-label { fill: #fde68a; }
 
-  /* Outlook day: the rail's hollow chip, a plot-coloured pill with a solid muted border. */
+  /* Outlook day: the Clock's hollow chip, a plot-coloured pill with a solid muted border. */
   .windgram .wg-day-banner.is-outlook .wg-day-banner-pill { fill: var(--wg-plot); }
   .windgram .wg-day-banner.is-outlook:not(.is-selected) .wg-day-banner-pill { stroke: #94a3b8; stroke-opacity: 1; stroke-width: 1; }
   /* Its change since the previous run (`4→2★`), muted after the day. */

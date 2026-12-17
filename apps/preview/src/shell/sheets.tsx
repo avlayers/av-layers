@@ -51,9 +51,9 @@ function Sheet({ id, title, rail, onClose, children }: { id: string; title: stri
   );
 }
 
-const switchRow = (id: string, label: string, glyph: GlyphId, on: boolean, idle: string | null, act: () => void) => (
+const switchRow = (id: string, label: string, glyph: GlyphId | null, on: boolean, idle: string | null, act: () => void) => (
   <button id={id} type="button" role="switch" class="more-row" aria-checked={on} data-idle={idle ? '' : undefined} title={idle ?? undefined} aria-description={idle ?? undefined} onClick={act}>
-    <Glyph id={glyph} width={20} height={20} /><span class="more-row-label">{label}</span><span class="switch" aria-hidden="true" />
+    {glyph ? <Glyph id={glyph} width={20} height={20} /> : null}<span class="more-row-label">{label}</span><span class="switch" aria-hidden="true" />
   </button>
 );
 
@@ -112,7 +112,7 @@ export function KeySheet({ store, commands, onClose }: Props) {
     <Sheet id="key-sheet" title={fieldButton(requested).title} onClose={onClose}>
       <div class="sh-key">
         <LayerKey store={store} commands={commands} />
-        {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave,
+        {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
           forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave)) : null}
       </div>
     </Sheet>

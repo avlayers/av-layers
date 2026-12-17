@@ -67,14 +67,6 @@ const SCREEN_STATES: Readonly<Record<string, ScreenState>> = {
       }
     })
   },
-  hover: { input: 'mouse', act: page => page.hover('#layer-picker button:nth-child(2)') },
-  timeline: {
-    input: 'mouse',
-    act: async page => {
-      const box = await page.locator('.ck-track').boundingBox();
-      if (box) await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
-    }
-  },
   reticle: {
     input: 'touch',
     // A finger held mid-pan: the reticle shows until the pan ends.

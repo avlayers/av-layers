@@ -219,7 +219,7 @@ export interface PointCardValues {
   readonly stars: PointCardStars | null;
 }
 
-/** An hour's shown stars, `'hazard'`, or null without a rating: the point card's day strip, the rail and the outlook. */
+/** An hour's shown stars, `'hazard'`, or null without a rating: the launch page's day strip, the Clock and the outlook. */
 export type PointHourStars = number | 'hazard' | null;
 
 export function pointHourStars(frame: PointFrame): PointHourStars {

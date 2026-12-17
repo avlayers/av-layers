@@ -150,15 +150,27 @@ type Sheets = Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'Layers
 function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sheets | null {
   const [sheets, setSheets] = useState<Sheets | null>(null);
   const pending = useRef<Promise<void> | null>(null), stale = useRef<HTMLLinkElement[]>([]);
-  const load = useCallback(() => pending.current ??= (() => {
-    // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does.
-    for (const link of stale.current.splice(0)) link.replaceWith(link.cloneNode());
-    const before = new Set(document.querySelectorAll('link[rel="stylesheet"]'));
-    return import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }), (error: unknown) => {
+  const load = useCallback(() => pending.current ??= (async () => {
+    const failed = new Set<HTMLLinkElement>();
+    const note = (event: Event) => { if (event.target instanceof HTMLLinkElement && event.target.rel === 'stylesheet') failed.add(event.target); };
+    document.addEventListener('error', note, true);
+    try {
+      // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does, and the sheets wait for it.
+      await Promise.all(stale.current.splice(0).filter(link => link.isConnected && !link.sheet).map(link => new Promise<void>((resolve, reject) => {
+        const copy = link.cloneNode() as HTMLLinkElement;
+        copy.addEventListener('load', () => resolve(), { once: true });
+        copy.addEventListener('error', () => reject(new Error('stylesheet')), { once: true });
+        link.replaceWith(copy);
+      })));
+      const { HelpSheet, KeySheet, LayersSheet, SettingsSheet } = await import('./sheets');
+      setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet });
+    } catch (error) {
       pending.current = null;
-      stale.current = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter(link => !before.has(link) && !link.sheet);
+      stale.current = [...failed];
       throw error;
-    });
+    } finally {
+      document.removeEventListener('error', note, true);
+    }
   })(), []);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -168,7 +180,12 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
     return () => { stop(); clearTimeout(timer); };
   }, [store, load]);
   const waiting = wanted && !sheets;
-  useEffect(() => { if (waiting) void load().catch(onFail); }, [waiting, load, onFail]);
+  useEffect(() => {
+    if (!waiting) return;
+    let live = true;
+    void load().catch(() => { if (live) onFail(); });
+    return () => { live = false; };
+  }, [waiting, load, onFail]);
   return sheets;
 }
 

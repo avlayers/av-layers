@@ -45,43 +45,77 @@ it('opens each sheet from its button once the code is in, and Help closes on its
   expect(open()).toBeUndefined();
 });
 
-it('answers a tap whose sheet cannot load, and loads it on the next', async () => {
-  let fail = true;
-  const sheet = document.createElement('link');
-  sheet.rel = 'stylesheet';
+it('answers each tap whose sheet cannot load, and asks again for the stylesheet that failed', async () => {
+  let online = false;
+  const first = document.createElement('link');
+  first.rel = 'stylesheet';
+  // A copy of the failed link answers as the network would.
+  const copies: Element[] = [];
+  const watch = new MutationObserver(records => {
+    for (const node of records.flatMap(record => [...record.addedNodes])) {
+      if (node === first || !(node instanceof HTMLLinkElement)) continue;
+      copies.push(node);
+      node.dispatchEvent(new Event(online ? 'load' : 'error'));
+    }
+  });
+  watch.observe(document.head, { childList: true });
   const { commands, button } = await mount(() => {
-    if (fail) { document.head.append(sheet); throw new Error('offline'); }
+    if (!first.isConnected && !copies.length) { document.head.append(first); first.dispatchEvent(new Event('error')); }
+    if (!online) throw new Error('offline');
     return { LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null };
   });
-  button('settings-open').click();
-  await flush();
-  expect(commands.hint).toHaveBeenCalledWith("Couldn't load: try again");
-  expect(host.querySelector('[data-sheet]')).toBeNull();
-  expect(button('settings-open').hasAttribute('aria-busy')).toBe(false);
-  fail = false;
+  for (const taps of [1, 2]) {
+    button('settings-open').click();
+    await flush();
+    expect(commands.hint).toHaveBeenCalledTimes(taps);
+    expect(commands.hint).toHaveBeenLastCalledWith("Couldn't load: try again");
+    expect(host.querySelector('[data-sheet]')).toBeNull();
+    expect(button('settings-open').hasAttribute('aria-busy')).toBe(false);
+  }
+  online = true;
   vi.resetModules();
   button('settings-open').click();
   await flush();
   expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
-  // The stylesheet whose request failed is asked for again.
+  // Each failure left one link, and each next tap replaced it.
   const links = [...document.head.querySelectorAll('link[rel="stylesheet"]')];
-  expect(links).toHaveLength(1);
-  expect(links[0]).not.toBe(sheet);
+  expect(copies).toHaveLength(2);
+  expect(links).toEqual([copies[1]]);
+  watch.disconnect();
   links[0]!.remove();
 });
 
-it('fetches the sheets once the forecast has drawn, before any tap', async () => {
-  const loaded = vi.fn(() => ({ LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null }));
-  const { store, button } = await mount(loaded);
-  await new Promise(resolve => setTimeout(resolve, 1600));
-  expect(loaded).not.toHaveBeenCalled();
-  store.writer.wind({ displayed: true });
-  await new Promise(resolve => setTimeout(resolve, 1600));
-  expect(loaded).toHaveBeenCalledOnce();
-  button('settings-open').click();
+it('says nothing about a load that fails after its sheet was closed', async () => {
+  let fail = () => {};
+  const gate = new Promise<never>((_, reject) => { fail = () => reject(new Error('offline')); });
+  const { commands, button } = await mount(() => gate as unknown as Record<string, unknown>);
+  button('help-open').click();
   await flush();
-  expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
-  expect(loaded).toHaveBeenCalledOnce();
+  expect(button('help-open').getAttribute('aria-busy')).toBe('true');
+  button('help-open').click();
+  await flush();
+  fail();
+  await flush();
+  expect(commands.hint).not.toHaveBeenCalled();
+});
+
+it('fetches the sheets once the forecast has drawn, before any tap', async () => {
+  vi.useFakeTimers();
+  try {
+    const loaded = vi.fn(() => ({ LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null }));
+    const { store, button } = await mount(loaded);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(loaded).not.toHaveBeenCalled();
+    store.writer.wind({ displayed: true });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(loaded).toHaveBeenCalledOnce();
+    button('settings-open').click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
+    expect(loaded).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('redraws only the lines that follow the map when the hour, the scale or the place changes', async () => {

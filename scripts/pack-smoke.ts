@@ -303,7 +303,7 @@ try {
   await page.reload();
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
-  // Settings holds the offline areas and loads on its first open: it has to open with no network.
+  // Settings holds the offline areas and is not in the startup bundle: it has to open with no network.
   await page.locator('#settings-open').click();
   check('Settings opens offline', await page.locator('#settings-sheet').waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await page.keyboard.press('Escape');

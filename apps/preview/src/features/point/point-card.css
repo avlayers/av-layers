@@ -40,6 +40,8 @@
   .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
   .point-card .point-settings.point-info-tip { grid-column: 4; margin-left: 8px; }
   .point-card .point-info-trigger { position: relative; min-width: 30px; height: 30px; background: var(--av-surface-hover); box-shadow: none; line-height: 30px; }
+  .point-card .point-info-trigger:hover { background: var(--av-surface-track); }
+  .point-card .point-settings[open] > .point-info-trigger { background: var(--av-accent); color: var(--av-accent-on); }
   .point-card .point-card-save { grid-column: 5; }
   .point-card .point-card-full { grid-column: 6; }
   .point-card .point-card-close { grid-column: 7; }
@@ -49,13 +51,10 @@
   /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
   .point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
 
-  /* ✕ on the Windgram, on its corner so it covers no chart. */
-
-  /* The point card: a fixed height in every state (loading, values, hazard, error). */
+  /* The point card. */
   .point-summary {
     z-index: var(--av-z-card);
     box-sizing: border-box;
-    /* Beside the point: point-anchor.ts writes the offset. */
     color: var(--av-text);
     font-variant-numeric: tabular-nums;
   }
@@ -345,9 +344,8 @@
     }
   }
   @media (max-width: 760px) {
-    /* The card's height; the toasts sit just above it (app-layout.css). */
+    /* Whether the toasts have room over the card or stand beside the rail (app-layout.css). */
     .app {
-      --summary-height: 98px;
       --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
       --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
     }
@@ -362,7 +360,6 @@
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {
-    .app { --summary-height: 132px; }
     .point-summary-head { gap: 4px; }
     .point-summary-body { flex-wrap: wrap; gap: 4px 8px; }
     .point-actions { flex: 1 0 100%; flex-direction: row; }
@@ -373,12 +370,7 @@
   }
   /* A short phone screen keeps the card compact, under the right column. */
   @media (max-width: 760px) and (max-height: 560px) {
-    .app { --summary-height: 94px; }
     .point-summary .point-summary-lines { gap: 2px; }
-  }
-  /* Narrow + short phones keep the wrapped actions row inside the card without clipping. */
-  @media (max-width: 400px) and (max-height: 560px) {
-    .app { --summary-height: 126px; }
   }
   .ceiling-button { min-width: 0; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
   .point-line .ceiling-button > span, .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: nowrap; align-items: baseline; column-gap: .25em; min-width: 0; overflow: hidden; white-space: nowrap; }

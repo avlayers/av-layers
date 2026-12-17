@@ -236,7 +236,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       view.requestAnimationFrame(() => {
         if (destroyed || !button.isConnected) return;
         const laneWidth = lane.clientWidth, chipStars = ribbon(start, end, chip.indices, chip.tail, laneWidth, chip.outlook);
-        lane.style.background = chipStars.background;
+        lane.style.backgroundImage = chipStars.background;
         hazardMarks(lane, chipStars.hazards);
       });
     }

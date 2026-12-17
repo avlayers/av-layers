@@ -2,8 +2,6 @@
   [data-glide] :is(.map-readout, .map-reticle) { display: none; }
   [data-glide] .maplibregl-canvas { cursor: crosshair; }
   .app[data-glide] { --row-clearance: var(--dock-clearance, 128px); }
-  [data-glide] .ck-cells[data-stale] .ck-cell { opacity: 1; }
-  [data-glide] .ck-cell { color: var(--av-text); }
   [data-glide] .ck-cell::after {
     content: ''; position: absolute; inset: 0;
     background: var(--glide-hour); border-radius: 2px;

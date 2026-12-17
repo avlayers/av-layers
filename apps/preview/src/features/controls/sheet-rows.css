@@ -12,6 +12,8 @@
     color: var(--av-text-strong); font-size: var(--av-type-3); font-weight: 650; text-align: left; cursor: pointer;
   }
   .more-row:last-child { border-bottom: 0; }
+  /* A switch among the key's rows sits on their grid. */
+  .sh-key .more-row { gap: 12px; padding: 0; }
   .more-about > summary { list-style: none; }
   .more-about > summary::-webkit-details-marker { display: none; }
   div.more-row { cursor: default; }

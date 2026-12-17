@@ -14,9 +14,6 @@
   .sh-sheet .sh-fold > summary { list-style: none; cursor: pointer; }
   .sh-sheet .sh-fold > summary::-webkit-details-marker { display: none; }
   .sh-key { display: flex; flex-direction: column; padding: 0 8px; }
-  .sh-key .more-row { gap: 12px; padding: 0; }
-  .sh-key .more-row > .glyph { display: none; }
-  .sh-key > :last-child, .sh-key > .key-body > :last-child { border-bottom: 0; }
   .sh-help h3 { margin: 14px 8px 4px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
   .sh-help section:first-child h3 { margin-top: 0; }
   .sh-help-row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: var(--av-type-2); }

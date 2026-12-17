@@ -17,14 +17,17 @@ the running build, and asked for a full swap with no flag.
   Time has one place (the Clock, a continuous tape under a fixed needle), the
   Field one (the Field dock), wind one (the wind column, with AGL | MSL), and
   everything secondary opens as a sheet (Layers, Key, Settings, Help), loaded
-  after the first forecast.
+  after the first forecast draws. Vite's loader never asks again for a
+  stylesheet whose request failed, so `useSheets` in `shell/app.tsx` does.
 - The old shell was deleted in the same change: the compact timeline, the
   Field row, the `⋯` menu, the wind slider and their tests.
 - Controllers keep finding their hosts by id (`#map`, `#clock`,
   `#point-summary`, `#point-card`, `#route-host`, `#packs-host`, …), so the
-  forecast, map and point code under the views did not change. The views that
-  the new layout reshapes did: the point card's head, the route strip, the
-  Field key, the hover readout, and the wave transect's height.
+  forecast, map and point code under the views changed only where the new
+  layout reshapes it: the point card's head, the route strip, the Field key,
+  the hover readout, the wave transect's height, the camera that frames a
+  tapped place above the bottom stack, and the overlays' day-preview drawing,
+  which went with the old timeline.
 - Shell styles sit in their own cascade layer, `shell`, after `features`
   ([DESIGN.md](../../apps/preview/DESIGN.md#layers-and-files)). `shell.css`
   says where each view sits and styles the shell's own controls (`sh-`, the

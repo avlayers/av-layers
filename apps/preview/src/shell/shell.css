@@ -22,7 +22,7 @@
   }
   .sh-float > * { pointer-events: auto; }
   .sh-tools { display: flex; flex-direction: column; gap: 8px; }
-  .distance-scale { position: static; flex: none; align-self: flex-end; margin: 0 auto 2px 0; visibility: visible; }
+  .distance-scale { flex: none; align-self: flex-end; margin: 0 auto 2px 0; }
   /* A wide screen's charts, or a sideways phone's sheet, are a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
   @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) { .sh-float { bottom: var(--av-clock-height); } }
   @media (min-width: 761px) { .sh-bottom[data-place="detail"] .distance-scale { visibility: hidden; } }
@@ -59,7 +59,11 @@
     .help-button { display: none; }
   }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. */
-  @media (max-width: 760px) { .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; } }
+  @media (max-width: 760px) {
+    .app[data-glide] .sh-wind { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); --wind-track: 110px; }
+    /* AGL | MSL stands at its head, off the launch the glide is drawn from. */
+    .app[data-glide] .sh-ref { top: 2px; bottom: auto; }
+  }
 
   /* Field dock: one row in thumb reach. The chosen Field is filled; each Field carries its ramp. */
   .sh-dock {
@@ -169,7 +173,6 @@
   /* On with no wind to draw (unavailable, below terrain): hatched, so it never reads as calm. */
   .sh-wind-pill[data-status], .sh-wind-switch[data-status] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--av-text-inverse) 40%, transparent) 4px 6px); }
   .sh-wind[data-off] :is(.sh-wind-track, .sh-wind-end, .sh-wind-pill) { opacity: .45; }
-  .sh-wind :is(button, .sh-wind-track):focus-visible { outline: 2px solid var(--av-focus); outline-offset: 2px; }
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. */
   @media (max-height: 560px) { .sh-wind { --wind-track: 16px; } .sh-wind-track { display: none; } .map-zoom { display: none; } }
 
@@ -200,7 +203,6 @@
   .point-summary {
     position: relative; min-height: 104px; padding: 0 4px 4px;
   }
-  .point-summary .point-summary-tail { display: none; }
   .point-head-tools { margin-left: auto; }
   .point-summary-head { height: 36px; }
   /*
@@ -211,7 +213,6 @@
     .point-summary {
       position: fixed; inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
     }
-    .point-summary .point-summary-tail { display: block; }
     .sh-place { animation-name: sh-fade; }
     .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
@@ -282,7 +283,7 @@
   .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }
   /* Glide's reach by hour: a bar under the ribbon for each hour of the chosen day, hatched where the glide falls short. */
   .ck-cells { position: absolute; inset: 32px 0 auto; height: 4px; pointer-events: none; }
-  .ck-cells > .ck-cell { position: absolute; top: 0; height: 100%; padding: 0; background: none; }
+  .ck-cells > .ck-cell { position: absolute; top: 0; height: 100%; }
   .ck-ribbon[data-loading] { animation: sh-pulse 1s ease-in-out infinite alternate; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
   .ck-nowmark[hidden] { display: none; }

@@ -149,7 +149,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         cursor.setAttribute('width', String(Math.max(2, right - left)));
       }
     }
-    // The map's playhead: the selected hour's dot on the time axis, as on the timeline rail.
+    // The map's playhead: the selected hour's dot on the time axis, as under the Clock's needle.
     const head = host.querySelector<SVGCircleElement>('[data-selected-head]');
     if (head) {
       head.setAttribute('visibility', index >= 0 ? 'visible' : 'hidden');
