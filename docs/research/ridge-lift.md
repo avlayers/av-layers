@@ -154,7 +154,7 @@ asset kind.
 
 | Option | Cost | Verdict |
 |---|---|---|
-| **Static response tiles + client wind multiply** | One-off job of about 130 one-core hours; 28 GB for all land below 70° (measured, below), about $0.45 a month; client cost one multiply-add per pixel | Chosen: deterministic, instant hour scrubbing, same values in map, card and validation |
+| **Static response tiles + client wind multiply** | One-off job of about 130 one-core hours; 28 GB for all land below 70° (measured, below), about $0.50 a month; client cost one multiply-add per pixel | Chosen: deterministic, instant hour scrubbing, same values in map, card and validation |
 | Client computes terrain response per view | 2 to 9 s per view on a phone (0.3 s per 1024² JS FFT measured in a cloud container, about 7 per view); values shift with the view's edges | No |
 | Server computes per model run, global | Tens of GB per run | No |
 | WRF nest at 100 to 300 m | One or two ridges for a few case days | Calibration only |
@@ -191,8 +191,9 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
 - **Global.** 190,471 land tiles below 70°, 300 sampled across latitude band
   and relief class: 181,000 stored (95% interval 178,000 to 183,000),
   28 GB (26.8 to 29.6), 127 one-core hours (2.5 s per tile on a 2.1 GHz
-  Xeon) plus reads. R2 storage at $0.015 per GB-month ($0.0185 from 2027) is
-  about $0.45 a month. No sampled window had a missing tile beside land.
+  Xeon) plus reads. R2 storage is $0.42 a month at $0.015 per GB-month
+  ($0.52 at 2027's $0.0185). The hours include terrain decode for tiles the
+  report's cache dropped, so they err high. No sampled window had a missing tile beside land.
 - **Sea.** Mapterhorn carries no bathymetry: the Torrey Pines and Pilat
   windows bottom out at −1 and −2 m, and open-ocean tiles are absent.
 - **Licences.** All 151 sources in Mapterhorn's

@@ -142,7 +142,7 @@ class RidgeTest(unittest.TestCase):
         golden = Path(__file__).with_name("golden.ridge")
         tile = ridge.decode_tile(golden.read_bytes())
         expect = __import__("json").loads(golden.with_suffix(".json").read_text())
-        self.assertEqual((tile["pin"], tile["x"], tile["y"]), (expect["pin"], expect["x"], expect["y"]))
+        self.assertEqual((tile["pin"], tile["z"], tile["x"], tile["y"]), (expect["pin"], expect["z"], expect["x"], expect["y"]))
         native = tile["planes"] + [tile["relief"]]
         for name, (i, r, c, value) in expect["samples"].items():
             self.assertNotEqual(value, 0, name)

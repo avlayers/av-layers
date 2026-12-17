@@ -6,6 +6,7 @@ direction of 270° has u = +speed. Method and format: docs/research/ridge-lift.m
 """
 
 import argparse
+import http.client
 import io
 import json
 import math
@@ -162,6 +163,8 @@ def decode_tile(data, full=False):
     if magic != MAGIC or fmt != FORMAT or count != PLANES:
         raise ValueError("Not a ridge tile")
     raw, at, coded = zlib.decompress(data[HEADER_BYTES:], -15), 0, []
+    if len(raw) != sum(side * side for side in PLANE_SIDES):
+        raise ValueError("Ridge tile planes are truncated")
     for side in PLANE_SIDES:
         coded.append(_unpredict(np.frombuffer(raw, np.int8, side * side, at).reshape(side, side)))
         at += side * side
@@ -241,7 +244,7 @@ class Mapterhorn:
                     raise RuntimeError(f"Terrain changed since pin {self.etag}") from e
                 if e.code < 500 or attempt == 3:
                     raise
-            except (TimeoutError, urllib.error.URLError):
+            except (OSError, http.client.HTTPException):  # resets, timeouts, truncated reads
                 if attempt == 3:
                     raise
             time.sleep(2 ** attempt)
