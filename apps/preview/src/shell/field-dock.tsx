@@ -1,4 +1,4 @@
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
 import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
@@ -46,6 +46,7 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
   const expert = FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
   const nothing = drawsNothing(store);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
+  useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
 
   const overlay = (key: 'clouds' | 'rain', on: boolean) => {
     const channel = WEATHER_CHANNELS[key], active = on && !intent.peeking && !disabled, state = active ? sky[key] : undefined;
@@ -82,6 +83,7 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
               }}
               onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
               onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
+              onPointerLeave={() => { if (press.current) clearTimeout(press.current.timer); }}
               onContextMenu={event => event.preventDefault()}
               onClick={() => {
                 const held = press.current; press.current = null;

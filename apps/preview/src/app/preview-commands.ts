@@ -54,7 +54,8 @@ export interface PreviewCommands {
   beginOpacityGesture(): void;
   resetOpacityGesture(): void;
   setUnits(units: UnitSystem): void;
-  setWind(state: { style: WindStyle; visible: boolean; paused: boolean; height: WindHeight }): void;
+  /** `live` is a drag in progress: the wind follows it, and the call without it that ends the drag saves the state and writes the URL. */
+  setWind(state: { style: WindStyle; visible: boolean; paused: boolean; height: WindHeight }, live?: boolean): void;
   /** Resolves once the open point's series has loaded on `horizon`. */
   setPointHorizon(horizon: PointHorizon): Promise<void>;
   setPointViewMode?(mode: PointViewMode): void;

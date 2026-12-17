@@ -493,7 +493,8 @@ export function createPreviewApp(options: {
       const full = view.point.value.full ?? false;
       if (full !== wasFull) { wasFull = full; refit(); }
     }), { once: true });
-    const dock = root.querySelector('#map-controls');
+    // The Clock, not the stack that holds the card itself: the card's own height must not refit it.
+    const dock = root.querySelector('#clock-foot');
     if (dock && typeof ResizeObserver === 'function') {
       const dockWatch = new ResizeObserver(() => { if (view.point.value.full) refit(); });
       dockWatch.observe(dock);

@@ -82,9 +82,10 @@ were made in the owner's project thread, outside this repository.
   less of the screen is map (69% against 73% on a 390 × 844 phone).
 - On a wide screen the needle stands a third along the tape; at the start of
   the range the tape's first stretch is still empty.
-- The Place sheet's grip is 24 px tall across the sheet's width, and the chart
-  head's buttons 40 px: the Field dock above and the chart below keep their
-  room.
+- The Place and Route sheets' grips are 24 px tall across the sheet's width,
+  the chart head's buttons 38 × 40 px and the Route sheet's Undo and Close
+  42 × 44 px: the Field dock above and the chart below keep their room.
+- The folded wind ladder's stub is 32 px tall.
 - One pull request replaced the shell, against the redesign track's small
   pull requests ([review.md](../review.md)). A regression is a revert of that
   one change only until `main` moves on under it; after that it is a fix

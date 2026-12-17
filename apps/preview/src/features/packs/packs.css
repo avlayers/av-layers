@@ -128,5 +128,5 @@
    * forecast's chrome comes back when it closes.
    */
   .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-packs] .topbar, [data-packs] .help-button { display: none; }
+  [data-packs] :is(.topbar, .help-button, .settings-button) { display: none; }
 }

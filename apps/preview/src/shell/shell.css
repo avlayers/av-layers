@@ -35,7 +35,7 @@
   .app[data-packs] .sh-bottom > :not(.sh-float), .app[data-packs] .sh-float > :not(.sh-tools), .app[data-packs] .sh-tools > :not(.locate) { display: none; }
   .app[data-packs] .sh-tools { position: fixed; top: calc(var(--rail-clearance, 110px) + 8px); right: max(var(--av-edge), env(safe-area-inset-right)); }
   /* Glide draws its own picture: the Fields step aside and its panel has the route step; locate and peek stay. The scale would lie under a phone's panel. */
-  .app[data-glide] :is(.route-button, .sh-dock) { display: none; }
+  .app[data-glide] :is(.route-button, .sh-dock, .sh-clock-ramp) { display: none; }
   @media (max-width: 760px) { .app[data-glide] .distance-scale { visibility: hidden; } }
   /* Route takes a phone's foot, upright or on its side: locate, peek, the route switch and the wind stay, above its strip. */
   @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
@@ -87,8 +87,8 @@
   }
   @media (hover: hover) { .sh-dock-btn:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .sh-dock-btn[aria-pressed="true"] { background-color: var(--av-accent); color: var(--av-accent-on); }
-  /* An overlay that is on is tinted; only the one Field in view is filled. */
-  .sh-dock > .sh-dock-btn[aria-pressed="true"] { background-color: color-mix(in srgb, var(--av-accent) 14%, transparent); color: var(--av-accent); }
+  /* An overlay that is on is tinted and ringed; only the one Field in view is filled. */
+  .sh-dock > .sh-dock-btn[aria-pressed="true"] { background-color: color-mix(in srgb, var(--av-accent) 14%, transparent); color: var(--av-accent); box-shadow: inset 0 0 0 2px var(--av-accent); }
   .sh-dock-btn:disabled { opacity: var(--av-disabled); cursor: default; }
   /* What the model in view lacks: dimmed until chosen; chosen, it keeps its fill, hatched, so an empty map does not read as clear sky. */
   .sh-dock-btn[data-elsewhere]:not([aria-pressed="true"]) { opacity: .5; }
@@ -97,6 +97,8 @@
   .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out infinite alternate; }
   .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
+  /* The chosen Field opens its key: a caret says so. */
+  .sh-fields > .sh-dock-btn[aria-pressed="true"]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
   .sh-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
   /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
   @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } }
@@ -134,6 +136,8 @@
     border: 3px solid var(--av-accent-on); background: var(--av-accent); box-shadow: var(--av-shadow-raised), 0 0 0 1px var(--av-accent);
     transition: bottom var(--av-fast) var(--av-ease);
   }
+  /* Under a pressed finger the thumb and its pill keep up with it. */
+  .sh-wind:has(.sh-wind-track:active) :is(.sh-wind-thumb, .sh-wind-pill) { transition: none; }
   .sh-wind-pill {
     position: absolute; right: calc(100% + 6px); bottom: calc(82px + var(--at) * (var(--wind-track) - 16px)); display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 14px; white-space: nowrap;
     transition: bottom var(--av-fast) var(--av-ease);
@@ -292,6 +296,7 @@
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
   /* As wide as its longest value (`4½★`), so nothing beside it moves. */
   .ck-stars { flex: none; min-width: 2.2em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-stars[data-hazard] { color: var(--av-hazard); }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;

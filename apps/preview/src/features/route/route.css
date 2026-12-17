@@ -36,7 +36,6 @@
 .route-step { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 0.66rem; font-weight: 650; }
 /* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
 .route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
-.route-tool.route-retry { flex: none; margin-right: auto; color: var(--av-text-warn); }
 /* ↻ and the dated shift action sit right after the summary, not out with the tools. */
 .route-summary:has(+ .route-retry), .route-summary:has(+ .route-shift) { flex: 0 1 auto; }
 .route-shift {
@@ -284,8 +283,9 @@
 .route-strip .route-close { position: relative; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--av-surface-hover); }
 .route-strip .route-close::before { inset: -7px -6px; }
 .route-strip .route-close:disabled { opacity: var(--av-disabled); cursor: default; }
-.route-strip .route-close.route-retry { color: var(--av-text-warn); }
-.route-strip .route-shift { margin: 0; border-radius: var(--av-radius-pill); }
+/* Like the shift action, it keeps Undo and Close at the head's right end. */
+.route-strip .route-close.route-retry { margin-right: auto; color: var(--av-text-warn); }
+.route-strip .route-shift { border-radius: var(--av-radius-pill); }
 .route-strip .route-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; }
 .route-strip .route-tools { gap: 8px; margin-left: auto; }
 .route-strip .route-tool, .route-strip .route-tool.route-touch:is([data-highlight], .route-strip [aria-pressed="true"]) { min-width: 36px; width: 36px; height: 36px; padding: 0; border-radius: 50%; }

@@ -12,6 +12,7 @@ import { Toasts } from '../features/controls/toasts';
 import { controlsDisabled } from '../features/forecast/forecast-model';
 import { PointCard } from '../features/point/point-card';
 import { PointPanel } from '../features/point/point-panel';
+import { constrainedNetwork } from '../platform/connection';
 import { SiteSearch } from '../features/sites/site-search-box';
 import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
@@ -99,7 +100,8 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
         onPointerDown={event => {
           dragged.current = false;
           if (event.button !== 0) return;
-          grip.current = { y: event.clientY, id: event.pointerId }; event.currentTarget.setPointerCapture(event.pointerId);
+          grip.current = { y: event.clientY, id: event.pointerId };
+          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* no capture: the press is still a tap */ }
         }}
         onPointerUp={event => {
           const start = grip.current; grip.current = null;
@@ -163,7 +165,7 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = effect(() => {
-      if (timer === undefined && (store.view.overlay.value.displayed || store.view.wind.value.displayed)) timer = setTimeout(() => void load().catch(() => {}), WARM_MS);
+      if (timer === undefined && !constrainedNetwork() && (store.view.overlay.value.displayed || store.view.wind.value.displayed)) timer = setTimeout(() => void load().catch(() => {}), WARM_MS);
     });
     return () => { stop(); clearTimeout(timer); };
   }, [store, load]);

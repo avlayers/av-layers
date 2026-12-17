@@ -15,7 +15,7 @@ const TAP_PX = 5;
 /** A press on the week bar moves this far before it scrubs: a day tap under a moving thumb stays a tap. */
 const WEEK_TAP_PX = 10;
 /** A day chip this wide carries `Thu 17`; a narrower one `Th`. */
-const WIDE_CHIP_PX = 110;
+const WIDE_CHIP_PX = 64;
 /** A touch that slides up this far before it scrubs abandons the press. */
 const CANCEL_UP_PX = 24;
 /** The tape rests this long before the days' frames are asked for. */
@@ -271,7 +271,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       utcText.textContent = win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`;
       const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
       const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
-      starText.textContent = typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
+      starText.textContent = stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
+      starText.toggleAttribute('data-hazard', stars === 'hazard');
       tape.setAttribute('aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}`);
       tape.setAttribute('aria-valuenow', String(index));
       tape.setAttribute('aria-valuemin', '0');
@@ -303,7 +304,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     if (!first || !tape.clientWidth) return null;
     const day = chips[1] ? chips[1].offsetLeft - first.offsetLeft : first.offsetWidth;
     // The needle (2 px wide) stands where the stylesheet puts it: mid-tape on a phone, a third along on a wide screen, where the hours ahead get the room.
-    return metrics = { tape: tape.clientWidth, needle: needle.offsetLeft + 1, start: first.offsetLeft, end: chips.at(-1)!.offsetLeft + first.offsetWidth, day, left: week.getBoundingClientRect().left };
+    return metrics = { tape: tape.clientWidth, needle: needle.offsetLeft + 1, start: first.offsetLeft, end: chips.at(-1)!.offsetLeft + chips.at(-1)!.offsetWidth, day, left: week.getBoundingClientRect().left };
   }
 
   /** Shows `index` on the map while a gesture runs: at most one hour per frame, and no history or stored view written. */

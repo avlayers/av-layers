@@ -20,7 +20,9 @@ export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
     // A hidden dock (route focus, downloads) keeps its last value, so the Field dock returns where it was.
     if (box.height) write('--dock-clearance', Math.max(0, Math.ceil(frame.bottom - box.top)));
     if (rail) write('--rail-clearance', Math.max(0, Math.ceil(rail.getBoundingClientRect().bottom - frame.top)));
-    if (topbar) write('--topbar-clearance', Math.max(0, Math.ceil(topbar.getBoundingClientRect().bottom - frame.top)));
+    // A hidden top bar (route focus, downloads) keeps its last value too: the credits stay under where it was.
+    const top = topbar?.getBoundingClientRect();
+    if (top?.height) write('--topbar-clearance', Math.max(0, Math.ceil(top.bottom - frame.top)));
   };
   const observer = new ResizeObserver(publish);
   for (const el of [dock, app, rail, topbar]) if (el) observer.observe(el);

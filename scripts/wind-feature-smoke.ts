@@ -211,7 +211,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       checks.push({ name, status: 'pass' });
       console.log(`PASS ${name}`);
     } catch (error) {
-      const detail = error instanceof Error ? error.message.split('\n')[0] : String(error);
+      // The first line names the failure; Playwright's next lines say which locator and what it was waiting for.
+      const detail = error instanceof Error ? error.message.split('\n').slice(0, 8).join(' | ') : String(error);
       checks.push({ name, status: 'fail', detail });
       console.error(`FAIL ${name}: ${detail}`);
       if (fatal) throw error;

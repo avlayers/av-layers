@@ -52,8 +52,11 @@ export interface WindWiring {
   /** Installs wind once the build carries map wind data. */
   syncSupport(): void;
   syncReservation(): void;
-  /** Applies a wind control change; it is saved, and `'defer'` leaves intent, channels and URL to the caller. */
-  set(state: WindState, commit?: true | 'defer'): void;
+  /**
+   * Applies a wind control change; it is saved, and `'defer'` leaves intent, channels and URL to the caller. `'live'` is a drag in
+   * progress: the wind follows, and the saved state and the URL wait for the commit that ends it.
+   */
+  set(state: WindState, commit?: true | 'defer' | 'live'): void;
   /** Syncs an `AGL <-> MSL` reference change (and optional translated numeric height) across the wind session. */
   setReference(reference: WindReference, previousReference: WindReference, nextHeight?: WindHeight): void;
   /** Applies wind state restored from history. */
@@ -146,19 +149,19 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     replacementFailed: () => view.overlay.value.replacementFailed
   });
 
-  const set = (state: WindState, commit: true | 'defer' = true): void => {
+  const set = (state: WindState, commit: true | 'defer' | 'live' = true): void => {
     const cur = intent(), previousHeight = cur.windHeight, ref = cur.reference;
     const fixedWindHeight = ref === 'agl' && typeof state.height === 'number' ? state.height : cur.fixedWindHeight;
     const fixedMslWindHeight = ref === 'msl' && typeof state.height === 'number' ? state.height : cur.fixedMslWindHeight;
-    if (commit === true) {
+    if (commit !== 'defer') {
       writer.intent({
         windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
         ...(fixedMslWindHeight !== undefined ? { fixedMslWindHeight } : {}),
         ...(state.visible ? { peeking: false } : {})
       });
     }
-    preferences.setWind(state, fixedWindHeight, fixedMslWindHeight, ref);
-    if (commit === true) options.syncChannels();
+    if (commit !== 'live') preferences.setWind(state, fixedWindHeight, fixedMslWindHeight, ref);
+    if (commit !== 'defer') options.syncChannels();
     syncReservation();
     session.heightChanged(previousHeight, ref);
     session.update();

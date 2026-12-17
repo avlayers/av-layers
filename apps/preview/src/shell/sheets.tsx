@@ -35,7 +35,12 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
     if (!el) return;
     el.focus({ preventScroll: true });
     const off = register(el, onClose, true);
-    return () => { off(); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+    // Focus returns to the opener unless what the sheet started (Offline areas) has taken it.
+    return () => {
+      off();
+      const active = document.activeElement;
+      if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
+    };
   }, [onClose]);
   return (
     <>

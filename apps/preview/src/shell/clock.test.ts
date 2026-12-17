@@ -419,7 +419,7 @@ it('speaks the hour with its stars or hazard, and an empty run as no time', () =
   expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('3½★');
   clock.key('ArrowRight'); clock.run(700);
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, hazard');
-  expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('');
+  expect(clock.host.querySelector('.ck-stars')!.textContent).toBe('⚠');
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f31', 1]]), palette, state: 'ready' });
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, 1 star');
   clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });

@@ -293,9 +293,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     beginOpacityGesture() { opacity.begin(); },
     resetOpacityGesture() { if (opacity.reset()) saveOpacity(); },
     setUnits: units => ops.setUnits(units),
-    setWind(state) {
+    setWind(state, dragging) {
       const visible = ctx.intent().windVisible;
-      live.wind?.set(state);
+      live.wind?.set(state, dragging ? 'live' : true);
       if (ctx.intent().windVisible !== visible) saveOverlays();
     },
     async setPointHorizon(horizon) {

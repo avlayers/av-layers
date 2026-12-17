@@ -124,10 +124,19 @@ describe('WindColumn', () => {
     expect(w.commands.setWind).toHaveBeenCalledOnce();
     track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
     track.setPointerCapture = () => {};
+    // A press follows the finger live; its release saves the height it reached.
     pointer(track, 'pointerdown', { clientY: 100 });
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 4000 }), true);
+    w.store.writer.intent({ windHeight: 4000 });
+    pointer(track, 'pointerup', { clientY: 100 });
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 4000 }));
     pointer(track, 'pointerdown', { clientY: 216 });
-    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 20 }));
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 20 }), true);
+    // Moving within a rung asks for nothing more.
+    track.hasPointerCapture = () => true;
+    const calls = w.commands.setWind.mock.calls.length;
+    pointer(track, 'pointermove', { clientY: 215 });
+    expect(w.commands.setWind.mock.calls.length).toBe(calls);
   });
 
   it('brings the wind back from a peek on a tap at the height already chosen', () => {
@@ -172,6 +181,9 @@ describe('WindColumn folded', () => {
     stub.click(); await flush();
     expect(root.hasAttribute('data-open')).toBe(false);
     Object.defineProperty(stub, 'offsetHeight', { value: 32 });
+    // Open, the ladder has its height: what has none takes no focus.
+    Object.defineProperty(track, 'offsetHeight', { value: 110 });
+    stub.inert = false;
     const open = async () => { stub.focus(); stub.click(); await flush(); expect([root.hasAttribute('data-open'), stub.getAttribute('aria-expanded'), document.activeElement]).toEqual([true, 'true', track]); };
     await open();
     // A tap folds it on its click, not on the release: the column must not move under the finger first.
