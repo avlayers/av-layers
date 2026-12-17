@@ -111,7 +111,9 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 17 triggers the storm hazard on dry
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 18 keeps the low-cloud check off
+ * cumulus bases by trimming the deck ceiling to 150 m below `surfaceLclM` on cumulus days (`top !== null`, `cuPot >= 0`)
+ * when `surfaceLclM` is at least 500 m above the height reference. Version 17 triggers the storm hazard on dry
  * RRFS lightning (`lightningThreat >= dryLtngMinimum` within `lightningRadiusM` and CAPE `>= dryCapeJkg` within
  * `capeRadiusM` when rain `< rainMmPerHour`). Version 16 evaluates the terrain reference
  * over every fine DEM cell inside the disc without stride sampling. Version 15 tapers both interval-max gust
@@ -140,7 +142,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 17;
+const STAR_RATING_METHOD_VERSION = 18;
 /** Version 2 adds level 1 (`PRECIP_DRY_LIGHTNING`) for dry RRFS lightning with CAPE nearby; version 1 emitted only 0, 2 or 3. */
 const STORM_LEVEL_METHOD_VERSION = 2;
 /**

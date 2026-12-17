@@ -467,6 +467,44 @@ describe('strong thermals beneath a low deck', () => {
     expect(stars({ ...deck, lowCloudPercent: null }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
     expect(stars({ ...deck, surfacePressureHpa: 642 }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
   });
+
+  it('keeps STAR_CHECK_LOW_CLOUD off cumulus bases while preserving sub-Cu, shallow, mountain and overcast decks (#936)', () => {
+    const cuBase: StarRatingInput = {
+      ...input({ w: 2.4, h: 1200, cuPot: 600, wair: 10, g10: 15, low: 90 }),
+      thermalTopM: GROUND + 1800, effectiveCloudLimitM: GROUND + 1200, surfaceLclM: GROUND + 1200
+    };
+    // Broken Cu day: saturation within 150 m below surfaceLclM clears STAR_CHECK_LOW_CLOUD for both confirmed and fallback paths.
+    expect(stars({ ...cuBase, saturatedLayerM: GROUND + 1150 }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    expect(stars({ ...cuBase, saturatedLayerM: GROUND + 1050 }).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    expect(stars({ ...cuBase, lowCloudPercent: null, cloudCoverTotalPercent: 90, saturatedLayerM: GROUND + 1150, saturatedDeckM: GROUND + 1150 }, TERRAIN_FOLLOWING).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    expect(stars({ ...cuBase, lowCloudPercent: null, cloudCoverTotalPercent: 90, saturatedLayerM: GROUND + 1050, saturatedDeckM: GROUND + 1050 }, TERRAIN_FOLLOWING).checks & STAR_CHECK_LOW_CLOUD).toBe(0);
+    // Sub-Cu stratus deck (> 150 m below surfaceLclM) still sets STAR_CHECK_LOW_CLOUD for both paths.
+    expect(stars({ ...cuBase, saturatedLayerM: GROUND + 1049 }).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    expect(stars({ ...cuBase, lowCloudPercent: null, cloudCoverTotalPercent: 90, saturatedLayerM: GROUND + 1049, saturatedDeckM: GROUND + 1049 }, TERRAIN_FOLLOWING).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Shallow lifting morning stratus (surfaceLclM - heightRefM = 300 < 500) still sets STAR_CHECK_LOW_CLOUD.
+    const shallowStratus: StarRatingInput = {
+      ...input({ w: 2.0, h: 300, cuPot: 150, wair: 10, g10: 15, low: 95 }),
+      thermalTopM: GROUND + 450, effectiveCloudLimitM: GROUND + 300, surfaceLclM: GROUND + 300, saturatedLayerM: GROUND + 250
+    };
+    expect(stars(shallowStratus).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Mountain cloud-on-launch stratus (reliefM = 600, ridgeM = zM + 800 => heightRefM = zM + 400, surfaceLclM - heightRefM = 200 < 500).
+    const mountainStratus: StarRatingInput = {
+      ...input({ w: 2.4, h: 600, cuPot: 150, relief: 600, ridge: 800, wair: 10, g10: 15, low: 95 }),
+      thermalTopM: GROUND + 750, effectiveCloudLimitM: GROUND + 600, surfaceLclM: GROUND + 600, saturatedLayerM: GROUND + 550
+    };
+    expect(stars(mountainStratus).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Non-soarable overcast morning (w = 0.5 => top === null, cuPot = +100) still sets STAR_CHECK_LOW_CLOUD.
+    const overcastMorning: StarRatingInput = {
+      ...input({ w: 0.5, h: 600, cuPot: 100, wair: 10, g10: 15, low: 95 }),
+      thermalTopM: GROUND + 700, effectiveCloudLimitM: GROUND + 600, surfaceLclM: GROUND + 600, saturatedLayerM: GROUND + 550
+    };
+    expect(starLiftTopM(overcastMorning)).toBeNull();
+    expect(stars(overcastMorning).checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    // Non-finite surfaceLclM falls back safely without NaN propagation.
+    const nanLcl = stars({ ...cuBase, surfaceLclM: Number.NaN, saturatedLayerM: GROUND + 600 });
+    expect(nanLcl.checks & STAR_CHECK_LOW_CLOUD).toBe(STAR_CHECK_LOW_CLOUD);
+    expect(Number.isFinite(nanLcl.stars)).toBe(true);
+  });
 });
 
 describe('storm bolts', () => {

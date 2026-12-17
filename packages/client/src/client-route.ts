@@ -30,7 +30,7 @@ export interface RouteSampleValues {
   readonly cloudBaseM: number | null;
   /** The sky spreads out (stratocumulus under the inversion), shading the ground and weakening thermals. */
   readonly overdeveloped: boolean;
-  /** Corroborated low cloud deck caps the hour (`HourAssessment.lowCloud`). */
+  /** Corroborated low-cloud deck (`HourAssessment.lowCloud`). */
   readonly lowCloud: boolean;
   /** Parcel thermal top and surface condensation level, m MSL: the dome's depth and cap, as the Windgram reads them. */
   readonly thermalTopM: number | null;
