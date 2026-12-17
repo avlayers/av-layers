@@ -22,7 +22,7 @@ async function mount(sheets: () => Record<string, unknown>) {
   const commands = { hint: vi.fn(), pointElsewhere: () => null };
   render(<App store={store} commands={commands as unknown as PreviewCommands} />, host);
   const button = (id: string) => host.querySelector<HTMLButtonElement>(`#${id}`)!;
-  return { commands, button };
+  return { store, commands, button };
 }
 
 it('opens each sheet from its button once the code is in, and Help closes on its second press', async () => {
@@ -47,8 +47,10 @@ it('opens each sheet from its button once the code is in, and Help closes on its
 
 it('answers a tap whose sheet cannot load, and loads it on the next', async () => {
   let fail = true;
+  const sheet = document.createElement('link');
+  sheet.rel = 'stylesheet';
   const { commands, button } = await mount(() => {
-    if (fail) throw new Error('offline');
+    if (fail) { document.head.append(sheet); throw new Error('offline'); }
     return { LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null };
   });
   button('settings-open').click();
@@ -61,4 +63,38 @@ it('answers a tap whose sheet cannot load, and loads it on the next', async () =
   button('settings-open').click();
   await flush();
   expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
+  // The stylesheet whose request failed is asked for again.
+  const links = [...document.head.querySelectorAll('link[rel="stylesheet"]')];
+  expect(links).toHaveLength(1);
+  expect(links[0]).not.toBe(sheet);
+  links[0]!.remove();
+});
+
+it('fetches the sheets once the forecast has drawn, before any tap', async () => {
+  const loaded = vi.fn(() => ({ LayersSheet: () => null, KeySheet: () => null, SettingsSheet: () => <section data-sheet="settings" />, HelpSheet: () => null }));
+  const { store, button } = await mount(loaded);
+  await new Promise(resolve => setTimeout(resolve, 1600));
+  expect(loaded).not.toHaveBeenCalled();
+  store.writer.wind({ displayed: true });
+  await new Promise(resolve => setTimeout(resolve, 1600));
+  expect(loaded).toHaveBeenCalledOnce();
+  button('settings-open').click();
+  await flush();
+  expect(host.querySelector('[data-sheet="settings"]')).not.toBeNull();
+  expect(loaded).toHaveBeenCalledOnce();
+});
+
+it('redraws only the lines that follow the map when the hour, the scale or the place changes', async () => {
+  const drawn = vi.fn(() => null);
+  vi.doMock('./field-dock', () => ({ FieldDock: drawn, ClockRamp: () => null }));
+  const { store } = await mount(() => ({}));
+  vi.doUnmock('./field-dock');
+  const before = drawn.mock.calls.length;
+  store.writer.notices({ scaleText: '5 km', scaleWidth: 80 });
+  store.writer.overlay({ ...store.view.overlay.value, quality: 'detail' });
+  store.writer.point({ open: true });
+  await flush();
+  expect(host.querySelector('.distance-scale')!.textContent).toBe('5 km');
+  expect(host.querySelector('#map-controls')!.getAttribute('data-place')).toBe('glance');
+  expect(drawn.mock.calls.length).toBe(before);
 });

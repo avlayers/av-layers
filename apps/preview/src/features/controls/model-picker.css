@@ -1,5 +1,5 @@
 @layer features {
-  /* The model chip, coloured by model family (`data-model`, Auto first), and its list of models. */
+  /* The model chip and its list of models. */
   .model-picker { position: relative; z-index: 7; }
   /* One width, so neither its loading name and run line nor Auto switching models moves anything. */
   .model-selected {

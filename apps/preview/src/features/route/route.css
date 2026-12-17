@@ -288,7 +288,9 @@
 .route-strip .route-shift { margin: 0; border-radius: var(--av-radius-pill); }
 .route-strip .route-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; }
 .route-strip .route-tools { gap: 8px; margin-left: auto; }
-.route-strip .route-tool, .route-strip .route-tool.route-touch:is([data-highlight], .route-strip [aria-pressed="true"]) { min-width: 36px; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: var(--av-surface-hover); }
+.route-strip .route-tool, .route-strip .route-tool.route-touch:is([data-highlight], .route-strip [aria-pressed="true"]) { min-width: 36px; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+/* A tool in use, or pointed out, keeps its own fill. */
+.route-strip .route-tool:not([aria-pressed="true"], [data-highlight], .route-menu[open] > *) { background: var(--av-surface-hover); }
 .route-strip .route-tool::before { inset: -4px; }
 .route-strip .route-mode { padding: 3px; border-radius: var(--av-radius-pill); }
 .route-strip .route-mode button { height: 30px; padding: 0 12px; border-radius: var(--av-radius-pill); font-size: 0.8125rem; }
@@ -306,7 +308,7 @@
 .route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill { height: 30px; border: 0; border-radius: var(--av-radius-pill); }
 /* A pill with a verdict keeps its tone's fill. */
 .route-strip .route-day-button, .route-strip .route-step-btn, .route-strip .route-sens-pill:not([data-tone="hazard"], [data-tone="warn"], [data-tone="good"]) { background: var(--av-surface-hover); }
-.route-strip .route-step-btn, .route-strip .route-sens-pill { padding: 0 10px; }
+.route-strip .route-step-btn { padding: 0 10px; }
 .route-strip .route-hour-chips { gap: 2px; }
 .route-strip .route-hour-chip { min-width: 36px; height: 30px; border-radius: 3px; }
 .route-strip .route-hour-chip:first-child { border-radius: 15px 3px 3px 15px; }

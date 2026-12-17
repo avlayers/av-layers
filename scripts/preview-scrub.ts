@@ -140,7 +140,7 @@ try {
   };
 
   await quiet(QUIET_MS, 30_000);
-  // The page's own hour shortcut, not the timeline rail's, which stops at the end of the day.
+  // The page's own hour shortcut, not the Clock's, which stops at the end of the day.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const presses: { at: number; kind: 'step' | 'fast' | 'reverse' }[] = [];
   for (let i = 0; i < options.steps + options.fast; i++) {

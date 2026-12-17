@@ -3,9 +3,9 @@
   [data-glide] .maplibregl-canvas { cursor: crosshair; }
   .app[data-glide] { --row-clearance: var(--dock-clearance, 128px); }
   [data-glide] .ck-cells[data-stale] .ck-cell { opacity: 1; }
-  [data-glide] .ck-cell { background: var(--av-surface-hover); color: var(--av-text); }
+  [data-glide] .ck-cell { color: var(--av-text); }
   [data-glide] .ck-cell::after {
-    content: ''; position: absolute; inset: auto 1px 1px; height: 5px;
+    content: ''; position: absolute; inset: 0;
     background: var(--glide-hour); border-radius: 2px;
   }
   [data-glide] .ck-cell[data-short]::after {
@@ -129,7 +129,6 @@
       width: auto; max-height: min(45dvh, calc(100dvh - var(--row-clearance, 205px) - 95px));
     }
     [data-glide] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; }
-    [data-glide] .distance-scale { bottom: calc(100dvh - var(--topbar-clearance, 52px) - 28px - env(safe-area-inset-bottom)); }
   }
   @media (max-width: 760px), (max-height: 560px) {
     .glide-head { height: 36px; }

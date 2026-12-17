@@ -37,8 +37,8 @@ pnpm --filter @av/preview build
   Layers (expert Fields, isobars, convergence lines, wind style, airspace). A
   tap on the active Field opens its key (ramp, opacity, the Field's switches). The wind column (top of lift, a ladder of
   heights, surface, on/off, AGL | MSL) sits at the right edge. Settings (gear)
-  holds units, themes, offline areas, Help and About. Sheets load on first
-  open. State persists in `av.fields.v1` and URL flags.
+  holds units, themes, offline areas, Help and About. Sheets load after the
+  first forecast. State persists in `av.fields.v1` and URL flags.
 - **Model selection and updates**: Auto model selection follows
   [`@av/client`](../../packages/client/README.md#key-behaviors) and prefers a
   model with the chosen Field when its grid spacing is <= 2× the finest model's.

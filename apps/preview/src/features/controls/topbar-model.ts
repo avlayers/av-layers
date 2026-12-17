@@ -62,8 +62,6 @@ interface ModelChip {
   readonly name: string;
   /** Approximate grid spacing of the model in view, or null. */
   readonly km: string | null;
-  /** The model whose emblem colour the chip wears (`auto` before Auto resolves). */
-  readonly emblem: string;
   /** Auto picks the model. */
   readonly auto: boolean;
 }
@@ -73,12 +71,11 @@ interface ModelChip {
  * `fixture` is the offline fixture's model, null when the app reads the API.
  */
 export function modelChip(model: ModelId, active: PinnedBuild | null, fixture: ModelId | null): ModelChip {
-  if (fixture) return { name: 'Synthetic fixture', km: null, emblem: fixture, auto: false };
+  if (fixture) return { name: 'Synthetic fixture', km: null, auto: false };
   const auto = model === AUTO_MODEL_ID, shown = auto ? active?.manifest.model ?? null : model;
   return {
     name: !auto ? modelLabel(model) : active ? `Auto · ${modelLabel(active.manifest.model)}` : 'Auto',
     km: formatModelResolutionKm(shown),
-    emblem: shown ?? 'auto',
     auto
   };
 }

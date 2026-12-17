@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { effect } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { packsFailed, packsProgress } from '../app/pack-wiring';
 import type { PreviewCommands } from '../app/preview-commands';
@@ -44,8 +45,8 @@ function Bottom({ store, children }: { store: PreviewStore; children: ComponentC
 type SheetId = 'layers' | 'key' | 'settings' | 'help';
 /** A drag on the Place sheet's grip this far switches between the glance and the charts. */
 const GRIP_PX = 24;
-/** How long after the shell mounts the sheets' code is fetched. */
-const WARM_MS = 4000;
+/** How long after the first forecast draws the sheets' code is fetched. */
+const WARM_MS = 1500;
 
 /**
  * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key presses
@@ -139,6 +140,38 @@ function useWide(): boolean {
   return wide;
 }
 
+type Sheets = Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'LayersSheet' | 'SettingsSheet'>;
+
+/**
+ * The sheets' code and styles, apart from the first forecast: fetched a moment after the forecast draws, so the sheets
+ * open out of signal too, or at the first tap (`wanted`) if that comes sooner. A load that fails calls `onFail` when a
+ * tap is waiting on it, and the next tap asks again.
+ */
+function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sheets | null {
+  const [sheets, setSheets] = useState<Sheets | null>(null);
+  const pending = useRef<Promise<void> | null>(null), stale = useRef<HTMLLinkElement[]>([]);
+  const load = useCallback(() => pending.current ??= (() => {
+    // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does.
+    for (const link of stale.current.splice(0)) link.replaceWith(link.cloneNode());
+    const before = new Set(document.querySelectorAll('link[rel="stylesheet"]'));
+    return import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }), (error: unknown) => {
+      pending.current = null;
+      stale.current = [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter(link => !before.has(link) && !link.sheet);
+      throw error;
+    });
+  })(), []);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = effect(() => {
+      if (timer === undefined && (store.view.overlay.value.displayed || store.view.wind.value.displayed)) timer = setTimeout(() => void load().catch(() => {}), WARM_MS);
+    });
+    return () => { stop(); clearTimeout(timer); };
+  }, [store, load]);
+  const waiting = wanted && !sheets;
+  useEffect(() => { if (waiting) void load().catch(onFail); }, [waiting, load, onFail]);
+  return sheets;
+}
+
 /**
  * The page layout: each view reads its own slice of `store` and calls `commands`, and `App` itself reads none. Model top left, Search and Settings top
  * right, map tools at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
@@ -148,15 +181,8 @@ function useWide(): boolean {
 export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const [sheet, setSheet] = useState<SheetId | null>(null);
   const close = useCallback(() => setSheet(null), []);
-  // The sheets and their styles load apart from the first forecast.
-  const [sheets, setSheets] = useState<Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'LayersSheet' | 'SettingsSheet'> | null>(null);
-  const load = useCallback(() => import('./sheets').then(({ HelpSheet, KeySheet, LayersSheet, SettingsSheet }) => setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet })), []);
-  // Warmed once the first forecast has had its turn, so the sheets open out of signal too.
-  useEffect(() => { const id = setTimeout(() => void load().catch(() => {}), WARM_MS); return () => clearTimeout(id); }, [load]);
-  useEffect(() => {
-    // Out of reach of the network and the cache, the tap still gets an answer.
-    if (sheet && !sheets) void load().catch(() => { close(); commands.hint("Couldn't load: try again"); });
-  }, [sheet, sheets, load, close, commands]);
+  const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
+  const sheets = useSheets(store, sheet !== null, fail);
   const loading = sheets ? null : sheet;
   const wide = useWide();
   const dock = <FieldDock store={store} commands={commands} loading={loading === 'layers' || loading === 'key'} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;

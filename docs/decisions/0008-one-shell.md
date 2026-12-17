@@ -41,13 +41,14 @@ the running build, and asked for a full swap with no flag.
 | Field row and its legend | Field dock; the chosen Field opens its Key sheet |
 | Clouds and Rain switches | Field dock |
 | `⋯` menu: expert Fields, isobars, convergence lines, wind style, airspace | Layers sheet |
-| `⋯` menu: opacity, Ascent only, Terrain and wave | Key sheet |
+| Layer key popover in the dock: ramp, opacity, Ascent only, overlay keys | Key sheet |
+| `⋯` menu: Terrain and wave | Key sheet |
 | `⋯` menu: units, theme, offline areas, About | Settings sheet |
 | Shortcut list | Help sheet |
 | Wind slider and switch | Wind column: TOL, ladder, SFC, switch |
 | AGL \| MSL in the dock | beside the wind column |
 | Right rail: compass, search, zoom, locate, peek, route | top right: compass, Search, Settings, and with a mouse zoom and Help; bottom left: Locate, Peek, Route |
-| Field hover card: name, key, description | the Field's name as its tooltip; its key and what it draws in the Key sheet |
+| Field hover card: name, key, description | the Field's name and description as its tooltip; its key in the Key sheet |
 | Model chip filled in its family's colour | glass chip with the model's name |
 | Point card's day strip and hour | dropped: the Clock under the card shows both |
 | Windgram card | Place sheet: grip, one-row head, charts, 1 day \| 3 days |

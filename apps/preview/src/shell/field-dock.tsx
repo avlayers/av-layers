@@ -66,9 +66,10 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shown, record = fieldButton(field), fill = ramp(field);
+          const detail = record.detail(forecast.build), tip = detail === record.title ? detail : `${record.title} · ${detail}`;
           return (
             <button key={field} type="button" class="sh-dock-btn sh-field" data-field={field} data-elsewhere={has ? undefined : ''}
-              aria-pressed={selected} aria-label={record.title} title={record.shortcut ? `${record.title} (${record.shortcut})` : record.title}
+              aria-pressed={selected} aria-label={record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
               aria-description={selected && !has ? notes.field : undefined} aria-keyshortcuts={record.shortcut} disabled={disabled}
               onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
               onPointerDown={event => {

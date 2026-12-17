@@ -209,7 +209,7 @@
    */
   @media (min-width: 761px) {
     .point-summary {
-      position: fixed; z-index: var(--av-z-card); inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
+      position: fixed; inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
     }
     .point-summary .point-summary-tail { display: block; }
     .sh-place { animation-name: sh-fade; }
@@ -283,7 +283,6 @@
   /* Glide's reach by hour: a bar under the ribbon for each hour of the chosen day, hatched where the glide falls short. */
   .ck-cells { position: absolute; inset: 32px 0 auto; height: 4px; pointer-events: none; }
   .ck-cells > .ck-cell { position: absolute; top: 0; height: 100%; padding: 0; background: none; }
-  .ck-cells > .ck-cell::after { inset: 0; height: auto; }
   .ck-ribbon[data-loading] { animation: sh-pulse 1s ease-in-out infinite alternate; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
   .ck-nowmark[hidden] { display: none; }

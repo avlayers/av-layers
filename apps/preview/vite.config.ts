@@ -284,7 +284,7 @@ export default defineConfig(({ mode }) => ({
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_500, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
-      // Layers, Key, Settings and Help: loaded on the first open.
+      // Layers, Key, Settings and Help: loaded after the first forecast.
       { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 6_000, css: 3_500 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 17_500, lazy: 17_500 } }), {

@@ -26,7 +26,7 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
   const opened = (event: Event) => { if ((event.currentTarget as HTMLDetailsElement).open) measure(); };
   return (
     <details id="model-picker" class="model-picker pop" onToggle={opened}>
-      <summary class="model-selected glass" onClick={measure} data-model={chip.emblem} data-auto={chip.auto ? '' : undefined} data-offline={offline ? '' : undefined} title={chip.km ? `${chip.name} · ${chip.km}` : chip.name}>
+      <summary class="model-selected glass" onClick={measure} data-offline={offline ? '' : undefined} title={chip.km ? `${chip.name} · ${chip.km}` : chip.name}>
         {chip.auto ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
         <span class="model-copy">
           <span class="model-name">{chip.name}</span>

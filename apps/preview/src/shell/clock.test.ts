@@ -399,6 +399,7 @@ it('takes no key, chip or focus while it is off, and says so', () => {
   clock.disable();
   expect([clock.tape.getAttribute('aria-disabled'), clock.tape.tabIndex]).toEqual(['true', -1]);
   expect(clock.chips().every(chip => (chip as HTMLButtonElement).disabled)).toBe(true);
+  expect(clock.now.disabled).toBe(true);
   clock.chips()[3]!.dispatchEvent(new clock.window.MouseEvent('click', { bubbles: true, detail: 0 }) as unknown as Event);
   clock.key('ArrowRight');
   clock.run(700);
@@ -414,6 +415,9 @@ it('speaks the hour with its stars or hazard, and an empty run as no time', () =
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00, 3½ stars');
   clock.key('ArrowRight'); clock.run(700);
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00, hazard');
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f31', 1]]), palette, state: 'ready' });
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00, 1 star');
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 3.5], ['f31', 'hazard']]), palette, state: 'ready' });
   clock.key('ArrowRight'); clock.run(700);
   expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 08:00');
   clock.timeline.setStars({ stars: new Map(), palette, state: 'loading' });
@@ -446,4 +450,20 @@ it('keeps Now and the now mark current on a page left open', () => {
   clock.now.click();
   clock.run(700);
   expect(clock.selected()).toBe(12);
+});
+
+it('leaves the now mark alone while the page is hidden, and catches up when it is seen', () => {
+  const clock = world();
+  clock.show(10); clock.run(700);
+  const doc = clock.window.document as unknown as Document, mark = clock.host.querySelector<HTMLElement>('.ck-nowmark')!, before = mark.style.left;
+  let hidden = true;
+  Object.defineProperty(doc, 'hidden', { get: () => hidden, configurable: true });
+  clock.tick(61_000);
+  vi.setSystemTime(DAY0 + 12.5 * HOUR);
+  clock.tick(10 * 61_000);
+  expect(mark.style.left).toBe(before);
+  hidden = false;
+  doc.dispatchEvent(new clock.window.Event('visibilitychange') as unknown as Event);
+  expect(mark.style.left).not.toBe(before);
+  expect(clock.now.disabled).toBe(false);
 });

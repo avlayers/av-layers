@@ -115,7 +115,7 @@ export function pointLaunchHref(
   });
 }
 
-/** The card for the store's point while its Windgram is closed: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
+/** The card for the store's point while its Windgram is closed: place and height; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions. */
 function Nearest({ at, model, build, frame, units, open, list }: {
   at: GeoPoint; model: string; build: string; frame: string; units: UnitSystem;
   open(point: GeoPoint & { name: string }): void; list(): void;

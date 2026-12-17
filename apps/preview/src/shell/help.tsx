@@ -78,7 +78,7 @@ export function Help() {
   return (
     <div class="sh-help">
       {HELP_GROUPS.map(group => (
-        <section key={group.title} aria-label={group.title}>
+        <section key={group.title} aria-label={group.title} data-keyed={group.rows.every(row => row.keyed) ? '' : undefined}>
           <h3>{group.title}</h3>
           {group.rows.map(row => (
             <div key={row.name} class="sh-help-row" data-keyed={row.keyed ? '' : undefined}>
