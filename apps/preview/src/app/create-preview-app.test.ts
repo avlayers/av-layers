@@ -97,7 +97,7 @@ vi.mock('../features/location/location-controller', () => ({ createLocationContr
 vi.mock('../shell/clock', () => ({
   createClock(_host: unknown, options: ClockOptions) {
     timelineOptions = options;
-    return { update() {}, setMapCenter() {}, setTimeZone() {}, setReadiness() {}, setHighlightedDays() {}, setShowing() {}, setStars() {}, rewarm() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
+    return { update() {}, setMapCenter: clockCentre, setTimeZone() {}, setReadiness() {}, setHighlightedDays() {}, setShowing() {}, setStars() {}, rewarm() {}, destroy() {}, cancelGesture: () => { const result = cancelled; cancelled = null; return result; } };
   }
 }));
 
@@ -107,6 +107,7 @@ import { packsProgress } from './pack-wiring';
 
 let timelineOptions: ClockOptions;
 let cancelled: { changed: boolean } | null;
+const clockCentre = vi.fn();
 let map: {
   on(type: string, handler: (...args: never[]) => void): void;
   off(): void;
@@ -446,6 +447,18 @@ it('leaves wind alone while the camera moves', async () => {
   mocks.reconcileWind.mockClear();
   map.fire('move');
   expect(mocks.reconcileWind).not.toHaveBeenCalled();
+});
+
+it('tells the Clock the map\'s centre when a pan settles, not while it moves', async () => {
+  await harness();
+  map.fire('moveend');
+  clockCentre.mockClear();
+  const at = { lat: map.center.lat + 0.3, lng: map.center.lng + 0.3 };
+  map.center = at;
+  map.fire('move');
+  expect(clockCentre).not.toHaveBeenCalled();
+  map.fire('moveend');
+  expect(clockCentre).toHaveBeenLastCalledWith(at.lat, at.lng);
 });
 
 it('leaves wind to Auto\'s resolve when the camera stops', async () => {
