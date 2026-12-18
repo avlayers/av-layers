@@ -146,10 +146,10 @@ describe('model configuration', () => {
     expect(wrf.map(product => [product.modelId, product.freshness.maxEarlyHours])).toEqual(wrf.map(product => [product.modelId, 3]));
   });
 
-  it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 36', () => {
+  it('publishes the Virginia 1 km WRF product on its 12Z cycle for leads 1 through 72', () => {
     const product = getProduct('wrf-va-1km')!;
     expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
-      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 36 }, (_, hour) => hour + 1), 18, 1]);
+      .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 72 }, (_, hour) => hour + 1), 36, 1]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 12, minHorizonHours: 24, maxEarlyHours: 3 });
     expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 30, minHorizonHours: 6 });
     for (const [modelId, monitoring] of [
@@ -175,10 +175,10 @@ describe('model configuration', () => {
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-va-1km' });
   });
 
-  it('publishes the Southern Alps 1.5 km WRF product on its 12Z cycle for leads 1 through 48', () => {
+  it('publishes the Southern Alps 1.5 km WRF product on its 12Z cycle for leads 1 through 72', () => {
     const product = getProduct('wrf-nz-alps-1p5km')!;
     expect([product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards])
-      .toEqual([[12], Array.from({ length: 48 }, (_, hour) => hour + 1), 24]);
+      .toEqual([[12], Array.from({ length: 72 }, (_, hour) => hour + 1), 36]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 18, minHorizonHours: 30, maxEarlyHours: 3 });
     expect(product.monitoring).toEqual({ environments: ['production'], maxCycleAgeHours: 42, minHorizonHours: 6 });
     expect(product.upstream).toEqual({ protocol: 'wrf-zarr-v3', provider: 'av-wrf', modelId: 'wrf-nz-alps-1p5km' });
