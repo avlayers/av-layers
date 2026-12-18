@@ -239,10 +239,10 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
 | Windward face, upwind ridge | Days | Observed w/U | Model w/U |
 |---|---|---|---|
 | 50 to 150 m, neutral | 11 | 0.16 ± 0.07 | 0.30 |
-| 50 to 150 m, unstable | 8 | 0.25 ± 0.29 | 0.30 |
+| 50 to 150 m, unstable | 8 | 0.25 ± 0.29 | 0.29 |
 | 50 to 150 m, stable, Froude < 1 | 7 | −0.16 ± 0.12 | 0.29 |
 | 50 to 150 m, stable, Froude ≥ 1 | 7 | −0.01 ± 0.11 | 0.29 |
-| 150 to 300 m, neutral | 11 | 0.03 ± 0.07 | 0.19 |
+| 150 to 300 m, neutral | 11 | 0.03 ± 0.07 | 0.18 |
 | 150 to 300 m, unstable | 8 | 0.06 ± 0.12 | 0.18 |
 
 - **Lift is right in sign, at least about twice too strong.** In neutral air
@@ -252,11 +252,11 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   model's does (slope 0.07 ± 0.2 per m/s against 0.30). If the linear crest speed-up is too
   large, the model is up to 4 times too strong. Unstable air is too noisy to
   say. At 25 km/h, if lift is half the model's, +0.9 m/s net climb becomes
-  −0.15. One site,
-  11 days: calibration is a question for pilot truth, not a fixed factor.
+  −0.16. One site, 11 days: calibration is a question for pilot truth, not a
+  fixed factor.
 - **Alaiz bar (40 to 120 m): unscored, still open.** Perdigão cannot resolve
   the 0.1 m/s it asks for.
-- **150 to 300 m: not demonstrated** (0.03 ± 0.07 against 0.19). The bar's
+- **150 to 300 m: not demonstrated** (0.03 ± 0.07 against 0.18). The bar's
   fallback is taken: the card drops the top and the lee hatch moves to the
   50 m plane. An unverified top is worse for pilots than none.
 - **Stable air: missed, at any Froude number.** No lift where the model puts
