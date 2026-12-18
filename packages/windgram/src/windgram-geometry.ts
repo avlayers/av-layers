@@ -126,8 +126,8 @@ export interface FieldBand { readonly lo: number; readonly hi: number; readonly 
 
 /**
  * The bands `fraction` of the way from hour `a` to hour `b`. Bands that overlap pair one to one (most overlap first, never
- * crossing) and slide base to base, top to top; a band with no partner rounds off on its middle by the half-way point. A null
- * hour has no profile: the other hour's bands hold to the half-way point.
+ * crossing) and slide base to base, top to top; a band with no partner keeps its depth and ends at the half-way point
+ * (by about half way once contoured). A null hour has no profile: the other hour's bands hold to the half-way point.
  */
 export function bandsBetween(a: readonly FieldBand[] | null, b: readonly FieldBand[] | null, fraction: number): readonly FieldBand[] | null {
   if (fraction <= 0 || !b) return fraction <= 0.5 ? a : null;
@@ -135,12 +135,8 @@ export function bandsBetween(a: readonly FieldBand[] | null, b: readonly FieldBa
   const taken = pairByOverlap(a, b, band => [band.lo, band.hi]);
   const mix = (u: number, v: number) => u + (v - u) * fraction;
   const out = taken.map(([p, q]) => ({ lo: mix(p.lo, q.lo), hi: mix(p.hi, q.hi), value: mix(p.value, q.value) }));
-  const close = (band: FieldBand, k: number) => {
-    const mid = (band.lo + band.hi) / 2, half = (band.hi - band.lo) / 2 * Math.sqrt(k);
-    if (k > 0) out.push({ lo: mid - half, hi: mid + half, value: band.value });
-  };
-  for (const p of a) if (!taken.some(([q]) => q === p)) close(p, 1 - 2 * fraction);
-  for (const q of b) if (!taken.some(([, p]) => p === q)) close(q, 2 * fraction - 1);
+  for (const p of a) if (fraction < 0.5 && !taken.some(([q]) => q === p)) out.push(p);
+  for (const q of b) if (fraction > 0.5 && !taken.some(([, p]) => p === q)) out.push(q);
   return out;
 }
 
