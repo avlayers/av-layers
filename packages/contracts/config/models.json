@@ -704,7 +704,7 @@
         "cycleHoursUtc": [12],
         "statisticsResetHours": null,
         "expectedRunsPerDay": 1,
-        "window": {"hourlyThrough": 36, "endHour": 36, "tailStepHours": 1, "minHorizonHours": 24, "framesPerShard": 2}
+        "window": {"hourlyThrough": 72, "endHour": 72, "tailStepHours": 1, "minHorizonHours": 24, "framesPerShard": 2}
       },
       "freshness": {"maxCycleAgeHours": 12, "maxEarlyHours": 3},
       "monitoring": {"environments": ["production"], "maxCycleAgeHours": 30, "minHorizonHours": 6},
@@ -784,7 +784,7 @@
         "cycleHoursUtc": [12],
         "statisticsResetHours": null,
         "expectedRunsPerDay": 1,
-        "window": {"hourlyThrough": 48, "endHour": 48, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
+        "window": {"hourlyThrough": 72, "endHour": 72, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
       },
       "freshness": {"maxCycleAgeHours": 18, "maxEarlyHours": 3},
       "monitoring": {"environments": ["production"], "maxCycleAgeHours": 42, "minHorizonHours": 6},

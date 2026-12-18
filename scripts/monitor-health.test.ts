@@ -77,15 +77,16 @@ it.each(PRODUCTS.filter(product => product.capabilities.daylightFrames === 'regi
   }
 });
 
-it('keeps a delivered Virginia cycle healthy until 30 h age and 6 h remaining horizon', async () => {
+it('keeps a delivered Virginia cycle healthy until 30 h age, then flags lag, shrinking and exhausted horizon', async () => {
   const manifest = fixture(getProduct('wrf-va-1km')!, '2026-11-17T12:00:00.000Z');
   expect((await observe(manifest, Date.parse('2026-11-17T18:01:00.000Z'))).healthy).toBe(true);
   expect((await observe(manifest, Date.parse('2026-11-18T18:00:00.000Z'))).findings).toEqual([]);
   const stale = await observe(manifest, Date.parse('2026-11-18T18:01:00.000Z'));
   expect(stale.healthy).toBe(false);
   expect(text(stale)).toContain('upstream-lag');
-  expect(text(stale)).toContain('shrinking-horizon');
-  const exhausted = await observe(manifest, Date.parse('2026-11-19T00:00:00.000Z'));
+  expect(text(stale)).not.toContain('shrinking-horizon');
+  expect(text(await observe(manifest, Date.parse('2026-11-20T06:01:00.000Z')))).toContain('shrinking-horizon');
+  const exhausted = await observe(manifest, Date.parse('2026-11-20T12:00:00.000Z'));
   expect(exhausted.healthy).toBe(false);
   expect(text(exhausted)).toContain('exhausted-horizon');
 });

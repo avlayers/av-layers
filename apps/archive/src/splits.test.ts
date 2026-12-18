@@ -7,7 +7,7 @@ import {
 } from './splits.js';
 
 describe('manifest-driven verification eligibility matrix & holdout splits', () => {
-  it('derives eligibility matrix from models.json capturing wrf-va-1km 36h overlapping runs and GFS 72h fine / 3h tail cutoffs', () => {
+  it('derives eligibility matrix from models.json capturing wrf-va-1km 72h overlapping runs and GFS 72h fine / 3h tail cutoffs', () => {
     const matrix = buildVerificationEligibilityMatrix();
     expect(matrix.models.length).toBeGreaterThan(0);
 
@@ -20,7 +20,7 @@ describe('manifest-driven verification eligibility matrix & holdout splits', () 
 
     const wrf = matrix.models.find(m => m.modelId === 'wrf-va-1km')!;
     expect(wrf.observationCalibrationEligible).toBe(true);
-    expect(wrf.nativeMaxLeadHour).toBe(36);
+    expect(wrf.nativeMaxLeadHour).toBe(72);
     expect(wrf.overlappingCycles).toBe(true);
     expect(wrf.revisionPredictionEligible).toBe(true);
   });
