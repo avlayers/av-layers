@@ -79,10 +79,10 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
           const held = press.current; press.current = null;
           if (held?.shown && held.key === key) return;
           // An on/off switch keeps its one tap; only its caret corner opens the key (the Field key keeps the legend for keyboards).
-          if (active && (event.target as Element).localName === 'i') onKey(key); else commands.toggleWeatherLayer(key);
+          if (active && (event.target as Element).closest('.sh-key-hit')) onKey(key); else commands.toggleWeatherLayer(key);
         }}>
         <Glyph id={channel.glyph} width={22} height={22} />
-        {active ? <i class="sh-key-hit" aria-hidden="true" /> : null}
+        {active ? <i class="sh-key-hit" title="Key" aria-hidden="true" /> : null}
       </button>
     );
   };
