@@ -14,6 +14,7 @@ import concurrent.futures
 import json
 import math
 import os
+import re
 import struct
 import sys
 import time
@@ -59,12 +60,16 @@ def inventory(args):
         blocks = land_blocks(src)
     else:
         blocks = sorted({tuple(v // PER_BLOCK for v in ridge.tile_of(lat, lon)) for lat, lon in FIXTURES})
+    if not re.fullmatch(r"[0-9a-f]{8}", src.pin):
+        raise SystemExit(f"Terrain ETag {src.etag!r} gives pin {src.pin!r}, not 8 hex digits")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%MZ")
     out = {"etag": src.etag, "pin": src.pin, "build": f"{ridge.METHOD.decode()}-{src.pin}-{stamp}",
            "scope": args.scope, "block_zoom": BLOCK_Z, "blocks": [list(b) for b in blocks]}
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
         json.dump(out, f)
-    print(json.dumps({k: v for k, v in out.items() if k != "blocks"} | {"blocks": len(blocks)}))
+    tiles = sum(1 for b in blocks for _ in tiles_of(b))
+    print(json.dumps({k: v for k, v in out.items() if k != "blocks"} | {"blocks": len(blocks), "tiles": tiles}))
 
 
 def tiles_of(block):
@@ -103,19 +108,22 @@ def build(args):
     with open(args.inventory) as f:
         inv = json.load(f)
     blocks = [tuple(b) for i, b in enumerate(inv["blocks"]) if i % args.shards == args.shard]
+    os.makedirs(args.out, exist_ok=True)
     results = []
-    with concurrent.futures.ProcessPoolExecutor(args.processes, initializer=_start, initargs=(inv["etag"],)) as pool:
+    pool = concurrent.futures.ProcessPoolExecutor(args.processes, initializer=_start, initargs=(inv["etag"],))
+    try:
         for result in pool.map(_build_block, blocks, [args.out] * len(blocks)):
             results.append(result)
             print(json.dumps({"block": result["block"], "stored": len(result["stored"]),
                               "seconds": round(result["seconds"])}), flush=True)
+    finally:
+        pool.shutdown(cancel_futures=True)  # a failed block stops the shard without running the queue
     with open(os.path.join(args.out, f"shard-{args.shard}.json"), "w") as f:
         json.dump({"build": inv["build"], "shard": args.shard, "shards": args.shards, "blocks": results}, f)
 
 
 def manifest(args):
-    """Header, then one deflate-raw stream of two z10 bitmaps (row-major, LSB first): built (inside the build's
-    blocks and covered latitudes) and stored. Built but not stored is flat or sea; not built reads not modelled."""
+    """Writes the manifest (README.md, "Manifest") after checking every inventory block appears in a shard summary."""
     with open(args.inventory) as f:
         inv = json.load(f)
     built, stored = bytearray(N10 * N10 // 8), bytearray(N10 * N10 // 8)
@@ -142,6 +150,7 @@ def manifest(args):
     header = MANIFEST.pack(MANIFEST_MAGIC, 1, ridge.METHOD, bytes.fromhex(inv["pin"]), ridge.ZOOM, N10, n_built,
                            n_stored).ljust(32, b"\0")
     c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "wb") as f:
         f.write(header + c.compress(bytes(built) + bytes(stored)) + c.flush())
     print(json.dumps({"build": inv["build"], "built": n_built, "stored": n_stored, "bytes": os.path.getsize(args.out)}))

@@ -1,6 +1,6 @@
 # Ridge response tiles
 
-Builds the terrain half of the ridge lift Field: rising air per 1 m/s of wind at 50, 150 and 300 m above the ground,
+Builds the terrain half of the ridge lift Field: rising air per 1 m/s of wind at 50 m above the ground,
 one file per z10 tile, from Mapterhorn terrain pinned by its `planet.pmtiles` ETag. The client multiplies by the
 hour's wind; nothing here depends on weather. Method, bars and decisions:
 [ridge lift research](../../../../docs/research/ridge-lift.md).
@@ -25,6 +25,17 @@ reads 0), inverted by `ridge._unpredict`. A `w/U` code is `round(w/U ÷ 0.01)`; 
 `ridge.decode_relief` (2 m steps to 254 m, then 16 m); RIX is the uint8 `round(share × 255)` of ground within
 3,500 m steeper than 0.3 (both in the header). A wind blowing *toward* (u, v) gives `w = u·E + v·N`.
 [golden.json](golden.json) gives samples at each plane's own (row, col).
+
+## Global build
+
+[ridge.yml](../../../../.github/workflows/ridge.yml) runs [build.py](build.py) `inventory` (land z6 blocks from the
+z5 overview, so islands under about 1 km can be missed), 16 `build` shards, then `manifest`; each shard's tiles go up
+with `pnpm ridge upload` ([cli.ts](cli.ts)) and the manifest goes up last. Storage and serving:
+[ADR 0009](../../../../docs/decisions/0009-ridge-tiles-are-r2-objects.md).
+
+**Manifest** (`manifest.bin`): a 32-byte header (`build.MANIFEST`: `AVRM`, format 1, method, pin, zoom, side 1024,
+built and stored counts), then one deflate-raw stream of two 1024² bitmaps, built then stored, row-major with tile
+(x, y) at bit `x & 7` of byte `(y·1024 + x) >> 3`. Built but not stored is flat or sea; not built reads not modelled.
 
 ## Physics check (Perdigão)
 

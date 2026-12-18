@@ -3,7 +3,7 @@ import { edgeRevalidate, finish, response } from './http';
 import { fail } from './problem';
 
 /**
- * Ridge response tiles and their manifest (format: apps/batch/src/ridge/README.md), one R2 object each under
+ * Ridge response tiles and their manifest (formats: apps/batch/src/ridge/README.md), one R2 object each under
  * `terrain/ridge/<build>/`. A build never changes after its manifest is written, so answers cache for the immutable TTL.
  */
 const BUILD = /^ridge-v2-[0-9a-f]{8}-[0-9]{8}T[0-9]{4}Z$/;

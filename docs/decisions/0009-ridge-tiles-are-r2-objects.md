@@ -24,14 +24,15 @@ binary archive would need a second reader.
 - [ridge.ts](../../apps/api/src/ridge.ts) serves the manifest and tiles as plain
   R2 GETs with a 365-day immutable cache; the build id in the path is the cache
   key.
-- The preview pins one build through `VITE_RIDGE_BUILD` (repository variable
-  `RIDGE_BUILD`). Ridge is hidden while it is unset.
+- The preview will pin one build per deployment; Ridge stays hidden until a
+  build is pinned.
 
 ## Consequences
 
 - A global build is about 181k PUTs (about $0.80 once) and $0.35/month of
   storage. A Mapterhorn republish mid-run fails the shards; rerun from a new
-  inventory.
+  inventory. A failed shard reruns alone: tiles overwrite until the manifest,
+  which is write-once.
 - A new terrain release is a new build id. Old builds stay until deleted by
   hand, after the pin moves.
 - The client fetches the manifest once and asks only for stored tiles, so flat

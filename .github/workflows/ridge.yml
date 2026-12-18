@@ -46,11 +46,13 @@ jobs:
         env:
           SCOPE: ${{ inputs.scope }}
         run: |
+          if [ "$SCOPE" = fixtures ] && [ "$TARGET_ENV" = production ]; then echo "::error::fixtures builds go to staging"; exit 1; fi
           $RIDGE_PY inventory --scope "$SCOPE" --out output/ridge-inventory.json
           echo "build=$(jq -r .build output/ridge-inventory.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ridge-inventory-${{ github.run_id }}
+          overwrite: true
           path: output/ridge-inventory.json
           if-no-files-found: error
           retention-days: 7
@@ -60,7 +62,7 @@ jobs:
     timeout-minutes: 300
     environment: ${{ inputs.environment }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     env:
@@ -92,6 +94,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ridge-shard-${{ github.run_id }}-${{ matrix.shard }}
+          overwrite: true
           path: output/tiles/shard-${{ matrix.shard }}.json
           if-no-files-found: error
           retention-days: 7
@@ -102,6 +105,7 @@ jobs:
     environment: ${{ inputs.environment }}
     env:
       BUILD: ${{ needs.inventory.outputs.build }}
+      SCOPE: ${{ inputs.scope }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,4 +129,4 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           pnpm ridge upload --build "$BUILD" --dir output/manifest --manifest
-          echo "Ridge build \`$BUILD\` published to $TARGET_ENV. Pin it with the RIDGE_BUILD variable." >> "$GITHUB_STEP_SUMMARY"
+          echo "Ridge build \`$BUILD\` ($SCOPE) published to $TARGET_ENV." >> "$GITHUB_STEP_SUMMARY"

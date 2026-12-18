@@ -166,8 +166,8 @@ class ManifestTest(unittest.TestCase):
             Path(d, "inv.json").write_text(json.dumps(inv))
             stored = [[160, 320, 100], [175, 335, 90]]
             Path(d, "shard-0.json").write_text(json.dumps({"build": inv["build"], "blocks": [{"block": [10, 20], "stored": stored}]}))
-            build.main(["manifest", "--inventory", f"{d}/inv.json", "--stats", d, "--out", f"{d}/m.bin"])
-            m = build.read_manifest(Path(d, "m.bin").read_bytes())
+            build.main(["manifest", "--inventory", f"{d}/inv.json", "--stats", d, "--out", f"{d}/new/m.bin"])
+            m = build.read_manifest(Path(d, "new/m.bin").read_bytes())
             bit = lambda plane, x, y: plane[(y * 1024 + x) >> 3] >> (x & 7) & 1
             self.assertEqual(m["counts"], (256, 2))
             self.assertEqual((bit(m["built"], 160, 320), bit(m["built"], 176, 320), bit(m["built"], 159, 335)), (1, 0, 0))
@@ -175,6 +175,15 @@ class ManifestTest(unittest.TestCase):
             Path(d, "shard-0.json").write_text(json.dumps({"build": inv["build"], "blocks": []}))
             with self.assertRaises(SystemExit):  # a block no shard built
                 build.main(["manifest", "--inventory", f"{d}/inv.json", "--stats", d, "--out", f"{d}/m.bin"])
+
+    def test_empty_shard_writes_its_summary(self):
+        import build
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "inv.json").write_text(json.dumps({"build": "b", "etag": "e", "blocks": [[10, 20]]}))
+            build.main(["build", "--inventory", f"{d}/inv.json", "--shard", "1", "--shards", "2", "--processes", "1",
+                        "--out", f"{d}/tiles"])
+            self.assertEqual(json.loads(Path(d, "tiles/shard-1.json").read_text())["blocks"], [])
 
 
 def golden_field(cell, x, y):

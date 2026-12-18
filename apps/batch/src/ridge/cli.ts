@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -13,27 +14,30 @@ const TILE = /^10\/(0|[1-9][0-9]{0,3})\/(0|[1-9][0-9]{0,3})\.ridge$/;
 const CONCURRENCY = 32;
 
 /**
- * Uploads a ridge build directory written by build.py to `terrain/ridge/<build>/`, write-once: a retried shard proves
- * each existing object byte for byte and never overwrites it. `manifest.bin` is uploaded only with `--manifest`, after
- * every shard has finished, so a manifest always names a complete build.
+ * Uploads a ridge build directory written by build.py to `terrain/ridge/<build>/`. Tiles overwrite: a rerun shard on
+ * other hardware can round a few codes differently, and nothing reads a build before its manifest. `--manifest`
+ * uploads `manifest.bin` write-once, after every shard has finished, so a manifest always names a complete build.
  *
  *     pnpm ridge upload --build ID --dir tiles/ [--manifest]
  */
-export async function runRidge(args = process.argv.slice(2)): Promise<void> {
+export async function runRidge(args = process.argv.slice(2), environment: NodeJS.ProcessEnv = process.env): Promise<void> {
   const { values, positionals } = parseArgs({ args, strict: true, allowPositionals: true,
     options: { build: { type: 'string' }, dir: { type: 'string' }, manifest: { type: 'boolean' } } });
   if (positionals.join() !== 'upload' || !values.dir || !values.build) throw new Error('Usage: pnpm ridge upload --build ID --dir DIR [--manifest]');
   const { build, dir } = values;
   if (!BUILD.test(build)) throw new Error(`Invalid ridge build id: ${build}`);
   const files = values.manifest ? ['manifest.bin'] : await tiles(dir);
-  const env = { ...process.env };
+  const env = { ...environment };
   if (!env.R2_BUCKET && (env.TARGET_ENV === 'staging' || env.TARGET_ENV === 'production')) env.R2_BUCKET = loadWranglerConfig()[env.TARGET_ENV].bucket;
   const store = r2Storage(env), prefix = `terrain/ridge/${build}/`;
   let bytes = 0;
   await runConcurrent(files, CONCURRENCY, async name => {
-    const body = await readFile(join(dir, name));
+    const body = await readFile(join(dir, name)), key = prefix + name;
     bytes += body.byteLength;
-    await writeImmutable(store, prefix + name, body, { contentType: 'application/octet-stream' });
+    if (values.manifest) {
+      if (body.subarray(0, 4).toString() !== 'AVRM' || body.subarray(13, 17).toString('hex') !== build.slice(9, 17)) throw new Error(`${name} does not belong to ${build}`);
+      await writeImmutable(store, key, body, { contentType: 'application/octet-stream' });
+    } else await store.put(key, body, {}, 'application/octet-stream', createHash('md5').update(body).digest('base64'));
   });
   console.log(JSON.stringify({ event: 'ridge-upload', build, objects: files.length, bytes }));
 }
