@@ -202,7 +202,9 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     },
     overlay: emptyOverlay,
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
-    point: { open: false, location: '', busy: false, status: '', wind: '' },
+    point: query.site && !query.route
+      ? { open: true, at: query.site, location: '', busy: true, status: '', wind: '' }
+      : { open: false, location: '', busy: false, status: '', wind: '' },
     location: { message: '', detail: '', busy: false },
     notices: { error: '', horizon: '', hint: '', freshness: 'Loading latest run…', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false, basemapDown: false }
   };

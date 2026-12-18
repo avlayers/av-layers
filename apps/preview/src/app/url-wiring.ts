@@ -59,6 +59,11 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     openPendingSite() {
       const site = state.pendingSite;
       if (!site) return opening?.promise ?? Promise.resolve();
+      if (ctx.forecast().expired && ctx.store.view.point.value.open && !live.point?.at()) {
+        state.pendingSite = null; state.pendingPointView = null;
+        live.point?.close();
+        return Promise.resolve();
+      }
       if (!live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return Promise.resolve();
       if (opening?.site === site) return opening.promise;
       const promise = openSite(site);

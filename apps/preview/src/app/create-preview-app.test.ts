@@ -122,8 +122,10 @@ let map: {
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): unknown;
+  removeLayer(id: string): void;
   setLayoutProperty(layerId: string, name: string, value: unknown): void;
   getSource(id: string): undefined;
+  removeSource(id: string): void;
   getStyle(): object;
   jumpTo(camera: { center: [number, number]; zoom: number }): void;
   zoom: number;
@@ -143,7 +145,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     zoomIn: vi.fn(), zoomOut: vi.fn(),
     getCanvasContainer: () => ({ contains: () => false }),
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
-    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, setLayoutProperty: vi.fn(), getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
+    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, removeLayer: vi.fn(), setLayoutProperty: vi.fn(), getSource: () => undefined, removeSource: vi.fn(), getStyle: () => ({}), remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { for (const handler of handlers.get(type) ?? []) handler(event as never); }
   };

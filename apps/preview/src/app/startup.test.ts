@@ -142,3 +142,11 @@ it('starts with wind trails paused under reduced motion', () => {
   expect(createStartup('', memoryStorage({}), true, { reducedMotion: true }).initial.intent.windPaused).toBe(true);
   expect(createStartup('', memoryStorage({}), true, { reducedMotion: false }).initial.intent.windPaused).toBe(false);
 });
+
+it('reserves the glance sheet from first paint for a site link without a route', () => {
+  expect(createStartup('?site=46.696,7.807', memoryStorage({}), false).initial.point).toEqual({
+    open: true, at: { lat: 46.696, lon: 7.807 }, location: '', busy: true, status: '', wind: ''
+  });
+  expect(createStartup('?site=46.696,7.807&route=_p~iF~ps%7CU_ulLnnqC', memoryStorage({}), false).initial.point.open).toBe(false);
+  expect(createStartup('', memoryStorage({}), false).initial.point.open).toBe(false);
+});
