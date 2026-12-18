@@ -26,7 +26,7 @@ async function mount(sheets: () => Record<string, unknown>) {
 }
 
 it('opens each sheet from its button once the code is in, and Help closes on its second press', async () => {
-  const sheet = (name: string) => () => <section data-sheet={name} />;
+  const sheet = (name: string) => (props: { overlay?: string }) => <section data-sheet={props.overlay ?? name} />;
   const { button } = await mount(() => ({ LayersSheet: sheet('layers'), KeySheet: sheet('key'), SettingsSheet: sheet('settings'), HelpSheet: sheet('help') }));
   const open = () => host.querySelector<HTMLElement>('[data-sheet]')?.dataset.sheet;
   button('settings-open').click();
@@ -36,6 +36,12 @@ it('opens each sheet from its button once the code is in, and Help closes on its
   button('layers-open').click();
   await flush();
   expect(open()).toBe('layers');
+  button('toggle-clouds').click();
+  await flush();
+  expect(open()).toBe('clouds');
+  button('toggle-rain').click();
+  await flush();
+  expect(open()).toBe('rain');
   button('help-open').click();
   await flush();
   expect(open()).toBe('help');

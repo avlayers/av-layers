@@ -132,11 +132,24 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
 }
 
 /**
- * The drawn Field's key: what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
- * in view, then Convergence's Terrain and wave. The key body is `LayerKey`, laid out by key.css.
+ * The drawn Field's key (what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
+ * in view, then Convergence's Terrain and wave), or an active overlay's key (its legend and on/off switch).
  */
-export function KeySheet({ store, commands, onClose }: Props) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value;
+export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, notices = store.view.notices.value;
+  if (overlay) {
+    const channel = WEATHER_CHANNELS[overlay], title = channel.title ?? channel.shortLabel;
+    const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
+    const idle = on && !intent.peeking && notices.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
+    return (
+      <Sheet id="key-sheet" title={title} clear onClose={onClose}>
+        <div class="sh-key" data-overlay={overlay}>
+          <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
+          {switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))}
+        </div>
+      </Sheet>
+    );
+  }
   const requested = intent.requestedLayer ?? 'lift';
   return (
     <Sheet id="key-sheet" title={fieldButton(requested).title} clear onClose={onClose}>

@@ -50,6 +50,7 @@ describe('FieldDock', () => {
 
   it('chooses another Field on a tap, and opens the key from the chosen one', () => {
     const w = world(), dock = mount(w);
+    expect([dock.field('lift').hasAttribute('data-key'), dock.field('thermal-velocity').hasAttribute('data-key')]).toEqual([true, false]);
     dock.field('thermal-velocity').click();
     expect(w.commands.selectLayer).toHaveBeenCalledWith('thermal-velocity');
     dock.field('lift').click();
@@ -78,6 +79,34 @@ describe('FieldDock', () => {
     const html = (intent: Partial<PreviewIntent>) => { const w = world(['usable-lift-msl', 'usable-lift-agl'], intent); return renderToString(<FieldDock store={w.store} commands={w.as} onLayers={() => {}} onKey={() => {}} />); };
     expect(html({})).toMatch(/data-field="star-rating" data-elsewhere/);
     expect(html({ requestedLayer: 'star-rating', customLayer: null })).toMatch(/data-field="star-rating"[^>]*aria-description="Not in /);
+  });
+
+  it('turns an inactive overlay on, opens its key once active, and names it on a touch long press', () => {
+    vi.useFakeTimers();
+    const w = world(undefined, { cloudsVisible: false, rainVisible: true });
+    const dock = mount(w);
+    const clouds = host.querySelector<HTMLButtonElement>('#toggle-clouds')!;
+    const rain = host.querySelector<HTMLButtonElement>('#toggle-rain')!;
+    expect([clouds.hasAttribute('data-key'), clouds.getAttribute('aria-pressed'), clouds.getAttribute('aria-haspopup')]).toEqual([false, 'false', null]);
+    expect([rain.hasAttribute('data-key'), rain.getAttribute('aria-pressed'), rain.getAttribute('aria-haspopup'), rain.getAttribute('aria-label')]).toEqual([true, 'true', 'dialog', 'Precip and storms · key']);
+    // Touch long-press names an overlay without toggling or opening its key.
+    pointer(clouds, 'pointerdown');
+    vi.advanceTimersByTime(600);
+    expect(w.commands.hint).toHaveBeenCalledWith('Cloud cover');
+    pointer(clouds, 'pointerup'); clouds.click();
+    expect(w.commands.toggleWeatherLayer).not.toHaveBeenCalled();
+    clouds.click();
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledWith('clouds');
+    expect(dock.onKey).not.toHaveBeenCalled();
+    rain.click();
+    expect(dock.onKey).toHaveBeenCalledWith('rain');
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledOnce();
+    // While peeking, an overlay is not active on screen and does not open its key.
+    w.store.writer.intent({ rainVisible: true, peeking: true });
+    render(<FieldDock store={w.store} commands={w.as} onLayers={dock.onLayers} onKey={dock.onKey} />, host);
+    expect([rain.hasAttribute('data-key'), rain.getAttribute('aria-pressed'), rain.getAttribute('aria-haspopup')]).toEqual([false, 'false', null]);
+    rain.click();
+    expect(w.commands.toggleWeatherLayer).toHaveBeenLastCalledWith('rain');
   });
 
   it('hatches clouds and rain the model has none of here', () => {
@@ -417,6 +446,38 @@ describe('sheets', () => {
     expect(document.activeElement).toBe(helpClose);
     render(null, host);
     opener.remove(); behind.remove();
+  });
+
+  it('renders a focused KeySheet with toggle switch and legend for active Clouds and Precip overlays', () => {
+    const w = world(undefined, { cloudsVisible: true, rainVisible: true });
+    w.store.writer.overlay({ ...emptyOverlay, displayed: { build: w.build, layer: 'usable-lift-agl', frame: w.build.manifest.frames[0]!.id! } });
+    w.store.writer.notices({ skyStatus: { clouds: 'unavailable', rain: 'ready', coarseClouds: true } });
+
+    render(<KeySheet store={w.store} commands={w.as} overlay="clouds" onClose={vi.fn()} />, host);
+    expect(host.querySelector('#key-sheet h2')!.textContent).toBe('Cloud cover');
+    expect(host.querySelector('#legend-field-note')!.textContent).toBe('Cloud cover unavailable here');
+    expect(host.textContent).toContain('Cloud · coarse');
+    expect(host.textContent).toContain('Total cover');
+    const cloudSwitch = host.querySelector<HTMLButtonElement>('#key-toggle-clouds')!;
+    expect(cloudSwitch.getAttribute('role')).toBe('switch');
+    expect(cloudSwitch.getAttribute('aria-checked')).toBe('true');
+    cloudSwitch.click();
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledWith('clouds');
+    // Turning the overlay off while the sheet stays open clears the unavailable note and unchecks the switch.
+    w.store.writer.intent({ cloudsVisible: false });
+    render(<KeySheet store={w.store} commands={w.as} overlay="clouds" onClose={vi.fn()} />, host);
+    expect(host.querySelector<HTMLButtonElement>('#key-toggle-clouds')!.getAttribute('aria-checked')).toBe('false');
+    expect(host.querySelector('#legend-field-note')).toBeNull();
+
+    render(<KeySheet store={w.store} commands={w.as} overlay="rain" onClose={vi.fn()} />, host);
+    expect(host.querySelector('#key-sheet h2')!.textContent).toBe('Precip and storms');
+    expect(host.querySelector('#legend-field-note')).toBeNull();
+    expect(host.textContent).toContain('Precip');
+    expect(host.textContent).toContain('Storm');
+    const rainSwitch = host.querySelector<HTMLButtonElement>('#key-toggle-rain')!;
+    expect(rainSwitch.getAttribute('aria-checked')).toBe('true');
+    rainSwitch.click();
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledWith('rain');
   });
 
   it('says why a switch will draw nothing when it is turned on, and stays quiet when it is turned off', () => {

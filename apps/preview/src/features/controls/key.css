@@ -28,4 +28,6 @@
   .key-row:not(.opacity-label) input:checked { background: var(--av-accent); }
   .key-row:not(.opacity-label) input:checked::after { transform: translateX(14px); }
   .sh-key > :last-child, .sh-key > .key-body > :last-child { border-bottom: 0; }
+  .sh-key[data-overlay] .mini-scale-block { margin-top: 6px; }
+  .sh-key[data-overlay] .more-row { margin-top: 14px; border-top: 1px solid var(--av-border-subtle); }
 }

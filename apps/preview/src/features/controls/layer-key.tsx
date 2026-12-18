@@ -97,14 +97,72 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
   };
 }
 
-function LayerKeyBody(props: ResolvedKeyProps) {
+/** Cloud shading and total-cover contour key, shared by the Field key and the Clouds key sheet. */
+function CloudKey(props: { theme: MapTheme; coarseClouds?: boolean }) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
-  const { siteMarker, textHalo } = cloudTheme.basemap;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
+  return (
+    <div class="mini-scale-block">
+      {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
+          low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}
+      <p class="mini-scale-label">Cloud{props.coarseClouds ? ' · coarse' : ''}</p>
+      <div class="mini-scale-row">
+        {/* A ramp without numbers: only the lines carry cover percentages. */}
+        <span class="mini-chip" role="img" aria-label="Less to more cloud">
+          {cloudStops.map(stop => <i key={stop.label} style={{ '--swatch-bg': stop.color }} />)}
+        </span>
+      </div>
+      <p class="mini-scale-label">Total cover</p>
+      <div class="mini-scale-row">
+        <span class="mini-chip"><ContourChip tier="broken" color={contours.brokenColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.broken}% BKN</span>
+        <span class="mini-chip"><ContourChip tier="overcast" color={contours.overcastColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.overcast}% OVC</span>
+      </div>
+    </div>
+  );
+}
+
+/** Precipitation rate and storm symbol key, shared by the Field key and the Precip key sheet. */
+function PrecipKey(props: { build: PinnedBuild | null; frame: string | null; theme: MapTheme }) {
   const rainStops = themeOption(props.theme).rainLegend;
   const precip = precipLegendMeta(props.build, props.frame);
   // Products that can mark model lightning key both storm symbols, larger.
   const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
+  return (
+    <div class="mini-scale-block" data-precip-window={precip.windowTag}>
+      <p class="mini-scale-label">{precip.label}</p>
+      <div class="mini-scale-row">
+        {rainStops.map(stop => {
+          const label = precip.windowH != null && precip.windowH > 1 && stop.label === '8+ mm/h'
+            ? `8+ mm/h (${Math.round(8 * precip.windowH)}+ mm / ${Math.round(precip.windowH)}h)`
+            : stop.label;
+          return (
+            <span key={stop.label} class="mini-chip">
+              <i style={{ '--swatch-bg': stop.color }} />
+              {label}
+            </span>
+          );
+        })}
+        <span class="mini-chip" data-lightning={lightning ? '' : undefined}>
+          <svg class="mini-bolt" viewBox="0 0 1 1" aria-hidden="true" style={{ '--swatch-bg': BOLT_FILL, '--swatch-ink': BOLT_RIM }}><polygon points={BOLT_SVG} /></svg>
+          Storm
+        </span>
+        {lightning ? (
+          <span class="mini-chip" data-lightning="">
+            <svg class="mini-diamond" viewBox="0 0 1 1" aria-hidden="true">
+              <polygon points="0.5,0 1,0.5 0.5,1 0,0.5" fill={BOLT_RIM} />
+              <polygon points={DIAMOND_FACE} fill={BOLT_FILL} />
+              <polygon points={BOLT_SVG} fill={BOLT_RIM} transform={DIAMOND_BOLT} />
+            </svg>
+            Storm, model lightning
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function LayerKeyBody(props: ResolvedKeyProps) {
+  const { siteMarker, textHalo } = themeOption(props.theme).basemap;
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
@@ -152,56 +210,8 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="key-action" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
         </div>
       ) : null}
-      {props.cloudsVisible ? (
-        <div class="mini-scale-block">
-          {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
-              low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}
-          <p class="mini-scale-label">Cloud{props.coarseClouds ? ' · coarse' : ''}</p>
-          <div class="mini-scale-row">
-            {/* A ramp without numbers: only the lines carry cover percentages. */}
-            <span class="mini-chip" role="img" aria-label="Less to more cloud">
-              {cloudStops.map(stop => <i key={stop.label} style={{ '--swatch-bg': stop.color }} />)}
-            </span>
-          </div>
-          <p class="mini-scale-label">Total cover</p>
-          <div class="mini-scale-row">
-            <span class="mini-chip"><ContourChip tier="broken" color={contours.brokenColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.broken}% BKN</span>
-            <span class="mini-chip"><ContourChip tier="overcast" color={contours.overcastColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.overcast}% OVC</span>
-          </div>
-        </div>
-      ) : null}
-      {props.rainVisible ? (
-        <div class="mini-scale-block" data-precip-window={precip.windowTag}>
-          <p class="mini-scale-label">{precip.label}</p>
-          <div class="mini-scale-row">
-            {rainStops.map(stop => {
-              const label = precip.windowH != null && precip.windowH > 1 && stop.label === '8+ mm/h'
-                ? `8+ mm/h (${Math.round(8 * precip.windowH)}+ mm / ${Math.round(precip.windowH)}h)`
-                : stop.label;
-              return (
-                <span key={stop.label} class="mini-chip">
-                  <i style={{ '--swatch-bg': stop.color }} />
-                  {label}
-                </span>
-              );
-            })}
-            <span class="mini-chip" data-lightning={lightning ? '' : undefined}>
-              <svg class="mini-bolt" viewBox="0 0 1 1" aria-hidden="true" style={{ '--swatch-bg': BOLT_FILL, '--swatch-ink': BOLT_RIM }}><polygon points={BOLT_SVG} /></svg>
-              Storm
-            </span>
-            {lightning ? (
-              <span class="mini-chip" data-lightning="">
-                <svg class="mini-diamond" viewBox="0 0 1 1" aria-hidden="true">
-                  <polygon points="0.5,0 1,0.5 0.5,1 0,0.5" fill={BOLT_RIM} />
-                  <polygon points={DIAMOND_FACE} fill={BOLT_FILL} />
-                  <polygon points={BOLT_SVG} fill={BOLT_RIM} transform={DIAMOND_BOLT} />
-                </svg>
-                Storm, model lightning
-              </span>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      {props.cloudsVisible ? <CloudKey theme={props.theme} coarseClouds={props.coarseClouds} /> : null}
+      {props.rainVisible ? <PrecipKey build={props.build} frame={props.frame} theme={props.theme} /> : null}
       {props.isobarsVisible ? (
         <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
@@ -301,7 +311,15 @@ function keyProps(store: PreviewStore, commands: PreviewCommands): ResolvedKeyPr
   return { ...props, model };
 }
 
-/** The layer key alone (ramp stops, opacity, notes, the overlay keys), for a host with its own trigger. */
-export function LayerKey({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  return <LayerKeyBody {...keyProps(store, commands)} />;
+/** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
+export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
+  if (!overlay) return <LayerKeyBody {...keyProps(store, commands)} />;
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, displayed = store.view.overlay.value.displayed;
+  const build = displayed?.build ?? forecast.build ?? null, frame = displayed?.frame ?? forecast.selectedFrame ?? null;
+  return (
+    <div class="key-body">
+      {note ? <p id="legend-field-note">{note}</p> : null}
+      {overlay === 'clouds' ? <CloudKey theme={intent.theme} coarseClouds={store.view.notices.value.skyStatus.coarseClouds} /> : <PrecipKey build={build} frame={frame} theme={intent.theme} />}
+    </div>
+  );
 }
