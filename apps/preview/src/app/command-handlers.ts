@@ -483,8 +483,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const card = point.cardPushed?.() ?? false;
       const expanded = point.expandedPushed?.() ?? false;
       const full = point.fullPushed?.() ?? false;
-      if (card && expanded) { window.history.go(full ? -3 : -2); return; }
-      if (card && !ctx.store.view.point.value.expanded) { window.history.back(); return; }
+      if (card && expanded) { history.traverse(full ? -3 : -2); return; }
+      if (card && !ctx.store.view.point.value.expanded) { history.traverse(-1); return; }
       point.close();
     },
     collapsePoint() {
@@ -493,15 +493,14 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const expanded = point.expandedPushed?.() ?? false;
       const full = point.fullPushed?.() ?? false;
       if (expanded) {
-        if (full) window.history.go(-2);
-        else window.history.back();
+        history.traverse(full ? -2 : -1);
         return;
       }
       point.collapse();
     },
     togglePointFull() {
       const next = !ctx.store.view.point.value.full;
-      if (!next && live.point?.fullPushed?.()) { window.history.back(); return; }
+      if (!next && live.point?.fullPushed?.()) { history.traverse(-1); return; }
       writer.point({ full: next });
       const pushed = ops.writeUrl(next ? 'push' : 'replace');
       live.point?.setFullPushed?.(next && pushed);

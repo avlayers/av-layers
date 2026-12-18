@@ -14,9 +14,9 @@ function details(popover = true) {
   return node;
 }
 
-function setup() {
+function setup(onDepth?: (depth: number) => void) {
   const doc = new EventTarget(), controller = new AbortController();
-  const stack = createDismissStack(doc as unknown as Document, controller.signal);
+  const stack = createDismissStack(doc as unknown as Document, controller.signal, onDepth);
   const toggle = (item: ReturnType<typeof details>, open: boolean) => {
     item.open = open;
     const event = new Event('toggle');
@@ -130,4 +130,34 @@ it('swallows the click of the press that closes a modal layer, so a tap off a sh
   expect(close).toHaveBeenCalledOnce();
   expect(click(map).swallowed).toBe(true);
   expect(click(map).swallowed).toBe(false);
+});
+
+it('reports the number of open layers once it settles', async () => {
+  const depths: number[] = [];
+  const { stack, toggle } = setup(depth => depths.push(depth));
+  const settled = () => new Promise<void>(queueMicrotask);
+  const models = details(), sheet = { nodeType: 1, contains: () => false }, map = { nodeType: 1, closest: () => null };
+  const off = stack.register(sheet as never, () => {}, true);
+  await settled();
+  toggle(models, true);
+  await settled();
+  expect(depths).toEqual([1, 2]);
+  // A press that closes the sheet and the popover reports once.
+  stack.pressOutside(map as never);
+  off();
+  await settled();
+  expect(depths).toEqual([1, 2, 0]);
+  // A layer that re-registers within one render reports nothing.
+  const again = stack.register(sheet as never, () => {}, true);
+  await settled();
+  again();
+  stack.register(sheet as never, () => {}, true);
+  await settled();
+  expect(depths).toEqual([1, 2, 0, 1]);
+  toggle(models, true);
+  await settled();
+  toggle(models, false);
+  await settled();
+  expect(depths).toEqual([1, 2, 0, 1, 2, 1]);
+  expect(stack.depth).toBe(1);
 });

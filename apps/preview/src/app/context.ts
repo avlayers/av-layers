@@ -73,7 +73,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     state: () => window.history.state,
     // Safari throws after 100 history writes in 30 s; the URL then catches up on the next write.
     push: (url, data) => { try { window.history.pushState(data ?? null, '', url); } catch { /* rate-limited */ } },
-    replace: (url, data) => { try { window.history.replaceState(data ?? null, '', url); } catch { /* rate-limited */ } }
+    replace: (url, data) => { try { window.history.replaceState(data ?? null, '', url); } catch { /* rate-limited */ } },
+    go: delta => window.history.go(delta)
   }, offlineFixture);
   const services = given ?? createServices();
   const live: LiveParts = {

@@ -71,3 +71,124 @@ describe('history controller', () => {
     expect(readPreviewView(null)).toBeNull();
   });
 });
+
+/** A browser history: `go` moves on the next `deliver()`, which fires the popstate as the browser would. */
+function browser(start: unknown = { avView: { kind: 'point', at: { lat: 45.8, lon: 6.2 }, mode: 'card' } }) {
+  const entries: { url: string; state: unknown }[] = [{ url: '/?a=1', state: start }];
+  let index = 0;
+  const pending: number[] = [];
+  const kinds: string[] = [];
+  const at = () => entries[index]!;
+  const host = {
+    pathname: () => '/', search: () => at().url.slice(1), state: () => at().state,
+    push: vi.fn((url: string, state?: unknown) => { entries.splice(index + 1); entries.push({ url, state: state ?? null }); index++; }),
+    replace: vi.fn((url: string, state?: unknown) => { entries[index] = { url, state: state ?? null }; }),
+    go: vi.fn((delta: number) => { pending.push(delta); })
+  };
+  const history = createHistoryController(host, false);
+  const deliver = (handle: (kind: string) => void = () => {}) => {
+    while (pending.length) {
+      const delta = pending.shift()!;
+      index = Math.max(0, Math.min(entries.length - 1, index + delta));
+      history.popped(kind => { kinds.push(kind); handle(kind); });
+    }
+  };
+  return { history, host, entries, deliver, kinds, index: () => index, at };
+}
+
+describe('layer entry', () => {
+  const field = { ...state, layer: 'star-rating' as const };
+
+  it('holds one entry for any number of layers; system Back leaves it as a layer pop', () => {
+    const test = browser();
+    test.history.holdLayer();
+    test.history.holdLayer();
+    expect(test.entries).toHaveLength(2);
+    expect(test.at().state).toMatchObject({ avLayer: true, avView: { kind: 'point' } });
+    test.host.go(-1);
+    test.deliver();
+    expect(test.kinds).toEqual(['layer']);
+    test.history.releaseLayer();
+    expect(test.host.go).toHaveBeenCalledTimes(1);
+  });
+
+  it('pops its entry on an in-app close and writes what changed in the layer onto the entry below', () => {
+    const test = browser();
+    test.history.holdLayer();
+    test.history.write(field, 'replace', true);
+    expect(test.at().state).toEqual({ avLayer: true });
+    test.history.releaseLayer();
+    expect(test.history.write(field, 'replace', true)).toBe(false); // waits for the pop
+    expect(test.host.replace).toHaveBeenCalledTimes(1);
+    test.deliver(kind => { if (kind === 'swallow') test.history.write(field, 'replace', true); });
+    expect(test.kinds).toEqual(['swallow']);
+    expect(test.index()).toBe(0);
+    expect(test.at().url).toBe(previewUrl('/', field));
+    expect(test.entries).toHaveLength(2); // the popped entry is forward history, overwritten by the next push
+  });
+
+  it('turns a push from inside a layer into its entry, so Back returns to the view below', () => {
+    const test = browser();
+    test.history.holdLayer();
+    const windgram: PreviewViewState = { kind: 'point', at: { lat: 45.8, lon: 6.2 }, mode: 'expanded' };
+    expect(test.history.write(state, 'push', true, windgram)).toBe(true);
+    expect(test.entries).toHaveLength(2);
+    expect(test.at().state).toEqual({ avView: windgram });
+    test.history.releaseLayer();
+    expect(test.host.go).not.toHaveBeenCalled();
+  });
+
+  it('runs holds, writes and traversals that arrive during a pop after it, in order', () => {
+    const test = browser();
+    test.history.holdLayer();
+    test.history.releaseLayer();
+    const card: PreviewViewState = { kind: 'point', at: { lat: 46, lon: 7 }, mode: 'card' };
+    test.history.holdLayer();
+    expect(test.history.write(state, 'push', true, card)).toBe(true);
+    test.history.traverse(-1);
+    expect(test.host.go).toHaveBeenCalledTimes(1);
+    test.deliver();
+    // The re-held entry, then the push taking it over, then the step back.
+    expect(test.entries).toHaveLength(2);
+    expect(test.entries[1]!.state).toEqual({ avView: card });
+    expect(test.host.go).toHaveBeenLastCalledWith(-1);
+  });
+
+  it('goes ahead after a second when the popstate never comes', () => {
+    vi.useFakeTimers();
+    try {
+      const test = browser();
+      test.history.holdLayer();
+      test.history.releaseLayer();
+      test.history.write(field, 'replace', true);
+      expect(test.host.replace).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(test.host.replace).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('steps an in-app Back over a held entry', () => {
+    const test = browser();
+    test.history.holdLayer();
+    test.history.traverse(-1);
+    expect(test.host.go).toHaveBeenLastCalledWith(-2);
+    test.deliver();
+    expect(test.kinds).toEqual(['view']);
+  });
+
+  it('steps back over a held entry it lands on with nothing open, and drops the mark on a cold load', () => {
+    const test = browser();
+    test.history.holdLayer();
+    test.history.releaseLayer();
+    test.deliver();
+    test.host.go(1); // Forward
+    test.deliver();
+    expect(test.kinds).toEqual(['swallow', 'stale', 'swallow']);
+    expect(test.index()).toBe(0);
+
+    const view = { avView: { kind: 'map' }, avLayer: true };
+    const replace = vi.fn();
+    createHistoryController({ pathname: () => '/', search: () => '?a=1', state: () => view, push: vi.fn(), replace }, false);
+    expect(replace).toHaveBeenCalledWith('/?a=1', { avView: { kind: 'map' }, avLayer: false });
+  });
+});

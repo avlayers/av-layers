@@ -134,7 +134,9 @@ describe('point wiring history', () => {
       },
       replace: (url, data) => {
         stack[index] = { search: new URL(url, 'https://preview.test').search, state: data };
-      }
+      },
+      // In-app steps go through the controller; one step is the browser's back().
+      go: delta => { if (delta === -1) back(); else go(delta); }
     }, false);
 
     const startup = createStartup(location.search, null, false);
