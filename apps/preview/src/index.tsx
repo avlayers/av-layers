@@ -24,19 +24,25 @@ if (!root) throw new Error('Missing element #app');
 
 let activeApp: PreviewApp | null = null;
 
-/** A start that failed (most often a chunk lost to a weak signal) says so with a way out; the cause goes to the console. */
+/**
+ * A start that failed (most often a chunk lost to a weak signal) says so with a way out; the cause goes to the console.
+ * A browser below `BROWSER_FLOOR` (vite.config.ts) is named instead, since no reload helps it.
+ */
 function showError(error: unknown): void {
   console.error(error);
-  const box = document.createElement('p'), reload = document.createElement('button');
+  const old = error instanceof BelowFloor, box = document.createElement('p'), reload = document.createElement('button');
   box.className = 'toast glass';
   box.dataset.tone = 'error';
   box.setAttribute('role', 'alert');
   reload.type = 'button';
   reload.textContent = 'Reload';
   reload.addEventListener('click', () => location.reload());
-  box.append("Couldn't load", reload);
+  box.append(old ? 'Browser too old' : "Couldn't load");
+  if (!old) box.append(reload);
   root!.append(box);
 }
+
+class BelowFloor extends Error {}
 
 // Discovery starts before the map bundle downloads; the forecast session consumes the handoff.
 // Read before the app rewrites the URL.
@@ -49,6 +55,8 @@ const loadRoutePlanner = () => import('./features/route/route-planner').then(({ 
 let routePlanner = params.has('route') ? loadRoutePlanner() : null;
 routePlanner?.catch(() => undefined);
 try {
+  // Safari 17.4's AbortSignal.any is on the first-forecast path: without it the forecast would read as unreachable.
+  if (typeof AbortSignal.any !== 'function') throw new BelowFloor('AbortSignal.any');
   const services = createServices();
   const model = initialModel(queryModel(params, offlineFixture));
   // A bare open under Auto asks for the model Auto showed at the stored view beside the catalog.
