@@ -1,5 +1,6 @@
 import { assessHour, checkedHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { localTimeFromMs } from '../timeline/day-scale';
+import { hazardGlyphs } from './hazard-items';
 import type { PointHour } from './point-session';
 
 /** The strip's local hours: 06 to 21, one cell each. */
@@ -95,7 +96,8 @@ export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly
       stepMs: frameStepMs(build.manifest, frame),
       stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
       unchecked: check !== 'clear',
-      ...(check === 'warning' ? { warning: true } : {})
+      ...(check === 'warning' ? { warning: true } : {}),
+      ...(assessed.status !== 'hazard' && (assessed.advisories.includes('storm-risk') || hazardGlyphs(assessed).includes('storm')) ? { storm: true } : {})
     };
   });
 }
