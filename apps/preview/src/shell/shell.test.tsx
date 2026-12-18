@@ -329,7 +329,7 @@ describe('sheets', () => {
     await flush();
     const sheet = host.querySelector<HTMLElement>('#help-sheet, .sh-sheet')!;
     expect(document.activeElement).toBe(sheet);
-    expect(sheet.hasAttribute('aria-modal')).toBe(false);
+    expect(sheet.getAttribute('aria-modal')).toBe('true');
     expect(stack.pressOutside(sheet.querySelector('h2'))).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
     stack.pressOutside(document.body);
@@ -340,9 +340,83 @@ describe('sheets', () => {
     expect(document.activeElement).toBe(opener);
     render(<KeySheet store={w.store} commands={w.as} onClose={onClose} />, host);
     await flush();
-    expect(stack.closeTop(null)).toBe(true);
+    host.querySelector<HTMLElement>('.sh-sheet-close')!.focus();
+    expect(stack.closeTop(document.activeElement)).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(opener);
     opener.remove(); controller.abort();
+  });
+
+  it('marks all four sheets modal and traps Tab and Shift+Tab inside the open sheet', async () => {
+    const w = world(), opener = document.createElement('button'), behind = document.createElement('button');
+    document.body.append(opener, behind);
+    const tab = (init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, ...init });
+      (document.activeElement ?? document.body).dispatchEvent(event);
+      return event;
+    };
+    const cases = [
+      ['#settings-sheet', () => <SettingsSheet store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />],
+      ['#layers-sheet', () => <LayersSheet store={w.store} commands={w.as} onClose={vi.fn()} onKey={vi.fn()} />],
+      ['#key-sheet', () => <KeySheet store={w.store} commands={w.as} onClose={vi.fn()} />],
+      ['#help-sheet', () => <HelpSheet onClose={vi.fn()} />]
+    ] as const;
+    for (const [selector, view] of cases) {
+      opener.focus();
+      render(view(), host);
+      await flush();
+      const sheet = host.querySelector<HTMLElement>(selector)!;
+      expect(sheet.getAttribute('role')).toBe('dialog');
+      expect(sheet.getAttribute('aria-modal')).toBe('true');
+      expect(sheet.getAttribute('aria-label')).toBeTruthy();
+      expect(document.activeElement).toBe(sheet);
+      render(null, host);
+    }
+
+    // Focus trap cycling in SettingsSheet (multiple controls + closed <details> summary as last tabbable).
+    opener.focus();
+    render(<SettingsSheet store={w.store} commands={w.as} onClose={vi.fn()} onHelp={vi.fn()} />, host);
+    await flush();
+    const sheet = host.querySelector<HTMLElement>('#settings-sheet')!;
+    const close = sheet.querySelector<HTMLElement>('.sh-sheet-close')!;
+    const summary = sheet.querySelector<HTMLElement>('details.more-about > summary')!;
+    const middle = sheet.querySelector<HTMLElement>('#units-metric')!;
+    // Tab from the dialog container focuses the first control; Shift+Tab wraps to the last.
+    expect(tab().defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(close);
+    expect(tab({ shiftKey: true }).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(summary);
+    // Tab from the last control wraps to the first.
+    expect(tab().defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(close);
+    // Middle controls leave native Tab order untouched; Ctrl+Tab is never trapped.
+    middle.focus();
+    expect(tab().defaultPrevented).toBe(false);
+    expect(tab({ shiftKey: true }).defaultPrevented).toBe(false);
+    close.focus();
+    expect(tab({ ctrlKey: true }).defaultPrevented).toBe(false);
+    // Focus outside the sheet is pulled back inside on Tab / Shift+Tab.
+    behind.focus();
+    expect(tab().defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(close);
+    behind.focus();
+    expect(tab({ shiftKey: true }).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(summary);
+    // Hidden controls (e.g. Help's coarse-pointer-hidden switch) are skipped at the boundary.
+    render(null, host);
+    opener.focus();
+    render(<HelpSheet onClose={vi.fn()} />, host);
+    await flush();
+    const helpSheet = host.querySelector<HTMLElement>('#help-sheet')!;
+    const helpClose = helpSheet.querySelector<HTMLElement>('.sh-sheet-close')!;
+    const helpSwitch = helpSheet.querySelector<HTMLElement>('.sh-help-keys')!;
+    helpSwitch.style.display = 'none';
+    expect(tab({ shiftKey: true }).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(helpClose);
+    expect(tab().defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(helpClose);
+    render(null, host);
+    opener.remove(); behind.remove();
   });
 
   it('says why a switch will draw nothing when it is turned on, and stays quiet when it is turned off', () => {

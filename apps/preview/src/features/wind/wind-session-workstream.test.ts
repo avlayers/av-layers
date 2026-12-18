@@ -208,7 +208,7 @@ it('reads horizon protection without scanning every prepared frame', async () =>
   f.build.manifest.mapFrameCount = frames.length;
   f.session.update();
   await run(20_000);
-  expect(f.session.ready.size).toBe(40);
+  expect(f.session.ready.size).toBe(32);
   for (const source of wind.sources) source.memoryCalls = 0;
   expect(f.session.horizonNumericRemaining).toBe(4096);
   expect(wind.sources.reduce((count, source) => count + source.memoryCalls, 0)).toBe(1);
@@ -808,7 +808,7 @@ it.each(['numeric', 'preparation'] as const)('continues the coarse horizon after
   expect(upgrade).toBeDefined();
   upgrade.reject!(new WindCapacityError(undefined, resource));
   await resolveHorizon();
-  expect(f.session.preparation).toMatchObject({ promised: 40, ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ promised: 32, ready: 32, limited: false });
   expect(wind.sources.filter(source => source.request?.finerThan)).toHaveLength(1);
   if (resource === 'numeric') { f.cache.allocatedBytes--; f.cache.onRelease?.(); }
   else held.release();
@@ -831,7 +831,7 @@ it.each(['time', 'view', 'build', 'height'] as const)('cancels an upgrade on %s 
   expect(upgrade.disposed).toBeGreaterThan(0);
   upgrade.reject!(new WindCapacityError(undefined, 'numeric'));
   await resolveHorizon();
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
   expect(f.session.installed?.source).not.toBe(upgrade);
 });
 
@@ -864,7 +864,7 @@ it('cancels an upgrade preparation when the height changes and ignores its late 
   preparation.resolve(); await run(1000);
   expect(f.session.installed?.source).not.toBe(upgrade);
   expect(f.session.installed?.height).toBe(500);
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
 });
 
 it('cancels a parked viewport preparation before its late completion', async () => {
@@ -882,13 +882,13 @@ it('cancels a parked viewport preparation before its late completion', async () 
 it('trims historical heights under pressure while preserving every active-height frame', async () => {
   const { budget, f } = await settled();
   f.state.height = 500; f.session.heightChanged('surface'); await run(1000);
-  expect(budget.used).toBe(16000);
+  expect(budget.used).toBe(12800);
   f.state.height = 1000; f.session.heightChanged(500); await run(1000);
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
-  expect(wind.sources).toHaveLength(40);
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
+  expect(wind.sources).toHaveLength(32);
   expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
   expect([...f.session.ready.values()].every(heights => heights.has(1000))).toBe(true);
-  expect(budget.used).toBe(8000);
+  expect(budget.used).toBe(6400);
 });
 
 it('completes source disposal and unsubscription when clearing the field throws', async () => {
@@ -909,13 +909,13 @@ it('contains an async display failure, keeps healthy data and retries on the nex
   f.session.update(); await run(1000);
   expect(f.field.install).toHaveBeenCalledOnce();
   expect(f.session.installed).toBeNull();
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
-  expect(wind.sources).toHaveLength(40);
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
+  expect(wind.sources).toHaveLength(32);
   expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
   f.session.update();
   expect(f.field.install).toHaveBeenCalledTimes(2);
   expect(f.session.installed?.frame).toBe('f0');
-  expect(wind.sources).toHaveLength(40);
+  expect(wind.sources).toHaveLength(32);
 });
 
 it('contains a clear failure while an async selected frame replaces the installed frame', async () => {
@@ -928,8 +928,8 @@ it('contains a clear failure while an async selected frame replaces the installe
   await resolveHorizon();
   expect(f.field.install).toHaveBeenCalledOnce();
   expect(f.session.installed).toBeNull();
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
-  expect(wind.sources).toHaveLength(40);
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
+  expect(wind.sources).toHaveLength(32);
   expect(wind.sources.every(source => source.disposed === 0)).toBe(true);
   f.session.update();
   expect(f.field.install).toHaveBeenCalledTimes(2);
@@ -944,7 +944,7 @@ it('keeps an outgoing viewport source owned when clearing its graphics fails', a
   expect(() => f.session.update()).not.toThrow();
   await run(1000);
   expect(f.session.installed?.source).not.toBe(previous);
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
   f.session.destroy();
   expect(wind.sources.every(source => source.disposed > 0)).toBe(true);
   expect(budget.used).toBe(0);
@@ -958,7 +958,7 @@ it('installs an adopted upgrade when clearing the outgoing graphics fails', asyn
   f.field.clear.mockImplementationOnce(() => { throw new Error('GPU clear failed during upgrade'); });
   upgrade.resolve!('ready'); await run(0);
   expect(f.session.installed?.source).toBe(upgrade);
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
   f.session.destroy();
   expect(budget.used).toBe(0);
 });
@@ -976,7 +976,7 @@ it.each(['numeric', 'preparation'] as const)('retries %s admission when the firs
   expect(f.session.preparation.limited).toBe(false);
   expect(wind.sources.filter(source => source.frame === 'f0')).toHaveLength(2);
   await resolveHorizon();
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
   f.session.destroy();
   expect(budget.used).toBe(0);
 });
@@ -1007,10 +1007,10 @@ it.each(['height', 'raster'] as const)('contains a graphics clear failure during
   expect(change).not.toThrow();
   await run(1000);
   expect(f.session.installed).toBeNull();
-  expect(f.session.preparation).toMatchObject({ ready: 40, limited: false });
+  expect(f.session.preparation).toMatchObject({ ready: 32, limited: false });
   f.session.update();
   expect(f.session.installed).toMatchObject({ frame: f.state.selectedFrame, height: f.state.height });
-  expect(wind.sources).toHaveLength(40);
+  expect(wind.sources).toHaveLength(32);
   f.session.destroy(); expect(budget.used).toBe(0);
 });
 

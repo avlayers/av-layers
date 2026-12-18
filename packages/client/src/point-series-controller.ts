@@ -61,6 +61,12 @@ export class PointSeriesController {
     while (this.recent.length > RECENT_LOADERS) this.recent.shift()!.loader.dispose();
   }
 
+  /** The open or a retained loader for this build and point, for a reader that leaves its disposal here; null when none is held. */
+  held(build: PinnedBuild, point: GeoPoint): PointSeriesLoader | null {
+    const key = loaderKey(build, point);
+    return this.opened?.key === key ? this.opened.loader : this.recent.find(entry => entry.key === key)?.loader ?? null;
+  }
+
   /** Disposes retained loaders of any other build (or all of them for `null`); the open point is untouched. */
   retainBuild(buildId: string | null): void {
     for (const stale of this.recent.filter(entry => entry.context.build.manifest.buildId !== buildId)) stale.loader.dispose();

@@ -2,7 +2,7 @@
   [data-glide] :is(.map-readout, .map-reticle) { display: none; }
   [data-glide] .maplibregl-canvas { cursor: crosshair; }
   .app[data-glide] { --row-clearance: var(--dock-clearance, 128px); }
-  /* Each hour's bar says its clearance under a mouse. */
+  /* Each hour's bar says its clearance or hazard under a mouse. */
   [data-glide] .ck-cell { pointer-events: auto; }
   [data-glide] .ck-cell::after {
     content: ''; position: absolute; inset: 0;
@@ -11,6 +11,17 @@
   [data-glide] .ck-cell[data-short]::after {
     background: repeating-linear-gradient(120deg, var(--glide-hour) 0 3px, transparent 3px 6px);
   }
+  /* The launch's own forecast, in the reticle's cross-hatch: hazard hours cut from solid, storm hours drawn on a tint. Neither shows a reach colour. */
+  [data-glide] .ck-cell[data-hazard]::after {
+    background: repeating-linear-gradient(45deg, var(--av-surface) 0 1px, transparent 1px 4px),
+      repeating-linear-gradient(-45deg, var(--av-surface) 0 1px, transparent 1px 4px), var(--av-hazard);
+  }
+  [data-glide] .ck-cell[data-storm]::after {
+    background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px),
+      repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px),
+      color-mix(in srgb, var(--av-hazard) 18%, transparent);
+  }
+  [data-glide] .ck-cell[data-unchecked]::after { opacity: 0.58; }
   .glide-panel[aria-busy="true"] :is(.glide-reading > *, .glide-key .glide-row span, .glide-ramp i) { visibility: hidden; }
   .glide-panel {
     position: absolute; z-index: var(--av-z-chrome);

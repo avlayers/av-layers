@@ -190,20 +190,21 @@ describe('wind wiring horizon readiness and protected bytes', () => {
     expect([f.saved.mock.calls.length, f.writeUrl.mock.calls.length]).toEqual([1, 1]);
   });
 
-  it('keeps 40-frame protection on 4G and re-evaluates readiness when connection toggles', async () => {
+  it('keeps bounded intent protection on 4G and re-evaluates readiness when connection toggles', async () => {
     const connection = stubConnection({ saveData: false, effectiveType: '4g' });
     const { wiring, frames, raster } = harness();
     const intent = frameIntent(frames, frames[0]!, 1, [frames[12]!, frames[24]!], false);
+    const expectedCount = intent.frames.length;
     wiring.session.preferFrames(intent.frames, intent.near);
 
-    // Hold frames 2..39 in-flight so we can inspect intermediate 4G protection and toggle to Save-Data.
+    // Hold frames beyond the first two in-flight so we can inspect intermediate 4G protection and toggle to Save-Data.
     const releases = new Map<string, () => void>();
     wind.loadGate = frame => frame === frames[0] || frame === frames[1] ? null : new Promise<void>(resolve => { releases.set(frame, resolve); });
 
     wiring.session.update();
     await until(() => expect(wiring.readyFrames()?.size).toBe(2));
     await until(() => expect(releases.size).toBeGreaterThan(0));
-    // Under 4G, 38 frames are still missing so protectedBytes is non-zero and allReady has not settled.
+    // Under 4G, remaining intent frames are still missing so protectedBytes is non-zero and allReady has not settled.
     expect(wiring.protectedBytes()).toBeGreaterThan(0);
     expect(raster.refresh).not.toHaveBeenCalled();
 
@@ -214,12 +215,12 @@ describe('wind wiring horizon readiness and protected bytes', () => {
     await until(() => expect(raster.refresh).toHaveBeenCalledTimes(1));
     for (const release of releases.values()) release();
 
-    // Leaving Save-Data resumes full 40-frame warming and settles protectedBytes() once all 40 frames are ready.
+    // Leaving Save-Data resumes bounded intent warming and settles protectedBytes() once all intent frames are ready.
     wind.loadGate = null;
     connection.saveData = false;
     connection.dispatchEvent(new Event('change'));
     expect(wiring.protectedBytes()).toBeGreaterThan(0);
-    await until(() => expect(wiring.readyFrames()?.size).toBe(40));
+    await until(() => expect(wiring.readyFrames()?.size).toBe(expectedCount));
     await until(() => expect(wiring.protectedBytes()).toBe(0));
     await until(() => expect(raster.refresh).toHaveBeenCalledTimes(3));
   });

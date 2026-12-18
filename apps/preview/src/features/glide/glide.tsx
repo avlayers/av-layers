@@ -1,15 +1,15 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
-import { samePoint, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
-import { launchHours, markHours } from './glide-hours';
+import { samePoint, type GeoPoint, type PinnedBuild, type PointSeriesLoader, type UnitSystem } from '@av/client';
+import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
 import { GlidePanel } from './glide-panel';
 import { createReach } from './glide-reach';
 import { loadTerrain, maxRadiusM, radiusM } from './glide-terrain';
-import { type trace, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
+import { type GlideFlight, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
 import type { WindField } from './glide-wind';
 import './glide.css';
 
@@ -25,9 +25,11 @@ interface GlideHost {
   frame: ReadonlySignal<string | null>;
   groundTile: Parameters<typeof loadTerrain>[2];
   source: Parameters<typeof launchHours>[0];
+  /** The launch's point series, and a release for the caller's claim. Absent offline. */
+  series?(build: PinnedBuild, at: GeoPoint): { loader: PointSeriesLoader; release(): void };
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
-  plan?(flight: NonNullable<ReturnType<typeof trace>>, speedKmh: number, current: () => boolean): void;
+  plan?(flight: GlideFlight, speedKmh: number, current: () => boolean): void;
 }
 
 /** Own the pins, map layers and panel. The host owns navigation, sources and the clock. */
@@ -40,8 +42,8 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
   const mode = signal<Mode>('Forecast');
-  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0 });
-  const minArrival = signal(0);
+  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5, minArrival: 50 });
+  const minArrival = computed(() => settings.value.minArrival ?? 0);
   const spanM = signal(radiusM);
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
   const field = signal<WindField | null | undefined>(undefined);
@@ -113,7 +115,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const source = needsWind.value && hours.value, loaded = surface.value;
     const at = pinned.value && !dragging.value && target.value;
     if (!source || !loaded || !at) return;
-    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units, () => {
+    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, () => {
       const hour = frame.value, flow = wind.value;
       return hour && flow && flow.field === source.winds.get(hour) && !pending.value ? inspection.value : null;
     });
@@ -121,6 +123,21 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const stopHoursDispose = effect(() => {
     const current = hours.value;
     return () => current?.dispose();
+  });
+  // The launch's hour judgements mark the hour cells in either mode, pinned or not.
+  const judged = signal<ReadonlyMap<string, HourJudgement> | null>(null);
+  const stopJudged = effect(() => {
+    const run = active.value && build.value, at = launch.value;
+    judged.value = null;
+    if (!run || !options.series) return;
+    const controller = new AbortController(), { loader, release } = untracked(() => options.series!(run, at));
+    const judge = (series: Parameters<typeof judgeHours>[0]) => { if (!controller.signal.aborted) judged.value = judgeHours(series, run); };
+    loader.load('day', controller.signal, { onProgress: judge }).then(judge, () => {});
+    return () => { controller.abort(); release(); };
+  });
+  const stopPaint = effect(() => {
+    const source = hours.value;
+    return source ? paintHours(root, source, judged, minArrival, units) : undefined;
   });
 
   const solve = (flow: Wind | null | undefined) => {
@@ -171,7 +188,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (!at || !current) return null;
     const flow = needsWind.value ? wind.value : null;
     return inspectGlide(current.grid, current.reach, at, surface.value!.height,
-      flow?.field ? { ...settings.value, ...flow, field: flow.field } : undefined);
+      flow?.field ? { ...settings.value, ...flow, field: flow.field } : settings.value);
   });
   const stopPath = effect(() => {
     const hit = inspection.value;
@@ -323,7 +340,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const area = currentArea ?? lastArea;
     const hit = currentHit ?? (target.value ? lastHit : null);
     const props = {
-      mode: mode.value, units: units.value, settings: settings.value, minArrival: minArrival.value, at: dragging.value ?? launch.value,
+      mode: mode.value, units: units.value, settings: settings.value, at: dragging.value ?? launch.value,
       ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value || (!!area && !currentArea),
       area, hit, pinned: pinned.value
     };
@@ -333,7 +350,6 @@ export function installGlide(options: GlideHost, initial: Launch) {
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe}
       onForecast={options.forecast}
-      onMinimum={value => { minArrival.value = value; }}
       onRelease={() => { pinned.value = false; target.value = null; }}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
     const settled = scene.value, span = spanM.peek();
@@ -354,7 +370,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     map.off('move', overlay.separateLabels);
     map.off('resize', reveal);
     map.off('contextmenu', relocate);
-    for (const stop of [stopPanel, stopPath, stopDrawing, stopExpand, stopHours, background.stop, stopTerrain, stopLaunch, stopWind, stopHoursDispose]) stop();
+    for (const stop of [stopPanel, stopPath, stopDrawing, stopExpand, stopHours, stopPaint, stopJudged, background.stop, stopTerrain, stopLaunch, stopWind, stopHoursDispose]) stop();
     root.removeAttribute('data-glide');
     overlay.clear();
     overlay.launch(null);

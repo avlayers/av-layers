@@ -52,6 +52,8 @@ interface LiveParts {
   glide?: ReturnType<typeof import('./glide-wiring').createGlideWiring>;
   openGlide?: (at: GeoPoint & { readonly name?: string }, destination?: GeoPoint) => Promise<void>;
   clearAside?: () => void;
+  /** Starts the terrain fallback timer once the first forecast is requested, or reveals terrain at once when none can load. */
+  armTerrain?: (now?: boolean) => void;
   packs: PackWiring | null;
   channels: MapChannel[];
 }
@@ -97,6 +99,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     previousField: null as Field | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1,
+    /** Frames currently targeted by background warming; scopes the Clock readiness hairline. */
+    targetFrames: [] as readonly string[],
     outlook: null as OutlookView | null
   };
   const lifecycle = new AbortController();

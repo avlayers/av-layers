@@ -2,6 +2,7 @@ import { launchPack, packStates } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
+import { modelRunLabel } from '../controls/topbar-model';
 import { formatWind } from '../sites/site-search';
 import { pointLaunchHref, SaveStar } from './point-card';
 import { Ceiling, modelGround } from './point-widgets';
@@ -12,6 +13,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
   const forecast = store.view.forecast.value;
   const intent = store.view.intent.value;
   const launchHref = pointLaunchHref(point, forecast, intent);
+  const modelRun = point.full ? modelRunLabel(point.seriesBuild ?? (forecast.expired ? null : forecast.build)) : null;
   return (
     <section
       id="point-card"
@@ -48,6 +50,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       <details id="point-settings" class="point-settings pop point-info-tip">
         <summary id="point-info-trigger" class="point-info-trigger" aria-label="Point details" title={(point.detailLocation ?? point.location) || 'Point details'}>
           <span class="point-info-coords">{point.location}</span>
+          {modelRun ? <span class="point-info-model">{modelRun}</span> : null}
           <span class="point-info-glyph" aria-hidden="true">ⓘ</span>
         </summary>
         <div class="point-settings-body pop-body">

@@ -1,4 +1,4 @@
-import { boltLevel, STORM_WORD_FACTORS, stormWord, type HazardId, type HourAssessment, type StarFactor } from '@av/client';
+import { boltLevel, checkedHour, STORM_WORD_FACTORS, stormWord, type HazardId, type HourAssessment, type StarFactor } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
 
 const STORM_NEARBY = 'Storm nearby';
@@ -36,3 +36,10 @@ export function hazardItems(hour: Pick<HourAssessment, 'status' | 'limit' | 'haz
   return items;
 }
 export const hazardGlyphs = (hour: Pick<HourAssessment, 'status' | 'limit' | 'hazards' | 'advisories'>): GlyphId[] => hazardItems(hour).map(item => item.glyph);
+
+/** An hour's marks on the card, the Clock and Glide: a hazard to fly in, a storm the card shows, or short of a full check. */
+export function hourMarks(hour: HourAssessment) {
+  const check = checkedHour(hour);
+  return { warning: check === 'warning', unchecked: check !== 'clear',
+    storm: hour.status !== 'hazard' && (hour.advisories.includes('storm-risk') || hazardGlyphs(hour).includes('storm')) };
+}

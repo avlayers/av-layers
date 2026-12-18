@@ -103,6 +103,13 @@ function cycleHour(iso: string): string | null {
   return Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(11, 13)}Z` : null;
 }
 
+/** Compact model and run label for full-screen charts, e.g. `ICON-EU · 06Z`. */
+export function modelRunLabel(build: PinnedBuild | null): string | null {
+  if (!build) return null;
+  const name = modelLabel(build.manifest.model), z = cycleHour(runCycle(build.manifest));
+  return z ? `${name} · ${z}` : name;
+}
+
 /** Tooltip and popover run metadata distinguishing pinned vs latest and forcing vs build cycle. */
 export function modelRunInfo(build: PinnedBuild | null, pinned: boolean, late: boolean): ModelRunInfo | null {
   if (!build) return null;

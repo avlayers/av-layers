@@ -100,6 +100,21 @@ describe('Sounding scene', () => {
     expect(`${imperial.readAt(150)!.height} ${imperial.readAt(150)!.air}`).toMatch(/ ft -?\d+ °F$/);
     // The freezing line draws whatever the unit step.
     expect(imperial.svg).toContain('wg-sounding-freezing');
+    expect(draw(hours, 14, 'metric').svg).toContain('class="wg-sounding-label wg-sounding-unit">m MSL<');
+    expect(imperial.svg).toContain('class="wg-sounding-label wg-sounding-unit">ft MSL<');
+  });
+
+  it('omits altitude tick labels within 16 px of the plot top so they do not overlap the MSL unit header', () => {
+    const hours = scenario(SCENARIOS[0]!.id).hours.map(hour => ({
+      ...hour,
+      levels: hour.levels.filter(l => l.heightM !== null && l.heightM <= 4000)
+    }));
+    // At height 260 (top = 8), the 3,500 m tick sits at y <= top + 16 (24 px): its grid line draws, its label is omitted.
+    const { svg } = renderSounding({ hours, index: 14, width: 360, height: 260, system: 'metric', southern: false, theme: 'paper', daylight: null, label: 'Sat 14:00' });
+    const gridYs = [...svg.matchAll(/<path class="wg-grid" d="M40 ([\d.]+)H330"\/>/g)].map(m => Number(m[1]));
+    expect(Math.min(...gridYs)).toBeLessThanOrEqual(24);
+    expect(svg).not.toContain('class="wg-sounding-label">3,500<');
+    expect(svg).toContain('class="wg-sounding-label">3,000<');
   });
 
   it('hides air below a raised floor and draws an empty plot without levels', () => {
