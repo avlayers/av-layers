@@ -116,8 +116,9 @@ Live queue:
 3. **`apps/api` serves immutable builds**: live observations, nowcasts, and
    airspace use separate Workers or static assets and never mutate published
    builds, `?run=` links, or [offline packs](decisions/0006-service-worker.md).
-4. **Static terrain stays static**: time-invariant 90 m DEM properties live in
-   reusable `terrain/` assets or client shaders.
+4. **Static terrain stays static**: time-invariant 90 m DEM properties and the
+   ridge response tiles ([ADR 0009](decisions/0009-ridge-tiles-are-r2-objects.md))
+   live in reusable `terrain/` assets or client shaders.
 5. **Startup JS stays flat**: new diagnostics load as lazy chunks under
    [preview budgets](preview-performance.md) and
    [ADR 0002](decisions/0002-libraries-and-kept-infrastructure.md).
