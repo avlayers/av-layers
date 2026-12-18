@@ -11,6 +11,11 @@ export const svgText = (x: number, y: number, value: string, attrs = '') =>
 /** The grey hatch the charts draw where the model has no data. */
 export const missingDataPattern = (id: string) =>
   `<pattern id="${id}" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#a7a4c0"/><path d="M0 0L8 8M-2 6L2 10M6-2L10 2" stroke="#77758f" stroke-width="1"/></pattern>`;
+/** The moist-air dots and the FEW/SCT and BKN deck fills, as `${prefix}-moist`, `-cloud-sct` and `-cloud-bkn`. */
+export const cloudDeckPatterns = (prefix: string) =>
+  `<pattern id="${prefix}-moist" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".85" fill="currentColor" opacity=".45"/></pattern>` +
+  `<pattern id="${prefix}-cloud-sct" width="16" height="8" patternUnits="userSpaceOnUse"><rect x="1" y="1.4" width="6.2" height="2" rx="1" fill="#e2e8f0" fill-opacity=".38"/><rect x="9.2" y="5.1" width="5.4" height="2" rx="1" fill="#e2e8f0" fill-opacity=".32"/></pattern>` +
+  `<pattern id="${prefix}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>`;
 /** The height axis's header at right-aligned `x`: heights in MSL, then the Lift w* row's name and unit. */
 export const heightAxisHeader = (x: number, system: UnitSystem, peakNet = false) =>
   svgText(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +

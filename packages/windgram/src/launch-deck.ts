@@ -32,7 +32,7 @@ import { renderPointSeries } from './scalar-point.ts';
 import { renderSounding, soundingKeyMarkup, type SoundingReading } from './sounding.ts';
 import './styles/windgram-panel.css';
 import { findVisibleChartHourIndex, mountWindgram, type WindgramMount } from './windgram-dom.ts';
-import { renderWindgramKey } from './windgram-key.ts';
+import { renderWindgramKey, windgramKeyMarks } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
@@ -387,9 +387,10 @@ export function mountLaunchDeck(
       mountedView = view;
       mountedTheme = theme;
 
-      const nextWgKey = `${units}|${southern ? 'S' : 'N'}`;
+      const marks = { usesDsm, southernHemisphere: southern, storms, ...windgramKeyMarks(view) };
+      const nextWgKey = `${units}|${southern ? 'S' : 'N'}|${theme}|${marks.airspace}|${marks.noGo}|${marks.night}`;
       if (hosts.windgramKey && wgKeySig !== nextWgKey) {
-        hosts.windgramKey.innerHTML = renderWindgramKey(units, usesDsm, southern, storms);
+        hosts.windgramKey.innerHTML = renderWindgramKey(units, marks, theme);
         wgKeySig = nextWgKey;
       }
     }
