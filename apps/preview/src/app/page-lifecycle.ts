@@ -44,7 +44,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
     cleanup([
       () => ctx.forecastSession.dispose(), () => ctx.lifecycle.abort(),
       () => live.timeline?.destroy(), () => live.locationController?.dispose(),
-      () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.dispose(),
+      () => live.point?.clearAnchor?.(), () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.dispose(),
       () => live.wind?.session.destroy(), services.clearCaches,
       ...[...live.channels].reverse().map(channel => () => channel.destroy()),
       () => services.forecastScheduler.dispose(), () => live.map?.remove()
@@ -64,6 +64,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
         () => live.wind?.session.clear(), services.clearCaches, () => live.locationController?.reset(),
         () => {
           live.point?.marker.clear();
+          live.point?.clearAnchor?.();
           if (!pointInterrupted) return;
           try { live.point?.feature.suspend(); }
           finally { writer.point({ open: true, busy: false, status: 'Point failed: click again', card: null, failed: true }); }
@@ -86,6 +87,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
         freshness: '', runAge: ''
       });
       live.point?.marker.clear();
+      live.point?.clearAnchor?.();
       writer.point({ open: false });
       disposePermanently();
     }

@@ -1,5 +1,5 @@
 import {
-  pointCardValues, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  deriveTerrainM, pointCardValues, sampleFrameWindAtMsl, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
@@ -25,9 +25,12 @@ export interface PointCardState {
   readonly airspace: CardAirspace | null;
   /** Pressure levels for the selected hour, for `flightLevelM` in the airspace inspector. */
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
+  /** Loaded point series and its pinned build, for the day-wind ribbon and ambient curve. */
+  readonly series?: PointSeries | null;
+  readonly seriesBuild?: PinnedBuild | null;
 }
 export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean }
-const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, outside: false, hours: [], airspace: null };
+const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, series: null, seriesBuild: null };
 
 function isOutsideDomain(payload: PointSeries | undefined): boolean {
   return !!payload?.frames.length && payload.frames.every(frame => {
@@ -188,10 +191,23 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     }
     const aloft = readAloft(frame?.id);
     lastAloft = aloft;
-    const values = frame ? pointCardValues(frame, progress.context.build, aloft !== undefined ? { aloft } : undefined) : null, list = options.getAirspace?.();
+    let cardOpt: { readonly aloft: { readonly mps: number; readonly fromDeg: number } | null } | undefined =
+      aloft !== undefined ? { aloft } : undefined;
+    const modelGround = frame?.profile?.status === 'valid' ? frame.profile.modelTerrainM : null;
+    if (cardOpt === undefined && frame && modelGround !== null && Number.isFinite(modelGround)) {
+      const groundM = (payload.siteTerrain?.status === 'valid' ? payload.siteTerrain.elevationM : null)
+        ?? deriveTerrainM(frame, progress.context.build)
+        ?? options.getLaunchM?.()
+        ?? null;
+      if (groundM !== null && Number.isFinite(groundM) && groundM > modelGround) {
+        const crest = sampleFrameWindAtMsl(frame, groundM + 750, modelGround);
+        cardOpt = { aloft: crest ? { mps: crest.mps, fromDeg: crest.fromDeg ?? 0 } : null };
+      }
+    }
+    const values = frame ? pointCardValues(frame, progress.context.build, cardOpt) : null, list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
     const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
-    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels });
+    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels, series: payload, seriesBuild: progress.context.build });
   }
   function syncAloft(): void {
     if (!progress) return;

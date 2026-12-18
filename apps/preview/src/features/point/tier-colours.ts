@@ -3,9 +3,12 @@
  * inspection tile: wind by the barb speed tiers, climb by the Windgram's net-climb bands. Each comes with the ink
  * that reads on it.
  */
-import { climbBandForNet, KNOTS_PER_MPS, windBarbSpeedColor } from '@av/contracts/units';
+import { climbBandForNet, KNOTS_PER_MPS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 
 export interface Swatch { readonly bg: string; readonly ink: string }
+
+/** Red hazard fill swatch shared by `WindRose` and `PointWindRibbon`. */
+export const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
 
 const ink = (hex: string): string => {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -16,6 +19,18 @@ export const windSwatch = (speedMps: number | null): Swatch | null => {
   if (speedMps === null || !Number.isFinite(speedMps)) return null;
   const bg = windBarbSpeedColor(speedMps * KNOTS_PER_MPS);
   return { bg, ink: ink(bg) };
+};
+
+/** Stroke/fill stop colour for wind spline curves, aligned with `WIND_SPEED_KNOT_THRESHOLDS` (neutral slate for the white 12.5–17.5 kt tier). */
+export const windCurveColor = (speedMps: number | null, hazard: boolean): string => {
+  if (speedMps === null || !Number.isFinite(speedMps)) return 'var(--av-border)';
+  if (hazard) return 'var(--av-hazard)';
+  const kt = speedMps * KNOTS_PER_MPS;
+  if (kt < WIND_SPEED_KNOT_THRESHOLDS.greenMaxKt) return '#22c55e';
+  if (kt < WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt) return 'var(--av-text-muted)';
+  if (kt < WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt) return '#eab308';
+  if (kt < WIND_SPEED_KNOT_THRESHOLDS.redMaxKt) return '#ef4444';
+  return '#d946ef';
 };
 
 /** A net climb's colour: the Windgram's band for it; none at or below zero. */

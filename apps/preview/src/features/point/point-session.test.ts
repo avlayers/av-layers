@@ -223,6 +223,38 @@ describe('point card values', () => {
     session.dispose();
   });
 
+  it('samples protrusion-adjusted 750 m crest wind when siteTerrain rises above modelTerrainM and map aloft is unloaded', async () => {
+    const test = harness(), { build } = test.series.current!;
+    const cards: Array<{ values: { aloft?: { mps: number; fromDeg: number } | null } | null }> = [];
+    const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
+    test.series.load = async (_h, _f, view) => {
+      view.onProgress({
+        layers: [],
+        siteTerrain: { status: 'valid', elevationM: 900, interpolated: true, surfaceId: 'gfs-fine', surface: 'DSM', verticalDatum: 'EGM2008' },
+        frames: [{
+          id: 'f024', validTime, intervalStart, intervalEnd, layers: {},
+          profile: {
+            modelTerrainM: 500, surfacePressureHpa: 950, status: 'valid',
+            levels: [
+              { pressureHpa: 880, heightM: 1250, temperatureC: 10, dewPointC: 2, uWindMps: 0, vWindMps: -5, omegaPaS: null },
+              { pressureHpa: 830, heightM: 1650, temperatureC: 6, dewPointC: -2, uWindMps: 0, vWindMps: 11, omegaPaS: null }
+            ]
+          }
+        }]
+      }, 1, false);
+    };
+    const session = createPointSession({
+      ...test.options,
+      getExpanded: () => false,
+      idle: () => () => {},
+      getAloft: () => undefined,
+      publish: { ...test.options.publish, card: card => cards.push(card) }
+    });
+    await session.open({ lat: 40, lon: -100 });
+    expect(cards.at(-1)?.values?.aloft).toMatchObject({ mps: expect.closeTo(11, 6), fromDeg: expect.closeTo(180, 6) });
+    session.dispose();
+  });
+
   it('publishes outside: true on the card when every frame layer is outside-domain', async () => {
     const test = harness(), { build } = test.series.current!;
     const cards: Array<{ outside?: boolean }> = [];

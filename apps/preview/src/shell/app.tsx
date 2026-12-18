@@ -89,11 +89,72 @@ function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewC
   );
 }
 
+const staleStyles = new Set<HTMLLinkElement>();
+let styleRetry: Promise<void> | null = null;
+
+/** Retries any failed stylesheet links left by a prior chunk fetch before running `importer`. */
+async function importWithStyles<T>(importer: () => Promise<T>): Promise<T> {
+  const note = (event: Event) => { if (event.target instanceof HTMLLinkElement && event.target.rel === 'stylesheet') staleStyles.add(event.target); };
+  document.addEventListener('error', note, true);
+  try {
+    // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does, and concurrent callers wait for it.
+    while (styleRetry || staleStyles.size) {
+      styleRetry ??= (async () => {
+        const retrying = [...staleStyles];
+        staleStyles.clear();
+        const asked = await Promise.allSettled(retrying.filter(link => link.isConnected && !link.sheet).map(link => new Promise<void>((resolve, reject) => {
+          const copy = link.cloneNode() as HTMLLinkElement;
+          copy.addEventListener('load', () => resolve(), { once: true });
+          copy.addEventListener('error', () => { staleStyles.add(copy); reject(new Error('stylesheet')); }, { once: true });
+          link.replaceWith(copy);
+        })));
+        const lost = asked.find(result => result.status === 'rejected');
+        if (lost) throw lost.reason;
+      })().finally(() => { styleRetry = null; });
+      await styleRetry;
+    }
+    const loaded = await importer();
+    if (staleStyles.size) throw new Error('stylesheet');
+    return loaded;
+  } finally {
+    document.removeEventListener('error', note, true);
+  }
+}
+
+type WindRibbonView = typeof import('../features/point/point-wind-ribbon').PointWindRibbon;
+
+function usePointWindRibbon(pointOpen: boolean, wanted: boolean, onFail: () => void): WindRibbonView | null {
+  const [Ribbon, setRibbon] = useState<WindRibbonView | null>(null);
+  const pending = useRef<Promise<void> | null>(null);
+  const load = useCallback(() => pending.current ??= (async () => {
+    const PointWindRibbon = await importWithStyles(async () => (await import('../features/point/point-wind-ribbon')).PointWindRibbon);
+    setRibbon(() => PointWindRibbon);
+  })().catch(error => { pending.current = null; throw error; }), []);
+  useEffect(() => {
+    if (pointOpen && !Ribbon && !constrainedNetwork()) void load().catch(() => {});
+  }, [pointOpen, Ribbon, load]);
+  const waiting = wanted && !Ribbon;
+  useEffect(() => {
+    if (!waiting) return;
+    let live = true;
+    void load().catch(() => { if (live) onFail(); });
+    return () => { live = false; };
+  }, [waiting, load, onFail]);
+  return Ribbon;
+}
+
 /** The Place sheet: the point card as the glance and its Windgram, Sounding, Meteogram and Models as the charts, on one surface above the Clock. */
 function PlaceSheet({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, intent = store.view.intent.value;
   const grip = useRef<{ y: number; id: number } | null>(null), dragged = useRef(false);
   const toggle = () => { if (point.expanded) commands.collapsePoint?.(); else commands.pointAction('windgram'); };
+  const ribbonWanted = Boolean(point.open && point.windOpen && !point.expanded && !point.failed && !point.outside);
+  const onRibbonFail = useCallback(() => {
+    commands.togglePointWind?.(false);
+    commands.hint("Couldn't load: try again");
+  }, [commands]);
+  const Ribbon = usePointWindRibbon(point.open, ribbonWanted, onRibbonFail);
+  const ribbonMounted = Boolean(Ribbon && ribbonWanted);
   return (
     <section class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
       <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
@@ -108,16 +169,19 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
           if (!start || start.id !== event.pointerId) return;
           const dy = event.clientY - start.y;
           if (Math.abs(dy) < GRIP_PX) return;
-          // A drag up opens the charts; a drag down returns to the glance, and from the glance closes the place. The click that ends a drag is not a tap.
+          // A drag up opens the charts; a drag down returns to the glance, steps out of day wind, and from the glance closes the place.
           dragged.current = true;
           if (dy < 0) { if (!point.expanded) commands.pointAction('windgram'); }
-          else if (point.expanded) commands.collapsePoint?.(); else commands.closePoint();
+          else if (point.expanded) commands.collapsePoint?.();
+          else if (ribbonWanted && commands.togglePointWind) commands.togglePointWind(false);
+          else commands.closePoint();
         }}
         onPointerCancel={() => { grip.current = null; }}
         onClick={() => { if (dragged.current) dragged.current = false; else toggle(); }}>
         <i aria-hidden="true" />
       </button>
-      <PointCard store={store} commands={commands} />
+      <PointCard store={store} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} />
+      {ribbonMounted && Ribbon ? <Ribbon store={store} commands={commands} onClose={() => commands.togglePointWind?.(false)} /> : null}
       <PointPanel store={store} commands={commands} />
       <div class="sh-place-bar" hidden={!point.expanded}>
         <div id="windgram-bar" class="windgram-bar" />
@@ -136,32 +200,14 @@ type Sheets = Pick<typeof import('./sheets'), 'HelpSheet' | 'KeySheet' | 'Layers
  */
 function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sheets | null {
   const [sheets, setSheets] = useState<Sheets | null>(null);
-  const pending = useRef<Promise<void> | null>(null), stale = useRef<HTMLLinkElement[]>([]);
+  const pending = useRef<Promise<void> | null>(null);
   const load = useCallback(() => pending.current ??= (async () => {
-    const failed = new Set<HTMLLinkElement>();
-    const note = (event: Event) => { if (event.target instanceof HTMLLinkElement && event.target.rel === 'stylesheet') failed.add(event.target); };
-    document.addEventListener('error', note, true);
-    try {
-      // Vite's loader never asks again for a stylesheet whose request failed: a fresh copy of its link does, and the sheets wait for it.
-      const asked = await Promise.allSettled(stale.current.splice(0).filter(link => link.isConnected && !link.sheet).map(link => new Promise<void>((resolve, reject) => {
-        const copy = link.cloneNode() as HTMLLinkElement;
-        copy.addEventListener('load', () => resolve(), { once: true });
-        copy.addEventListener('error', () => reject(new Error('stylesheet')), { once: true });
-        link.replaceWith(copy);
-      })));
-      // Every copy has answered by now, so each one that failed is on record for the next tap.
-      const lost = asked.find(result => result.status === 'rejected');
-      if (lost) throw lost.reason;
+    const loaded = await importWithStyles(async () => {
       const { HelpSheet, KeySheet, LayersSheet, SettingsSheet } = await import('./sheets');
-      setSheets({ HelpSheet, KeySheet, LayersSheet, SettingsSheet });
-    } catch (error) {
-      pending.current = null;
-      stale.current = [...failed];
-      throw error;
-    } finally {
-      document.removeEventListener('error', note, true);
-    }
-  })(), []);
+      return { HelpSheet, KeySheet, LayersSheet, SettingsSheet };
+    });
+    setSheets(loaded);
+  })().catch(error => { pending.current = null; throw error; }), []);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = effect(() => {

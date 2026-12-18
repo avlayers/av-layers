@@ -222,6 +222,18 @@
   }
   .point-head-tools { margin-left: auto; }
   .point-summary-head { height: 36px; }
+  @media (max-height: 560px), (max-width: 400px) {
+    .sh-stack:has(:where(.pw-ribbon)) .sh-dock { display: none; }
+  }
+  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    .sh-bottom:has(:where(.pw-ribbon)) .sh-float { opacity: 0; visibility: hidden; }
+  }
+  @media (max-width: 760px) and (max-height: 560px) {
+    .sh-bottom:has(:where(.pw-ribbon)) :where(.sh-wind:not([data-open])) .sh-wind-more { height: 0; }
+    .sh-bottom:has(:where(.pw-ribbon)) .sh-grip { height: 10px; }
+    .sh-bottom:has(:where(.pw-ribbon)) .point-summary { min-height: 0; padding-bottom: 2px; }
+    .sh-bottom:has(:where(.pw-ribbon)) .ck-week { display: none; }
+  }
   /*
    * A wide screen keeps the card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
    * map, the dock and the thumbs' controls stay where they were. The sheet then holds only the charts, laid out unseen until they open.
@@ -231,7 +243,8 @@
       position: fixed; inset: 0 auto auto 0; width: 350px; min-height: 0; padding: 4px 8px 8px 12px; transform: var(--card-at, none);
     }
     .sh-place { order: -1; animation-name: sh-fade; }
-    .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; }
+    .sh-bottom[data-place="glance"] .sh-place { padding: 0; background: none; box-shadow: none; animation: none; pointer-events: none; }
+    .sh-bottom[data-place="glance"] .sh-place > :not([data-collapsed]) { pointer-events: auto; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
     .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
     /* Open search, Settings, Help and the full-screen Windgram take the top row: a notice stands under the model chip, beside the credits' button, unless glide has that corner. */

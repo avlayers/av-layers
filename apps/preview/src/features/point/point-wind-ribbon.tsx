@@ -1,0 +1,209 @@
+import './point-wind-ribbon.css';
+import { zoneDateKey } from '@av/client';
+import type { ComponentChildren } from 'preact';
+import { useMemo, useRef } from 'preact/hooks';
+import type { PreviewCommands } from '../../app/preview-commands';
+import type { PreviewStore } from '../../stores/app-store';
+import { Glyph } from '../../ui/glyphs';
+import type { Swatch } from './tier-colours';
+import { buildPointWindRibbonSeries, resolvePointWindRibbonView, type PointWindCell } from './point-wind-model';
+
+let nextUid = 0;
+const Col = ({ cell, children }: { readonly cell: PointWindCell; readonly children: ComponentChildren }) => (
+  <span class="pw-col" data-night={cell.night ? '' : undefined} data-selected={cell.selected ? '' : undefined} style={{ '--w': String(cell.weight) }}>
+    {children}
+  </span>
+);
+
+function pickCellFromPointer(colsHost: HTMLElement | null, cells: readonly PointWindCell[], clientX: number): string | null {
+  if (!colsHost || !cells.length) return null;
+  const box = colsHost.getBoundingClientRect();
+  if (box.width <= 0) return null;
+  const target = Math.min(0.9999, Math.max(0, (clientX - box.left) / box.width)) * cells.reduce((s, c) => s + c.weight, 0);
+  let acc = 0;
+  for (const cell of cells) { acc += cell.weight; if (target <= acc) return cell.id; }
+  return cells.at(-1)?.id ?? null;
+}
+
+const FlowArrow = ({ deg }: { readonly deg: number | null }) => (
+  <span class="pw-dir">
+    {deg === null ? '–' : (
+      <svg class="pw-arrow" width="10" height="10" viewBox="0 0 16 16" style={{ '--r': `${deg.toFixed(1)}deg` }}>
+        <path d="M8 13.8V3.6M8 3.2l-3.2 3.3M8 3.2l3.2 3.3" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    )}
+  </span>
+);
+
+const ValPill = ({ text, status, hazard, swatch, row }: {
+  readonly text: string; readonly status: string; readonly hazard: boolean; readonly swatch: Swatch | null; readonly row?: string;
+}) => (
+  <span
+    class="pw-val"
+    data-row={row}
+    data-wide={text.length >= 3 ? '' : undefined}
+    data-hatched={status !== 'valid' ? '' : undefined}
+    data-hazard={hazard ? '' : undefined}
+    data-status={status}
+    style={swatch ? { '--swatch-bg': swatch.bg, '--swatch-ink': swatch.ink } : undefined}
+  >
+    {text}
+  </span>
+);
+
+export function PointWindRibbon({ store, commands, onClose }: {
+  readonly store: PreviewStore;
+  readonly commands: PreviewCommands;
+  readonly onClose: () => void;
+}) {
+  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+  const uid = useMemo(() => `pwr-${++nextUid}`, []);
+  const colsRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<{ id: number; dirty: boolean; lastId: string | null } | null>(null);
+
+  const build = point.seriesBuild ?? forecast.build;
+  const fallbackMs = forecast.selectedFrame && build
+    ? Date.parse(build.manifest.frames.find(f => f.id === forecast.selectedFrame)?.validTime ?? '')
+    : NaN;
+  const selectedMs = point.validMs != null && Number.isFinite(point.validMs) ? point.validMs : (Number.isFinite(fallbackMs) ? fallbackMs : null);
+  const dayKey = selectedMs !== null ? zoneDateKey(selectedMs, forecast.timeZone) : '';
+
+  const seriesModel = useMemo(() => build && dayKey ? buildPointWindRibbonSeries({
+    series: point.series, build, dayKey, timeZone: forecast.timeZone, point: point.at,
+    windHeight: intent.windHeight, reference: intent.reference, units: intent.units,
+    loading: point.busy, elevationM: point.elevationM, site: point.site
+  }) : null, [point.series, build, dayKey, forecast.timeZone, point.at, intent.windHeight, intent.reference, intent.units, point.busy, point.elevationM, point.site]);
+
+  const model = useMemo(() => resolvePointWindRibbonView(seriesModel, {
+    selectedFrameId: forecast.selectedFrame, selectedMs, activeCard: point.card,
+    site: point.site, units: intent.units, windHeight: intent.windHeight, reference: intent.reference
+  }), [seriesModel, forecast.selectedFrame, selectedMs, point.card, point.site, intent.units, intent.windHeight, intent.reference]);
+
+  if (!model || !point.open || point.expanded || point.failed || point.outside) return null;
+
+  const scrubTo = (clientX: number) => {
+    const state = scrubRef.current;
+    const id = state ? pickCellFromPointer(colsRef.current, model.cells, clientX) : null;
+    if (!state || !id) return;
+    state.lastId = id;
+    if (id !== store.view.forecast.value.selectedFrame) { state.dirty = true; commands.selectFrameId(id, 'none'); }
+  };
+
+  const commitScrub = (pointerId?: number) => {
+    const state = scrubRef.current;
+    if (!state || (pointerId !== undefined && state.id !== pointerId)) return;
+    scrubRef.current = null;
+    if (state.dirty && state.lastId) commands.selectFrameId(state.lastId, 'replace');
+  };
+
+  const onTrackKeyDown = (event: KeyboardEvent) => {
+    const k = event.key, n = model.cells.length;
+    const step = k === 'ArrowRight' || k === 'ArrowUp' ? 1 : k === 'ArrowLeft' || k === 'ArrowDown' ? -1 : 0;
+    const idx = k === 'Home' ? 0 : k === 'End' ? n - 1 : step ? (model.selectedIndex >= 0 ? model.selectedIndex : (model.afterEnd ? n : -1)) + step : -1;
+    const target = idx >= 0 ? model.cells[idx] : undefined;
+    if (target) { event.preventDefault(); event.stopPropagation(); commands.selectFrameId(target.id, 'replace'); }
+  };
+
+  const disabled = !forecast.build || forecast.expired || forecast.mapFailed || forecast.pendingModel !== null;
+  const hiId = `${uid}-hi`, loId = `${uid}-lo`;
+
+  return (
+    <div id="point-wind-ribbon" class="pw-ribbon" data-mode={model.surfaceMode ? 'sfc' : 'sky'} role="region" aria-label="Day wind forecast" aria-busy={point.busy || undefined}>
+      <div class="pw-rail" role="group" aria-label="Wind height">
+        {model.rungs.map(rung => (
+          <button key={String(rung.height)} type="button" class="pw-rung" data-wind-rung={String(rung.height)} data-below={rung.belowTerrain ? '' : undefined}
+            disabled={disabled} aria-pressed={rung.active} aria-label={rung.ariaLabel} title={rung.ariaLabel}
+            onClick={() => { if (rung.height !== intent.windHeight) commands.setWind({ style: intent.windStyle, visible: intent.windVisible, paused: intent.windPaused, height: rung.height }); }}>
+            {rung.shortLabel}
+          </button>
+        ))}
+      </div>
+
+      <div class="pw-body">
+        <button type="button" class="point-close pw-close" aria-label="Close day wind" title="Close day wind" onClick={onClose}>
+          <Glyph id="close" width={10} height={10} />
+        </button>
+
+        <div class="pw-meta" aria-hidden="true">{model.metaLabel}</div>
+
+        <div class="pw-track" role="slider" tabIndex={0} aria-label="Day wind hour" aria-valuemin={0} aria-valuemax={Math.max(0, model.cells.length - 1)}
+          aria-valuenow={model.sliderNow} aria-valuetext={model.sliderText}
+          onPointerDown={event => {
+            if (event.button !== 0 || scrubRef.current) return;
+            scrubRef.current = { id: event.pointerId, dirty: false, lastId: null };
+            let captured = true;
+            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { captured = false; }
+            scrubTo(event.clientX);
+            if (!captured) commitScrub(event.pointerId);
+          }}
+          onPointerMove={event => {
+            if (scrubRef.current?.id !== event.pointerId) return;
+            if (!event.currentTarget.hasPointerCapture?.(event.pointerId) && (event.buttons & 1) === 0) { commitScrub(event.pointerId); return; }
+            scrubTo(event.clientX);
+          }}
+          onPointerUp={event => { commitScrub(event.pointerId); if (event.pointerType === 'mouse') event.currentTarget.blur(); }}
+          onPointerCancel={event => commitScrub(event.pointerId)}
+          onLostPointerCapture={event => commitScrub(event.pointerId)}
+          onKeyDown={onTrackKeyDown}>
+          {!model.surfaceMode ? (
+            <div class="pw-sky" aria-hidden="true">
+              <span class="pw-lead pw-sky-lead" title={model.skyTitle}><Glyph id="wind-aloft" width={12} height={12} /></span>
+              <div class="pw-cols">
+                {model.cells.map(cell => (
+                  <Col key={cell.id} cell={cell}>
+                    <FlowArrow deg={cell.skyFlowDeg} />
+                    <ValPill text={cell.skyText} status={cell.skyStatus} hazard={cell.skyHazard} swatch={cell.skySwatch} />
+                  </Col>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div class="pw-wave-wrap" aria-hidden="true">
+            <svg class="pw-wave" viewBox={`0 0 ${model.plotWidth} ${model.plotHeight}`} preserveAspectRatio="none">
+              <defs>
+                {([[hiId, model.hiStops], [loId, model.loStops]] as const).map(([id, stops]) => (
+                  <linearGradient key={id} id={id} gradientUnits="userSpaceOnUse" x2={model.plotWidth}>
+                    {stops.map((s, i) => <stop key={i} offset={s.offsetPct} stop-color={s.color} />)}
+                  </linearGradient>
+                ))}
+              </defs>
+              {model.nightBands.map((band, i) => <rect key={i} class="pw-night-band" x={band.x} y={0} width={band.width} height={model.plotHeight} rx={2} />)}
+              {model.hiSegments.map((seg, i) => <path key={`ha${i}`} d={seg.areaPath} fill={`url(#${hiId})`} fill-opacity={model.surfaceMode ? '0.18' : '0.38'} />)}
+              {model.loSegments.map((seg, i) => <path key={`la${i}`} d={seg.areaPath} fill={`url(#${loId})`} fill-opacity={model.surfaceMode ? '0.46' : '0.14'} />)}
+              {(model.surfaceMode ? model.hiSegments : model.loSegments).map((seg, i) => (
+                <path key={`dl${i}`} class={model.surfaceMode ? undefined : 'pw-ref-line'} d={seg.linePath} fill="none" stroke={model.surfaceMode ? `url(#${hiId})` : undefined} stroke-width={model.surfaceMode ? '1.35' : '1.2'} stroke-dasharray="2.5 2" />
+              ))}
+              {(model.surfaceMode ? model.loSegments : model.hiSegments).map((seg, i) => (
+                <path key={`ml${i}`} d={seg.linePath} fill="none" stroke={`url(#${model.surfaceMode ? loId : hiId})`} stroke-width="2.2" />
+              ))}
+              {model.playhead ? (
+                <>
+                  <line class="pw-playhead" x1={model.playhead.x} y1={1} x2={model.playhead.x} y2={model.plotHeight} stroke-width="1.8" />
+                  {model.playhead.y !== null ? <circle class="pw-playhead-dot" cx={model.playhead.x} cy={model.playhead.y} r="2.7" stroke-width="1.2" /> : null}
+                </>
+              ) : null}
+            </svg>
+          </div>
+
+          <div class="pw-grid" aria-hidden="true">
+            <span class="pw-lead">
+              <span title="Surface wind"><Glyph id="wind" width={12} height={12} /></span>
+              <span title="Surface gusts"><Glyph id="gust" width={12} height={12} /></span>
+            </span>
+            <div ref={colsRef} class="pw-cols">
+              {model.cells.map(cell => (
+                <Col key={cell.id} cell={cell}>
+                  <span class="pw-hr">{cell.showHourLabel ? cell.hourLabel : ''}</span>
+                  <FlowArrow deg={cell.sfcFlowDeg} />
+                  <ValPill row="sfc" text={cell.sfcText} status={cell.sfcStatus} hazard={cell.sfcHazard} swatch={cell.sfcSwatch} />
+                  <ValPill row="gust" text={cell.gustText} status={cell.gustStatus} hazard={cell.gustHazard} swatch={cell.gustSwatch} />
+                </Col>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

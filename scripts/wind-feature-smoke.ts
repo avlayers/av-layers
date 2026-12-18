@@ -337,7 +337,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(await marker.isVisible(), 'Selected point marker dot is not visible');
       assert(!(await windgramExpanded(page)), 'Windgram opened before its action was chosen');
       // The fixture's point series carries no 10 m wind, so the rose may read unavailable; it must still render.
-      await page.waitForFunction(() => !!document.querySelector('#point-summary .point-rose')?.getAttribute('aria-label'), undefined, { timeout: timeoutMs });
+      await page.waitForFunction(() => !!document.querySelector('#point-summary :is(.point-rose-btn, .point-rose)')?.getAttribute('aria-label'), undefined, { timeout: timeoutMs });
       // A second map click moves the point: one marker, card still open. It stays near the centre, inside every model's grid.
       await page.mouse.click(map.x + map.width / 2 + 80, map.y + map.height / 2 + 40);
       await summary.waitFor({ state: 'visible', timeout: timeoutMs });

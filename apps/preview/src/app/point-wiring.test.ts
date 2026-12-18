@@ -57,7 +57,11 @@ describe('point wiring history', () => {
     store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
 
     const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
-      load: () => Promise.resolve({ layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries),
+      load: (_horizon, _signal, options) => {
+        const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+        options?.onProgress?.(payload, payload.frames.length, false);
+        return Promise.resolve(payload);
+      },
       dispose() {}
     });
     const series = new PointSeriesController({ pointSeries: loader });
@@ -138,7 +142,11 @@ describe('point wiring history', () => {
     store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
 
     const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
-      load: () => Promise.resolve({ layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries),
+      load: (_horizon, _signal, options) => {
+        const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+        options?.onProgress?.(payload, payload.frames.length, false);
+        return Promise.resolve(payload);
+      },
       dispose() {}
     });
     const series = new PointSeriesController({ pointSeries: loader });
@@ -296,5 +304,149 @@ describe('point wiring history', () => {
     expect(go).toHaveBeenCalledWith(-2);
     expect(back).not.toHaveBeenCalled();
     point.close();
+  });
+
+  it('keeps day wind sticky across site taps and steps out of windOpen first on Escape/back()', async () => {
+    const build = fixtureBuild();
+    const OTHER = { lat: 45.85, lon: 6.29 };
+    const stack: { search: string; state: unknown }[] = [
+      { search: '?model=gfs&lat=45.8&lon=6.2&z=10', state: { avView: { kind: 'map' } } }
+    ];
+    let index = 0;
+    const location = {
+      get search() { return stack[index]!.search; },
+      set search(value: string) { stack[index]!.search = value; }
+    };
+    const roseFocus = vi.fn();
+    const roseBtn = { focus: roseFocus };
+    const ribbonEl = { contains: () => true };
+    const doc = {
+      querySelectorAll: () => [],
+      querySelector: (sel: string) => sel === '.point-rose-btn' ? roseBtn : null,
+      activeElement: { closest: (sel: string) => sel === '#point-wind-ribbon' ? ribbonEl : null },
+      body: null
+    };
+    vi.stubGlobal('window', { location, history: { get state() { return stack[index]!.state; }, get length() { return stack.length; }, back() {}, go() {} } });
+    vi.stubGlobal('document', doc);
+
+    const history = createHistoryController({
+      pathname: () => '/',
+      search: () => stack[index]!.search,
+      state: () => stack[index]!.state,
+      push: (url, data) => {
+        stack.splice(index + 1);
+        stack.push({ search: new URL(url, 'https://preview.test').search, state: data });
+        index = stack.length - 1;
+      },
+      replace: (url, data) => {
+        stack[index] = { search: new URL(url, 'https://preview.test').search, state: data };
+      }
+    }, false);
+
+    const startup = createStartup(location.search, null, false);
+    const store = createPreviewStore(startup.initial);
+    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+
+    const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+      load: (_horizon, _signal, options) => {
+        const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+        options?.onProgress?.(payload, payload.frames.length, false);
+        return Promise.resolve(payload);
+      },
+      dispose() {}
+    });
+    const series = new PointSeriesController({ pointSeries: loader });
+    const ops = {} as PreviewOps;
+    const live = {
+      point: null as unknown as ReturnType<typeof createPointWiring>,
+      map: { getCenter: () => ({ lat: 45.8, lng: 6.2 }), getZoom: () => 10, jumpTo() {}, easeTo() {} },
+      camera: { zoneReady: Promise.resolve() }
+    };
+    const ctx = {
+      store, startup, history, live,
+      state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+      aborted: () => false, mapFailed: () => false,
+      build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+      intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+      forecastSession: { load: vi.fn(), commitFrame() {} }
+    } as unknown as PreviewContext;
+    Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {} }, createUrlWiring(ctx, ops));
+
+    const body = { replaceChildren() {}, tabIndex: 0, focus() {} };
+    const root = {
+      ownerDocument: doc,
+      querySelector: (selector: string) => selector === '#point-body' ? body : selector === '.point-rose-btn' ? roseBtn : selector === '#point-wind-ribbon' ? ribbonEl : null,
+      querySelectorAll: () => []
+    } as unknown as HTMLElement;
+    const point = live.point = createPointWiring({
+      root, map: {} as never, store, series, build: ctx.build, selectedFrame: ctx.selectedFrame,
+      mapOffsetMinutes: () => 60, displayedFrame: ctx.selectedFrame, wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: at => ({ site: Math.abs(at.lat - LAUNCH.lat) < 1e-6 ? LAUNCH : null, saved: false }),
+      siteChanged: () => ops.writeUrl('replace'),
+      viewChanged: mode => ops.writeUrl(mode),
+      pointMoved: () => {}
+    });
+    onTestFinished(() => point.feature.dispose());
+    const commands = createCommands(ctx, ops);
+
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    expect(store.view.point.value.series).not.toBeNull();
+    expect(Boolean(store.view.point.value.windOpen)).toBe(false);
+
+    commands.togglePointWind!();
+    expect(store.view.point.value.windOpen).toBe(true);
+
+    // Sticky across point-to-point comparison taps and openSite search selections
+    await point.open(OTHER, 'card');
+    expect(store.view.point.value.windOpen).toBe(true);
+
+    commands.openSite({ ...LAUNCH, name: LAUNCH.name });
+    await ops.openPendingSite();
+    expect(store.view.point.value.open).toBe(true);
+    expect(store.view.point.value.windOpen).toBe(true);
+
+    // First Escape/back() closes day wind and restores focus to .point-rose-btn while keeping card open
+    point.back();
+    expect(store.view.point.value.windOpen).toBe(false);
+    expect(store.view.point.value.open).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(roseFocus).toHaveBeenCalledOnce();
+
+    // Expanding to full Windgram supersedes quick day wind so Escape collapses cleanly back to resting PointCard
+    commands.togglePointWind!(true);
+    expect(store.view.point.value.windOpen).toBe(true);
+    point.expand('windgram');
+    expect(store.view.point.value.expanded).toBe(true);
+    expect(store.view.point.value.windOpen).toBe(false);
+    point.back();
+    expect(store.view.point.value.expanded).toBe(false);
+    expect(store.view.point.value.windOpen).toBe(false);
+
+    // Reopen and verify point.close() resets windOpen
+    commands.togglePointWind!(true);
+    expect(store.view.point.value.windOpen).toBe(true);
+    point.close();
+    expect(store.view.point.value.open).toBe(false);
+    expect(store.view.point.value.windOpen).toBe(false);
+
+    // Under AUTO_MODEL_ID, openSite stores windOpen in pendingPointView without stranding windOpen on closed point
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+    commands.togglePointWind!(true);
+    store.writer.intent({ model: 'auto' });
+    commands.openSite({ ...OTHER, name: 'Other' });
+    expect(store.view.point.value.open).toBe(false);
+    expect(store.view.point.value.windOpen).toBe(false);
+    await ops.openPendingSite();
+    expect(store.view.point.value.open).toBe(true);
+    expect(store.view.point.value.windOpen).toBe(true);
+
+    // Direct Windgram ('windgram' mode, F key) closes immediately on back() even if windOpen was true
+    await point.open(OTHER, 'windgram');
+    expect(store.view.point.value.expanded).toBe(true);
+    point.back();
+    expect(store.view.point.value.open).toBe(false);
+    expect(store.view.point.value.windOpen).toBe(false);
   });
 });

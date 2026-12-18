@@ -1,0 +1,282 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import type { PointCardValues, PointSeries } from '@av/client';
+import { fixtureBuild } from '~tests/forecast-fixture';
+import type { PreviewCommands } from '../../app/preview-commands';
+import { createStartup } from '../../app/startup';
+import { App } from '../../shell/app';
+import { createPreviewStore } from '../../stores/app-store';
+import { PointCard } from './point-card';
+import { PointWindRibbon } from './point-wind-ribbon';
+
+function makeHourlyWorld() {
+  const frames = [14, 15, 16, 17, 18, 19].map(h => ({
+    id: `f${String(h).padStart(3, '0')}`,
+    validTime: `2026-07-15T${String(h).padStart(2, '0')}:00:00.000Z`,
+    intervalStart: `2026-07-15T${String(h - 1).padStart(2, '0')}:00:00.000Z`,
+    intervalEnd: `2026-07-15T${String(h).padStart(2, '0')}:00:00.000Z`
+  }));
+  const build = fixtureBuild({
+    cycle: '2026-07-15T12:00:00.000Z',
+    createdAt: '2026-07-15T12:00:01.000Z',
+    expiresAt: '2026-07-17T12:00:01.000Z',
+    frames
+  });
+  const cell = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: true, surfaceId: 'gfs-native' });
+  const series: PointSeries = {
+    layers: [],
+    siteTerrain: {
+      status: 'valid',
+      elevationM: 400,
+      interpolated: true,
+      surfaceId: 'gfs-fine',
+      surface: 'DSM',
+      verticalDatum: 'EGM2008'
+    },
+    frames: frames.map((f, idx) => {
+      // v < 0 = North wind (fromDeg = 0), blowing South!
+      const layers: Record<string, ReturnType<typeof cell>> = {
+        'wind-10m-u': cell(0),
+        'wind-10m-v': cell(-(4 + idx)),
+        'wind-gust-10m': cell(7 + idx),
+        'usable-lift-agl': cell(1100),
+        'usable-lift-msl': cell(1500)
+      };
+      return {
+        ...f,
+        layers,
+        profile: {
+          status: 'valid',
+          modelTerrainM: 400,
+          surfacePressureHpa: 965,
+          levels: [
+            { pressureHpa: 925, heightM: 650, temperatureC: 16, dewPointC: 6, uWindMps: 0, vWindMps: -(6 + idx), omegaPaS: null },
+            { pressureHpa: 850, heightM: 1150, temperatureC: 11, dewPointC: 3, uWindMps: 0, vWindMps: -(8 + idx), omegaPaS: null },
+            { pressureHpa: 780, heightM: 1900, temperatureC: 5, dewPointC: -2, uWindMps: 0, vWindMps: -(10 + idx), omegaPaS: null }
+          ]
+        }
+      };
+    })
+  };
+
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const selected = frames[2]!;
+  store.writer.forecast({
+    build,
+    selectedFrame: selected.id,
+    timeZone: 'America/Denver',
+    mapReady: true
+  });
+  store.writer.intent({
+    units: 'imperial',
+    reference: 'agl',
+    windHeight: 750,
+    windVisible: true,
+    windStyle: 'hybrid',
+    windPaused: false
+  });
+  const card: PointCardValues = {
+    windMps: 6,
+    windFromDeg: 0,
+    gustMps: 9,
+    launchGustKmh: 32.4,
+    gustWindowH: 1,
+    liftMslM: 1500,
+    liftAglM: 1100,
+    cloudBase: false,
+    noLift: false,
+    climbMps: 2.1,
+    sheared: false,
+    modelGroundM: 400,
+    stars: null
+  };
+  store.writer.point({
+    open: true,
+    expanded: false,
+    windOpen: false,
+    at: { lat: 40, lon: -105 },
+    location: 'Lookout',
+    elevationM: 400,
+    validMs: Date.parse(selected.validTime),
+    card,
+    series,
+    seriesBuild: build
+  });
+
+  const commands = {
+    setWind: vi.fn((next: { height: 'surface' | 'lift' | number }) => store.writer.intent({ windHeight: next.height })),
+    selectFrameId: vi.fn((id: string, _mode?: 'none' | 'push' | 'replace') => {
+      const f = frames.find(item => item.id === id);
+      if (f) {
+        store.writer.forecast({ selectedFrame: f.id });
+        store.writer.point({ validMs: Date.parse(f.validTime) });
+      }
+    }),
+    togglePointWind: vi.fn((open?: boolean) => {
+      store.writer.point({ windOpen: open ?? !store.view.point.value.windOpen });
+    }),
+    pointAction: vi.fn(),
+    collapsePoint: vi.fn(),
+    closePoint: vi.fn(),
+    selectReference: vi.fn(),
+    toggleSaved: vi.fn(),
+    retryPacks: vi.fn(),
+    renameSaved: vi.fn(),
+    copyPointCoords: vi.fn(),
+    openSite: vi.fn(),
+    togglePacks: vi.fn(),
+    hint: vi.fn(),
+    pointElsewhere: () => null
+  };
+
+  return { store, commands, as: commands as unknown as PreviewCommands, frames };
+}
+
+let host: HTMLElement;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+});
+afterEach(() => {
+  render(null, host);
+  host.remove();
+});
+
+const pointer = (target: Element, type: string, init: Record<string, unknown> = {}) => {
+  const event = new Event(type, { bubbles: true });
+  Object.assign(event, { pointerType: 'touch', pointerId: 1, button: 0, buttons: 1, ...init });
+  target.dispatchEvent(event);
+};
+
+describe('PointCard + PointWindRibbon', () => {
+  it('renders Sky Strip above wave at 2.5k ft, non-interactive ellipsis header, and locks Surface Wind over Surface Gust rows', () => {
+    const w = makeHourlyWorld();
+    render(<PointCard store={w.store} commands={w.as} ribbonMounted={false} ribbonLoading={true} />, host);
+
+    expect(host.querySelector('.point-ambient-svg')).not.toBeNull();
+    const loadingBtn = host.querySelector<HTMLButtonElement>('.point-rose-btn')!;
+    // While lazy chunk loads, aria-expanded stays false and aria-busy is true (no dangling aria-controls!)
+    expect(loadingBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(loadingBtn.getAttribute('aria-busy')).toBe('true');
+    expect(loadingBtn.getAttribute('aria-controls')).toBeNull();
+
+    loadingBtn.click();
+    expect(w.commands.togglePointWind).toHaveBeenCalledOnce();
+
+    render(
+      <>
+        <PointCard store={w.store} commands={w.as} ribbonMounted={true} ribbonLoading={false} />
+        <PointWindRibbon store={w.store} commands={w.as} onClose={() => w.commands.togglePointWind(false)} />
+      </>,
+      host
+    );
+
+    const expandedBtn = host.querySelector<HTMLButtonElement>('.point-rose-btn')!;
+    expect(expandedBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(expandedBtn.getAttribute('aria-busy')).toBeNull();
+    expect(expandedBtn.getAttribute('aria-controls')).toBe('point-wind-ribbon');
+
+    // Ribbon opens at configured 750 m (2.5k ft) with Sky Strip above wave and locked Wind/Gust rows below
+    expect(host.querySelector('.pw-rung[aria-pressed="true"]')?.textContent).toBe('2.5k');
+    expect(host.querySelector('.pw-sky')).not.toBeNull();
+    const sfcValsBefore = [...host.querySelectorAll('.pw-val[data-row="sfc"]')].map(el => el.textContent);
+    const gustValsBefore = [...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent);
+    expect(sfcValsBefore).toHaveLength(6);
+    expect(gustValsBefore.every((g, i) => Number(g) > Number(sfcValsBefore[i]))).toBe(true);
+
+    // Non-interactive .pw-meta header carries altitude datum + units + gust support without stealing morning Sky Strip taps
+    const meta = host.querySelector<HTMLElement>('.pw-meta')!;
+    expect(meta.getAttribute('aria-hidden')).toBe('true');
+    expect(meta.textContent).toContain('2,500 ft AGL');
+    expect(meta.querySelector('button')).toBeNull();
+
+    // HTML span titles wrap both bottom lead glyphs for browser hover tooltips
+    const leadTitles = [...host.querySelectorAll('.pw-grid .pw-lead > span[title]')].map(el => el.getAttribute('title'));
+    expect(leadTitles).toEqual(['Surface wind', 'Surface gusts']);
+
+    // Verify North wind (fromDeg = 0) renders a North-pointing base SVG path rotated 180deg (pointing South/down)
+    const arrow = host.querySelector<SVGSVGElement>('.pw-grid .pw-arrow')!;
+    expect(arrow.getAttribute('style')).toContain('--r: 180.0deg');
+    expect(arrow.querySelector('path')?.getAttribute('d')).toMatch(/^M8 13\.8V3\.6/);
+
+    // Switching to SFC hides Sky Strip while keeping the exact same Surface Wind / Surface Gust bottom rows!
+    host.querySelector<HTMLButtonElement>('.pw-rung[data-wind-rung="surface"]')!.click();
+    expect(w.commands.setWind).toHaveBeenCalledWith({
+      style: 'hybrid',
+      visible: true,
+      paused: false,
+      height: 'surface'
+    });
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={() => w.commands.togglePointWind(false)} />, host);
+    expect(host.querySelector('.pw-sky')).toBeNull();
+    expect([...host.querySelectorAll('.pw-val[data-row="sfc"]')].map(el => el.textContent)).toEqual(sfcValsBefore);
+    expect([...host.querySelectorAll('.pw-val[data-row="gust"]')].map(el => el.textContent)).toEqual(gustValsBefore);
+  });
+
+  it('scrubs smoothly with history "none" during drag and commits "replace" once on pointer release', () => {
+    const w = makeHourlyWorld();
+    w.store.writer.point({ windOpen: true });
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={() => w.commands.togglePointWind(false)} />, host);
+
+    const slider = host.querySelector<HTMLElement>('.pw-track[role="slider"]')!;
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(w.commands.selectFrameId).toHaveBeenLastCalledWith('f017', 'replace');
+
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={() => w.commands.togglePointWind(false)} />, host);
+    const cols = host.querySelector<HTMLElement>('.pw-grid .pw-cols')!;
+    cols.getBoundingClientRect = () => ({ left: 100, right: 400, top: 0, bottom: 80, width: 300, height: 80, x: 100, y: 0, toJSON: () => ({}) });
+    slider.setPointerCapture = () => {};
+    slider.hasPointerCapture = () => true;
+    const blurSpy = vi.spyOn(slider, 'blur');
+
+    w.commands.selectFrameId.mockClear();
+    pointer(slider, 'pointerdown', { clientX: 120, pointerType: 'mouse' }); // f014
+    expect(w.commands.selectFrameId).toHaveBeenLastCalledWith('f014', 'none');
+
+    pointer(slider, 'pointermove', { clientX: 375, pointerType: 'mouse' }); // f019
+    expect(w.commands.selectFrameId).toHaveBeenLastCalledWith('f019', 'none');
+
+    pointer(slider, 'pointerup', { clientX: 375, pointerType: 'mouse', buttons: 0 });
+    expect(w.commands.selectFrameId).toHaveBeenLastCalledWith('f019', 'replace');
+    expect(blurSpy).toHaveBeenCalledOnce();
+
+    // When selected map hour sits before the 06..21 window (02:00 local = 08:00 UTC), ArrowRight enters cells[0] and ArrowLeft stays put
+    w.commands.selectFrameId.mockClear();
+    w.store.writer.forecast({ selectedFrame: 'night-early' });
+    w.store.writer.point({ validMs: Date.parse('2026-07-15T08:00:00.000Z') });
+    render(<PointWindRibbon store={w.store} commands={w.as} onClose={() => w.commands.togglePointWind(false)} />, host);
+    expect(slider.getAttribute('aria-valuetext')).toBe('02:00');
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(w.commands.selectFrameId).not.toHaveBeenCalled();
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(w.commands.selectFrameId).toHaveBeenLastCalledWith('f014', 'replace');
+  });
+
+  it('steps PlaceSheet grip down out of windOpen when active, and closes immediately when point failed', async () => {
+    const w = makeHourlyWorld();
+    w.store.writer.point({ failed: true, windOpen: true });
+    render(<App store={w.store} commands={w.as} />, host);
+
+    expect(host.querySelector('.point-rose-btn')).toBeNull();
+    const grip = host.querySelector<HTMLButtonElement>('.sh-grip')!;
+    grip.setPointerCapture = () => {};
+    // On a failed card, PlaceSheet omits the ribbon so first drag down closes point immediately
+    pointer(grip, 'pointerdown', { clientY: 500 });
+    pointer(grip, 'pointerup', { clientY: 560, buttons: 0 });
+    grip.click();
+    expect(w.commands.closePoint).toHaveBeenCalledOnce();
+
+    w.commands.closePoint.mockClear();
+    w.store.writer.point({ failed: false, windOpen: true });
+    render(<App store={w.store} commands={w.as} />, host);
+    await vi.waitFor(() => expect(host.querySelector('#point-wind-ribbon')).not.toBeNull());
+
+    // With ribbon mounted, first downward drag closes ribbon while keeping point card open
+    pointer(grip, 'pointerdown', { clientY: 500 });
+    pointer(grip, 'pointerup', { clientY: 560, buttons: 0 });
+    grip.click();
+    expect(w.commands.togglePointWind).toHaveBeenCalledWith(false);
+    expect(w.commands.closePoint).not.toHaveBeenCalled();
+  });
+});

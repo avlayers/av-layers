@@ -281,27 +281,37 @@ function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: 
   return null;
 }
 
-/**
- * Interpolates band-endpoint wind at `aglM` above `modelTerrainM` matching `bracketWindSpeed` in `native-fields.ts`:
- * anchors at `(modelTerrainM, wind10mU, wind10mV)`, skips levels within `minimumLevelAglM` of ground, and never bridges gaps.
- */
-function bracketProfileWindAtAgl(
-  profile: PointFrame['profile'],
-  aglM: number,
-  wind10mU: number | null,
-  wind10mV: number | null,
-): { mps: number; fromDeg: number | null } | null {
-  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
-  const ground = profile.modelTerrainM, target = ground + aglM;
-  if (!Number.isFinite(target) || target < ground) return null;
-  if (Math.abs(target - ground) < 1e-5) {
-    const w = windFromComponents(wind10mU, wind10mV);
-    return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+/** Bilinear 10 m wind (`wind-10m-u`/`v`) with `frame.derived` speed/direction fallback. */
+function surfaceWind10m(frame: PointFrame) {
+  const uRaw = validValue(frame, 'wind-10m-u'), vRaw = validValue(frame, 'wind-10m-v');
+  const sampled = windFromComponents(uRaw, vRaw), derived = frame.derived;
+  if (sampled.speedMps !== null) return { speedMps: sampled.speedMps, directionDeg: sampled.directionDeg, uMps: uRaw, vMps: vRaw };
+  const speedMps = derived?.wind10mSpeedMps ?? null, directionDeg = derived?.wind10mDirDeg ?? null;
+  if (speedMps === 0) return { speedMps: 0, directionDeg, uMps: 0, vMps: 0 };
+  if (speedMps !== null && Number.isFinite(speedMps)) {
+    const rad = directionDeg !== null && Number.isFinite(directionDeg) ? directionDeg * Math.PI / 180 : null;
+    return { speedMps, directionDeg, uMps: rad !== null ? -speedMps * Math.sin(rad) : null, vMps: rad !== null ? -speedMps * Math.cos(rad) : null };
   }
-  let prevZ = ground, prevU = wind10mU, prevV = wind10mV;
-  for (const level of profile.levels) {
-    if (level.heightM === null || !Number.isFinite(level.heightM)) return null;
-    if (level.heightM <= ground + NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM) continue;
+  return { speedMps: null, directionDeg: null, uMps: null, vMps: null };
+}
+
+function walkProfileWind(
+  levels: readonly NonNullable<PointFrame['profile']>['levels'][number][],
+  target: number,
+  minLevelMsl: number,
+  prevZ: number,
+  prevU: number | null,
+  prevV: number | null,
+  abortOnGap: boolean,
+): { readonly mps: number; readonly fromDeg: number | null } | null {
+  for (const level of levels) {
+    if (level.heightM === null || !Number.isFinite(level.heightM)) {
+      if (abortOnGap) return null;
+      prevU = null;
+      prevV = null;
+      continue;
+    }
+    if (level.heightM <= minLevelMsl) continue;
     if (level.heightM <= prevZ) return null;
     if (Math.abs(level.heightM - target) < 1e-5) {
       if (!hasProfileWind(level)) return null;
@@ -319,6 +329,46 @@ function bracketProfileWindAtAgl(
     prevV = level.vWindMps;
   }
   return null;
+}
+
+/**
+ * Interpolates wind at `targetMsl` from `frame.profile` and 10 m surface wind (`wind-10m-u`/`v` or `derived`),
+ * anchored at `min(modelTerrainM, groundM ?? modelTerrainM) + 10` and blocking interpolation across missing-height gaps.
+ */
+export function sampleFrameWindAtMsl(
+  frame: PointFrame,
+  targetMsl: number,
+  groundM?: number | null,
+): { readonly mps: number; readonly fromDeg: number | null } | null {
+  const profile = frame.profile;
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM) || !Number.isFinite(targetMsl)) return null;
+  const modelGround = profile.modelTerrainM;
+  const baseGround = groundM != null && Number.isFinite(groundM) ? Math.min(modelGround, groundM) : modelGround;
+  if (targetMsl < baseGround - 1e-5) return null;
+  const anchorZ = baseGround + 10;
+  const { speedMps, directionDeg, uMps: u10, vMps: v10 } = surfaceWind10m(frame);
+  if (targetMsl <= anchorZ + 1e-5) return speedMps !== null ? { mps: speedMps, fromDeg: directionDeg } : null;
+  return walkProfileWind(profile.levels, targetMsl, modelGround + 10, anchorZ, u10, v10, false);
+}
+
+/**
+ * Interpolates band-endpoint wind at `aglM` above `modelTerrainM` matching `bracketWindSpeed` in `native-fields.ts`:
+ * anchors at `(modelTerrainM, wind10mU, wind10mV)`, skips levels within `minimumLevelAglM` of ground, and never bridges gaps.
+ */
+function bracketProfileWindAtAgl(
+  profile: PointFrame['profile'],
+  aglM: number,
+  wind10mU: number | null,
+  wind10mV: number | null,
+): { readonly mps: number; readonly fromDeg: number | null } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
+  const ground = profile.modelTerrainM, target = ground + aglM;
+  if (!Number.isFinite(target) || target < ground) return null;
+  if (Math.abs(target - ground) < 1e-5) {
+    const w = windFromComponents(wind10mU, wind10mV);
+    return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg } : null;
+  }
+  return walkProfileWind(profile.levels, target, ground + NATIVE_DIAGNOSTIC_PARAMETERS.minimumLevelAglM, ground, wind10mU, wind10mV, true);
 }
 
 /** Picks the stronger band peak, breaking ties in favour of the lower height. */
@@ -383,14 +433,7 @@ export function pointCardValues(
   const precipWindowH = build && precipMmHr !== null ? precipWindowHours(build, frame) : null;
   const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
   // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
-  const u10 = read('wind-10m-u'), v10 = read('wind-10m-v');
-  const sampled = windFromComponents(u10, v10), derived = frame.derived;
-  const wind = sampled.speedMps !== null ? sampled
-    : derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? null }
-    : sampled;
-  const wind10mRad = wind.directionDeg !== null ? wind.directionDeg * Math.PI / 180 : null;
-  const wind10mU = sampled.speedMps !== null ? u10 : wind.speedMps === 0 ? 0 : wind.speedMps !== null && wind10mRad !== null ? -wind.speedMps * Math.sin(wind10mRad) : null;
-  const wind10mV = sampled.speedMps !== null ? v10 : wind.speedMps === 0 ? 0 : wind.speedMps !== null && wind10mRad !== null ? -wind.speedMps * Math.cos(wind10mRad) : null;
+  const wind = surfaceWind10m(frame);
   const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
   const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
@@ -400,14 +443,14 @@ export function pointCardValues(
   const ceilingAglM = ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM;
   // A ceiling at the ground (cloud base there) leaves no depth to climb in.
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
-  const thermalTopM = read('thermal-top-msl'), cloudLimitM = derived?.effectiveCloudLimitM ?? baseM;
+  const thermalTopM = read('thermal-top-msl'), cloudLimitM = frame.derived?.effectiveCloudLimitM ?? baseM;
   const hazardTopMsl = thermalTopM !== null
     ? (cloudLimitM !== null && Number.isFinite(cloudLimitM) ? Math.min(thermalTopM, cloudLimitM) : thermalTopM)
     : (ceiling?.m ?? null);
-  const bands = profileBandWinds(frame.profile, { ...wind, uMps: wind10mU, vMps: wind10mV }, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
+  const bands = profileBandWinds(frame.profile, wind, hazardTopMsl, Boolean(stars?.hazards.some(h => h.id === 'wind-aloft')));
   const gustMps = rawGustMps !== null && wind.speedMps !== null ? Math.max(rawGustMps, wind.speedMps) : rawGustMps;
   const climbMps = usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null;
-  const sheared = !noLift && shearedLift(climbMps, derived?.buoyancyShearRatio, precipMmHr);
+  const sheared = !noLift && shearedLift(climbMps, frame.derived?.buoyancyShearRatio, precipMmHr);
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
     launchGustKmh: rawGustMps !== null ? launchGustKmh(rawGustMps) : null,

@@ -4,7 +4,7 @@ import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '~tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, outsideCoverageLabel, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
+import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, outsideCoverageLabel, planViewportPrefetch, pointFrameView, pointSeriesSelection, sampleFrameWindAtMsl, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -804,4 +804,52 @@ it('flags sheared thermals on dry climbing hours and keeps displayed gust >= sus
   expect(weakClimb.climbMps).toBeGreaterThan(0);
   expect(weakClimb.climbMps).toBeLessThan(0.2);
   expect(weakClimb.sheared).toBeUndefined();
+});
+
+it('interpolates wind at MSL and AGL from 10 m anchor across valleys and blocks missing-level gaps', () => {
+  const frame0 = fixtureManifestV5().frames[0]!;
+  const cell = (value: number | null) => ({ value, status: value === null ? 'unavailable' as const : 'valid' as const, support: 0, interpolated: true, surfaceId: 'gfs-native' });
+  const level = (heightM: number | null, uWindMps: number | null, vWindMps: number | null, pressureHpa = 900) => ({
+    pressureHpa, heightM, temperatureC: 10, dewPointC: 2, uWindMps, vWindMps, omegaPaS: null
+  });
+  const valleyFrame = {
+    ...frame0,
+    layers: { 'wind-10m-u': cell(0), 'wind-10m-v': cell(4) },
+    profile: {
+      status: 'valid' as const,
+      modelTerrainM: 600,
+      surfacePressureHpa: 940,
+      levels: [
+        level(605, 0, 99, 939), // skipped: <= modelTerrainM + 10
+        level(810, 0, 12, 915),
+        level(1410, 0, 18, 855)
+      ]
+    }
+  };
+
+  // AGL above 600 m model terrain anchors 10 m wind at 610 m MSL: midpoint 710 m MSL (110 m AGL) = 8 m/s from S (180 deg).
+  const agl110 = sampleFrameWindAtMsl(valleyFrame, 710, 600);
+  expect(agl110?.mps).toBeCloseTo(8, 5);
+  expect(agl110?.fromDeg).toBeCloseTo(180, 5);
+
+  // Open-air valley MSL (460 m) above 300 m DEM floor (< 600 m donor terrain) interpolates smoothly from 310 m anchor (4 m/s) to 810 m (12 m/s).
+  const valleyMsl = sampleFrameWindAtMsl(valleyFrame, 460, 300);
+  expect(valleyMsl?.mps).toBeCloseTo(4 + ((460 - 310) / (810 - 310)) * 8, 5);
+  expect(sampleFrameWindAtMsl(valleyFrame, 290, 300)).toBeNull();
+  expect(sampleFrameWindAtMsl(valleyFrame, 2600, 600)).toBeNull();
+
+  // Missing wind or missing height blocks its own bracket while preserving valid adjacent brackets above it.
+  const gappedFrame = {
+    ...valleyFrame,
+    profile: {
+      ...valleyFrame.profile,
+      levels: [
+        level(null, 0, 8, 928),
+        level(810, 0, 12, 915),
+        level(1410, 0, 18, 855)
+      ]
+    }
+  };
+  expect(sampleFrameWindAtMsl(gappedFrame, 700, 600)).toBeNull();
+  expect(sampleFrameWindAtMsl(gappedFrame, 1110, 600)?.mps).toBeCloseTo(15, 5);
 });

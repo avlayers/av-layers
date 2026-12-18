@@ -61,7 +61,7 @@ export interface PreviewCommands {
   setPointViewMode?(mode: PointViewMode): void;
   selectFrame(index: number, history: 'none' | 'push' | 'replace'): void;
   /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */
-  selectFrameId(id: string, history: 'push' | 'replace'): void;
+  selectFrameId(id: string, history: 'none' | 'push' | 'replace'): void;
   locate(): void;
   /** Clears saved location fix, last camera view, and recent launches without touching offline packs. */
   clearLocationData(): void;
@@ -94,5 +94,7 @@ export interface PreviewCommands {
   collapsePoint?(): void;
   /** Fills the screen with the open Windgram, or returns it to its card. */
   togglePointFull(): void;
+  /** Opens or closes the day-wind ribbon for the active point. */
+  togglePointWind?(open?: boolean): void;
   refreshPointDiagnostics(): void;
 }

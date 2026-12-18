@@ -1,7 +1,7 @@
 import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { GeoPoint, PinnedBuild, PointCardValues, PointHorizon, UnitSystem } from '@av/client';
+import type { GeoPoint, PinnedBuild, PointCardValues, PointHorizon, PointSeries, UnitSystem } from '@av/client';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
@@ -118,6 +118,11 @@ interface PointView {
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
+  /** The day-wind ribbon is open for the active point. */
+  readonly windOpen?: boolean;
+  /** Loaded point series and its build, for the card's ambient curve and the day-wind ribbon. */
+  readonly series?: PointSeries | null;
+  readonly seriesBuild?: PinnedBuild | null;
 }
 
 interface LocationView {

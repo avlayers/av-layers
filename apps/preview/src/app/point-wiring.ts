@@ -95,7 +95,11 @@ export interface PointWiring {
   setFullPushed(pushed: boolean): void;
   /** Back from the Windgram to the card. */
   collapse(): void;
-  /** One level back: a full-screen Windgram to its card size, the Windgram to the card, the card (or a Windgram opened directly) to closed. */
+  /** Opens or closes the day-wind ribbon for the active point, syncing anchor and camera clearance. */
+  toggleWind?(open?: boolean): void;
+  /** Disconnects the desktop card anchor observer on suspend or disposal. */
+  clearAnchor?(): void;
+  /** One level back: a full-screen Windgram to its card size, the Windgram to the card, day wind to the card, the card (or a Windgram opened directly) to closed. */
   back(): void;
   close(): void;
   /** The open point when it is a launch or saved place, or null. */
@@ -321,8 +325,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, at: null, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null }); pinClock(); options.viewChanged?.('replace'); },
-      card: ({ values, validMs, failed, outside, hours, airspace, levels }) => writer.point({ card: values, validMs, failed, outside: outside ?? false, hours, airspace, levels }),
+      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, at: null, expanded: false, full: false, windOpen: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null, series: null, seriesBuild: null }); pinClock(); options.viewChanged?.('replace'); },
+      card: ({ values, validMs, failed, outside, hours, airspace, levels, series, seriesBuild }) => writer.point({ card: values, validMs, failed, outside: outside ?? false, hours, airspace, levels, series: series ?? null, seriesBuild: seriesBuild ?? null }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -356,7 +360,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   /** With no view named, the panel keeps the view it shows (a day pick, F). */
   const expand = (show?: PointPanelView): void => {
     if (!view.point.value.open) return;
-    const focusFollows = focusIn('#point-summary');
+    const focusFollows = focusIn('#point-summary') || focusIn('#point-wind-ribbon');
     // A Windgram not drawn yet opens in the Models view; a drawn one switches to it.
     const drawn = !!viewButton('models');
     if (show === 'models' && !drawn && compareView) comparing = true;
@@ -367,7 +371,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
     if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
     const wasExpanded = view.point.value.expanded ?? false;
-    writer.point({ expanded: true });
+    writer.point({ expanded: true, windOpen: false });
     if (!wasExpanded) expandedPushed = Boolean(options.viewChanged?.('push'));
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
@@ -402,14 +406,33 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const was = { direct, expanded: view.point.value.expanded ?? false };
     nextPush = openOptions?.push ?? true;
     direct = mode === 'windgram';
-    writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true });
+    writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true, windOpen: false });
     // An open that bails (no live build, a failed import) leaves the view as it was.
     const restore = () => { if (!feature.current && !feature.pending) { nextPush = true; direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
     return feature.open(point, opened).then(restore, error => { restore(); throw error; });
   }
 
+  const toggleWind = (open?: boolean): void => {
+    const cur = view.point.value;
+    if (!cur.open) return;
+    const next = open ?? !cur.windOpen;
+    if (Boolean(cur.windOpen) === next) return;
+    const focusFollows = !next && focusIn('#point-wind-ribbon');
+    writer.point({ windOpen: next });
+    const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
+    schedule(() => {
+      anchor.sync();
+      if (next && coords && !options.destroyed() && view.point.value.open && !view.point.value.expanded) {
+        easePointIntoClearView(map, root, coords);
+      }
+      if (focusFollows) root.querySelector<HTMLElement>('.point-rose-btn')?.focus();
+    });
+  };
+
   const wiring: PointWiring = {
     feature, marker, relabel, syncAirspace, site: () => linked, clockPoint: () => clockAt, openSession: () => session, expand, collapse,
+    toggleWind,
+    clearAnchor() { anchor.clear(); },
     cardPushed: () => cardPushed,
     expandedPushed: () => expandedPushed,
     fullPushed: () => fullPushed,
@@ -418,8 +441,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     back() {
-      if (view.point.value.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
-      else if (view.point.value.expanded && !direct) collapse();
+      const pt = view.point.value;
+      if (pt.full) { writer.point({ full: false }); options.viewChanged?.('replace'); }
+      else if (pt.expanded && !direct) collapse();
+      else if (!pt.expanded && pt.windOpen && !pt.failed && !pt.outside) toggleWind(false);
       else wiring.close();
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
@@ -430,7 +455,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       marker.clear(); anchor.clear();
       feature.close();
       // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
-      if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
+      if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #point-wind-ribbon, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
       options.onWindgramExit?.();
     },
     cancelEase() { ease = null; },
@@ -455,7 +480,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const refocus = focusIn('#point-body');
       stopComparing(); feature.suspend();
       if (refocus) pointBody()?.focus();
-      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, levels: undefined });
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, levels: undefined, series: null, seriesBuild: null });
     },
     buildChanged(build) {
       const at = held;

@@ -11,7 +11,7 @@ import { formatWind } from '../sites/site-search';
 import { dayStrip, STRIP_HOURS } from './day-strip';
 import { hazardItems } from './hazard-items';
 import type { PointHour } from './point-session';
-import { windSwatch, type Swatch } from './tier-colours';
+import { HAZARD_SWATCH, windSwatch, type Swatch } from './tier-colours';
 
 const COMPASS_WORDS: Record<string, string> = {
   N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
@@ -26,8 +26,6 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
-/** The dial's face once the launch gust puts launches off. */
-const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
 const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
 /** Short label for a gust's time support (`1h max`, `3h max`, or `instant`), or null when unknown. */
 export function gustWindowLabel(hours: number | null | undefined): string | null {
@@ -335,15 +333,28 @@ export function roseFit(values: PointCardValues | null, site: { wind?: number; w
 }
 
 /** The ground-wind dial with launch good/possible sectors around the rim. */
-export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
+export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel, expanded, loading, onToggle }: {
+  values: PointCardValues | null;
+  units: UnitSystem;
+  sectors?: number;
+  sectorsEstimated?: boolean;
+  hazard: boolean;
+  ariaLabel?: string;
+  expanded?: boolean;
+  loading?: boolean;
+  onToggle?: (() => void) | null;
+}) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null;
   const gust = values?.gustMps == null ? null : mps === null ? values.gustMps : Math.max(values.gustMps, mps);
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
   const { off, lee } = roseFit(values, { wind: sectors, windEstimated: sectorsEstimated });
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
-  return (
-    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
+  const interactive = Boolean(onToggle);
+  const svg = (
+    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="58" height="58"
+      role={interactive ? undefined : 'img'} aria-label={interactive ? undefined : label} aria-hidden={interactive ? 'true' : undefined}
+      style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
       </defs>
@@ -361,5 +372,21 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ari
       {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text>
         : gustWindow ? <text x="32" y={sectors && sectorLevel(sectors, 4) ? 70 : 62} class="rose-num rose-gust-window" font-size="7.5">{gustWindow}</text> : null}
     </svg>
+  );
+  if (!onToggle) return svg;
+  return (
+    <button
+      type="button"
+      class="point-rose-btn"
+      aria-expanded={expanded ? 'true' : 'false'}
+      aria-busy={loading || undefined}
+      aria-controls={expanded ? 'point-wind-ribbon' : undefined}
+      aria-label={`${label}. Day wind`}
+      title={expanded ? 'Hide day wind' : 'Show day wind'}
+      onClick={event => { event.stopPropagation(); onToggle(); }}
+    >
+      {svg}
+      <span class="point-rose-pip" aria-hidden="true"><Glyph id="wind" width={10} height={10} /></span>
+    </button>
   );
 }
