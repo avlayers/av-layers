@@ -1,4 +1,4 @@
-/* The thumb strip (thumb-switch.ts), loaded with it after the first forecast. */
+/* The thumb strip (thumb-switch.ts), loaded with it apart from the entry. */
 @layer shell {
   .sh-place-bar :is(.wg-views, .day-views) { touch-action: none; user-select: none; -webkit-touch-callout: none; }
   .thumb-strip {

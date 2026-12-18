@@ -12,7 +12,7 @@ const SLIDE_PX = 16;
 const HYSTERESIS_PX = 8;
 /** How far above or below the strip and pill the finger may stray before the strip dims to "no change". */
 const CANCEL_PX = 48;
-/** How long the strip stays after a lift, showing what was picked (shell.css holds it 300 ms, then fades it 150 ms). */
+/** How long the strip stays after a lift, showing what was picked (thumb-switch.css holds it 300 ms, then fades it 150 ms). */
 export const LINGER_MS = 450;
 /** How long after a lift the browser's own click is still dropped. */
 const DROP_MS = 400;
@@ -115,7 +115,7 @@ export function thumbSwitches(bar: HTMLElement, layer: HTMLElement): () => void 
       return { key: keyOf(button), button, el };
     });
     layer.append(strip);
-    // The pitch as laid out (offsets ignore the rise animation's scale): shell.css narrows segments on the smallest phones.
+    // The pitch as laid out (offsets ignore the rise animation's scale): thumb-switch.css narrows segments on the smallest phones.
     const pitch = segs[1]!.el.offsetLeft - segs[0]!.el.offsetLeft;
     const top = pill.top - GAP_PX - strip.offsetHeight;
     const left = placeStrip(xs[from]!, from, segs.length, pitch, sheet.left, sheet.right);

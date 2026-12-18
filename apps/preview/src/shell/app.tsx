@@ -156,12 +156,12 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
   const Ribbon = usePointWindRibbon(point.open, ribbonWanted, onRibbonFail);
   const ribbonMounted = Boolean(Ribbon && ribbonWanted);
   const bar = useRef<HTMLDivElement>(null), thumbLayer = useRef<HTMLDivElement>(null);
-  // The thumb strip loads apart from the first forecast; the pills are plain taps until it lands.
+  // The thumb strip loads apart from the entry, at mount; the pills are plain taps until it lands.
   useEffect(() => {
     let undo: (() => void) | undefined, live = true;
     void import('./thumb-switch').then(({ thumbSwitches }) => {
       if (live && bar.current && thumbLayer.current) undo = thumbSwitches(bar.current, thumbLayer.current);
-    });
+    }).catch(() => { /* no strip: the pills stay plain taps */ });
     return () => { live = false; undo?.(); };
   }, []);
   return (
