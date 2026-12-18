@@ -49,7 +49,9 @@ pnpm test apps/batch/src/split-grib
 - **Mirror & retries** ([acquire.ts](acquire.ts)): each object tries
   `mirrorUrlTemplates` (ECCC HPFX) once, decode included, before falling back to
   `urlTemplate` with retries and byte-range resume under one per-object
-  deadline. Connect failures wait 30 s outside the retry count. A session drops
+  deadline. Connect failures wait 30 s outside the retry count; a session that
+  has never connected to the primary host fails fast after 60 s instead of
+  waiting the 12 min object deadline. A session drops
   a mirror after 3 failed objects and > 20% failure rate. Cache keys, receipts,
   and run discovery use the primary URL.
 - `fetchConcurrency` caps in-flight reads per frame; JPEG 2000 decodes share the
