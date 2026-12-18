@@ -631,8 +631,41 @@ export function createPreviewApp(options: {
     map.on('move', () => clockStars.moved());
     map.on('moveend', () => clockStars.settled());
     // A load that could not reach the server tries again once the network is back or the page is shown again.
+    const retryDelays = [10_000, 30_000];
+    let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false;
+    const clearRetryTimer = (): void => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
+    const resetRetry = (): void => { clearRetryTimer(); failedKey = null; backoffIndex = 0; apiRetried = false; };
+    const canRetryNow = (): boolean => !signal.aborted && document.visibilityState === 'visible' && navigator.onLine !== false && overlay.retryable;
+    const retryOverlay = (): void => { services.mapCache.clearFailures(); overlay.retry(); live.sky?.retry(); };
+    // A stalled load never fires `online`; back off while the hour stays on screen, and retry once on the next live API response.
+    signal.addEventListener('abort', effect(() => {
+      const next = view.overlay.value, req = next.requested;
+      const key = req ? `${req.build.manifest.buildId}|${req.layer}|${req.frame}` : null;
+      if (next.replacementFailed && key && overlay.retryable) {
+        if (key !== failedKey) { resetRetry(); failedKey = key; }
+        if (retryTimer === null && backoffIndex < retryDelays.length) {
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!canRetryNow()) return;
+            backoffIndex++;
+            retryOverlay();
+          }, retryDelays[backoffIndex]!);
+        }
+      } else {
+        clearRetryTimer();
+        if (!key || key !== failedKey || (sameSelection(next.displayed, req) && next.quality === 'detail')) resetRetry();
+      }
+    }), { once: true });
+    const stopApiRetry = services.onApiSuccess(() => {
+      if (apiRetried || !canRetryNow()) return;
+      apiRetried = true;
+      clearRetryTimer();
+      retryOverlay();
+    });
+    signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      resetRetry();
       services.mapCache.clearFailures();
       ctx.forecastSession.retry();
       // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).

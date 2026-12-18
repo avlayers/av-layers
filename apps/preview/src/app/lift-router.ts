@@ -86,6 +86,8 @@ export class LiftRouter implements LiftSurface {
 
   /** The lift map's `retry`; the raster's tiles retry in MapLibre. */
   retry(): void { if (!this.hidden && this.target === 'lift') this.lift.retry(); }
+  /** True when the active lift surface failed on the network or a deadline and can retry automatically. */
+  get retryable(): boolean { return !this.hidden && this.target === 'lift' && this.lift.retryable; }
 
   isPrepared(build: PinnedBuild, layer: LayerId, frame: string): boolean {
     return this.surface(this.targetFor(build, layer, frame)).isPrepared(build, layer, frame);

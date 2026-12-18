@@ -343,6 +343,11 @@ export class LiftMapOverlay implements LiftSurface {
    */
   get lastFailure(): 'frame' | 'transient' | null { return this.replacementFailed ? this.failure ?? 'transient' : null; }
 
+  /** True when the selected hour failed on the network or a deadline and can retry automatically. */
+  get retryable(): boolean {
+    return !this.disposed && !this.held && !!this.requested && this.replacementFailed && this.failure === 'transient' && !this.selectedLimited && !this.hostFailed && !this.selectedLoad;
+  }
+
   /** Loads the selected hour again after a passing failure (network, timeout, memory): the app calls it once online or shown. */
   retry(): void {
     const selection = this.requested;
