@@ -1,5 +1,6 @@
 import '../point/point-card.css';
 import '../../ui/key.css';
+import './launch-page.css';
 import {
   ForecastClient,
   AUTO_MODEL_ID,

@@ -7,6 +7,13 @@ const COMPACT_VIEWPORTS = [
   { width: 320, height: 640 }
 ] as const;
 
+/** Chrome's 1.3 font scale and 200% zoom on a 412×660 phone, as CSS viewports (#1064). */
+const LARGE_TEXT_VIEWPORTS = [
+  { width: 317, height: 508 },
+  { width: 206, height: 330 }
+] as const;
+const TOP_CONTROLS = ['#route-button', '.model-selected', '#site-search-open', '.locate', '#settings-open'] as const;
+
 /** A 2-hour task (~40 km at 20 km/h) centered inside the synthetic offline fixture domain. */
 const COMPACT_ROUTE_POINTS = [
   { lat: 40, lon: -100 },
@@ -345,8 +352,51 @@ async function verifyViewport(browser: Browser, baseUrl: string, viewport: { wid
   }
 }
 
+/** Top controls that are shown but whose centre takes no tap, and whether `required` ones are all shown. */
+async function coveredTopControls(page: Page, required: readonly string[]): Promise<string[]> {
+  return page.evaluate(([selectors, needed]) => selectors.flatMap(selector => {
+    const control = document.querySelector(selector);
+    const box = control?.getBoundingClientRect();
+    if (!control || !box?.width || !control.checkVisibility({ visibilityProperty: true })) return needed.includes(selector) ? [`${selector} hidden`] : [];
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit && control.contains(hit) ? [] : [`${selector} under ${hit ? `${hit.tagName.toLowerCase()}.${hit.classList[0] ?? ''}` : 'nothing'}`];
+  }), [TOP_CONTROLS, required] as const);
+}
+
+/** Every top control shows and takes its tap on the map; with a place open the narrowest screen keeps Route and the model, and none is covered. */
+async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { width: number; height: number }, timeoutMs: number, pageErrors: string[]): Promise<void> {
+  const tag = `${viewport.width}x${viewport.height}`;
+  const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true, locale: 'en-GB' });
+  const page = await context.newPage();
+  page.on('pageerror', error => pageErrors.push(`[${tag}] ${error.message}`));
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    await page.locator('.ck-track').waitFor({ state: 'visible', timeout: timeoutMs });
+    await page.locator('#map-dock .sh-dock').waitFor({ state: 'visible', timeout: timeoutMs });
+    await settleFrames(page);
+    const map = await readSnapshot(page);
+    assertNoHorizontalOverflow(map, `${tag} map load`);
+    const idle = await coveredTopControls(page, TOP_CONTROLS);
+    assert(idle.length === 0, `${tag} map load: ${idle.join(', ')}`);
+    const mapBox = await page.locator('#map').boundingBox();
+    assert(mapBox !== null, `${tag}: #map has no layout box`);
+    // A tap while the map still loads opens nothing: tap again until the place opens.
+    const summary = page.locator('#point-summary');
+    for (const end = Date.now() + timeoutMs; !await summary.isVisible(); ) {
+      assert(Date.now() < end, `${tag}: no place opened`);
+      await page.touchscreen.tap(Math.round(mapBox.x + mapBox.width * 0.4), Math.round(mapBox.y + mapBox.height * 0.35));
+      await summary.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+    }
+    await page.waitForTimeout(500);
+    const place = await coveredTopControls(page, viewport.width < 300 ? TOP_CONTROLS.slice(0, 2) : TOP_CONTROLS);
+    assert(place.length === 0, `${tag} place open: ${place.join(', ')}`);
+  } finally {
+    await context.close();
+  }
+}
+
 /**
- * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) reusing the caller's
+ * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and large-text ones (317x508 and 206x330) reusing the caller's
  * browser and local fixture server.
  */
 export async function runCompactViewportSmoke(
@@ -356,10 +406,14 @@ export async function runCompactViewportSmoke(
   pageErrors: string[]
 ): Promise<CompactViewportCheck[]> {
   const checks: CompactViewportCheck[] = [];
-  for (const viewport of COMPACT_VIEWPORTS) {
-    const name = `${viewport.width}x${viewport.height} coarse-pointer compact viewport stays overflow-free across map, PointCard, SiteSearch and RoutePlanner`;
+  const runs = [
+    ...COMPACT_VIEWPORTS.map(viewport => ({ viewport, verify: verifyViewport, what: 'coarse-pointer compact viewport stays overflow-free across map, PointCard, SiteSearch and RoutePlanner' })),
+    ...LARGE_TEXT_VIEWPORTS.map(viewport => ({ viewport, verify: verifyLargeText, what: 'large text keeps Route, the model, Search, locate and Settings clear' }))
+  ];
+  for (const { viewport, verify, what } of runs) {
+    const name = `${viewport.width}x${viewport.height} ${what}`;
     try {
-      await verifyViewport(browser, baseUrl, viewport, timeoutMs, pageErrors);
+      await verify(browser, baseUrl, viewport, timeoutMs, pageErrors);
       checks.push({ name, status: 'pass' });
       console.log(`PASS ${name}`);
     } catch (error) {

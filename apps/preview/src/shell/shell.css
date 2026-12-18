@@ -22,7 +22,6 @@
   /* A wide screen's charts, or a sideways phone's sheet, are a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
   @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) { .sh-float { bottom: var(--av-clock-height); } }
   @media (min-width: 761px) { .sh-bottom[data-place="detail"] .distance-scale { visibility: hidden; } }
-  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .sh-bottom[data-place] .distance-scale { visibility: hidden; } }
   /* A small phone on its side has the dock where the scale would lie. */
   @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .distance-scale { display: none; } }
   /* The charts take the screen: the map's own controls step aside and return with the glance. */
@@ -229,17 +228,23 @@
   }
   .point-head-tools { margin-left: auto; }
   .point-summary-head { height: 36px; }
-  @media (max-height: 560px), (max-width: 400px) {
-    .sh-stack:has(:where(.pw-ribbon)) .sh-dock { display: none; }
+  /* Large text or zoom (#1064). A short upright phone or a screen under 300 px with a place open: the dock steps aside and the wind column folds to its switch, clear of Locate and Settings. */
+  @media (max-height: 560px) and (not (orientation: landscape)), (max-width: 299px) {
+    .sh-bottom[data-place] .sh-dock { display: none; }
+    .sh-bottom[data-place] .sh-wind-more { height: 0; }
   }
-  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .sh-bottom:has(:where(.pw-ribbon)) .sh-float { opacity: 0; visibility: hidden; }
+  /* Under 300 px the model fills the top row beside Route (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. */
+  @media (max-width: 299px) {
+    .model-selected { width: calc(100vw - 84px); gap: 4px; padding: 0 6px; }
+    .model-selected .model-emblem { display: none; }
+    .sh-wind:not([data-open]) .sh-wind-more { height: 0; }
+    .sh-dock { max-width: calc(100% - 40px); overflow-x: auto; scrollbar-width: none; }
+    .sh-fields, .sh-dock-btn { flex: none; }
   }
-  @media (max-width: 760px) and (max-height: 560px) {
-    .sh-bottom:has(:where(.pw-ribbon)) :where(.sh-wind:not([data-open])) .sh-wind-more { height: 0; }
-    .sh-bottom:has(:where(.pw-ribbon)) .sh-grip { height: 10px; }
-    .sh-bottom:has(:where(.pw-ribbon)) .point-summary { min-height: 0; padding-bottom: 2px; }
-    .sh-bottom:has(:where(.pw-ribbon)) .ck-week { display: none; }
+  /* Under 300 by 420 px the week folds as with the ribbon; with a place open the glance takes the screen under Route and the model, and the right column and the float row return with the map. */
+  @media (max-width: 299px) and (max-height: 420px) {
+    .sh-bottom .ck-week { display: none; }
+    .app:has(.sh-bottom[data-place]) .right-rail:not(:has([open], .site-search-panel)), .sh-bottom[data-place] .sh-float { visibility: hidden; }
   }
   /*
    * A wide screen keeps the card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
