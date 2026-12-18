@@ -3,10 +3,14 @@ import type { PinnedBuild } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { Window } from 'happy-dom';
 import { expect, it, vi } from 'vitest';
-import { launchHours, markHours } from './glide-hours';
+import { judgeHours, launchHours, markHours, paintHours } from './glide-hours';
+import { hourMarks } from '../point/hazard-items';
 import type { GlideTerrain } from './glide-terrain';
 import { inspectGlide } from './glide-view';
 import { solveGlide } from './glide-model';
+
+vi.mock('../point/hazard-items', () => ({ hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }], hourMarks: vi.fn() }));
+vi.mock('@av/client', async original => ({ ...await original<typeof import('@av/client')>(), assessHour: vi.fn(() => ({})) }));
 
 it.each(['network', 'worker start', 'worker error'])('restores a blank hour from the selected pin after a %s failure', async failure => {
   const win = new Window();
@@ -34,11 +38,13 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
   if (failure === 'worker error') hours.winds.set('b', {
     size: 3, stepM: 1500, east: new Float32Array(9), north: new Float32Array(9), levels: [100], maxWindMs: 0
   });
-  const at = grid.at(5), settings = { extraM: 100, ratio: 8, speedKmh: 36 };
+  const at = grid.at(5), settings = { extraM: 100, ratio: 8, speedKmh: 36, minArrival: 0 };
   const surface = { grid, height: () => 0, preview: () => null };
-  const hit = inspectGlide(grid, solveGlide({ ...grid, ...settings, eastMs: 0, northMs: 0 }), at, surface.height);
+  const hit = inspectGlide(grid, solveGlide({ ...grid, ...settings, eastMs: 0, northMs: 0 }), at, surface.height, settings);
   const selected = signal('a'), settled = signal<typeof hit | null>({ ...hit, flight: null, missing: 'Out of reach' });
-  const stop = markHours(root, hours, { at, surface, settings }, selected, signal(0), signal('metric'), () => settled.value);
+  const judged = signal(new Map(['a', 'b'].map(id => [id, { mark: null }])));
+  const unpaint = paintHours(root, hours, judged, signal(0), signal('metric'));
+  const stop = markHours(root, hours, { at, surface, settings }, selected, () => settled.value);
   try {
     await vi.advanceTimersByTimeAsync(250);
     if (failure === 'worker error') {
@@ -57,8 +63,10 @@ it.each(['network', 'worker start', 'worker error'])('restores a blank hour from
     expect(worker.postMessage).toHaveBeenCalledTimes(failure === 'worker start' ? 0 : failure === 'network' ? 1 : 2);
     settled.value = { ...hit, flight: null, missing: 'Wind gap' };
     expect(cell.style.getPropertyValue('--glide-hour')).toBe('');
+    if (failure !== 'worker start') expect(worker.postMessage).toHaveBeenCalledWith(expect.objectContaining({ minArrival: 0 }));
   } finally {
     stop?.();
+    unpaint?.();
     vi.useRealTimers();
     await win.happyDOM.close();
   }
@@ -130,7 +138,7 @@ it('ignores stale worker messages across hour transitions and after worker error
   hours.winds.set('c', field);
   const at = grid.at(5), settings = { extraM: 100, ratio: 8, speedKmh: 36 };
   const surface = { grid, height: () => 0, preview: () => null };
-  const stop = markHours(root, hours, { at, surface, settings }, signal('a'), signal(0), signal('metric'), () => null);
+  const stop = markHours(root, hours, { at, surface, settings }, signal('a'), () => null);
   try {
     await vi.advanceTimersByTimeAsync(250);
     // Worker is now solving 'b'. Capture its handler before completing 'b'.
@@ -155,3 +163,48 @@ it('ignores stale worker messages across hour transitions and after worker error
     await win.happyDOM.close();
   }
 });
+
+it('marks hazard, storm and unchecked hours from the launch forecast, pinned or not', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('MutationObserver', win.MutationObserver);
+  const ids = ['a', 'b', 'c', 'd'];
+  const root = document.createElement('div');
+  root.innerHTML = `<div class="ck-cells">${ids.map((_, i) => `<i class="ck-cell" data-index="${i}"></i>`).join('')}</div>`;
+  const build = { manifest: { frames: ids.map(id => ({ id })) } } as unknown as PinnedBuild;
+  for (const marks of [{ warning: true, unchecked: true }, { storm: true }, { unchecked: true }, {}]) {
+    vi.mocked(hourMarks).mockReturnValueOnce({ warning: false, storm: false, unchecked: false, ...marks });
+  }
+  const series = { layers: [], frames: ids.map(id => ({ id })) } as never;
+  const hours = launchHours(() => ({ load: vi.fn(), dispose: vi.fn() }) as unknown as WindDataSource, build, { lat: 0, lon: 0 });
+  const judged = signal<ReturnType<typeof judgeHours> | null>(judgeHours(series, build));
+  const cell = (id: string) => root.querySelector<HTMLElement>(`[data-index="${ids.indexOf(id)}"]`)!;
+  const stop = paintHours(root, hours, judged, signal(100), signal('metric'));
+  try {
+    // No pin: only the launch's own hazards show.
+    expect(cell('a').hasAttribute('data-hazard')).toBe(true);
+    expect(cell('a').title).toBe('Gusts');
+    expect(cell('b').hasAttribute('data-storm')).toBe(true);
+    expect(cell('b').title).toBe('Storm risk');
+    for (const id of ['c', 'd']) expect([...cell(id).attributes].map(a => a.name)).toEqual(['class', 'data-index']);
+    // A pin colours the other hours, dimmed where the launch's hour is unchecked.
+    for (const id of ids) hours.arrivals.set(id, 200);
+    hours.changed.value++;
+    expect(cell('a').style.getPropertyValue('--glide-hour')).toBe('');
+    expect(cell('b').style.getPropertyValue('--glide-hour')).toBe('');
+    expect(cell('c').hasAttribute('data-unchecked')).toBe(true);
+    expect(cell('d').hasAttribute('data-unchecked')).toBe(false);
+    expect(cell('d').style.getPropertyValue('--glide-hour')).not.toBe('');
+    expect(cell('d').title).toBe('200 m AGL');
+    // A failed or pending read leaves every hour unchecked.
+    judged.value = null;
+    expect(cell('a').hasAttribute('data-hazard')).toBe(false);
+    expect(ids.every(id => cell(id).hasAttribute('data-unchecked'))).toBe(true);
+    stop?.();
+    expect(ids.every(id => [...cell(id).attributes].length === 2)).toBe(true);
+  } finally {
+    stop?.();
+    await win.happyDOM.close();
+  }
+});
+

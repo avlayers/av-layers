@@ -3,7 +3,13 @@ import { METRES_PER_DEGREE } from '../map/mercator';
 import { glidePath, solveGlide } from './glide-model';
 import type { GlideTerrain } from './glide-terrain';
 import { formatClearance } from './glide-scale';
-import { footprint, inspectGlide, lowPoint, profilePoint, trace, tracePin, windAt } from './glide-view';
+import { footprint, inspectGlide, lowPoint, profilePoint, tracePin, windAt } from './glide-view';
+
+const still = { extraM: 10, ratio: 10, speedKmh: 36 };
+const trace = (grid: GlideTerrain, cells: Float32Array, at: Parameters<typeof tracePin>[2], height: Parameters<typeof tracePin>[3]) => {
+  const flight = tracePin(grid, cells, at, height, still);
+  return flight === 'Wind gap' ? null : flight;
+};
 
 function terrain(size: number): GlideTerrain {
   const edge = size - 1;
@@ -106,14 +112,14 @@ it('keeps ground speed to the exact pin and gives the same arrival for the hour 
   grid.index = () => 5;
   const input = { ...grid, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 };
   const reach = solveGlide(input), height = () => 515;
-  const pin = inspectGlide(grid, reach, at, height);
+  const pin = inspectGlide(grid, reach, at, height, still);
   const hourly = glidePath(solveGlide(input, 5), 5);
   expect(trace(grid, hourly, at, height)).toEqual(pin.flight);
   expect(pin.flight?.path.at(-1)).toMatchObject({ xy: [1.8, 1], ground: 515 });
   expect(pin.flight?.distance).toBeCloseTo(80);
   expect(pin.flight?.loss).toBeCloseTo(8);
   expect(pin.flight?.arrival).toBeCloseTo(77);
-  expect(inspectGlide(grid, reach, at, () => 593).flight).toBeNull();
+  expect(inspectGlide(grid, reach, at, () => 593, still).flight).toBeNull();
   expect(reach.arrival[5]).toBe(90);
 });
 
@@ -165,7 +171,7 @@ it('blocks a ridge or missing terrain between adjacent cells', () => {
   const grid = terrain(3), at = grid.at(5);
   const reach = solveGlide({ ...grid, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
   for (const peak of [595, NaN]) {
-    const hit = inspectGlide(grid, reach, at, p => p.lon === 1.5 ? peak : 500);
+    const hit = inspectGlide(grid, reach, at, p => p.lon === 1.5 ? peak : 500, still);
     expect(hit.flight).toBeNull();
     expect(hit.missing).toBe(Number.isNaN(peak) ? 'No terrain' : 'Out of reach');
   }
@@ -176,14 +182,14 @@ it('reads the terrain directly under longer steps and diagonal crossings at most
   grid.ground[7] = 681;
   grid.ground[6] = 670;
   const reach = solveGlide({ ...grid, extraM: 200, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
-  const flight = inspectGlide(grid, reach, grid.at(1), p => p.lat === 3 ? 650 : 500).flight!;
+  const flight = inspectGlide(grid, reach, grid.at(1), p => p.lat === 3 ? 650 : 500, still).flight!;
   expect(flight.path).toContainEqual(expect.objectContaining({ xy: [1.5, 3], ground: 650 }));
   expect(flight.distance).toBeCloseTo(100 * Math.sqrt(5));
   for (const [i, p] of flight.path.entries()) {
     expect(p.altitude).toBeCloseTo(700 - p.distance / 10);
     if (i) expect(p.distance - flight.path[i - 1]!.distance).toBeLessThanOrEqual(20);
   }
-  const diagonal = inspectGlide(grid, reach, grid.at(6), p => p.lat === 2.5 ? 635 : 500).flight!;
+  const diagonal = inspectGlide(grid, reach, grid.at(6), p => p.lat === 2.5 ? 635 : 500, still).flight!;
   expect(diagonal.path.find(p => p.ground === 635)?.distance).toBeCloseTo(50 * Math.SQRT2);
 });
 
@@ -192,7 +198,7 @@ it('string-pulls a multi-step open-air dogleg into a straight line with exact be
   const reach = solveGlide({ ...grid, extraM: 200, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
   const raw = glidePath(reach, 53);
   expect(raw.length / 2).toBeGreaterThan(2); // 16-direction Dijkstra needs at least 2 segments for (4, 1)
-  const flight = inspectGlide(grid, reach, grid.at(53), () => 500).flight!;
+  const flight = inspectGlide(grid, reach, grid.at(53), () => 500, still).flight!;
   const straightM = Math.hypot(4, 1) * grid.stepM;
   expect(flight.distance).toBeCloseTo(straightM, 3);
   expect(flight.loss).toBeCloseTo(straightM / 10, 3);
@@ -208,13 +214,13 @@ it('preserves terrain clearance and mandatory downhill slope departure when stri
   for (let i = 0; i < grid.ground.length; i++) grid.ground[i] = 1000 + (i % 9 - 4) * 40 * 0.3;
   const height = (p: { lon: number }) => 1000 + p.lon * METRES_PER_DEGREE * 0.3;
   const reach = solveGlide({ ...grid, extraM: 500, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
-  const uphill = inspectGlide(grid, reach, grid.at(43), height).flight!;
+  const uphill = inspectGlide(grid, reach, grid.at(43), height, still).flight!;
   // Must depart downhill (west, lon < 0) first rather than cutting uphill into the launch slope.
   expect(uphill.path[1]!.xy[0]).toBeLessThan(0);
 
   // Flying downhill into the valley at (dx=-4, dy=+1) smooths cleanly into a straight line.
   const downhillGrid = { ...grid, index: () => 45 }; // (0, 5) => dx=-4, dy=+1
-  const downhill = inspectGlide(downhillGrid, reach, downhillGrid.at(45), height).flight!;
+  const downhill = inspectGlide(downhillGrid, reach, downhillGrid.at(45), height, still).flight!;
   expect(downhill.distance).toBeCloseTo(Math.hypot(4, 1) * 40, 3);
 });
 
@@ -260,3 +266,23 @@ it('detects a vertical NaN wind-gap layer crossed during a steep terrain drop', 
   expect(inspectGlide(grid, reach, grid.at(41), height, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
   expect(tracePin(grid, glidePath(reach, 41), grid.at(41), height, air)).toBe('Wind gap');
 });
+
+it('keeps the clearance past the ramp over the terrain the pin trace crosses, but not on the final step', () => {
+  // 31 cells 100 m apart: from 300 m over flat ground the straight line is at 180 m, 1,200 m out.
+  const grid = terrain(31);
+  grid.ground.fill(0);
+  const launch = grid.ground.length >> 1, pin = launch + 14;
+  const reach = solveGlide({ ...grid, extraM: 300, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0, minArrival: 0 });
+  const ridge = (top: number, at = 27) => (p: { lon: number }) => Math.abs(p.lon - at) <= 0.25 ? top : 0;
+  const flight = (top: number, at?: number) => trace(grid, glidePath(reach, pin), grid.at(pin), ridge(top, at));
+  expect(flight(170)).toBeNull();
+  expect(flight(125)?.arrival).toBeCloseTo(160);
+  // A 20 m pass 200 m out is inside the ramp, so it flies and shows as the low point.
+  const low = flight(260, 17)!;
+  expect(lowPoint(low.path)?.distance).toBeCloseTo(220);
+  // The last grid step is the approach to the pin: Min arrival judges it.
+  expect(flight(150, 29)?.arrival).toBeCloseTo(10);
+  expect(flight(150, 28.5)?.arrival).toBeCloseTo(160);
+  expect(flight(150, 27.75)).toBeNull();
+});
+

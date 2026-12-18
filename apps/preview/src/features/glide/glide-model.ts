@@ -1,6 +1,8 @@
 import { sampleWind, type WindField } from './glide-wind';
 
 const departureM = 80;
+/** Metres of clearance required per metre of height lost since launch, until the full clearance. */
+const RAMP = 0.5;
 
 export interface Settings {
   /** Height above the centre cell. */
@@ -8,6 +10,13 @@ export interface Settings {
   ratio: number;
   speedKmh: number;
   extraSinkMs?: number;
+  /** Least arrival in m AGL. Also sets the clearance over the terrain flown over. */
+  minArrival?: number;
+}
+
+/** Least height above the terrain flown over, in m, after losing `lossM` since launch. */
+export function clearanceM(minArrival: number, lossM: number) {
+  return Math.min(Math.max(50, minArrival), RAMP * lossM);
 }
 
 export function sinkMs(settings: Settings) {
@@ -33,7 +42,7 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
   const arrival = new Float32Array(ground.length).fill(NaN);
   const parent = new Int32Array(ground.length).fill(-1);
   const result: { arrival: Float32Array; parent: Int32Array; missingWind?: boolean } = { arrival, parent };
-  const start = ground.length >> 1, startM = ground[start] + extraM;
+  const start = ground.length >> 1, startM = ground[start] + extraM, min = input.minArrival ?? 0;
   if (!Number.isFinite(startM)) return result;
 
   const speed = input.speedKmh / 3.6, wind = { eastMs: 0, northMs: 0 };
@@ -67,6 +76,8 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
       }
       arrival[from] = agl;
       if (from === stopAt) return result;
+      // Only a cell with the clearance is flown over. The need grows with loss, so the least-loss label decides exactly.
+      if (!(agl >= clearanceM(min, current))) continue;
       const leaving = from === start || (stepM < departureM && parent[from] === start &&
         Math.hypot(x - (size >> 1), Math.floor(from / size) - (size >> 1)) * stepM < departureM);
       for (const move of leaving ? departures : moves) {
@@ -77,8 +88,8 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
         const next = current + drop;
         // Keep the first path when identical tracks in a different order differ only by rounding.
         if (next >= loss[to] - 1e-8 || !(startM - next > ground[to])) continue;
-        if (move.a && (!(altitude - drop / 2 > ground[from + move.a]) ||
-          !(altitude - drop * move.exit > ground[from + move.b]))) continue;
+        if (move.a && (!(altitude - drop / 2 - ground[from + move.a] >= clearanceM(min, current + drop / 2)) ||
+          !(altitude - drop * move.exit - ground[from + move.b] >= clearanceM(min, current + drop * move.exit)))) continue;
         if (crossesGap && crossesGap(east, south, agl, startM - next - ground[to], move)) {
           result.missingWind = true;
           continue;

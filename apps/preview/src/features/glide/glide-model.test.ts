@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glidePath, sinkMs, solveGlide } from './glide-model';
+import { clearanceM, glidePath, sinkMs, solveGlide } from './glide-model';
 
 const size = 9, start = 40;
 const settings = { size, stepM: 100, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 };
@@ -150,19 +150,20 @@ describe('glide reach', () => {
   });
 
   it('routes around a ridge via the gap and stops at a missing pass', () => {
-    const ground = flat(), target = start + 2;
+    const ground = flat(), target = start + 2, input = { ...settings, extraM: 200, ground };
     for (let i = 5; i < ground.length; i += size) ground[i] = 200;
     const gap = 5 + size;
     ground[gap] = 0;
-    const { arrival, parent } = solveGlide({ ...settings, ground });
+    const { arrival, parent } = solveGlide(input);
     expect(arrival[target]).toBeGreaterThan(0);
-    expect(solveGlide({ ...settings, ground }, target).arrival[target]).toBe(arrival[target]);
-    expect(arrival[target]).toBeLessThan(50);
+    expect(solveGlide(input, target).arrival[target]).toBe(arrival[target]);
+    // The straight line would arrive at 180 m.
+    expect(arrival[target]).toBeLessThan(150);
     for (let i = target; i !== start; i = parent[i]) expect(arrival[parent[i]]).toBeGreaterThan(arrival[i]);
     ground[gap] = NaN;
-    const blocked = solveGlide({ ...settings, ground });
+    const blocked = solveGlide(input);
     expect(blocked.arrival[target]).toBeNaN();
-    expect(solveGlide({ ...settings, ground }, target).arrival[target]).toBeNaN();
+    expect(solveGlide(input, target).arrival[target]).toBeNaN();
     expect(blocked.parent[target]).toBe(-1);
   });
 
@@ -175,5 +176,57 @@ describe('glide reach', () => {
     expect(solveGlide({ ...settings, ground }).arrival[start + size + 1]).toBe(80);
     ground[start] = NaN;
     expect(solveGlide({ ...settings, ground }).arrival.every(Number.isNaN)).toBe(true);
+  });
+});
+
+describe('terrain clearance', () => {
+  const n = 31, centre = (n * n) >> 1, wide = { size: n, stepM: 100, extraM: 300, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 };
+  const wall = (height: number) => new Float32Array(n * n).map((_, i) => i % n === 27 ? height : 0);
+
+  it('ramps in with height lost up to the larger of 50 m and Min arrival', () => {
+    expect(clearanceM(0, 0)).toBe(0);
+    expect(clearanceM(0, 60)).toBe(30);
+    expect(clearanceM(0, 400)).toBe(50);
+    expect(clearanceM(100, 150)).toBe(75);
+    expect(clearanceM(300, 1000)).toBe(300);
+  });
+
+  it('paints a ridge reached at 10 or 20 m but flies over it only with the clearance', () => {
+    // 1,200 m out the glider is at 180 m.
+    for (const [height, ridge, beyond] of [[170, 10, false], [160, 20, false], [125, 55, true]] as const) {
+      const { arrival } = solveGlide({ ...wide, minArrival: 0, ground: wall(height) });
+      expect(arrival[centre + 12]).toBeCloseTo(ridge, 3);
+      expect(Number.isFinite(arrival[centre + 14])).toBe(beyond);
+    }
+  });
+
+  it('keeps a fan from a 30 % slope at the default wing and margin, but not from 20 %', () => {
+    const slope = (grade: number) => new Float32Array(61 * 61).map((_, i) => 2000 - (i % 61) * 40 * grade);
+    const defaults = { size: 61, stepM: 40, ratio: 8, speedKmh: 36, extraSinkMs: 0.5, minArrival: 100, eastMs: 0, northMs: 0 };
+    for (const extraM of [0, 10]) {
+      const steep = solveGlide({ ...defaults, extraM, ground: slope(0.3) }).arrival;
+      expect(steep[(61 * 61 >> 1) + 25]).toBeGreaterThan(100);
+    }
+    const gentle = solveGlide({ ...defaults, extraM: 10, ground: slope(0.2) }).arrival;
+    expect(gentle.filter(m => m >= 100)).toHaveLength(0);
+  });
+
+  it('keeps the clearance over every cell each painted path flies over', () => {
+    let seed = 11;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const ground = new Float32Array(n * n).map((_, i) => 600 - Math.hypot(i % n - 15, Math.floor(i / n) - 15) * 18 + random() * 60);
+    for (const minArrival of [0, 100]) {
+      const input = { ...wide, extraM: 30, minArrival, ground }, startM = ground[centre] + 30;
+      const { arrival, parent } = solveGlide(input);
+      let painted = 0;
+      for (let to = 0; to < arrival.length; to++) {
+        if (!(arrival[to] >= minArrival) || to === centre) continue;
+        painted++;
+        for (let c = parent[to]; c !== centre; c = parent[c]) {
+          expect(arrival[c]).toBeGreaterThanOrEqual(clearanceM(minArrival, startM - ground[c] - arrival[c]) - 1e-3);
+        }
+      }
+      expect(painted).toBeGreaterThan(50);
+    }
   });
 });

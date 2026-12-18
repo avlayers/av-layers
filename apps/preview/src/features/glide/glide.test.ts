@@ -21,7 +21,7 @@ vi.mock('./glide-terrain', async importOriginal => {
 });
 vi.mock('./glide-hours', async importOriginal => {
   const actual = await importOriginal<typeof import('./glide-hours')>();
-  return { ...actual, launchHours: vi.fn(actual.launchHours) };
+  return { ...actual, launchHours: vi.fn(actual.launchHours), judgeHours: vi.fn(() => new Map([['a', { mark: 'hazard', word: 'Gusts' }]])) };
 });
 
 it('restores launch after interrupted drags and consumes map clicks without editing pins during Peek', async () => {
@@ -153,7 +153,7 @@ it('clears cached area and shows Retry when transitioning from a loaded hour to 
   vi.mocked(loadTerrain).mockResolvedValueOnce({ grid, height: () => 900, preview: () => grid });
   vi.mocked(launchHours).mockReturnValueOnce({
     frames: [{ id: 'h1' }, { id: 'h2' }] as never,
-    read, winds, arrivals: new Map(), dispose: vi.fn()
+    read, winds, arrivals: new Map(), changed: signal(0), dispose: vi.fn()
   });
 
   try {
@@ -255,9 +255,9 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
     const controls = root.querySelector('#map-controls')!;
     controls.getBoundingClientRect = () => ({ top: 700, bottom: 760, left: 0, right: 1200, width: 1200, height: 60 } as DOMRect);
     const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
-    // 6000 m plateau -> 0 m plain => > 24 km still-air glide at 8:1, expanding 12 km -> 24 km -> 48 km.
+    // 8000 m plateau -> 0 m plain => > 24 km still-air glide at the default 5.7:1, expanding 12 km -> 24 km -> 48 km.
     const at = { name: 'Peak', lat: 0, lon: -0.0002 };
-    const highTile = new Int16Array(TILE * TILE).fill(6000);
+    const highTile = new Int16Array(TILE * TILE).fill(8000);
     const lowTile = new Int16Array(TILE * TILE).fill(0);
     const deferred48: Array<() => void> = [];
     let hold48 = false;
@@ -314,9 +314,9 @@ it('shrinks the glide grid back down when reach drops well below half the expand
     const root = document.createElement('div');
     root.innerHTML = '<div id="map-controls"></div>';
     const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
-    // 3000 m plateau -> 1000 m plain => ~16 km at 8:1 (expands to 24 km), ~8 km at 4:1 (< 0.4 * 24 km => shrinks to 12 km).
+    // 4000 m plateau -> 1000 m plain => ~17 km at the default 5.7:1 (expands to 24 km), ~9 km at 4:1 (< 0.4 * 24 km => shrinks to 12 km).
     const at = { name: 'Ridge', lat: 0, lon: -0.0002 };
-    const highTile = new Int16Array(TILE * TILE).fill(3000);
+    const highTile = new Int16Array(TILE * TILE).fill(4000);
     const lowTile = new Int16Array(TILE * TILE).fill(1000);
     const groundTile = vi.fn(async (key: string) => {
       const [z, x] = key.split('/').map(Number);
@@ -352,3 +352,40 @@ it('shrinks the glide grid back down when reach drops well below half the expand
     await win.happyDOM.close();
   }
 });
+
+it('opens with the safe defaults and marks the launch hazards with no pin', async () => {
+  const win = new Window(), controller = new AbortController();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('MutationObserver', win.MutationObserver);
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  try {
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="map-controls"></div><div class="ck-cells"><i class="ck-cell" data-index="0"></i></div>';
+    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    const load = vi.fn(async () => ({ layers: [], frames: [] })), release = vi.fn();
+    const series = vi.fn(() => ({ loader: { load, dispose: vi.fn() }, release }));
+    const source = vi.fn(() => ({ load: () => new Promise(() => {}), dispose: vi.fn() }) as unknown as WindDataSource);
+    const build = signal({ manifest: { mapData: true, frames: [{ id: 'a' }] } } as unknown as PinnedBuild);
+    const at = { name: 'Ridge', lat: 46, lon: 6 };
+    const glide = installGlide({
+      root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
+      units: signal('metric'), build, frame: signal('a'), resolving: signal(false), groundTile: async () => null,
+      source, series, forecast: vi.fn(), close: vi.fn()
+    }, at);
+    glide.open(at);
+    expect(root.querySelector('.glide-adjust .glide-row')?.textContent).toContain('8:1 ↓0.5 m/s≥ 100 m');
+    const cell = root.querySelector<HTMLElement>('.ck-cell')!;
+    await vi.waitFor(() => expect(cell.hasAttribute('data-hazard')).toBe(true));
+    expect(cell.title).toBe('Gusts');
+    expect(load).toHaveBeenCalledWith('day', expect.any(AbortSignal), expect.anything());
+    controller.abort();
+    expect(release).toHaveBeenCalledOnce();
+    expect(cell.hasAttribute('data-hazard')).toBe(false);
+  } finally {
+    controller.abort();
+    await win.happyDOM.close();
+  }
+});
+

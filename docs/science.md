@@ -311,6 +311,36 @@ areas. Most-unstable CAPE improves dusk/night/morning CSI significantly at
 6–12 h and 27–48 h (and GFS South America nights `.059 → .087`). ICON, HRDPS,
 av-wrf, winter, and western US remain unscored.
 
+## Glide reach
+
+[`solveGlide`](../apps/preview/src/features/glide/glide-model.ts) paints the
+cells a wing reaches from a launch; [`tracePin`](../apps/preview/src/features/glide/glide-view.ts)
+checks the track to a pinned arrival against the full DEM.
+
+- **Sink**: airspeed / glide ratio + extra sink, uniform along the track. In
+  Forecast mode the wind triangle sets ground speed; no lift or lee sink.
+- **Defaults**: 8:1 at 36 km/h, extra sink 0.5 m/s (5.7:1 in still air),
+  Min arrival 100 m, start 10 m above the launch cell.
+- **Clearance above terrain**: every cell flown over keeps
+  `clearanceM = min(max(50 m, Min arrival), 0.5 × height lost since launch)`.
+  The ramp in height lost lets a wing leave a slope of about 26 % or steeper
+  at the defaults. Min arrival judges the arrival cell alone, so Min arrival
+  0–49 m paints arrivals below 50 m. The trace keeps the same clearance except
+  over its last grid step; within the ramp it allows one grid step of
+  still-air loss, the resolution the solver checks at.
+- **Hour cells**: each hour shows the launch's own hour judgement
+  ([`pointHoursFor`](../apps/preview/src/features/point/day-strip.ts), as on
+  the point card): a hazard hour is solid, a storm hour cross-hatched, and
+  neither shows a reach colour; an unchecked hour dims its reach colour.
+
+Ramp choice (10 launches, 12 km grid, defaults, still air): a ramp of 1 ×
+height lost keeps under half the 2 km fan of gentle launches at Min arrival 0
+(Bell Hill 0.07 km² against 0.20 km² at 0.5) and empties Coronet Peak's fan
+at 100 m; 0.5 keeps 83–95 % of the zero-clearance fan at Forclaz, Planpraz,
+Niesen and Coronet Peak, and 45 % at Mystic. At the 100 m default the gentle
+downs launches measured (Dunstable, Combe Gibbet, Milk Hill, Bell Hill,
+Devil's Dyke) paint nothing, with or without the clearance.
+
 ## Cloud base
 
 `surface-lcl-msl` map data encodes the surface LCL and cloud tier
