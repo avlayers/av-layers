@@ -82,6 +82,13 @@ jobs:
             source=input candidate=$PIN
           else
             source=healthz
+            # A deploy in flight replaces the API's reader before this build publishes; wait up to 20 min for it to finish.
+            for _ in {1..40}; do
+              running=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&per_page=10" --jq '[.workflow_runs[] | select(.status != "completed")] | length') || running=0
+              [ "$running" = 0 ] && break
+              echo "Deploy in flight; waiting"
+              sleep 30
+            done
             deployment=$(curl --fail --silent --show-error --retry 2 --retry-delay 10 --retry-all-errors --max-time 10 "${API_BASE_URL%/}/healthz" | jq -r '.deploymentId // ""')
             candidate=${deployment%%-*}
           fi

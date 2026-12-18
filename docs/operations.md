@@ -82,15 +82,16 @@ gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
   [extensions](extensions.md#publish-an-external-cycle)). Already-published
   cycles skip unless `-f allow-same-cycle=true`; pass
   `-f retain-full-artifacts=true` to keep full artifacts.
-- **Revision**: plan, shards and publish check out the commit the
+- **Revision**: the plan job waits up to 20 min while a Deploy run on `main`
+  is in flight, then plan, shards and publish check out the commit the
   environment's `/healthz` `deploymentId` names, when it is on `main` and its
   `forecast.yml` and `forecast-model.yml` match the dispatched commit; otherwise
   they run the dispatched commit with a warning. `-f ref=SHA` pins a commit on
-  `main` and fails if its forecast YAML differs. The plan job's summary shows
-  the revision and its source (`healthz`, `input`, `head`). Model selection runs
-  at the dispatched commit, so a newly added model runs once its deploy serves.
-  After merging a forecast fix, wait for Deploy to go green, or dispatch with
-  `-f ref=MERGE_SHA`.
+  `main` without waiting and fails if its forecast YAML differs. The plan job's
+  summary shows the revision and its source (`healthz`, `input`, `head`). Model
+  selection runs at the dispatched commit, so a newly added model fails to plan
+  until its deploy serves. A forecast fix runs once its deploy is green, or
+  sooner with `-f ref=MERGE_SHA`.
 - **Polling**: an explicit `cycle` waits up to 25 min for GFS/RRFS inventories
   or 40 min for ICON-EU/ICON/HRDPS sentinel objects. Without `cycle`, providers
   discover the latest complete run.
