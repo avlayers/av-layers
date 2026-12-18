@@ -156,6 +156,15 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
   }, [commands]);
   const Ribbon = usePointWindRibbon(point.open, ribbonWanted, onRibbonFail);
   const ribbonMounted = Boolean(Ribbon && ribbonWanted);
+  const bar = useRef<HTMLDivElement>(null), thumbLayer = useRef<HTMLDivElement>(null);
+  // The thumb strip loads apart from the entry, at mount; the pills are plain taps until it lands.
+  useEffect(() => {
+    let undo: (() => void) | undefined, live = true;
+    void import('./thumb-switch').then(({ thumbSwitches }) => {
+      if (live && bar.current && thumbLayer.current) undo = thumbSwitches(bar.current, thumbLayer.current);
+    }).catch(() => { /* no strip: the pills stay plain taps */ });
+    return () => { live = false; undo?.(); };
+  }, []);
   return (
     <section class="sh-place" aria-label="Place" hidden={!point.open} data-full={point.full ? '' : undefined}>
       <button type="button" class="sh-grip" aria-label={point.expanded ? 'Back to the summary' : 'Open the Windgram'} aria-expanded={point.expanded}
@@ -184,10 +193,11 @@ function PlaceSheet({ store, commands }: { store: PreviewStore; commands: Previe
       <PointCard store={store} commands={commands} ribbonMounted={ribbonMounted} ribbonLoading={ribbonWanted && !Ribbon} />
       {ribbonMounted && Ribbon ? <Ribbon store={store} commands={commands} onClose={() => commands.togglePointWind?.(false)} /> : null}
       <PointPanel store={store} commands={commands} />
-      <div class="sh-place-bar" hidden={!point.expanded}>
+      <div class="sh-place-bar" ref={bar} hidden={!point.expanded}>
         <div id="windgram-bar" class="windgram-bar" />
         <DayViewSwitch mode={intent.pointViewMode} hidden={!point.expanded} onMode={commands.setPointViewMode} />
       </div>
+      <div class="thumb-layer" ref={thumbLayer} aria-hidden="true" />
     </section>
   );
 }

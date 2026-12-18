@@ -1,0 +1,24 @@
+/* The thumb strip (thumb-switch.ts), loaded with it apart from the entry. */
+@layer shell {
+  .sh-place-bar :is(.wg-views, .day-views) { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+  .thumb-strip {
+    position: fixed; z-index: var(--av-z-pop); display: flex; gap: 3px; padding: 3px; border-radius: 19px;
+    background: var(--av-surface); box-shadow: var(--av-shadow-popover), 0 0 0 1px var(--av-swatch-edge); pointer-events: none;
+    animation: thumb-rise 100ms var(--av-ease);
+  }
+  .thumb-strip[data-dim] > .thumb-seg:not([data-current]) > * { opacity: 0.3; }
+  .thumb-strip[data-closing] { opacity: 0; transition: opacity 150ms ease-in 300ms; }
+  .thumb-seg {
+    display: flex; flex-direction: column; align-items: center; gap: 3px; flex: none; box-sizing: border-box; width: clamp(90px, 33.3vw - 18px, 101px); height: 56px; padding-top: 7px;
+    border-radius: 16px; color: var(--av-text-soft); font-size: var(--av-type-3); font-weight: 750; line-height: 1.1; white-space: nowrap;
+    & > svg { width: 22px; height: 22px; }
+  }
+  .thumb-seg[data-current] { background: var(--av-accent); color: var(--av-accent-on); }
+  .thumb-seg[data-hot] { outline: 3px solid var(--av-focus); outline-offset: -3px; transform: translateY(-3px); box-shadow: var(--av-shadow-card); }
+  .thumb-seg[data-hot]:not([data-current]) { color: var(--av-text-strong); }
+  .thumb-seg[data-disabled] > * { opacity: 0.4; }
+  .thumb-seg[data-current][data-hot] { outline-offset: 2px; }
+  .thumb-seg[data-disabled][data-hot] { outline-style: dashed; }
+  @keyframes thumb-rise { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+  @media (prefers-reduced-motion: reduce) { .thumb-strip { animation: none; } .thumb-seg[data-hot] { transform: none; } }
+}
