@@ -377,7 +377,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       text(timeText, formatsNow.time.format(ms));
       text(utcText, win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`);
       const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
-      const storm = stars !== 'hazard' && paint?.state === 'ready' && !!paint.storms?.has(frame.id);
+      const storm = typeof stars == 'number' && !!paint!.storms?.has(frame.id);
       const rating = (stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '') + (storm ? ', storm risk' : '');
       text(figureText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
       starText.toggleAttribute('data-hazard', stars === 'hazard');
