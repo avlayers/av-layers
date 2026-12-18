@@ -1,6 +1,6 @@
-import { assessHour, checkedHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
+import { assessHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { localTimeFromMs } from '../timeline/day-scale';
-import { hazardGlyphs } from './hazard-items';
+import { hourMarks } from './hazard-items';
 import type { PointHour } from './point-session';
 
 /** The strip's local hours: 06 to 21, one cell each. */
@@ -88,16 +88,15 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
 /** Maps a point series's loaded frames into `PointHour` summaries for day strips and day summaries. */
 export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly PointHour[] {
   return series.frames.map((frame): PointHour => {
-    const assessed = assessHour(frame, build);
-    const check = checkedHour(assessed);
+    const assessed = assessHour(frame, build), { warning, unchecked, storm } = hourMarks(assessed);
     return {
       id: frame.id,
       validMs: Date.parse(frame.validTime),
       stepMs: frameStepMs(build.manifest, frame),
       stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
-      unchecked: check !== 'clear',
-      ...(check === 'warning' ? { warning: true } : {}),
-      ...(assessed.status !== 'hazard' && (assessed.advisories.includes('storm-risk') || hazardGlyphs(assessed).includes('storm')) ? { storm: true } : {})
+      unchecked,
+      ...(warning ? { warning: true } : {}),
+      ...(storm ? { storm: true } : {})
     };
   });
 }

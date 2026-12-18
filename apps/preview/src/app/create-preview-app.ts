@@ -148,15 +148,22 @@ export function createPreviewApp(options: {
     // Absent from the app's test doubles, which stub only the hosts above.
     const compass = root.querySelector<HTMLElement>('#north-compass');
     if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
-    // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
-    let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
+    // Terrain waits for the first forecast picture (the Field's or wind's), TERRAIN_WAIT_MS after the first forecast is requested, or PRESENTED_WAIT_MS overall so a stalled discovery never hides cached terrain indefinitely.
+    let terrainShown = false, terrainTimer: ReturnType<typeof setTimeout> | undefined;
     const revealTerrain = () => {
-      if (terrainTimer === undefined) return;
+      if (terrainShown) return;
+      terrainShown = true;
       clearTimeout(terrainTimer); terrainTimer = undefined;
       // An object style adds its layers on a later animation frame, which a background tab may not run yet.
       if (!state.destroyed && !showTerrain(map)) map.once('style.load', () => { if (!state.destroyed) showTerrain(map); });
     };
-    ctx.lifecycle.signal.addEventListener('abort', () => { clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
+    live.armTerrain = (now = false) => {
+      if (terrainShown || state.destroyed) return;
+      if (now) { revealTerrain(); return; }
+      if (terrainTimer === undefined) terrainTimer = setTimeout(revealTerrain, TERRAIN_WAIT_MS);
+    };
+    void whenFirstForecast().then(revealTerrain);
+    ctx.lifecycle.signal.addEventListener('abort', () => { terrainShown = true; clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
     const openedAt = map.getCenter();
     const camera = live.camera = createMapCamera(map, {
       home: { lat: openedAt.lat, lng: openedAt.lng },
@@ -647,7 +654,7 @@ export function createPreviewApp(options: {
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
     state.pendingSite = startup.query.site;
     if (state.pendingSite) sites?.want(state.pendingSite);
-    void ctx.forecastSession.load(ctx.intent().model);
+    void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 
   return { store, commands, start, dispose: page.disposePermanently };

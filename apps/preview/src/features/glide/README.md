@@ -17,6 +17,8 @@ Opened from the [point card](../point/point-card.tsx) or a route turnpoint;
 
 ## Calculation
 
+Method, defaults and terrain clearance: [science](../../../../../docs/science.md#glide-reach).
+
 - **Terrain** ([glide-terrain.ts](glide-terrain.ts)): shares the route DEM
   cache.
 - **Reach** ([glide-model.ts](glide-model.ts)): heading sweep with wind-triangle
@@ -28,7 +30,8 @@ Opened from the [point card](../point/point-card.tsx) or a route turnpoint;
   exact pin against cached DEM and local wind, using one forecast instant across
   the descent.
 - **Hours** ([glide-scale.ts](glide-scale.ts), [glide-hours.ts](glide-hours.ts)):
-  hour-bar reach and idle warming at a fixed pin.
+  the launch's hazard and storm hours, hour-bar reach and idle warming at a
+  fixed pin.
 - **Worker** ([glide-reach.worker.ts](glide-reach.worker.ts)): retains terrain
   across hours and runs only the latest queued hour.
 

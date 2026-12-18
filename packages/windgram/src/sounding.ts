@@ -249,7 +249,8 @@ export function renderSounding(input: SoundingInput): Sounding {
   }
 
   // Axes: altitude on the left, temperature along the bottom.
-  for (const m of ticks) parts.push(text(left - 4, y(m) + 3, roundedElevationLabel(m, system), 'text-anchor="end" class="wg-sounding-label"'));
+  parts.push(text(left - 4, top + 7, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-sounding-label wg-sounding-unit"'));
+  for (const m of ticks) if (y(m) > top + 16) parts.push(text(left - 4, y(m) + 3, roundedElevationLabel(m, system), 'text-anchor="end" class="wg-sounding-label"'));
   let lastX = -Infinity;
   for (const { c, label } of isotherms) {
     const tx = x(c, floorM);

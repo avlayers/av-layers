@@ -27,5 +27,6 @@
   .windgram .wg-sounding-storm { fill: #b91c5c; fill-opacity: 0.25; }
   .windgram .wg-sounding-trigger path:first-child { stroke: currentColor; stroke-width: 1.4; }
   .windgram .wg-sounding-label { font-size: 10px; fill: currentColor; fill-opacity: 0.8; stroke: none; }
+  .windgram .wg-sounding-unit { font-size: 8.5px; }
   .windgram .wg-sounding-cursor { stroke: currentColor; stroke-opacity: 0.35; stroke-width: 1; stroke-dasharray: 1 2; }
 }
