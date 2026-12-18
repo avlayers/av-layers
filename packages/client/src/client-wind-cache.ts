@@ -212,6 +212,17 @@ export class WindDataCache {
   clearFailure(url: string): void { this.failures.delete(url); }
   /** Lifts every cooldown, once the network is back. */
   clearFailures(): void { this.failures.clear(); }
+  /** Lifts cooldowns for one build's `frame` (descriptor and chunks), leaving other frames and builds untouched. */
+  clearFailuresFor(buildId: string, frame: string): void {
+    const marker = `/runs/${encodeURIComponent(buildId)}/data/${encodeURIComponent(frame)}`;
+    for (const url of this.failures.keys()) {
+      const at = url.indexOf(marker);
+      if (at >= 0) {
+        const next = url.charCodeAt(at + marker.length);
+        if (Number.isNaN(next) || next === 47) this.failures.delete(url);
+      }
+    }
+  }
 
   get failedResources(): number { return this.failures.size; }
 

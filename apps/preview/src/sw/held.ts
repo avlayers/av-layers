@@ -14,7 +14,14 @@ type Target =
 const MODEL = /^\/v1\/models\/([^/]+)\/(latest|runs\/([^/]+)(?:\/(.+))?)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, dec = decodeURIComponent;
 
 const tileReply = (bytes: Uint8Array): Response =>
-  new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+  new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length), [DEVICE_HEADER]: '1' } });
+
+const markDevice = (response: Response): Response => {
+  if (response.headers.has(DEVICE_HEADER)) return response;
+  const headers = new Headers(response.headers);
+  headers.set(DEVICE_HEADER, '1');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
 
 function target(url: URL): Target | null {
   if (url.pathname === '/v1/catalog') return { type: 'catalog' };
@@ -235,12 +242,12 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           if (bytes) return tileReply(bytes);
         } else if (item.type === 'point') {
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
-          if (body) return new Response(body, { headers: { 'content-type': 'application/json' } });
+          if (body) return new Response(body, { headers: { 'content-type': 'application/json', [DEVICE_HEADER]: '1' } });
         } else {
           const hit = await cached(build, url);
-          if (hit) return hit;
+          if (hit) return markDevice(hit);
           const legacy = await legacyRoutePack(build, url);
-          if (legacy) return network(request, async () => legacy, { okOnly: true });
+          if (legacy) return network(request, async () => markDevice(legacy), { okOnly: true });
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.

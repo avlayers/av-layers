@@ -101,3 +101,22 @@ it.each([64, 1024, WIND_WINDOW_ENTRIES])('admits exactly as a per-call scan over
     expect(scans[index]!(resources, horizon, response)).toEqual(scanPerCall(cache, roots[index]!, resources, horizon, response));
   }
 });
+
+it('clearFailuresFor only lifts cooldowns for the matching build and frame', () => {
+  const cache = new WindDataCache();
+  const now = 1_000_000;
+  const targetDesc = 'https://api.test/v1/models/gfs/runs/build-a/data/f001';
+  const targetChunk = 'https://api.test/v1/models/gfs/runs/build-a/data/f001/wind/7';
+  const prefixFrame = 'https://api.test/v1/models/gfs/runs/build-a/data/f0010/wind/7';
+  const otherFrame = 'https://api.test/v1/models/gfs/runs/build-a/data/f002/wind/7';
+  const otherBuild = 'https://api.test/v1/models/gfs/runs/build-b/data/f001/wind/7';
+  for (const item of [targetDesc, targetChunk, prefixFrame, otherFrame, otherBuild]) cache.recordFailure(item, now);
+
+  cache.clearFailuresFor('build-a', 'f001');
+
+  expect(cache.failureRemaining(targetDesc, now)).toBe(0);
+  expect(cache.failureRemaining(targetChunk, now)).toBe(0);
+  expect(cache.failureRemaining(prefixFrame, now)).toBeGreaterThan(0);
+  expect(cache.failureRemaining(otherFrame, now)).toBeGreaterThan(0);
+  expect(cache.failureRemaining(otherBuild, now)).toBeGreaterThan(0);
+});
