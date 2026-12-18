@@ -202,9 +202,11 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const sw = area?.sw ?? at, ne = area?.ne ?? at;
     const west = Math.min(sw.lon, lon), east = Math.max(ne.lon, lon);
     const south = Math.min(sw.lat, pin.lat), north = Math.max(ne.lat, pin.lat);
+    // Glide frames its own view: under Auto an untagged move would end the history restore that keeps the card's entry below it.
+    const view = { previewHistory: true };
     if (west < east || south < north) {
-      map.fitBounds([[west, south], [east, north]], { padding: pad, maxZoom: 14, duration: 0 });
-    } else map.easeTo({ center: [at.lon, at.lat], zoom: 11, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 0 });
+      map.fitBounds([[west, south], [east, north]], { padding: pad, maxZoom: 14, duration: 0 }, view);
+    } else map.easeTo({ center: [at.lon, at.lat], zoom: 11, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 0 }, view);
   }
   function reveal() {
     requestAnimationFrame(() => {
