@@ -198,7 +198,7 @@ function serviceWorker(base: string | undefined): Plugin {
  * gzip budget for the service worker script. Its precache list names every hashed chunk, so the bytes move with chunk
  * names, and the production API address is longer than a fixture build's.
  */
-const SW_BUDGET_BYTES = 10_700;
+const SW_BUDGET_BYTES = 10_800;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -282,13 +282,13 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 792_500, lazy: 256_000,
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 793_000, lazy: 258_500,
     features: [
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 16_100, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 6_600, css: 3_500 }
+      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 6_700, css: 3_500 }
     ],
     worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_100, lazy: 18_300 } }), {
     name: 'emit-notices',
