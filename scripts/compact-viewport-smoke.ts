@@ -7,8 +7,9 @@ const COMPACT_VIEWPORTS = [
   { width: 320, height: 640 }
 ] as const;
 
-/** Chrome's 1.3 font scale and 200% zoom on a 412×660 phone, as CSS viewports (#1064). */
+/** A 360×640 Android's browser viewport, and Chrome's 1.3 font scale and 200% zoom on a 412×660 phone, as CSS viewports (#1064). */
 const LARGE_TEXT_VIEWPORTS = [
+  { width: 360, height: 512 },
   { width: 317, height: 508 },
   { width: 206, height: 330 }
 ] as const;
@@ -396,7 +397,7 @@ async function verifyLargeText(browser: Browser, baseUrl: string, viewport: { wi
 }
 
 /**
- * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and large-text ones (317x508 and 206x330) reusing the caller's
+ * Runs coarse-pointer compact-viewport smoke checks (390x844 and 320x640) and short and large-text ones (360x512, 317x508 and 206x330) reusing the caller's
  * browser and local fixture server.
  */
 export async function runCompactViewportSmoke(
@@ -408,7 +409,7 @@ export async function runCompactViewportSmoke(
   const checks: CompactViewportCheck[] = [];
   const runs = [
     ...COMPACT_VIEWPORTS.map(viewport => ({ viewport, verify: verifyViewport, what: 'coarse-pointer compact viewport stays overflow-free across map, PointCard, SiteSearch and RoutePlanner' })),
-    ...LARGE_TEXT_VIEWPORTS.map(viewport => ({ viewport, verify: verifyLargeText, what: 'large text keeps Route, the model, Search, locate and Settings clear' }))
+    ...LARGE_TEXT_VIEWPORTS.map(viewport => ({ viewport, verify: verifyLargeText, what: 'short screen or large text keeps Route, the model, Search, locate and Settings clear' }))
   ];
   for (const { viewport, verify, what } of runs) {
     const name = `${viewport.width}x${viewport.height} ${what}`;
