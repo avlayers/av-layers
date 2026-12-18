@@ -246,10 +246,12 @@ class Mapterhorn:
 
     URL = "https://download.mapterhorn.com/planet.pmtiles"
 
-    def __init__(self, etag=None):
+    def __init__(self, etag=None, tiles=64):
         from pmtiles.reader import Reader
         self.etag = etag or self._head()
         self.pin = self.etag.strip('"').split("-")[0][:8]
+        self._get = lru_cache(maxsize=256)(self._range)
+        self.tile = lru_cache(maxsize=tiles)(self._tile)  # decoded tiles, about 1 MB each
         self.reader = Reader(self._get)
         self.header = self.reader.header()
 
@@ -261,8 +263,7 @@ class Mapterhorn:
             raise RuntimeError("Terrain archive returned no ETag to pin")
         return etag
 
-    @lru_cache(maxsize=256)
-    def _get(self, offset, length):
+    def _range(self, offset, length):
         req = urllib.request.Request(self.URL, headers={"Range": f"bytes={offset}-{offset + length - 1}",
                                                         "If-Match": self.etag, "User-Agent": "ridge-build/1"})
         for attempt in range(4):
@@ -282,8 +283,7 @@ class Mapterhorn:
                     raise
             time.sleep(2 ** attempt)
 
-    @lru_cache(maxsize=64)
-    def tile(self, z, x, y):
+    def _tile(self, z, x, y):
         data = self.reader.get(z, x, y)
         return None if data is None else terrarium(data)
 

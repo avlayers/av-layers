@@ -1,5 +1,6 @@
 """Synthetic checks of ridge.py; run with the pinned dependencies in ci.yml."""
 
+import json
 import math
 import unittest
 from pathlib import Path
@@ -154,6 +155,26 @@ class RidgeTest(unittest.TestCase):
         for name, (i, r, c, value) in expect["samples"].items():
             self.assertNotEqual(value, 0, name)
             self.assertAlmostEqual(float(native[i][r, c]), value, delta=1e-4, msg=name)
+
+
+class ManifestTest(unittest.TestCase):
+    def test_manifest_marks_built_and_stored_tiles(self):
+        import build
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            inv = {"build": "ridge-v2-fa356a37-20261218T0000Z", "pin": PIN, "blocks": [[10, 20]]}
+            Path(d, "inv.json").write_text(json.dumps(inv))
+            stored = [[160, 320, 100], [175, 335, 90]]
+            Path(d, "shard-0.json").write_text(json.dumps({"build": inv["build"], "blocks": [{"block": [10, 20], "stored": stored}]}))
+            build.main(["manifest", "--inventory", f"{d}/inv.json", "--stats", d, "--out", f"{d}/m.bin"])
+            m = build.read_manifest(Path(d, "m.bin").read_bytes())
+            bit = lambda plane, x, y: plane[(y * 1024 + x) >> 3] >> (x & 7) & 1
+            self.assertEqual(m["counts"], (256, 2))
+            self.assertEqual((bit(m["built"], 160, 320), bit(m["built"], 176, 320), bit(m["built"], 159, 335)), (1, 0, 0))
+            self.assertEqual((bit(m["stored"], 175, 335), bit(m["stored"], 161, 320)), (1, 0))
+            Path(d, "shard-0.json").write_text(json.dumps({"build": inv["build"], "blocks": []}))
+            with self.assertRaises(SystemExit):  # a block no shard built
+                build.main(["manifest", "--inventory", f"{d}/inv.json", "--stats", d, "--out", f"{d}/m.bin"])
 
 
 def golden_field(cell, x, y):

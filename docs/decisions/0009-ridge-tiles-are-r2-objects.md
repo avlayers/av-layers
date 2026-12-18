@@ -1,0 +1,45 @@
+# 0009. Ridge response tiles are one R2 object per z10 tile
+
+**Status:** accepted, 2026-12-18
+
+## Context
+
+The ridge lift Field multiplies a static terrain response by the forecast wind
+([research](../research/ridge-lift.md)). The response is built once per
+Mapterhorn release by [build.py](../../apps/batch/src/ridge/build.py) in
+format 2 ([README](../../apps/batch/src/ridge/README.md)): about 181k land z10
+tiles, 23 GB. The Perdigão block (Portugal, 256 tiles) stored 158 tiles,
+26.4 MB (largest 284 KB), in 267 s on one process; 98 were flat.
+
+The API's PMTiles reader is WebP-only and serves legacy raster builds, so a
+binary archive would need a second reader.
+
+## Decision
+
+- [ridge.yml](../../.github/workflows/ridge.yml) builds 16 shards of z6 blocks
+  against one pinned Mapterhorn ETag and writes each tile write-once to
+  `terrain/ridge/<build>/10/<x>/<y>.ridge`, build id
+  `ridge-v2-<pin8>-<YYYYMMDDTHHMMZ>`. `manifest.bin` (built and stored z10
+  bitmaps) is written last, after every block is accounted for.
+- [ridge.ts](../../apps/api/src/ridge.ts) serves the manifest and tiles as plain
+  R2 GETs with a 365-day immutable cache; the build id in the path is the cache
+  key.
+- The preview pins one build through `VITE_RIDGE_BUILD` (repository variable
+  `RIDGE_BUILD`). Ridge is hidden while it is unset.
+
+## Consequences
+
+- A global build is about 181k PUTs (about $0.80 once) and $0.35/month of
+  storage. A Mapterhorn republish mid-run fails the shards; rerun from a new
+  inventory.
+- A new terrain release is a new build id. Old builds stay until deleted by
+  hand, after the pin moves.
+- The client fetches the manifest once and asks only for stored tiles, so flat
+  and sea tiles cost no request.
+
+## Revisit when
+
+- Offline packs carry Ridge ([#1008](https://github.com/avlayers/av-layers/issues/1008)):
+  a per-region archive may beat per-tile objects there.
+- A second binary terrain product needs serving: one archive reader may then
+  pay for itself.
