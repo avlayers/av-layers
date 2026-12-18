@@ -148,7 +148,7 @@ export function createPreviewApp(options: {
     // Absent from the app's test doubles, which stub only the hosts above.
     const compass = root.querySelector<HTMLElement>('#north-compass');
     if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
-    // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS after the first forecast is requested, so its tiles do not compete with the forecast's.
+    // Terrain waits for the first forecast picture (the Field's or wind's), TERRAIN_WAIT_MS after the first forecast is requested, or PRESENTED_WAIT_MS overall so a stalled discovery never hides cached terrain indefinitely.
     let terrainShown = false, terrainTimer: ReturnType<typeof setTimeout> | undefined;
     const revealTerrain = () => {
       if (terrainShown) return;
@@ -162,6 +162,7 @@ export function createPreviewApp(options: {
       if (now) { revealTerrain(); return; }
       if (terrainTimer === undefined) terrainTimer = setTimeout(revealTerrain, TERRAIN_WAIT_MS);
     };
+    void whenFirstForecast().then(revealTerrain);
     ctx.lifecycle.signal.addEventListener('abort', () => { terrainShown = true; clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
     const openedAt = map.getCenter();
     const camera = live.camera = createMapCamera(map, {
@@ -650,7 +651,7 @@ export function createPreviewApp(options: {
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
     state.pendingSite = startup.query.site;
     if (state.pendingSite) sites?.want(state.pendingSite);
-    void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build()) revealTerrain(); });
+    void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 
   return { store, commands, start, dispose: page.disposePermanently };
