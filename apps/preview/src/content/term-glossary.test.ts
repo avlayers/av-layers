@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { TERM_GROUPS, TERMS, type TermKey } from './term-glossary';
+import { TERMS, type TermKey } from './term-glossary';
 
 describe('term-glossary', () => {
   it('defines a concise plain-language entry in a known group for every term', () => {
-    const groups = new Set(TERM_GROUPS);
+    const groups = new Set(['Lift & sky', 'Wind & height', 'Overlays & weather', 'Charts, models & route']);
     const seenGroups = new Set<string>();
     const keys = Object.keys(TERMS) as TermKey[];
     expect(keys.length).toBeGreaterThanOrEqual(25);

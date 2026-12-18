@@ -2,7 +2,11 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { LayerTermId, TermEntry, TermKey } from '../content/term-glossary';
 
-type GlossaryMod = typeof import('../content/term-glossary');
+interface GlossaryMod {
+  readonly TERMS: typeof import('../content/term-glossary').TERMS;
+  readonly LAYER_TERM: typeof import('../content/term-glossary').LAYER_TERM;
+  readonly HelpTerms: typeof import('../content/term-glossary').HelpTerms;
+}
 let cached: GlossaryMod | null = null;
 let loading: Promise<GlossaryMod> | null = null;
 
@@ -10,7 +14,7 @@ let loading: Promise<GlossaryMod> | null = null;
 export function loadGlossary(): Promise<GlossaryMod> {
   if (cached) return Promise.resolve(cached);
   return loading ??= import('../content/term-glossary')
-    .then(mod => (cached = mod))
+    .then(({ TERMS, LAYER_TERM, HelpTerms }) => (cached = { TERMS, LAYER_TERM, HelpTerms }))
     .catch(err => { loading = null; throw err; });
 }
 

@@ -6,7 +6,7 @@ import type { LayerId } from '@av/contracts/layers';
  * Written for newer pilots and non-weather readers: what a term means for flying right now,
  * without nesting more jargon. Single source of truth for inline `<TermTip>` popovers and `Help`.
  */
-export type TermGroup = 'Lift & sky' | 'Wind & height' | 'Overlays & weather' | 'Charts, models & route';
+type TermGroup = 'Lift & sky' | 'Wind & height' | 'Overlays & weather' | 'Charts, models & route';
 
 export interface TermEntry {
   readonly label: string;
@@ -14,7 +14,7 @@ export interface TermEntry {
   readonly group: TermGroup;
 }
 
-export const TERM_GROUPS: readonly TermGroup[] = [
+const TERM_GROUPS: readonly TermGroup[] = [
   'Lift & sky',
   'Wind & height',
   'Overlays & weather',
@@ -197,7 +197,7 @@ export const TERMS = {
 export type TermKey = keyof typeof TERMS;
 
 /** Glossary entries grouped in display order for `Help`. */
-export const GROUPED_TERMS: readonly (readonly [TermGroup, readonly TermEntry[]])[] =
+const GROUPED_TERMS: readonly (readonly [TermGroup, readonly TermEntry[]])[] =
   TERM_GROUPS.map(group => [group, (Object.values(TERMS) as TermEntry[]).filter(entry => entry.group === group)]);
 
 /** Maps a map LayerId to its glossary term key. */

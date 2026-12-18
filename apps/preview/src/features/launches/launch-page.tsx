@@ -1119,7 +1119,7 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
             <div class="launch-panel-tools" ref={windgramTools}>
-              <TermTip term="windgram" ariaLabel="What is a Windgram?">?</TermTip>
+              <TermTip term="windgram" class="launch-chip" ariaLabel="What is a Windgram?">?</TermTip>
               {canSnapTol ? chip('↺ TOL', () => deckRef.current?.snapToTol()) : null}
               {keyPop('Windgram key', windgramKeyHost)}
             </div>
@@ -1132,7 +1132,7 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
-              <TermTip term="meteogram" ariaLabel="What is a Meteogram?">?</TermTip>
+              <TermTip term="meteogram" class="launch-chip" ariaLabel="What is a Meteogram?">?</TermTip>
               {keyPop('Meteogram key', meteogramKeyHost)}
             </div>
           </div>
@@ -1145,7 +1145,7 @@ export function LaunchPage({
             <div class="launch-panel-head">
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
-                <TermTip term="sounding" ariaLabel="What is a Sounding?">?</TermTip>
+                <TermTip term="sounding" class="launch-chip" ariaLabel="What is a Sounding?">?</TermTip>
                 <span class="launch-sounding-hour" ref={soundingHourHost} />
                 {keyPop('Sounding key', soundingKeyHost)}
               </div>
