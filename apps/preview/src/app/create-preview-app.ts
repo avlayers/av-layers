@@ -46,6 +46,7 @@ import { installMapWiring } from './map-wiring';
 import { installExclusivePanels } from './exclusive-panels';
 import { packsOpen, packsProgress, createPackWiring } from './pack-wiring';
 import { createDismissStack } from './dismiss-stack';
+import { layerDepth, layerPop } from './layer-history';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
@@ -480,7 +481,7 @@ export function createPreviewApp(options: {
       ops.selectIndex(next, 'replace');
       return true;
     };
-    const popovers = createDismissStack(document, signal);
+    const popovers = createDismissStack(document, signal, layerDepth(ctx.history));
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
@@ -687,7 +688,7 @@ export function createPreviewApp(options: {
     window.addEventListener('focus', () => ops.updateFreshness(), { signal });
     window.addEventListener('pagehide', page.pageHide, { signal });
     window.addEventListener('pageshow', page.pageShow, { signal });
-    window.addEventListener('popstate', () => { void ops.applyHistory(); }, { signal });
+    window.addEventListener('popstate', layerPop(ctx.history, popovers, ops), { signal });
 
     wind.syncSupport(); ops.syncLayers(); ops.updateScale();
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.

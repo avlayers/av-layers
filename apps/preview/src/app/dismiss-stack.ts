@@ -4,6 +4,8 @@
  * outside closes every registered layer it misses and the top popover; the click of a press that closed a
  * popover or a sheet (`modal`) is swallowed, so a map tap that closes one neither moves nor opens the point. Opening a popover
  * closes the popovers outside it, and a click on a `[data-dismiss]` control closes the popover holding it.
+ * `onDepth` hears the number of open layers once it settles (a microtask after the change), so a layer that
+ * re-registers within one render, or a press that closes two, reports once.
  */
 export interface DismissStack {
   /** Closes the top layer; false when none is open. `target` inside a popover returns focus to its summary. */
@@ -13,6 +15,8 @@ export interface DismissStack {
   /** Puts `el` on the stack until the returned call takes it off; `close` hides it. `modal`: the press that closes it does nothing else. */
   register(el: Element, close: () => void, modal?: boolean): () => void;
   readonly open: readonly HTMLDetailsElement[];
+  /** The number of open layers. */
+  readonly depth: number;
 }
 
 /** The app's popovers (`details.pop`); inline `<details>` stay out. */
@@ -28,13 +32,24 @@ let current: DismissStack | null = null;
 /** Registers a layer on the app's stack (see `DismissStack.register`); a no-op without one. */
 export const register = (el: Element, close: () => void, modal = false): (() => void) => current?.register(el, close, modal) ?? (() => {});
 
-export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal): DismissStack {
+export function createDismissStack(doc: Pick<Document, 'addEventListener'>, signal: AbortSignal, onDepth?: (depth: number) => void): DismissStack {
   let stack: Layer[] = [];
-  let closedAt = -Infinity, closedPopover = false;
+  let closedAt = -Infinity, closedPopover = false, reported = 0, pending = false;
   const live = (layer: Layer) => !layer.popover || (layer.popover.open && layer.popover.isConnected);
+  const depth = () => stack.filter(live).length;
+  const changed = () => {
+    if (!onDepth || pending) return;
+    pending = true;
+    queueMicrotask(() => {
+      pending = false;
+      const now = depth();
+      if (now !== reported && !signal.aborted) { reported = now; onDepth(now); }
+    });
+  };
   doc.addEventListener('toggle', event => {
     const details = event.target as HTMLDetailsElement | null;
     if (details?.tagName !== 'DETAILS' || !details.matches(POPOVERS)) return;
+    changed();
     stack = stack.filter(layer => layer.el !== details && live(layer));
     if (!details.open) return;
     for (const layer of stack) if (layer.popover && !layer.el.contains(details)) layer.close();
@@ -58,7 +73,7 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     closedAt = -Infinity;
     return recent;
   };
-  const take = (layer: Layer) => { stack = stack.filter(item => item !== layer); layer.close(); };
+  const take = (layer: Layer) => { stack = stack.filter(item => item !== layer); layer.close(); changed(); };
   const stackApi: DismissStack = {
     closeTop(target) {
       stack = stack.filter(live);
@@ -83,9 +98,11 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
     register(el, close, modal = false) {
       const layer: Layer = { el, close, modal };
       stack.push(layer);
-      return () => { stack = stack.filter(item => item !== layer); };
+      changed();
+      return () => { stack = stack.filter(item => item !== layer); changed(); };
     },
-    get open() { return stack.flatMap(layer => layer.popover?.open ? [layer.popover] : []); }
+    get open() { return stack.flatMap(layer => layer.popover?.open ? [layer.popover] : []); },
+    get depth() { return depth(); }
   };
   current = stackApi;
   signal.addEventListener('abort', () => { if (current === stackApi) current = null; }, { once: true });

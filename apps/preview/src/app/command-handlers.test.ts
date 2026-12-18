@@ -446,6 +446,21 @@ it('translates wind height across local terrain on selectReference, round-trips 
   expect(test.store.view.intent.value).toMatchObject({ reference: 'msl', windHeight: 'surface', fixedMslWindHeight: 2000 });
 });
 
+it('closes and collapses a pushed card by stepping through history, so a pop under way runs first', () => {
+  const test = setupFieldSwitch();
+  const traverse = vi.spyOn(test.ctx.history, 'traverse').mockImplementation(() => {});
+  const point = test.ctx.live.point as unknown as Record<string, unknown>;
+  Object.assign(point, { cardPushed: () => true, expandedPushed: () => true, fullPushed: () => true });
+  test.commands.closePoint!();
+  expect(traverse).toHaveBeenLastCalledWith(-3);
+  test.commands.collapsePoint!();
+  expect(traverse).toHaveBeenLastCalledWith(-2);
+  Object.assign(point, { expandedPushed: () => false });
+  test.commands.closePoint!();
+  expect(traverse).toHaveBeenLastCalledWith(-1);
+  expect(test.pointClose).not.toHaveBeenCalled();
+});
+
 it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spotCamera moveend, and cancels on user movestart', () => {
   const test = setupFieldSwitch();
   let center = { lat: 46, lng: 7 }, zoom = 10;
