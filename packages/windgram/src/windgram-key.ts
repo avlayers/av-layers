@@ -48,7 +48,7 @@ interface WindgramKeyMarks {
 /** What the chart in `view` draws that the key lists only when present. */
 export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanels'>): Pick<WindgramKeyMarks, 'airspace' | 'noGo' | 'night'> {
   return {
-    airspace: !!view.airspace?.length,
+    airspace: !!view.airspace?.some(zone => !isNoGo(zone) || zone.equipment),
     // Equipment zones (TMZ, RMZ) draw without the no-go hue (windgram-airspace.ts).
     noGo: !!view.airspace?.some(zone => isNoGo(zone) && !zone.equipment),
     night: !!view.dayPanels?.some(panel => panel.seamX !== null && panel.seamWidth > 0),
@@ -94,7 +94,7 @@ function keyRows(system: UnitSystem, theme: WindgramTheme, marks: WindgramKeyMar
     row(cumulus('od'), 'OD'),
     row(cumulus('od', true), 'OD, glaciated top'),
     // A thin or unresolved layer: the compact base marks (cloudGlyph), Cu then OD.
-    row((['cu', 'od'] as const).map((kind, i) => `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${6 + i * 10} 9) scale(.2)"><path d="${CLOUD_PATH}" class="wg-cloud-${kind}"/><path d="M-19 0H21" class="wg-cloud-${kind}-base"/></g>`).join(''), 'Cu / OD base'),
+    row((['cu', 'od'] as const).map((kind, i) => `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${5.5 + i * 11} 9) scale(.18)"><path d="${CLOUD_PATH}" class="wg-cloud-${kind}"/><path d="M-19 0H21" class="wg-cloud-${kind}-base"/></g>`).join(''), 'Cu / OD base'),
     ...marks.storms ? [row(`<path d="${boltPath(11, 0.5, 11)}" class="wg-storm-bolt"/>`, 'Storm')] : [],
     // One set of fills for the deck and moisture rows.
     row(`<defs>${cloudDeckPatterns('wg-key')}</defs>${deck('sct')}`, 'FEW / SCT'),
@@ -117,7 +117,7 @@ function keyRows(system: UnitSystem, theme: WindgramTheme, marks: WindgramKeyMar
     // Ground and limits
     guide('modelTerrainM'),
     ...marks.usesDsm ? [guide('terrainM', 'Includes trees and buildings')] : [],
-    ...marks.airspace ? [row(airspace(false), 'Airspace', 'Floor solid, ceiling dashed')] : [],
+    ...marks.airspace ? [row(airspace(false), 'Airspace', 'Floor solid, ceiling dashed; TMZ and RMZ both dashed')] : [],
     ...marks.noGo ? [row(airspace(true), 'No-go airspace', 'Floor solid, ceiling dashed')] : [],
     ...marks.night ? [row('<rect x="7" width="8" height="12" class="wg-night-seam-fill"/><path d="M11 0V12" class="wg-night-seam-line"/>', 'Night')] : [],
     row(`<defs>${missingDataPattern('wg-key-missing')}</defs><rect width="22" height="12" fill="url(#wg-key-missing)"/>`, 'No data'),

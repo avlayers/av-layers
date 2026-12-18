@@ -204,7 +204,7 @@ describe('Point windgram panel', () => {
     expect(windgramKeyMarks({})).toEqual({ airspace: false, noGo: false, night: false });
     const zone = (kind: 'ctl' | 'nogo') => ({ tag: 'X', kind, cls: 'D', floor: null, ceiling: null });
     expect(windgramKeyMarks({ airspace: [zone('ctl')] })).toEqual({ airspace: true, noGo: false, night: false });
-    expect(windgramKeyMarks({ airspace: [zone('nogo')] })).toMatchObject({ noGo: true });
+    expect(windgramKeyMarks({ airspace: [zone('nogo')] })).toEqual({ airspace: false, noGo: true, night: false });
     expect(windgramKeyMarks({ airspace: [{ ...zone('nogo'), equipment: 'TMZ' }] })).toMatchObject({ airspace: true, noGo: false });
     expect(windgramKeyMarks({ dayPanels: [{ seamX: null, seamWidth: 0 }, { seamX: 40, seamWidth: 6 }] as never })).toMatchObject({ night: true });
     expect(windgramKeyMarks({ dayPanels: [{ seamX: 40, seamWidth: 0 }] as never })).toMatchObject({ night: false });
