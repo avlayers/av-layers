@@ -46,6 +46,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         live.point?.buildChanged(null);
         live.wind?.syncSupport(); ops.syncLayers(); ops.clearForecast();
         ops.showError(message); writer.notices({ freshness: 'No forecast' });
+        live.armTerrain?.(true);
       },
       onExpired() {
         writer.notices({ horizon: '' });
@@ -53,6 +54,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
         ctx.services.clearCaches(); ops.clearForecast();
         writer.notices({ freshness: 'Forecast expired', runAge: '' });
         ops.showError('Forecast expired: reload');
+        live.armTerrain?.(true);
       },
       // Every settled load ends here, so a site waiting for its view's build opens now.
       onUrl() { ops.writeUrl('replace'); ops.openPendingSite(); },

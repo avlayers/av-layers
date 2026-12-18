@@ -175,9 +175,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateOverlay() {
       const current = ctx.build(), frame = ctx.selectedFrame(), selected = ctx.layer();
       // Neither GPU nor CPU draws map-data here, and this build has no lift rasters.
-      if (current && !selected && !numericAvailable()) ops.showError('Map can\'t draw on this device');
-      if (!ctx.forecast().mapReady || !current || !frame || !selected || !ctx.forecastSession.ensureLive()) return;
+      if (current && !selected && !numericAvailable()) { ops.showError('Map can\'t draw on this device'); live.armTerrain?.(true); }
+      if (!ctx.forecast().mapReady || !current) return;
+      if (!frame || !selected || !ctx.forecastSession.ensureLive()) { live.armTerrain?.(true); return; }
       traceMark('av:requested', { frame, layer: selected, buildId: current.manifest.buildId });
+      live.armTerrain?.();
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;
       try {
