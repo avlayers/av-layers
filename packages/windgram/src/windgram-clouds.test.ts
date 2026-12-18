@@ -139,8 +139,11 @@ describe('Stacked cloud profiles', () => {
       clouds: od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, kind: kinds[i]! } })) }).match(/data-cloud-overflow/g)?.length;
     expect(marks(['overdeveloped', 'overdeveloped'])).toBe(1);
     expect(marks(['cumulus', 'overdeveloped'])).toBe(2);
-    expect(renderWindgramSvg({ ...view, clouds: od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, kind: i ? 'overdeveloped' : 'cumulus' } })) })
-      .match(/data-cloud-body/g)).toHaveLength(1);
+    // Split into two bodies under 12 px apart, the chevrons would blur: one stays, over the OD.
+    const near = renderWindgramSvg({ ...view, clouds: od.map((c, i) => ({ ...c, x: 100 + 10 * i, left: 95 + 10 * i, right: 105 + 10 * i,
+      gapBefore: i === 1, cumulus: { ...c.cumulus, kind: i ? 'overdeveloped' as const : 'cumulus' as const } })) });
+    expect(near.match(/data-cloud-body/g)).toHaveLength(2);
+    expect(near.match(/data-cloud-overflow="" d="M[\d.]+ /g)).toEqual(['data-cloud-overflow="" d="M105 ']);
   });
 
   it('limits the cold rim to cold samples without doubling the clipped-top mark', () => {
