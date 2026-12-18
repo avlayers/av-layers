@@ -45,6 +45,20 @@ export async function isCurrentMain(signal?: AbortSignal): Promise<boolean> {
   return await mainRevision(repository, signal) === revision;
 }
 
+/**
+ * True when `served` is this workflow's revision or a later main commit; false when it is an earlier one. Any other
+ * order (not on main, or unreadable) throws.
+ */
+export async function servesRevision(served: string, signal?: AbortSignal): Promise<boolean> {
+  const { repository, revision } = workflowContext();
+  if (!/^[a-f0-9]{40}$/.test(served)) throw new Error(`Served revision ${served} is not a commit SHA`);
+  const { stdout } = await promisify(execFile)('gh', ['api', `repos/${repository}/compare/${revision}...${served}`, '--jq', '.status'], { timeout: 15_000, signal });
+  const status = stdout.trim();
+  if (status === 'identical' || status === 'ahead') return true;
+  if (status === 'behind') return false;
+  throw new Error(`Cannot order served ${served} against ${revision} (${status})`);
+}
+
 /** Check before resumes and maintenance, which run only from current main. New builds publish whenever the deployed API reads them. */
 export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
   if (!await isCurrentMain(signal)) throw new Error(SUPERSEDED);
