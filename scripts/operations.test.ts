@@ -20,7 +20,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, liveWorker, mcpOrigin, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -847,5 +847,13 @@ describe('API deployment', () => {
     expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'healthz not ready']);
     expect(error.mock.calls.flat().join('\n')).toMatch(/failed twice: lost gfs[\s\S]*rolling the Worker back[\s\S]*rollback failed: healthz not ready/);
     vi.restoreAllMocks();
+  });
+});
+
+describe('MCP origin', () => {
+  it('is the custom domain on production and the API\'s workers.dev neighbour on staging', () => {
+    expect(mcpOrigin('production', 'https://windy-av-api-production.acct.workers.dev')).toBe('https://mcp.windmark.app');
+    expect(mcpOrigin('staging', 'https://windy-av-api-staging.acct.workers.dev')).toBe('https://windy-av-mcp-staging.acct.workers.dev');
+    expect(() => mcpOrigin('staging', 'https://api.example.com')).toThrow('workers.dev');
   });
 });

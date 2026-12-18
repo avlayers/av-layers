@@ -1,0 +1,27 @@
+import { ApiClient } from '@av/client';
+
+/** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest. */
+const MAX_UPSTREAM_REQUESTS = 200;
+
+class UpstreamLimitError extends Error {
+  constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
+}
+
+/** Counts every request a tool call makes, retries included: the units the budget charges. */
+interface Meter { units: number }
+
+/**
+ * An API client that reaches the forecast API over the service binding, as the caller. The API rate-limits by
+ * `CF-Connecting-IP`; Cloudflare sets that header on internet requests, so only this Worker can set it, and it passes the
+ * caller's address on, which keeps the API's per-address limits in force for assistant traffic.
+ */
+export function upstreamClient(api: Fetcher, callerIp: string, meter: Meter): ApiClient {
+  const fetchImpl: typeof fetch = (input, init) => {
+    if (meter.units >= MAX_UPSTREAM_REQUESTS) return Promise.reject(new UpstreamLimitError());
+    meter.units++;
+    const request = new Request(input, init);
+    request.headers.set('cf-connecting-ip', callerIp);
+    return api.fetch(request);
+  };
+  return new ApiClient({ baseUrl: 'https://api.internal', fetchImpl });
+}

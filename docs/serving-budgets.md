@@ -29,6 +29,8 @@ apply across all grids touched by a request.
   including Worker cache hits): `NUMERIC_RATE_LIMITER` (200k req / 10 s) and
   `SAMPLE_RATE_LIMITER` (100k req / 10 s). Clients retry once after
   `Retry-After` or back off.
+- **MCP spend cap**: the [MCP Worker](../apps/mcp/README.md#spend-cap) counts
+  its API requests against monthly, daily and per-address caps.
 - **Map-data frame descriptor**: capped at 32 KiB
   ([wind-data.ts](../packages/contracts/src/wind-data.ts); GFS reserves
   22,544 B with 9 fields; HRDPS 29,256 B).

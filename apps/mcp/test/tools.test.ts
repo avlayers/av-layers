@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { createMcpHandler } from '@modelcontextprotocol/server';
+import { ApiClient } from '@av/client';
+import { fixtureLatest } from '~tests/forecast-fixture';
+import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
+import { columnForecast, pointForecast } from '../src/forecast.ts';
+import { createServer } from '../src/server.ts';
+
+// The Alps, UTC+1 in late October after the clock change.
+const place = { lat: 46.5, lon: 10 };
+const build = retainedProfileBuild(), now = Date.parse(build.manifest.createdAt) + 3_600_000;
+
+function client(calls: string[] = []) {
+  return new ApiClient({ baseUrl: 'https://api.test', now: () => now, fetchImpl: async input => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    const body = url.pathname.endsWith('/latest') ? fixtureLatest(build.manifest) : fixturePointFetch(build, url.href);
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  } });
+}
+const options = { appOrigin: 'https://windmark.app', now: () => now, signal: new AbortController().signal };
+
+describe('point', () => {
+  it('answers each local day with its basis, hours and app links, and skips the terrain read', async () => {
+    const calls: string[] = [];
+    const answer = await pointForecast(client(calls), { ...place, model: 'gfs', date: '2026-10-30', days: 7 }, options);
+    expect(answer.place).toMatchObject({ time_zone: 'Europe/Zurich', today: '2026-10-30' });
+    expect(answer.not_assessed).toContain('model-agreement');
+    expect(calls.some(path => path.includes('/data/'))).toBe(false);
+    const [first, ...rest] = answer.days;
+    if (first?.kind !== 'map') throw new Error(`first day is ${first?.kind}`);
+    expect(first.basis).toMatchObject({ model: 'gfs', run: build.manifest.buildId, cycle_utc: build.manifest.cycle });
+    expect(first.hours.every(hour => ['clear', 'warning', 'unknown'].includes(hour.checked))).toBe(true);
+    expect(first.hours[0]).toMatchObject({ step: 'hourly-map', wind: { mps: 5 } });
+    const link = new URL(first.app_url);
+    expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
+    expect(new URL(first.latest_url).searchParams.has('run')).toBe(false);
+    expect(rest.some(day => day.kind === 'outlook')).toBe(true);
+    const outlook = rest.find(day => day.kind === 'outlook');
+    if (outlook?.kind !== 'outlook') throw new Error('no outlook day');
+    // A 00Z run's map ends at 01:00 local: the outlook day keeps that night hour, then 3-hourly outlook hours.
+    expect(outlook.hours.find(hour => (hour.local_time ?? '') >= '12:00')).toMatchObject({ step: 'outlook', not_assessed: ['launch-gust', 'hourly-steps'] });
+  });
+
+  it('marks days past the run out of horizon', async () => {
+    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-11-20', days: 1 }, options);
+    expect(answer.days).toEqual([expect.objectContaining({ date: '2026-11-20', kind: 'out_of_horizon' })]);
+  });
+});
+
+describe('column', () => {
+  it('returns the sounding with wind from u and v', async () => {
+    const answer = await columnForecast(client(), { ...place, model: 'gfs', time: build.manifest.frames[3]!.validTime }, options);
+    if (!answer.available) throw new Error(answer.reason);
+    expect(answer.model_ground_m).toBe(1500);
+    expect(answer.levels[0]).toMatchObject({ pressure_hpa: 900, wind_mps: 5, wind_from_deg: 217 });
+  });
+});
+
+describe('server', () => {
+  const rpc = (body: object, headers: Record<string, string> = {}) => new Request('https://mcp.test/mcp', { method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) });
+  const read = async (response: Response) => {
+    const text = await response.text();
+    return JSON.parse(response.headers.get('content-type')?.includes('text/event-stream') ? /^data: (.*)$/m.exec(text)![1]! : text);
+  };
+  const handler = (refuse = false) => createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
+    gate: async work => refuse ? { refused: 'allowance used up' } : { value: await work(client()) } }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0 });
+
+  it('lists read-only tools to a 2025-era client without a handshake', async () => {
+    const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })));
+    expect(result.tools.map((tool: { name: string }) => tool.name).sort()).toEqual(['catalog', 'column', 'point']);
+    expect(result.tools.every((tool: { annotations: { readOnlyHint: boolean } }) => tool.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it('answers a call with structured content, and a spent allowance as a tool error', async () => {
+    const call = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'point', arguments: { ...place, model: 'gfs', date: '2026-10-30', days: 1 } } };
+    const { result } = await read(await handler().fetch(rpc(call)));
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent.days[0].kind).toBe('map');
+    const refused = await read(await handler(true).fetch(rpc(call)));
+    expect(refused.result).toMatchObject({ isError: true, content: [{ text: 'allowance used up' }] });
+  });
+
+  it('rejects arguments outside the schema', async () => {
+    const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: { lat: 95, lon: 0 } } })));
+    expect(result.isError).toBe(true);
+  });
+});

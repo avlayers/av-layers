@@ -1,0 +1,128 @@
+{
+  "name": "windy-av-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": [
+    "enable_request_signal"
+  ],
+  "upload_source_maps": true,
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Budget"
+      ]
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BUDGET",
+        "class_name": "Budget"
+      }
+    ]
+  },
+  "services": [
+    {
+      "binding": "API",
+      "service": "windy-av-api-staging"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "CALL_LIMITER",
+      "namespace_id": "78190310",
+      "simple": {
+        "limit": 600,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "AV_APP_ORIGIN": "http://localhost:5173",
+    "AV_MCP_MONTHLY_UNITS": "100000",
+    "AV_MCP_DAILY_UNITS": "10000",
+    "AV_MCP_IP_SHARE": "0.34"
+  },
+  "env": {
+    "staging": {
+      "name": "windy-av-mcp-staging",
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "BUDGET",
+            "class_name": "Budget"
+          }
+        ]
+      },
+      "services": [
+        {
+          "binding": "API",
+          "service": "windy-av-api-staging"
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "CALL_LIMITER",
+          "namespace_id": "78190311",
+          "simple": {
+            "limit": 600,
+            "period": 60
+          }
+        }
+      ],
+      "vars": {
+        "AV_MCP_MONTHLY_UNITS": "1000000",
+        "AV_MCP_DAILY_UNITS": "66000",
+        "AV_MCP_IP_SHARE": "0.34"
+      },
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      }
+    },
+    "production": {
+      "name": "windy-av-mcp-production",
+      "routes": [
+        {
+          "pattern": "mcp.windmark.app",
+          "custom_domain": true
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "BUDGET",
+            "class_name": "Budget"
+          }
+        ]
+      },
+      "services": [
+        {
+          "binding": "API",
+          "service": "windy-av-api-production"
+        }
+      ],
+      "ratelimits": [
+        {
+          "name": "CALL_LIMITER",
+          "namespace_id": "78190312",
+          "simple": {
+            "limit": 600,
+            "period": 60
+          }
+        }
+      ],
+      "vars": {
+        "AV_MCP_MONTHLY_UNITS": "4500000",
+        "AV_MCP_DAILY_UNITS": "300000",
+        "AV_MCP_IP_SHARE": "0.34"
+      }
+    }
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1
+  },
+  "minify": true
+}

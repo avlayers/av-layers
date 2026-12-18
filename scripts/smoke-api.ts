@@ -397,3 +397,40 @@ export async function verifyPublishedForecast(options: RetryOptions & { baseUrl:
     throw failures.every(slowFailure) ? new ServingSlow(message, { cause: error }) : new Error(message, { cause: error });
   }
 }
+
+/** The tools a deployed MCP Worker must list; `apps/mcp/src/server.ts` registers them. */
+export const MCP_TOOLS = ['catalog', 'column', 'point'] as const;
+
+/** One JSON-RPC result from the MCP endpoint, read from a JSON body or the first SSE `data:` line. */
+async function mcpCall(origin: string, method: string, params: Record<string, unknown>, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown>> {
+  const response = await (options.fetchImpl ?? fetch)(new URL('/mcp', origin), {
+    method: 'POST', cache: 'no-store', signal: probeSignal(options.signal, 60_000),
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+  });
+  const text = new TextDecoder().decode(await readResponseBytes(response));
+  if (!response.ok) throw new Error(`${method} status ${response.status}`);
+  const body = response.headers.get('content-type')?.includes('text/event-stream') ? /^data: (.*)$/m.exec(text)?.[1] ?? '' : text;
+  const message = z.object({ result: z.record(z.string(), z.unknown()) }).safeParse(JSON.parse(body));
+  if (!message.success) throw new Error(`${method} returned no result`);
+  return message.data.result;
+}
+
+/**
+ * Checks a deployed MCP Worker: its health names the deploy, it lists every tool, and one `point` call reads the
+ * forecast through the API as the caller. A spent allowance passes: the Worker answered as configured.
+ */
+export async function verifyMcpDeployment(options: RetryOptions & { origin: string; expectedDeploymentId: string; fetchImpl?: typeof fetch }): Promise<void> {
+  await retryProbe('MCP Worker', async () => {
+    const health = await (options.fetchImpl ?? fetch)(new URL('/healthz', options.origin), { cache: 'no-store', signal: probeSignal(options.signal) });
+    const deployment = z.object({ deploymentId: z.string().nullable() }).safeParse(health.ok ? JSON.parse(new TextDecoder().decode(await readResponseBytes(health))) : null);
+    if (deployment.data?.deploymentId !== options.expectedDeploymentId) throw new Error(`health does not name deployment ${options.expectedDeploymentId}`);
+    const listed = z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(await mcpCall(options.origin, 'tools/list', {}, options));
+    const missing = MCP_TOOLS.filter(name => !listed.tools.some(tool => tool.name === name));
+    if (missing.length) throw new Error(`tools missing: ${missing.join(', ')}`);
+    const call = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string().optional() })) })
+      .parse(await mcpCall(options.origin, 'tools/call', { name: 'point', arguments: { lat: 39, lon: -98, days: 1 } }, options));
+    const text = call.content[0]?.text ?? '';
+    if (call.isError && !/allowance/.test(text)) throw new Error(`point failed: ${text.slice(0, 200)}`);
+  }, options);
+}
