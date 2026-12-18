@@ -980,15 +980,19 @@ export function LaunchPage({
           <div class="launch-identity-row">
             <div class="launch-identity">
               <h1 class="launches-h1">{displayName}</h1>
-              {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
+              {subParts.length || site.ref ? (
+                <p class="launch-sub">
+                  {subParts.length ? <span>{subParts.join(' · ')}</span> : null}
+                  {site.ref ? (
+                    <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
+                      ParaglidingEarth
+                    </a>
+                  ) : null}
+                </p>
+              ) : null}
               <p class="launch-meta" data-stale={staleAttr}>
                 {build ? <span>{expired ? `${modelDisplayName(build.manifest.model)} · ${revoked ? 'Withdrawn' : 'Expired'}` : `${modelDisplayName(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
                 {daylightStamp ? <span>{daylightStamp}</span> : null}
-                {site.ref ? (
-                  <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
-                    ParaglidingEarth
-                  </a>
-                ) : null}
               </p>
             </div>
 

@@ -13,7 +13,7 @@ import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
-import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, modelGround, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
 
@@ -150,6 +150,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const glide = commands.glideFromHere;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
+  const approx = modelGround(point);
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false, outside = point.outside ?? false;
   const { units, reference, theme } = intent;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
@@ -164,12 +165,14 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
   const child = forecast.build;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
-  const agl = reference === 'agl';
+  const agl = reference === 'agl' && !approx;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
     : launchM !== undefined && dryMsl !== undefined ? aboveLaunch(dryMsl - launchM, units) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   const elevation = launchM ?? point.elevationM ?? null;
+  // The model's ground reads as approximate, its name for assistive tech.
+  const ground = elevation !== null && <>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></>;
   const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
   const { stars } = hour;
   const cue = stars ? hazardCue(stars, values, units) : null;
@@ -302,11 +305,11 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
                 ) : <span class="point-summary-place" title={place}>{place}</span>}
             </span>
             {elevation === null ? null : (
-              <span class="point-summary-elev">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
+              <span class="point-summary-elev">{ground}</span>
             )}
           </div>
         ) : elevation === null ? null : (
-          <span class="point-summary-elev" data-lead="">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
+          <span class="point-summary-elev" data-lead="">{ground}</span>
         )}
         <span class="point-head-tools">
           {glide && (
@@ -352,7 +355,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={open ? point.elevationM : null}
-                units={units} reference={reference} select={commands.selectReference} />
+                units={units} reference={reference} approx={approx} select={commands.selectReference} />
             </div>
             <div class="point-line">
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>

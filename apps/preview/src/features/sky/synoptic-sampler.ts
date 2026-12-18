@@ -5,6 +5,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
 import { MAX_LAT } from '../map/mercator';
 import { lruSet } from '../../platform/lru';
+import { offWifi } from '../../platform/connection';
 
 export interface SynopticField {
   readonly id: string;
@@ -95,8 +96,9 @@ export function synopticFieldCoversView(field: ViewportBounds, view: ViewportBou
  * 1. Immediate same-day scrub window (`+1, -1, +2, +3, -2, +4..+8`),
  * 2. Multi-day same-hour jump targets (`anchor` UTC hour on subsequent/prior days),
  * 3. Remaining horizon frames outward from `anchorFrame`.
+ * `bounded` (off Wi-Fi) stops after the window and the next day's same hour.
  */
-export function pilotHorizonFrameOrder(build: PinnedBuild, anchorFrame: string): string[] {
+export function pilotHorizonFrameOrder(build: PinnedBuild, anchorFrame: string, bounded = offWifi()): string[] {
   const frames = renderedFrames(build.manifest);
   const anchorIdx = frames.findIndex(f => f.id === anchorFrame);
   if (anchorIdx < 0) return frames.map(f => f.id);
@@ -114,6 +116,11 @@ export function pilotHorizonFrameOrder(build: PinnedBuild, anchorFrame: string):
   for (const offset of [1, -1, 2, 3, -2, 4, 5, 6, 7, 8]) push(anchorIdx + offset);
 
   const anchorMs = Date.parse(frames[anchorIdx]!.validTime);
+  if (bounded) {
+    const tomorrow = frames.findIndex(f => Date.parse(f.validTime) >= anchorMs + 86_400_000);
+    if (tomorrow >= 0) push(tomorrow);
+    return ordered;
+  }
   if (Number.isFinite(anchorMs)) {
     const anchorTodMs = ((anchorMs % 86_400_000) + 86_400_000) % 86_400_000;
     const sameHourIndices: Array<{ idx: number; dayDist: number }> = [];

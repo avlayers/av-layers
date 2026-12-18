@@ -29,7 +29,8 @@ export interface PointCardState {
   readonly series?: PointSeries | null;
   readonly seriesBuild?: PinnedBuild | null;
 }
-export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean }
+/** `storm`: a rated hour the card marks with a storm (storm risk, a bolt or a storm nearby), which the Clock marks too. */
+export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars; readonly stepMs?: number; readonly unchecked?: boolean; readonly warning?: boolean; readonly storm?: boolean }
 const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, series: null, seriesBuild: null };
 
 function isOutsideDomain(payload: PointSeries | undefined): boolean {

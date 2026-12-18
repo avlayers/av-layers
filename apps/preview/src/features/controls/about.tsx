@@ -75,10 +75,14 @@ export function About({ view, onClearLocation }: { view: () => ReportView; onCle
         <dd>{link('https://www.paragliding.earth/', 'ParaglidingEarth')}</dd>
         {AIRSPACE_TAG ? <><dt>Airspace</dt><dd>{link('https://www.openaip.net/', 'openAIP')}</dd></> : null}
         <dt>Privacy</dt>
+        <dd>No cookies · No ad tracking</dd>
+        <dt>Location</dt>
         <dd>
-          No cookies · No tracking
+          This device only
           {onClearLocation ? <> · <button type="button" class="about-clear" onClick={() => { onClearLocation(); setCleared(true); }}>{cleared ? 'Cleared' : 'Clear location data'}</button></> : null}
         </dd>
+        <dt>Visits</dt>
+        <dd>{link('https://www.cloudflare.com/web-analytics/', 'Cloudflare Web Analytics')}</dd>
       </dl>
       <p class="about-links">
         {reportLink('forecast.yml', 'Report forecast')}

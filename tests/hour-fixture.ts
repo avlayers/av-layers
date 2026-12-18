@@ -73,6 +73,10 @@ export const HAZARD_CASES: readonly HazardCase[] = [
   { name: 'missing CAPE above the 3-star cap', stars: 3, factor: 'hazard-data-missing', flags: 0, raw: { ...calm, 'cape-jkg': null },
     views: { card: [], strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
     cape: { launch: 'unknown', meteogram: false } },
+  // Stars capped by storm risk (CAPE, no rain, no bolt): the card marks the storm; the route reads instability.
+  { name: 'storm-risk cap', stars: 2, factor: 'storms', flags: 0, raw: { ...calm, 'cape-jkg': 1259 },
+    views: { card: ['storm'], strip: 2, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'clear', meteogram: false } },
   { name: 'unavailable storm level', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'storm-level': null },
     views: { card: ['warn'], strip: 3, launch: 'unknown', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'clear', meteogram: false } },
