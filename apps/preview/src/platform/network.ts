@@ -10,9 +10,9 @@ if (typeof window !== 'undefined') {
 /** Whether the browser reports network connectivity; updates on `online` and `offline` events. */
 export const online: ReadonlySignal<boolean> = onlineState;
 
-/** True when Save-Data, 2G, or a cellular link is reported. An unreported link type counts as unmetered. */
+/** True unless the browser reports a Wi-Fi link without Save-Data or 2G; an unreported link type counts as metered. */
 export function meteredNetwork(nav: Navigator | undefined = globalThis.navigator): boolean {
-  return constrainedNetwork(nav) || (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type === 'cellular';
+  return constrainedNetwork(nav) || offWifi(nav);
 }
 
 export type SyncPolicy = 'manual' | 'wifi' | 'any';
