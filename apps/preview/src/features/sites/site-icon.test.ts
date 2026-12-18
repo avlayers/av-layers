@@ -55,7 +55,7 @@ describe('hazardDotIcon (#1074)', () => {
     expect(img.width).toBe(64);
     expect(ops).toEqual([
       'begin', 'M32,8', 'L56,52', 'L8,52', 'Z',
-      'stroke:#fff:12', `stroke:${HAZARD_RIM}:6`, `fill:${HAZARD_RED}`
+      'stroke:#fff:12', `fill:${HAZARD_RED}`, `stroke:${HAZARD_RIM}:5`
     ]);
   });
 

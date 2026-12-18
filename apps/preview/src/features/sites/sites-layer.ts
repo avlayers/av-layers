@@ -384,6 +384,7 @@ export class SitesChannel implements MapChannel {
       }
     }, before);
     this.map.addImage(HAZARD_DOT, hazardDotIcon(), { pixelRatio: 4 });
+    const weatherSize = byZoom(DOT_MIN_ZOOM, 0.7, 9.99, 1.05, ICON_MIN_ZOOM, 1.5, 13, 2);
     for (const [id, state] of [[HAZARD, 'hazard'], [UNKNOWN, 'unknown']] as const) {
       const hazard = state === 'hazard';
       this.map.addImage(id, weatherIcon(hazard), { pixelRatio: 4 });
@@ -392,7 +393,7 @@ export class SitesChannel implements MapChannel {
         layout: {
           visibility,
           'icon-image': hazard ? ['step', ['zoom'], HAZARD_DOT, ICON_MIN_ZOOM, id] : id,
-          'icon-size': hazard ? byZoom(DOT_MIN_ZOOM, 0.7, 9.5, 0.95, ICON_MIN_ZOOM, 1.5, 13, 2) : byZoom(ICON_MIN_ZOOM, 1.5, 13, 2),
+          'icon-size': weatherSize,
           ...ICON_OVERLAP
         },
         paint: { 'icon-opacity': ['case', ['==', WEATHER, state], 1, 0] }

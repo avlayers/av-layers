@@ -214,7 +214,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           </span>
           <span class="mini-chip">
             <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={textHalo} stroke={LAUNCH_GREEN} stroke-width="2" /></svg>
-            Cross
+            Check
           </span>
           <span class="mini-chip">
             <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" /></svg>
