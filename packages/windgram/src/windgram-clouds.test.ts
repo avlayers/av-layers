@@ -82,11 +82,11 @@ describe('Stacked cloud profiles', () => {
       i === split.hourIndex ? { ...h, levels: [] } : h) })).toBe(2);
     const mixed = { ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' as const } } : c) };
     expect(count(mixed)).toBe(1);
-    // One outline; each shade is masked to fade out at the neighbouring samples of the other.
+    // One outline; Cu shades the body and OD lays its shade over it through a mask fading out towards the Cu samples.
     const svg = renderWindgramSvg(mixed, { idPrefix: 'mix' });
     expect(svg.match(/data-cumulus="outline"/g)).toHaveLength(1);
-    expect(svg).toMatch(/class="wg-stack" data-cumulus="cu" mask="url\(#mix-mix\d+-\d\)"/);
-    expect(svg).toMatch(/class="wg-stack" data-cumulus="od" mask="url\(#mix-mix\d+-\d\)"/);
+    expect(svg).toContain('class="wg-stack" data-cumulus="cu"><path');
+    expect(svg).toMatch(/class="wg-stack" data-cumulus="od" mask="url\(#mix-mix\d+-1\)"/);
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
@@ -123,6 +123,8 @@ describe('Stacked cloud profiles', () => {
     const svg = renderWindgramSvg({ ...view, clouds });
     expect(svg).toContain('class="wg-stack" data-cumulus="od"');
     expect(svg).toContain('class="wg-stack wg-cloud-od-glaciated"');
+    // The cold rim strokes over the shared outline, not under it.
+    expect(svg.indexOf('wg-cloud-od-glaciated')).toBeGreaterThan(svg.indexOf('data-cumulus="outline"'));
     expect(svg.match(/data-cloud-overflow/g)).toHaveLength(1);
   });
 

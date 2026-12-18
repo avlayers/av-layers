@@ -23,7 +23,7 @@ describe('Stitched windgram', () => {
     const view = stitchedView(site, { dateKeys, widthPx: 320 });
     const host = document.createElement('div');
     host.innerHTML = renderWindgramSvg(view);
-    const stacks = host.querySelectorAll('.wg-stack');
+    const stacks = host.querySelectorAll('[data-cloud-body]');
     expect(stacks).toHaveLength(3);
     stacks.forEach((body, i) => {
       const p = view.dayPanels![i]!;
