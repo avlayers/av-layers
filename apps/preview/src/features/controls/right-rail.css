@@ -16,6 +16,11 @@
   .right-rail > * { pointer-events: auto; }
   /* A phone on its side has no height for a column of buttons above the wind's: Search and Settings stand side by side. */
   @media (max-height: 560px) and (orientation: landscape) { .right-rail { flex-direction: row-reverse; width: auto; } }
+  /* Under 300 px (200% zoom, the largest text) Search, locate and Settings stand in a row under the model, which takes the top row and the room the column took. */
+  @media (max-width: 299px) {
+    .app { --rail-inset: max(var(--av-edge), env(safe-area-inset-right)); }
+    .right-rail { top: calc(var(--topbar-clearance) + 8px); flex-direction: row; width: auto; }
+  }
 
   /* The column's buttons share one size. */
   .rail-button, .north-compass {

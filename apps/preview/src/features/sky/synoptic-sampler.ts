@@ -138,11 +138,13 @@ export function pilotHorizonFrameOrder(build: PinnedBuild, anchorFrame: string, 
     for (const item of sameHourIndices) push(item.idx);
   }
 
-  for (let radius = 1; radius < frames.length; radius++) {
+  const maxWarm = 31;
+  for (let radius = 1; radius < frames.length && ordered.length < maxWarm; radius++) {
     push(anchorIdx + radius);
+    if (ordered.length >= maxWarm) break;
     push(anchorIdx - radius);
   }
-  return ordered;
+  return ordered.slice(0, maxWarm);
 }
 
 /** Fraction 0..1 from a cloud cover percentage, clamped. */

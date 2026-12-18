@@ -19,7 +19,7 @@ function assertCoreCredits(container: HTMLElement) {
   expect(credits).not.toBeNull();
   const text = credits!.textContent ?? '';
   expect(text).toContain('NOAA');
-  expect(text).toContain('DWD');
+  expect(text).toContain('DWD (CC BY 4.0, modified)');
   expect(text).toContain('ECCC');
   expect(text).toContain('WRF');
   expect(text).toContain('Copernicus DEM GLO-90/30');
@@ -37,6 +37,7 @@ function assertCoreCredits(container: HTMLElement) {
   expect(hrefs).toEqual(expect.arrayContaining([
     'https://www.noaa.gov/',
     'https://opendata.dwd.de/',
+    'https://creativecommons.org/licenses/by/4.0/',
     'https://eccc-msc.github.io/open-data/',
     'https://www2.mmm.ucar.edu/wrf/users/',
     'https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM',

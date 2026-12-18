@@ -100,7 +100,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 ### HRDPS (hrdps-continental-soaring)
 
 - Public model ID: `hrdps`; model family: `gem`; source configuration: `eccc-hrdps-continental-2p5km`; domain: `canada-continental`.
-- Attribution: ECCC HRDPS (Open Government Licence – Canada) · Aviation Forecast Layers.
+- Attribution: ECCC HRDPS (ECCC Data Servers End-use Licence) · Aviation Forecast Layers.
 - Grid: `rotated-latlon`; 2540 columns × 1290 rows; spherical Earth radius 6371229 m; periodic longitude: false.
 - Terrain subdivision factor: `2`; fine grid: 5079 columns × 2579 rows.
 - Bounds [west, south, east, north]: `[-151,27,-52,65]`.

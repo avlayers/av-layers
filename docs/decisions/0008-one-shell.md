@@ -52,7 +52,7 @@ the running build, and asked for a full swap with no flag.
 | Shortcut list | Help sheet |
 | Wind slider and switch | Wind column: TOL, ladder and SFC as one slide, switch; where a screen folds the ladder, its stub opens it |
 | AGL \| MSL in the dock | in the wind column, above the switch |
-| Right rail: compass, search, zoom, locate, peek, route | top right: compass, Search, Locate, Settings, and with a mouse zoom and Help; top left: Route, before the model; bottom left: Peek |
+| Right rail: compass, search, zoom, locate, peek, route | top right: compass, Search, Locate, Settings, and with a mouse zoom and Help; top left: the model, Route under it; bottom left: Peek |
 | Field hover card: name, key, description | the Field's name as its tooltip (Dry top adds its description); description and key in the Key sheet |
 | Model chip filled in its family's colour | glass chip with the model's name |
 | Point card's day strip and hour | dropped: the Clock under the card shows both |

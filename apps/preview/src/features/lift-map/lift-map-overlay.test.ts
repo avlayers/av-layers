@@ -758,7 +758,7 @@ it('keeps the sharper old-view picture of the same hour instead of a coarse one 
 
 it('fills distant frames beside the coarse-first load', async () => {
   const f = fixture({}, true);
-  f.overlay.preferPreviewFrames(frames.slice(0, 3), 1);
+  f.overlay.preferPreviewFrames(frames, 1);
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
   expect(f.pending.slice(1, 3).map(item => item.request)).toMatchObject([{ frame: frames[1], priority: 'background', coarsen: 4 }, { frame: frames[2], coarsen: 4 }]);
@@ -768,6 +768,24 @@ it('fills distant frames beside the coarse-first load', async () => {
   f.of(frames[1]).resolve(mosaic(frames[1]!, 4)); await f.settle();
   expect(f.source.load).toHaveBeenCalledTimes(6);
   expect(f.state().previewReadyFrames).toEqual([frames[0], frames[1]]);
+});
+
+it('keeps coarse preview warming within the frame intent on Wi-Fi too', async () => {
+  vi.stubGlobal('navigator', { connection: { type: 'wifi', effectiveType: '4g', saveData: false } });
+  const f = fixture();
+  f.overlay.preferPreviewFrames(frames.slice(0, 3), 1);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  for (const item of f.pending.slice(1)) item.resolve(mosaic(item.request.frame, 4));
+  await f.settle();
+  expect(f.source.load.mock.calls.map(([req]) => req.frame)).toEqual([frames[0], frames[1], frames[2]]);
+
+  // Shifting intent on scrub warms the newly entered frames without touching frames outside intent.
+  f.overlay.preferPreviewFrames([frames[2]!, frames[3]!, frames[4]!], 1);
+  await f.settle();
+  for (const item of f.pending.slice(3)) item.resolve(mosaic(item.request.frame, item.request.coarsen ?? 1));
+  await f.settle();
+  expect(f.source.load.mock.calls.filter(([req]) => req.coarsen === 4).map(([req]) => req.frame)).toEqual([frames[1], frames[2], frames[3], frames[4]]);
 });
 
 it('shows an hour\'s coarse picture when it is selected while the fill is loading it', async () => {
