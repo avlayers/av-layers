@@ -9,7 +9,7 @@ const { kelvinOffset: K } = THERMODYNAMIC_CONSTANTS, SCREEN_M = 2;
 
 type StabilityColumn = Pick<NativeDiagnosticInput, 'terrainM' | 'surfaceTemperatureC' | 'surfacePressureHpa'> & { levels: readonly { heightM: number; temperatureC: number; pressureHpa?: number | null }[] };
 
-/** The column's potential temperature rise in K from 2 m to its level nearest 100 m above the ground, per 98 m; NaN without a level in range. */
+/** The column's potential temperature rise in K as `SURFACE_STABILITY` defines it; NaN without a level in range. */
 export function surfaceStabilityK(input: StabilityColumn, count: number): number {
   const ground = input.terrainM, surface = potentialTemperatureK(input.surfaceTemperatureC + K, input.surfacePressureHpa ?? NaN);
   let best = -1, bestDistance = Infinity;

@@ -144,8 +144,9 @@ stable air from the near-surface stability class the batch writes on the Cloud
 base field (`STABLE_SHIFT` in
 [wind-data.ts](../../packages/contracts/src/wind-data.ts)). The hatch needs a
 bulk Richardson number of at least 0.05, the 5th percentile of Perdigão's
-stable windows, taken at the class's own rise: slight hatches up to 7 m/s of
-50 m wind (at 0.75 K), strong up to 8 m/s (at 1 K). Perdigão's stable windows
+stable windows, taken at the class's lower edge: slight hatches up to 5.7 m/s
+of 50 m wind (at 0.5 K), strong up to 8.1 m/s (at 1 K), so every hatched cell
+clears the bar. Perdigão's stable windows
 reached 7.4 m/s of approach wind, so the strong limit is a short
 extrapolation. Coastal stable onshore flow is hatched unless the land side
 mixes, until pilot truth says otherwise. Model nights are often too well
