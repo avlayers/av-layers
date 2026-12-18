@@ -49,16 +49,19 @@ const GRIP_PX = 24;
 const WARM_MS = 1500;
 
 /**
- * Top right: north-up when the map is turned, launch search, Settings; with a mouse, zoom and Help. The `?` key presses
+ * Top right: north-up when the map is turned, launch search, where am I, Settings; with a mouse, zoom and Help. The `?` key presses
  * `#help-open` (shortcuts.ts). `loading` names the sheet whose code is still on its way.
  */
 function TopRight({ store, commands, help, loading, onSettings, onHelp }: { store: PreviewStore; commands: PreviewCommands; help: boolean; loading: SheetId | null; onSettings: () => void; onHelp: () => void }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value;
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, location = store.view.location.value;
   const alert = packsFailed.value && packsProgress.value === null;
   return (
     <aside id="right-rail" class="right-rail" aria-label="Search and settings">
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up"><Glyph id="compass" width={22} height={22} /></button>
       <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
+      <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}>
+        <Glyph id="locate" width={21} height={21} />
+      </button>
       <div class="map-zoom glass" role="group" aria-label="Map zoom">
         <button class="map-zoom-btn" type="button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="+ =" disabled={forecast.mapFailed || forecast.atMaxZoom} onClick={commands.zoomIn}><Glyph id="plus" width={18} height={18} /></button>
         <button class="map-zoom-btn" type="button" aria-label="Zoom out" title="Zoom out (−)" aria-keyshortcuts="-" disabled={forecast.mapFailed || forecast.atMinZoom} onClick={commands.zoomOut}><Glyph id="minus" width={18} height={18} /></button>
@@ -72,21 +75,19 @@ function TopRight({ store, commands, help, loading, onSettings, onHelp }: { stor
   );
 }
 
-/** Bottom left, at the left thumb: where am I, the bare terrain, and the route planner. */
-function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, location = store.view.location.value;
+/** Top left, before the model: the route planner. */
+function RouteButton({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   return (
-    <div class="sh-tools" role="group" aria-label="Map tools">
-      <button class="locate rail-button glass" type="button" aria-label="Go to current location" aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}>
-        <Glyph id="locate" width={21} height={21} />
-      </button>
-      <PeekButton peeking={intent.peeking} disabled={controlsDisabled(forecast)} onPeek={commands.setPeeking} />
-      <button id="route-button" type="button" class="rail-button route-button glass" aria-pressed={routeOpen.value} aria-label="Route planner" title="Plan a route (X)"
-        aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}>
-        <Glyph id="route-planner" width={21} height={21} />
-      </button>
-    </div>
+    <button id="route-button" type="button" class="rail-button route-button glass" aria-pressed={routeOpen.value} aria-label="Route planner" title="Plan a route (X)"
+      aria-keyshortcuts="X" disabled={store.view.forecast.value.mapFailed} onClick={commands.toggleRoute}>
+      <Glyph id="route-planner" width={21} height={21} />
+    </button>
   );
+}
+
+/** Bottom left, at the left thumb: the bare terrain. */
+function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  return <PeekButton peeking={store.view.intent.value.peeking} disabled={controlsDisabled(store.view.forecast.value)} onPeek={commands.setPeeking} />;
 }
 
 const staleStyles = new Set<HTMLLinkElement>();
@@ -236,8 +237,8 @@ function useSheets(store: PreviewStore, wanted: boolean, onFail: () => void): Sh
 }
 
 /**
- * The page layout: each view reads its own slice of `store` and calls `commands`, and `App` itself reads none. Model top left, Search and Settings top
- * right, map tools at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
+ * The page layout: each view reads its own slice of `store` and calls `commands`, and `App` itself reads none. Route and model top left, Search, locate and Settings top
+ * right, peek at the left thumb, the wind column at the right thumb, and one bottom stack of Field dock, Place
  * sheet and Clock. The controllers find their hosts by the ids given here.
  */
 export function App({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -251,7 +252,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
-      <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div></header>
+      <header id="topbar" class="topbar"><div class="topbar-row"><RouteButton store={store} commands={commands} /><ModelPicker store={store} commands={commands} /></div></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
       <Bottom store={store}>
         <div class="sh-float">
