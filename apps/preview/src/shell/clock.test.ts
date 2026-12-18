@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
+import { sunriseSunsetInRange } from '@av/solar';
 import { createClock } from './clock';
 
-const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 13, CENTRE = 195;
+const HOUR = 3_600_000, DAY0 = Date.UTC(2026, 5, 1), PX_PER_HOUR = 18, CENTRE = 195;
 /** A week chip's press point: chips sit 50 px apart from 16 px in. */
 const chipX = (index: number) => 16 + index * 50 + 20;
 
@@ -13,9 +14,9 @@ afterEach(() => { vi.useRealTimers(); });
  * The Clock on five days of hourly frames, with frames and timers stepped by hand. `onSelect` answers as the app does:
  * it takes the hour and echoes it through `update`.
  */
-function world(options: { link?: boolean; hours?: number; tail?: number; lane?: number; needle?: number } = {}) {
+function world(options: { link?: boolean; hours?: number; tail?: number; lane?: number; needle?: number; selected?: number; centre?: [number, number]; zone?: string; start?: number } = {}) {
   const window = new Window({ url: 'http://localhost/' }), doc = window.document as unknown as Document;
-  let clock = 1000, ids = 0, selected = 30, link = !!options.link, refuse = false;
+  let clock = 1000, ids = 0, selected = options.selected ?? 30, link = !!options.link, refuse = false;
   const frames = new Map<number, (time: number) => void>(), timers = new Map<number, { at: number; run(): void }>();
   Object.assign(window, {
     requestAnimationFrame: (run: (time: number) => void) => { frames.set(++ids, run); return ids; },
@@ -36,14 +37,15 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
   element.setPointerCapture = () => { if (refuse) { refuse = false; throw new Error('NotFoundError'); } };
   const host = doc.createElement('div');
   doc.body.append(host);
-  const list = Array.from({ length: options.hours ?? 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date(DAY0 + index * HOUR).toISOString() }));
+  const list = Array.from({ length: options.hours ?? 120 }, (_, index) => ({ id: `f${index}`, validTime: new Date((options.start ?? DAY0) + index * HOUR).toISOString() }));
   const calls: string[] = [], warmed: number[][] = [], opened: string[] = [], outlooked: string[] = [];
   /** The outlook's hours past the map's last, as the app passes them once a place is open. */
   const tail = Array.from({ length: options.tail ?? 0 }, (_, index) => ({ id: `t${index}`, validTime: new Date(DAY0 + (list.length + index) * HOUR).toISOString() }));
   let shown: readonly { id: string; validTime: string }[] = list;
   const show = (index: number, disabled = false) => { selected = index; timeline.update(shown, shown[index]!.id, disabled, tail, link); };
   const timeline = createClock(host, {
-    timeZone: 'UTC',
+    timeZone: options.zone ?? 'UTC',
+    ...options.centre && { latitude: options.centre[0], longitude: options.centre[1] },
     onSelect(index, history) { calls.push(`${index}:${history}`); show(index); },
     onLinkDay(day) { opened.push(day); },
     onOutlookDay(day) { outlooked.push(day); },
@@ -75,7 +77,7 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
   calls.length = 0;
   return {
     host,
-    doc, window, timeline, calls, warmed, opened, outlooked, tape, week, tick, run, pointer, drag, show,
+    doc, window, timeline, track, calls, warmed, opened, outlooked, tape, week, tick, run, pointer, drag, show,
     /** The app redraws the hour it holds with the Clock's link changed, as it does when the device goes offline. */
     redraw: () => { link = !link; show(selected); },
     /** The app disables the Clock on the hour it holds, as when the forecast expires. */
@@ -106,7 +108,7 @@ it('shows scrubbed hours uncommitted and commits the release once', () => {
   expect([clock.selected(), clock.read(), clock.needle()]).toEqual([40, '16:00', 40]);
 });
 
-it('scrubs from the week bar as from the tape: a right-to-left drag goes later, by the same 13 px an hour', () => {
+it('scrubs from the week bar as from the tape: a right-to-left drag goes later, at the same scale', () => {
   const tape = world(), week = world();
   tape.drag(CENTRE, CENTRE - 10 * PX_PER_HOUR);
   week.drag(CENTRE, CENTRE - 10 * PX_PER_HOUR, 12, 120, week.week);
@@ -342,8 +344,8 @@ it('holds its place when the app redraws the map\'s hour during a wheel', () => 
   clock.tick();
   expect(clock.needle()).toBe(at);
   clock.run(400);
-  expect(clock.calls.at(-1)).toBe('34:push');
-  expect(clock.needle()).toBe(34);
+  expect(clock.calls.at(-1)).toBe('33:push');
+  expect(clock.needle()).toBe(33);
 });
 
 it('lets a key pressed after a wheel finish its own glide', () => {
@@ -646,4 +648,79 @@ it('reads a tap from the needle where the stylesheet stands it', () => {
   clock.pointer(clock.tape, 'pointerup', 130 + 4 * PX_PER_HOUR);
   clock.run(1200);
   expect([clock.calls.at(-1), clock.selected()]).toEqual(['34:push', 34]);
+});
+
+describe('with the night folded (Alps, June)', () => {
+  const NIGHT_PX = 6, ALPS: [number, number] = [46.5, 8];
+  // Day 2's light span on whole hours (sunrise - 1 h to sunset + 1 h), in hours from the first frame.
+  const sun = sunriseSunsetInRange(...ALPS, DAY0 + 24 * HOUR, DAY0 + 48 * HOUR)!;
+  const light = [Math.floor((sun.sunrise - HOUR - DAY0) / HOUR), Math.ceil((sun.sunset + HOUR - DAY0) / HOUR)] as const;
+  const dayPx = (24 - light[1] + light[0]) * NIGHT_PX + (light[1] - light[0]) * PX_PER_HOUR;
+
+  it('drags a daylight hour per 18 px, and a night hour per 6', () => {
+    const day = world({ centre: ALPS });
+    day.drag(CENTRE, CENTRE - 5 * PX_PER_HOUR);
+    day.run(1200);
+    expect(day.selected()).toBe(35);
+    // From the light span's last hour, one light hour then the whole night to the next light span.
+    const night = world({ centre: ALPS, selected: light[1] - 1 });
+    const fold = 24 + light[0] - light[1];
+    night.drag(CENTRE, CENTRE - PX_PER_HOUR - fold * NIGHT_PX);
+    night.run(1200);
+    expect(night.selected()).toBe(24 + light[0]);
+  });
+
+  it('lands a tap on the folded night on the night hour under it', () => {
+    const clock = world({ centre: ALPS, selected: light[1] - 1 });
+    clock.pointer(clock.tape, 'pointerdown', CENTRE + PX_PER_HOUR + 2 * NIGHT_PX);
+    clock.pointer(clock.tape, 'pointerup', CENTRE + PX_PER_HOUR + 2 * NIGHT_PX);
+    clock.run(1200);
+    expect(clock.selected()).toBe(light[1] + 2);
+  });
+
+  it('paints the tape\'s stars on the folded scale, and labels only the light hours', () => {
+    const clock = world({ centre: ALPS });
+    const first = light[0];
+    clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([[`f${first}`, 3]]), palette: { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null }, state: 'ready' });
+    // The first light hour's reach: its half before the span on the night's scale, its half after on the day's.
+    const day2 = clock.host.querySelectorAll<HTMLElement>('.ck-day')[1]!, at = Number.parseFloat(day2.style.left) + (light[0] - 24) * NIGHT_PX;
+    expect(clock.host.querySelector<HTMLElement>('.ck-ribbon')!.style.background).toContain(`#333 ${(at - NIGHT_PX / 2).toFixed(1)}px ${(at + PX_PER_HOUR / 2).toFixed(1)}px`);
+    const hours = [...day2.querySelectorAll('.ck-hour')].map(label => Number(label.textContent));
+    expect(hours.length).toBeGreaterThan(4);
+    expect(hours.every(hour => hour + 24 >= light[0] && hour + 24 <= light[1])).toBe(true);
+    expect(Number.parseFloat(day2.style.width)).toBeCloseTo(dayPx, 0);
+  });
+
+  it('frames on the week bar what the tape shows, on each day\'s folded lane', () => {
+    // Needle at day 2 06:00 mid-tape (195 px); lanes 40 px wide on a 50 px pitch from 16 px.
+    const clock = world({ centre: ALPS }), lit = light[0] - 24;
+    const needle = dayPx + lit * NIGHT_PX + (6 - lit) * PX_PER_HOUR, lane = (day: number, px: number) => 16 + day * 50 + px / dayPx * 40;
+    const ring = clock.host.querySelector<HTMLElement>('.ck-bracket')!;
+    expect(Number.parseFloat(ring.style.left)).toBeCloseTo(lane(0, needle - CENTRE), 0);
+    expect(Number.parseFloat(ring.style.left) + Number.parseFloat(ring.style.width)).toBeCloseTo(lane(1, needle + CENTRE - dayPx), 0);
+  });
+
+  it('goes on from where the tape is when the scale is redrawn under a finger', () => {
+    // Pressed on the light span's last hour and dragged into the night: elsewhere that hour is night already.
+    const clock = world({ centre: ALPS, selected: light[1] - 1 });
+    clock.pointer(clock.tape, 'pointerdown', CENTRE);
+    for (let step = 1; step <= 3; step++) { clock.tick(); clock.pointer(clock.tape, 'pointermove', CENTRE - step * 10); }
+    const read = clock.tape.getAttribute('aria-valuetext'), shift = () => Number(/translate3d\((-?[\d.]+)px/.exec(clock.track.style.transform)![1]);
+    clock.timeline.setMapCenter(-33.9, 18.4);
+    clock.tick();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - 30);
+    expect(clock.tape.getAttribute('aria-valuetext')).toBe(read);
+    // And on by the finger's travel on the new scale.
+    const before = shift();
+    clock.pointer(clock.tape, 'pointermove', CENTRE - 48);
+    expect(shift()).toBeCloseTo(before - 18, 5);
+  });
+});
+
+it('labels local hours and keeps 25 hours on the day the clocks go back', () => {
+  // Local midnight on Sun 25 Oct in Zurich, still on summer time.
+  const clock = world({ zone: 'Europe/Zurich', start: Date.UTC(2026, 9, 24, 22), selected: 10 });
+  const day = clock.host.querySelector<HTMLElement>('.ck-day')!;
+  expect(Number.parseFloat(day.style.width)).toBe(25 * PX_PER_HOUR);
+  expect([...day.querySelectorAll('.ck-hour')].map(label => label.textContent)).toEqual(['03', '06', '09', '12', '15', '18', '21']);
 });

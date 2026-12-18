@@ -334,9 +334,9 @@
   .ck-day { position: absolute; top: 0; height: 100%; box-sizing: border-box; border-left: 1px solid var(--av-border-subtle); }
   .ck-day-name { position: absolute; left: 6px; top: 1px; font-size: var(--av-type-1); font-weight: 750; line-height: 14px; color: var(--av-text-muted); white-space: nowrap; }
   .ck-hour { position: absolute; bottom: 1px; transform: translateX(-50%); font-size: var(--av-type-1); line-height: 12px; color: var(--av-text-muted); }
-  /* A tick at each hour (13 px, the tape's scale in clock.ts) under the ribbon. */
-  .ck-day::after { content: ""; position: absolute; inset: 31px 0 auto 1px; height: 3px; background: repeating-linear-gradient(90deg, transparent 0 12px, var(--av-text-faint) 12px 13px); opacity: .6; }
-  .app[data-glide] .ck-day::after { display: none; }
+  /* A tick at each hour's end under the ribbon, spaced by its span's scale (`--ck-hour`, set in clock.ts). */
+  .ck-ticks { position: absolute; top: 31px; height: 3px; margin-left: 1px; background: repeating-linear-gradient(90deg, transparent 0 calc(var(--ck-hour) - 1px), var(--av-text-faint) calc(var(--ck-hour) - 1px) var(--ck-hour)); opacity: .6; }
+  .app[data-glide] .ck-ticks:not(.ck-fold) { display: none; }
   .ck-hour::before { content: ""; position: absolute; left: 50%; bottom: 13px; width: 1px; height: 4px; background: var(--av-text-faint); }
   .ck-night { position: absolute; top: 17px; height: 14px; background: color-mix(in srgb, var(--av-scrim) 30%, transparent); }
   .ck-ribbon { position: absolute; left: 0; right: 0; top: 17px; height: 14px; box-shadow: inset 0 0 0 1px var(--av-swatch-edge); }

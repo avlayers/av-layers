@@ -473,12 +473,12 @@ function createPointWindgram(
     }
 
     const southernHemisphere = options.point.lat < 0;
-    const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
+    const nextKeySig = `${units}|${theme}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
     // The Windgram's key, with the marks the drawn chart carries.
     const syncWindgramKey = (drawn: WindgramView | null) => {
       if (showSounding || showMeteogram) return;
       const marks = { usesDsm, southernHemisphere, storms, ...drawn && windgramKeyMarks(drawn) };
-      const sig = `${nextKeySig}|${theme}|${marks.airspace}|${marks.noGo}|${marks.night}`;
+      const sig = `${nextKeySig}|${marks.airspace}|${marks.noGo}|${marks.night}`;
       if (keySignature === sig) return;
       keyCard.innerHTML = renderWindgramKey(units, marks, theme);
       keySummary.ariaLabel = 'Windgram key';
@@ -636,7 +636,7 @@ function createPointWindgram(
       soundingWidth = soundingDom.host.clientWidth;
       showSoundingReading(soundingRest);
       if (keySignature !== keySig) {
-        keyCard.innerHTML = module.soundingKeyMarkup(storms);
+        keyCard.innerHTML = module.soundingKeyMarkup(theme, units, southern, storms);
         keySummary.ariaLabel = 'Sounding key';
         keySignature = keySig;
       }
@@ -680,7 +680,7 @@ function createPointWindgram(
       showMeteogramCursor(selectedValidAt);
       if (selectedValidAt) srReadout.textContent = meteogram.drawn.readout(selectedValidAt);
       if (keySignature !== keySig) {
-        keyCard.innerHTML = module.meteogramKeyMarkup(data.forecast.semantics, units, southernHemisphere);
+        keyCard.innerHTML = module.meteogramKeyMarkup(data.forecast.semantics, units, southernHemisphere, theme);
         keySummary.ariaLabel = 'Meteogram key';
         keySignature = keySig;
       }

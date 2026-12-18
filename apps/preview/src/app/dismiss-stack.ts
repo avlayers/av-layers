@@ -15,8 +15,8 @@ export interface DismissStack {
   readonly open: readonly HTMLDetailsElement[];
 }
 
-/** The app's popovers (`details.pop`, and the Windgram's key); inline `<details>` stay out. */
-const POPOVERS = '.pop, .av-windgram-key-pop';
+/** The app's popovers (`details.pop`); inline `<details>` stay out. */
+const POPOVERS = '.pop';
 
 interface Layer { readonly el: Element; close(): void; readonly popover?: HTMLDetailsElement; readonly modal?: boolean }
 

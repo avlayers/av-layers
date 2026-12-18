@@ -424,9 +424,9 @@ export function mountLaunchDeck(
       if (selectedValidAt && hosts.meteogram === owner.activeElement) {
         srReadout.textContent = meteogramState.drawn.readout(selectedValidAt);
       }
-      const nextMgKey = `${units}|${southern ? 'S' : 'N'}`;
+      const nextMgKey = `${units}|${theme}|${southern ? 'S' : 'N'}`;
       if (hosts.meteogramKey && mgKeySig !== nextMgKey) {
-        hosts.meteogramKey.innerHTML = meteogramKeyMarkup(data.forecast.semantics, units, southern);
+        hosts.meteogramKey.innerHTML = meteogramKeyMarkup(data.forecast.semantics, units, southern, theme);
         mgKeySig = nextMgKey;
       }
     }
@@ -463,9 +463,9 @@ export function mountLaunchDeck(
           soundingFrames = dayFrames;
           showSoundingReading(soundingRest);
         }
-        const nextKeySig = `${storms}`;
+        const nextKeySig = `${theme}|${units}|${southern}|${storms}`;
         if (hosts.soundingKey && sndKeySig !== nextKeySig) {
-          hosts.soundingKey.innerHTML = soundingKeyMarkup(storms);
+          hosts.soundingKey.innerHTML = soundingKeyMarkup(theme, units, southern, storms);
           sndKeySig = nextKeySig;
         }
       } else {

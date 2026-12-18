@@ -245,7 +245,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     reverse() { commit([...points.value].reverse()); },
     clear() { editor.cancel(); commit(host.fresh(), false); },
     recent: host.recent,
-    openRecent(route: readonly Turnpoint[]) { commit(route, false); fitRoute(host.map, route); },
+    openRecent(route: readonly Turnpoint[]) { commit(route, false); fitRoute(host.map, route); if (route.length > 1) host.jumped?.(route[0]!); },
     fit() { fitRoute(host.map, points.value); },
     sheet(next: Sheet) {
       sheet.value = next; stepped = null;
@@ -699,7 +699,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
-      selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint,
+      selectFrame: deps.selectFrame, openPoint: deps.openPoint, openGlide: deps.openGlide, closePoint: deps.closePoint, jumped: deps.jumped,
       recent: () => readRecent().flatMap(item => {
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
         if (!route || encoded === encodedNow) return [];

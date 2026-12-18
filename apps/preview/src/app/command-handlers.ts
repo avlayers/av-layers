@@ -1,6 +1,9 @@
 import { packsOpen } from './pack-wiring';
 import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
+import { withinGeographicBounds } from '@av/contracts/geometry';
+import { regionBounds } from '../features/controls/topbar-model';
+import { fixture } from './services';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
 import { validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -65,6 +68,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   let hintTimer: ReturnType<typeof setTimeout> | null = null;
   /** Last custom point unstarred while still open, so re-starring before close restores its name and terrain sectors. */
   let unstashed: { place: SavedPlace; session: number } | null = null;
+  /** The jump whose switch to Auto is loading, or null. */
+  let autoJump: object | null = null;
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -113,6 +118,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     async selectModel(model, temporary) {
       if (ctx.mapFailed()) return;
       if (!temporary) state.outlook = null;
+      if (model !== AUTO_MODEL_ID) autoJump = null;
       live.timeline?.cancelGesture();
       history.cancelRestore();
       state.routeRun = false;
@@ -132,6 +138,21 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       await live.point?.settled();
     },
     modelInView: model => ops.inView(model),
+    autoAfterJump(at) {
+      // The model loading decides (under the outlook view, the one it returns to). An earlier jump's Auto still loading resolves again for this view.
+      if (!autoJump) {
+        const model = state.outlook?.from ?? ctx.forecast().pendingModel ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
+        if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
+      }
+      const jump = autoJump = {};
+      // A failed Auto keeps the model on screen, and the site waiting on it opens there.
+      void commands.selectModel(AUTO_MODEL_ID).finally(() => {
+        if (autoJump !== jump) return;
+        autoJump = null;
+        void ops.openPendingSite();
+      }).catch(() => {});
+      return true;
+    },
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
     selectReference(reference) {
       const cur = ctx.intent();
@@ -446,7 +467,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: site.place ? SITE_ZOOM : Math.max(map.getZoom(), SITE_ZOOM) });
-      if (openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }

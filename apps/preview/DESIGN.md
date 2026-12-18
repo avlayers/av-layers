@@ -28,7 +28,7 @@ One sheet owns each fact. A view's look (its sizes, type, colours, the rows of
 its menu) lives in the sheet beside it; `shell.css` sets only where the view
 sits and how much room it gets, so no rule there repeats a property its view
 sheet sets. `features/controls/sheet-rows.css` and `key.css` hold the rows of
-the sheets and the Field's key, and load with the sheets.
+the sheets and the Key sheet's own layout, and load with the sheets.
 
 ## Tokens
 
@@ -53,6 +53,7 @@ islands write the same markup. A primitive lands with its first caller.
 | Glyph | `svg.glyph` from [`ui/glyphs.ts`](src/ui/glyphs.ts) | `width`, `height` | `aria-hidden` |
 | Toast | `p.toast` > `svg.toast-glyph` + text | `data-tone="info\|warn\|error\|busy"` | `role=status\|alert`, `hidden` |
 | Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into | `open` |
+| Key | `p.key-title`, `div.key-ramp[data-banded]` > `div.key-stop`, `div.mini-scale-block` > `p.mini-scale-label` + `div.mini-scale-row` > `span.mini-chip`, `.key-action` ([`ui/key.css`](src/ui/key.css), imported by each page that shows a key: the Key sheet, the Windgram load, the launch page, the examples sheet) | chart keys put the chart's own swatch `svg.windgram` in a chip | — |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
 | Sheet | `div.sh-scrim` + `section.sh-sheet[role=dialog]` > `header.sh-sheet-head` + `div.sh-sheet-body` ([`shell/sheets.tsx`](src/shell/sheets.tsx)) | `data-rail`: drops beside the right rail on a wide screen | mounted while open; focus returns to its opener |
 

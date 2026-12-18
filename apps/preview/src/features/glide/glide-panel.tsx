@@ -5,7 +5,7 @@ import { Glyph } from '../../ui/glyphs';
 import { distanceText } from '../../ui/distance';
 import { sinkMs } from './glide-model';
 import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
-import { changes, lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type trace, type Wind } from './glide-view';
+import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type trace, type Wind } from './glide-view';
 
 interface PanelProps {
   at: Launch;
@@ -41,18 +41,12 @@ function windText(wind: Wind, units: UnitSystem) {
 }
 const areaText = (m2: number, units: UnitSystem) => units === 'imperial' ? (m2 / 1609.344 ** 2).toFixed(1) + ' mi²' : (m2 / 1e6).toFixed(1) + ' km²';
 
-function Legend({ area, mode, units, hit }: Pick<PanelProps, 'area' | 'mode' | 'units' | 'hit'>) {
+function Legend({ area, units, hit }: Pick<PanelProps, 'area' | 'units' | 'hit'>) {
   if (!area) return null;
-  if (mode === 'Compare') return <div class="glide-changes">
-    {changes.map(({ label, colour }, i) => <div key={label}>
-      <span><i style={{ '--swatch-bg': colour }} />{label}</span>
-      <b>{areaText(area.areas[i]!, units)}</b>
-    </div>)}
-  </div>;
   return <div class="glide-key">
     <div class="glide-row">
       <b>Arrival AGL · {units === 'metric' ? 'm' : 'ft'}</b>
-      <span>{areaText(area.areas[2]!, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
+      <span>{areaText(area.areaM2, units)}{area.limit && <span class="glide-limit"> · ±{distanceText(area.limit, units)}</span>}</span>
     </div>
     <div class="glide-ramp">
       <div style={{ '--glide-gradient': gradient }}>
@@ -76,7 +70,7 @@ function Profile({ path, distance, low }: NonNullable<ReturnType<typeof trace>> 
   </svg>;
 }
 
-function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, settings, minArrival, onProbe, wind, pending }: PanelProps) {
+function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settings, minArrival, onProbe, wind, pending }: PanelProps) {
   const flight = hit?.flight;
   const [fraction, setFraction] = useState<number | null>(null);
   const low = useMemo(() => flight ? lowPoint(flight.path) : undefined, [flight]);
@@ -88,7 +82,7 @@ function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, 
   }, [onProbe, probe?.at, clearance]);
   useLayoutEffect(() => () => onProbe(null), [onProbe]);
   if (!hit) return null;
-  const { groundM, stillM } = hit;
+  const { groundM } = hit;
   const duration = flight ? Math.round(flight.loss / sinkMs(settings) / 60) : 0;
   const difference = (m: number) => (m < 0 ? '−' : '+') + formatClearance(Math.abs(m), units);
   return <div class="glide-reading">
@@ -129,11 +123,9 @@ function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, 
     </div> : <div class="glide-row glide-caption">
       {flight && minArrival > 0 ? <span>Margin <b data-low={flight.arrival < minArrival ? '' : undefined}>{difference(flight.arrival - minArrival)}</b></span>
         : <span>Ground <b>{formatAltitude(groundM, units)}</b></span>}
-      {low && flight && mode !== 'Compare' ? <button type="button" class="glide-low" onClick={() => setFraction(low.distance / flight.distance)}>
+      {low && flight ? <button type="button" class="glide-low" onClick={() => setFraction(low.distance / flight.distance)}>
         Low point <b>{formatClearance(low.altitude - low.ground, units)} AGL</b>
-      </button> : mode === 'Compare' ? <span>Still air <b>{formatAltitude(stillM ?? null, units)}</b>
-        {flight && stillM != null && <> · Wind <b>{difference(flight.arrival - stillM)}</b></>}</span>
-        : flight && <span>Arrival <b>{formatAltitude(groundM + flight.arrival, units)} MSL</b></span>}
+      </button> : flight && <span>Arrival <b>{formatAltitude(groundM + flight.arrival, units)} MSL</b></span>}
     </div>}
   </div>;
 }
@@ -160,7 +152,7 @@ export function GlidePanel(props: PanelProps) {
       </button>
     </div>
     <div class="glide-modes" role="group" aria-label="Glide mode">
-      {(['Still air', 'Forecast', 'Compare'] as const).map(name =>
+      {(['Still air', 'Forecast'] as const).map(name =>
         <button key={name} type="button" aria-pressed={mode === name} onClick={() => props.onMode(name)}>{name}</button>)}
     </div>
     <div class="glide-adjust">
@@ -184,7 +176,7 @@ export function GlidePanel(props: PanelProps) {
     {!area && (status || props.pending) && <div class="glide-status" role={status ? 'status' : undefined} aria-hidden={status ? undefined : 'true'}>{status}
       {status?.startsWith('No ') && <button type="button" onClick={props.onRetry}>Retry</button>}
     </div>}
-    <Legend area={area} units={units} mode={mode} hit={props.hit} />
+    <Legend area={area} units={units} hit={props.hit} />
     {area && <Inspection {...props} />}
   </section>;
 }

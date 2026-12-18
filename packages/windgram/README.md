@@ -44,7 +44,9 @@ disposePointWindgram(pointBody);
   (inversions, model ascent, humidity decks), contoured by
   [`windgram-isobands.ts`](src/windgram-isobands.ts) on `d3-contour`.
 - **Drawing**: [`windgram-chart.ts`](src/windgram-chart.ts) (SVG),
-  [`windgram-key.ts`](src/windgram-key.ts) (legend),
+  [`windgram-key.ts`](src/windgram-key.ts) (legend; chips from
+  [`key-markup.ts`](src/key-markup.ts) in the host's key classes, preview
+  `ui/key.css`, inside a host `.pop` popover),
   [`windgram-cloud-svg.ts`](src/windgram-cloud-svg.ts) (merged Cu/OD spans),
   [`windgram-inspector.ts`](src/windgram-inspector.ts) (cursor depth/gaps), and
   [`windgram-airspace.ts`](src/windgram-airspace.ts) (airspace floors, ceilings,

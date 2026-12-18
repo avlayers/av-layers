@@ -22,14 +22,19 @@ const attr = (node: Element, name: string, value: string | null): void => {
   if (value === null) node.removeAttribute(name); else node.setAttribute(name, value);
 };
 
-/** A day on the week bar: its star lane is painted at the width last read. */
-type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElement; full: string; short: string; start: number; end: number; width: number };
+/** Time to tape pixels and back: `x(ms)` and its inverse `ms(px)`. */
+type Scale = { x(ms: number): number; ms(px: number): number };
+/** A day on the week bar: its star lane is painted at the width last read, on the day's own scale (`px` wide). */
+type Lane = { chip: Chip; button: HTMLElement; lane: HTMLElement; name: HTMLElement; full: string; short: string; end: number; width: number; scale: Scale; px: number };
 
-const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
+const HOUR_MS = 3_600_000;
 /** A frame's reach either side on the ribbon: the most any frame covers (3-hourly). */
 const HALF_STEP_MS = 1.5 * HOUR_MS;
-/** Tape scale: about 30 hours across a phone. */
-const PX_PER_HOUR = 13;
+/**
+ * Tape scale, px an hour: a day's light span (sunrise - 1 h to sunset + 1 h, on whole local hours) at `DAY_PX`, its
+ * night folded to `NIGHT_PX`. About a winter day and a half across a phone; a summer day across one.
+ */
+const DAY_PX = 18, NIGHT_PX = 6;
 const TAP_PX = 5;
 /** A press on the week bar moves this far before it scrubs: a day tap under a moving thumb stays a tap. */
 const WEEK_TAP_PX = 10;
@@ -39,7 +44,7 @@ const WIDE_CHIP_PX = 64;
 const CANCEL_UP_PX = 24;
 /** The tape rests this long before the days' frames are asked for. */
 const WARM_REST_MS = 150;
-/** Wheel travel to tape travel: one mouse notch (100 px) is about two hours. */
+/** Wheel travel to tape travel: one mouse notch (100 px) is 28 px, about an hour and a half of daylight. */
 const WHEEL_GAIN = 0.28;
 
 const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -61,7 +66,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const win = createFrameWindow(options);
   let paint: StarPaint | null = null, told = false, highlighted: readonly string[] | null = null, destroyed = false;
   /** The time under the needle; the selected frame's own time at rest. */
-  let needleMs = 0, originMs = 0, endMs = 0;
+  let needleMs = 0, originMs = 0, endMs = 0, scale = scaleOver([]);
   let motion = 0, pending = 0, pendingIndex = -1, warmTimer = 0, wheelRest = 0, nowTimer = 0;
   /** The scene's hour when the gesture in progress began; null at rest. */
   let gestureStart: number | null = null;
@@ -92,25 +97,54 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   week.setAttribute('aria-label', 'Forecast days');
   const bracket = el(doc, 'i', 'ck-bracket');
   /**
-   * The chosen day's daylight hours as cells (`.ck-cells > .ck-cell[data-index]`): the glide
+   * The chosen day's light-span hours as cells (`.ck-cells > .ck-cell[data-index]`): the glide
    * view marks each with its reach and warms that hour's wind, so a scrub across them redraws at once.
    */
   const hourCells = el(doc, 'div', 'ck-cells');
   function cells(day: string): void {
-    const group = win.days.find(item => item.day === day), light = group && win.dayLight(day);
+    const group = win.days.find(item => item.day === day), [from, to] = dayParts(day)[1] ?? [-Infinity, Infinity];
     hourCells.replaceChildren(...(group?.indices ?? []).flatMap(index => {
       const ms = win.framesMs[index]!, step = (win.framesMs[index + 1] ?? ms + HOUR_MS) - ms;
-      if (light && (ms < light.sunrise - HOUR_MS || ms > light.sunset + HOUR_MS)) return [];
+      if (ms < from || ms > to) return [];
       const cell = el(doc, 'i', 'ck-cell');
       cell.dataset.index = String(index);
       cell.style.left = `${x(ms - step / 2) + 1}px`;
-      cell.style.width = `${Math.max(2, x(originMs + step) - 2)}px`;
+      cell.style.width = `${Math.max(2, x(ms + step / 2) - x(ms - step / 2) - 2)}px`;
       return [cell];
     }));
   }
   host.append(read, tape, week);
 
-  const x = (ms: number) => (ms - originMs) / HOUR_MS * PX_PER_HOUR;
+  /** A day's spans `[from, to, px an hour]`: night, light, night; a day with no fold (no centre, or the sun up or down all day) is light. */
+  function dayParts(day: string): [number, number, number][] {
+    const start = localMs(day, 0, win.timeZone), end = localMs(nextDay(day), 0, win.timeZone), light = win.dayLight(day);
+    if (!light) return [[start, end, DAY_PX]];
+    const onHour = (ms: number, round: (value: number) => number) => Math.max(start, Math.min(end, start + round((ms - start) / HOUR_MS) * HOUR_MS));
+    const from = onHour(light.sunrise - HOUR_MS, Math.floor), to = onHour(light.sunset + HOUR_MS, Math.ceil);
+    return [[start, from, NIGHT_PX], [from, to, DAY_PX], [to, end, NIGHT_PX]];
+  }
+  const x = (ms: number) => scale.x(ms), msAt = (px: number) => scale.ms(px);
+  /** The scale over consecutive `days`, from the first one's midnight; past either end it runs on at the end span's rate. */
+  function scaleOver(days: readonly string[]): Scale {
+    const at: number[] = [], px: number[] = [], rate: number[] = [];
+    let sum = 0;
+    for (const day of days) for (const [from, to, perHour] of dayParts(day)) {
+      if (to <= from) continue;
+      at.push(from); px.push(sum); rate.push(perHour / HOUR_MS);
+      sum += (to - from) * perHour / HOUR_MS;
+    }
+    if (!at.length) { at.push(0); px.push(0); rate.push(DAY_PX / HOUR_MS); }
+    // A walk: under 70 spans on a 16-day run.
+    const span = (list: readonly number[], value: number) => {
+      let i = 0;
+      while (list[i + 1]! <= value) i++;
+      return i;
+    };
+    return {
+      x: ms => { const i = span(at, ms); return px[i]! + (ms - at[i]!) * rate[i]!; },
+      ms: value => { const i = span(px, value); return at[i]! + (value - px[i]!) / rate[i]!; }
+    };
+  }
   const clampMs = (ms: number) => Math.max(win.framesMs[0] ?? 0, Math.min(win.framesMs.at(-1) ?? 0, ms));
   function nearest(ms: number): number {
     const all = win.framesMs;
@@ -155,9 +189,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   };
   const dayName = (day: string, length: number) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T12:00:00Z`)).slice(0, length);
 
-  /** Stars as hard bands, as the data has them: one colour per frame's reach, hazard hours as hatched marks. */
-  function ribbon(from: number, to: number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: [number, number][] } {
-    const stops: string[] = [], hazards: [number, number][] = [], place = (ms: number) => Math.max(0, Math.min(width, (ms - from) / (to - from) * width));
+  /** Stars as hard bands, as the data has them: one colour per frame's reach (at `map(ms)` px), hazard hours as hatched marks. */
+  function ribbon(map: (ms: number) => number, indices: readonly number[], tail: Chip['tail'], width: number, faint: boolean): { background: string; hazards: [number, number][] } {
+    const stops: string[] = [], hazards: [number, number][] = [], place = (ms: number) => Math.max(0, Math.min(width, map(ms)));
     if (!paint || paint.state !== 'ready') return { background: '', hazards };
     let cursor = 0;
     // The outlook's hours past the map's are fainter: less certain.
@@ -199,7 +233,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   function paintTape(): void {
     attr(host, 'data-stars', starState());
     if (!band) return;
-    const stars = ribbon(originMs, endMs, win.frames.map((_, index) => index), tailOnTape(), x(endMs), false);
+    const stars = ribbon(x, win.frames.map((_, index) => index), tailOnTape(), x(endMs), false);
     css(band, 'background', stars.background);
     hazardMarks(band, stars.hazards);
   }
@@ -216,8 +250,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     else if (mark) text(mark, label.mark);
     else button.append(el(doc, 'span', 'ck-chip-mark', label.mark));
   }
-  function paintLane({ chip, lane, start, end, width }: Lane): void {
-    const stars = ribbon(start, end, chip.indices, chip.tail, width, chip.outlook);
+  function paintLane({ chip, lane, width, scale: day, px }: Lane): void {
+    const stars = ribbon(ms => day.x(ms) / px * width, chip.indices, chip.tail, width, chip.outlook);
     css(lane, 'background-image', stars.background);
     hazardMarks(lane, stars.hazards);
   }
@@ -244,6 +278,9 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     tape.tabIndex = off ? -1 : 0;
     tape.setAttribute('aria-disabled', String(off));
     tape.setAttribute('aria-busy', String(paint?.state === 'loading'));
+    scale = scaleOver(days.map(group => group.day));
+    // A scale redrawn under a finger: the drag goes on from where the tape is.
+    if (drag) { drag.ms = needleMs; drag.x = drag.lastX; }
     if (!days.length) { originMs = endMs = 0; place(); if (focused !== undefined) tape.focus({ preventScroll: true }); return; }
     originMs = localMs(days[0]!.day, 0, win.timeZone);
     endMs = localMs(nextDay(days.at(-1)!.day), 0, win.timeZone);
@@ -251,12 +288,25 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     track.style.width = `${width}px`;
     const { time } = formats();
     for (const group of days) {
-      const start = localMs(group.day, 0, win.timeZone), end = localMs(nextDay(group.day), 0, win.timeZone), light = win.dayLight(group.day);
+      const start = localMs(group.day, 0, win.timeZone), end = localMs(nextDay(group.day), 0, win.timeZone), light = win.dayLight(group.day), parts = dayParts(group.day);
       const block = el(doc, 'div', 'ck-day');
       block.style.left = `${x(start)}px`;
       block.style.width = `${x(end) - x(start)}px`;
       block.append(el(doc, 'b', 'ck-day-name', `${dayName(group.day, 3)} ${Number(group.day.slice(8))}`));
-      for (let ms = start + 3 * HOUR_MS; ms < end; ms += 3 * HOUR_MS) {
+      // An hour tick along each span at its own scale: a folded night reads as a dense comb.
+      for (const [from, to, perHour] of parts) {
+        if (to <= from) continue;
+        const ticks = el(doc, 'i', perHour === DAY_PX ? 'ck-ticks' : 'ck-ticks ck-fold');
+        ticks.style.left = `${x(from) - x(start)}px`;
+        ticks.style.width = `${x(to) - x(from)}px`;
+        ticks.style.setProperty('--ck-hour', `${perHour}px`);
+        block.append(ticks);
+      }
+      // Labels every 3 local hours, in the light span only.
+      const [lightFrom, lightTo] = parts[1] ?? parts[0]!;
+      for (let hour = 3; hour < 24; hour += 3) {
+        const ms = localMs(group.day, hour * 60, win.timeZone);
+        if (ms < lightFrom || ms > lightTo) continue;
         const label = el(doc, 'span', 'ck-hour', time.format(ms).slice(0, 2));
         label.style.left = `${x(ms) - x(start)}px`;
         block.append(label);
@@ -286,7 +336,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       button.dataset.day = chip.day;
       button.dataset.chip = String(chips.length);
       button.disabled = off;
-      const lane = el(doc, 'span', 'ck-lane'), start = localMs(chip.day, 0, win.timeZone), end = localMs(nextDay(chip.day), 0, win.timeZone);
+      const lane = el(doc, 'span', 'ck-lane'), end = localMs(nextDay(chip.day), 0, win.timeZone);
       // Named for the width the lanes last had, so a redraw does not flip the names.
       const full = `${dayName(chip.day, 3)} ${Number(chip.day.slice(8))}`, short = again ? String(Number(chip.day.slice(8))) : weekday;
       const name = el(doc, 'span', 'ck-chip-name', chip.link ? 'GFS ›' : laneWidth >= WIDE_CHIP_PX ? full : short);
@@ -295,7 +345,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       if (highlighted?.includes(chip.day)) button.dataset.charted = '';
       week.append(button);
       chips.push(button);
-      lanes.push({ chip, button, lane, name, full, short, start, end, width: 0 });
+      const day = scaleOver([chip.day]);
+      lanes.push({ chip, button, lane, name, full, short, end, width: 0, scale: day, px: day.x(end) });
       labelChip(lanes.at(-1)!);
     }
     // Painted once the chips have a width: every width is read before any lane is written, so the week bar lays out once.
@@ -307,6 +358,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
         if (!lane.chip.link) { laneWidth = lane.width; lane.name.textContent = lane.width >= WIDE_CHIP_PX ? lane.full : lane.short; }
         paintLane(lane);
       }
+      // The ring maps onto the lanes' widths, read just now.
+      place();
     });
     if (focused !== undefined) (chips.find(chip => chipKeyOf(chip) === focused) ?? tape).focus({ preventScroll: true });
     place();
@@ -341,8 +394,16 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     const selectedDay = win.selectedDay(), geo = measure();
     if (selectedDay !== placedDay) { placedDay = selectedDay; for (const chip of chips) { const on = chip.dataset.day === selectedDay && !('link' in chip.dataset); chip.toggleAttribute('data-selected', on); if (on) chip.setAttribute('aria-current', 'date'); else chip.removeAttribute('aria-current'); } rove(); cells(selectedDay); }
     if (geo) {
-      const span = (px: number) => px / PX_PER_HOUR * HOUR_MS, at = (ms: number) => geo.start + (ms - originMs) / DAY_MS * geo.day;
-      const left = Math.max(geo.start, at(needleMs - span(geo.needle))), right = Math.min(geo.end, at(needleMs + span(geo.tape - geo.needle)));
+      // The week bar's point for `ms`: on its day's lane, at the day's own scale, so the ring frames what the tape shows.
+      const at = (ms: number) => {
+        for (let index = 0; index < lanes.length; index++) {
+          const lane = lanes[index]!;
+          if (lane.chip.link || ms >= lane.end) continue;
+          return geo.start + index * geo.day + Math.max(0, lane.scale.x(ms)) / lane.px * (lane.width || geo.day);
+        }
+        return geo.end;
+      };
+      const left = Math.max(geo.start, at(msAt(x(needleMs) - geo.needle))), right = Math.min(geo.end, at(msAt(x(needleMs) + geo.tape - geo.needle)));
       css(bracket, 'left', `${left.toFixed(1)}px`);
       css(bracket, 'width', `${Math.max(8, right - left).toFixed(1)}px`);
       bracket.toggleAttribute('hidden', false);
@@ -433,11 +494,12 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     // Whatever ends a gesture ends a wheel's wait too.
     view.clearTimeout(wheelRest);
     const from = needleMs, distance = Math.abs(x(target) - x(from));
+    // Eased in tape pixels, so the glide keeps one speed across a folded night.
     if (prefersReducedMotion(view) || distance < 1) { needleMs = target; win.selectedIndex = index; place(); if (history) commit(index, history); warm(); return; }
     const duration = Math.min(700, 200 + distance * 0.8), started = view.performance.now();
     const step = (t: number) => {
       const k = Math.min(1, (t - started) / duration);
-      needleMs = from + (target - from) * (1 - (1 - k) ** 3);
+      needleMs = msAt(x(from) + (x(target) - x(from)) * (1 - (1 - k) ** 3));
       win.selectedIndex = k < 1 ? nearest(needleMs) : index;
       if (k === 1) needleMs = target;
       place();
@@ -456,7 +518,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       const dt = Math.min(32, t - last);
       last = t;
       const before = needleMs;
-      scrubTo(needleMs - v * dt / PX_PER_HOUR * HOUR_MS);
+      scrubTo(msAt(x(needleMs) - v * dt));
       v *= 0.94 ** (dt / 16);
       if (Math.abs(v) < 0.04 || needleMs === before) { motion = 0; settle(win.selectedIndex); return; }
       motion = view.requestAnimationFrame(step);
@@ -487,18 +549,18 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     drag.v = 0.6 * drag.v + 0.4 * (event.clientX - drag.lastX) / dt;
     drag.lastX = event.clientX;
     drag.lastT = event.timeStamp;
-    scrubTo(drag.ms - (event.clientX - drag.x) / PX_PER_HOUR * HOUR_MS);
+    scrubTo(msAt(x(drag.ms) - (event.clientX - drag.x)));
   }
   function up(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.id) return;
-    const { moved, week: onWeek, v, lastT, x } = drag;
+    const { moved, week: onWeek, v, lastT, x: pressX } = drag;
     drag = null;
     host.toggleAttribute('data-scrubbing', false);
     if (moved >= (onWeek ? WEEK_TAP_PX : TAP_PX)) { if (event.timeStamp - lastT > 90) settle(win.selectedIndex); else coast(v); return; }
     // A tap takes the day it pressed (between two chips, the one under it), not the one a sliding thumb lifts over.
-    if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((x - at.left - at.start) / at.day)))] ?? null : null); return; }
+    if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((pressX - at.left - at.start) / at.day)))] ?? null : null); return; }
     // A tap on the tape brings that moment under the needle; one on the outlook's hours past the map's opens that day's Windgram.
-    const box = tape.getBoundingClientRect(), tapMs = needleMs + (event.clientX - box.left - (measure()?.needle ?? box.width / 2)) / PX_PER_HOUR * HOUR_MS;
+    const box = tape.getBoundingClientRect(), tapMs = msAt(x(needleMs) + event.clientX - box.left - (measure()?.needle ?? box.width / 2));
     const past = tailOnTape();
     if (past.length && tapMs > win.framesMs.at(-1)! + HALF_STEP_MS && tapMs < past.at(-1)!.ms + HALF_STEP_MS) {
       settle(win.selectedIndex, 'replace');
@@ -546,7 +608,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     if (drag) return;
     stop();
     gestureStart ??= win.sceneIndex;
-    scrubTo(needleMs + (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * WHEEL_GAIN / PX_PER_HOUR * HOUR_MS);
+    scrubTo(msAt(x(needleMs) + (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * WHEEL_GAIN));
     view.clearTimeout(wheelRest);
     wheelRest = view.setTimeout(() => settle(win.selectedIndex), 140);
   };

@@ -11,7 +11,7 @@
   [data-glide] .ck-cell[data-short]::after {
     background: repeating-linear-gradient(120deg, var(--glide-hour) 0 3px, transparent 3px 6px);
   }
-  .glide-panel[aria-busy="true"] :is(.glide-reading > *, .glide-key .glide-row span, .glide-ramp i, .glide-changes b) { visibility: hidden; }
+  .glide-panel[aria-busy="true"] :is(.glide-reading > *, .glide-key .glide-row span, .glide-ramp i) { visibility: hidden; }
   .glide-panel {
     position: absolute; z-index: var(--av-z-chrome);
     top: calc(var(--topbar-clearance, 52px) + 10px); left: max(12px, env(safe-area-inset-left));
@@ -33,7 +33,7 @@
   .glide-head strong { flex: 1; min-width: 0; font-size: 0.9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .glide-status button { background: var(--av-surface-subtle); }
   .glide-modes {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px;
     background: var(--av-surface-hover); border-radius: 9px; padding: 2px;
   }
   .glide-modes button { min-height: 28px; }
@@ -65,9 +65,6 @@
   .glide-ramp span:last-child { transform: translateX(-100%); }
   .glide-ramp span::before { content: ''; position: absolute; top: -3px; left: 50%; height: 2px; border-left: 1px solid var(--av-text-muted); }
   .glide-ramp span:first-of-type::before, .glide-ramp span:last-child::before { display: none; }
-  .glide-changes { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; padding: 14px 0; }
-  .glide-changes span { display: block; color: var(--av-text-muted); margin-bottom: 3px; }
-  .glide-changes i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; background: var(--swatch-bg); }
   .glide-reading { padding: 10px 0 12px; border-top: 1px solid var(--av-border-subtle); min-height: 156px; }
   .glide-reading > .glide-row:first-child { margin-inline: -4px -6px; gap: 3px; min-height: 34px; white-space: nowrap; }
   .glide-reading button.glide-value { margin-right: auto; padding: 0 4px; font-size: 1.1rem; font-weight: 750; letter-spacing: -0.025em; }
@@ -134,7 +131,7 @@
     .glide-head { height: 36px; }
     .glide-modes button { min-height: 26px; font-size: 0.72rem; }
     .glide-modes button::before { bottom: -1px; }
-    .glide-key, .glide-changes, .glide-reading { padding-block: 6px; }
+    .glide-key, .glide-reading { padding-block: 6px; }
     .glide-status, .glide-key { min-height: 42px; box-sizing: border-box; }
     .glide-key { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
     .glide-key .glide-row { flex-direction: column; align-items: start; font-size: 0.69rem; gap: 0; }
@@ -151,11 +148,10 @@
   }
   @media (max-width: 400px), (max-height: 560px) {
     .glide-reading .glide-plan .glyph { display: none; }
-    .glide-key { gap: 8px; }
+    .glide-key { gap: 8px; padding-block: 4px; }
     .glide-ramp span:nth-last-child(5) { display: none; }
     .glide-head { height: 34px; }
     .glide-reading { min-height: 102px; padding-block: 4px; }
-    .glide-key, .glide-changes { padding-block: 4px; }
     .glide-status, .glide-key { min-height: 38px; }
   }
   @media (max-height: 560px) and (orientation: landscape) {

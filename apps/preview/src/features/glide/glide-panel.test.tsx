@@ -6,7 +6,7 @@ import type { footprint, inspectGlide } from './glide-view';
 
 const baseSettings = { ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5 };
 const baseArea = {
-  areas: [0, 0, 12.4e6],
+  areaM2: 12.4e6,
   limit: 15_000,
   sw: { lat: 45.9, lon: 5.9 },
   ne: { lat: 46.1, lon: 6.1 },
@@ -16,7 +16,6 @@ const baseArea = {
 const reachableHit = {
   at: { lat: 46.02, lon: 6.02 },
   groundM: 400,
-  stillM: 220,
   missing: '',
   flight: {
     arrival: 250,
@@ -33,7 +32,6 @@ const reachableHit = {
 const unreachableHit = {
   at: { lat: 46.05, lon: 6.05 },
   groundM: 900,
-  stillM: null,
   missing: 'Out of reach',
   flight: null
 } as unknown as ReturnType<typeof inspectGlide>;
@@ -73,6 +71,7 @@ it('shows the chosen launch directly and keeps the wing controls behind one butt
   try {
     render(<GlidePanel {...baseProps({ at, onForecast, onChange })} />, host);
     expect(host.textContent).toContain(at.name);
+    expect([...host.querySelectorAll('.glide-modes button')].map(b => b.textContent)).toEqual(['Still air', 'Forecast']);
     expect(host.querySelector('select, input')).toBeNull();
     host.querySelector<HTMLButtonElement>('[aria-label="Launch forecast"]')!.click();
     expect(onForecast).toHaveBeenCalledWith(at);

@@ -55,16 +55,19 @@ or an Offline-enabled route (service-worker lifecycle in
   launches, saved point forecasts (~0.6 MB/place for 104-frame GFS), and <= 240
   route packs/run.
 
-Measured with `pnpm pack:size` on a 100 km box (before ~70% on-device deflate
-and before adding `wind-gust-10m`, which adds ~1/6 field bytes):
+Measured with `pnpm pack:size` on a 100 km box (before ~70% on-device deflate).
+Rows marked † were re-measured on 2026-12-18 after maps went hourly to 72 h,
+with `wind-gust-10m` (Front Range box `-105.9,39.55,-104.73,40.45`, Alps box
+`6.4,45.5,7.7,46.4`); the rest predate `wind-gust-10m`, which adds ~1/6 field
+bytes:
 
 | Box | Model | Hours | Requests | Wire (gzip) | Stored raw |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Colorado Front Range | RRFS (3 km) | 84 | 6,132 | 33.3 MB | 101 MB |
-| Colorado Front Range | GFS | 40 | 2,240 | 5.6 MB | 24 MB |
-| Colorado Front Range | HRDPS (box edge) | 32 | 288 | 0.3 MB | 3 MB |
+| Colorado Front Range † | RRFS (3 km) | 84 | 10,416 | 27.5 MB | 113 MB |
+| Colorado Front Range † | GFS | 72 | 6,696 | 15.7 MB | 76 MB |
+| Colorado Front Range † | HRDPS | 48 | 1,200 | 3.2 MB | 18 MB |
 | Southern Alps | WRF-NZ (1.5 km) | 48 | | 14.7 MB | 51 MB |
-| Alps | ICON-EU | 40 | | 15 MB | |
+| Alps † | ICON-EU | 72 | 9,576 | 27.6 MB | 114 MB |
 
 - **Basemap & terrain**: ~3.7 KB/vector tile, ~165 KB/terrain tile (60 km square
   Mapterhorn z10: 9.9 MB Alps, 8.7 MB Queenstown).
