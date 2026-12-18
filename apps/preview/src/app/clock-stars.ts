@@ -64,7 +64,7 @@ export function createClockStars(options: ClockStarsOptions): {
     sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
-    options.apply(stars ? { stars, palette, state, previous: was, ...(storms?.size && { storms }) } : null);
+    options.apply(stars ? { stars, palette, state, previous: was, storms } : null);
   }
 
   function cancel(): void {

@@ -104,7 +104,7 @@ it('passes the open point\'s storm-risk hours on, and none for a point without t
   expect([...last(t.apply)!.storms!]).toEqual(['h1']);
   t.state.hours = [{ id: 'h1', validMs: 0, stars: 2 }];
   t.stars.refresh();
-  expect(last(t.apply)?.storms).toBeUndefined();
+  expect(last(t.apply)?.storms?.size).toBe(0);
   t.controller.abort();
 });
 

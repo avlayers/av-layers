@@ -317,7 +317,7 @@
   /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
   .ck-stars { flex: none; min-width: 3.7em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
   .ck-stars[data-hazard], .ck-storm { color: var(--av-hazard); }
-  .ck-stars:not([data-storm]) .ck-storm { visibility: hidden; }
+  :not([data-storm]) > .ck-storm { visibility: hidden; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
