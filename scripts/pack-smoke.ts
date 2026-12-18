@@ -141,12 +141,32 @@ try {
   check('evicting a launch stylesheet clears Offline', removed);
   await launches.close();
 
-  // A browser tab without a pack. Each open is a new page after the last one closed, as a pilot's morning open is.
+  // An iPhone-profile first visit (no navigator.connection): registers no worker and downloads no lazy precache.
+  const iphone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await stubHosts(iphone, [stack.baseUrl, stack.apiUrl]);
+  await iphone.addInitScript('Object.defineProperty(navigator, "connection", { configurable: true, value: undefined });');
+  const iphoneRequests: string[] = [];
+  const iphonePage = await iphone.newPage();
+  iphonePage.on('request', request => iphoneRequests.push(new URL(request.url()).pathname));
+  await iphonePage.goto(stack.baseUrl);
+  await presented(iphonePage);
+  await iphonePage.waitForTimeout(1_000);
+  const iphoneState = await iphonePage.evaluate(async () => ({
+    registrations: (await navigator.serviceWorker.getRegistrations()).length,
+    caches: await caches.keys()
+  }));
+  check('an iPhone-profile first visit downloads no lazy precache',
+    !iphoneRequests.includes('/sw.js') && iphoneState.registrations === 0 && iphoneState.caches.length === 0,
+    JSON.stringify({ sw: iphoneRequests.includes('/sw.js'), ...iphoneState }));
+  await iphone.close();
+
+  // A browser tab without a pack on Wi-Fi. Each open is a new page after the last one closed, as a pilot's morning open is.
   const index = join(stack.outDir!, 'index.html'), sw = join(stack.outDir!, 'sw.js');
   const shipped = { index: await readFile(index, 'utf8'), sw: await readFile(sw, 'utf8') };
   const tab = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await stubHosts(tab, [stack.baseUrl, stack.apiUrl]);
   await tab.addInitScript(() => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { type: 'wifi' } });
     const container = navigator.serviceWorker, register = container.register.bind(container);
     container.register = (...args) => { performance.mark('smoke:register'); return register(...args); };
   });
@@ -215,8 +235,6 @@ try {
   await page.goto(stack.baseUrl);
   await presented(page);
   check('a visit without packs loads no pack code', await page.evaluate(() => !document.querySelector('link[href*="pack-panel"]')));
-  // Its worker finishes installing before the next navigation, as on a pilot's first visit.
-  await controlled(page);
 
   // Download the area in view, then draw a forecast from the device with the network cut.
   await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=9.5`);

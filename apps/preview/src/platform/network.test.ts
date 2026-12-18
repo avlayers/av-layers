@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { constrainedNetwork } from './connection';
-import { autoDownload, canDetectWifi, onNetworkChange } from './network';
+import { autoDownload, canDetectWifi, meteredNetwork, onNetworkChange } from './network';
 
 const nav = (connection: object) => ({ connection }) as unknown as Navigator;
 
@@ -34,6 +34,16 @@ it('detects Save-Data and 2G connections as constrained', () => {
   expect(constrainedNetwork(nav({ effectiveType: 'slow-2g' }))).toBe(true);
   expect(constrainedNetwork(nav({ effectiveType: '4g', saveData: false }))).toBe(false);
   expect(constrainedNetwork(nav({}))).toBe(false);
+});
+
+it('treats unreported, unknown, cellular, and constrained links as metered', () => {
+  expect(meteredNetwork(undefined)).toBe(true);
+  expect(meteredNetwork({} as Navigator)).toBe(true);
+  for (const link of [{}, { effectiveType: '4g' }, { type: 'unknown' }, { type: 'cellular' }, { type: 'wifi', saveData: true }, { type: 'wifi', effectiveType: '2g' }, { type: 'wifi', effectiveType: 'slow-2g' }]) {
+    expect(meteredNetwork(nav(link))).toBe(true);
+  }
+  expect(meteredNetwork(nav({ type: 'wifi' }))).toBe(false);
+  expect(meteredNetwork(nav({ type: 'wifi', effectiveType: '4g', saveData: false }))).toBe(false);
 });
 
 it('subscribes to and unsubscribes from navigator.connection change events', () => {
