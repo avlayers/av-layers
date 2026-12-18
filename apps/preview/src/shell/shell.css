@@ -32,7 +32,7 @@
   }
   /* Offline areas is for downloading only: the foot waits; locate stays in the right column. */
   .app[data-packs] .sh-bottom { display: none; }
-  /* Glide draws its own picture: the Fields step aside and its panel has the route step, so the route button's place stays empty and the model does not move; peek stays. The scale would lie under a phone's panel. */
+  /* Glide draws its own picture: the Fields step aside and its panel has the route step, so the route button's place under the model stays empty (an upright phone's peek takes it); peek stays. The scale would lie under a phone's panel. */
   .app[data-glide] :is(.sh-dock, .sh-clock-ramp) { display: none; }
   .app[data-glide] .route-button { visibility: hidden; }
   @media (max-width: 760px) { .app[data-glide] .distance-scale { visibility: hidden; } }
