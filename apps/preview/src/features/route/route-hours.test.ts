@@ -354,7 +354,7 @@ describe('route start hours', () => {
 
   it('scheduled 3h tail preserves custom routeAt and keeps true gaps honest', () => {
     const cycle = '2026-07-10T06:00:00.000Z', cycleMs = Date.parse(cycle);
-    const manifest = { model: 'gfs', cycle };
+    const manifest = { model: 'gfs', cycle, frames: [] };
     const leadHours: number[] = [];
     for (let h = 1; h <= 24; h++) leadHours.push(h);
     for (let h = 27; h <= 72; h += 3) leadHours.push(h);

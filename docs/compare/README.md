@@ -61,8 +61,8 @@ US, HRDPS 2.5 km for Canada, ICON 13 km for New Zealand, and WRF at 1.5 km
 (central Southern Alps), 1 km (northern Virginia) and 3 km (Caucasus)
 ([all models](../reference.md#configured-models)). Maps run 3 days on GFS,
 ICON-EU, ICON and the Caucasus WRF, 3½ on RRFS, 2 on HRDPS and WRF-NZ, and 1½
-on WRF-NOVA; GFS points run 7. Steps are hourly for 24 h (48 h on ICON), then
-3-hourly on GFS, ICON-EU, ICON and HRDPS; RRFS and WRF stay hourly.
+on WRF-NOVA; GFS points run 7. Every map steps hourly to its end; GFS points
+step 3-hourly after 72 h.
 
 ## Feature by feature
 

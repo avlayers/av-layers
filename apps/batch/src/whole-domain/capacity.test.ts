@@ -53,14 +53,14 @@ describe('forecastShardGroups', () => {
     expect(() => forecastShardGroups(twoRate, twoRate.frameHours, 48)).toThrow('without tail shards');
   });
 
-  it('builds the configured GFS 168 h window map shards first, with each 3 h companion inside its own shard', () => {
+  it('builds the configured GFS 168 h window hourly map shards first, with each 3 h companion inside its own shard', () => {
     const product = getProduct('gfs')!, groups = forecastShardGroups(product, product.frameHours), map = mapFrameCount(product);
-    expect(groups).toEqual(forecastShardGroups(twoRate, twoRate.frameHours));
-    // GitHub's concurrent job cap is about 60, so GFS keeps 40 jobs: every map shard starts in the first wave, and the
-    // matrix (plan group order) leaves only the 8 point-only tail shards for a short second wave.
+    // GitHub's concurrent job cap is about 60, so GFS keeps 40 jobs: the 72 hourly map shards run in two waves ahead of
+    // the 8 point-only tail shards (the matrix follows plan group order).
     expect(product.execution.parallelism).toBe(40);
-    expect(groups.slice(0, product.execution.parallelism).flat()).toEqual(product.frameHours.slice(0, map));
-    expect(groups.slice(product.execution.parallelism).every(group => group[0] > product.mapEndHour!)).toBe(true);
+    expect(map).toBe(72);
+    expect(groups.slice(0, map).flat()).toEqual(product.frameHours.slice(0, map));
+    expect(groups.slice(map).every(group => group[0]! > product.mapEndHour!)).toBe(true);
     for (const group of groups) for (const hour of group) {
       const interval = sourceIntervalHours(product, hour), companion = hour - interval;
       expect(interval).toBe(hour > 72 ? 3 : 1);

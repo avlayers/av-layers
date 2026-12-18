@@ -226,7 +226,7 @@ it('passes repeated --hour values to the input proof and prints every hour', asy
   expect(JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string)).toEqual({ hour: 6 });
 });
 
-it.each(['70', '0', '6.0', 'x', ''])('rejects --hour %j off the configured axis before proving', async hour => {
+it.each(['74', '0', '6.0', 'x', ''])('rejects --hour %j off the configured axis before proving', async hour => {
   await expect(runBatch(['input-proof', '--model', 'gfs', '--hour', hour])).rejects.toThrow('--hour must be a configured frame hour of gfs');
   untouched(fake.proof);
 });

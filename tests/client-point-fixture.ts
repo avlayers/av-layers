@@ -90,6 +90,14 @@ export function outlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' 
   return fixturePointBuild({ ...options, frameHours: OUTLOOK_HOURS, mapFrameCount: 40, profileGroups: [...Array<number>(40).fill(1), ...Array<number>(8).fill(4)], sampleGroupFrames: 24 });
 }
 
+/** GFS hours since every map went hourly: hourly to 72 h, then 3-hourly points to 168 h. */
+const HOURLY_OUTLOOK_HOURS = [...Array.from({ length: 72 }, (_, i) => i + 1), ...Array.from({ length: 32 }, (_, i) => 75 + i * 3)];
+
+/** GFS to 168 h with 72 hourly map frames in one-frame shards and 32 outlook frames in 8 four-frame shards. */
+export function hourlyOutlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): PinnedBuild {
+  return fixturePointBuild({ ...options, frameHours: HOURLY_OUTLOOK_HOURS, mapFrameCount: 72, profileGroups: [...Array<number>(72).fill(1), ...Array<number>(8).fill(4)], sampleGroupFrames: 24 });
+}
+
 const retainedHours = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 120 }, (_, i) => 27 + i * 3)];
 
 /** Retained GFS publication with a 24-hour map prefix and 384-hour native horizon. */
