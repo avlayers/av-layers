@@ -1,6 +1,7 @@
 """Perdigão physics check for ridge.py: DLR coplanar lidar w at 50-300 m above the ground against the response.
 
-Bars and results: docs/research/ridge-lift.md (Validation 1, Physics validation results). Data: NCAR EOL datasets 536.011
+Bars and results: docs/research/ridge-lift.md (Validation 1, Physics validation results).
+Data: NCAR EOL datasets 536.011
 (ISFS 5-minute) and 536.085 (coplanar lidar), May-June 2017, in one folder each.
 
 uv run --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 --with netcdf4 \
@@ -25,7 +26,9 @@ SECTOR = 30.0
 MIN_SPEED, MIN_SAMPLES = 4.0, 50
 HEIGHTS = np.arange(50.0, 301.0, 25.0)
 BANDS = {"50-150 m": (50.0, 150.0), "150-300 m": (150.0, 300.0)}  # above the ground
-SLOPES = {"upwind ridge, windward face": (-1800.0, -1400.0), "lee of upwind ridge": (-1300.0, -700.0),
+SLOPES = {"upwind ridge, windward face": (-1800.0, -1500.0),
+          # Linear theory puts w near 0 straight over the crest: a check of the lidar's own bias there
+          "over upwind crest": (-1480.0, -1380.0), "lee of upwind ridge": (-1300.0, -700.0),
           "inner slope, second ridge": (-600.0, -100.0)}
 X_BIN, H_BIN = 100.0, 50.0
 EARTH_R = 6371000.0
@@ -51,8 +54,20 @@ def tower(isfs_dir):
     return out
 
 
-def stability(dtheta):
-    return "stable" if dtheta > 0.5 else "unstable" if dtheta < -0.5 else "neutral"
+RIDGE_H = 250.0  # upwind ridge height over the plain to the south-west, for the Froude number
+G = 9.81
+
+
+def stability(dtheta, speed):
+    """Class by Δθ over the tower, stable split by Froude number U / (N·H); unknown without both temperatures."""
+    if not np.isfinite(dtheta):
+        return "unknown"
+    if dtheta < -0.5:
+        return "unstable"
+    if dtheta <= 0.5:
+        return "neutral"
+    n = math.sqrt(G / 290.0 * dtheta / TOWER_Z)
+    return "stable, Froude < 1" if speed / (n * RIDGE_H) < 1 else "stable, Froude >= 1"
 
 
 def speed_bin(speed):
@@ -157,26 +172,39 @@ def stats(rows):
     obs, fl, co, noise, speed = (np.array([r[i] for r in rows]) for i in (1, 2, 3, 4, 5))
     err = fl - obs
     windows = sorted({r[0] for r in rows})
-    # One mean error per window, so cells of a window do not count as independent samples
-    per_window = np.array([np.mean([r[2] - r[1] for r in rows if r[0] == t]) for t in windows])
+    # Windows of one day share weather, so the standard error comes from day means, not from windows or cells
+    day_err = {}
+    for r in rows:
+        day_err.setdefault(r[0] // 86400, []).append(r[2] - r[1])
+    per_day = np.array([np.mean(v) for v in day_err.values()])
     return {
-        "windows": len(windows), "pairs": len(rows), "verified": len(windows) >= MIN_SAMPLES,
+        "windows": len(windows), "days": len(per_day), "pairs": len(rows), "verified": len(windows) >= MIN_SAMPLES,
         "mae_mps": float(np.mean(np.abs(err))), "mae_coded_mps": float(np.mean(np.abs(co - obs))),
         "coded_minus_float_mps": float(np.mean(np.abs(co - fl))),
         "noise_floor_mae_mps": float(np.mean(noise) * math.sqrt(2 / math.pi)),
         "rmse_mps": float(np.sqrt(np.mean(err ** 2))),
         # Error of the model against the true window mean: measured RMSE with the sampling noise taken out
         "rmse_noise_removed_mps": float(np.sqrt(max(0.0, np.mean(err ** 2) - np.mean(noise ** 2)))),
-        "bias_mps": float(err.mean()), "bias_se_mps": float(per_window.std(ddof=1) / math.sqrt(len(windows)))
-        if len(windows) > 1 else None,
+        "bias_mps": float(err.mean()), "bias_se_days_mps": float(per_day.std(ddof=1) / math.sqrt(len(per_day)))
+        if len(per_day) > 1 else None,
         "obs_mean_mps": float(obs.mean()), "model_mean_mps": float(fl.mean()),
         "obs_per_wind_mean": float(np.mean(obs / speed)), "model_per_wind_mean": float(np.mean(fl / speed))}
+
+
+def day_se(values):
+    days = {}
+    for t, x in values:
+        days.setdefault(t // 86400, []).append(x)
+    means = np.array([np.mean(v) for v in days.values()])
+    return float(means.std(ddof=1) / math.sqrt(len(means))) if len(means) > 1 else None
 
 
 def scores(pairs):
     out = {}
     for key, rows in sorted(pairs.items()):
         out[" / ".join(key)] = stats(rows)
+        out[" / ".join(key)]["obs_per_wind_se_days"] = day_se([(r[0], r[1] / r[5]) for r in rows])
+        out[" / ".join(key)]["model_per_wind_se_days"] = day_se([(r[0], r[2] / r[5]) for r in rows])
     return out
 
 
@@ -240,12 +268,13 @@ def main():
                             series = series[np.isfinite(series)]
                             if ok.sum() < 5 or len(series) < 3:
                                 continue
-                            # Sampling noise of the window mean, measured from scan to scan: retrieval noise (white,
-                            # matches w_uncertainty) plus turbulence the mean-flow model is not asked to predict.
+                            # Noise of the window mean from scan-to-scan scatter: retrieval noise (white, matches
+                            # w_uncertainty) plus fast turbulence. Eddies lasting several scans are missed, so this
+                            # understates the noise and rmse_noise_removed is an upper bound.
                             noise = float(series.std(ddof=1) / math.sqrt(len(series)))
                             agl = hb + H_BIN / 2
                             band = next(b for b, (lo, hi) in BANDS.items() if lo <= hb < hi)
-                            key = (slope, band, stability(dtheta), speed_bin(speed))
+                            key = (slope, band, stability(dtheta, speed), speed_bin(speed))
                             pairs.setdefault(key, []).append((s, float(w[sel][ok].mean()), model.float_w(xc, agl, u, v),
                                                               model.coded_w(xc, agl, u, v), noise, speed))
     report = {"tower": TOWER, "facing": FACING, "speedup_terms": terms, "crest_wind": args.crest_wind,
