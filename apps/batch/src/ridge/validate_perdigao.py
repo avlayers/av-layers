@@ -1,8 +1,7 @@
 """Perdigão physics check for ridge.py: DLR coplanar lidar w at 50-300 m above the ground against the response.
 
 Bars and results: docs/research/ridge-lift.md (Validation 1, Physics validation results).
-Data: NCAR EOL datasets 536.011
-(ISFS 5-minute) and 536.085 (coplanar lidar), May-June 2017, in one folder each.
+Data: NCAR EOL datasets 536.011 (ISFS 5-minute) and 536.085 (coplanar lidar), May-June 2017, in one folder each.
 
 uv run --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 --with netcdf4 \
   python validate_perdigao.py --isfs DIR --lidar DIR --out report.json
