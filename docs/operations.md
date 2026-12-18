@@ -201,8 +201,9 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    leaves the compatible Worker in place.
 
 A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
-assigned to the pusher; later failures comment on it and the next green
-production deploy closes it. A green deploy serving stale airspace (below)
+assigned to the pusher; later failures comment on it and the next production
+deploy that releases and passes its checks closes it. A run that skips its
+release closes nothing. A green deploy serving stale airspace (below)
 does the same with `fix(airspace): deploy serving stale airspace`.
 
 Manual early withdrawal of a build also requires purging its tile path from
