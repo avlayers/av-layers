@@ -55,8 +55,12 @@ async function layerWith(paused = true) {
   const layer = new WindParticleLayer({ id: 'wind', prepared: null, gridBounds: [0, 0, 1, 1], spawnBounds: [0, 0, 1, 1], numParticles: 8, paused, centerLon: 0, zoom: 5 });
   (layer as unknown as { context: unknown }).context = { device: gpu.device, renderPass: {} };
   layer.initializeState();
-  const update = (prepared: WindPreparedGrid, fieldKey = `f${prepared.serial}`) => {
-    const oldProps = layer.props, props = { ...oldProps, prepared, fieldKey, visible: true };
+  const update = (
+    prepared: WindPreparedGrid,
+    fieldKey = `f${prepared.serial}`,
+    extra: Partial<{ zoom: number; moving: boolean; paused: boolean }> = {}
+  ) => {
+    const oldProps = layer.props, props = { ...oldProps, prepared, fieldKey, visible: true, ...extra };
     (layer as unknown as { props: typeof props }).props = props;
     layer.updateState({ props, oldProps, changeFlags: {}, context: {} } as never);
   };
@@ -150,4 +154,88 @@ it('cancels the pending redraw and frees both vertex arrays when its resources g
   expect(redraw).not.toHaveBeenCalled();
   // luma's Model.destroy leaves the vertex arrays of the draw model and the transform's model.
   expect(runs.vertexArrays).toBe(2);
+});
+
+it('defers live zoom-out reseed while moving and runs a short prewarm once the move settles', async () => {
+  const { gpu, update } = await layerWith(false);
+  const same = grid(1, 4, 10);
+  update(same, 'f1|surface', { zoom: 5 });
+  expect(runs.count).toBe(54);
+  update(same, 'f1|surface', { zoom: 12 });
+  update(same, 'f1|surface', { zoom: 10, moving: true });
+  update(same, 'f1|surface', { zoom: 8, moving: true });
+  expect(gpu.calls.writes).toBe(0);
+  expect(runs.count).toBe(54);
+  update(same, 'f1|surface', { zoom: 8, moving: false });
+  expect(gpu.calls.writes).toBe(2);
+  expect(runs.count).toBe(66);
+});
+
+it('does not ratchet paused zoom-in and prewarms paused zoom-out once when the move settles', async () => {
+  const { gpu, update } = await layerWith(true);
+  const same = grid(1, 4, 10);
+  update(same, 'f1|surface', { zoom: 9 });
+  expect(runs.count).toBe(54);
+  update(same, 'f1|surface', { zoom: 12 });
+  update(same, 'f1|surface', { zoom: 9 });
+  expect(gpu.calls.writes).toBe(0);
+  update(same, 'f1|surface', { zoom: 7, moving: true });
+  expect(gpu.calls.writes).toBe(0);
+  expect(runs.count).toBe(54);
+  update(same, 'f1|surface', { zoom: 7, moving: false });
+  expect(gpu.calls.writes).toBe(2);
+  expect(runs.count).toBe(108);
+});
+
+it('reseeds once cumulative zoom-out crosses the threshold and ignores pan, zoom-in, and minor jitter', async () => {
+  const { gpu, update } = await layerWith(false);
+  const same = grid(1, 4, 10);
+  update(same, 'f1|surface', { zoom: 5 });
+  update(same, 'f1|surface', { zoom: 9 });
+  update(same, 'f1|surface', { zoom: 9 });
+  update(same, 'f1|surface', { zoom: 8.6 });
+  expect(gpu.calls.writes).toBe(0);
+  update(same, 'f1|surface', { zoom: 8.2 });
+  expect(gpu.calls.writes).toBe(2);
+  update(same, 'f1|surface', { zoom: 7.8 });
+  expect(gpu.calls.writes).toBe(2);
+});
+
+it('preserves seededZoom across non-finite zoom and reseeds only once when fieldKey and zoom-out coincide', async () => {
+  const { gpu, update } = await layerWith(false);
+  const same = grid(1, 4, 10);
+  update(same, 'f1|surface', { zoom: 9 });
+  update(same, 'f1|surface', { zoom: Number.NaN });
+  expect(gpu.calls.writes).toBe(0);
+  update(grid(2, 4, 20), 'f1|surface', { zoom: 8 });
+  expect(gpu.calls.writes).toBe(2);
+  update(grid(3, 4, 30), 'f2|surface', { zoom: 6 });
+  expect(gpu.calls.writes).toBe(4);
+});
+
+it('re-prewarms reduced trails on settled zoom-out and defers prewarm while hidden', async () => {
+  vi.stubGlobal('navigator', { webdriver: true });
+  const hidden = { hidden: false };
+  vi.stubGlobal('document', hidden);
+  const { gpu, update } = await layerWith(false);
+  const same = grid(1, 4, 10);
+  update(same, 'f1|surface', { zoom: 9 });
+  expect(runs.count).toBe(2);
+  hidden.hidden = true;
+  update(same, 'f1|surface', { zoom: 7 });
+  expect(gpu.calls.writes).toBe(2);
+  expect(runs.count).toBe(2);
+  hidden.hidden = false;
+  update(same, 'f1|surface', { zoom: 7 });
+  expect(runs.count).toBe(4);
+});
+
+it('prewarms if paused immediately after a live field reseed before draw steps run', async () => {
+  const { update } = await layerWith(false);
+  update(grid(1, 4, 10), 'f1|surface', { zoom: 9 });
+  expect(runs.count).toBe(54);
+  update(grid(2, 4, 20), 'f2|surface', { zoom: 9 });
+  expect(runs.count).toBe(54);
+  update(grid(2, 4, 20), 'f2|surface', { zoom: 9, paused: true });
+  expect(runs.count).toBe(108);
 });
