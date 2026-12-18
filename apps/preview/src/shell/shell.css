@@ -98,7 +98,7 @@
   .sh-dock-btn[aria-busy="true"] .glyph { animation: sh-pulse 1s ease-in-out .3s infinite alternate; }
   .sh-ramp { position: absolute; left: 11px; right: 11px; bottom: 5px; height: 3px; border-radius: 2px; background: var(--swatch-bg, none); }
   .sh-dock-btn[aria-pressed="true"] .sh-ramp { box-shadow: 0 0 0 1px var(--av-accent-on); }
-  /* The chosen Field opens its key, an active Clouds or Precip overlay its caret corner: a caret says so. */
+  /* The chosen Field opens its key; an active Clouds or Precip overlay opens its key from the caret corner. */
   .sh-dock-btn[data-key]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
   /* An active Clouds or Precip button's caret corner, reaching past the dock's edge for a thumb: the rest of the button toggles. */
   .sh-key-hit { position: absolute; top: -8px; right: 0; width: 24px; height: 24px; }
