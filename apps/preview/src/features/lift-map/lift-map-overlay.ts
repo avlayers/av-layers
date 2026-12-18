@@ -7,7 +7,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
-import { constrainedNetwork, offWifi } from '../../platform/connection';
+import { constrainedNetwork } from '../../platform/connection';
 import { SelectionTrace } from '../../platform/trace';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { canHideSink, isLiftLayer } from '../../layers/registry';
@@ -875,11 +875,12 @@ export class LiftMapOverlay implements LiftSurface {
     this.enqueuePreviews();
   }
 
-  /** Frames the coarse fill still has to draw, in intent order and then, on Wi-Fi, the rest of the build. */
+  /** Frames the coarse fill still has to draw, in intent order (distant intent frames before near ones). */
   private previewFrames(): string[] {
     const build = this.build;
     if (!build) return [];
-    return [...this.intent.slice(this.near), ...this.intent.slice(0, this.near), ...offWifi() ? [] : mapFrames(build)].filter((frame, index, all) => all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame) && !this.previewLoads.has(frame));
+    const known = new Set(mapFrames(build));
+    return [...this.intent.slice(this.near), ...this.intent.slice(0, this.near)].filter((frame, index, all) => known.has(frame) && all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame) && !this.previewLoads.has(frame));
   }
 
   private enqueuePreviews(): void {

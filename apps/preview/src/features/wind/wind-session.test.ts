@@ -635,7 +635,7 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     await until(() => expect(test.session.preparation).toMatchObject({ promised: 2, admitted: 2, ready: 2, limited: false }));
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(new Set(wind.loads)).toEqual(new Set(ids.slice(0, 2)));
-    expect(wind.sources.every(source => source.horizon === 40)).toBe(true);
+    expect(wind.sources.every(source => source.horizon === 2)).toBe(true);
     expect(test.session.horizonFrames).toEqual(ids.slice(0, 2));
 
     // Guardrail: ensureAloft() still prefetches 750 m AGL on the installed selected hour at z >= 6.
@@ -673,25 +673,27 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(wind.loads).not.toContain(ids[27]!);
   });
 
-  it('warms all 40 frames on 4G and aborts or resumes background speculation when navigator.connection changes', async () => {
+  it('warms the bounded intent on 4G and aborts or resumes background speculation when navigator.connection changes', async () => {
     const connection = stubConnection({ saveData: false, effectiveType: '4g' });
     const test = harness(5, 40);
     const ids = test.framesA.map(frame => frame.id);
     const intent = frameIntent(ids, ids[0]!, 1, [ids[12]!, ids[24]!], false);
+    const expectedCount = intent.frames.length;
     test.session.preferFrames(intent.frames, intent.near);
     await ready(test);
 
-    await until(() => expect(test.session.preparation).toMatchObject({ promised: 40, ready: 40, limited: false }));
-    expect(new Set(wind.loads).size).toBe(40);
-    expect(wind.sources[0]!.horizon).toBe(40);
+    await until(() => expect(test.session.preparation).toMatchObject({ promised: expectedCount, ready: expectedCount, limited: false }));
+    expect(new Set(wind.loads).size).toBe(expectedCount);
+    expect(wind.sources[0]!.horizon).toBe(expectedCount);
 
-    // Start fresh constrained, settle at 2 frames, then switch to 4G and watch all 40 frames warm.
+    // Start fresh constrained, settle at 2 frames, then switch to 4G and watch the intent frames warm.
     test.session.destroy();
     wind.sources.length = 0; wind.loads.length = 0;
     connection.saveData = true;
     const toggled = harness(5, 40);
     const ids2 = toggled.framesA.map(frame => frame.id);
     const constrainedIntent = frameIntent(ids2, ids2[0]!, 1, [], true);
+    const expected2 = constrainedIntent.frames.length;
     toggled.session.preferFrames(constrainedIntent.frames, constrainedIntent.near);
     await ready(toggled);
     await until(() => expect(toggled.session.preparation).toMatchObject({ promised: 2, ready: 2, limited: false }));
@@ -704,7 +706,7 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     connection.effectiveType = '4g';
     connection.dispatchEvent(new Event('change'));
     await until(() => expect(releases.size).toBeGreaterThan(0));
-    expect(toggled.session.preparation.promised).toBe(40);
+    expect(toggled.session.preparation.promised).toBe(expected2);
 
     // Enter 2G while distant loads are in flight: they must abort immediately.
     const distantSources = wind.sources.filter(source => source.frame !== ids2[0] && source.frame !== ids2[1]);
@@ -715,10 +717,39 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(distantSources.every(source => source.signal?.aborted)).toBe(true);
     for (const release of releases.values()) release();
 
-    // Return to 4G without gating: all 40 frames finish warming.
+    // Return to 4G without gating: all intent frames finish warming.
     wind.loadGate = null;
     connection.effectiveType = '4g';
     connection.dispatchEvent(new Event('change'));
-    await until(() => expect(toggled.session.preparation).toMatchObject({ promised: 40, ready: 40, limited: false }));
+    await until(() => expect(toggled.session.preparation).toMatchObject({ promised: expected2, ready: expected2, limited: false }));
+  });
+
+  it('passes allowedFrames().length as horizon on 72-frame builds both off Wi-Fi and on Wi-Fi', async () => {
+    // Off Wi-Fi: bounded intent (~14 frames) is passed as horizon instead of 72.
+    vi.stubGlobal('navigator', { connection: { type: 'cellular', effectiveType: '4g', saveData: false } });
+    const off = harness(11, 72);
+    const ids = off.framesA.map(frame => frame.id);
+    const offIntent = frameIntent(ids, ids[30]!, 1, [ids[6]!, ids[54]!], false, true);
+    off.setFrame(ids[30]!);
+    off.session.preferFrames(offIntent.frames, offIntent.near);
+    await ready(off);
+    await until(() => expect(off.session.preparation).toMatchObject({ promised: offIntent.frames.length, ready: offIntent.frames.length, limited: false }));
+    expect(wind.sources.every(source => source.horizon === offIntent.frames.length)).toBe(true);
+    expect(offIntent.frames.length).toBeLessThanOrEqual(16);
+    off.session.destroy();
+
+    // On Wi-Fi: bounded Wi-Fi intent (<= 32 frames) is passed as horizon instead of 72.
+    wind.sources.length = 0; wind.loads.length = 0;
+    vi.stubGlobal('navigator', { connection: { type: 'wifi', effectiveType: '4g', saveData: false } });
+    const wifi = harness(11, 72);
+    const wifiIds = wifi.framesA.map(frame => frame.id);
+    const wifiIntent = frameIntent(wifiIds, wifiIds[30]!, 1, [wifiIds[6]!, wifiIds[54]!, wifiIds[66]!], false, false);
+    wifi.setFrame(wifiIds[30]!);
+    wifi.session.preferFrames(wifiIntent.frames, wifiIntent.near);
+    await ready(wifi);
+    await until(() => expect(wifi.session.preparation).toMatchObject({ promised: wifiIntent.frames.length, ready: wifiIntent.frames.length, limited: false }));
+    expect(wind.sources.every(source => source.horizon === wifiIntent.frames.length)).toBe(true);
+    expect(wifiIntent.frames.length).toBeLessThanOrEqual(32);
+    expect(new Set(wind.loads).size).toBe(wifiIntent.frames.length);
   });
 });

@@ -73,6 +73,8 @@ interface Failure { attempts: number; retryAt: number | null }
 const WARM_DWELL_MS = 600;
 /** Maximum frames acquired/prepared in the background on Save-Data / 2G connections. */
 const CONSTRAINED_HORIZON_FRAMES = 2;
+/** Maximum frames acquired/prepared in the background on Wi-Fi, matching `frameIntent`'s Wi-Fi cap so 72–104 h builds keep detail in the 32 MiB cache across pans. */
+const WIFI_HORIZON_FRAMES = 32;
 interface WindPreparation { job: WindJob; height: WindHeight; reference: WindReference; controller: AbortController }
 interface WindUpgrade { job: WindJob; source: WindDataSource; controller: AbortController; view: string; height: WindHeight; reference: WindReference }
 
@@ -362,15 +364,19 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (preferred[0] === s.selectedFrame) {
       const known = new Set(frames), hinted = preferred.filter(frame => known.has(frame));
       if (hinted.length === frames.length) return [...hinted];
-      // Off Wi-Fi the intent is the bounded window: it leads, and the rest stay ordered for eviction.
-      if (offWifi()) { const head = new Set(hinted); return [...hinted, ...byDistance.filter(frame => !head.has(frame))]; }
+      // A bounded intent leads the warm order; remaining frames stay ordered by distance for eviction.
+      if (hinted.length) { const head = new Set(hinted); return [...hinted, ...byDistance.filter(frame => !head.has(frame))]; }
     }
     return byDistance;
   }
   function horizonLimit(total: number): number {
     if (total <= 0) return 0;
-    // Off Wi-Fi the window is the app's bounded intent; until it names one, the hour shown.
-    if (!constrainedNetwork()) return offWifi() ? Math.min(total, preferred[0] === state().selectedFrame ? preferred.length : 1) : total;
+    if (!constrainedNetwork()) {
+      const hasIntent = preferred[0] === state().selectedFrame;
+      // Off Wi-Fi the window is the app's bounded intent; until it names one, the hour shown.
+      if (offWifi()) return Math.min(total, hasIntent ? preferred.length : 1);
+      return Math.min(total, hasIntent ? Math.min(preferred.length, WIFI_HORIZON_FRAMES) : WIFI_HORIZON_FRAMES);
+    }
     const cap = preferredNear !== null && preferredNear > 0 ? Math.min(preferredNear, CONSTRAINED_HORIZON_FRAMES) : CONSTRAINED_HORIZON_FRAMES;
     return Math.max(1, Math.min(total, cap));
   }
@@ -533,12 +539,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (retryAt !== null) schedule(retryAt - Date.now());
   }
   function makeSource(target: PinnedBuild, foreground: boolean, lowFetch = !foreground): WindDataSource {
+    const horizon = Math.max(1, target === state().build ? allowedFrames().length : Math.min(renderedFrames(target.manifest).length, WIFI_HORIZON_FRAMES));
     return new WindDataSource(options.apiBaseUrl, {
       fetchImpl: lowFetch ? (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit) : options.scheduler.fetch,
       request: options.scheduler.request,
       ...(import.meta.env.DEV && windBench && { onDecode: windBench.decode }),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
-      horizon: Math.max(1, renderedFrames(target.manifest).length), overviewForHorizon: true, coalesceSpans: true
+      horizon, overviewForHorizon: true, coalesceSpans: true
     });
   }
   function start(frame: string, foreground: boolean): void {
