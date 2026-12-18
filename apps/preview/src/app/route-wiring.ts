@@ -14,13 +14,32 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
   /** Loads the planner chunk; the entry passes it, so the startup graph never reaches the planner's TSX. */
   readonly load: () => Promise<RoutePlannerModule>;
 }): RouteWiring {
-  let session: RouteWiring | null = null, loading: Promise<RouteWiring> | null = null;
+  let session: RouteWiring | null = null, loading: Promise<RouteWiring> | null = null, reserved = false;
   // A link's route while the planner chunk loads: the URL keeps it, so a reload before the route draws still has it.
   let pending: { readonly encoded: string; readonly briefing: RouteBriefing } | null = null;
+  // Reserves the route's foot on a cold `route=` link before the planner chunk lands, so `.sh-float` and `.sh-wind` paint in place.
+  const reserve = (on: boolean) => {
+    if (reserved === on) return;
+    reserved = on;
+    routeOpen.value = on;
+    deps.root.toggleAttribute?.('data-route', on);
+    const style = deps.root.style;
+    if (!style) return;
+    if (on) {
+      const rail = parseFloat(style.getPropertyValue('--rail-clearance')) || 160;
+      const profile = Math.max(100, Math.min(200, (deps.root.ownerDocument?.defaultView?.innerHeight ?? 664) - rail - 222));
+      style.setProperty('--route-strip-height', `${Math.round(profile + 196)}px`);
+      style.setProperty('--route-strip-foot', 'calc(env(safe-area-inset-bottom, 0px) + 6px)');
+    } else {
+      style.removeProperty('--route-strip-height');
+      style.removeProperty('--route-strip-foot');
+    }
+  };
   const ready = (): Promise<RouteWiring> => loading ??= deps.load().then(module => {
-    session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
+    deps.root.style?.removeProperty('--route-strip-foot');
+    session = module.createRouteSession(ctx, ops, { ...deps, opened: open => { reserved = false; routeOpen.value = open; deps.root.toggleAttribute('data-route', open); } });
     return session;
-  }).catch((error: unknown) => { loading = null; throw error; }); // Offline: the next press tries again.
+  }).catch((error: unknown) => { loading = null; reserve(false); throw error; }); // Offline: the next press tries again.
   const later = (run: (route: RouteWiring) => void): Promise<void> => ready().then(route => { if (!ctx.aborted()) run(route); }, () => deps.hint('Couldn\'t load the route planner'));
   return {
     toggle: () => { void later(route => route.toggle()); },
@@ -31,14 +50,15 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     briefing: () => session ? session.briefing() : pending?.briefing ?? {},
     suspend: push => session?.suspend(push),
     restore(encoded, ...options) {
-      if (session) { session.restore(encoded, ...options); return; }
-      if (encoded === null) { pending = null; return; }
+      if (session) { if (encoded === null) reserve(false); session.restore(encoded, ...options); return; }
+      if (encoded === null) { pending = null; reserve(false); return; }
       // Glide's hand-off (`pushIfCurrent`) enters the URL only once the planner takes it.
       const [, { routeAt, routeSpeed, routeSpeedMode } = {}, current] = options;
       const mine = pending = current ? null : { encoded, briefing: { routeAt, routeSpeed, routeSpeedMode } };
+      if (!current) reserve(true);
       const restored = later(route => { if (pending === mine) route.restore(encoded, ...options); });
       // A newer restore or a failed load ends it; once restored, the session owns the route.
-      void restored.finally(() => { if (pending === mine) pending = null; });
+      void restored.finally(() => { if (pending === mine) pending = null; if (reserved && !session?.encoded()) reserve(false); });
       return restored;
     }
   };

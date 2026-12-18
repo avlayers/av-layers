@@ -287,6 +287,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
 
   const marker = createPointMarker(map, root.ownerDocument ?? document);
   const anchor = createPointAnchor(map, () => root.querySelector<HTMLElement>('#point-summary'), root);
+  if (view.point.value.open && view.point.value.at) anchor.show(view.point.value.at);
   const feature = createPointFeature({
     root: () => root,
     series: options.series,

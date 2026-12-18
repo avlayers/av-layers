@@ -480,6 +480,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     togglePacks() { live.packs?.toggle(); },
     retryPacks() { live.packs?.retry(); },
     closePoint() {
+      state.pendingSite = null; state.pendingPointView = null;
       const point = live.point;
       if (!point) return;
       const card = point.cardPushed?.() ?? false;
