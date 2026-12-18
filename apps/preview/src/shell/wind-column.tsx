@@ -44,9 +44,9 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const { windHeight: height, reference, units } = intent, stops = windStopsFor(reference), ticks = windLabelledTicks(reference);
   const disabled = controlsDisabled(forecast), on = intent.windVisible && !intent.peeking && wind.supported && !disabled;
   const track = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null);
-  // A press on the slide (TOL, the ladder, SFC): where it began and how far it went, the track's box as pressed, whether it is still a
-  // press on an end (a tap until it travels), the height last asked for, and whether it changed the height.
-  const press = useRef<{ y: number; travel: number; top: number; height: number; end: Element | null; at?: WindHeight; changed?: boolean } | null>(null);
+  // A press on the slide (TOL, the ladder, SFC): its pointer, where it began and how far it went, the track's box as pressed, whether it
+  // is still a press on an end (a tap until it travels), the height last asked for, and whether it changed the height.
+  const press = useRef<{ id: number; y: number; travel: number; top: number; height: number; end: Element | null; at?: WindHeight; changed?: boolean } | null>(null);
   // What a screen's fold leaves without height takes no focus and no keys.
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
@@ -115,7 +115,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   const channel = WEATHER_CHANNELS.wind;
   return (
     <div ref={root} class="sh-wind" role="group" aria-label="Wind" data-off={on ? undefined : ''} data-open={open ? '' : undefined} data-status={wind.status}
-      onLostPointerCapture={commit}>
+>
       {/* The ends name themselves; a rung between them reads on the pill beside it. */}
       <output class="sh-wind-pill" hidden={typeof height !== 'number'} style={{ '--at': index >= 0 ? at(index) : 0 }} data-status={status ? wind.status : undefined}
         onClick={() => { if (failing) commands.hint(failing); }}
@@ -129,41 +129,46 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             const box = track.current!.getBoundingClientRect(), end = (event.target as Element).closest('.sh-wind-end');
             // Folded, the ends and the stub are plain buttons.
             if (disabled || event.button !== 0 || !box.height) return;
-            press.current = { y: event.clientY, travel: 0, top: box.top, height: box.height, end };
+            press.current = { id: event.pointerId, y: event.clientY, travel: 0, top: box.top, height: box.height, end };
             // A press on an end is its button's click unless it travels; a press on the ladder picks its rung now.
             if (end) return;
+            // No focus for a pressed rung: the arrow keys go on stepping the hour, and the single keys work.
+            event.preventDefault();
             fromPointer(event.clientY);
             // A press the browser will not capture has no release to wait for.
             try { event.currentTarget.setPointerCapture(event.pointerId); } catch { commit(); }
           }}
           onPointerMove={event => {
             const held = press.current;
-            if (!held) return;
+            if (held?.id !== event.pointerId) return;
+            // A mouse let go off the slide leaves no press behind to follow the hover.
+            if (!(event.buttons & 1)) { press.current = null; return; }
             held.travel = Math.max(held.travel, Math.abs(event.clientY - held.y));
             if (held.end) {
               if (held.travel <= DRAG_PX) return;
               held.end = null;
+              // The end's button holds a touch until now: the slide takes it (the pointer is down, so it can), and that button's loss is no release.
               event.currentTarget.setPointerCapture(event.pointerId);
             }
             fromPointer(event.clientY);
           }}
           onPointerCancel={() => { commit(); setOpen(false); }}
-          // A pressed rung keeps no focus: the arrow keys go on stepping the hour, and the single keys work.
+          onLostPointerCapture={event => { if (event.target === event.currentTarget) commit(); }}
           // The open ladder folds once the press is over: on a tap's click, so that click does not land on what moves under the finger, and on a drag's release, which has no click.
-          onPointerUp={event => {
+          onPointerUp={() => {
             const held = press.current;
             if (!held) return;
             commit();
-            if (event.pointerType === 'mouse') track.current!.blur();
             if (held.travel > DRAG_PX) setOpen(false);
-          }}>
-          <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => { set('lift'); setOpen(false); }}><span>TOL</span></button>
+          }}
+          // A mouse's click lands on the slide that held it; the stub's opens.
+          onClick={event => { if (!(event.target as Element).closest('.sh-wind-more')) setOpen(false); }}>
+          <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => set('lift')}><span>TOL</span></button>
           <button type="button" class="sh-wind-more" aria-label="Wind heights" title="Wind heights" aria-expanded={open} disabled={disabled}
             // With the ladder in view the stub has no height: a key press on it opens nothing.
             onClick={event => { if (event.currentTarget.offsetHeight) setOpen(true); }} />
           <div ref={track} class="sh-wind-track" role="slider" tabIndex={disabled ? -1 : 0} aria-orientation="vertical" aria-label="Wind height"
             aria-valuemin={0} aria-valuemax={ladder.length - 1} aria-valuenow={place} aria-valuetext={name} aria-disabled={disabled || !wind.supported || undefined}
-            onClick={() => setOpen(false)}
             onKeyDown={event => {
               const by = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : event.key === 'End' ? ladder.length : event.key === 'Home' ? -ladder.length : 0;
               if (!by || disabled) return;
@@ -177,7 +182,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
             ))}
             {index >= 0 ? <i class="sh-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
           </div>
-          <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => { set('surface'); setOpen(false); }}><span>SFC</span></button>
+          <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => set('surface')}><span>SFC</span></button>
         </div>
         <Reference store={store} commands={commands} />
         <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}

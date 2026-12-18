@@ -87,11 +87,7 @@ function RouteButton({ store, commands }: { store: PreviewStore; commands: Previ
 
 /** Bottom left, at the left thumb: the bare terrain. */
 function MapTools({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  return (
-    <div class="sh-tools" role="group" aria-label="Map tools">
-      <PeekButton peeking={store.view.intent.value.peeking} disabled={controlsDisabled(store.view.forecast.value)} onPeek={commands.setPeeking} />
-    </div>
-  );
+  return <PeekButton peeking={store.view.intent.value.peeking} disabled={controlsDisabled(store.view.forecast.value)} onPeek={commands.setPeeking} />;
 }
 
 const staleStyles = new Set<HTMLLinkElement>();

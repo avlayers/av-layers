@@ -59,11 +59,11 @@
     /* A short window's Help button makes room for the wind column; `?` still opens Help. */
     .help-button { display: none; }
   }
-  /* An upright phone's glide panel takes the foot: peek stands under the model, notices beside it. On a short screen on its side the panel has that corner, and they wait. */
+  /* An upright phone's glide panel takes the foot: peek stands in the route button's place, before the model. On a short screen on its side the panel has that corner, and they wait. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .app[data-glide] .sh-tools { position: fixed; top: calc(var(--topbar-clearance, 56px) + 40px); left: max(var(--av-edge), env(safe-area-inset-left)); }
+    .app[data-glide] .peek-button { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(var(--av-edge), env(safe-area-inset-left)); }
   }
-  @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .sh-tools { display: none; } }
+  @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .peek-button { display: none; } }
   /* A wide screen's panel, however far its wing settings open, stops above peek. */
   @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) { .app[data-glide] .glide-panel { max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - 60px); } }
   /* Glide's panel takes the foot of a phone: the wind column moves up under Settings, still one tap from each height. Under 700 px tall AGL or MSL steps aside and the ladder folds to its stub, so the switch clears the panel. */
@@ -99,13 +99,13 @@
   .sh-fields > .sh-dock-btn[aria-pressed="true"]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
   .sh-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
   /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
-  @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } }
+  @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } .model-res-badge { display: none; } }
   @keyframes sh-pulse { to { opacity: .35; } }
 
   /* Wind column: Top of lift, the ladder, SFC, AGL or MSL, the switch. The pill names a rung between the ends. */
   /*
    * The column takes the room between the right column's foot and the float row (`--wind-room`, from the measured clearances), and folds
-   * as that room shrinks: AGL or MSL first, while the ladder would still have 104 px (`--ref-room`), then
+   * as that room shrinks: AGL or MSL first, once the ladder would get under 80 px (`--ref-room`), then
    * the ladder to its stub, then TOL and SFC. Its width follows the text size, so a rung's label always fits.
    */
   .sh-wind {
@@ -113,7 +113,7 @@
     --wind-room: calc(100dvh - 8px - var(--rail-clearance, 0px) - var(--wind-foot));
     /* Ends 2 × 36, switch 44, AGL or MSL 36; a ladder under 80 px folds to a 32 px stub. */
     --end-h: clamp(0px, (var(--wind-room) - 148px) * 1000, 36px);
-    --ref-room: 260px;
+    --ref-room: 232px;
     --ref-h: clamp(0px, (var(--wind-room) - var(--ref-room)) * 1000, 36px);
     --wind-fit: clamp(0px, (var(--wind-room) - 196px) * 1000, min(var(--wind-room) - 116px - var(--ref-h), 140px));
     --wind-track: var(--wind-fit); --wind-width: calc(14px + 1.875rem); position: relative;
@@ -127,9 +127,9 @@
   .sh-wind-end, .sh-wind-switch { position: relative; display: grid; place-items: center; width: var(--wind-width); height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--av-text-control); cursor: pointer; }
   /* TOL, the ladder and SFC take one press: a drag runs from either end through every rung. */
   .sh-wind-slide { display: flex; flex-direction: column; align-items: center; touch-action: none; }
-  .sh-wind-end { z-index: 0; height: var(--end-h); overflow: hidden; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
+  .sh-wind-end { z-index: 0; height: var(--end-h); overflow: clip; overflow-clip-margin: 4px; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
   .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
-  .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 6px 5px; border-radius: 12px; background: var(--av-accent); }
+  .sh-wind-end[aria-pressed="true"]::after { content: ""; position: absolute; z-index: -1; inset: 6px 5px; border-radius: 14px; background: var(--av-accent); }
   /* The folded ladder's stub: the ladder in small, which opens it. It has height only while the track has none; its target reaches 44 px. */
   .sh-wind-more { position: relative; width: var(--wind-width); height: clamp(0px, (60px - var(--wind-track)) * 1000, 32px); padding: 0; border: 0; overflow: hidden; background: none; cursor: pointer; }
   .sh-wind-more::before { content: ""; position: absolute; inset: 7px 10px 7px auto; width: 3px; border-radius: 2px; background: var(--av-surface-track); }

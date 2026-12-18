@@ -76,7 +76,8 @@ were made in the owner's project thread, outside this repository.
 - The Clock's read row names the weekday and day of the month, not the month.
 - A short screen is tight: glide on a landscape screen 560 px tall or less has
   no peek, the wind ladder folds to a stub that opens it over
-  the map, and on a phone on its side an open card covers the map tools.
+  the map (at 568 × 320 TOL and SFC fold
+  into it too), and on a phone on its side an open card covers the map tools.
 - The wind column is always in view and each day is a button, so the map
   carries more targets than before (25 against 19 on a phone) and a little
   less of the screen is map (69% against 73% on a 390 × 844 phone).

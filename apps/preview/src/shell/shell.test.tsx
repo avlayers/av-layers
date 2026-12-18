@@ -37,7 +37,7 @@ afterEach(() => { render(null, host); host.remove(); vi.useRealTimers(); });
 const flush = () => new Promise(resolve => setTimeout(resolve, 30));
 const pointer = (target: Element, type: string, init: Record<string, unknown> = {}) => {
   const event = new Event(type, { bubbles: true });
-  Object.assign(event, { pointerType: 'touch', pointerId: 1, button: 0, ...init });
+  Object.assign(event, { pointerType: 'touch', pointerId: 1, button: 0, buttons: 1, ...init });
   target.dispatchEvent(event);
 };
 
@@ -183,13 +183,21 @@ describe('WindColumn', () => {
     expect(w.commands.setWind.mock.calls).toEqual([[expect.objectContaining({ height: 'lift' })]]);
     w.store.writer.intent({ windHeight: 'lift' });
     render(<WindColumn store={w.store} commands={w.as} />, host);
-    // From TOL down every rung to SFC, live, then saved once at the release.
+    // From TOL down every rung to SFC, live, then saved once at the release. The touch TOL held until the slide takes it is no release.
     pointer(top!, 'pointerdown', { clientY: 80 });
-    for (const y of [120, 160, 212, 232]) pointer(top!, 'pointermove', { clientY: y });
+    pointer(top!, 'pointermove', { clientY: 120 });
+    pointer(top!, 'lostpointercapture');
+    for (const y of [160, 212, 232]) pointer(slide, 'pointermove', { clientY: y });
     expect(w.commands.setWind.mock.calls.slice(1).map(([state, live]) => [state.height, live])).toEqual([[3000, true], [750, true], [20, true], ['surface', true]]);
     w.store.writer.intent({ windHeight: 'surface' });
     pointer(surface!, 'pointerup', { clientY: 232 });
     expect(w.commands.setWind.mock.calls.at(-1)).toEqual([expect.objectContaining({ height: 'surface' })]);
+    // A mouse let go off the slide leaves no press to follow the hover.
+    pointer(top!, 'pointerdown', { clientY: 80, pointerType: 'mouse' });
+    const before = w.commands.setWind.mock.calls.length;
+    pointer(slide, 'pointermove', { clientY: 160, pointerType: 'mouse', buttons: 0 });
+    pointer(slide, 'pointermove', { clientY: 200, pointerType: 'mouse', buttons: 1 });
+    expect(w.commands.setWind.mock.calls.length).toBe(before);
     // A press that changed nothing saves nothing.
     const calls = w.commands.setWind.mock.calls.length;
     w.store.writer.wind({ supported: false });
