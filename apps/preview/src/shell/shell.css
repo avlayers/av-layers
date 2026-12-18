@@ -314,9 +314,10 @@
   /* The map still on another hour says so in place of the UTC and the stars. */
   .ck-note { min-width: 0; }
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
-  /* As wide as its longest value (`4½★`), so nothing beside it moves. */
-  .ck-stars { flex: none; min-width: 2.2em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
-  .ck-stars[data-hazard] { color: var(--av-hazard); }
+  /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
+  .ck-stars { flex: none; min-width: 3.7em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-stars[data-hazard], .ck-storm { color: var(--av-hazard); }
+  :not([data-storm]) > .ck-storm { visibility: hidden; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;
@@ -352,8 +353,9 @@
   .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }
   .ck-needle { position: absolute; left: var(--ck-needle, 50%); top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--av-playhead); pointer-events: none; }
   .ck-needle::before { content: ""; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid var(--av-playhead); border-bottom: 0; }
+  /* As tall as its chips from the first paint (`--av-clock-height`), so the stack above never moves when the days arrive. */
   .ck-week {
-    position: relative; display: flex; gap: 4px; touch-action: none;
+    position: relative; display: flex; gap: 4px; min-height: calc(40px + env(safe-area-inset-bottom)); touch-action: none;
     padding: 6px max(var(--av-edge), env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(var(--av-edge), env(safe-area-inset-left));
   }
   .ck-chip {

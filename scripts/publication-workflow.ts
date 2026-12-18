@@ -13,7 +13,6 @@ import { failureReason } from '../apps/batch/src/failure.js';
 import { assertUsefulHorizon, cleanup, publish, readPointer, SMOKE_VERIFY_RESERVE_MS, type CleanupSummary, type RecordedActivation } from '../apps/batch/src/publication.js';
 import { buildObjects } from '../apps/batch/src/publication-objects.js';
 import { getForecastProvider } from '../apps/batch/src/providers.js';
-import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/source.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
@@ -364,30 +363,12 @@ export async function runForecastShard(shard: number, store?: ObjectStorage): Pr
   process.once('SIGINT', abort); process.once('SIGTERM', abort);
   try {
     await assertPlannedModel(authority.model);
-    const { buildForecastShard, readBuildPlan } = await import('../apps/batch/src/parallel.js');
+    const { buildForecastShard, readBuildPlan, shardStorage } = await import('../apps/batch/src/parallel.js');
     const plan = await readBuildPlan('output/plan.json');
     buildId = plan.buildId;
-    const prefix = `builds/${authority.model}/${plan.buildId}/`;
     const product = getProduct(authority.model);
     if (!product) throw new Error('Forecast shard requires a configured model');
-    const sourcePrefix = plan.sourcePin ? pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key) : undefined;
-    const dependencyKeys = new Set(plan.dependencies?.filter(({ key }) =>
-      /^coverage\/[a-f0-9]{64}\/(manifest\.json|sparse\.bin|tiles\.bin|paged-v1\/(root\.json|p\d+\.bin))$/.test(key)
-      || /^terrain\/prepared\/(?:reference\/)?[a-f0-9]{64}\/[a-z0-9.-]+$/.test(key)).map(({ key }) => key));
-    const assertReadable = (key: string): void => {
-      if (!key.startsWith(prefix) && !dependencyKeys.has(key)
-          && !(sourcePrefix && isPrivateUpstreamKey(key, sourcePrefix))) throw new Error('Shard storage cannot read this key');
-    };
-    const scopedStore: ObjectStorage | undefined = store && {
-      get: (key, ...args) => { assertReadable(key); return store.get(key, ...args); },
-      head: (key, ...args) => { assertReadable(key); return store.head(key, ...args); },
-      put: async (key, bytes, condition, ...args) => {
-        if (!key.startsWith(prefix) || condition.ifNoneMatch !== '*' || condition.ifMatch) throw new Error('Shard writes require an immutable build key');
-        return store.put(key, bytes, condition, ...args);
-      },
-      list: async () => { throw new Error('Shard storage cannot list objects'); },
-      delete: async () => { throw new Error('Shard storage cannot delete objects'); }
-    };
+    const scopedStore = store && shardStorage(store, plan, product);
     const shardSetupWallMs = Date.now() - started;
     const build = () => buildForecastShard('output/plan.json', shard, { out: 'output', cacheDir: `.cache/${authority.model}`, signal: controller.signal, store: scopedStore });
     if (scopedStore) await completeForecastControlShard(scopedStore, plan, shard, join('output', 'shards', String(shard), 'receipt.json'), build,

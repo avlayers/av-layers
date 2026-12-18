@@ -572,6 +572,29 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
   }
 });
 
+it('marks a point standing on the model\'s ground as approximate and measures nothing from it; a launch keeps its catalogue height', () => {
+  const store = createPreviewStore(createStartup('', null).initial);
+  const card = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />);
+  const lift = { ...values, liftMslM: 1432, liftAglM: 219, dryTopMslM: 1600, dryTopAglM: 387, cloudBase: true, noLift: false, stars: null, climbMps: 1 };
+  store.writer.point({ open: true, location: '', elevationM: 1213, elevationModel: true, card: lift });
+  expect(card()).toContain('<span class="sr-only">Model ground </span>≈1,213 m');
+  expect(card()).toContain('<span>1,432 m <span class="point-ref">MSL</span></span>');
+  expect(card()).toContain('dry top 1,600 m MSL');
+  expect(card()).not.toContain('AGL');
+  expect(card()).not.toContain('219 m');
+  // Site terrain under the point: its heights as before.
+  store.writer.point({ elevationModel: false });
+  expect(card()).not.toContain('≈');
+  expect(card()).toContain('219 m <span class="point-ref">AGL');
+  // A launch whose height is still loading stands on the model's ground meanwhile.
+  store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitudePending: true } });
+  expect(card()).toContain('≈1,213 m');
+  // A launch with its catalogue height, though the ground came from the model.
+  store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitude: 1748 } });
+  expect(card()).toContain('1,748 m <span class="point-ref">MSL');
+  expect(card()).not.toContain('≈');
+});
+
 it('stacks launch elevation under the launch name inside .point-summary-title, and keeps unnamed elevation as lead', () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;

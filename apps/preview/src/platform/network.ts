@@ -1,5 +1,5 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
-import { constrainedNetwork, type Connection } from './connection';
+import { constrainedNetwork, offWifi, type Connection } from './connection';
 
 const onlineState = signal(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
 if (typeof window !== 'undefined') {
@@ -26,7 +26,7 @@ export function canDetectWifi(nav: Navigator | undefined = globalThis.navigator)
 /** Automatic downloads require a positive match. A fast connection can still be cellular. */
 export function autoDownload(policy: SyncPolicy, nav: Navigator | undefined = globalThis.navigator): boolean {
   if (policy === 'manual' || nav?.onLine === false || constrainedNetwork(nav)) return false;
-  return policy === 'any' || (nav as (Navigator & { connection?: Connection }) | undefined)?.connection?.type === 'wifi';
+  return policy === 'any' || !offWifi(nav);
 }
 
 /** Subscribes to `navigator.connection` `change` events; returns an unsubscribe function. */

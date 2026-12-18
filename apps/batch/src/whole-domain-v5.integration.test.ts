@@ -14,7 +14,7 @@ import { deriveFrame, profileRecordBytes, readProfileRecord, prepareShardedSampl
 import { preparePackedTerrainColumns } from '@av/forecast/refinement';
 import { buildForecast } from './build.js';
 import { describeSparseCoverage } from './coverage.js';
-import { createBuildPlan, buildShard, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan, type WholeDomainReceipt } from './parallel.js';
+import { createBuildPlan, buildShard, shardStorage, finalizeBuild, readBuildPlan, verifyBuildReceipts, type BuildPlan, type WholeDomainReceipt } from './parallel.js';
 import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { acquisitionSupport, loadBundledFineCoverage, nativeSparseMask, sparseActiveIndices, stageFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
@@ -701,7 +701,7 @@ describe('whole-domain v5 production', () => {
       for (;;) {
         const shard = nextShard++;
         if (shard >= plan.groups.length) return;
-        await buildShard({ plan, shard, out, product: configured, mask: nativeMask, provider: source.provider, store });
+        await buildShard({ plan, shard, out, product: configured, mask: nativeMask, provider: source.provider, store: shardStorage(store, plan, configured) });
         const receipt = JSON.parse(await readFile(join(out, 'shards', String(shard), 'receipt.json'), 'utf8')) as { objects: Array<{ key: string }> };
         expect(receipt.objects.length).toBeGreaterThan(0);
         if (receiptsOnly) for (const object of receipt.objects) await rm(join(out, object.key));

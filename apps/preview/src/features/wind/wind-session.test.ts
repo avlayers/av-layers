@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { frameIntent } from '../../app/frame-intent';
@@ -77,6 +77,8 @@ import { createWindSession } from './wind-session';
 import { WindOverlay } from './wind-overlay';
 
 const opened: Array<{ destroy(): void }> = [];
+// Wi-Fi: the full horizon warms; off Wi-Fi is bounded by the frame intent (wind-session-workstream.test.ts).
+beforeEach(() => { vi.stubGlobal('navigator', { connection: { type: 'wifi' } }); });
 afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.bytes = 0; wind.sampleStatus = 'valid'; wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.loadGate = null; wind.stride = null; wind.overview = false; vi.useRealTimers(); });
 
 function harness(initialZoom = 5, frameCount?: number, overlay?: WindOverlay) {
