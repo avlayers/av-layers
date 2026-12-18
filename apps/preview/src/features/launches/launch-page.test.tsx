@@ -2048,7 +2048,26 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     );
   }
 
+  it('shows the airspace box only while the map\'s airspace switch is on', async () => {
+    mocks.airspaceAt.mockResolvedValue([{ tag: '?', kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true }]);
+    mocks.latest.mockResolvedValue(makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000));
+    const open = async (fields: string | null) => {
+      render(null, host);
+      vi.stubGlobal('localStorage', win.localStorage);
+      if (fields) win.localStorage.setItem('av.fields.v1', fields); else win.localStorage.clear();
+      mountPage(makeRoute({ slug: 'us-virginia-woodstock', model: 'gfs', span: '1d' }), new LaunchCatalog(async () => WOODSTOCK_WORLD));
+      await flushEffects();
+      return host.querySelector('.point-airspace-badge');
+    };
+    expect(await open(null)).toBeNull();
+    expect(mocks.airspaceAt).not.toHaveBeenCalled();
+    expect(await open('{"more":{"airspace":true}}')).not.toBeNull();
+    expect(mocks.airspaceAt).toHaveBeenCalledWith(38.878, -78.445);
+  });
+
   it('starts Woodstock weather, tile and airspace from one shard before the world index arrives', async () => {
+    vi.stubGlobal('localStorage', win.localStorage);
+    win.localStorage.setItem('av.fields.v1', '{"more":{"airspace":true}}');
     const world = deferred<typeof WOODSTOCK_WORLD>();
     const slug = 'us-virginia-woodstock';
     const fetcher = vi.fn(async (url: string) => {
@@ -2900,6 +2919,9 @@ describe('LaunchPage selected hour', () => {
     mocks.airspaceAt.mockResolvedValue([]);
 
     win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    // The map's airspace switch is on: these hours read airspace.
+    win.localStorage.setItem('av.fields.v1', '{"more":{"airspace":true}}');
+    vi.stubGlobal('localStorage', win.localStorage);
     win.setTimeout = globalThis.setTimeout as unknown as typeof win.setTimeout;
     win.clearTimeout = globalThis.clearTimeout as unknown as typeof win.clearTimeout;
     prevWindow = globalThis.window;

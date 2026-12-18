@@ -86,6 +86,11 @@ function legacyMore(sets: unknown, last: RowField | null): Partial<MoreSet> {
   return shown && typeof shown === 'object' ? { isobars: (shown as Record<string, unknown>).isobars } as Partial<MoreSet> : {};
 }
 
+/** The stored Layers airspace switch as `parseStoredFields` reads it, for the launch page, which needs it alone. */
+export function storedAirspace(text: string | null): boolean {
+  try { return (JSON.parse(text ?? 'null') as { more?: { airspace?: unknown } } | null)?.more?.airspace === true; } catch { return false; }
+}
+
 export function parseStoredFields(text: string | null): StoredFields {
   const empty: StoredFields = { sets: {}, more: DEFAULT_MORE, last: null };
   try {

@@ -41,6 +41,8 @@ import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
 import { online } from '../../platform/network';
+import { readStored } from '../../platform/storage';
+import { FIELDS_STORAGE_KEY, storedAirspace } from '../controls/field-overlays';
 import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import { pointHoursFor } from '../point/day-strip';
@@ -565,9 +567,10 @@ export function LaunchPage({
     document.title = `${site?.english || site?.name || 'Launches'} · AV Layers`;
   }, [site]);
 
-  // Retry missing airspace on resume. Ignore a late response after the launch changes.
+  // Airspace follows the map's Layers switch, as on the point card. Retry missing airspace on resume. Ignore a late
+  // response after the launch changes.
   useEffect(() => {
-    if (siteLat === null || siteLon === null) return;
+    if (siteLat === null || siteLon === null || !storedAirspace(readStored(FIELDS_STORAGE_KEY))) return;
     let active = true, missing = false;
     const read = async () => {
       missing = false;
