@@ -5,58 +5,44 @@ import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercat
 import { sampleWind, type WindField } from './glide-wind';
 import type { GlideTerrain } from './glide-terrain';
 
-export type Mode = 'Still air' | 'Forecast' | 'Compare';
+export type Mode = 'Still air' | 'Forecast';
 type Reach = ReturnType<typeof solveGlide>;
 export interface Wind { eastMs: number; northMs: number; field?: WindField; windX?: number; windY?: number }
 type FlightAir = Settings & Pick<Wind, 'windX' | 'windY'> & { field: WindField };
 export type { Settings };
 export type Launch = GeoPoint & { name?: string };
 
-export const changes = [
-  { label: 'Lost', colour: '#ee9a25' },
-  { label: 'Both', colour: '#5979a6' },
-  { label: 'Gained', colour: '#04b692' }
-];
-const changePixels = changes.map(({ colour }, i) => {
-  const rgb = parseInt(colour.slice(1), 16);
-  return new Uint32Array(Uint8Array.of(rgb >> 16, rgb >> 8, rgb, i === 1 ? 115 : 173).buffer)[0]!;
-});
-
-/** Tally the same cells the map paints. In Compare, a cell belongs to still air, both or wind alone. */
-export function footprint(terrain: GlideTerrain, reach: Reach, minArrival: number, baseline?: Reach) {
+/** Tally the same cells the map paints. */
+export function footprint(terrain: GlideTerrain, reach: Reach, minArrival: number) {
   const { size, stepM } = terrain;
   const image = new ImageData(size, size), pixels = new Uint32Array(image.data.buffer);
-  const counts = [0, 0, 0];
+  let count = 0;
   const half = size >> 1;
   let left = half, right = left, top = left, bottom = left;
   for (let i = 0; i < reach.arrival.length; i++) {
-    const height = reach.arrival[i]!, current = height >= minArrival, still = baseline && baseline.arrival[i]! >= minArrival;
-    if (!current && !still) continue;
-    // A missing vector can hide a route to any unsettled cell. Only count verified losses.
-    if (reach.missingWind && !Number.isFinite(height)) continue;
+    const height = reach.arrival[i]!;
+    if (!(height >= minArrival)) continue;
     const x = i % size, y = Math.floor(i / size);
     left = Math.min(left, x); right = Math.max(right, x);
     top = Math.min(top, y); bottom = Math.max(bottom, y);
-    const group = !current ? 0 : still ? 1 : 2;
-    counts[group]++;
-    pixels[i] = baseline ? changePixels[group]! : arrivalPixel(height);
+    count++;
+    pixels[i] = arrivalPixel(height);
   }
   const clipped = !left || !top || right === size - 1 || bottom === size - 1;
   const extentM = Math.max(half - left, right - half, half - top, bottom - half) * stepM;
-  return { image, limit: clipped ? half * stepM : null, extentM, areas: counts.map(n => n * stepM ** 2),
+  return { image, limit: clipped ? half * stepM : null, extentM, areaM2: count * stepM ** 2,
     sw: terrain.at(bottom * size + left), ne: terrain.at(top * size + right) };
 }
 
-/** Apply the same terrain and endpoint checks to both sides of Compare. */
-export function inspectGlide(grid: GlideTerrain, reach: Reach, at: GeoPoint, height: (point: GeoPoint) => number, baseline?: Reach, air?: FlightAir) {
+/** Trace the exact pin through the reach, naming why it is missing when it is. */
+export function inspectGlide(grid: GlideTerrain, reach: Reach, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir) {
   const i = grid.index(at), atLaunch = i === grid.ground.length >> 1;
   const groundM = i < 0 ? NaN : height(at);
   const valid = !atLaunch && Number.isFinite(groundM);
   const flight = valid ? tracePin(grid, glidePath(reach, i), at, height, air) : null;
   const missing = i < 0 ? 'Outside map' : atLaunch ? 'Launch' : !Number.isFinite(groundM) || flight === undefined ? 'No terrain'
     : flight === 'Wind gap' || (reach.missingWind && !Number.isFinite(reach.arrival[i])) ? 'Wind gap' : 'Out of reach';
-  const stillM = valid && baseline ? trace(grid, glidePath(baseline, i), at, height)?.arrival : undefined;
-  return { at, flight: flight === 'Wind gap' ? null : flight ?? null, stillM, groundM, missing };
+  return { at, flight: flight === 'Wind gap' ? null : flight ?? null, groundM, missing };
 }
 
 interface Sample { xy: number[]; distance: number; altitude: number; ground: number }

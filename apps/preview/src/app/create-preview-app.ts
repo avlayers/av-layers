@@ -455,7 +455,8 @@ export function createPreviewApp(options: {
       },
       isAborted: ctx.aborted,
       isMapFailed: ctx.mapFailed,
-      fixes: createFixStore(safeStorage())
+      fixes: createFixStore(safeStorage()),
+      onJump: commands.autoAfterJump
     });
     live.locationController.prime();
 
@@ -532,7 +533,8 @@ export function createPreviewApp(options: {
         },
         closePoint: () => { if (store.view.point.value.open) point.close(); },
         routeOffline: awake => live.packs?.route(awake),
-        retryPacks: () => live.packs?.retry()
+        retryPacks: () => live.packs?.retry(),
+        jumped: commands.autoAfterJump
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
       // A shared route opens with the sender's view, or fits the map when the link has none.
