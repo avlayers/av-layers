@@ -101,6 +101,9 @@ jobs:
               ours=$(gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_SHA" --jq .sha)
               [ "$at" = "$ours" ] && continue
               if [ "$source" = input ]; then echo "::error::$file differs between $candidate and $GITHUB_SHA"; exit 1; fi
+              # The dispatched commit runs only once its own push Deploy passed; one that failed CI or its deploy check never does.
+              passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push" --jq '[.workflow_runs[] | select(.conclusion == "success")] | length') || passed=0
+              if [ "$passed" = 0 ]; then echo "::error::$file differs between served $candidate and $GITHUB_SHA, whose Deploy has not passed; rerun once it does, or dispatch with ref=$GITHUB_SHA to run it anyway"; exit 1; fi
               echo "::warning::$file differs between served $candidate and $GITHUB_SHA; running $GITHUB_SHA"
               source=head candidate=$GITHUB_SHA
               break
