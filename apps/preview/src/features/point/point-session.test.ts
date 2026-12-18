@@ -98,13 +98,13 @@ describe('point session selection beyond the map horizon', () => {
     emitProgress({ layers: [], frames: [donorFrame] }, 1, true);
     expect(elevations.at(-1)).toEqual([1794, 'model']);
 
-    // 2) Late siteTerrain recovery upgrades header to independent site terrain (2,297.272 m)
+    // 2) Late siteTerrain sits on the fine grid: approximate ('model') until the map DEM confirms it
     emitProgress({
       layers: [],
       frames: [donorFrame],
       siteTerrain: { elevationM: 2297.272, status: 'valid', interpolated: true, surfaceId: 'gfs-fine', surface: 'DSM', verticalDatum: 'EGM2008' },
     }, 1, false);
-    expect(elevations.at(-1)).toEqual([2297.272, 'terrain']);
+    expect(elevations.at(-1)).toEqual([2297.272, 'model']);
 
     // 3) Explicit outside-domain clears elevation rather than falling back to donor or model terrain
     emitProgress({
@@ -341,12 +341,17 @@ describe('point card values', () => {
     expect(cards.at(-1)?.values).toEqual(cardBeforeDem);
     expect(cards.at(-1)?.values).toMatchObject({ liftMslM: 1432, liftAglM: 219, dryTopMslM: 1600, dryTopAglM: 387 });
 
-    // 2) Late valid siteTerrain overrides DEM.
+    // 2) Late valid siteTerrain within 50 m of the DEM stands as the ground; further off, the DEM does.
     emitProgress({
       layers: [], frames: [summitFrame],
       siteTerrain: { status: 'valid', elevationM: 1500, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' }
     }, 1, false);
     expect(elevations.at(-1)).toEqual([1500, 'terrain']);
+    emitProgress({
+      layers: [], frames: [summitFrame],
+      siteTerrain: { status: 'valid', elevationM: 1213, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' }
+    }, 1, false);
+    expect(elevations.at(-1)).toEqual([1508, 'terrain']);
 
     // 3) Opening another point aborts any in-flight DEM read and ignores stale resolution.
     await session.open({ lat: -45.1, lon: 168.7 });
@@ -367,7 +372,7 @@ describe('point card values', () => {
     session.dispose();
   });
 
-  it('skips DEM when siteTerrain is already valid or every frame layer is outside-domain', async () => {
+  it('reads DEM over coarse siteTerrain and skips it when every frame layer is outside-domain', async () => {
     const test = harness(), { build } = test.series.current!;
     const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
     const elevations: Array<[number | null, 'terrain' | 'model' | null]> = [];
@@ -382,15 +387,17 @@ describe('point card values', () => {
       publish: { ...test.options.publish, elevation: (m, ref) => { elevations.push([m, ref]); } }
     });
 
-    // Valid siteTerrain already present: DEM is never queried.
+    // Ben Lomond: fine-grid siteTerrain 1,213 m on a 1,508 m DEM summit reads ≈ until the DEM height replaces it.
     payload = {
       layers: [],
-      siteTerrain: { status: 'valid', elevationM: 1600, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' },
-      frames: [{ id: 'f024', validTime, intervalStart, intervalEnd, layers: {}, profile: { modelTerrainM: 1213, surfacePressureHpa: 875, status: 'valid', levels: [] } }]
+      siteTerrain: { status: 'valid', elevationM: 1213, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' },
+      frames: [{ id: 'f024', validTime, intervalStart, intervalEnd, layers: {}, profile: { modelTerrainM: 1205, surfacePressureHpa: 875, status: 'valid', levels: [] } }]
     };
     await session.open({ lat: -45.009, lon: 168.615 });
-    expect(getDemElevation).not.toHaveBeenCalled();
-    expect(elevations.at(-1)).toEqual([1600, 'terrain']);
+    expect(getDemElevation).toHaveBeenCalledTimes(1);
+    expect(elevations).toContainEqual([1213, 'model']);
+    expect(elevations.at(-1)).toEqual([1508, 'terrain']);
+    getDemElevation.mockClear();
 
     // Regional model outside-domain (no siteTerrain): DEM is never queried and elevation clears to null.
     payload = {
