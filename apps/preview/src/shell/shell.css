@@ -101,7 +101,7 @@
   /* The chosen Field opens its key; an active Clouds or Precip overlay opens its key from the caret corner. */
   .sh-dock-btn[data-key]::after { content: ""; position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border: solid currentcolor; border-width: 1.5px 1.5px 0 0; rotate: -45deg; opacity: .8; }
   /* An active Clouds or Precip button's caret corner, reaching past the dock's edge for a thumb: the rest of the button toggles. */
-  .sh-key-hit { position: absolute; top: -8px; right: 0; width: 24px; height: 24px; }
+  .sh-key-hit { position: absolute; top: -12px; right: 0; width: 22px; height: 24px; }
   .sh-dock-rule { flex: none; width: 1px; height: 24px; margin: 0 3px; background: var(--av-border-subtle); }
   /* On the narrowest phones the buttons give up width evenly; their 44 px height and order hold. */
   @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } .model-res-badge { display: none; } }
