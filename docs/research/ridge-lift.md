@@ -206,7 +206,7 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
 - **Open for validation.** Steep Alpine faces exceed what linear theory can
   hold, so slope saturation is decided with physics validation, whose sites
   have gentler slopes, and with pilot truth. Canopy edges on GLO-30 farmland
-  go to the same review. Sites under 30 m of relief read clear.
+  go to the same review. Sites under 30 m of relief read clear (owner decision 5).
 
 ## Validation before it ships
 
@@ -258,8 +258,11 @@ Decided by the owner on 2026-12-17:
 3. **Offline.** Online first; packs carrying response tiles is
    [#1008](https://github.com/avlayers/av-layers/issues/1008).
 4. **Priority.** P2 (Next).
+5. **Small dunes.** Decided 2026-12-18: sites under 30 m of relief, such as
+   Jockey's Ridge, read clear in v1, and the `ⓘ` says so; pilot truth on
+   coastal beats decides whether a lower plane follows.
 
-5. **Spend.** Approved 2026-12-17: "cost is fine", for the static tile job and
+6. **Spend.** Approved 2026-12-17: "cost is fine", for the static tile job and
    storage (about $1 a month) and the optional WRF calibration nest. If the
    measured estimate exceeds twice that, it goes back to the owner.
 
