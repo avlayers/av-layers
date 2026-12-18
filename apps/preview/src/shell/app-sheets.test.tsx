@@ -36,10 +36,10 @@ it('opens each sheet from its button once the code is in, and Help closes on its
   button('layers-open').click();
   await flush();
   expect(open()).toBe('layers');
-  button('toggle-clouds').querySelector('i')!.click();
+  button('toggle-clouds').querySelector<HTMLElement>('.sh-key-hit')!.click();
   await flush();
   expect(open()).toBe('clouds');
-  button('toggle-rain').querySelector('i')!.click();
+  button('toggle-rain').querySelector<HTMLElement>('.sh-key-hit')!.click();
   await flush();
   expect(open()).toBe('rain');
   button('help-open').click();
