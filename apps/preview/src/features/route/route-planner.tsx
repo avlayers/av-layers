@@ -851,7 +851,7 @@ const SETTLE_MS = 4000;
 function inFreeArea(map: Map, points: readonly Turnpoint[]): boolean {
   if (!inView(map, points)) return false;
   const box = map.getContainer().getBoundingClientRect(), free = freeArea(map);
-  const left = free.left + 40, top = free.top + 40, right = Math.min(free.right - 40, box.width - 72), bottom = free.bottom - 24;
+  const left = free.left + 40, top = free.top + 40, right = Math.min(free.right - 40, box.width - 72), bottom = Math.min(free.bottom - 24, box.height - 60);
   if (left >= right || top >= bottom) return false;
   return points.every(point => {
     const p = map.project([point.lon, point.lat]);

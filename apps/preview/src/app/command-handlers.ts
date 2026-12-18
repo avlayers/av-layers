@@ -477,7 +477,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (at) { live.route?.fromPoint(at); live.point?.close(); }
     },
     toggleRoute() {
-      if (live.glide?.isOpen.peek()) { if (!live.glide.plan()) commands.hint('Pin an arrival first'); return; }
+      if (live.glide?.isOpen.peek()) {
+        if (!live.glide.plan()) commands.hint(live.glide.viewState()?.to ? 'Arrival out of reach' : 'Pin an arrival first');
+        return;
+      }
       live.route?.toggle();
     },
     togglePacks() { live.packs?.toggle(); },

@@ -52,6 +52,7 @@ export function glideRoute(
       const d = Math.hypot(px - ax - t * dx, py - ay - t * dy);
       if (d > worst) { worst = d; worstAt = i; }
     }
+    if (worst < 15 / METRES_PER_DEGREE) continue;
     keep[worstAt] = 1;
     stack.push([first, worstAt], [worstAt, last]);
   }

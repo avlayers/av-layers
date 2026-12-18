@@ -75,6 +75,10 @@ it('keeps bends only where terrain breaks clearance across the dateline and with
   // Terrain below flight altitude that still violates minArrival keeps the bend.
   const lowRidge = (at: GeoPoint) => at.lat > 0.002 && (at.lon > 179.985 || at.lon < -179.995) ? 800 : 0;
   expect(glideRoute({ ...flight, path }, lowRidge, 100)).toHaveLength(3);
+  // Straight multi-sample glide passing 50 m AGL over a ridge with minArrival = 100 keeps 2 turnpoints.
+  const straight = Array.from({ length: 10 }, (_, i) => sample(6.2 + i * 0.002, 45.8, 1200 - i * 50));
+  const shallowRidge = (at: GeoPoint) => at.lon > 6.208 && at.lon < 6.212 ? 900 : 0;
+  expect(glideRoute({ ...flight, path: straight }, shallowRidge, 100)).toHaveLength(2);
   // Path with many blocked bends stays within MAX_TURNPOINTS.
   const zigzag = Array.from({ length: 80 }, (_, i) => sample(i * 0.001, i % 2 * 0.002, 1000 - i * 5));
   expect(glideRoute({ ...flight, path: zigzag }, () => 9999).length).toBeLessThanOrEqual(MAX_TURNPOINTS);

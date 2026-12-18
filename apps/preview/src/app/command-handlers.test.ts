@@ -558,15 +558,25 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
 it('toggleRoute never falls through to route.toggle() while Glide is open (#1090)', () => {
   const test = setupFieldSwitch();
   const routeToggle = vi.fn(), glidePlan = vi.fn(() => false);
-  let open = true;
+  let open = true, pinned = false;
   test.ctx.live.route = { toggle: routeToggle } as never;
-  test.ctx.live.glide = { isOpen: { peek: () => open }, plan: glidePlan } as never;
+  test.ctx.live.glide = {
+    isOpen: { peek: () => open },
+    plan: glidePlan,
+    viewState: () => open ? { kind: 'glide', from: { lat: 46, lon: 7 }, ...(pinned ? { to: { lat: 46.1, lon: 7.1 } } : {}) } : null
+  } as never;
 
   // Glide open, unpinned -> plan() returns false -> hint shown, route.toggle() not called.
   test.commands.toggleRoute();
   expect(glidePlan).toHaveBeenCalledOnce();
   expect(routeToggle).not.toHaveBeenCalled();
   expect(test.store.view.notices.value.hint).toBe('Pin an arrival first');
+
+  // Glide open, pinned but out of reach -> plan() returns false -> out-of-reach hint, route.toggle() not called.
+  pinned = true;
+  test.commands.toggleRoute();
+  expect(routeToggle).not.toHaveBeenCalled();
+  expect(test.store.view.notices.value.hint).toBe('Arrival out of reach');
 
   // Glide open, pinned -> plan() returns true -> no route.toggle().
   glidePlan.mockReturnValueOnce(true);
