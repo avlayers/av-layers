@@ -14,7 +14,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright';
 import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
-import { checkLaunches } from './launch-smoke.js';
+import { checkLaunchLargeText, checkLaunches } from './launch-smoke.js';
 
 const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
 const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
@@ -85,6 +85,12 @@ try {
     const context = await browser.newContext({ viewport, hasTouch: viewport.width === 390, serviceWorkers: 'block' });
     await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
     await checkLaunches(await context.newPage(), stack.baseUrl);
+    await context.close();
+  }
+  for (const viewport of [{ width: 317, height: 508 }, { width: 206, height: 330 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: true, serviceWorkers: 'block' });
+    await stubHosts(context, [stack.baseUrl, stack.apiUrl]);
+    await checkLaunchLargeText(await context.newPage(), `${stack.baseUrl}/launches/@20.50000,-105.40000?model=gfs`);
     await context.close();
   }
 
