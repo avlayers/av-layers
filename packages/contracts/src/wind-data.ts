@@ -83,6 +83,17 @@ export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT
 export const CLOUD_TIER_SHIFT = 2, CLOUD_TIER_MASK = 3 << CLOUD_TIER_SHIFT, CLOUD_HILLS = 1 << 4, CLOUD_LAND = 1 << 5;
 export const CLOUD_BLUE = 0, CLOUD_MAYBE = 1, CLOUD_CUMULUS = 2, CLOUD_SPREADS = 3;
 export const CLOUD_MAYBE_M = 200, CLOUD_HILLS_MARGIN_M = 400, CLOUD_HILLS_RELIEF_M = 300, CLOUD_LAND_MIN_M = 1;
+/**
+ * Surface-LCL field bits 6–7, map-data only: near-surface stability for the Ridge Field's stable-air hatch. The potential
+ * temperature rise from 2 m to the native level nearest `targetAglM` within [`minAglM`, `maxAglM`] above model ground, per
+ * `scaleM` of height (a level above `deepAglM` counts as `deepAglM` up, so a coarse isobaric level keeps a shallow
+ * inversion), is `STABLE_NONE` up to `STABLE_SLIGHT_K`, `STABLE_SLIGHT` up to `STABLE_STRONG_K`, then `STABLE_STRONG`;
+ * `STABLE_UNKNOWN` without a level in range. A sea cell (no `CLOUD_LAND`) takes the lesser of its own rise and its nearest
+ * land cells' within `coastCells` grid cells, so a coast draws when either side mixes.
+ */
+export const STABLE_SHIFT = 6, STABLE_MASK = 3 << STABLE_SHIFT, STABLE_UNKNOWN = 0, STABLE_NONE = 1, STABLE_SLIGHT = 2, STABLE_STRONG = 3;
+export const STABLE_SLIGHT_K = 0.5, STABLE_STRONG_K = 1;
+export const SURFACE_STABILITY = { minAglM: 50, maxAglM: 400, targetAglM: 100, deepAglM: 150, scaleM: 98, coastCells: 2 } as const;
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
