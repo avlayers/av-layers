@@ -93,6 +93,11 @@ describe('Stacked cloud profiles', () => {
       cumulus: { ...c.cumulus, kind, baseM: split.cumulus.topM - 50, topM: split.cumulus.topM + 400, depthM: 450 } }) });
     expect(count(lifted('cumulus'))).toBe(1);
     expect(count(lifted('overdeveloped'))).toBe(2);
+    // Nor may either be over three times as deep as the other.
+    const inside = (kind: 'cumulus' | 'overdeveloped') => ({ ...scene, clouds: middle.slice(0, middle.indexOf(next) + 1).map(c => c !== next ? c : { ...c,
+      cumulus: { ...c.cumulus, kind, baseM: split.cumulus.baseM + 100, topM: split.cumulus.baseM + 100 + split.cumulus.depthM / 3.2, depthM: split.cumulus.depthM / 3.2 } }) });
+    expect(count(inside('cumulus'))).toBe(1);
+    expect(count(inside('overdeveloped'))).toBe(2);
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {

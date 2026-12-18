@@ -121,7 +121,7 @@ export function cloudDrawing(view: WindgramView, scale: number, id: string) {
     const prev = stretches.at(-1)?.at(-1);
     const joined = prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
       !c.gapBefore && Math.min(prev.cumulus.topM, layer.topM) - Math.max(prev.cumulus.baseM, layer.baseM) >
-      (prev.cumulus.kind === layer.kind && coldTop(prev) === coldTop(c) ? 0 : Math.min(prev.cumulus.depthM, layer.depthM) / 2) &&
+      (prev.cumulus.kind === layer.kind ? 0 : Math.min(prev.cumulus.depthM, layer.depthM) / 2) &&
       (prev.cumulus.kind === layer.kind || Math.max(prev.cumulus.depthM, layer.depthM) <= 3 * Math.min(prev.cumulus.depthM, layer.depthM));
     if (joined) stretches.at(-1)!.push(c);
     else stretches.push([c]);
