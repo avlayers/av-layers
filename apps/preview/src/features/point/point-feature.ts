@@ -32,6 +32,7 @@ interface PointFeatureOptions {
   readonly getDisplayedFrame: () => string | null;
   readonly getLaunchM?: () => number | undefined;
   readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
+  readonly getDemElevation?: PointSessionOptions['getDemElevation'];
   readonly getWind: () => PointWind | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
@@ -104,6 +105,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getDisplayedFrame: options.getDisplayedFrame,
         getLaunchM: options.getLaunchM,
         getAirspace: options.getAirspace,
+        getDemElevation: options.getDemElevation,
         getAloft: (build, frameId, point) => {
           const wind = options.getWind();
           return wind?.aloft && wind.build === build && wind.frame === frameId ? wind.aloft(point.lat, point.lon) : undefined;
