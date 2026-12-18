@@ -207,6 +207,20 @@ describe('location controller', () => {
     expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
   });
 
+  it('a fix under a minute old (the background prime) jumps unlabeled, and stays so when the correction times out', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.advance(59_000);
+    later.controller.locate();
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    expect(later.messages).toEqual(['']);
+    later.precise().error(failure(3, 'Timed out'));
+    expect(later.messages.at(-1)).toBe('');
+    expect(later.details.at(-1)).toBe('');
+  });
+
   it('a failed correction after a jump to the stored fix keeps the age label with the error detail', () => {
     const first = createHarness();
     first.controller.locate();
