@@ -121,13 +121,22 @@ describe('SynopticSampler horizon order', () => {
       return { id: `f${String(idx).padStart(3, '0')}`, validTime: ts, intervalStart: ts, intervalEnd: ts };
     });
     const artifacts = frames.map(f => ({ frame: f.id, layer: 'usable-lift-agl', tilesKey: `t/${f.id}` }));
-    const anchor = frames[0]!.id, order = pilotHorizonFrameOrder({ manifest: { frames, artifacts } } as unknown as PinnedBuild, anchor);
+    const anchor = frames[0]!.id, order = pilotHorizonFrameOrder({ manifest: { frames, artifacts } } as unknown as PinnedBuild, anchor, false);
     expect(order).not.toContain(anchor);
     expect(order).toHaveLength(frames.length - 1);
     // Immediate scrub neighbors come first.
     expect(order[0]).toBe(frames[1]!.id);
     // Day +2 same-hour frame (index 16 = +48h) is promoted ahead of distant off-hour frames like index 11 (+33h).
     expect(order.indexOf(frames[16]!.id)).toBeLessThan(order.indexOf(frames[11]!.id));
+  });
+
+  it('stops after the scrub window and the next day\'s same hour when bounded', () => {
+    const frames = Array.from({ length: 72 }, (_, idx) => {
+      const ts = new Date(Date.parse('2026-11-18T12:00:00Z') + idx * 3_600_000).toISOString();
+      return { id: `f${String(idx).padStart(3, '0')}`, validTime: ts, intervalStart: ts, intervalEnd: ts };
+    });
+    const order = pilotHorizonFrameOrder({ manifest: { frames, artifacts: [] } } as unknown as PinnedBuild, frames[30]!.id, true);
+    expect(order).toEqual([31, 29, 32, 33, 28, 34, 35, 36, 37, 38, 54].map(idx => frames[idx]!.id));
   });
 
   it('warms frames in the app frame intent when it leads with the anchor', async () => {

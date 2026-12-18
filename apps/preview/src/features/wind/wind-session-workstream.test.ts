@@ -136,7 +136,8 @@ type ProposedSession = WindSession & {
 const NEAR = { west: 44.4, east: 44.5, south: 40.1, north: 40.2 };
 const ARMENIA = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
 const opened: WindSession[] = [];
-beforeEach(() => { vi.useFakeTimers(); });
+// Wi-Fi: the full horizon warms; the bounded window has its own test.
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('navigator', { connection: { type: 'wifi' } }); });
 afterEach(() => {
   for (const session of opened.splice(0)) session.destroy();
   vi.useRealTimers(); Object.assign(wind, initial());
@@ -311,6 +312,18 @@ it('stops loading the hours a new frame intent no longer wants, and keeps the on
   expect(old.filter(source => source !== kept).every(source => source.disposed > 0)).toBe(true);
   expect(kept.disposed).toBe(0);
   expect(wind.sources.find(source => source.frame === 'extra-30')!.disposed).toBe(0);
+});
+
+it('off Wi-Fi warms only the frame intent, and the hour shown until one arrives', async () => {
+  vi.stubGlobal('navigator', { connection: { type: 'cellular', effectiveType: '4g' } });
+  const f = harness();
+  f.session.update();
+  await run(1_000);
+  expect(new Set(wind.sources.map(source => source.frame))).toEqual(new Set([f.frames[0]]));
+  f.session.preferFrames([f.frames[0]!, f.frames[1]!, f.frames[2]!]);
+  for (const source of wind.sources) if (!source.settled) source.resolve?.('ready');
+  await run(5_000);
+  expect(new Set(wind.sources.map(source => source.frame))).toEqual(new Set(f.frames.slice(0, 3)));
 });
 
 it('passes the actual camera as core before the optional pan halo', () => {

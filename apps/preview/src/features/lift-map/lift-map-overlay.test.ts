@@ -93,6 +93,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
 let build: PinnedBuild, frames: string[];
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z'));
+  vi.stubGlobal('navigator', { connection: { type: 'wifi' } });
   build = fixtureBuild(); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 }; frames = build.manifest.frames.map(frame => frame.id);
 });
 afterEach(() => { vi.useRealTimers(); });
