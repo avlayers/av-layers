@@ -323,6 +323,15 @@ it('loads the horizon in intent order, warms the rest and fills the coarse level
   expect(f.state().displayed?.frame).toBe(frames[3]);
 });
 
+it('off Wi-Fi fills the coarse level only for the frame intent', async () => {
+  vi.stubGlobal('navigator', { connection: { type: 'cellular' } });
+  const f = fixture();
+  f.overlay.preferPreviewFrames([frames[0]!, frames[1]!]);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  expect(new Set(f.pending.filter(item => item.request.coarsen).map(item => item.request.frame))).toEqual(new Set([frames[1]]));
+});
+
 it('relieves pressure from retained mosaics but never the one on screen', async () => {
   const f = fixture();
   f.overlay.preferPreviewFrames([frames[1]!]);
