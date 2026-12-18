@@ -46,3 +46,15 @@ it('drops the linked route when Back closes it or the planner fails to load', as
   expect(failed.route.encoded()).toBeNull();
   expect(failed.hint).toHaveBeenCalled();
 });
+
+it('leaves Glide\'s hand-off out of the URL until the planner takes it, and lets it supersede a linked route', async () => {
+  const { route, session, load } = setup();
+  route.restore(encoded, false, link);
+  const current = () => true;
+  const handed = route.restore('glide', true, { routeSpeed: 30, routeSpeedMode: 'air' }, current);
+  expect(route.encoded()).toBeNull();
+  load();
+  await handed;
+  expect(session.restore).toHaveBeenCalledOnce();
+  expect(session.restore).toHaveBeenCalledWith('glide', true, { routeSpeed: 30, routeSpeedMode: 'air' }, current);
+});

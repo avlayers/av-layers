@@ -33,7 +33,9 @@ export function createRouteWiring(ctx: PreviewContext, ops: Pick<PreviewOps, 'wr
     restore(encoded, ...options) {
       if (session) { session.restore(encoded, ...options); return; }
       if (encoded === null) { pending = null; return; }
-      const { routeAt, routeSpeed, routeSpeedMode } = options[1] ?? {}, mine = pending = { encoded, briefing: { routeAt, routeSpeed, routeSpeedMode } };
+      // Glide's hand-off (`pushIfCurrent`) enters the URL only once the planner takes it.
+      const [, { routeAt, routeSpeed, routeSpeedMode } = {}, current] = options;
+      const mine = pending = current ? null : { encoded, briefing: { routeAt, routeSpeed, routeSpeedMode } };
       const restored = later(route => { if (pending === mine) route.restore(encoded, ...options); });
       // A newer restore or a failed load ends it; once restored, the session owns the route.
       void restored.finally(() => { if (pending === mine) pending = null; });
