@@ -3,7 +3,7 @@ import { samePoint, type GeoPoint } from '@av/client';
 import { WindDataSource } from '@av/client/wind';
 import type { Map } from 'maplibre-gl';
 import { installGlide } from '../features/glide/glide';
-import type { Launch, trace } from '../features/glide/glide-view';
+import type { GlideFlight, Launch } from '../features/glide/glide-view';
 import { closeCredits } from '../features/map/map-controller';
 import { lonNear, METRES_PER_DEGREE } from '../features/map/mercator';
 import { groundTile, releaseGround } from '../features/route/route-ground';
@@ -14,7 +14,7 @@ import { routeOpen } from './route-wiring';
 import { apiBaseUrl } from './services';
 
 /** Keep major bends and leave room to grab adjacent turnpoints on the planner map. */
-export function glideRoute({ path }: NonNullable<ReturnType<typeof trace>>) {
+export function glideRoute({ path }: GlideFlight) {
   const scale = Math.cos(path[0]!.xy[1]! * Math.PI / 180);
   const points = path.map(({ xy }) => [xy[0]! * scale, xy[1]!] as const);
   let tolerance = 60 / METRES_PER_DEGREE;
@@ -44,6 +44,12 @@ export function createGlideWiring(
     source: priority => new WindDataSource(apiBaseUrl, {
       cache: services.windCache, request: services.forecastScheduler.request, budget: services.preparationBudget, priority
     }),
+    series(build, at) {
+      const held = services.pointSeries.held(build, at);
+      if (held) return { loader: held, release() {} };
+      const loader = services.api.pointSeries(build, at);
+      return { loader, release: () => loader.dispose() };
+    },
     forecast(at) { void live.point?.open(at); },
     close() {
       writeUrl?.('replace');

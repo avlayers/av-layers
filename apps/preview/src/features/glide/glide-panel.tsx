@@ -5,13 +5,12 @@ import { Glyph } from '../../ui/glyphs';
 import { distanceText } from '../../ui/distance';
 import { sinkMs } from './glide-model';
 import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
-import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type trace, type Wind } from './glide-view';
+import { lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type GlideFlight, type Wind } from './glide-view';
 
 interface PanelProps {
   at: Launch;
   ground: number | null;
   settings: Settings;
-  minArrival: number;
   mode: Mode;
   pinned: boolean;
   wind?: Wind | null;
@@ -21,7 +20,6 @@ interface PanelProps {
   hit: ReturnType<typeof inspectGlide> | null;
   onMode(mode: Mode): void;
   onChange(settings: Settings): void;
-  onMinimum(value: number): void;
   onRelease(): void;
   onFit(): void;
   onClose(): void;
@@ -57,7 +55,7 @@ function Legend({ area, units, hit }: Pick<PanelProps, 'area' | 'units' | 'hit'>
   </div>;
 }
 
-function Profile({ path, distance, low }: NonNullable<ReturnType<typeof trace>> & { low: ReturnType<typeof lowPoint> }) {
+function Profile({ path, distance, low }: GlideFlight & { low: ReturnType<typeof lowPoint> }) {
   const floor = Math.min(...path.map(p => p.ground)), span = Math.max(1, path[0]!.altitude - floor);
   const y = (m: number) => 60 - (m - floor) / span * 54;
   const points = (key: 'ground' | 'altitude') => path.map(p => (p.distance / distance * 300).toFixed(1) + ',' + y(p[key]).toFixed(1)).join(' ');
@@ -70,8 +68,8 @@ function Profile({ path, distance, low }: NonNullable<ReturnType<typeof trace>> 
   </svg>;
 }
 
-function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settings, minArrival, onProbe, wind, pending }: PanelProps) {
-  const flight = hit?.flight;
+function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settings, onProbe, wind, pending }: PanelProps) {
+  const flight = hit?.flight, minArrival = settings.minArrival ?? 0;
   const [fraction, setFraction] = useState<number | null>(null);
   const low = useMemo(() => flight ? lowPoint(flight.path) : undefined, [flight]);
   const plot = useMemo(() => flight && <Profile {...flight} low={low} />, [flight, low]);
@@ -131,13 +129,13 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
 }
 
 export function GlidePanel(props: PanelProps) {
-  const { settings, mode, at, wind, status, ground, units, area } = props;
+  const { settings, mode, at, wind, status, ground, units, area } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
-  const range = (label: string, key: keyof Settings | 'minimum', min: number, max: number, step: number, value: string) =>
+  const range = (label: string, key: keyof Settings, min: number, max: number, step: number, value: string) =>
     <label class="glide-range"><span>{label}</span>
-      <input type="range" min={min} max={max} step={step} value={key === 'minimum' ? props.minArrival : settings[key]} aria-label={label} aria-valuetext={value}
-        onInput={event => key === 'minimum' ? props.onMinimum(event.currentTarget.valueAsNumber) : props.onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
+      <input type="range" min={min} max={max} step={step} value={settings[key] ?? 0} aria-label={label} aria-valuetext={value}
+        onInput={event => props.onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
       <b>{value}</b>
     </label>;
   const airspeed = speed(settings.speedKmh / 3.6, units);
@@ -158,13 +156,13 @@ export function GlidePanel(props: PanelProps) {
     <div class="glide-adjust">
       <button type="button" class="glide-row" aria-label="Wing settings" aria-expanded={adjust} onClick={() => setAdjust(!adjust)}>
         <b>Wing · {settings.ratio}:1{settings.extraSinkMs ? ' ↓' + formatClimbRate(settings.extraSinkMs, units) : ''}</b>
-        <span>{props.minArrival > 0 ? '≥ ' + formatAltitude(props.minArrival, units) : '+' + formatAltitude(settings.extraM, units)}</span>
+        <span>{minArrival > 0 ? '≥ ' + formatAltitude(minArrival, units) : '+' + formatAltitude(settings.extraM, units)}</span>
         {status && area ? <span role="status">{status}</span> : props.pending ? <span role="status">Updating…</span> : windLabel ? <b class="glide-wind" title={formatAltitude(Math.max(10, settings.extraM), units) + ' AGL'}>
           <Glyph id="wind" width={16} height={16} />{windLabel}</b> : <span>{airspeed}</span>}
         <Glyph id={adjust ? 'minus' : 'plus'} width={13} height={13} />
       </button>
       {adjust && <>
-        {range('Min arrival', 'minimum', 0, 750, 50, formatAltitude(props.minArrival, units))}
+        {range('Min arrival', 'minArrival', 0, 750, 50, formatAltitude(minArrival, units))}
         {range('Start AGL', 'extraM', 0, 1500, 10, '+' + formatAltitude(settings.extraM, units))}
         {range('Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1')}
         {range('Airspeed', 'speedKmh', 20, 60, 1, airspeed)}

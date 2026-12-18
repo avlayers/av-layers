@@ -143,3 +143,21 @@ it('keeps a focused outlook hour through the forecast load, and drops it when th
   controller.open(build, point);
   expect(controller.frameId).toBeNull();
 });
+
+it('lends the open or a retained loader for the same build and point without giving up its disposal', () => {
+  const build = retainedPointBuild(), loaders: PointSeriesLoader[] = [];
+  const controller = new PointSeriesController({ pointSeries: () => {
+    const loader = { load: vi.fn(), dispose: vi.fn() };
+    loaders.push(loader);
+    return loader;
+  } });
+  expect(controller.held(build, point)).toBeNull();
+  controller.open(build, point);
+  expect(controller.held(build, point)).toBe(loaders[0]);
+  controller.close();
+  expect(controller.held(build, { ...point })).toBe(loaders[0]);
+  expect(controller.held(build, { lat: 41, lon: -100 })).toBeNull();
+  expect(loaders[0]!.dispose).not.toHaveBeenCalled();
+  controller.dispose();
+  expect(controller.held(build, point)).toBeNull();
+});
