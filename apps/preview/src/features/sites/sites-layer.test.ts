@@ -13,7 +13,7 @@ import { traceMark } from '../../platform/trace';
 import { gustReader, type GustLoad } from './launch-gust';
 
 vi.mock('../../platform/trace', async original => ({ ...await original<typeof import('../../platform/trace')>(), traceMark: vi.fn() }));
-vi.mock('./site-icon', () => ({ weatherIcon: (warning: boolean) => ({ warning }), wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
+vi.mock('./site-icon', () => ({ hazardDotIcon: () => ({ triangle: true }), weatherIcon: (warning: boolean) => ({ warning }), wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
 
 type Feature = { id: number; properties: { n?: string; s?: boolean; o?: boolean } };
 type Spec = Record<string, unknown> & { data: { features: Feature[] } };
@@ -96,6 +96,15 @@ describe('SitesChannel', () => {
     const { map } = await rested();
     expect(map.layers['av-sites-dot']).toMatchObject({ minzoom: 6, maxzoom: 11 });
     expect(map.layers['av-sites-icon']).toMatchObject({ minzoom: 10 });
+    expect(map.layers['av-sites-hazard']).toMatchObject({
+      minzoom: 6,
+      layout: expect.objectContaining({ 'icon-image': ['step', ['zoom'], 'av-sites-hazard-dot', 10, 'av-sites-hazard'] })
+    });
+    expect(map.layers['av-sites-weather-dot']).toMatchObject({
+      minzoom: 6, maxzoom: 10,
+      paint: expect.objectContaining({ 'circle-opacity': 0, 'circle-stroke-opacity': ['case', ['==', ['coalesce', ['feature-state', 'hazard'], 'clear'], 'unknown'], 1, 0] })
+    });
+    expect(map.images['av-sites-hazard-dot']).toEqual({ triangle: true });
     expect(map.images['av-site-wing']).toEqual({ ink: '#c2410c', halo: 'rgba(250, 248, 244, 0.90)' });
     expect(map.layers['av-sites-label']).toMatchObject({ minzoom: 11 });
     expect(map.sources['av-sites']!.data.features.map(feature => feature.properties.n)).toEqual(['Launch', 'A very long launch name tha…']);

@@ -137,4 +137,17 @@ describe('LayerKey', () => {
     expect(map3h).toContain('>Precip · 3h mean</p>');
     expect(map3h).toContain('8+ mm/h (24+ mm / 3h)');
   });
+
+  it('keys launch markers in each theme, with a triangle for hazard (#1074)', () => {
+    for (const theme of MAP_THEMES) {
+      const key = dock(fixtureBuild(), 'usable-lift-agl', { theme });
+      const { siteMarker, textHalo } = themeOption(theme).basemap;
+      const section = key.slice(key.indexOf('id="legend-launches"'));
+      expect(section).toContain('>Launches</p>');
+      for (const label of ['Wind on', 'Cross', 'Plain', 'Wind off', 'Hazard', 'Unchecked']) expect(section).toContain(label);
+      expect(section).toContain(`fill="${siteMarker}"`);
+      expect(section).toContain(`stroke="${textHalo}"`);
+      expect(section).toContain('<polygon');
+    }
+  });
 });

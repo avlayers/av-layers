@@ -9,6 +9,7 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
+import { HAZARD_RED, HAZARD_RIM, LAUNCH_GREEN, UNKNOWN_RING } from '../sites/launch-fit';
 import { fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
@@ -98,6 +99,7 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
 
 function LayerKeyBody(props: ResolvedKeyProps) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
+  const { siteMarker, textHalo } = cloudTheme.basemap;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
   const rainStops = themeOption(props.theme).rainLegend;
   const precip = precipLegendMeta(props.build, props.frame);
@@ -203,6 +205,38 @@ function LayerKeyBody(props: ResolvedKeyProps) {
       {props.isobarsVisible ? (
         <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
+      <div id="legend-launches" class="mini-scale-block">
+        <p class="mini-scale-label">Launches</p>
+        <div class="mini-scale-row">
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={LAUNCH_GREEN} stroke={textHalo} stroke-width="1.5" /></svg>
+            Wind on
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={textHalo} stroke={LAUNCH_GREEN} stroke-width="2" /></svg>
+            Cross
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" /></svg>
+            Plain
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" opacity="0.4" /></svg>
+            Wind off
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true">
+              <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
+              <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill={HAZARD_RED} stroke={HAZARD_RIM} stroke-width="1.2" stroke-linejoin="round" />
+            </svg>
+            Hazard
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke={UNKNOWN_RING} stroke-width="1.6" stroke-dasharray="3 1.6" /></svg>
+            Unchecked
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { HAZARD_RED, HAZARD_RIM } from './launch-fit';
+
 /** The launch icon: a paraglider wing in `ink` over a `halo` outline, 64 px square. */
 export function wingIcon(ink: string, halo: string, doc: Document = document): ImageData {
   const canvas = doc.createElement('canvas');
@@ -45,7 +47,7 @@ export function weatherIcon(warning: boolean): ImageData {
   canvas.width = canvas.height = 64;
   const g = canvas.getContext('2d')!;
   g.arc(32, 32, 27, 0, 2 * Math.PI);
-  g.fillStyle = warning ? '#b3261e' : '#fff';
+  g.fillStyle = warning ? HAZARD_RED : '#fff';
   g.fill();
   g.lineWidth = 5;
   g.strokeStyle = '#fff';
@@ -59,5 +61,20 @@ export function weatherIcon(warning: boolean): ImageData {
   g.textAlign = 'center';
   g.font = 'bold 46px sans-serif';
   g.fillText(warning ? '!' : '?', 32, 48);
+  return g.getImageData(0, 0, 64, 64);
+}
+
+/** A low-zoom hazard marker: a dark-rimmed red warning triangle over a white halo, 64 px square. */
+export function hazardDotIcon(doc: Document = document): ImageData {
+  const canvas = doc.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const g = canvas.getContext('2d')!;
+  g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(32, 8); g.lineTo(56, 52); g.lineTo(8, 52);
+  g.closePath();
+  g.strokeStyle = '#fff'; g.lineWidth = 12; g.stroke();
+  g.strokeStyle = HAZARD_RIM; g.lineWidth = 6; g.stroke();
+  g.fillStyle = HAZARD_RED; g.fill();
   return g.getImageData(0, 0, 64, 64);
 }
