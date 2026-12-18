@@ -654,8 +654,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
           if (!adopted) { source.dispose(); scheduleWarm(); }
           if (failure) {
             // Parked jobs from the previous view can pin cache bytes and block detail admission: drop them and retry once.
-            if (parked.size) {
-              for (const [key, stale] of [...parked]) if (stale !== installed) { parked.delete(key); dispose(stale); }
+            let dropped = false;
+            for (const [key, stale] of [...parked]) if (stale !== installed) { parked.delete(key); dispose(stale); dropped = true; }
+            if (dropped) {
               options.cache.evictUnreferenced?.();
               upgradeKey = ''; upgradeBlocked = null;
               schedule();

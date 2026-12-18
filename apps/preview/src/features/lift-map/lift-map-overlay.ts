@@ -860,14 +860,15 @@ export class LiftMapOverlay implements LiftSurface {
     })).catch(() => undefined);
   }
 
-  /** True when another coarse preview can be stored (below cap, or an out-of-intent preview can be evicted). */
+  /** True when another coarse preview can be stored (below cap, or enough out-of-intent previews can be evicted). */
   private canAdmitPreview(pending = 0): boolean {
     if (this.previews.size + pending < PREVIEW_MOSAICS) return true;
     const wanted = new Set(this.intent);
+    let evictable = 0;
     for (const [old, item] of this.previews) {
-      if (old !== this.requested?.frame && !this.inUse(item) && !wanted.has(old)) return true;
+      if (old !== this.requested?.frame && !this.inUse(item) && !wanted.has(old)) evictable++;
     }
-    return false;
+    return this.previews.size - evictable + pending < PREVIEW_MOSAICS;
   }
 
   /** Keeps a coarse preview for `frame`, evicting the oldest out-of-intent preview when full. */
