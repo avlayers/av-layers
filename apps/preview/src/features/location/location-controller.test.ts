@@ -174,7 +174,7 @@ describe('location controller', () => {
     expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
   });
 
-  it('a tap on a later visit within TTL jumps to the last known fix labeled with age, and clears the label once refreshed abroad', () => {
+  it('a tap on a later visit within TTL jumps to the last known fix at once, unlabeled, and the fresh fix moves it abroad', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
@@ -184,8 +184,8 @@ describe('location controller', () => {
     expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
     expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([true]);
     expect(later.busy).toEqual([false]);
-    expect(later.messages.at(-1)).toBe('Last known location · 6 h ago');
-    // Stale fix abroad: fresh precise fix moves the camera and clears the stale age label.
+    expect(later.messages.at(-1)).toBe('');
+    // Stale fix abroad: the fresh precise fix moves the camera.
     later.precise().success(fix(168.7, -45, 30, 1_000_000 + 6 * 3_600_000));
     expect(later.map.jumpTo).toHaveBeenLastCalledWith({ center: [168.7, -45], zoom: 10 });
     expect(later.messages.at(-1)).toBe('');
@@ -207,20 +207,48 @@ describe('location controller', () => {
     expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
   });
 
-  it('a failed correction after a jump to the stored fix keeps the age label with the error detail', () => {
+  it('a jump to the stored fix is unlabeled; a failed correction names it with its age and the error detail', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
     later.advance(2 * 3_600_000);
     later.controller.locate();
-    expect(later.messages.at(-1)).toBe('Last known location · 2 h ago');
+    expect(later.messages.at(-1)).toBe('');
     later.precise().error(failure(3, 'Timed out'));
     expect(later.messages.at(-1)).toBe('Last known location · 2 h ago');
     expect(later.details.at(-1)).toBe('Timed out');
   });
 
-  it('a wide stored fix stands in as the held coarse fix and labels its age when used', () => {
+  it('a stored fix under a minute old at the tap (the background prime) stays unnamed when the correction times out', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.advance(59_000);
+    later.controller.locate();
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    later.advance(10_000);
+    later.precise().error(failure(3, 'Timed out'));
+    expect(later.messages).toEqual(['']);
+  });
+
+  it('a wide stored fix jumped to before the precise fix fails is named with its age', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.coarse().success(fix(6, 45, 40_000));
+    first.advance(3_000);
+    const later = createHarness(first.storage);
+    later.advance(3_600_000);
+    later.controller.locate();
+    later.coarse().error(failure(3, 'Timed out'));
+    later.precise().error(failure(2, 'Unavailable'));
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    expect(later.details.at(-1)).toBe('Unavailable');
+  });
+
+  it('a wide stored fix stands in as the held coarse fix', () => {
     const first = createHarness();
     first.controller.locate();
     first.coarse().success(fix(6, 45, 40_000));
@@ -232,19 +260,19 @@ describe('location controller', () => {
     expect(later.calls).toHaveLength(2);
     later.advance(3_000);
     expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
-    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    expect(later.messages.at(-1)).toBe('');
     later.precise().success(fix(6, 45, 30, 1_000_000 + 3_603_000));
     expect(later.messages.at(-1)).toBe('');
   });
 
-  it('a denial erases the stored fix and replaces the stale label after a warm jump', () => {
+  it('a denial after a warm jump erases the stored fix and says so', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
     later.advance(3_600_000);
     later.controller.locate();
-    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    expect(later.messages.at(-1)).toBe('');
     later.precise().error(failure(1, 'Denied'));
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
     expect(later.messages.at(-1)).toBe('Location permission denied');
@@ -346,7 +374,7 @@ describe('location controller', () => {
     const later = createHarness(first.storage, null, onClear);
     later.advance(3_600_000);
     later.controller.locate();
-    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    expect(later.messages.at(-1)).toBe('');
     later.controller.clear();
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(first.storage.getItem('av.fix.v1')).toBeNull();

@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
-import { apart, fixOf, formatFixAge, onScreen, type Fix, type FixStore } from './last-fix';
+import { apart, fixOf, formatFixAge, JUST_NOW_MS, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -117,12 +117,12 @@ export function createLocationController(options: LocationControllerOptions): Lo
     if (attempt === a) attempt = null;
   };
   const lastKnownLabel = (fix: Fix): string => `Last known location · ${formatFixAge(fix, now())}`;
-  /** Every jump goes here, whatever set it off. */
+  /** Every jump goes here, whatever set it off. A stored fix goes unnamed unless the device fails to correct it, as map apps do. */
   const jump = (a: Attempt, at: Point, stored: Fix | null = null): void => {
     a.jumped = true;
     a.storedShown = stored;
     if (a.timer !== null) { clearTimeout(a.timer); a.timer = null; }
-    publish.busy(false); show(stored ? lastKnownLabel(stored) : '');
+    publish.busy(false); show('');
     present(at);
   };
   /** Once every request has answered: a held coarse fix jumps, or the attempt reports why it found nothing. */
@@ -163,7 +163,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
         a.precise = true;
         if (!a.jumped) jump(a, at);
         else {
-          if (a.storedShown) { a.storedShown = null; show(''); }
+          a.storedShown = null;
           const moveCamera = cameraAtTarget() && target !== null && beyondRefine(target.point, at);
           if (moveCamera) present(at); else pulse(at);
         }
@@ -184,7 +184,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
       a.error = precise || !a.error ? error : a.error;
       if (precise && !a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
       // The stored fix stays on screen uncorrected: say so with its age.
-      if (precise && a.storedShown) show(lastKnownLabel(a.storedShown), error.message);
+      // A fix that read `just now` at the tap is as current as the label can say: it goes unnamed.
+      if (precise && a.storedShown && a.startedAt - a.storedShown.atMs >= JUST_NOW_MS) show(lastKnownLabel(a.storedShown), error.message);
       done();
     };
     try {
