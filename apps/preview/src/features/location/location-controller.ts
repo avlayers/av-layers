@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
-import { apart, fixOf, formatFixAge, justNow, onScreen, type Fix, type FixStore } from './last-fix';
+import { apart, fixOf, formatFixAge, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -116,8 +116,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
     a.timer = null;
     if (attempt === a) attempt = null;
   };
-  /** Names a stored fix the map stands on; one under a minute old is as good as a fresh answer and goes unnamed. */
-  const lastKnownLabel = (fix: Fix): string => justNow(fix, now()) ? '' : `Last known location · ${formatFixAge(fix, now())}`;
+  /** Names a stored fix the map stands on, with its age at `at`; a fix under a minute old goes unnamed. */
+  const lastKnownLabel = (fix: Fix, at = now()): string => { const age = formatFixAge(fix, at); return age && `Last known location · ${age}`; };
   /** Every jump goes here, whatever set it off. */
   const jump = (a: Attempt, at: Point, stored: Fix | null = null): void => {
     a.jumped = true;
@@ -184,8 +184,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
       }
       a.error = precise || !a.error ? error : a.error;
       if (precise && !a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
-      // The stored fix stays on screen uncorrected: say so with its age.
-      if (precise && a.storedShown) { const label = lastKnownLabel(a.storedShown); show(label, label && error.message); }
+      // The stored fix stays on screen uncorrected: say so with its age, unless it was fresh at the tap.
+      if (precise && a.storedShown) { const label = lastKnownLabel(a.storedShown, a.startedAt); show(label, label && error.message); }
       done();
     };
     try {

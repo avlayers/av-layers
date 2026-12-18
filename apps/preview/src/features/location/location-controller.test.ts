@@ -216,6 +216,7 @@ describe('location controller', () => {
     later.controller.locate();
     expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
     expect(later.messages).toEqual(['']);
+    later.advance(10_000);
     later.precise().error(failure(3, 'Timed out'));
     expect(later.messages.at(-1)).toBe('');
     expect(later.details.at(-1)).toBe('');
