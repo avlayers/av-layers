@@ -81,14 +81,16 @@ describe('FieldDock', () => {
     expect(html({ requestedLayer: 'star-rating', customLayer: null })).toMatch(/data-field="star-rating"[^>]*aria-description="Not in /);
   });
 
-  it('turns an inactive overlay on, opens its key once active, and names it on a touch long press', () => {
+  it('toggles an overlay on one tap either way, opens its key from the caret corner, and names it on a touch long press (#1152)', () => {
     vi.useFakeTimers();
     const w = world(undefined, { cloudsVisible: false, rainVisible: true });
     const dock = mount(w);
     const clouds = host.querySelector<HTMLButtonElement>('#toggle-clouds')!;
     const rain = host.querySelector<HTMLButtonElement>('#toggle-rain')!;
-    expect([clouds.hasAttribute('data-key'), clouds.getAttribute('aria-pressed'), clouds.getAttribute('aria-haspopup')]).toEqual([false, 'false', null]);
-    expect([rain.hasAttribute('data-key'), rain.getAttribute('aria-pressed'), rain.getAttribute('aria-haspopup'), rain.getAttribute('aria-label')]).toEqual([true, 'true', 'dialog', 'Precip and storms · key']);
+    const caret = (button: HTMLElement) => button.querySelector<HTMLElement>('.sh-key-hit');
+    expect([clouds.hasAttribute('data-key'), clouds.getAttribute('aria-pressed'), caret(clouds)]).toEqual([false, 'false', null]);
+    expect([rain.hasAttribute('data-key'), rain.getAttribute('aria-pressed'), rain.getAttribute('aria-haspopup'), rain.getAttribute('aria-label')]).toEqual([true, 'true', null, 'Precip and storms']);
+    expect(caret(rain)!.getAttribute('aria-hidden')).toBe('true');
     // Touch long-press names an overlay without toggling or opening its key.
     pointer(clouds, 'pointerdown');
     vi.advanceTimersByTime(600);
@@ -96,17 +98,22 @@ describe('FieldDock', () => {
     pointer(clouds, 'pointerup'); clouds.click();
     expect(w.commands.toggleWeatherLayer).not.toHaveBeenCalled();
     clouds.click();
-    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledWith('clouds');
-    expect(dock.onKey).not.toHaveBeenCalled();
+    expect(w.commands.toggleWeatherLayer).toHaveBeenLastCalledWith('clouds');
+    // An active overlay still turns off on one tap, glyph or bare button alike; only its caret opens the key.
+    rain.querySelector('svg')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     rain.click();
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledTimes(3);
+    expect(w.commands.toggleWeatherLayer).toHaveBeenLastCalledWith('rain');
+    expect(dock.onKey).not.toHaveBeenCalled();
+    caret(rain)!.click();
     expect(dock.onKey).toHaveBeenCalledWith('rain');
-    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledOnce();
-    // While peeking, an overlay is not active on screen and does not open its key.
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledTimes(3);
+    // While peeking, an overlay is not active on screen: no caret, and a tap toggles.
     w.store.writer.intent({ rainVisible: true, peeking: true });
     render(<FieldDock store={w.store} commands={w.as} onLayers={dock.onLayers} onKey={dock.onKey} />, host);
-    expect([rain.hasAttribute('data-key'), rain.getAttribute('aria-pressed'), rain.getAttribute('aria-haspopup')]).toEqual([false, 'false', null]);
+    expect([rain.hasAttribute('data-key'), rain.getAttribute('aria-pressed'), caret(rain)]).toEqual([false, 'false', null]);
     rain.click();
-    expect(w.commands.toggleWeatherLayer).toHaveBeenLastCalledWith('rain');
+    expect(w.commands.toggleWeatherLayer).toHaveBeenCalledTimes(4);
   });
 
   it('hatches clouds and rain the model has none of here', () => {

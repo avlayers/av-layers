@@ -1700,3 +1700,5 @@ The checked-in [OpenAPI document](reference/openapi.json) is generated from the 
 - `GET /v1/models/{model}/runs/{buildId}/transect`.
 - `GET /v1/palettes/{id}.json`.
 - `GET /v1/palettes/{id}.svg`.
+- `GET /v1/terrain/ridge/{build}/manifest`.
+- `GET /v1/terrain/ridge/{build}/{z}/{x}/{y}`.

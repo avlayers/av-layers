@@ -17,6 +17,7 @@
     }
   },
   "scripts": {
+    "ridge": "node --import tsx apps/batch/src/ridge/cli.ts",
     "terrain": "node --import tsx apps/batch/src/terrain/cli.ts",
     "lint": "eslint . && stylelint \"apps/preview/src/**/*.css\" \"packages/windgram/src/styles/*.css\"",
     "knip": "knip --no-progress --tsConfig tsconfig.base.json && knip --production --no-progress --tsConfig tsconfig.base.json",
