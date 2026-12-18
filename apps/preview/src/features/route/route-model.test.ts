@@ -255,7 +255,7 @@ it('leaves interior gaps and pre-run arrivals without weather', () => {
 describe('scheduled 3-hourly tail frames (builds from before hourly maps)', () => {
   const cycle = '2026-07-10T00:00:00.000Z', cycleMs = Date.parse(cycle);
   const buildSchedule = (model: string, hourlyThrough: number, endHour: number) => {
-    const manifest = { model, cycle };
+    const manifest = { model, cycle, frames: [] };
     const hours: number[] = [];
     for (let h = 1; h <= hourlyThrough; h++) hours.push(h);
     for (let h = hourlyThrough + 3; h <= endHour; h += 3) hours.push(h);
@@ -317,8 +317,8 @@ describe('scheduled 3-hourly tail frames (builds from before hourly maps)', () =
     // Past the last 3-hourly frame (>90 min after f048): null.
     expect(nearestFrame(gfs, cycleMs + 50 * HOUR)).toBeNull();
     // Explicit 3h intervalEnd - intervalStart on any model gives 3h step; hourly-only RRFS stays 1h.
-    expect(frameStepMs({ model: 'custom', cycle }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
-    expect(frameStepMs({ model: 'rrfs', cycle }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
+    expect(frameStepMs({ model: 'custom', cycle, frames: [] }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
+    expect(frameStepMs({ model: 'rrfs', cycle, frames: [] }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
   });
 
   it('derives contiguous half-step frame support intervals matching nearestFrame across transitions and gaps', () => {

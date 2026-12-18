@@ -176,13 +176,14 @@ const HOUR_MS = 3_600_000;
 
 /**
  * Day 2-3 tails of builds published before every map went hourly (#1026). A build keeps its legacy tail only when it
- * has no frame inside the first tail step. Remove once those builds and their offline packs have expired.
+ * has no frame inside the first tail step (a new build missing both of those hours reads as legacy, which only widens
+ * route support there). Remove once those builds and their offline packs have expired.
  */
 const LEGACY_TAILS: Readonly<Record<string, readonly [number, number]>> = { gfs: [24, 3], 'icon-eu': [24, 3], icon: [48, 3], hrdps: [24, 3] };
 
-function scheduledTail(manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonly frames?: readonly Pick<FrameLike, 'validTime'>[] }) {
+function scheduledTail(manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonly frames: readonly Pick<FrameLike, 'validTime'>[] }) {
   const legacy = LEGACY_TAILS[manifest.model], cycleMs = Date.parse(manifest.cycle);
-  if (legacy && !manifest.frames?.some(frame => {
+  if (legacy && !manifest.frames.some(frame => {
     const hours = (Date.parse(frame.validTime) - cycleMs) / HOUR_MS;
     return hours > legacy[0] && hours < legacy[0] + legacy[1];
   })) return legacy;
@@ -195,7 +196,7 @@ function scheduledTail(manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonl
  * past its hourly prefix, floored at one hour.
  */
 export function frameStepMs(
-  manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonly frames?: readonly Pick<FrameLike, 'validTime'>[] },
+  manifest: Pick<ManifestV5, 'model' | 'cycle'> & { readonly frames: readonly Pick<FrameLike, 'validTime'>[] },
   frame: Pick<FrameLike, 'validTime' | 'intervalStart' | 'intervalEnd'>
 ): number {
   const span = Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart);
