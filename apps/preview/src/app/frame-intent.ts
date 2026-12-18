@@ -3,6 +3,8 @@ interface FrameIntent { readonly frames: readonly string[]; readonly near: numbe
 
 /** Off Wi-Fi, the hours either side of the selected one that background preparation reaches: about the Clock's visible tape. */
 const BOUNDED_RADIUS = 6;
+/** Size of that off-Wi-Fi window: the selected hour, `BOUNDED_RADIUS` either side, and the next day's hour. */
+export const BOUNDED_FRAMES = 2 * BOUNDED_RADIUS + 2;
 
 /**
  * Selected, scrub neighbours, day targets, then the rest outward. `near` counts the selected frame,

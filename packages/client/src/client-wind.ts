@@ -75,8 +75,11 @@ interface WindSourceOptions extends WindTransportOptions {
   cache?: WindDataCache;
   budget?: PreparationBudget;
   priority?: RequestPriority;
-  horizon?: number;
+  /** Frames the caller keeps warm: native detail is admitted only while that many fit. Read at each admission. */
+  horizon?: number | (() => number);
   overviewForHorizon?: boolean;
+  /** Bytes one frame of native detail needs for the view being admitted, or null when detail can't load it. */
+  onDetailPlan?: (frameBytes: number | null) => void;
   onDecode?: (source: WindDataSource, start: number) => void;
 }
 
@@ -98,7 +101,7 @@ export class WindDataSource {
   private horizonResources?: { root: string; tasks: WindChunkTask[] };
   private active?: AbortController;
   constructor(private readonly baseUrl: string, private readonly options: WindSourceOptions = {}) {
-    if (options.horizon !== undefined && (!Number.isSafeInteger(options.horizon) || options.horizon < 1)) throw new RangeError('Invalid wind horizon');
+    if (typeof options.horizon === 'number' && (!Number.isSafeInteger(options.horizon) || options.horizon < 1)) throw new RangeError('Invalid wind horizon');
     this.cache = options.cache ?? new WindDataCache(WIND_NUMERIC_BYTES, WIND_WINDOW_ENTRIES, options.budget);
     if (options.cache && options.budget) this.cache.bindBudget(options.budget);
     this.budget = options.budget ?? this.cache.preparationBudget;
@@ -119,11 +122,16 @@ export class WindDataSource {
     return this.transport.foreground ? 'foreground' : 'background';
   }
 
+  private horizon(): number {
+    const horizon = typeof this.options.horizon === 'function' ? this.options.horizon() : this.options.horizon ?? 1;
+    return Number.isSafeInteger(horizon) && horizon >= 1 ? horizon : 1;
+  }
+
   memoryUsage(): { fieldSamplerBytes: number; preparedBytes: number; numericBytes: number; horizonNumericRemaining: number | null } {
     return { fieldSamplerBytes: this.fields.size * WIND_FIELD_SAMPLER_BYTES,
       preparedBytes: this.prepared.bytes,
       numericBytes: this.cache.allocatedBytes,
-      horizonNumericRemaining: this.horizonResources ? this.cache.horizonScan(this.horizonResources.root)(this.horizonResources.tasks, this.options.horizon ?? 1).remaining : null };
+      horizonNumericRemaining: this.horizonResources ? this.cache.horizonScan(this.horizonResources.root)(this.horizonResources.tasks, this.horizon()).remaining : null };
   }
 
   get isOverview(): boolean | undefined {
@@ -478,7 +486,7 @@ export class WindDataSource {
     // One cache scan per synchronous admission pass; the pass after a failed fetch scans again.
     let cost = this.cache.horizonScan(root);
     const horizonCost = (tasks: WindChunkTask[]) => {
-      const result = cost(tasks, this.options.horizon ?? 1);
+      const result = cost(tasks, this.horizon());
       if (!result.fits) capacityResource = result.resource;
       return result.fits ? result.remaining : Infinity;
     };
@@ -516,7 +524,7 @@ export class WindDataSource {
           const single = cost(tasks, 1);
           const incoming = tasks.reduce((sum, task) => sum + task.bytes, 0);
           const response = Math.min(incoming, Math.max(0, single.remaining));
-          const full = cost(tasks, this.options.horizon ?? 1, response);
+          const full = cost(tasks, this.horizon(), response);
           const partialPlan = response === 0 ? single : cost(tasks, 1, response);
           if (full.fits) horizonChoice ??= candidate;
           else if (partialPlan.fits) partialChoice ??= candidate;
@@ -548,15 +556,22 @@ export class WindDataSource {
 
     let overview: Overview | undefined, coreNarrowed = false;
     const detailBudget = descriptor.overview?.length ? DETAIL_MAX_BYTES : SINGLE_VIEW_MAX_BYTES;
-    const admits = (windTiles: number[] | null, fineTiles: number[] | null) => !!windTiles && !!fineTiles
+    const fits = (windTiles: number[] | null, fineTiles: number[] | null): windTiles is number[] => !!windTiles && !!fineTiles
       && windTiles.length + fineTiles.length <= MAX_CHUNKS && windBytes <= WIND_CHUNK_LIMIT
-      && windTiles.length * windBytes + fineTiles.length * fineBytes <= detailBudget
+      && windTiles.length * windBytes + fineTiles.length * fineBytes <= detailBudget;
+    const admits = (windTiles: number[] | null, fineTiles: number[] | null) => fits(windTiles, fineTiles) && !!fineTiles
       && (!this.options.overviewForHorizon || Number.isFinite(horizonCost([...windTiles.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fineTiles.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))])));
-    if (!admits(winds, fines) && validExtent(core)) {
-      const coreWinds = tilesForBounds(native.grid, core, descriptor.tileSize, 2, windMask);
-      const coreFines = tilesForBounds(fine.grid, core, descriptor.fineTileSize, 2, fineMask);
-      if (admits(coreWinds, coreFines)) { box = core; winds = coreWinds; fines = coreFines; coreNarrowed = true; }
+    let narrowed: { winds: number[] | null; fines: number[] | null } | null | undefined;
+    const coreTiles = () => narrowed !== undefined ? narrowed : narrowed = validExtent(core)
+      ? { winds: tilesForBounds(native.grid, core, descriptor.tileSize, 2, windMask), fines: tilesForBounds(fine.grid, core, descriptor.fineTileSize, 2, fineMask) } : null;
+    if (this.options.onDetailPlan && !overviewOnly) {
+      // The per-frame sum the horizon scan expects: the frame descriptor plus every detail chunk.
+      const narrow = fits(winds, fines) ? null : coreTiles();
+      const plan = narrow ? (fits(narrow.winds, narrow.fines) ? narrow : null) : fits(winds, fines) ? { winds, fines } : null;
+      this.options.onDetailPlan(plan ? WIND_FRAME_LIMIT + plan.winds!.length * windBytes + plan.fines!.length * fineBytes : null);
     }
+    const narrow = admits(winds, fines) ? null : coreTiles();
+    if (narrow && admits(narrow.winds, narrow.fines)) { box = core!; winds = narrow.winds; fines = narrow.fines; coreNarrowed = true; }
     if ((!overviewOnly || !descriptor.overview?.length) && winds && fines && admits(winds, fines)) {
       const detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
       this.horizonResources = { root, tasks: detailTasks };

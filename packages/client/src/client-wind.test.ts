@@ -1572,6 +1572,28 @@ it('keeps native quality when it fits and uses a cheaper supported overview for 
   expect(horizon.sample(0, 0, 450)).toEqual({ status: 'unavailable', u: null, v: null });
 });
 
+it('reports the detail bytes a frame needs before admission and reads a function horizon then', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = [2, 4].map(stubLevel);
+  const fetcher = fakeFetch(async path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, pinned.manifest.surfaces[0].grid, () => scratchTile(() => [7, 8, STATUS_VALID]));
+    return reply(path.includes('/wind/') ? globalWind : globalFine);
+  });
+  // 30 frames don't fit at detail (previous test); the hours that do fit keep native detail.
+  const plans: Array<number | null> = [];
+  const source = src({ fetchImpl: fetcher, overviewForHorizon: true, onDetailPlan: bytes => { plans.push(bytes); },
+    horizon: () => plans.at(-1) ? Math.max(1, Math.floor(WIND_NUMERIC_BYTES / plans.at(-1)!)) : 30 });
+  expect(await source.load({ build: pinned, frame, bounds: [-128, 0, 127, 1] })).toBe('ready');
+  expect(plans).toHaveLength(1);
+  expect(plans[0]).toBeGreaterThan(WIND_NUMERIC_BYTES / 30);
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/wind/'))).toBe(true);
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
+  expect(source.sample(0, 0, 450)).toEqual({ status: 'valid', u: 3, v: 6 });
+});
+
 it('accounts for shared-budget pressure and restores native quality after release', async () => {
   const pinned = build(), frame = pinned.manifest.frames[0].id;
   reshape(pinned, [-128, 0, 127, 1], { width: 256, height: 1, lon0: -128 });

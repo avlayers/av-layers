@@ -12,6 +12,7 @@ import { constrainedNetwork, offWifi } from '../../platform/connection';
 import { onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
 import { ALOFT_M } from '../sites/launch-fit';
+import { BOUNDED_FRAMES } from '../../app/frame-intent';
 
 interface WindSchedulerPort {
   fetch: typeof fetch;
@@ -20,6 +21,7 @@ interface WindSchedulerPort {
 interface WindCachePort {
   isBuildUnavailable(buildId: string): boolean;
   readonly allocatedBytes: number;
+  readonly capacityBytes?: number;
   clear(): void;
   onRelease?: (() => void) | null;
   evictUnreferenced?: () => number;
@@ -137,6 +139,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let destroyed = false, numericBlocked = false, acquisitionBlocked = false, preparationBlocked = false, direction = 1, lastFrame: string | null = null, viewKey = '';
   let preferred: readonly string[] = [];
   let preferredNear: number | null = null;
+  /** Native detail bytes one hour needs for the current view (the shown build), from the last admission. */
+  let detailFrameBytes: number | null = null;
   let blockedNumericBytes = 0, blockedSharedBytes = 0, pending: boolean | undefined, upgradeKey = '';
   let preparing: WindPreparation | null = null, upgrade: WindUpgrade | null = null;
   let upgradeBlocked: { resource: 'numeric' | 'preparation'; bytes: number } | null = null;
@@ -346,7 +350,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       cancelTimers();
       parked.clear(); narrowPlans.clear();
       displayFailure = null;
-      jobs.clear(); failures.clear(); releaseLimit(); build = null; lastFrame = null; viewKey = '';
+      jobs.clear(); failures.clear(); releaseLimit(); build = null; lastFrame = null; viewKey = ''; detailFrameBytes = null;
       setPending(false); options.overlay.setWindActive(false, false); publish.status('unavailable'); publish.reservation();
     }
   }
@@ -370,9 +374,20 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function horizonLimit(total: number): number {
     if (total <= 0) return 0;
     // Off Wi-Fi the window is the app's bounded intent; until it names one, the hour shown.
-    if (!constrainedNetwork()) return offWifi() ? Math.min(total, preferred[0] === state().selectedFrame ? preferred.length : 1) : total;
+    if (!constrainedNetwork()) return offWifi() ? Math.min(total, preferred[0] === state().selectedFrame ? preferred.length : 1) : detailFit(total);
     const cap = preferredNear !== null && preferredNear > 0 ? Math.min(preferredNear, CONSTRAINED_HORIZON_FRAMES) : CONSTRAINED_HORIZON_FRAMES;
     return Math.max(1, Math.min(total, cap));
+  }
+  /**
+   * On Wi-Fi, as many hours as the wind cache holds at native detail, nearest first, so the shown hour keeps
+   * detail. Each hour can hold two views: a pan parks the ready view (for a pan back) while the new one loads.
+   * When that is fewer than the off-Wi-Fi window, every hour warms at overview instead, as before hourly runs.
+   */
+  function detailFit(total: number): number {
+    const capacity = options.cache.capacityBytes;
+    if (detailFrameBytes === null || !capacity) return total;
+    const fit = Math.floor(capacity / (2 * detailFrameBytes));
+    return fit >= BOUNDED_FRAMES ? Math.min(total, fit) : total;
   }
   function allowedFrames(): string[] {
     const frames = ordered();
@@ -538,7 +553,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       request: options.scheduler.request,
       ...(import.meta.env.DEV && windBench && { onDecode: windBench.decode }),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
-      horizon: Math.max(1, renderedFrames(target.manifest).length), overviewForHorizon: true, coalesceSpans: true
+      // Save-Data and 2G keep the whole run as the horizon so detail stays off; otherwise it is the hours warmed.
+      horizon: () => Math.max(1, constrainedNetwork() || target !== state().build ? renderedFrames(target.manifest).length : allowedFrames().length),
+      onDetailPlan: bytes => { if (target === state().build) detailFrameBytes = bytes; },
+      overviewForHorizon: true, coalesceSpans: true
     });
   }
   function start(frame: string, foreground: boolean): void {
