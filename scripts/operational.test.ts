@@ -63,6 +63,8 @@ describe('declarative workflows', () => {
     const deploy = record(workflow('deploy.yml').jobs);
     expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');
     expect(record(deploy.deploy).needs).toBe('verify');
+    // operations.ts deploys a green commit that main moved past; one run at a time keeps production moving forward.
+    expect(workflow('deploy.yml').concurrency).toEqual({ group: "deploy-${{ inputs.environment || 'production' }}", 'cancel-in-progress': false });
     const ci = record(workflow('ci.yml').jobs);
     expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
     expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);

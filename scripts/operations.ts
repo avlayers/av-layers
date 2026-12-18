@@ -14,9 +14,9 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { confirmActivation } from './activation-confirm.js';
 import { probeCandidate } from './candidate-probe.js';
-import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
+import { apiHealth, availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -391,13 +391,19 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env, captur
 }
 
 /**
- * A push deploy of production that main has moved past ends green: the newer commit's push runs its own deploy next
- * (deploy.yml concurrency), and that run reports for both. A manual or staging deploy has no follower and still fails.
+ * A push deploy of production that main has moved past still releases unless production already serves this commit or
+ * a later one; then it ends green. deploy.yml's concurrency runs one deploy at a time and the newest push after it, so
+ * a newer commit that fails its checks no longer strands this one, and production never moves back. A manual or
+ * staging deploy of an old commit still fails.
  */
 async function superseded(): Promise<boolean> {
   if (await isCurrentMain()) return false;
   if (process.env.GITHUB_EVENT_NAME !== 'push' || process.env.TARGET_ENV !== 'production') throw new Error(SUPERSEDED);
-  const note = 'Deploy skipped: main has a newer commit, and its deploy run follows';
+  const health = await apiHealth(new URL(validateCiEnvironment(process.env).apiBaseUrl), { retries: 2 });
+  const served = /^([a-f0-9]{40})-/.exec(health.deploymentId ?? '')?.[1];
+  if (!served) throw new Error('Deployment: /healthz names no served commit, so a deploy that main moved past cannot tell if it is still needed');
+  if (!await servesRevision(served)) return false;
+  const note = `Deploy skipped: production already serves ${served}, which includes this commit`;
   console.log(`::notice::${note}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n`);
   return true;

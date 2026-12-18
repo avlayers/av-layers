@@ -178,7 +178,10 @@ deploys only on manual dispatch.
 gh workflow run deploy.yml --ref main -f environment=staging
 ```
 
-Pushes to `main` deploy production automatically. CI and deploys run on 4 vCPU
+Pushes to `main` deploy production automatically, one run at a time. A run
+that `main` has moved past still deploys its green commit unless production's
+`/healthz` already serves that commit or a later one, so a red newer commit
+never strands it and production never moves back. CI and deploys run on 4 vCPU
 x64 [RunsOn](https://runs-on.com) runners (x64 for pinned `rasterio 1.4.3`);
 fork/Dependabot PRs and forecast jobs run on `ubuntu-24.04`.
 

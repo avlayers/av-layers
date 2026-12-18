@@ -19,7 +19,7 @@ import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
 import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
@@ -38,7 +38,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
 vi.mock('./candidate-probe.js', async importOriginal => ({ ...await importOriginal<typeof import('./candidate-probe.js')>(), probeCandidate: vi.fn() }));
 vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: vi.fn() }));
-vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
+vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), servesRevision: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
   process.nextTick(() => child.emit('close', 0));
@@ -116,36 +116,73 @@ it('reports every invalid variable at once, one line each', () => {
     .toThrow(/^TERRAIN_CATALOG_REF: missing\nCLOUDFLARE_API_TOKEN: missing$/);
 });
 
-it.each([
-  ['push', 'production', true], ['workflow_dispatch', 'production', false], ['push', 'staging', false]
-])('ends a %s deploy of %s that main has moved past green only when a newer push deploys: %s', async (event, target, green) => {
+it.each([['workflow_dispatch', 'production'], ['push', 'staging']])('fails a %s deploy of %s that main has moved past', async (event, target) => {
   stubEnv({ ...inputs, GITHUB_EVENT_NAME: event, TARGET_ENV: target });
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.mocked(isCurrentMain).mockReset().mockResolvedValue(false);
   vi.mocked(spawn).mockClear();
   try {
-    if (green) await expect(runOperation('deploy')).resolves.toBeUndefined();
-    else await expect(runOperation('deploy')).rejects.toThrow('superseded');
-    expect(log.mock.calls.some(([line]) => String(line).startsWith('::notice::Deploy skipped'))).toBe(green);
+    await expect(runOperation('deploy')).rejects.toThrow('superseded');
     expect(spawn).not.toHaveBeenCalled();
-  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
+  } finally { vi.unstubAllEnvs(); vi.mocked(isCurrentMain).mockReset(); }
 });
 
-it('skips a push deploy that main moves past while the app builds, before wrangler, and reports no release', async () => {
+const served = 'b'.repeat(40);
+it.each([
+  ['skips', 'this or a later commit', true], ['releases', 'an earlier commit', false]
+])('%s a push deploy of production that main has moved past when production serves %s', async (outcome, _, later) => {
+  stubEnv({ ...inputs, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production' });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(false);
+  vi.mocked(servesRevision).mockReset().mockResolvedValue(later);
+  const fetch = vi.fn(async (_url: URL) => Response.json({ ok: true, deploymentId: `${served}-9-1` })); vi.stubGlobal('fetch', fetch);
+  // The release's first step (retained-writer admission) fails, so a deploy that went ahead stops there.
+  vi.mocked(spawn).mockClear();
+  if (!later) vi.mocked(spawn).mockImplementationOnce(() => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+    process.nextTick(() => child.emit('close', 1));
+    return child as unknown as ReturnType<typeof spawn>;
+  });
+  try {
+    if (later) await expect(runOperation('deploy')).resolves.toBeUndefined();
+    else await expect(runOperation('deploy')).rejects.toThrow('exited 1');
+    expect(String(fetch.mock.calls[0]![0])).toBe(`${inputs.API_BASE_URL}/healthz`);
+    expect(servesRevision).toHaveBeenCalledWith(served);
+    expect(log.mock.calls.some(([line]) => String(line).startsWith(`::notice::Deploy skipped: production already serves ${served}`))).toBe(later);
+    expect(vi.mocked(spawn).mock.calls.length).toBe(later ? 0 : 1);
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
+});
+
+it('fails a push deploy that main has moved past when /healthz names no commit or the order is unknown', async () => {
+  stubEnv({ ...inputs, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production' });
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(false);
+  vi.mocked(spawn).mockClear();
+  try {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true })));
+    await expect(runOperation('deploy')).rejects.toThrow('/healthz names no served commit');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true, deploymentId: `${served}-9-1` })));
+    vi.mocked(servesRevision).mockReset().mockRejectedValue(new Error('Cannot order served'));
+    await expect(runOperation('deploy')).rejects.toThrow('Cannot order served');
+    expect(spawn).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
+});
+
+it('skips a push deploy that production passes while the app builds, before wrangler, and reports no release', async () => {
   const output = join(mkdtempSync(join(tmpdir(), 'deploy-output-')), 'output');
   writeFileSync(output, '');
   stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production', API_BASE_URL: 'https://api.example.com', GITHUB_OUTPUT: output });
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  vi.mocked(servesRevision).mockReset().mockResolvedValue(true);
   vi.mocked(spawn).mockClear();
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev', canonical_deployment: null } })));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => String(url).endsWith('/healthz') ? Response.json({ ok: true, deploymentId: `${served}-9-1` })
+    : Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev', canonical_deployment: null } })));
   try {
     await expect(runOperation('deploy')).resolves.toBeUndefined();
     const commands = vi.mocked(spawn).mock.calls.map(([, args]) => (args as string[]).join(' '));
     expect(commands.some(command => command.includes('build'))).toBe(true);
     expect(commands.some(command => command.includes('wrangler'))).toBe(false);
     expect(readFileSync(output, 'utf8')).not.toContain('deployed=true');
-  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
+  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); vi.mocked(servesRevision).mockReset(); }
 });
 
 it.each(['forecast', 'maintenance'])(
