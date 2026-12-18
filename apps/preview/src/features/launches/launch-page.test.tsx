@@ -2067,6 +2067,9 @@ describe('LaunchPage index load failure and retry (#688)', () => {
     expect(mocks.airspaceAt).toHaveBeenCalledWith(38.878, -78.445);
     expect(mocks.seriesLoad).toHaveBeenCalledTimes(1);
     expect(host.querySelector('h1')?.textContent).toContain('Woodstock');
+    // The tile's link joins the place line, so arriving after the slug moves no row under it.
+    expect(host.querySelector<HTMLAnchorElement>('.launch-sub a')?.href).toBe('https://www.paraglidingearth.com/?site=123');
+    expect(host.querySelector('.launch-meta a')).toBeNull();
     world.resolve(WOODSTOCK_WORLD);
     await flushEffects();
     expect(catalog.worldLoaded).toBe(true);

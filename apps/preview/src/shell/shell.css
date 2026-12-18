@@ -352,8 +352,9 @@
   .ck-nowmark { position: absolute; top: 13px; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--av-text); opacity: .55; }
   .ck-needle { position: absolute; left: var(--ck-needle, 50%); top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--av-playhead); pointer-events: none; }
   .ck-needle::before { content: ""; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid var(--av-playhead); border-bottom: 0; }
+  /* As tall as its chips from the first paint (`--av-clock-height`), so the stack above never moves when the days arrive. */
   .ck-week {
-    position: relative; display: flex; gap: 4px; touch-action: none;
+    position: relative; display: flex; gap: 4px; min-height: calc(40px + env(safe-area-inset-bottom)); touch-action: none;
     padding: 6px max(var(--av-edge), env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(var(--av-edge), env(safe-area-inset-left));
   }
   .ck-chip {

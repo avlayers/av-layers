@@ -70,6 +70,7 @@
   }
 
   .launches-main {
+    position: relative;
     max-width: 1080px;
     margin: 0 auto;
     padding: var(--av-space-4);
@@ -559,13 +560,23 @@
     align-items: center;
   }
 
-  .launch-meta a {
-    display: flex;
-    align-items: center;
-    min-height: var(--av-hit);
+  /* Holds its line before the run arrives, so nothing under it moves. */
+  .launch-meta {
+    min-height: 1lh;
+  }
+
+  /* The site's link sits on the place line at text height; its target reaches 44 px around it. */
+  .launch-sub a {
+    position: relative;
     color: var(--av-link);
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+
+  .launch-sub a::before {
+    content: "";
+    position: absolute;
+    inset: -12px -5px;
   }
 
   .launch-primary-controls {
@@ -573,6 +584,16 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+
+  /* Wraps at a fixed width, so the run's model name filling the select moves no row. */
+  .launch-control {
+    flex: 1 1 0;
+    min-width: 7.5em;
+  }
+
+  .launch-control > .launches-select {
+    width: 100%;
   }
 
   .launch-keep,
@@ -752,6 +773,7 @@
     align-items: center;
     gap: 8px;
     flex: none;
+    min-height: var(--av-hit);
   }
 
   .launch-dock-hour {
@@ -934,16 +956,22 @@
     font-size: 0.81rem;
   }
 
-  .launch-wg-panel .launch-chart-skeleton {
-    min-height: 320px;
-  }
-
-  .launch-mg-panel .launch-chart-skeleton {
-    min-height: 400px;
-  }
-
-  .launch-snd-panel .launch-chart-skeleton {
+  /* Each chart's drawn size (launch-deck.ts), held from the first paint until the chart is drawn. */
+  .launch-wg-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
+    aspect-ratio: 1 / .96;
     min-height: 340px;
+  }
+
+  .launch-mg-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
+    aspect-ratio: 1 / .48;
+    min-height: 372px;
+    max-height: 492px;
+  }
+
+  .launch-snd-panel :is(.launch-chart-skeleton, .launch-chart-host:empty) {
+    aspect-ratio: 1 / .62;
+    min-height: 292px;
+    max-height: 452px;
   }
 
   .launch-models-panel .launch-chart-skeleton {
