@@ -98,6 +98,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     previousField: null as Field | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1,
+    /** Frames currently targeted by background warming; scopes the Clock readiness hairline. */
+    targetFrames: [] as readonly string[],
     outlook: null as OutlookView | null
   };
   const lifecycle = new AbortController();

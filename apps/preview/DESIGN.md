@@ -90,7 +90,9 @@ more than the class.
 | wide | `(min-width: 761px)` |
 | compact | `(max-width: 520px)` |
 | narrow | `(max-width: 400px)` |
+| zoom | `(max-width: 299px)`: 200% zoom or the largest text on a phone |
 | short | `(max-height: 560px)` |
+| zoom short | `(max-height: 420px)`, with zoom |
 | landscape | `(max-height: 560px) and (orientation: landscape)` |
 | hover | `(hover: hover)` |
 | touch | `(hover: none) and (pointer: coarse)` |

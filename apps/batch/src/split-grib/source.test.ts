@@ -357,7 +357,7 @@ describe('DWD ICON-EU native adapter', () => {
     expect(await readdir(cacheDir)).toEqual([]);
   });
 
-  const quick = { stallMs: 200, timeoutMs: 10_000, deadlineMs: 20_000, backoffMs: 1, connectRetryMs: 1 };
+  const quick = { stallMs: 200, timeoutMs: 10_000, deadlineMs: 20_000, initialConnectDeadlineMs: 20_000, backoffMs: 1, connectRetryMs: 1 };
   it('shares its attempts across a transient HTTP error and an interrupted body', async () => {
     const fetchImpl = vi.fn(syntheticFetch()).mockResolvedValueOnce(new Response('busy', { status: 503 }))
       .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new TypeError('connection reset')); } })));
@@ -528,6 +528,36 @@ describe('DWD ICON-EU native adapter', () => {
     await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 0.1 s deadline after \d+ tries .*last failure: .*UND_ERR_CONNECT_TIMEOUT/);
   });
 
+  it('fails fast when a session has never connected and succeeds when retried on a fresh session', async () => {
+    let tries = 0;
+    const timing = { ...quick, deadlineMs: 10_000, initialConnectDeadlineMs: 80, connectRetryMs: 35 };
+    const unreachable: typeof fetch = async () => { tries++; throw refused(); };
+    const started = performance.now();
+    const first = await open(shortProfile, { fetchImpl: unreachable, transferTiming: timing });
+    await expect(first.acquire(4)).rejects.toThrow(/CLAT\S+ made no connection within 0\.08 s after \d+ tries .*last failure: .*UND_ERR_CONNECT_TIMEOUT/);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(tries).toBeGreaterThanOrEqual(2);
+    expect(tries).toBeLessThanOrEqual(3);
+
+    const retried = await open(shortProfile, { fetchImpl: syntheticFetch(), transferTiming: timing });
+    const frame = await retried.acquire(4);
+    expect(frame.hour).toBe(4);
+    expect(retried.stats.connectWaits).toBe(0);
+  });
+
+  it('does not abort a slow first object once the primary host has responded', async () => {
+    const good = syntheticFetch();
+    const clat = (url: string) => request(url).field === 'CLAT';
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!clat(String(input))) return good(input, init);
+      const bytes = new Uint8Array(await (await good(input, init)).arrayBuffer());
+      return trickle(bytes, 12, 8, init!.signal!);
+    };
+    const session = await open(shortProfile, { fetchImpl, transferTiming: { ...quick, stallMs: 200, timeoutMs: 10_000, deadlineMs: 10_000, initialConnectDeadlineMs: 30, connectRetryMs: 10 } });
+    const frame = await session.acquire(4);
+    expect(frame.hour).toBe(4);
+  });
+
   it('gives up on an object once all its tries pass the object deadline', async () => {
     const good = syntheticFetch();
     let tries = 0;
@@ -536,7 +566,7 @@ describe('DWD ICON-EU native adapter', () => {
       tries++;
       return trickle(new Uint8Array(await (await good(input, init)).arrayBuffer()), 1000, 5, init!.signal!);
     };
-    const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 200, timeoutMs: 40, deadlineMs: 100, backoffMs: 1, connectRetryMs: 1 } });
+    const session = await open(shortProfile, { fetchImpl, transferTiming: { stallMs: 200, timeoutMs: 40, deadlineMs: 100, initialConnectDeadlineMs: 100, backoffMs: 1, connectRetryMs: 1 } });
     await expect(session.acquire(4)).rejects.toThrow(/HSURF\S+ passed its 0.1 s deadline after [2-4] tries \([1-3] failed, 1 cut off\); last failure: TimeoutError: Read of \S+ exceeded 0.04 s/);
     expect(tries).toBeLessThan(5);
   });

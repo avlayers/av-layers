@@ -5,7 +5,7 @@ import { installedApp } from './pack-shell';
 /**
  * Registers the worker after the first forecast. Pack holders and the installed app adopt each update as it lands
  * (`ensureWorker`). A browser tab leaves each update waiting until a navigation finds no window on the old worker, or
- * the pilot reloads; a first install waits for an open off a metered link.
+ * the pilot reloads; a first install waits for an open on Wi-Fi without Save-Data or 2G.
  */
 export async function registerWorkerWhenPresented(whenReady: () => Promise<void>): Promise<void> {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;

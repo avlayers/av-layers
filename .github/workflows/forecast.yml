@@ -36,6 +36,10 @@ on:
         description: Override the terrain catalog JSON; defaults to TERRAIN_CATALOG_REF or the production pin
         type: string
         default: ''
+      ref:
+        description: Commit on main to run; empty runs what the environment serves
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -84,4 +88,5 @@ jobs:
       retain-full-artifacts: ${{ inputs['retain-full-artifacts'] || false }}
       wind-data: true
       terrain-catalog-ref: ${{ inputs['terrain-catalog-ref'] || '' }}
+      ref: ${{ inputs.ref || '' }}
     secrets: inherit

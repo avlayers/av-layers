@@ -56,6 +56,11 @@ const OBJECT_DEADLINE_MS = 12 * 60_000;
  * spending the five tries in about 100 s.
  */
 const CONNECT_RETRY_MS = 30_000;
+/**
+ * Fail fast when a session has never reached the primary host: a runner that cannot route to DWD/ECCC should exit
+ * in ~60 s so a rerun can move the shard to a fresh runner instead of waiting the full 12 min object deadline.
+ */
+const INITIAL_CONNECT_DEADLINE_MS = 60_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -111,8 +116,8 @@ interface SplitGribAcquisitionOptions {
   readonly transferTiming?: TransferTiming;
 }
 
-interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number }
-const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS };
+interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly initialConnectDeadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number }
+const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, initialConnectDeadlineMs: INITIAL_CONNECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS };
 
 /** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
 function transferFailure(error: unknown): string {
@@ -140,7 +145,7 @@ async function loadSplitGribField(
   location: SplitGribObjectLocation,
   cacheDir: string,
   stats: SplitGribTransportStats,
-  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal; readonly readOnlyCache?: boolean; readonly offline?: boolean; readonly timing?: TransferTiming },
+  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal; readonly readOnlyCache?: boolean; readonly offline?: boolean; readonly timing?: TransferTiming; readonly connection: { primaryConnected: boolean } },
   decode: (bytes: Uint8Array) => Promise<DecodedSplitGribField> | DecodedSplitGribField
 ): Promise<{ readonly decoded: DecodedSplitGribField; readonly compressedBytes: number; readonly sha256: string; readonly cacheHit: boolean }> {
   options.signal?.throwIfAborted();
@@ -177,7 +182,7 @@ async function loadSplitGribField(
    * A 416 is retryable only for a range request, whose `accept` has already dropped the stale range.
    */
   const transfer = async (target: string, stallMs: number, timeoutMs: number, signal = options.signal, range?: Record<string, string>,
-    accept?: (response: Response) => ((chunk: Uint8Array) => void) | undefined, complete?: (body: Buffer) => Uint8Array): Promise<Uint8Array> => {
+    accept?: (response: Response) => ((chunk: Uint8Array) => void) | undefined, complete?: (body: Buffer) => Uint8Array, onResponse?: () => void): Promise<Uint8Array> => {
     const stalled = new AbortController();
     const stall = (ms: number) => () => stalled.abort(new DOMException(`No bytes for ${ms / 1000} s from ${target}`, 'TimeoutError'));
     // Connecting and the response headers get twice the gap allowed between body chunks, as a busy server answers slowly.
@@ -186,6 +191,7 @@ async function loadSplitGribField(
     const signals = [stalled.signal, ...signal ? [signal] : []];
     try {
       const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT, ...range }, signal: AbortSignal.any(signals) });
+      onResponse?.();
       clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs);
       let sink: ((chunk: Uint8Array) => void) | undefined;
       try { sink = accept?.(response); } catch (error) { await response.body?.cancel().catch(() => {}); throw error; }
@@ -234,7 +240,16 @@ async function loadSplitGribField(
   }
 
   const timing = options.timing ?? TRANSFER_TIMING;
-  const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const deadline = AbortSignal.timeout(timing.deadlineMs);
+  const noConnect = options.connection.primaryConnected ? undefined : new AbortController();
+  const noConnectTimer = noConnect
+    ? setTimeout(() => {
+        if (!options.connection.primaryConnected) {
+          noConnect.abort(new DOMException(`No connection to primary host within ${timing.initialConnectDeadlineMs / 1000} s`, 'TimeoutError'));
+        }
+      }, timing.initialConnectDeadlineMs)
+    : undefined;
+  const objectSignal = AbortSignal.any([deadline, ...(noConnect ? [noConnect.signal] : []), ...(options.signal ? [options.signal] : [])]);
   // Bytes kept across tries of this object. A retry asks for the rest only when the first response named a strong
   // validator and a length, so If-Range makes a changed object come back whole (200) instead of spliced.
   let partial: { readonly header: 'etag' | 'last-modified'; readonly validator: string; readonly total: number; chunks: Uint8Array[]; length: number } | undefined, resumes = 0;
@@ -270,6 +285,9 @@ async function loadSplitGribField(
       if (!kept) return body;
       if (kept.length !== kept.total) throw new Error(`Split GRIB object ${url} ended at ${kept.length} of ${kept.total} bytes`);
       return resume ? Buffer.concat(kept.chunks, kept.total) : body;
+    }, () => {
+      options.connection.primaryConnected = true;
+      clearTimeout(noConnectTimer);
     });
   };
   let buffer: Uint8Array, tries = 0, failedTries = 0, lastFailure: unknown;
@@ -279,7 +297,7 @@ async function loadSplitGribField(
       if (attempt > 1) stats.retries += 1;
       const started = performance.now();
       try { return await primary(objectSignal); }
-      catch (error) { if (!deadline.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
+      catch (error) { if (!deadline.aborted && !noConnect?.signal.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
       finally { stats.downloadMs += performance.now() - started; }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldConsumeRetry: ({ error }) => !connectFailure(error),
@@ -295,10 +313,15 @@ async function loadSplitGribField(
     // The failure log must name the object and why its tries failed; a bare timeout reason says neither.
     // Past the object deadline p-retry throws the deadline's reason; the last finished try says why the earlier tries failed.
     const plural = (count: number) => `${count} ${count === 1 ? 'try' : 'tries'}`;
-    const message = deadline.aborted
-      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off${resumes ? `, ${resumes} resumed` : ''}${partial?.length ? `, ${partial.length} of ${partial.total} bytes kept` : ''})${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
-      : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
+    const failureDetail = lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`;
+    const message = noConnect?.signal.aborted
+      ? `Split GRIB object ${url} made no connection within ${timing.initialConnectDeadlineMs / 1000} s after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off)${failureDetail}`
+      : deadline.aborted
+        ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off${resumes ? `, ${resumes} resumed` : ''}${partial?.length ? `, ${partial.length} of ${partial.total} bytes kept` : ''})${failureDetail}`
+        : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
     throw new Error(message, { cause: lastFailure ?? error });
+  } finally {
+    clearTimeout(noConnectTimer);
   }
   options.signal?.throwIfAborted();
   const decoded = await timedDecode(buffer);
@@ -455,6 +478,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
   };
   // A test or fixture base URL replaces every host, so mirrors apply only to the configured upstream.
   const mirrors = baseUrl ? [] : (source.upstream.mirrorUrlTemplates ?? []).map(template => ({ template, health: { tries: 0, failures: 0 } }));
+  const connection = { primaryConnected: false };
 
   let staticGeometryPromise: Promise<SplitGribStaticGeometryCache> | null = null;
   let nativeMappingPromise: Promise<{ indices: Uint32Array; receipts: SplitGribObjectReceipt[]; sha256: string }> | null = null;
@@ -531,7 +555,7 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
       location,
       options.cacheDir,
       stats,
-      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache, offline: options.offline, timing: options.transferTiming },
+      { fetchImpl: options.fetchImpl, signal, readOnlyCache: options.readOnlyCache, offline: options.offline, timing: options.transferTiming, connection },
       async bytes => {
         const decoded = await decodeSplitGribFieldAsync(source, bytes, selected, target, {
           sentinel: spec.sentinel,
