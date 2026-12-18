@@ -735,10 +735,17 @@ describe('Meteogram', () => {
   });
 
   it('keys every mark and prefixes its ids', () => {
-    expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric', false)).toContain('Gust, hour max');
-    expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric', false)).toContain('Precipitation, interval mean, mm/h');
-    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial', false)).toContain('Precipitation, in/h');
-    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'metric', true)).toContain('Wind barbs, kt');
+    const metric = meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric', false, 'paper');
+    expect(metric).toMatch(/>Air<.*>Cloud and rain<.*>Wind \(km\/h\)<.*>Night</);
+    expect(metric).toContain('Gust, hour max');
+    expect(metric).toContain('Precipitation, interval mean, mm/h');
+    // Swatches carry the Meteogram's view class and the chart theme; wind tiers as on the Windgram, never in knots.
+    expect(new Set(metric.match(/class="windgram wg-meteogram" data-wg-theme="[a-z]+"/g))).toEqual(new Set(['class="windgram wg-meteogram" data-wg-theme="paper"']));
+    for (const range of ['>Calm<', '>&lt; 23<', '>23–32<', '>88+<']) expect(metric).toContain(range);
+    expect(metric).not.toMatch(/\bkt\b/);
+    const imperial = meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial', true, 'navy');
+    expect(imperial).toContain('Precipitation, in/h');
+    expect(imperial).toContain('>Wind (mph)<');
     expect(draw(forecast(), { idPrefix: 'p7' }).svg).toContain('id="p7-mg-clip"');
   });
 

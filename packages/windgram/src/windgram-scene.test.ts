@@ -173,11 +173,11 @@ describe('Windgram scene', () => {
 
   it('formats WMO-aligned horizontal wind thresholds in displayed units without adjectives while keeping knot feather increments', () => {
     const metric = renderWindgramKey('metric'), imperial = renderWindgramKey('imperial');
-    expect(metric).toContain('&lt; 23.2</b> · <b class="is-caution">32+</b> · <b class="is-danger">51+</b> · <b class="is-pennant">88+</b> km/h');
-    for (const label of ['>Cu</li>', '>OD</li>']) expect(metric).toContain(label);
+    expect(metric).toMatch(/>Wind \(km\/h\)<.*>Calm<.*wg-barb-ok.*>&lt; 23<.*wg-barb-mod.*>23–32<.*wg-barb-caution.*>32–51<.*wg-barb-danger.*>51–88<.*wg-barb-pennant.*>88\+</);
+    for (const label of ['>Cu</span>', '>OD</span>']) expect(metric).toContain(label);
     for (const text of ['Cb', '⚡']) expect(metric).not.toContain(text);
     expect(metric).not.toMatch(/amber\/red strong/i);
-    expect(imperial).toContain('&lt; 14.4</b> · <b class="is-caution">20+</b> · <b class="is-danger">32+</b> · <b class="is-pennant">55+</b> mph');
+    expect(imperial).toMatch(/>Wind \(mph\)<.*>&lt; 14<.*>14–20<.*>20–32<.*>32–55<.*>55\+</);
     expect(imperial).not.toMatch(/amber\/red strong/i);
   });
 
@@ -274,8 +274,8 @@ it('draws the map\'s storm bolt in the sky strip on storm hours, both levels ali
   expect(plain).not.toContain('wg-storm-bolt');
   expect(plain).not.toContain('storm hours');
   // The key names the bolt on a build that publishes storm levels.
-  expect(renderWindgramKey('metric', { storms: true })).toContain('>Storm</li>');
-  expect(renderWindgramKey('metric')).not.toContain('>Storm</li>');
+  expect(renderWindgramKey('metric', { storms: true })).toContain('>Storm</span>');
+  expect(renderWindgramKey('metric')).not.toContain('>Storm</span>');
 });
 
 it('draws storm bolts only on a stitched chart\'s shown hours', () => {

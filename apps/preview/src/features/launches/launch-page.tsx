@@ -1,4 +1,5 @@
 import '../point/point-card.css';
+import '../../ui/key.css';
 import {
   ForecastClient,
   AUTO_MODEL_ID,
@@ -902,7 +903,7 @@ export function LaunchPage({
   const keyPop = (label: string, hostRef: { current: HTMLDivElement | null }) => (
     <details class="launch-pop launch-key-pop pop">
       <summary class="launch-chip" aria-label={label}>Key</summary>
-      <div class="launch-key-body av-windgram-key" ref={hostRef} />
+      <div class="launch-key-body pop-body av-windgram-key" ref={hostRef} />
     </details>
   );
 

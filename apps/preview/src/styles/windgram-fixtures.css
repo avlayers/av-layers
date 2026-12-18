@@ -1,3 +1,4 @@
+@import "../ui/key.css";
 @layer features {
   body { margin: 0; padding: 16px; font-family: var(--av-font-sans); background: var(--av-surface-sunken); color: var(--av-text); }
   h1 { margin: 0 0 4px; font-size: 1.25rem; }
@@ -11,6 +12,6 @@
   .wg-fixture h2 a { color: inherit; text-decoration: none; }
   .wg-fixture .wg-fixture-note, .wg-fixture .wg-fixture-facts { font-size: 0.75rem; line-height: 1.4; color: var(--av-text-muted); }
   .wg-fixture .wg-fixture-facts { font-variant-numeric: tabular-nums; color: var(--av-text); }
-  .wg-fixtures-key .av-windgram-key { padding: 11px 12px; border-radius: 10px; background: var(--av-wg-key-bg); color: var(--av-wg-key-fg); }
+  .wg-fixtures-key .av-windgram-key { padding: 12px 14px 14px; border-radius: 14px; background: var(--av-surface-popover); box-shadow: 0 0 0 1px var(--av-swatch-edge); }
   .wg-fixtures-key .wg-key-examples { display: none; }
 }

@@ -9,7 +9,7 @@ import {
 } from '@av/soaring';
 import { CLIMB_BANDS } from '@av/contracts/units';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { clamp, convertQuantity, finiteScalar, type UnitSystem } from './windgram-format.ts';
+import { clamp, finiteScalar } from './windgram-format.ts';
 import { contourGridIsobands } from './windgram-isobands.ts';
 import { heightToY, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
@@ -19,17 +19,6 @@ export function effectiveHourGroundM(
   hour: Pick<PublishedForecastHour, 'fineTerrainM' | 'modelTerrainM'>,
 ): number | null {
   return hour.fineTerrainM ?? hour.modelTerrainM ?? null;
-}
-
-export function climbBandRange(index: number, system: UnitSystem): string {
-  const band = CLIMB_BANDS[index]!;
-  const fmt = (mps: number) => {
-    const val = convertQuantity(mps, 'lift', system)!;
-    return system === 'metric' ? String(Number(val.toFixed(2))) : String(Math.round(val / 5) * 5);
-  };
-  if (!Number.isFinite(band.maxMps)) return `≥ ${fmt(band.minMps)}`;
-  if (index === 0) return `< ${fmt(band.maxMps)}`;
-  return `${fmt(band.minMps)}–${fmt(band.maxMps)}`;
 }
 
 interface ConvectiveColumnEnvelope {

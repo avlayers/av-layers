@@ -161,9 +161,10 @@ describe('Sounding scene', () => {
   });
 
   it('keys every mark', () => {
-    expect(soundingKeyMarkup()).toMatch(/Air.*Dew point.*Thermal.*Lift.*Storm CAPE.*Top of lift.*Cloud base/);
-    expect(soundingKeyMarkup()).not.toContain('wg-storm-bolt');
-    expect(soundingKeyMarkup(true)).toMatch(/Storm CAPE.*wg-storm-bolt.*Storm<\/li>/);
+    expect(soundingKeyMarkup('paper')).toMatch(/>Profile<.*Air.*Dew point.*Thermal.*>Lift<.*Lift.*Storm CAPE.*Top of lift.*Cloud base/);
+    expect(soundingKeyMarkup('paper')).toContain('class="windgram wg-sounding" data-wg-theme="paper"');
+    expect(soundingKeyMarkup('paper')).not.toContain('wg-storm-bolt');
+    expect(soundingKeyMarkup('navy', true)).toMatch(/Storm CAPE.*wg-storm-bolt.*Storm<\/span>/);
   });
 
   it('surfaces a subtle Valley ceiling note in Sounding and Windgram readout only on per-point belowGroundBridgeExceeded', () => {

@@ -18,6 +18,7 @@ import { THEME_OPTIONS } from '../themes/registry';
 import { CHART_THEMES } from '../themes/windgram';
 import { Glyph, type GlyphId } from '../ui/glyphs';
 import { Help } from './help';
+import '../ui/key.css';
 import '../features/controls/key.css';
 import '../features/controls/sheet-rows.css';
 import './sheets.css';

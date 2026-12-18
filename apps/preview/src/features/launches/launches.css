@@ -904,28 +904,17 @@
   }
 
   .launch-key-body {
-    position: absolute;
     right: 0;
     top: calc(100% + 6px);
     width: max-content;
     min-width: 190px;
     max-width: min(440px, calc(100vw - 32px));
     max-height: min(65dvh, 460px);
-    overflow-y: auto;
-    padding: 10px 12px;
-    border: 1px solid var(--av-wg-key-border);
-    border-radius: 10px;
-    background: var(--av-wg-key-bg);
-    color: var(--av-wg-key-fg);
-    font-size: 0.75rem;
-    line-height: 1.4;
-    box-shadow: var(--av-wg-key-shadow);
-    z-index: var(--av-z-pop);
+    padding: 12px 14px 14px;
   }
 
-  .launch-key-body:has(.wg-key-spectrum) {
+  .launch-key-body:has(.windgram-legend) {
     width: min(440px, calc(100vw - 32px));
-    padding: 12px 14px;
   }
 
   .launch-chart-host {
