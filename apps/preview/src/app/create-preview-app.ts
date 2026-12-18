@@ -28,7 +28,7 @@ import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../layers/bands';
 import { createClockStars, followClockStars } from './clock-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
-import { constrainedNetwork } from '../platform/connection';
+import { constrainedNetwork, offWifi } from '../platform/connection';
 import { onNetworkChange, online } from '../platform/network';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
@@ -334,7 +334,7 @@ export function createPreviewApp(options: {
       const current = ctx.build(), selected = ctx.selectedFrame();
       if (!current || !selected) return;
       const frames = renderedFrames(current.manifest).map(frame => frame.id);
-      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork());
+      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork(), offWifi());
       overlay.preferPreviewFrames(intent.frames, intent.near);
       live.wind?.session.preferFrames(intent.frames, intent.near);
       live.sky?.preferFrames(intent.frames);
