@@ -37,8 +37,8 @@
   }
   /* A notice shows over the credits while they are open. */
   .app:has(.maplibregl-compact-show) .toasts { z-index: calc(var(--av-z-open) + 1); }
-  /* Map credits: under the model chip, opening rightwards, clear of both thumbs' controls. */
-  .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 8px) auto auto max(var(--av-edge), env(safe-area-inset-left)); visibility: visible; }
+  /* Map credits: under the model chip and the route button (44 px + 8 px gaps), opening rightwards, clear of both thumbs' controls. */
+  .map .maplibregl-ctrl-bottom-right { inset: calc(var(--topbar-clearance, 56px) + 60px) auto auto max(var(--av-edge), env(safe-area-inset-left)); visibility: visible; }
   /* The map's own logo, above the bottom stack. */
   .map .maplibregl-ctrl-bottom-left { left: env(safe-area-inset-left, 0px); bottom: calc(var(--dock-clearance, 0px) + 150px); }
   /* Fixed 24px box with expanded credits floating bottom-right, so auto-close does not resize the control or shift layout. */

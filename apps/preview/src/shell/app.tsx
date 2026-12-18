@@ -75,7 +75,7 @@ function TopRight({ store, commands, help, loading, onSettings, onHelp }: { stor
   );
 }
 
-/** Top left, before the model: the route planner. */
+/** Top left, under the model chip: the route planner. */
 function RouteButton({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   return (
     <button id="route-button" type="button" class="rail-button route-button glass" aria-pressed={routeOpen.value} aria-label="Route planner" title="Plan a route (X)"
@@ -252,7 +252,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
       <div id="map" class="map" />
-      <header id="topbar" class="topbar"><div class="topbar-row"><RouteButton store={store} commands={commands} /><ModelPicker store={store} commands={commands} /></div></header>
+      <header id="topbar" class="topbar"><div class="topbar-row"><ModelPicker store={store} commands={commands} /></div><RouteButton store={store} commands={commands} /></header>
       <TopRight store={store} commands={commands} help={sheet === 'help'} loading={loading} onSettings={() => setSheet('settings')} onHelp={() => setSheet(now => now === 'help' ? null : 'help')} />
       <Bottom store={store}>
         <div class="sh-float">

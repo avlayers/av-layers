@@ -159,9 +159,8 @@
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
-  /* Route focus: the planner takes the screen; the model comes back when it closes, and the route button stays where it was, pressed. */
+  /* Route focus: the planner takes the foot; the model its times come from stays in its corner, and the route button under it, pressed. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-route] .model-picker { visibility: hidden; }
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }
