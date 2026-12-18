@@ -380,13 +380,14 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   /**
    * On Wi-Fi, as many hours as the wind cache holds at native detail, nearest first, so the shown hour keeps
-   * detail. Each hour can hold two views: a pan parks the ready view (for a pan back) while the new one loads.
-   * When that is fewer than the off-Wi-Fi window, every hour warms at overview instead, as before hourly runs.
+   * detail. Each hour can hold two views (a pan parks the ready view while the new one loads), and the shown
+   * hour's upgrade needs one more. When that is fewer than the off-Wi-Fi window, every hour warms at overview
+   * instead, as before hourly runs.
    */
   function detailFit(total: number): number {
     const capacity = options.cache.capacityBytes;
     if (detailFrameBytes === null || !capacity) return total;
-    const fit = Math.floor(capacity / (2 * detailFrameBytes));
+    const fit = Math.floor((capacity - detailFrameBytes) / (2 * detailFrameBytes));
     return fit >= BOUNDED_FRAMES ? Math.min(total, fit) : total;
   }
   function allowedFrames(): string[] {
@@ -411,6 +412,15 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (jobs.get(frame)?.status !== 'ready' && !failures.has(frame)) room--;
     }
     if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
+  }
+  /** A window narrower than the run gives back the ready hours a scrub left behind, so new ones fit at detail. */
+  function pruneOutside(frames: readonly string[]): void {
+    const s = state();
+    if (constrainedNetwork() || !s.build || frames.length >= renderedFrames(s.build.manifest).length) return;
+    const kept = new Set(frames);
+    if (s.selectedFrame) kept.add(s.selectedFrame);
+    for (const [frame, job] of [...jobs]) if (job.status === 'ready' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
+    for (const [frame, job] of [...parked]) if (job !== installed && !kept.has(frame)) { parked.delete(frame); dispose(job); }
   }
   function prepare(job: WindJob, height: WindHeight, ref = refOf()): boolean {
     if (!usableAt(job)) return false;
@@ -547,7 +557,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     failures.set(frame, { attempts, retryAt });
     if (retryAt !== null) schedule(retryAt - Date.now());
   }
-  function makeSource(target: PinnedBuild, foreground: boolean, lowFetch = !foreground): WindDataSource {
+  /** `plans`: the shown hour's loads, whose admission sizes the Wi-Fi window for the view they load. */
+  function makeSource(target: PinnedBuild, foreground: boolean, lowFetch = !foreground, plans = foreground): WindDataSource {
     return new WindDataSource(options.apiBaseUrl, {
       fetchImpl: lowFetch ? (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit) : options.scheduler.fetch,
       request: options.scheduler.request,
@@ -555,7 +566,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
       // Save-Data and 2G keep the whole run as the horizon so detail stays off; otherwise it is the hours warmed.
       horizon: () => Math.max(1, constrainedNetwork() || target !== state().build ? renderedFrames(target.manifest).length : allowedFrames().length),
-      onDetailPlan: bytes => { if (target === state().build) detailFrameBytes = bytes; },
+      ...(plans && { onDetailPlan: (bytes: number | null) => { if (target === state().build) detailFrameBytes = bytes; } }),
       overviewForHorizon: true, coalesceSpans: true
     });
   }
@@ -611,7 +622,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current || current.source !== job.source) return;
       upgradeKey = key;
       const bounds = windBounds(map, options.lowMemory), core = cameraBounds(map);
-      const source = makeSource(job.build, false, false), cur = state(), curRef = refOf(cur);
+      const source = makeSource(job.build, false, false, true), cur = state(), curRef = refOf(cur);
       const attempt: WindUpgrade = { job, source, controller: new AbortController(), view: viewKey, height: cur.height, reference: curRef };
       upgrade = attempt;
       const relevant = () => upgrade === attempt && !destroyed && !attempt.controller.signal.aborted
@@ -655,6 +666,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     }
     const selectedJob = selected();
     if (!preparationBlocked && selectedJob?.status === 'ready' && !readyAt(selectedJob, s.height, ref)) prepare(selectedJob, s.height, ref);
+    pruneOutside(frames);
     reconcile();
     const selectedFailure = s.selectedFrame ? failures.get(s.selectedFrame) : undefined;
     if (!admissionBlocked() && (readyAt(selected(), s.height, ref) || !selected() && selectedFailure && (selectedFailure.retryAt === null || selectedFailure.retryAt > Date.now()))) {

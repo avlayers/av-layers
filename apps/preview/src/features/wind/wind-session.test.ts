@@ -7,7 +7,7 @@ import type { WindHeight, WindStatus } from './wind-model';
 
 const keyOf = (height: WindHeight, ref: WindReference = 'agl') => typeof height === 'number' ? `${ref}:${height}` : String(height);
 
-const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', sampleStatus: 'valid' as 'valid' | 'no-lift' | 'unavailable', bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<string>; heights: Set<string>; prepare: ReturnType<typeof vi.fn>; keepHeights: (heights: WindHeight[], ref?: WindReference) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; reference: WindReference; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailBytes: null as number | null, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
+const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', sampleStatus: 'valid' as 'valid' | 'no-lift' | 'unavailable', bytes: 0, loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; horizon: number | undefined; admittedHorizon: number | undefined; signal: AbortSignal | undefined; prepared: Set<string>; heights: Set<string>; prepare: ReturnType<typeof vi.fn>; keepHeights: (heights: WindHeight[], ref?: WindReference) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; reference: WindReference; signal: AbortSignal }>, gate: null as Promise<void> | null, loadGate: null as ((frame: string) => Promise<void> | null) | null, stride: null as number | null, overview: false, detailMissing: false, detailBytes: null as number | null, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
 
 vi.mock('@av/client/wind', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client/wind')>();
@@ -19,6 +19,7 @@ vi.mock('@av/client/wind', async importOriginal => {
       readonly overviewStride = wind.stride;
       readonly admitted = undefined;
       private readonly options?: { horizon?: number | (() => number); onDetailPlan?: (bytes: number | null) => void };
+      admittedHorizon: number | undefined;
       get horizon() { const horizon = this.options?.horizon; return typeof horizon === 'function' ? horizon() : horizon; }
       signal: AbortSignal | undefined;
       frame = '';
@@ -26,7 +27,9 @@ vi.mock('@av/client/wind', async importOriginal => {
       readonly heights = new Set<string>();
       constructor(_baseUrl?: string, options?: { horizon?: number | (() => number); onDetailPlan?: (bytes: number | null) => void }) { this.options = options; wind.sources.push(this); }
       readonly load = vi.fn(async (request?: { frame?: string; height?: WindHeight; reference?: WindReference; overview?: boolean; signal?: AbortSignal }) => {
+        // Like the real admission: report the view's detail size, then read the horizon it checks against.
         if (!request?.overview) this.options?.onDetailPlan?.(wind.detailBytes);
+        this.admittedHorizon = this.horizon;
         this.frame = request?.frame ?? '';
         this.signal = request?.signal;
         this.heights.add(keyOf(request?.height ?? 'surface', request?.reference ?? 'agl'));
@@ -675,10 +678,10 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(wind.loads).not.toContain(ids[27]!);
   });
 
-  // 32 MiB holds 20 hours of a 0.8 MiB detail view twice over (current + parked): Wi-Fi warms those 20, nearest first, and sizes the detail check to them.
-  it('warms only the hours that fit at native detail on Wi-Fi', async () => {
+  // 32 MiB less one view for the upgrade holds 20 hours of a 32/41 MiB detail view twice over (current + parked).
+  it('warms only the hours that fit at native detail on Wi-Fi, and gives back the ones a scrub leaves', async () => {
     stubConnection({ saveData: false, effectiveType: '4g', type: 'wifi' });
-    wind.detailBytes = 32 * 1024 * 1024 / 40;
+    wind.detailBytes = 32 * 1024 * 1024 / 41;
     const test = harness(5, 40);
     const ids = test.framesA.map(frame => frame.id);
     const intent = frameIntent(ids, ids[0]!, 1, [ids[24]!], false);
@@ -687,12 +690,26 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     await until(() => expect(test.session.preparation).toMatchObject({ promised: 20, ready: 20 }));
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(new Set(wind.loads)).toEqual(new Set(intent.frames.slice(0, 20)));
-    expect(wind.sources.every(source => source.horizon === 20)).toBe(true);
+    expect(wind.sources.every(source => source.admittedHorizon === 20)).toBe(true);
+
+    // Only the shown hour's loads size the window: a background load reporting another view changes nothing.
+    // The shown hour reports the view's size, then every later load would report none.
+    wind.loadGate = frame => { if (frame === ids[20]) wind.detailBytes = null; return null; };
+    const later = frameIntent(ids, ids[20]!, 1, [], false);
+    test.setFrame(ids[20]!);
+    test.setDisplayed({ build: test.buildA, frame: ids[20]! });
+    test.session.preferFrames(later.frames, later.near);
+    test.session.update();
+    await until(() => expect(test.session.ready.has(ids[30]!)).toBe(true));
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(test.session.horizonFrames).toEqual(later.frames.slice(0, 20));
+    expect(test.session.preparation.admitted).toBeLessThanOrEqual(21);
+    expect(test.session.ready.has(ids[0]!)).toBe(false);
   });
 
   it('warms every hour on Wi-Fi when fewer than the off-Wi-Fi window fit at detail, or detail cannot load the view', async () => {
     stubConnection({ saveData: false, effectiveType: '4g', type: 'wifi' });
-    for (const bytes of [32 * 1024 * 1024 / 26, null]) {
+    for (const bytes of [32 * 1024 * 1024 / 28, null]) {
       wind.detailBytes = bytes; wind.loads.length = 0; wind.sources.length = 0;
       const test = harness(5, 40);
       const ids = test.framesA.map(frame => frame.id);
@@ -700,7 +717,7 @@ describe('wind horizon capping on Save-Data and 2G', () => {
       test.session.preferFrames(intent.frames, intent.near);
       await ready(test);
       await until(() => expect(test.session.preparation).toMatchObject({ promised: 40, ready: 40 }));
-      expect(wind.sources[0]!.horizon).toBe(40);
+      expect(wind.sources[0]!.admittedHorizon).toBe(40);
       test.session.destroy();
     }
   });
@@ -713,7 +730,7 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     test.session.preferFrames(intent.frames, intent.near);
     await ready(test);
     await until(() => expect(test.session.preparation).toMatchObject({ promised: intent.frames.length, ready: intent.frames.length }));
-    expect(wind.sources.every(source => source.horizon === intent.frames.length)).toBe(true);
+    expect(wind.sources.every(source => source.admittedHorizon === intent.frames.length)).toBe(true);
   });
 
   it('warms all 40 frames on 4G and aborts or resumes background speculation when navigator.connection changes', async () => {

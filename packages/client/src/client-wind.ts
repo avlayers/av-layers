@@ -124,7 +124,8 @@ export class WindDataSource {
 
   private horizon(): number {
     const horizon = typeof this.options.horizon === 'function' ? this.options.horizon() : this.options.horizon ?? 1;
-    return Number.isSafeInteger(horizon) && horizon >= 1 ? horizon : 1;
+    // An invalid count admits no detail rather than all of it.
+    return Number.isSafeInteger(horizon) && horizon >= 1 ? horizon : Number.MAX_SAFE_INTEGER;
   }
 
   memoryUsage(): { fieldSamplerBytes: number; preparedBytes: number; numericBytes: number; horizonNumericRemaining: number | null } {
@@ -556,19 +557,23 @@ export class WindDataSource {
 
     let overview: Overview | undefined, coreNarrowed = false;
     const detailBudget = descriptor.overview?.length ? DETAIL_MAX_BYTES : SINGLE_VIEW_MAX_BYTES;
-    const fits = (windTiles: number[] | null, fineTiles: number[] | null): windTiles is number[] => !!windTiles && !!fineTiles
+    /** The detail plan for these tiles when it is within the per-view limits, else null. */
+    const plan = (windTiles: number[] | null, fineTiles: number[] | null) => windTiles && fineTiles
       && windTiles.length + fineTiles.length <= MAX_CHUNKS && windBytes <= WIND_CHUNK_LIMIT
-      && windTiles.length * windBytes + fineTiles.length * fineBytes <= detailBudget;
-    const admits = (windTiles: number[] | null, fineTiles: number[] | null) => fits(windTiles, fineTiles) && !!fineTiles
-      && (!this.options.overviewForHorizon || Number.isFinite(horizonCost([...windTiles.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fineTiles.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))])));
+      && windTiles.length * windBytes + fineTiles.length * fineBytes <= detailBudget ? { winds: windTiles, fines: fineTiles } : null;
+    const admits = (windTiles: number[] | null, fineTiles: number[] | null) => {
+      const tiles = plan(windTiles, fineTiles);
+      return !!tiles && (!this.options.overviewForHorizon
+        || Number.isFinite(horizonCost([...tiles.winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...tiles.fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))])));
+    };
     let narrowed: { winds: number[] | null; fines: number[] | null } | null | undefined;
     const coreTiles = () => narrowed !== undefined ? narrowed : narrowed = validExtent(core)
       ? { winds: tilesForBounds(native.grid, core, descriptor.tileSize, 2, windMask), fines: tilesForBounds(fine.grid, core, descriptor.fineTileSize, 2, fineMask) } : null;
-    if (this.options.onDetailPlan && !overviewOnly) {
+    if (this.options.onDetailPlan && (!overviewOnly || !descriptor.overview?.length)) {
       // The per-frame sum the horizon scan expects: the frame descriptor plus every detail chunk.
-      const narrow = fits(winds, fines) ? null : coreTiles();
-      const plan = narrow ? (fits(narrow.winds, narrow.fines) ? narrow : null) : fits(winds, fines) ? { winds, fines } : null;
-      this.options.onDetailPlan(plan ? WIND_FRAME_LIMIT + plan.winds!.length * windBytes + plan.fines!.length * fineBytes : null);
+      const narrow = plan(winds, fines) ? null : coreTiles();
+      const tiles = plan(winds, fines) ?? (narrow && plan(narrow.winds, narrow.fines));
+      this.options.onDetailPlan(tiles ? WIND_FRAME_LIMIT + tiles.winds.length * windBytes + tiles.fines.length * fineBytes : null);
     }
     const narrow = admits(winds, fines) ? null : coreTiles();
     if (narrow && admits(narrow.winds, narrow.fines)) { box = core!; winds = narrow.winds; fines = narrow.fines; coreNarrowed = true; }
