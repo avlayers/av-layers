@@ -10,6 +10,8 @@ const COARSE_WAIT_MS = 3_000;
 /** A precise fix moves the camera again only beyond this share of the map's shorter side. */
 const REFINE_SHARE = 0.15;
 const JUMP_ZOOM = 10, PULSE_MS = 2_000;
+/** The age label's finest step: a stored fix younger than this at the tap reads "just now" and goes unnamed. */
+const FRESH_MS = 60_000;
 
 interface LocationControllerOptions {
   readonly map: Map;
@@ -184,7 +186,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
       a.error = precise || !a.error ? error : a.error;
       if (precise && !a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
       // The stored fix stays on screen uncorrected: say so with its age.
-      if (precise && a.storedShown) show(lastKnownLabel(a.storedShown), error.message);
+      if (precise && a.storedShown && a.startedAt - a.storedShown.atMs >= FRESH_MS) show(lastKnownLabel(a.storedShown), error.message);
       done();
     };
     try {

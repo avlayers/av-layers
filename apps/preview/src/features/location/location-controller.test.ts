@@ -220,6 +220,34 @@ describe('location controller', () => {
     expect(later.details.at(-1)).toBe('Timed out');
   });
 
+  it('a stored fix under a minute old at the tap (the background prime) stays unnamed when the correction times out', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.advance(59_000);
+    later.controller.locate();
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    later.advance(10_000);
+    later.precise().error(failure(3, 'Timed out'));
+    expect(later.messages).toEqual(['']);
+  });
+
+  it('a wide stored fix jumped to before the precise fix fails is named with its age', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.coarse().success(fix(6, 45, 40_000));
+    first.advance(3_000);
+    const later = createHarness(first.storage);
+    later.advance(3_600_000);
+    later.controller.locate();
+    later.coarse().error(failure(3, 'Timed out'));
+    later.precise().error(failure(2, 'Unavailable'));
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    expect(later.messages.at(-1)).toBe('Last known location · 1 h ago');
+    expect(later.details.at(-1)).toBe('Unavailable');
+  });
+
   it('a wide stored fix stands in as the held coarse fix', () => {
     const first = createHarness();
     first.controller.locate();
