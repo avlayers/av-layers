@@ -82,11 +82,17 @@ describe('Stacked cloud profiles', () => {
       i === split.hourIndex ? { ...h, levels: [] } : h) })).toBe(2);
     const mixed = { ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' as const } } : c) };
     expect(count(mixed)).toBe(1);
-    // One outline; Cu shades the body and OD lays its shade over it through a mask fading out towards the Cu samples.
+    // One outline; each shade is masked to fade out towards the samples of the other.
     const svg = renderWindgramSvg(mixed, { idPrefix: 'mix' });
     expect(svg.match(/data-cumulus="outline"/g)).toHaveLength(1);
-    expect(svg).toContain('class="wg-stack" data-cumulus="cu"><path');
-    expect(svg).toMatch(/class="wg-stack" data-cumulus="od" mask="url\(#mix-mix\d+-1\)"/);
+    expect(svg).toMatch(/class="wg-stack" data-cumulus="cu" mask="url\(#mix-mix\d+-\d\)"/);
+    expect(svg).toMatch(/class="wg-stack" data-cumulus="od" mask="url\(#mix-mix\d+-\d\)"/);
+    // A slight overlap joins one kind; a change of kind needs half the shallower depth.
+    const next = middle[middle.indexOf(split) + 1]!;
+    const lifted = (kind: 'cumulus' | 'overdeveloped') => ({ ...scene, clouds: middle.slice(0, middle.indexOf(next) + 1).map(c => c !== next ? c : { ...c,
+      cumulus: { ...c.cumulus, kind, baseM: split.cumulus.topM - 50, topM: split.cumulus.topM + 400, depthM: 450 } }) });
+    expect(count(lifted('cumulus'))).toBe(1);
+    expect(count(lifted('overdeveloped'))).toBe(2);
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {

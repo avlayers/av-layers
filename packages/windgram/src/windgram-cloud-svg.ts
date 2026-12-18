@@ -52,8 +52,8 @@ function coldTop({ cumulus: layer }: WindgramCloud) {
   return layer.kind === 'overdeveloped' && layer.glaciated === true && layer.depthM >= 1500;
 }
 
-// One body per stretch of joined samples: neighbouring hours whose layers share at least half the shallower depth, neither
-// over three times as deep. Where Cu turns OD (or a top turns cold) the shades cross-fade under one outline.
+// One body per stretch of joined samples: neighbouring hours whose layers overlap; across a change of kind they must share
+// half the shallower depth, neither over three times as deep. There the shades cross-fade under one outline.
 function cloudBody(run: WindgramCloud[], view: WindgramView, id: string, n: number) {
   const first = run[0]!, last = run.at(-1)!;
   const kind = (c: WindgramCloud) => `${c.cumulus.kind === 'overdeveloped' ? 'od' : 'cu'}${coldTop(c) ? ' cold' : ''}`;
@@ -68,14 +68,14 @@ function cloudBody(run: WindgramCloud[], view: WindgramView, id: string, n: numb
     const count = Math.max(1, Math.min(3, Math.floor(depth / 45)));
     for (let k = 1; k <= count; k++) rows += `<path d="${crest(run, k / (count + 1), pxPerM, view.top)}" fill="none" opacity=".62"/>`;
   }
-  // One kind draws as it always has. Mixed kinds share one outline: Cu (or the first kind) shades the whole body and each
-  // other kind lays its shade over it through a mask, opaque around its own samples and fading out across the middle half
-  // of the gap to a sample of another kind. A cold top then rims its own samples.
-  const kinds = [...new Set(run.map(kind))].sort(), one = kinds.length < 2;
+  // One kind draws as it always has. Mixed kinds share one outline and each shades the body through a mask, opaque out to a
+  // quarter of its samples' width either side and fading out towards the same mark of a sample of another kind, so each
+  // sample keeps its own look. A cold top then rims its own samples.
+  const kinds = [...new Set(run.map(kind))], one = kinds.length < 2;
   const x0 = first.left - 2, width = last.right - x0 + 2, box = `x="${fmt(x0)}" y="${view.top}" width="${fmt(width)}" height="${fmt(view.plotHeight)}"`;
   let defs = '', layers = '', rims = '';
   kinds.forEach((k, i) => {
-    const od = k.startsWith('od'), cold = k.endsWith('cold'), m = `${id}-mix${n}-${i}`, mask = i ? ` mask="url(#${m})"` : '';
+    const od = k.startsWith('od'), cold = k.endsWith('cold'), m = `${id}-mix${n}-${i}`, mask = ` mask="url(#${m})"`;
     const group = (glaciated: boolean, extra: string) => `<g class="wg-stack${glaciated ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${od ? 'od' : 'cu'}"${extra}>`;
     const baseLine = `<path d="${base}" fill="none" stroke-width="${od ? 2.8 : 1.7}"/>` + (od ? `<path d="${base}" fill="none" stroke="var(--wg-plot)" stroke-width=".9"/>` : '');
     const body = `<path d="${outline}${floor}Z" fill="${od ? '#657d9a' : `url(#${id}-cu)`}" ${one ? 'stroke-width="1.25"' : 'stroke="none"'}/>`;
@@ -83,13 +83,11 @@ function cloudBody(run: WindgramCloud[], view: WindgramView, id: string, n: numb
       layers = `${group(cold, ' data-cloud-body=""')}${title}${body}${rows}${baseLine}</g>`;
       return;
     }
-    if (i || cold) {
-      defs += `<linearGradient id="${m}-g" gradientUnits="userSpaceOnUse" x1="${fmt(x0)}" x2="${fmt(x0 + width)}">` +
-        run.map(c => [-1, 1].map(side => `<stop offset="${fmt((c.x + side * (c.right - c.left) / 4 - x0) / width)}" stop-color="${kind(c) === k ? '#fff' : '#000'}"/>`).join('')).join('') +
-        `</linearGradient><mask id="${m}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="url(#${m}-g)"/></mask>`;
-    }
+    defs += `<linearGradient id="${m}-g" gradientUnits="userSpaceOnUse" x1="${fmt(x0)}" x2="${fmt(x0 + width)}">` +
+      run.map(c => [-1, 1].map(side => `<stop offset="${fmt((c.x + side * (c.right - c.left) / 4 - x0) / width)}" stop-color="${kind(c) === k ? '#fff' : '#000'}"/>`).join('')).join('') +
+      `</linearGradient><mask id="${m}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="url(#${m}-g)"/></mask>`;
     layers += group(false, mask) + body + baseLine + '</g>';
-    if (cold) rims += `${group(true, ` mask="url(#${m})"`)}<path d="${outline}" fill="none" stroke-width="1.25"/></g>`;
+    if (cold) rims += `${group(true, mask)}<path d="${outline}" fill="none" stroke-width="1.25"/></g>`;
   });
   return one ? layers : `<g class="wg-stack-mix" data-cloud-body="">${title}<defs>${defs}</defs>${layers}<g class="wg-stack" data-cumulus="outline"><path d="${outline}${floor}Z" fill="none" stroke-width="1.25"/>${rows}</g>${rims}</g>`;
 }
@@ -122,8 +120,9 @@ export function cloudDrawing(view: WindgramView, scale: number, id: string) {
     }
     const prev = stretches.at(-1)?.at(-1);
     const joined = prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
-      !c.gapBefore && Math.min(prev.cumulus.topM, layer.topM) - Math.max(prev.cumulus.baseM, layer.baseM) >= Math.min(prev.cumulus.depthM, layer.depthM) / 2 &&
-      Math.max(prev.cumulus.depthM, layer.depthM) <= 3 * Math.min(prev.cumulus.depthM, layer.depthM);
+      !c.gapBefore && Math.min(prev.cumulus.topM, layer.topM) - Math.max(prev.cumulus.baseM, layer.baseM) >
+      (prev.cumulus.kind === layer.kind && coldTop(prev) === coldTop(c) ? 0 : Math.min(prev.cumulus.depthM, layer.depthM) / 2) &&
+      (prev.cumulus.kind === layer.kind || Math.max(prev.cumulus.depthM, layer.depthM) <= 3 * Math.min(prev.cumulus.depthM, layer.depthM));
     if (joined) stretches.at(-1)!.push(c);
     else stretches.push([c]);
   }
