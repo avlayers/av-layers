@@ -16,6 +16,7 @@ import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
+import { moveToSpot, spotCameraTarget } from '../features/map/spot-camera';
 import { prefersReducedMotion } from '../platform/layout';
 // Eager: a lazy link builder saved 690 B gzip but left the Settings rows dead until its chunk loaded.
 import { googleMapsLink, meteoblueLink, windyLink, type ElsewhereView } from '../features/point/elsewhere';
@@ -466,7 +467,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         state.arriving = false;
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
-      map.jumpTo({ center: [at.lon, at.lat], zoom: site.place ? SITE_ZOOM : Math.max(map.getZoom(), SITE_ZOOM) });
+      const currentZoom = spotCameraTarget(map)?.zoom ?? map.getZoom();
+      moveToSpot(map, { lat: at.lat, lon: at.lon, zoom: site.place ? SITE_ZOOM : Math.max(currentZoom, SITE_ZOOM) });
       if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {

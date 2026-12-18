@@ -5,6 +5,7 @@ import type { ModelId } from '@av/contracts/publication';
 import { regionBounds } from '../features/controls/topbar-model';
 import type { ModelComparison } from '../features/point/model-compare';
 import { easePointIntoClearView } from '../features/point/point-camera';
+import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
 import { createPointFeature, type PointFeature, type PointWind } from '../features/point/point-feature';
 import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
@@ -131,6 +132,8 @@ export interface PointWiring {
 export function createPointWiring(options: PointWiringOptions): PointWiring {
   const { root, map, store: { writer, view } } = options;
   let ease: { point: Coords; settled: boolean } | null = null;
+  let cancelSpotWait: (() => void) | null = null;
+  const dropSpotWait = (): void => { cancelSpotWait?.(); cancelSpotWait = null; };
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
   let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0, clockAt: Coords | null = null;
@@ -209,13 +212,21 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     syncSite();
     if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units, spot?.altitude), saved, site: siteView() });
   };
-  const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => {
+  const scheduleFrame = (run: () => void): void => {
     const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
-    schedule(() => {
-      anchor.sync();
-      if (!options.destroyed() && ease === token && view.point.value.open) easePointIntoClearView(map, root, token.point);
-    });
+    schedule(() => { run(); });
   };
+  const afterSpot = (run: () => void): void => {
+    if (!spotCameraTarget(map)) { run(); return; }
+    dropSpotWait();
+    cancelSpotWait = onSpotCameraSettle(map, () => { cancelSpotWait = null; run(); });
+  };
+  const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => afterSpot(() => {
+    scheduleFrame(() => {
+      anchor.sync();
+      if (!options.destroyed() && ease === token && view.point.value.open) afterSpot(() => easePointIntoClearView(map, root, token.point));
+    });
+  });
   // The Models view of the point card. Nothing loads until it is shown; it stays open across a
   // model switch that holds the point, and closes with the point or when another point opens.
   let comparison: ModelComparison | null = null, comparing = false;
@@ -267,6 +278,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const forget = (notify = true): void => {
     stopComparing(); wanted = null; held = null; keepHeight(null);
     writer.point({ parent: null });
+    dropSpotWait();
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
     syncSite(notify);
     options.timeline()?.setHighlightedDays(null);
@@ -419,11 +431,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (Boolean(cur.windOpen) === next) return;
     const focusFollows = !next && focusIn('#point-wind-ribbon');
     writer.point({ windOpen: next });
-    const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
-    schedule(() => {
+    scheduleFrame(() => {
       anchor.sync();
       if (next && coords && !options.destroyed() && view.point.value.open && !view.point.value.expanded) {
-        easePointIntoClearView(map, root, coords);
+        const at = coords;
+        const easeWind = (): void => {
+          if (!options.destroyed() && view.point.value.open && !view.point.value.expanded && coords === at) easePointIntoClearView(map, root, at);
+        };
+        if (spotCameraTarget(map)) afterSpot(() => scheduleFrame(() => { anchor.sync(); if (!spotCameraTarget(map)) easeWind(); }));
+        else easeWind();
       }
       if (focusFollows) root.querySelector<HTMLElement>('.point-rose-btn')?.focus();
     });
@@ -449,6 +465,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
     close() {
+      dropSpotWait();
       ease = null; held = null; cardPushed = false; expandedPushed = false; fullPushed = false;
       options.timeline()?.setHighlightedDays(null);
       const doc = typeof document === 'undefined' ? null : document, active = doc?.activeElement;
@@ -458,7 +475,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #point-wind-ribbon, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
       options.onWindgramExit?.();
     },
-    cancelEase() { ease = null; },
+    cancelEase() { dropSpotWait(); ease = null; },
     closeModels() { if (comparing) stopComparing(); },
     hold(model) {
       const bounds = model && regionBounds(model);

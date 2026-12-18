@@ -6,9 +6,11 @@ import { createPreviewStore } from '../stores/app-store';
 import { createCommands, pointCoordsText } from './command-handlers';
 import type { PreviewContext } from './context';
 import { createDisplayOps, type PreviewOps } from './display-ops';
+import { installMapWiring } from './map-wiring';
 import { packsOpen } from './pack-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
+import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
 import type { WindWiring } from './wind-wiring';
 
 function memoryStorage(): Storage {
@@ -442,4 +444,113 @@ it('translates wind height across local terrain on selectReference, round-trips 
   test.store.writer.intent({ windHeight: 'surface', fixedWindHeight: 250, fixedMslWindHeight: 250 });
   test.commands.selectReference('msl');
   expect(test.store.view.intent.value).toMatchObject({ reference: 'msl', windHeight: 'surface', fixedMslWindHeight: 2000 });
+});
+
+it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spotCamera moveend, and cancels on user movestart', () => {
+  const test = setupFieldSwitch();
+  let center = { lat: 46, lng: 7 }, zoom = 10;
+  const listeners = new Map<string, Set<(event?: unknown) => void>>();
+  const emit = (type: string, event?: unknown) => { for (const cb of [...(listeners.get(type) ?? [])]) cb(event); };
+  const map = {
+    getCenter: () => center,
+    getZoom: () => zoom,
+    getMinZoom: () => 2,
+    getMaxZoom: () => 18,
+    getBounds: () => ({ getWest: () => center.lng - 1, getSouth: () => center.lat - 1, getEast: () => center.lng + 1, getNorth: () => center.lat + 1 }),
+    on: (type: string, cb: (event?: unknown) => void) => {
+      let set = listeners.get(type);
+      if (!set) listeners.set(type, set = new Set());
+      set.add(cb);
+    },
+    off: (type: string, cb: (event?: unknown) => void) => { listeners.get(type)?.delete(cb); },
+    once: () => {},
+    stop: vi.fn(() => { emit('moveend', { spotCamera: true }); }),
+    jumpTo: vi.fn((opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+      emit('movestart', eventData);
+      center = { lng: opts.center[0], lat: opts.center[1] };
+      zoom = opts.zoom;
+      emit('moveend', eventData);
+    }),
+    flyTo: vi.fn((_opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+      emit('movestart', eventData);
+    }),
+    easeTo: vi.fn((_opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+      emit('movestart', eventData);
+    })
+  };
+  const cancelAuto = vi.fn();
+  const loadAuto = vi.fn(async () => true);
+  const lifecycle = new AbortController();
+  test.ctx.live.map = map as never;
+  test.ctx.live.camera = { zoneReady: Promise.resolve(), sync: () => ({ changed: false, center }) } as never;
+  test.ctx.live.timeline = { cancelGesture: vi.fn(), setMapCenter: vi.fn(), setTimeZone: vi.fn() } as never;
+  (test.ctx as { lifecycle?: AbortController }).lifecycle = lifecycle;
+  test.ctx.forecastSession = { load: vi.fn(async () => true), loadAuto, cancelAuto } as never;
+  test.ops.updateScale = vi.fn();
+  test.ops.updateWind = vi.fn();
+  test.ops.updateTimeUi = vi.fn();
+  test.ops.refreshSeam = vi.fn();
+  const point = {
+    ...test.ctx.live.point!,
+    syncPosition: vi.fn(),
+    cancelEase: vi.fn(),
+    clockPoint: () => null,
+    collapse: vi.fn(),
+    feature: { syncSelection: vi.fn() }
+  };
+  test.ctx.live.point = point as never;
+  installMapWiring(test.ctx, test.ops, map as never, point as never, () => {}, () => null, () => null);
+  try {
+    // Under Auto, short-range openSite triggers loadAuto once at frame 0 (movestart) and skips duplicate on spotCamera moveend.
+    test.store.writer.intent({ model: 'auto' });
+    test.commands.openSite({ name: 'Planfait', lat: 45.86, lon: 6.19 });
+    expect(map.flyTo).toHaveBeenCalledOnce();
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    expect(cancelAuto).not.toHaveBeenCalled();
+    expect(spotCameraTarget(map)).toEqual({ center: { lat: 45.86, lng: 6.19 }, zoom: 11 });
+
+    center = { lat: 45.86, lng: 6.19 }; zoom = 11;
+    emit('moveend', { spotCamera: true });
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    expect(spotCameraTarget(map)).toBeNull();
+
+    // Long-range (> 150 km) jumpTo + easeTo also triggers loadAuto exactly once at frame 0 and skips staging/final moveend.
+    loadAuto.mockClear();
+    test.commands.openSite({ name: 'Queenstown', lat: -45.03, lon: 168.66 });
+    expect(map.jumpTo).toHaveBeenCalledOnce();
+    expect(map.easeTo).toHaveBeenCalledOnce();
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    expect(cancelAuto).not.toHaveBeenCalled();
+    expect(spotCameraTarget(map)).toEqual({ center: { lat: -45.03, lng: 168.66 }, zoom: 11 });
+
+    // Untagged user movestart mid-flight clears pending spotCamera target and cancels unsettled Auto resolve.
+    emit('movestart', {});
+    expect(spotCameraTarget(map)).toBeNull();
+    expect(cancelAuto).toHaveBeenCalledTimes(1);
+
+    // Mid-flight moveend({ spotCamera: true }) (MapLibre _camera.stop(true) on gesture interruption)
+    // drops onSpotCameraSettle callbacks and runs loadAuto() for the stopped viewport.
+    loadAuto.mockClear();
+    center = { lat: 45.8, lng: 6.2 }; zoom = 10;
+    test.commands.openSite({ name: 'Planfait', lat: 46.2, lon: 6.8 });
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    const onSettleCb = vi.fn();
+    onSpotCameraSettle(map, onSettleCb);
+    center = { lat: 46.0, lng: 6.5 }; zoom = 10.4;
+    emit('moveend', { spotCamera: true });
+    expect(spotCameraTarget(map)).toBeNull();
+    expect(onSettleCb).not.toHaveBeenCalled();
+    expect(loadAuto).toHaveBeenCalledTimes(2);
+
+    // Non-Auto model during a > 150 km jump skips updateWind on the staging jumpTo and runs it once on final arrival.
+    (test.ops.updateWind as ReturnType<typeof vi.fn>).mockClear();
+    test.store.writer.intent({ model: 'gfs' });
+    test.commands.openSite({ name: 'Queenstown', lat: -45.03, lon: 168.66 });
+    expect(test.ops.updateWind).not.toHaveBeenCalled();
+    center = { lat: -45.03, lng: 168.66 }; zoom = 11;
+    emit('moveend', { spotCamera: true });
+    expect(test.ops.updateWind).toHaveBeenCalledTimes(1);
+  } finally {
+    lifecycle.abort();
+  }
 });

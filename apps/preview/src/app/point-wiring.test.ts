@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PointSeriesController, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import { fixtureBuild } from '~tests/forecast-fixture';
 
+const easePointIntoClearView = vi.hoisted(() => vi.fn(() => false));
 vi.mock('@av/windgram', () => ({
   renderPointWindgram: () => () => {},
   disposePointWindgram: () => {}
@@ -9,7 +10,7 @@ vi.mock('@av/windgram', () => ({
 vi.mock('../features/lazy', async () => ({ createPointSession: (await import('../features/point/point-session')).createPointSession }));
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-anchor', () => ({ createPointAnchor: () => ({ show() {}, sync() {}, clear() {} }) }));
-vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView: () => false }));
+vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView }));
 
 import { createHistoryController } from '../features/navigation/history-controller';
 import { createPreviewStore } from '../stores/app-store';
@@ -19,6 +20,7 @@ import type { PreviewOps } from './display-ops';
 import { createPointWiring } from './point-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
+import { moveToSpot } from '../features/map/spot-camera';
 
 const LAUNCH = { name: 'Col de la Forclaz', lat: 45.8065, lon: 6.2456 };
 
@@ -448,5 +450,84 @@ describe('point wiring history', () => {
     point.back();
     expect(store.view.point.value.open).toBe(false);
     expect(store.view.point.value.windOpen).toBe(false);
+  });
+
+  it('fetches point data at frame 0 during an active spotCamera transition and defers easePointIntoClearView until spotCamera moveend', async () => {
+    easePointIntoClearView.mockClear();
+    const build = fixtureBuild();
+    vi.stubGlobal('window', { location: { search: '?model=gfs&lat=46&lon=7&z=10' }, history: { state: null, length: 1 } });
+    vi.stubGlobal('document', { querySelectorAll: () => [], querySelector: () => null, activeElement: null, body: null });
+
+    const startup = createStartup('?model=gfs&lat=46&lon=7&z=10', null, false);
+    const store = createPreviewStore(startup.initial);
+    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+
+    let loadCalls = 0;
+    const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+      load: (_horizon, _signal, options) => {
+        loadCalls++;
+        const payload = { layers: [], frames: pinned.manifest.frames.map(frame => ({ ...frame, layers: {} })) } as unknown as PointSeries;
+        options?.onProgress?.(payload, payload.frames.length, false);
+        return Promise.resolve(payload);
+      },
+      dispose() {}
+    });
+    const series = new PointSeriesController({ pointSeries: loader });
+
+    let center = { lat: 46, lng: 7 }, zoom = 10;
+    const listeners = new Map<string, Set<(event?: unknown) => void>>();
+    const emit = (type: string, event?: unknown) => { for (const cb of [...(listeners.get(type) ?? [])]) cb(event); };
+    const map = {
+      getCenter: () => center,
+      getZoom: () => zoom,
+      getMinZoom: () => 2,
+      on: (type: string, cb: (event?: unknown) => void) => {
+        let set = listeners.get(type);
+        if (!set) listeners.set(type, set = new Set());
+        set.add(cb);
+      },
+      off: (type: string, cb: (event?: unknown) => void) => { listeners.get(type)?.delete(cb); },
+      jumpTo: vi.fn(),
+      flyTo: vi.fn((_opts: unknown, eventData?: unknown) => { emit('movestart', eventData); }),
+      easeTo: vi.fn()
+    };
+
+    const body = { replaceChildren() {}, tabIndex: 0, focus() {} };
+    const root = { ownerDocument: {}, querySelector: (selector: string) => selector === '#point-body' ? body : null, querySelectorAll: () => [] } as unknown as HTMLElement;
+    const point = createPointWiring({
+      root, map: map as never, store, series,
+      build: () => store.view.forecast.value.build,
+      selectedFrame: () => store.view.forecast.value.selectedFrame,
+      mapOffsetMinutes: () => 60,
+      displayedFrame: () => store.view.forecast.value.selectedFrame,
+      wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: () => ({ site: LAUNCH, saved: false }),
+      siteChanged: () => {}, viewChanged: () => false, pointMoved: () => {}
+    });
+    onTestFinished(() => point.feature.dispose());
+
+    moveToSpot(map, { lat: LAUNCH.lat, lon: LAUNCH.lon, zoom: 11 });
+    await point.open({ lat: LAUNCH.lat, lon: LAUNCH.lon }, 'card');
+
+    // Point series fetched immediately at frame 0, while easePointIntoClearView waits for spotCamera moveend.
+    expect(loadCalls).toBe(1);
+    expect(easePointIntoClearView).not.toHaveBeenCalled();
+
+    center = { lat: LAUNCH.lat, lng: LAUNCH.lon }; zoom = 11;
+    emit('moveend', { spotCamera: true });
+    expect(easePointIntoClearView).toHaveBeenCalledTimes(1);
+    expect(easePointIntoClearView).toHaveBeenCalledWith(map, root, { lat: LAUNCH.lat, lon: LAUNCH.lon });
+
+    // Mid-flight moveend({ spotCamera: true }) cancels the deferred ease so pointCamera does not fight the user.
+    easePointIntoClearView.mockClear();
+    center = { lat: 46, lng: 7 }; zoom = 10;
+    moveToSpot(map, { lat: 45.85, lon: 6.29, zoom: 11 });
+    await point.open({ lat: 45.85, lon: 6.29 }, 'card');
+    expect(easePointIntoClearView).not.toHaveBeenCalled();
+    center = { lat: 45.92, lng: 6.65 }; zoom = 10.5;
+    emit('moveend', { spotCamera: true });
+    expect(easePointIntoClearView).not.toHaveBeenCalled();
   });
 });
