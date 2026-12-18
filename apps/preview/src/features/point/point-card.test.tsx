@@ -586,6 +586,9 @@ it('marks a point standing on the model\'s ground as approximate and measures no
   store.writer.point({ elevationModel: false });
   expect(card()).not.toContain('≈');
   expect(card()).toContain('219 m <span class="point-ref">AGL');
+  // A launch whose height is still loading stands on the model's ground meanwhile.
+  store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitudePending: true } });
+  expect(card()).toContain('≈1,213 m');
   // A launch with its catalogue height, though the ground came from the model.
   store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitude: 1748 } });
   expect(card()).toContain('1,748 m <span class="point-ref">MSL');

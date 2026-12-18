@@ -172,7 +172,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   const elevation = launchM ?? point.elevationM ?? null;
   // The model's ground reads as approximate, its name for assistive tech.
-  const ground = elevation !== null && <>{approx && <span class="sr-only">Model ground </span>}{approx && '≈'}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></>;
+  const ground = elevation !== null && <>{approx && <><span class="sr-only">Model ground </span>≈</>}{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></>;
   const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
   const { stars } = hour;
   const cue = stars ? hazardCue(stars, values, units) : null;

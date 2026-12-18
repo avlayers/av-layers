@@ -95,9 +95,9 @@ function Terrain({ id, units, launch, ground, model }: {
   );
 }
 
-/** The model's smoothed ground stands in for the point's (no catalogue height, no site terrain): its height reads as approximate, and nothing is measured from it. */
-export const modelGround = (point: { readonly site?: { readonly altitude?: number; readonly altitudePending?: boolean } | null; readonly elevationModel?: boolean }): boolean =>
-  point.site?.altitude === undefined && !point.site?.altitudePending && Boolean(point.elevationModel);
+/** The model's smoothed ground stands in for the point's (no catalogue height yet, no site terrain): its height reads as approximate, and nothing is measured from it. */
+export const modelGround = (point: { readonly site?: { readonly altitude?: number } | null; readonly elevationModel?: boolean }): boolean =>
+  point.site?.altitude === undefined && !!point.elevationModel;
 
 export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
   id: string;
