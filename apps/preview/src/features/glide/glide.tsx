@@ -144,8 +144,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (!grid) return null;
     const reach = needsWind.value ? forecast.value : still.value;
     if (!reach) return null;
-    const baseline = mode.value === 'Compare' ? still.value ?? undefined : undefined;
-    return { grid, reach, baseline, area: footprint(grid, reach, minArrival.value, baseline) };
+    return { grid, reach, area: footprint(grid, reach, minArrival.value) };
   });
   const shown = computed(() => visible.value ? scene.value : null);
   const spanOf = (g: { size: number; stepM: number }) => (g.size >> 1) * g.stepM;
@@ -171,7 +170,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const current = shown.value, at = target.value;
     if (!at || !current) return null;
     const flow = needsWind.value ? wind.value : null;
-    return inspectGlide(current.grid, current.reach, at, surface.value!.height, current.baseline,
+    return inspectGlide(current.grid, current.reach, at, surface.value!.height,
       flow?.field ? { ...settings.value, ...flow, field: flow.field } : undefined);
   });
   const stopPath = effect(() => {

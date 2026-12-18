@@ -15,24 +15,22 @@ function terrain(size: number): GlideTerrain {
   };
 }
 
-it('applies the same minimum arrival to both footprints and keeps missing cells transparent', () => {
+it('applies the minimum arrival to the footprint and keeps missing cells transparent', () => {
   const grid = terrain(3);
   vi.stubGlobal('ImageData', class { data = new Uint8ClampedArray(36); });
   const parent = new Int32Array(9).fill(-1);
-  const still = { parent, arrival: Float32Array.of(80, 150, 200, NaN, 400, NaN, NaN, NaN, NaN) };
   const wind = { parent, arrival: Float32Array.of(70, 120, 220, 180, 400, NaN, NaN, NaN, NaN) };
-  const compare = footprint(grid, wind, 150, still);
-  expect(compare.areas).toEqual([10000, 20000, 10000]);
-  expect(compare.limit).toBe(100);
-  expect([...compare.image.data.filter((_, i) => i % 4 === 3)].map(Boolean))
-    .toEqual([false, true, true, true, true, false, false, false, false]);
-  still.arrival[8] = 300;
-  const partial = footprint(grid, { ...wind, missingWind: true }, 150, still);
-  expect(partial.areas).toEqual(compare.areas);
+  const area = footprint(grid, wind, 150);
+  expect(area.areaM2).toBe(30000);
+  expect(area.limit).toBe(100);
+  expect([...area.image.data.filter((_, i) => i % 4 === 3)].map(Boolean))
+    .toEqual([false, false, true, true, true, false, false, false, false]);
+  const partial = footprint(grid, { ...wind, missingWind: true }, 150);
+  expect(partial.areaM2).toBe(area.areaM2);
   expect(partial.image.data[35]).toBe(0);
   const empty = footprint(grid, wind, 450);
   expect(empty.limit).toBeNull();
-  expect(empty.areas).toEqual([0, 0, 0]);
+  expect(empty.areaM2).toBe(0);
   expect(empty.sw).toEqual(empty.ne);
 });
 
@@ -108,14 +106,13 @@ it('keeps ground speed to the exact pin and gives the same arrival for the hour 
   grid.index = () => 5;
   const input = { ...grid, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 };
   const reach = solveGlide(input), height = () => 515;
-  const pin = inspectGlide(grid, reach, at, height, reach);
+  const pin = inspectGlide(grid, reach, at, height);
   const hourly = glidePath(solveGlide(input, 5), 5);
   expect(trace(grid, hourly, at, height)).toEqual(pin.flight);
   expect(pin.flight?.path.at(-1)).toMatchObject({ xy: [1.8, 1], ground: 515 });
   expect(pin.flight?.distance).toBeCloseTo(80);
   expect(pin.flight?.loss).toBeCloseTo(8);
   expect(pin.flight?.arrival).toBeCloseTo(77);
-  expect(pin.stillM).toBe(pin.flight?.arrival);
   expect(inspectGlide(grid, reach, at, () => 593).flight).toBeNull();
   expect(reach.arrival[5]).toBe(90);
 });
@@ -132,10 +129,10 @@ it.each([NaN, -16])('checks wind in a dip between reachable cells with %s m/s at
   const air = { extraM: 20, ratio: 8, speedKmh: 36, field };
   const input = { ...grid, ...air, eastMs: -6, northMs: 0 };
   const reach = solveGlide(input), hourly = glidePath(solveGlide(input, 41), 41);
-  expect(inspectGlide(grid, reach, at, () => 500, undefined, air).flight?.arrival).toBeCloseTo(7.5);
+  expect(inspectGlide(grid, reach, at, () => 500, air).flight?.arrival).toBeCloseTo(7.5);
   const height = (p: { lon: number }) => p.lon === at.lon / 2 ? 460 : 500;
   const missing = Number.isNaN(upper) ? 'Wind gap' : 'Out of reach';
-  expect(inspectGlide(grid, reach, at, height, undefined, air)).toMatchObject({ flight: null, missing });
+  expect(inspectGlide(grid, reach, at, height, air)).toMatchObject({ flight: null, missing });
   expect(tracePin(grid, hourly, at, height, air)).toBe(Number.isNaN(upper) ? 'Wind gap' : null);
 });
 
@@ -148,7 +145,7 @@ it('solves the exact final heading for the pin and the hour even when the cell c
   const height = () => 500;
   const inspect = (east: number, south: number) => {
     const at = { lon: east / METRES_PER_DEGREE, lat: -south / METRES_PER_DEGREE };
-    const pin = inspectGlide(grid, reach, at, height, undefined, air);
+    const pin = inspectGlide(grid, reach, at, height, air);
     expect(tracePin(grid, hourly, at, height, air)).toEqual(pin.flight);
     return pin.flight;
   };
@@ -160,17 +157,16 @@ it('solves the exact final heading for the pin and the hour even when the cell c
   expect(profilePoint(flight, 1, air).groundSpeed).toBeCloseTo(speed);
   const at = { lon: 48 / METRES_PER_DEGREE, lat: -36 / METRES_PER_DEGREE };
   const below = () => 480;
-  expect(inspectGlide(grid, reach, at, below, undefined, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
+  expect(inspectGlide(grid, reach, at, below, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
   expect(tracePin(grid, hourly, at, below, air)).toBe('Wind gap');
 });
 
-it('blocks a ridge or missing terrain between adjacent cells, including the still-air comparison', () => {
+it('blocks a ridge or missing terrain between adjacent cells', () => {
   const grid = terrain(3), at = grid.at(5);
   const reach = solveGlide({ ...grid, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 });
   for (const peak of [595, NaN]) {
-    const hit = inspectGlide(grid, reach, at, p => p.lon === 1.5 ? peak : 500, reach);
+    const hit = inspectGlide(grid, reach, at, p => p.lon === 1.5 ? peak : 500);
     expect(hit.flight).toBeNull();
-    expect(hit.stillM).toBeUndefined();
     expect(hit.missing).toBe(Number.isNaN(peak) ? 'No terrain' : 'Out of reach');
   }
 });
@@ -228,7 +224,7 @@ it('string-pulls safely in uniform wind and rejects shortcuts through headwind p
   const air = { extraM: 200, ratio: 8, speedKmh: 36, field: uniform };
   const reach = solveGlide({ ...grid, ...air, eastMs: 4, northMs: 0 });
   const hourly = glidePath(solveGlide({ ...grid, ...air, eastMs: 4, northMs: 0 }, 53), 53);
-  const flight = inspectGlide(grid, reach, grid.at(53), () => 500, undefined, air).flight!;
+  const flight = inspectGlide(grid, reach, grid.at(53), () => 500, air).flight!;
   expect(tracePin(grid, hourly, grid.at(53), () => 500, air)).toEqual(flight);
   expect(flight.distance).toBeCloseTo(Math.hypot(4, 1) * 40, 3);
   expect(flight.arrival).toBeGreaterThanOrEqual(reach.arrival[53]! - 1e-3);
@@ -242,7 +238,7 @@ it('string-pulls safely in uniform wind and rejects shortcuts through headwind p
   const pocketGrid = localTerrain(76); // (4, 8) = 4 cells south of launch (160 m)
   const pocketAir = { extraM: 200, ratio: 8, speedKmh: 36, field: fineField };
   const pocketReach = solveGlide({ ...pocketGrid, ...pocketAir, eastMs: 0, northMs: 0 });
-  const detoured = inspectGlide(pocketGrid, pocketReach, pocketGrid.at(76), () => 500, undefined, pocketAir).flight!;
+  const detoured = inspectGlide(pocketGrid, pocketReach, pocketGrid.at(76), () => 500, pocketAir).flight!;
   expect(detoured).not.toBeNull();
   // Must detour around the headwind pocket rather than shortcutting straight through it (160 m chord).
   expect(detoured.distance).toBeGreaterThan(161);
@@ -261,6 +257,6 @@ it('detects a vertical NaN wind-gap layer crossed during a steep terrain drop', 
   // Sub-cell canyon dip to 600 m at midpoint jumps AGL from 30 m -> ~227.5 m -> 25 m, straddling the 100 m NaN layer.
   const midLon = grid.at(41).lon / 2;
   const height = (p: { lon: number }) => Math.abs(p.lon - midLon) < 1e-6 ? 600 : 800;
-  expect(inspectGlide(grid, reach, grid.at(41), height, undefined, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
+  expect(inspectGlide(grid, reach, grid.at(41), height, air)).toMatchObject({ flight: null, missing: 'Wind gap' });
   expect(tracePin(grid, glidePath(reach, 41), grid.at(41), height, air)).toBe('Wind gap');
 });
