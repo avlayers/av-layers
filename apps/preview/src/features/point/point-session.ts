@@ -215,10 +215,10 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!sameAloft(lastAloft, readAloft(frame?.id))) publishCard();
   }
 
-  /** Loads the Windgram chunk once; a failed import lets a later call retry. */
+  /** Loads the Windgram chunk and its key's look (ui/key.css) once; a failed import lets a later call retry. */
   function loadWindgram(): Promise<void> {
     if (windgram) return Promise.resolve();
-    loadingWindgram ??= import('@av/windgram').then(module => { windgram = module; }).finally(() => { loadingWindgram = null; });
+    loadingWindgram ??= Promise.all([import('@av/windgram'), import('../../ui/key.css')]).then(([module]) => { windgram = module; }).finally(() => { loadingWindgram = null; });
     return loadingWindgram;
   }
 

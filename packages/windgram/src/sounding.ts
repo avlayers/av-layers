@@ -8,6 +8,7 @@ import { windFromComponents } from '@av/soaring';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { DRY_LAPSE, parcelLclM, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
 import { barbGeometry } from './wind-barb.ts';
+import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG, hourPilotCeiling } from './windgram-clouds.ts';
 import { compass16, convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
@@ -289,18 +290,23 @@ function interpolate(nodes: readonly { z: number; v: number }[], z: number): num
   return a.v + (z - a.z) / (b.z - a.z) * (b.v - a.v);
 }
 
-/** The Sounding's key: one swatch per mark. */
-export function soundingKeyMarkup(storms = false): string {
-  const row = (swatch: string, label: string) =>
-    `<li><svg viewBox="0 0 22 10" width="22" height="10" aria-hidden="true" class="windgram">${swatch}</svg>${label}</li>`;
-  return `<ul class="wg-sounding-key">${[
-    row('<path class="wg-sounding-air" d="M1 5H21"/>', 'Air'),
-    row('<path class="wg-sounding-dew" d="M1 5H21"/>', 'Dew point'),
-    row('<path class="wg-sounding-parcel" d="M1 5H21"/>', 'Thermal'),
-    row('<rect class="wg-sounding-thermal" x="1" y="1" width="20" height="8"/>', 'Lift'),
-    row('<rect class="wg-sounding-storm" x="1" y="1" width="20" height="8"/>', 'Storm CAPE'),
-    ...storms ? [row(`<path d="${boltPath(11, 0.5, 9)}" class="wg-storm-bolt"/>`, 'Storm')] : [],
-    row(tolPathMarkup('M1 5H21', 2.2), 'Top of lift'),
-    row(`<g transform="translate(11 6) scale(0.4)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>`, 'Cloud base · trigger'),
-  ].join('')}</ul>`;
+/** The Sounding's key in the layer Key's form. */
+export function soundingKeyMarkup(theme: WindgramTheme, system: UnitSystem, southern: boolean, storms = false): string {
+  const chart: KeyChart = { view: 'wg-sounding', theme };
+  const chip = (swatch: string, label: string) => keyChip(chart, swatch, label);
+  return [
+    keyGroup('Profile', [
+      chip('<path class="wg-sounding-air" d="M1 6H21"/>', 'Air'),
+      chip('<path class="wg-sounding-dew" d="M1 6H21"/>', 'Dew point'),
+      chip('<path class="wg-sounding-parcel" d="M1 6H21"/>', 'Thermal'),
+    ]),
+    keyGroup('Lift and storms', [
+      chip('<rect class="wg-sounding-thermal" width="22" height="12"/>', 'Lift'),
+      chip('<rect class="wg-sounding-storm" width="22" height="12"/>', 'Storm CAPE'),
+      ...storms ? [chip(`<path d="${boltPath(11, 0.5, 11)}" class="wg-storm-bolt"/>`, 'Storm')] : [],
+      chip(tolPathMarkup('M1 6H21', 2.2), 'Top of lift'),
+      chip(`<g transform="translate(11 7) scale(0.4)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>`, 'Cloud base · trigger'),
+    ]),
+    keyGroup(windTitle(system), windTierChips(chart, system, southern)),
+  ].join('');
 }

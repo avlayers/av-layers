@@ -3,7 +3,7 @@ import { WINDGRAM_PRESENTATION, type WindgramPresentation } from './windgram-pre
 
 interface GlyphBox { x: number; y: number; width: number; height: number }
 type Point = readonly [number, number];
-export const CALM_RADIUS = WINDGRAM_PRESENTATION.glyphs.calmRadius;
+const CALM_RADIUS = WINDGRAM_PRESENTATION.glyphs.calmRadius;
 
 /** A barb's outline and fill, or the calm ring, at the origin. */
 export function barbShapeMarkup(geometry: WindBarbGeometry): string {

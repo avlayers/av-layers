@@ -7,6 +7,7 @@ import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
+import { keyChip, keyGroup, windTierChips, windTitle, type KeyChart } from './key-markup.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
@@ -641,23 +642,29 @@ function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): 
   return `<g class="wg-mg-symbol" data-sky="${sky}" transform="translate(${fmt(cx)} ${fmt(cy)}) scale(${scale})">${body}</g>`;
 }
 
-/** The Meteogram's key: one swatch per mark, with the precipitation window and gust kind the model publishes. */
-export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system: UnitSystem, southernHemisphere: boolean): string {
-  const row = (swatch: string, text: string) =>
-    `<li><svg viewBox="0 0 22 12" width="22" height="12" aria-hidden="true" class="windgram wg-meteogram">${swatch}</svg>${escape(text)}</li>`;
+/** The Meteogram's key in the layer Key's form, with the precipitation window and gust kind the model publishes. */
+export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system: UnitSystem, southernHemisphere: boolean, theme: WindgramTheme): string {
+  const chart: KeyChart = { view: 'wg-meteogram', theme };
+  const chip = (swatch: string, text: string) => keyChip(chart, swatch, text);
   const rain = semantics.precipitation === 'windowMeanRate' ? 'Precipitation, interval mean' : 'Precipitation';
   const gust = semantics.gust === 'hourMax' ? 'Gust, hour max' : semantics.gust === 'instant' ? 'Gust, instant' : 'Gust';
-  return `<ul class="wg-mg-key">${[
-    row('<path class="wg-mg-temp" d="M1 6H21"/>', 'Temperature'),
-    row('<path class="wg-mg-temp is-cold" d="M1 6H21"/>', 'Below freezing'),
-    row('<path class="wg-mg-dew" d="M1 6H21"/>', 'Dew point'),
-    row('<path class="wg-mg-pressure" d="M1 6H21"/>', `QNH, ${unitLabel('pressure', system)}`),
-    row('<rect class="wg-mg-rain" x="6" y="1" width="10" height="10"/>', `${rain}, ${unitLabel('rainRate', system)}`),
-    row('<rect class="wg-mg-cloud" fill-opacity="0.7" x="1" y="3" width="20" height="6" rx="3"/>', 'Cloud by height'),
-    row('<path class="wg-mg-freezing-level" d="M1 6H21"/>', 'Freezing level'),
-    row('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
-    row('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
-    row(`<g class="wg-mg-barb wg-barb-ok" transform="translate(19 ${southernHemisphere ? 2 : 10})">${barbShapeMarkup(barbGeometry(15, 270, 11, southernHemisphere))}</g>`, 'Wind barbs, kt'),
-    row('<rect class="wg-mg-night" x="1" y="1" width="20" height="10"/>', 'Night'),
-  ].join('')}</ul>`;
+  return [
+    keyGroup('Air', [
+      chip('<path class="wg-mg-temp" d="M1 6H21"/>', 'Temperature'),
+      chip('<path class="wg-mg-temp is-cold" d="M1 6H21"/>', 'Below freezing'),
+      chip('<path class="wg-mg-dew" d="M1 6H21"/>', 'Dew point'),
+      chip('<path class="wg-mg-pressure" d="M1 6H21"/>', `QNH, ${unitLabel('pressure', system)}`),
+    ]),
+    keyGroup('Cloud and rain', [
+      chip('<rect class="wg-mg-rain" x="6" y="1" width="10" height="10"/>', `${rain}, ${unitLabel('rainRate', system)}`),
+      chip('<rect class="wg-mg-cloud" fill-opacity="0.7" x="1" y="3" width="20" height="6" rx="3"/>', 'Cloud by height'),
+      chip('<path class="wg-mg-freezing-level" d="M1 6H21"/>', 'Freezing level'),
+    ]),
+    keyGroup(windTitle(system), [
+      chip('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
+      chip('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
+    ]),
+    keyGroup('', windTierChips(chart, system, southernHemisphere)),
+    keyGroup('', [chip('<rect class="wg-mg-night" width="22" height="12"/>', 'Night')]),
+  ].join('');
 }

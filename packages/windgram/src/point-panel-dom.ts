@@ -74,7 +74,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   snapTolBtn.title = snapTolBtn.ariaLabel = 'Return cursor to Top of Lift';
   snapTolBtn.hidden = true;
 
-  const keyPop = node('details', 'av-windgram-key-pop');
+  const keyPop = node('details', 'pop av-windgram-key-pop');
   const keySummary = node('summary', 'av-windgram-key-btn');
   keySummary.ariaLabel = 'Windgram key';
   keySummary.title = 'Key';
@@ -87,7 +87,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
     '<rect x="1" y="8.3" width="10" height="2.2" rx="1" fill="#f97316"/>' +
     '</svg>';
   keySummary.append(keyIcon);
-  const keyCard = node('div', 'av-windgram-key');
+  const keyCard = node('div', 'pop-body av-windgram-key');
   keyPop.append(keySummary, keyCard);
   bar.append(snapTolBtn, views, compareBtn, keyPop);
 

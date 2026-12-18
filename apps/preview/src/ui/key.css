@@ -1,0 +1,29 @@
+/* A key's parts, shared by the layer Key sheet and the chart keys (@av/windgram): titles, the captioned ramp, chip rows, an action. Each page that shows a key imports it. */
+@layer ui {
+  .key-title, .mini-scale-label { margin: 0 0 6px; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--av-text-muted); }
+  .key-ramp { display: flex; height: 36px; }
+  .key-stop { flex: 1 1 0; position: relative; min-width: 0; }
+  .key-stop span:first-child { display: block; height: 14px; background: var(--swatch-bg); }
+  .key-stop:first-child span:first-child { border-radius: 7px 0 0 7px; }
+  .key-stop:last-child span:first-child { border-radius: 0 7px 7px 0; }
+  .key-stop span:last-child { position: absolute; top: 20px; left: 0; font-size: var(--av-type-1); line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .key-stop:last-child span:last-child { left: auto; right: 0; }
+  .key-ramp[data-banded] .key-stop:last-child span:last-child { left: 0; right: auto; }
+  .mini-scale-block { margin: 14px 0 0; }
+  .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+  .mini-scale-row + .mini-scale-label { margin-top: 7px; }
+  .mini-chip { display: inline-flex; align-items: center; gap: 6px; font-size: var(--av-type-2); font-variant-numeric: tabular-nums; }
+  .mini-chip i { display: inline-block; width: 18px; height: 12px; border-radius: 4px; border: 1px solid var(--av-swatch-edge); background: var(--swatch-bg); }
+  .key-action {
+    padding: 3px 6px;
+    border: 1px solid var(--av-border);
+    border-radius: 4px;
+    background: var(--av-surface-subtle);
+    color: var(--av-text-soft);
+    font-size: 0.63rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .key-action:hover:not(:disabled) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+}

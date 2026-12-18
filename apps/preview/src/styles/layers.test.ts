@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const firstRule = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '').trim().split(/[;{]/)[0];
+const firstRule = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*@import [^;]+;/gm, '').trim().split(/[;{]/)[0];
 const order = firstRule(read('./index.css')).replace('@layer', '').split(',').map(name => name.trim());
 
 describe('cascade layers', () => {
@@ -13,6 +13,8 @@ describe('cascade layers', () => {
 
   it('layers every sheet', () => {
     expect(firstRule(read('../features/map/maplibre.css'))).toBe('@layer vendor ');
+    // A shared part imported on its own (not through index.css) layers itself.
+    expect(firstRule(read('../ui/key.css'))).toBe('@layer ui ');
     const views = readdirSync(new URL('..', import.meta.url), { recursive: true }).map(String)
       .filter(path => path.endsWith('.css') && !path.startsWith('styles/') && !path.startsWith('ui/') && path !== 'features/map/maplibre.css');
     // The shell places the views, so its sheet sits in its own layer above theirs.
