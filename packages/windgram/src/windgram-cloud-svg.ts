@@ -52,8 +52,8 @@ function coldTop({ cumulus: layer }: WindgramCloud) {
   return layer.kind === 'overdeveloped' && layer.glaciated === true && layer.depthM >= 1500;
 }
 
-// One body per stretch of joined samples: neighbouring hours whose layers overlap, neither over three times as deep, so a
-// sudden tower stands alone; across a change of kind they must also share half the shallower depth.
+// One body per stretch of joined samples: neighbouring hours whose layers overlap, and no tower over three times as deep as
+// its neighbour, so a sudden tower stands alone; across a change of kind they must also share half the shallower depth.
 function cloudBody(run: WindgramCloud[], view: WindgramView, id: string, n: number) {
   const first = run[0]!, last = run.at(-1)!;
   const kind = (c: WindgramCloud) => `${c.cumulus.kind === 'overdeveloped' ? 'od' : 'cu'}${coldTop(c) ? ' cold' : ''}`;
@@ -96,14 +96,22 @@ function cloudBody(run: WindgramCloud[], view: WindgramView, id: string, n: numb
   return one ? layers : `<g class="wg-stack-mix" data-cloud-body="">${title}<defs>${defs}</defs>${layers}<g class="wg-stack" data-cumulus="outline"><path d="${outline}${floor}Z" fill="none" stroke-width="1.25"/>${rows}</g>${rims}</g>`;
 }
 
-// One marker per off-scale stretch of one kind, above the winds and below the storm strip.
+// Whether the deeper of two neighbours is a tower: OD, or Cu at least 1500 m deep. Shallow Cu tripling is ordinary growth.
+const tower = (a: WindgramCloud['cumulus'], b: WindgramCloud['cumulus']) => {
+  const deep = a.depthM > b.depthM ? a : b;
+  return deep.kind === 'overdeveloped' || deep.depthM >= 1500;
+};
+
+// One marker per off-scale stretch of one kind, above the winds and below the storm strip; none closer than 12 px to the last.
 function overflow(run: WindgramCloud[], view: WindgramView) {
-  let marks = '';
+  let marks = '', last = -Infinity;
   for (let i = 0; i < run.length; i++) {
     if (run[i]!.cumulus.topM <= view.topM) continue;
     const left = run[i]!.x;
     while (i + 1 < run.length && run[i + 1]!.cumulus.topM > view.topM && run[i + 1]!.cumulus.kind === run[i]!.cumulus.kind) i++;
     const center = clamp((left + run[i]!.x) / 2, run[0]!.panelLeft + 6, run[0]!.panelRight - 6);
+    if (center - last < 12) continue;
+    last = center;
     marks += `<path data-cloud-overflow="" d="M${xy(center - 5, view.top + 16)}l5 -4 5 4v2l-5 -4 -5 4Zm0 5 5 -4 5 4v2l-5 -4 -5 4Z"/>`;
   }
   return marks;
@@ -126,7 +134,7 @@ export function cloudDrawing(view: WindgramView, scale: number, id: string) {
     const joined = prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
       !c.gapBefore && Math.min(prev.cumulus.topM, layer.topM) - Math.max(prev.cumulus.baseM, layer.baseM) >
       (prev.cumulus.kind === layer.kind ? 0 : Math.min(prev.cumulus.depthM, layer.depthM) / 2) &&
-      Math.max(prev.cumulus.depthM, layer.depthM) <= 3 * Math.min(prev.cumulus.depthM, layer.depthM);
+      (Math.max(prev.cumulus.depthM, layer.depthM) <= 3 * Math.min(prev.cumulus.depthM, layer.depthM) || !tower(prev.cumulus, layer));
     if (joined) stretches.at(-1)!.push(c);
     else stretches.push([c]);
   }

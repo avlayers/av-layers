@@ -305,8 +305,8 @@ export function buildInversionAndCloudDeckPaths(args: {
     classNames: ['wg-subsidence-light', 'wg-subsidence-medium'],
   });
 
-  // Decks and moist layers as height bands that slide from hour to hour (bandsBetween), so a layer that rises, sinks or
-  // clears between samples does so smoothly instead of stopping at the half-way line.
+  // Decks and moist layers as height bands that slide from hour to hour (bandsBetween): a paired layer rises or sinks
+  // smoothly; one with no partner holds its depth and ends by about half way.
   const toBand = (baseM: number, topM: number, value: number): FieldBand =>
     ({ lo: plotBottom - heightToY(scale, baseM), hi: plotBottom - heightToY(scale, topM), value });
   const profiled = (i: number) => !sourceHours?.[i] || sourceHours[i].levels.some(l => l.heightM != null);

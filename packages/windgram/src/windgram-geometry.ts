@@ -126,7 +126,7 @@ export interface FieldBand { readonly lo: number; readonly hi: number; readonly 
 
 /**
  * The bands `fraction` of the way from hour `a` to hour `b`. Bands that overlap pair one to one (most overlap first, never
- * crossing) and slide base to base, top to top; a band with no partner keeps its depth and ends at the half-way point. A null
+ * crossing) and slide base to base, top to top; a band with no partner keeps its depth and ends at the half-way point (by about half way once contoured). A null
  * hour has no profile: the other hour's bands hold to the half-way point.
  */
 export function bandsBetween(a: readonly FieldBand[] | null, b: readonly FieldBand[] | null, fraction: number): readonly FieldBand[] | null {

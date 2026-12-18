@@ -82,7 +82,7 @@ describe('Stacked cloud profiles', () => {
       i === split.hourIndex ? { ...h, levels: [] } : h) })).toBe(2);
     const mixed = { ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' as const } } : c) };
     expect(count(mixed)).toBe(1);
-    // One outline; each shade is masked to fade out towards the samples of the other.
+    // One outline; the shades switch at half way over a short ramp.
     const svg = renderWindgramSvg(mixed, { idPrefix: 'mix' });
     expect(svg.match(/data-cumulus="outline"/g)).toHaveLength(1);
     expect(svg).toMatch(/class="wg-stack" data-cumulus="cu" mask="url\(#mix-mix\d+-\d\)"/);
@@ -93,12 +93,15 @@ describe('Stacked cloud profiles', () => {
       cumulus: { ...c.cumulus, kind, baseM: split.cumulus.topM - 50, topM: split.cumulus.topM + 400, depthM: 450 } }) });
     expect(count(lifted('cumulus'))).toBe(1);
     expect(count(lifted('overdeveloped'))).toBe(2);
-    // Neither may be over three times as deep as the other, whatever the kind: a sudden tower stands alone.
-    const inside = (kind: 'cumulus' | 'overdeveloped', ratio: number) => ({ ...scene, clouds: middle.slice(0, middle.indexOf(next) + 1).map(c => c !== next ? c : { ...c,
-      cumulus: { ...c.cumulus, kind, baseM: split.cumulus.baseM + 100, topM: split.cumulus.baseM + 100 + split.cumulus.depthM / ratio, depthM: split.cumulus.depthM / ratio } }) });
-    expect(count(inside('cumulus', 2.5))).toBe(1);
-    expect(count(inside('cumulus', 3.2))).toBe(2);
-    expect(count(inside('overdeveloped', 3.2))).toBe(2);
+    // No tower (OD, or Cu 1500 m deep) may be over three times as deep as its neighbour: a sudden tower stands alone.
+    // Shallow Cu tripling is ordinary growth and stays joined.
+    const inside = (kind: 'cumulus' | 'overdeveloped', deepM: number, ratio: number) => ({ ...scene, clouds: middle.slice(0, middle.indexOf(next) + 1).map(c =>
+      c === split ? { ...c, cumulus: { ...c.cumulus, topM: c.cumulus.baseM + deepM / ratio, depthM: deepM / ratio } }
+        : c === next ? { ...c, cumulus: { ...c.cumulus, kind, baseM: split.cumulus.baseM, topM: split.cumulus.baseM + deepM, depthM: deepM } } : c) });
+    expect(count(inside('cumulus', 1800, 2.5))).toBe(1);
+    expect(count(inside('cumulus', 1800, 3.2))).toBe(2);
+    expect(count(inside('cumulus', 900, 3.2))).toBe(1);
+    expect(count(inside('overdeveloped', 900, 3.2))).toBe(2);
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
@@ -136,6 +139,8 @@ describe('Stacked cloud profiles', () => {
       clouds: od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, kind: kinds[i]! } })) }).match(/data-cloud-overflow/g)?.length;
     expect(marks(['overdeveloped', 'overdeveloped'])).toBe(1);
     expect(marks(['cumulus', 'overdeveloped'])).toBe(2);
+    expect(renderWindgramSvg({ ...view, clouds: od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, kind: i ? 'overdeveloped' : 'cumulus' } })) })
+      .match(/data-cloud-body/g)).toHaveLength(1);
   });
 
   it('limits the cold rim to cold samples without doubling the clipped-top mark', () => {
