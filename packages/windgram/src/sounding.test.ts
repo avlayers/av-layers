@@ -100,6 +100,8 @@ describe('Sounding scene', () => {
     expect(`${imperial.readAt(150)!.height} ${imperial.readAt(150)!.air}`).toMatch(/ ft -?\d+ °F$/);
     // The freezing line draws whatever the unit step.
     expect(imperial.svg).toContain('wg-sounding-freezing');
+    expect(draw(hours, 14, 'metric').svg).toContain('class="wg-sounding-label wg-sounding-unit">m MSL<');
+    expect(imperial.svg).toContain('class="wg-sounding-label wg-sounding-unit">ft MSL<');
   });
 
   it('hides air below a raised floor and draws an empty plot without levels', () => {
