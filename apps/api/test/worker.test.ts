@@ -368,10 +368,7 @@ describe('read-only worker', () => {
       expect(ok.headers.get('content-type')).toBe('application/octet-stream');
       expect(ok.headers.get('cache-control')).toContain('immutable');
     }
-    const problem = async (path: string) => { const r = await call(path); return [r.status, ((await r.json()) as { code?: string; type?: string })] as const; };
-    expect((await problem(`/v1/terrain/ridge/${build}/10/123/457`))[0]).toBe(404);
-    expect((await problem('/v1/terrain/ridge/ridge-v2-00000000-20261218T2316Z/manifest'))[0]).toBe(404);
-    expect((await problem('/v1/terrain/ridge/latest/manifest'))[0]).toBe(404);
+    for (const missing of [`${build}/10/123/457`, 'ridge-v2-00000000-20261218T2316Z/manifest', 'latest/manifest']) expect((await call(`/v1/terrain/ridge/${missing}`)).status, missing).toBe(404);
     for (const bad of ['11/1/1', '10/1024/0', '10/01/0', '10/-1/0', '10/1/x']) expect((await call(`/v1/terrain/ridge/${build}/${bad}`)).status, bad).toBe(400);
   });
 

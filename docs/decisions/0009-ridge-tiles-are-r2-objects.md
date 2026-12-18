@@ -17,13 +17,14 @@ binary archive would need a second reader.
 ## Decision
 
 - [ridge.yml](../../.github/workflows/ridge.yml) builds 16 shards of z6 blocks
-  against one pinned Mapterhorn ETag and writes each tile write-once to
+  against one pinned Mapterhorn ETag and writes each tile to
   `terrain/ridge/<build>/10/<x>/<y>.ridge`, build id
   `ridge-v2-<pin8>-<YYYYMMDDTHHMMZ>`. `manifest.bin` (built and stored z10
-  bitmaps) is written last, after every block is accounted for.
+  bitmaps) is written once, last, after every block is accounted for. Tile
+  uploads refuse a build that already has a manifest.
 - [ridge.ts](../../apps/api/src/ridge.ts) serves the manifest and tiles as plain
-  R2 GETs with a 365-day immutable cache; the build id in the path is the cache
-  key.
+  R2 GETs, cached as immutable for a day; the build id in the path is the
+  cache key.
 - The preview will pin one build per deployment; Ridge stays hidden until a
   build is pinned.
 

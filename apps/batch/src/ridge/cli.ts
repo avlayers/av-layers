@@ -10,12 +10,12 @@ import { loadWranglerConfig } from '../../../../scripts/operations.js';
 
 /** Same pattern the API checks before forming a key (apps/api/src/ridge.ts). */
 const BUILD = /^ridge-v2-[0-9a-f]{8}-[0-9]{8}T[0-9]{4}Z$/;
-const TILE = /^10\/(0|[1-9][0-9]{0,3})\/(0|[1-9][0-9]{0,3})\.ridge$/;
+const TILE = /^10\/(0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3])\/(0|[1-9][0-9]{0,2}|10[01][0-9]|102[0-3])\.ridge$/;
 const CONCURRENCY = 32;
 
 /**
- * Uploads a ridge build directory written by build.py to `terrain/ridge/<build>/`. Tiles overwrite: a rerun shard on
- * other hardware can round a few codes differently, and nothing reads a build before its manifest. `--manifest`
+ * Uploads a ridge build directory written by build.py to `terrain/ridge/<build>/`. Tiles overwrite, since a rerun shard
+ * on other hardware can round a few codes differently, and are refused once the build has a manifest. `--manifest`
  * uploads `manifest.bin` write-once, after every shard has finished, so a manifest always names a complete build.
  *
  *     pnpm ridge upload --build ID --dir tiles/ [--manifest]
@@ -30,6 +30,7 @@ export async function runRidge(args = process.argv.slice(2), environment: NodeJS
   const env = { ...environment };
   if (!env.R2_BUCKET && (env.TARGET_ENV === 'staging' || env.TARGET_ENV === 'production')) env.R2_BUCKET = loadWranglerConfig()[env.TARGET_ENV].bucket;
   const store = r2Storage(env), prefix = `terrain/ridge/${build}/`;
+  if (!values.manifest && await store.head(`${prefix}manifest.bin`)) throw new Error(`${build} is published; its tiles are final`);
   let bytes = 0;
   await runConcurrent(files, CONCURRENCY, async name => {
     const body = await readFile(join(dir, name)), key = prefix + name;
