@@ -48,6 +48,7 @@ it('answers a held chunk and a held span with the bytes the API sends', async ()
     expect(response.headers.get('content-type')).toBe('application/octet-stream');
     expect(response.headers.get('content-length')).toBe(String(bytes));
     expect(response.headers.get('content-encoding')).toBeNull();
+    expect(response.headers.get(DEVICE_HEADER)).toBe('1');
   }
   expect(network).not.toHaveBeenCalled();
 });
@@ -802,4 +803,29 @@ it('keeps an active 429 Retry-After cooldown intact across concurrent 503, netwo
     expect(await (await get(held, latestUrl)).json()).toEqual({ live: true });
     expect(fetchConcurrent).toHaveBeenCalledTimes(3);
   }
+});
+
+it('tags all offline-pack responses (tiles, stored points, cached build files, legacy route-pack) with DEVICE_HEADER', async () => {
+  const storedSample = { frames: [{ id: 'f000', layers: { 'usable-lift-agl': 1 } }] };
+  await writePoint(db, 'build-a', 'sample', { lat: 40, lon: -100 }, storedSample);
+  const caches = cacheStorage({
+    [buildCache('build-a')]: {
+      [`${RUN}/data/f000`]: '{"frame":"f000"}',
+      [`${RUN}/route-pack`]: '{"legacy":true}'
+    }
+  });
+  const held = responder(offline, caches);
+  const tile = await get(held, `${RUN}/data/f000/lift-2/5`);
+  const point = await get(held, `${RUN}/sample?lat=40&lon=-100&frame=f000&layers=usable-lift-agl`);
+  const cachedBuild = await get(held, `${RUN}/data/f000`);
+  const legacyPack = await get(held, `${RUN}/route-pack?version=2`);
+  for (const res of [tile, point, cachedBuild, legacyPack]) {
+    expect(res.status).toBe(200);
+    expect(res.headers.get(DEVICE_HEADER)).toBe('1');
+  }
+  // A live network response for a legacy route-pack does not carry DEVICE_HEADER.
+  const online = responder(async () => new Response('{"live":true}', { headers: { 'content-type': 'application/json' } }), caches);
+  const livePack = await get(online, `${RUN}/route-pack?version=2`);
+  expect(livePack.status).toBe(200);
+  expect(livePack.headers.has(DEVICE_HEADER)).toBe(false);
 });

@@ -1415,6 +1415,7 @@ it('retries a stalled hour with 10 s and 30 s backoff while on screen, then stop
   try {
     const services = createServices();
     const clearFailures = vi.spyOn(services.mapCache, 'clearFailures');
+    const clearFailuresFor = vi.spyOn(services.mapCache, 'clearFailuresFor');
     const test = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services });
     test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
     await vi.advanceTimersByTimeAsync(0);
@@ -1426,11 +1427,13 @@ it('retries a stalled hour with 10 s and 30 s backoff while on screen, then stop
     await vi.advanceTimersByTimeAsync(9_999);
     expect(mocks.liftRetry).not.toHaveBeenCalled();
 
-    // First retry fires at 10 s and clears mapCache failure cooldowns.
+    // First retry fires at 10 s and clears only the failed build/frame's mapCache cooldowns.
     await vi.advanceTimersByTimeAsync(1);
     expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
     expect(mocks.skyRetry).toHaveBeenCalledTimes(1);
-    expect(clearFailures).toHaveBeenCalledTimes(1);
+    expect(clearFailuresFor).toHaveBeenCalledTimes(1);
+    expect(clearFailuresFor).toHaveBeenCalledWith(test.build.manifest.buildId, sel.frame);
+    expect(clearFailures).not.toHaveBeenCalled();
 
     // Retry starts (replacementFailed clears), then fails again -> arms 30 s backoff.
     mocks.liftRetryable = false;
@@ -1458,6 +1461,7 @@ it('retries once on the next live 2xx API response, ignoring device cache and av
   vi.useFakeTimers();
   try {
     const services = createServices();
+    const clearFailures = vi.spyOn(services.mapCache, 'clearFailures');
     const test = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services });
     test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
     await vi.advanceTimersByTimeAsync(0);
@@ -1466,18 +1470,21 @@ it('retries once on the next live 2xx API response, ignoring device cache and av
     mocks.liftRetryable = true;
     mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
 
-    // A device-cached 200 or a 503 does not trigger a retry.
+    // A device-cached 200 (discovery or offline-pack tile/point/build) or a 503 does not trigger a retry.
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200, headers: { [DEVICE_HEADER]: '1' } }));
     await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(4), { status: 200, headers: { [DEVICE_HEADER]: '1' } }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/models/gfs/runs/build-a/data/f000/lift-2/5');
     fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
     await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
     expect(mocks.liftRetry).not.toHaveBeenCalled();
 
-    // A live 2xx API response triggers an immediate retry and cancels the pending 10 s timer.
+    // A live 2xx API response triggers an immediate retry with global clearFailures and cancels the pending 10 s timer.
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
     await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
     expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+    expect(clearFailures).toHaveBeenCalledTimes(1);
 
     // If that retry fails, subsequent live 2xx responses do not loop-retry this selection.
     mocks.liftRetryable = false;
@@ -1497,11 +1504,18 @@ it('retries once on the next live 2xx API response, ignoring device cache and av
   } finally { vi.useRealTimers(); }
 });
 
-it('skips automatic retries while hidden, offline, or when the failure is not retryable', async () => {
+it('skips automatic retries while hidden, offline, disposed, or when the failure is not retryable', async () => {
   const { createServices } = await import('./services');
   vi.useFakeTimers();
   try {
     const services = createServices();
+    const origOnApiSuccess = services.onApiSuccess;
+    let stopApiRetrySpy: ReturnType<typeof vi.fn<() => void>> | undefined;
+    vi.spyOn(services, 'onApiSuccess').mockImplementation(listener => {
+      const unsub = origOnApiSuccess(listener);
+      stopApiRetrySpy = vi.fn<() => void>(unsub);
+      return stopApiRetrySpy;
+    });
     const test = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services });
     test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
     await vi.advanceTimersByTimeAsync(0);
@@ -1525,5 +1539,28 @@ it('skips automatic retries while hidden, offline, or when the failure is not re
     (document as { visibilityState: string }).visibilityState = 'visible';
     document.dispatchEvent(new Event('visibilitychange'));
     expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
-  } finally { vi.useRealTimers(); }
+
+    // Offline (navigator.onLine = false) suppresses both backoff timer and onApiSuccess retries.
+    vi.stubGlobal('navigator', { onLine: false });
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('navigator', { onLine: true });
+
+    // app.dispose() cancels a pending retry timer and unsubscribes onApiSuccess.
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    test.app.dispose();
+    expect(stopApiRetrySpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.useRealTimers();
+  }
 });

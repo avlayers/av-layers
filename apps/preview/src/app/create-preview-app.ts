@@ -636,19 +636,25 @@ export function createPreviewApp(options: {
     const clearRetryTimer = (): void => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
     const resetRetry = (): void => { clearRetryTimer(); failedKey = null; backoffIndex = 0; apiRetried = false; };
     const canRetryNow = (): boolean => !signal.aborted && document.visibilityState === 'visible' && navigator.onLine !== false && overlay.retryable;
-    const retryOverlay = (): void => { services.mapCache.clearFailures(); overlay.retry(); live.sky?.retry(); };
+    const retryOverlay = (scope?: { buildId: string; frame: string }): void => {
+      if (scope) services.mapCache.clearFailuresFor(scope.buildId, scope.frame);
+      else services.mapCache.clearFailures();
+      overlay.retry();
+      live.sky?.retry();
+    };
     // A stalled load never fires `online`; back off while the hour stays on screen, and retry once on the next live API response.
     signal.addEventListener('abort', effect(() => {
       const next = view.overlay.value, req = next.requested;
       const key = req ? `${req.build.manifest.buildId}|${req.layer}|${req.frame}` : null;
-      if (next.replacementFailed && key && overlay.retryable) {
+      if (next.replacementFailed && req && key && overlay.retryable) {
         if (key !== failedKey) { resetRetry(); failedKey = key; }
         if (retryTimer === null && backoffIndex < retryDelays.length) {
+          const scope = { buildId: req.build.manifest.buildId, frame: req.frame };
           retryTimer = setTimeout(() => {
             retryTimer = null;
             if (!canRetryNow()) return;
             backoffIndex++;
-            retryOverlay();
+            retryOverlay(scope);
           }, retryDelays[backoffIndex]!);
         }
       } else {
