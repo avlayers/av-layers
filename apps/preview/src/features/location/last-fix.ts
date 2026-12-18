@@ -24,10 +24,10 @@ export const fixOf = (position: GeolocationPosition): Fix =>
 
 export const onScreen = (fix: Fix): boolean => fix.accuracy <= ON_SCREEN_M;
 
-/** How old a stored fix is, terse for a status toast (`12 min ago`, `3 h ago`); empty under a minute, as current as the device's answer. */
+/** How old a stored fix is, terse for a status toast (`just now`, `12 min ago`, `3 h ago`). */
 export function formatFixAge(fix: Fix, nowMs: number): string {
   const minutes = Math.max(0, (nowMs - fix.atMs) / 60_000);
-  return minutes < 1 ? '' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
+  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
 
 /** Flat-earth metres between two fixes, fine at these spans. */

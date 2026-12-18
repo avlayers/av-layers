@@ -116,14 +116,13 @@ export function createLocationController(options: LocationControllerOptions): Lo
     a.timer = null;
     if (attempt === a) attempt = null;
   };
-  /** Names a stored fix the map stands on, with its age at `at`; a fix under a minute old goes unnamed. */
-  const lastKnownLabel = (fix: Fix, at = now()): string => { const age = formatFixAge(fix, at); return age && `Last known location · ${age}`; };
-  /** Every jump goes here, whatever set it off. */
+  const lastKnownLabel = (fix: Fix): string => `Last known location · ${formatFixAge(fix, now())}`;
+  /** Every jump goes here, whatever set it off. A stored fix goes unnamed unless the device fails to correct it, as map apps do. */
   const jump = (a: Attempt, at: Point, stored: Fix | null = null): void => {
     a.jumped = true;
     a.storedShown = stored;
     if (a.timer !== null) { clearTimeout(a.timer); a.timer = null; }
-    publish.busy(false); show(stored ? lastKnownLabel(stored) : '');
+    publish.busy(false); show('');
     present(at);
   };
   /** Once every request has answered: a held coarse fix jumps, or the attempt reports why it found nothing. */
@@ -164,7 +163,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
         a.precise = true;
         if (!a.jumped) jump(a, at);
         else {
-          if (a.storedShown) { a.storedShown = null; show(''); }
+          a.storedShown = null;
           const moveCamera = cameraAtTarget() && target !== null && beyondRefine(target.point, at);
           if (moveCamera) present(at); else pulse(at);
         }
@@ -184,8 +183,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
       }
       a.error = precise || !a.error ? error : a.error;
       if (precise && !a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
-      // The stored fix stays on screen uncorrected: say so with its age, unless it was fresh at the tap.
-      if (precise && a.storedShown) { const label = lastKnownLabel(a.storedShown, a.startedAt); show(label, label && error.message); }
+      // The stored fix stays on screen uncorrected: say so with its age.
+      if (precise && a.storedShown) show(lastKnownLabel(a.storedShown), error.message);
       done();
     };
     try {
