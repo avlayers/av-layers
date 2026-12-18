@@ -474,7 +474,7 @@ function createPointWindgram(
 
     const southernHemisphere = options.point.lat < 0;
     const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
-    // The Windgram's key, with the marks the drawn chart carries (the last one until this draw's chart is built).
+    // The Windgram's key, with the marks the drawn chart carries.
     const syncWindgramKey = (drawn: WindgramView | null) => {
       if (showSounding || showMeteogram) return;
       const marks = { usesDsm, southernHemisphere, storms, ...drawn && windgramKeyMarks(drawn) };
@@ -484,6 +484,7 @@ function createPointWindgram(
       keySummary.ariaLabel = 'Windgram key';
       keySignature = sig;
     };
+    // The last chart's marks now, so a draw that returns early (Compare) still leaves the Windgram key; redone once this draw's chart is built.
     syncWindgramKey(mountedView);
     const dayForecastHours = dayHours.map(hour => forecastHourAt(hour.validAt));
     windgramBtn.ariaPressed = String(!showSounding && !showMeteogram && !showCompare);

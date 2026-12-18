@@ -372,6 +372,7 @@
 
   /* The marks, in the Meteogram's row form (windgram-meteogram.css) over two columns. */
   .wg-key-list {
+    font-size: 11px;
     columns: 2;
     column-gap: 12px;
     margin: 0;

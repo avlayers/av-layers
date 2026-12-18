@@ -178,7 +178,7 @@ describe('Point windgram panel', () => {
     const rows = [...hybridMetric.matchAll(/<li[^>]*><svg [^>]*class="windgram" data-wg-theme="([a-z]+)">.*?<\/svg>([^<]+)<\/li>/g)];
     expect(new Set(rows.map(m => m[1]))).toEqual(new Set(['navy']));
     const labels = rows.map(m => m[2]);
-    for (const label of ['Top of lift', 'Model lift top', 'Launch', 'Top above', 'Cu', 'OD', 'OD, glaciated top', 'FEW / SCT', 'BKN', 'OVC',
+    for (const label of ['Top of lift', 'Model lift top', 'Launch', 'Top above', 'Cu', 'OD', 'OD, glaciated top', 'Cu / OD base', 'FEW / SCT', 'BKN', 'OVC',
       'Moisture, RH ≥ 83%', 'Sky cover', 'Neutral sky', 'Inversion', 'Ascent aloft', 'Subsidence', '0 °C', 'Isotherm', 'LCL', 'Dry lift top', 'Parcel top',
       'Model ground', 'Ground', 'No data']) expect(labels).toContain(label);
     // Shadings show both strengths, in the classes the chart fills.
@@ -205,7 +205,9 @@ describe('Point windgram panel', () => {
     const zone = (kind: 'ctl' | 'nogo') => ({ tag: 'X', kind, cls: 'D', floor: null, ceiling: null });
     expect(windgramKeyMarks({ airspace: [zone('ctl')] })).toEqual({ airspace: true, noGo: false, night: false });
     expect(windgramKeyMarks({ airspace: [zone('nogo')] })).toMatchObject({ noGo: true });
-    expect(windgramKeyMarks({ dayPanels: [{ seamX: null }, { seamX: 40 }] as never })).toMatchObject({ night: true });
+    expect(windgramKeyMarks({ airspace: [{ ...zone('nogo'), equipment: 'TMZ' }] })).toMatchObject({ airspace: true, noGo: false });
+    expect(windgramKeyMarks({ dayPanels: [{ seamX: null, seamWidth: 0 }, { seamX: 40, seamWidth: 6 }] as never })).toMatchObject({ night: true });
+    expect(windgramKeyMarks({ dayPanels: [{ seamX: 40, seamWidth: 0 }] as never })).toMatchObject({ night: false });
   });
 
   it('emits zero inline style attributes in keys and keeps CSS band colors in sync', async () => {

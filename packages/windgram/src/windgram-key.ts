@@ -6,7 +6,7 @@ import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
-import { barbShapeMarkup, boltPath, CALM_RADIUS, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
+import { barbShapeMarkup, boltPath, CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { isNoGo } from './airspace-limit.ts';
 import { cloudDeckPatterns, escapeMarkup as escape, missingDataPattern, SVG_NS, tolPathMarkup } from './windgram-markup.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
@@ -49,8 +49,9 @@ interface WindgramKeyMarks {
 export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanels'>): Pick<WindgramKeyMarks, 'airspace' | 'noGo' | 'night'> {
   return {
     airspace: !!view.airspace?.length,
-    noGo: !!view.airspace?.some(isNoGo),
-    night: !!view.dayPanels?.some(panel => panel.seamX !== null),
+    // Equipment zones (TMZ, RMZ) draw without the no-go hue (windgram-airspace.ts).
+    noGo: !!view.airspace?.some(zone => isNoGo(zone) && !zone.equipment),
+    night: !!view.dayPanels?.some(panel => panel.seamX !== null && panel.seamWidth > 0),
   };
 }
 
@@ -92,6 +93,8 @@ function keyRows(system: UnitSystem, theme: WindgramTheme, marks: WindgramKeyMar
     row(`<defs><linearGradient id="wg-key-cu" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#8faecb"/></linearGradient></defs>${cumulus('cu')}`, 'Cu'),
     row(cumulus('od'), 'OD'),
     row(cumulus('od', true), 'OD, glaciated top'),
+    // A thin or unresolved layer: the compact base marks (cloudGlyph), Cu then OD.
+    row((['cu', 'od'] as const).map((kind, i) => `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${6 + i * 10} 9) scale(.2)"><path d="${CLOUD_PATH}" class="wg-cloud-${kind}"/><path d="M-19 0H21" class="wg-cloud-${kind}-base"/></g>`).join(''), 'Cu / OD base'),
     ...marks.storms ? [row(`<path d="${boltPath(11, 0.5, 11)}" class="wg-storm-bolt"/>`, 'Storm')] : [],
     // One set of fills for the deck and moisture rows.
     row(`<defs>${cloudDeckPatterns('wg-key')}</defs>${deck('sct')}`, 'FEW / SCT'),
