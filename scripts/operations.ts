@@ -9,6 +9,7 @@ import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { seriesWorkflowAuthority, workflowAuthority, type PublicationAuthority } from '../apps/batch/src/authority.js';
 import type { Preflight, RecordedActivation } from '../apps/batch/src/publication.js';
+import { readProducerSourceState } from '../apps/batch/src/identity.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { confirmActivation } from './activation-confirm.js';
@@ -435,8 +436,8 @@ function rollbackCheck(store: ObjectStorage, authority: PublicationAuthority) {
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
-  // A new build runs on the revision it started from; publication checks that the deployed API reads it. Resume, deploy and
-  // maintenance need current main. The series copy changes nothing published: it writes the named build, or the pointer's latest.
+  // A new build runs on the commit the environment served when it started (forecast-model.yml); publication checks that the
+  // deployed API reads it. Resume, deploy and maintenance need current main. The series copy changes nothing published: it writes the named build, or the pointer's latest.
   if (command === 'forecast-series') seriesWorkflowAuthority();
   else if (['forecast-terrain', 'forecast-plan', 'forecast-shard'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
   else if (command === 'deploy') { if (await superseded()) return; }
@@ -482,7 +483,9 @@ export async function runOperation(command: string): Promise<void> {
       const sourceRevision = process.env.RESUME_RUN_ID ? await downloadForecastArtifact(process.env.RESUME_RUN_ID) : undefined;
       const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt, GITHUB_SHA: revision } = run();
       await mkdir('output', { recursive: true });
-      await writeFile('output/workflow.json', JSON.stringify({ runId, attempt: Number(attempt), model, environment: config.targetEnv, revision, artifactDownloadWallMs: Date.now() - downloadStarted }));
+      // `source` is the build's code commit, which resume matches against `recipe.sourceRevision`.
+      const source = sourceRevision ?? (await readProducerSourceState()).revision;
+      await writeFile('output/workflow.json', JSON.stringify({ runId, attempt: Number(attempt), model, environment: config.targetEnv, revision, source, artifactDownloadWallMs: Date.now() - downloadStarted }));
       if (sourceRevision) await resumePublication(sourceRevision, store);
       else await finalizeAndPublish(store);
     } else if (command === 'forecast-series') {

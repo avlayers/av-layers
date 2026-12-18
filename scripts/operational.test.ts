@@ -1,5 +1,8 @@
 // Workflow invariants actionlint cannot see: ordering, locks, credential isolation, the resume path and the env each operation reads.
-import { readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -255,6 +258,39 @@ describe('declarative workflows', () => {
     expect(record(archiveRun.concurrency)).toEqual({ group: 'forecast-archive-${{ matrix.environment }}', 'cancel-in-progress': false });
   });
 
+  it('runs plan, shards and publish at the served commit when it is on main and its forecast YAML matches HEAD', () => {
+    const jobs = record(workflow('forecast-model.yml').jobs), prepare = record(jobs.prepare);
+    const resolve = steps(prepare)[0]!, checkout = (job: unknown) => record(steps(job).find(step => String(step.uses).startsWith('actions/checkout@'))!.with).ref;
+    expect(resolve).toMatchObject({ id: 'revision', env: { GH_TOKEN: '${{ github.token }}', PIN: '${{ inputs.ref }}' } });
+    expect(String(resolve.run)).not.toContain('${{');
+    expect(record(prepare.outputs).revision).toBe('${{ steps.revision.outputs.revision }}');
+    expect(checkout(prepare)).toBe('${{ steps.revision.outputs.revision }}');
+    expect(checkout(jobs.shard)).toBe('${{ needs.prepare.outputs.revision }}');
+    expect(checkout(jobs['build-publish'])).toBe("${{ inputs['resume-run-id'] && github.sha || needs.prepare.outputs.revision }}");
+    expect(record(record(record(workflow('forecast.yml').jobs).forecast).with).ref).toBe("${{ inputs.ref || '' }}");
+
+    const served = 'b'.repeat(40), head = 'a'.repeat(40), bin = mkdtempSync(join(tmpdir(), 'forecast-revision-'));
+    // Fakes: curl returns FAKE_HEALTHZ; gh answers compare with FAKE_STATUS and contents with FAKE_BLOB, or `head-blob` at GITHUB_SHA.
+    writeFileSync(join(bin, 'curl'), '#!/bin/sh\nprintf %s "$FAKE_HEALTHZ"\n');
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncase "$2" in */compare/*) [ "$FAKE_STATUS" = fail ] && exit 1; echo "$FAKE_STATUS";; *ref=${head}) echo head-blob;; *) echo "$FAKE_BLOB";; esac\n`);
+    for (const name of ['curl', 'gh']) chmodSync(join(bin, name), 0o755);
+    const run = (env: Record<string, string>) => {
+      const output = join(bin, 'output'), summary = join(bin, 'summary');
+      writeFileSync(output, ''); writeFileSync(summary, '');
+      const result = spawnSync('bash', ['-c', String(resolve.run)], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, API_BASE_URL: 'https://api.example/',
+        GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: head, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, PIN: '',
+        FAKE_HEALTHZ: JSON.stringify({ ok: true, deploymentId: `${served}-1-1` }), FAKE_STATUS: 'ahead', FAKE_BLOB: 'head-blob', ...env } });
+      return { status: result.status, output: readFileSync(output, 'utf8'), summary: readFileSync(summary, 'utf8'), log: result.stdout + result.stderr };
+    };
+    expect(run({})).toMatchObject({ status: 0, output: `revision=${served}\n`, summary: expect.stringContaining('source: healthz') });
+    expect(run({ FAKE_BLOB: 'served-blob' })).toMatchObject({ status: 0, output: `revision=${head}\n`, summary: expect.stringContaining('source: head') });
+    expect(run({ PIN: served })).toMatchObject({ status: 0, output: `revision=${served}\n`, summary: expect.stringContaining('source: input') });
+    for (const env of [{ PIN: served, FAKE_STATUS: 'diverged' }, { PIN: served, FAKE_STATUS: 'fail' }, { FAKE_STATUS: 'behind' }, { PIN: served, FAKE_BLOB: 'served-blob' },
+      { PIN: 'main' }, { FAKE_HEALTHZ: JSON.stringify({ ok: true, deploymentId: 'local' }) }] as Record<string, string>[]) {
+      expect(run(env), JSON.stringify(env)).toMatchObject({ status: 1, output: '' });
+    }
+  });
+
   it('isolates forecast shards from publication credentials and preserves the resume path', () => {
     const forecast = workflow('forecast-model.yml'), jobs = record(forecast.jobs), shard = record(jobs.shard), publisher = record(jobs['build-publish']);
     const prepare = record(jobs.prepare), runs = steps(prepare).map(step => step.run);
@@ -274,7 +310,7 @@ describe('declarative workflows', () => {
     for (const env of [record(forecast.env), record(shard.env)]) {
       for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'FORECAST_SHARD_CREDENTIAL_KEY']) expect(env[key]).toBeUndefined();
     }
-    // Only the publisher calls gh (resume download, current-main check).
+    // Only the revision step and the publisher call gh (served commit; resume download, current-main check).
     for (const env of [record(forecast.env), record(shard.env), record(prepare.env)]) expect(env.GH_TOKEN).toBeUndefined();
     expect(record(publisher.env).GH_TOKEN).toBe('${{ github.token }}');
     for (const env of [record(forecast.env), record(shard.env), record(publisher.env), record(prepare.env)]) {

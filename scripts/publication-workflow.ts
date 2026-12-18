@@ -50,6 +50,7 @@ export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
   if (!await isCurrentMain(signal)) throw new Error(SUPERSEDED);
 }
 
+/** Download an authorized run's resumable records and return the code commit its build ran (`workflow.json` `source`). */
 export async function downloadForecastArtifact(runId: string, root = 'output'): Promise<string> {
   const { repository } = workflowContext();
   if (!/^[1-9]\d{0,19}$/.test(runId)) throw new Error('Invalid source artifact run ID');
@@ -61,7 +62,9 @@ export async function downloadForecastArtifact(runId: string, root = 'output'): 
   const authority = workflowAuthority();
   if (identity.runId !== runId || identity.attempt !== sourceRunSchema.parse(run).run_attempt || identity.model !== authority.model
       || identity.environment !== authority.environment || identity.revision !== revision) throw new Error('Resume artifact workflow identity differs from the authorized run attempt');
-  return revision;
+  const source = identity.source ?? revision;
+  if (typeof source !== 'string' || !/^[a-f0-9]{40}$/.test(source)) throw new Error('Resume artifact source revision is not a commit SHA');
+  return source;
 }
 
 type ForecastPhase = 'terrain' | 'plan' | 'shard' | 'finalize' | 'resume' | 'publish' | 'maintenance' | 'serving';

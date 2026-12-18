@@ -698,7 +698,8 @@ it('publishes a frozen build without asking where main is', async () => {
   quiet('log');
   await runOperation('forecast');
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
-  none(fake.gh);
+  expect(fake.gh.mock.calls.map(([command]) => command)).not.toContain('gh');
+  wrote('output/workflow.json', `"revision":"${revision}","source":"${'b'.repeat(40)}"`);
 });
 it('refuses to move the pointer while the deployed API does not read this manifest format', async () => {
   fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } });
@@ -913,6 +914,21 @@ it('verifies the completed source workflow before downloading a retained forecas
   fake.gh.mockResolvedValueOnce(sha(JSON.stringify({ ...run, head_branch: 'feature' })));
   await expect(downloadForecastArtifact('123')).rejects.toThrow('authorized main forecast');
   expect(fake.gh).toHaveBeenCalledTimes(1);
+});
+it('resumes a build made at the served commit, which differs from the run commit', async () => {
+  const runCommit = 'c'.repeat(40), identity = { runId: '123', attempt: 2, model: 'gfs', environment: 'staging', revision: runCommit };
+  const { plan } = resume();
+  const download = (source?: string) => {
+    fake.gh.mockResolvedValueOnce(sha(JSON.stringify({ ...run, head_sha: runCommit })));
+    fake.readLocal.mockResolvedValueOnce(Buffer.from(JSON.stringify({ ...identity, source })));
+    return downloadForecastArtifact('123');
+  };
+  await expect(download('main')).rejects.toThrow('not a commit SHA');
+  await expect(download()).resolves.toBe(runCommit);
+  await expect(resumePublication(runCommit)).rejects.toThrow('Resume source does not match');
+  mockResumePlan(plan);
+  await resumePublication(await download(revision));
+  expect(fake.publish).toHaveBeenCalledOnce();
 });
 it('rejects a stale artifact from a previous run attempt', async () => {
   fake.gh.mockResolvedValueOnce(sha(JSON.stringify(run)));

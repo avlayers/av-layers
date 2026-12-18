@@ -29,6 +29,9 @@ on:
       terrain-catalog-ref:
         type: string
         default: ''
+      ref:
+        type: string
+        default: ''
     outputs:
       build-id:
         description: Build this run committed
@@ -60,15 +63,47 @@ jobs:
       ready: ${{ steps.plan.outputs.ready }}
       shards: ${{ steps.plan.outputs.shards }}
       artifact: ${{ steps.plan.outputs.artifact }}
+      revision: ${{ steps.revision.outputs.revision }}
     env:
       TERRAIN_CATALOG_REF: >-
         ${{ inputs['terrain-catalog-ref'] || vars.TERRAIN_CATALOG_REF ||
         (inputs.environment == 'production' && '{"key":"terrain/catalogs/ea3deca482167f825fd6e05d24c120d56c7c0511d2dd52b13f220e77f011137a.json","sha256":"ea3deca482167f825fd6e05d24c120d56c7c0511d2dd52b13f220e77f011137a","bytes":12531165}') || '' }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
     steps:
+      # Plan, shards and publish run the commit the environment serves, so its reader matches (docs/operations.md#publish-a-forecast).
+      - name: Resolve forecast revision
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PIN" ]; then
+            source=input candidate=$PIN
+          else
+            source=healthz
+            deployment=$(curl --fail --silent --show-error --retry 2 --retry-delay 10 --retry-all-errors --max-time 10 "${API_BASE_URL%/}/healthz" | jq -r '.deploymentId // ""')
+            candidate=${deployment%%-*}
+          fi
+          if ! [[ "$candidate" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::Forecast revision from $source is not a commit SHA"; exit 1; fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$candidate...main" --jq .status) || status=unknown
+          if [ "$status" != ahead ] && [ "$status" != identical ]; then echo "::error::$candidate from $source is not on main ($status)"; exit 1; fi
+          if [ "$candidate" != "$GITHUB_SHA" ]; then
+            for file in .github/workflows/forecast.yml .github/workflows/forecast-model.yml; do
+              at=$(gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$candidate" --jq .sha)
+              ours=$(gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_SHA" --jq .sha)
+              [ "$at" = "$ours" ] && continue
+              if [ "$source" = input ]; then echo "::error::$file differs between $candidate and $GITHUB_SHA"; exit 1; fi
+              echo "::warning::$file differs between served $candidate and $GITHUB_SHA; running $GITHUB_SHA"
+              source=head candidate=$GITHUB_SHA
+              break
+            done
+          fi
+          echo "revision=$candidate" >> "$GITHUB_OUTPUT"
+          echo "Forecast revision: \`$candidate\` (source: $source)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ steps.revision.outputs.revision }}
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Prepare reusable terrain in R2
@@ -129,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -177,7 +212,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs['resume-run-id'] && github.sha || needs.prepare.outputs.revision }}
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Start artifact download timing

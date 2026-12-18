@@ -21,11 +21,12 @@ older commit. To go back:
    pnpm exec wrangler rollback VERSION_ID --env production
    ```
 
-   The deploy job already does this when its own checks fail. An API rolled
-   back to a different reader digest makes every forecast publish fail until
-   `main` deploys again ([resume a build](operations.md#resume-a-build)), and
-   rolling back only one of the app and the API can leave them out of step, so
-   prefer a revert.
+   The deploy job already does this when its own checks fail. New forecasts
+   build at the commit the API serves
+   ([revision](operations.md#publish-a-forecast)); a build planned before the
+   rollback against another reader digest fails to publish, so dispatch it
+   again. Rolling back only one of the app and the API can leave them
+   out of step, so prefer a revert.
 
 The service worker serves the cached app first, so a revert or rollback reaches
 a returning browser only after every tab of the app closes, or on a reload once
