@@ -314,9 +314,10 @@
   /* The map still on another hour says so in place of the UTC and the stars. */
   .ck-note { min-width: 0; }
   .ck-note[hidden], .ck-read:has(.ck-note:not([hidden])) :is(.ck-utc, .ck-stars) { display: none; }
-  /* As wide as its longest value (`4½★`), so nothing beside it moves. */
-  .ck-stars { flex: none; min-width: 2.2em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
-  .ck-stars[data-hazard] { color: var(--av-hazard); }
+  /* As wide as its longest value (`4½★` and the storm), so nothing beside it moves. */
+  .ck-stars { flex: none; min-width: 3.7em; font-size: var(--av-type-2); font-weight: 650; color: var(--av-text-muted); }
+  .ck-stars[data-hazard], .ck-storm { color: var(--av-hazard); }
+  :not([data-storm]) > .ck-storm { visibility: hidden; }
   .ck-now {
     position: relative; z-index: 1; align-self: center; margin-left: auto; height: 28px; padding: 0 12px; border: 0; border-radius: 14px;
     background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-2); font-weight: 650; cursor: pointer;

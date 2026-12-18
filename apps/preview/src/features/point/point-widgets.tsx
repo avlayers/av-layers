@@ -129,7 +129,7 @@ export function Ceiling({ id, values, units, reference, launch, pending, ground,
   </>;
 }
 
-const NO_STORM_DATA = 'No storm data';
+const NO_STORM_DATA = 'No storm data', STORM_RISK = 'Storm risk';
 const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
 const MIN_WIND_HAZARD_KMH = STAR_RATING_PARAMETERS.galeKmh - STAR_RATING_PARAMETERS.mountainGaleReductionKmh;
 const MIN_WIND_CAP_KMH = STAR_RATING_ANCHORS.wind[0][0];
@@ -161,9 +161,10 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }
 
-/** The verdict line's glyphs: the hour's hazards, and a warning where storm data is missing by day. */
+/** The verdict line's glyphs: the hour's hazards, a storm-risk cap, and a warning where storm data is missing by day. */
 export function verdictItems(stars: PointCardStars) {
   const items = hazardItems(stars);
+  if (stars.advisories.includes('storm-risk') && !items.some(item => item.glyph === 'storm')) items.push({ glyph: 'storm', word: STORM_RISK });
   if (stars.missing.includes('storm') && stars.factor !== 'night'
     && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
   return items;

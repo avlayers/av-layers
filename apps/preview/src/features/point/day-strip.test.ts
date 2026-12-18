@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { PointSeries } from '@av/client';
+import { STAR_FLAG_STORM } from '@av/soaring';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import { starHour } from '~tests/hour-fixture';
 import { dayStrip, pointHoursFor } from './day-strip';
@@ -216,4 +217,18 @@ it('maps loaded series frames into PointHour summaries with hazard and unchecked
     { id: f0!.id, validMs: Date.parse(f0!.validTime), stepMs: expect.any(Number), stars: 3.5, unchecked: true },
     { id: f1!.id, validMs: Date.parse(f1!.validTime), stepMs: expect.any(Number), stars: 'hazard', unchecked: true, warning: true }
   ]);
+});
+
+it('flags a rated hour the card marks with a storm (storm risk, a bolt, a storm nearby) for the Clock, and neither a clean nor a hazard hour', () => {
+  const build = fixtureBuild();
+  const frames = build.manifest.frames.slice(0, 5);
+  const at = (i: number) => ({ id: frames[i]!.id, validTime: frames[i]!.validTime, intervalStart: frames[i]!.intervalStart, intervalEnd: frames[i]!.intervalEnd });
+  const series = { frames: [
+    { ...starHour(2, 'storms', 0, { 'cape-jkg': 1259, 'storm-level': 0 }), ...at(0) },
+    { ...starHour(3, 'climb', 0, { 'storm-level': 1 }), ...at(1) },
+    { ...starHour(3, 'climb', 0, { 'cape-jkg': 100, 'storm-level': 0 }), ...at(2) },
+    { ...starHour('hazard', 'storm', 0, { 'storm-level': 3 }), ...at(3) },
+    { ...starHour(3, 'climb', STAR_FLAG_STORM, { 'storm-level': 0 }), ...at(4) }
+  ] } as unknown as PointSeries;
+  expect(pointHoursFor(series, build).map(hour => hour.storm ?? false)).toEqual([true, true, false, false, true]);
 });

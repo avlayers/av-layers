@@ -107,7 +107,8 @@ it('falls back to root.clientHeight when #map-controls is absent and disposes Wi
     const panel = root.querySelector<HTMLElement>('.glide-panel')!;
     panel.getBoundingClientRect = () => ({ width: 320, height: 400, top: 20, left: 20, right: 340, bottom: 420, x: 20, y: 20, toJSON: () => ({}) });
     map.on.mock.calls.find(([event]) => event === 'resize')![1]();
-    expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ offset: [150, 18] }));
+    // Tagged so an Auto restore survives Glide framing itself (#933).
+    expect(easeTo).toHaveBeenCalledWith(expect.objectContaining({ offset: [150, 18] }), { previewHistory: true });
 
     expect(sources).toHaveLength(1);
     expect(sources[0]!.dispose).not.toHaveBeenCalled();
@@ -292,6 +293,7 @@ it('defers auto-fit until 48 km expansion settles rather than fitting during 24 
     }, { timeout: 2000 });
     const [[, ], [east]] = map.fitBounds.mock.calls[0]![0] as [[number, number], [number, number]];
     expect(east).toBeGreaterThan(0.24);
+    expect(map.fitBounds.mock.calls[0]![2]).toEqual({ previewHistory: true });
   } finally {
     controller.abort();
     await win.happyDOM.close();

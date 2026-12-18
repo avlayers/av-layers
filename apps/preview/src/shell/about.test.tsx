@@ -154,7 +154,13 @@ describe('About', () => {
     });
   });
 
-  it('offers a clear location data action in Privacy and confirms when clicked', async () => {
+  it('names what is counted and what stays on the device', () => {
+    render(<About view={() => ({ model: null, run: null, time: null })} />, host);
+    const rows = [...host.querySelectorAll('.about-sources dt')].map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+    expect(rows).toEqual(expect.arrayContaining(['Privacy: No cookies · No ad tracking', 'Location: This device only', 'Visits: Cloudflare Web Analytics']));
+  });
+
+  it('offers a clear location data action beside Location and confirms when clicked', async () => {
     const onClearLocation = vi.fn();
     render(<About view={() => ({ model: null, run: null, time: null })} onClearLocation={onClearLocation} />, host);
     const button = host.querySelector<HTMLButtonElement>('.about-clear');

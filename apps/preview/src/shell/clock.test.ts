@@ -508,6 +508,23 @@ it('writes nothing when told what it already shows', async () => {
   expect(records.map(record => `${record.type} ${record.attributeName ?? ''} ${(record.target as Element).className ?? ''}`)).toEqual([]);
 });
 
+it('marks a storm-risk hour beside its stars in a kept slot, and a hazard hour by its hazard alone', () => {
+  const clock = world();
+  const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
+  const stars = clock.host.querySelector('.ck-stars')!, glyph = stars.querySelector('.ck-storm')!;
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f30', 2], ['f31', 'hazard']]), storms: new Set(['f30', 'f31']), palette, state: 'ready' });
+  expect(stars.hasAttribute('data-storm')).toBe(true);
+  expect(stars.textContent).toBe('2★');
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 06:00 UTC, 2 stars, storm risk');
+  clock.key('ArrowRight'); clock.run(700);
+  expect(stars.hasAttribute('data-storm')).toBe(false);
+  expect(stars.textContent).toBe('⚠');
+  expect(stars.querySelector('.ck-storm')).toBe(glyph);
+  clock.timeline.setStars({ stars: new Map<string, number | 'hazard'>([['f31', 2]]), palette, state: 'ready' });
+  expect(stars.hasAttribute('data-storm')).toBe(false);
+  expect(clock.tape.getAttribute('aria-valuetext')).toBe('Tue 2, 07:00 UTC, 2 stars');
+});
+
 it('speaks the hour with its stars or hazard, and an empty run as no time', () => {
   const clock = world();
   const palette = { colors: ['#111', '#222', '#333', '#444', '#555'], hatch: null };
