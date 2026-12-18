@@ -336,13 +336,15 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
   }
 });
 
-it('a search jump outside the chosen regional model switches to Auto and leaves the site for Auto to open', () => {
+it('a search jump outside the chosen regional model switches to Auto; the site opens once that settles, on Auto or, if it failed, on the old model', async () => {
   const test = setupFieldSwitch();
   const openPending = vi.spyOn(test.ops, 'openPendingSite');
-  const select = vi.spyOn(test.commands, 'selectModel').mockResolvedValue();
-  const annecy = { name: 'Planfait', lat: 45.86, lon: 6.19 };
+  const loads: (() => void)[] = [];
+  const select = vi.spyOn(test.commands, 'selectModel').mockImplementation(() => new Promise<void>(resolve => { loads.push(resolve); }));
+  const settle = async (index: number) => { loads[index]!(); await Promise.resolve(); await Promise.resolve(); };
+  const annecy = { name: 'Planfait', lat: 45.86, lon: 6.19 }, whistler = { name: 'Blackcomb', lat: 50.1, lon: -122.9 };
 
-  // HRDPS stops at 52° W: Annecy is outside, so Auto loads and the card waits for its build.
+  // HRDPS stops at 52° W: Annecy is outside, so Auto loads and the card waits for it.
   test.store.writer.intent({ model: 'hrdps' });
   test.commands.openSite(annecy);
   expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.19, 45.86], zoom: 11 });
@@ -350,18 +352,31 @@ it('a search jump outside the chosen regional model switches to Auto and leaves 
   expect(test.ctx.state.pendingSite).toEqual({ lat: 45.86, lon: 6.19 });
   expect(openPending).not.toHaveBeenCalled();
 
-  // ICON-EU covers it: the model stays and the card opens at once.
-  select.mockClear();
+  // A second jump before Auto commits resolves Auto again for the new view, even inside HRDPS; only the latest opens the site.
+  test.commands.openSite(whistler);
+  expect(select).toHaveBeenCalledTimes(2);
+  expect(openPending).not.toHaveBeenCalled();
+  await settle(0);
+  expect(openPending).not.toHaveBeenCalled();
+  await settle(1);
+  expect(openPending).toHaveBeenCalledTimes(1);
+
+  // Once settled, a jump ICON-EU covers keeps the model and opens the card at once.
+  select.mockClear(); openPending.mockClear();
   test.store.writer.intent({ model: 'icon-eu' });
   test.commands.openSite(annecy);
   expect(select).not.toHaveBeenCalled();
   expect(openPending).toHaveBeenCalledTimes(1);
 
-  // A broad place switches too; global GFS and Auto never do.
-  test.store.writer.intent({ model: 'wrf-nz-alps-1p5km' });
-  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
-  expect(select).toHaveBeenCalledTimes(1);
+  // Under the GFS outlook view, the model it returns to decides.
+  test.store.writer.intent({ model: 'gfs' });
+  test.ctx.state.outlook = { from: 'wrf-nz-alps-1p5km', requestedTime: null, cancel() {} };
+  expect(test.commands.autoAfterJump({ lat: 45.9, lon: 6.117 })).toBe(true);
+  await settle(2);
+  test.ctx.state.outlook = null;
   select.mockClear();
+
+  // Global GFS and Auto never switch.
   for (const model of ['gfs', 'auto'] as const) {
     test.store.writer.intent({ model });
     expect(test.commands.autoAfterJump({ lat: 70, lon: 20 })).toBe(false);

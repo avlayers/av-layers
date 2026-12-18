@@ -68,6 +68,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   let hintTimer: ReturnType<typeof setTimeout> | null = null;
   /** Last custom point unstarred while still open, so re-starring before close restores its name and terrain sectors. */
   let unstashed: { place: SavedPlace; session: number } | null = null;
+  /** The jump whose switch to Auto is loading, or null. */
+  let autoJump: symbol | null = null;
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -136,9 +138,18 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     modelInView: model => ops.inView(model),
     autoAfterJump(at) {
-      const model = ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
-      if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
-      void commands.selectModel(AUTO_MODEL_ID);
+      // Under the outlook view the model to return to decides. An earlier jump's Auto still loading resolves again for this view.
+      if (!autoJump) {
+        const model = state.outlook?.from ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
+        if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
+      }
+      const jump = autoJump = Symbol('jump');
+      // A failed Auto keeps the model on screen, and the site waiting on it opens there.
+      void commands.selectModel(AUTO_MODEL_ID).finally(() => {
+        if (autoJump !== jump) return;
+        autoJump = null;
+        void ops.openPendingSite();
+      });
       return true;
     },
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
