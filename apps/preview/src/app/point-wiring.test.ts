@@ -11,6 +11,8 @@ vi.mock('../features/lazy', async () => ({ createPointSession: (await import('..
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-anchor', () => ({ createPointAnchor: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView }));
+const groundAlongMock = vi.fn(async () => [1508]);
+vi.mock('../features/route/route-ground', () => ({ groundAlong: groundAlongMock }));
 
 import { createHistoryController } from '../features/navigation/history-controller';
 import { createPreviewStore } from '../stores/app-store';
@@ -556,8 +558,9 @@ describe('point wiring history', () => {
       dispose() {}
     });
     const series = new PointSeriesController({ pointSeries: loader });
-    let demHeight: number | null = 1508;
-    const map = { queryTerrainElevation: () => demHeight } as never;
+    let hasDemSource = true;
+    groundAlongMock.mockResolvedValue([1508]);
+    const map = { getSource: (id: string) => (hasDemSource && id === 'terrain-dem' ? {} : undefined) } as never;
     const root = { ownerDocument: { activeElement: null }, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
     const point = createPointWiring({
       root, map, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
@@ -570,14 +573,15 @@ describe('point wiring history', () => {
     onTestFinished(() => point.feature.dispose());
 
     await point.open({ lat: -45.008, lon: 168.614 }, 'card');
-    expect(store.view.point.value.elevationM).toBe(1508);
+    await vi.waitFor(() => expect(store.view.point.value.elevationM).toBe(1508));
     expect(store.view.point.value.elevationModel).toBe(false);
     expect(store.view.point.value.detailLocation).toContain('1,508 m MSL');
     expect(store.view.point.value.detailLocation).not.toContain('model ');
-    expect(store.view.point.value.card?.liftAglM).toBe(692);
+    expect(store.view.point.value.card?.liftMslM).toBe(2200);
+    expect(store.view.point.value.card?.liftAglM).toBe(987);
 
-    // Without map DEM loaded, Step 1 model-ground fallback applies.
-    demHeight = null;
+    // Without map DEM source loaded, Step 1 model-ground fallback applies.
+    hasDemSource = false;
     await point.open({ lat: -45.009, lon: 168.615 }, 'card');
     expect(store.view.point.value.elevationM).toBe(1213);
     expect(store.view.point.value.elevationModel).toBe(true);

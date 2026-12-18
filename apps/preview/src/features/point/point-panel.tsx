@@ -44,7 +44,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       <p class="point-status" role="status" hidden={!point.status}>{point.status}</p>
       {point.expanded && !point.outside && <div class="point-chart-ceiling">
         <Ceiling id="chart-terrain" values={point.card} launch={point.site?.altitude} pending={point.site?.altitudePending} ground={point.elevationM}
-          approx={modelGround(point)}
+          approx={modelGround(point, true)}
           units={intent.units} reference={intent.reference} select={commands.selectReference} />
       </div>}
       <details id="point-settings" class="point-settings pop point-info-tip">

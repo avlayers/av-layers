@@ -63,8 +63,8 @@ export interface PointSessionOptions {
   readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
   /** 4-donor bilinear 750 m AGL wind for the card when the map's wind layer holds this build and frame. */
   readonly getAloft?: (build: PinnedBuild, frameId: string, point: GeoPoint) => { mps: number; fromDeg: number } | null | undefined;
-  /** Map DEM ground height (m MSL) at `point` when the forecast carries no `siteTerrain`: sync number, async promise, or null when unavailable. */
-  readonly getDemElevation?: (point: GeoPoint, signal: AbortSignal) => number | null | Promise<number | null>;
+  /** Map DEM ground height (m MSL) at `point` when the forecast carries no `siteTerrain`, or null when unavailable. */
+  readonly getDemElevation?: (point: GeoPoint, signal: AbortSignal) => Promise<number | null> | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
@@ -161,35 +161,30 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   let demAskedFor: GeoPoint | null = null;
   let demAbort: AbortController | null = null;
   const resetDem = (): void => { demAbort?.abort(); demAbort = null; demElevation = null; demAskedFor = null; };
+  const skipDem = (payload: PointSeries): boolean =>
+    payload.siteTerrain?.status === 'valid' || payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload);
   function activeDemM(context: PointSeriesContext, payload: PointSeries): number | null {
-    if (payload.siteTerrain?.status === 'valid' || payload.siteTerrain?.status === 'outside-domain') return null;
-    return demElevation && demElevation.point === context.point ? demElevation.metres : null;
+    return !skipDem(payload) && demElevation?.point === context.point ? demElevation.metres : null;
   }
   function maybeLoadDem(context: PointSeriesContext, payload: PointSeries): void {
-    if (!options.getDemElevation || demAskedFor === context.point) return;
-    if (payload.siteTerrain?.status === 'valid' || payload.siteTerrain?.status === 'outside-domain') return;
+    if (!options.getDemElevation || demAskedFor === context.point || skipDem(payload)) return;
     demAskedFor = context.point;
     demAbort?.abort();
     const controller = demAbort = new AbortController();
     const result = options.getDemElevation(context.point, controller.signal);
-    if (typeof result === 'number' || result === null) {
-      if (result !== null && Number.isFinite(result)) demElevation = { point: context.point, metres: result };
-      return;
-    }
+    if (!result) return;
     void result.then(metres => {
       if (disposed || controller.signal.aborted || progress?.context !== context) return;
-      if (metres === null || !Number.isFinite(metres)) return;
-      if (progress.payload.siteTerrain?.status === 'valid' || progress.payload.siteTerrain?.status === 'outside-domain') return;
+      if (metres === null || !Number.isFinite(metres) || skipDem(progress.payload)) return;
       demElevation = { point: context.point, metres };
       publishSiteElevation(progress.context, progress.payload);
-      publishCard();
       options.publish.changed();
     }, () => {});
   }
 
   function publishSiteElevation(context: PointSeriesContext, payload: PointSeries): void {
     if (!options.publish.elevation) return;
-    if (payload.siteTerrain?.status === 'outside-domain') {
+    if (payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload)) {
       options.publish.elevation(null, null);
       return;
     }
@@ -243,13 +238,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
         cardOpt = { aloft: crest ? { mps: crest.mps, fromDeg: crest.fromDeg ?? 0 } : null };
       }
     }
-    const rawValues = frame ? pointCardValues(frame, progress.context.build, cardOpt) : null, list = options.getAirspace?.();
-    const demM = activeDemM(progress.context, payload);
-    const values = rawValues && demM !== null ? {
-      ...rawValues,
-      liftAglM: rawValues.liftMslM !== null ? rawValues.liftMslM - demM : rawValues.liftAglM,
-      ...(rawValues.dryTopMslM !== undefined ? { dryTopAglM: rawValues.dryTopMslM - demM } : {})
-    } : rawValues;
+    const values = frame ? pointCardValues(frame, progress.context.build, cardOpt) : null, list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
     const levels = frame?.profile?.status === 'valid' ? frame.profile.levels : undefined;
     options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, outside: isOutsideDomain(payload), hours: hours.list, airspace, levels, series: payload, seriesBuild: progress.context.build });

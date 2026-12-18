@@ -284,7 +284,7 @@ describe('point card values', () => {
     session.dispose();
   });
 
-  it('uses map DEM height when siteTerrain is absent, derives AGL from DEM, and preserves siteTerrain priority and Step 1 fallback', async () => {
+  it('uses map DEM height for ground elevation when siteTerrain is absent, without fabricating AGL, and preserves siteTerrain priority and Step 1 fallback', async () => {
     const test = harness(), { build } = test.series.current!;
     const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
     const elevations: Array<[number | null, 'terrain' | 'model' | null]> = [];
@@ -300,7 +300,7 @@ describe('point card values', () => {
       profile: { modelTerrainM: 1213, surfacePressureHpa: 875, status: 'valid', levels: [] }
     };
 
-    // 1) Async DEM upgrades model ground -> DEM ('terrain') and recomputes AGL from DEM (Ben Lomond summit: 1,508 m > 1,432 m cloud base)
+    // 1) Async DEM upgrades model ground -> DEM ('terrain') without fabricating liftAglM/dryTopAglM from DEM
     let resolveDem!: (m: number | null) => void;
     let demSignal: AbortSignal | null = null;
     let demCalls = 0;
@@ -332,20 +332,21 @@ describe('point card values', () => {
     emitProgress({ layers: [], frames: [summitFrame] }, 1, false);
     expect(demCalls).toBe(1);
     expect(elevations.at(-1)).toEqual([1213, 'model']);
+    const cardBeforeDem = cards.at(-1)?.values;
 
-    // DEM resolves: header switches to DEM ('terrain') and AGL is measured from DEM (1432 - 1508 = -76, 1600 - 1508 = 92).
+    // DEM resolves: header switches to DEM ('terrain'), card values stay untouched (no fabricated AGL).
     resolveDem(1508);
     await Promise.resolve();
     expect(elevations.at(-1)).toEqual([1508, 'terrain']);
-    expect(cards.at(-1)?.values).toMatchObject({ liftMslM: 1432, liftAglM: -76, dryTopMslM: 1600, dryTopAglM: 92 });
+    expect(cards.at(-1)?.values).toEqual(cardBeforeDem);
+    expect(cards.at(-1)?.values).toMatchObject({ liftMslM: 1432, liftAglM: 219, dryTopMslM: 1600, dryTopAglM: 387 });
 
-    // 2) Late valid siteTerrain overrides DEM and restores native AGL.
+    // 2) Late valid siteTerrain overrides DEM.
     emitProgress({
       layers: [], frames: [summitFrame],
       siteTerrain: { status: 'valid', elevationM: 1500, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' }
     }, 1, false);
     expect(elevations.at(-1)).toEqual([1500, 'terrain']);
-    expect(cards.at(-1)?.values).toMatchObject({ liftMslM: 1432, liftAglM: 219, dryTopMslM: 1600, dryTopAglM: 387 });
 
     // 3) Opening another point aborts any in-flight DEM read and ignores stale resolution.
     await session.open({ lat: -45.1, lon: 168.7 });
@@ -366,50 +367,45 @@ describe('point card values', () => {
     session.dispose();
   });
 
-  it('applies synchronous map DEM elevation immediately and skips DEM when siteTerrain is already valid', async () => {
+  it('skips DEM when siteTerrain is already valid or every frame layer is outside-domain', async () => {
     const test = harness(), { build } = test.series.current!;
     const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
     const elevations: Array<[number | null, 'terrain' | 'model' | null]> = [];
-    const cards: Array<{ values: { liftMslM: number | null; liftAglM: number | null } | null }> = [];
-    const getDemElevation = vi.fn(() => 1508);
-    const frame = {
-      id: 'f024', validTime, intervalStart, intervalEnd,
-      layers: {
-        'usable-lift-msl': { value: 2200, status: 'valid', support: 0, interpolated: false, surfaceId: 'wrf' },
-        'usable-lift-agl': { value: 987, status: 'valid', support: 0, interpolated: false, surfaceId: 'wrf' }
-      },
-      profile: { modelTerrainM: 1213, surfacePressureHpa: 875, status: 'valid', levels: [] }
-    };
-    let withTerrain = false;
-    test.series.load = async (_h, _f, view) => {
-      view.onProgress({
-        layers: [], frames: [frame],
-        ...(withTerrain ? { siteTerrain: { status: 'valid', elevationM: 1600, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' } } : {})
-      }, 1, false);
-    };
+    const getDemElevation = vi.fn(() => Promise.resolve(1508));
+    let payload: unknown;
+    test.series.load = async (_h, _f, view) => { view.onProgress(payload, 1, false); };
     const session = createPointSession({
       ...test.options,
       getExpanded: () => false,
       idle: () => () => {},
       getDemElevation,
-      publish: {
-        ...test.options.publish,
-        elevation: (m, ref) => { elevations.push([m, ref]); },
-        card: card => cards.push(card)
-      }
+      publish: { ...test.options.publish, elevation: (m, ref) => { elevations.push([m, ref]); } }
     });
 
-    await session.open({ lat: -45.008, lon: 168.614 });
-    expect(getDemElevation).toHaveBeenCalledTimes(1);
-    expect(elevations.at(-1)).toEqual([1508, 'terrain']);
-    expect(cards.at(-1)?.values).toMatchObject({ liftMslM: 2200, liftAglM: 692 });
-
-    // With valid siteTerrain already present, DEM is never queried.
-    withTerrain = true;
+    // Valid siteTerrain already present: DEM is never queried.
+    payload = {
+      layers: [],
+      siteTerrain: { status: 'valid', elevationM: 1600, interpolated: true, surfaceId: 'wrf', surface: 'DSM', verticalDatum: 'EGM2008' },
+      frames: [{ id: 'f024', validTime, intervalStart, intervalEnd, layers: {}, profile: { modelTerrainM: 1213, surfacePressureHpa: 875, status: 'valid', levels: [] } }]
+    };
     await session.open({ lat: -45.009, lon: 168.615 });
-    expect(getDemElevation).toHaveBeenCalledTimes(1);
+    expect(getDemElevation).not.toHaveBeenCalled();
     expect(elevations.at(-1)).toEqual([1600, 'terrain']);
-    expect(cards.at(-1)?.values).toMatchObject({ liftMslM: 2200, liftAglM: 987 });
+
+    // Regional model outside-domain (no siteTerrain): DEM is never queried and elevation clears to null.
+    payload = {
+      layers: ['usable-lift-msl', 'usable-lift-agl'],
+      frames: [{
+        id: 'f024', validTime, intervalStart, intervalEnd,
+        layers: {
+          'usable-lift-msl': { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: 'wrf' },
+          'usable-lift-agl': { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: 'wrf' }
+        }
+      }]
+    };
+    await session.open({ lat: 80, lon: 0 });
+    expect(getDemElevation).not.toHaveBeenCalled();
+    expect(elevations.at(-1)).toEqual([null, null]);
 
     session.dispose();
   });
