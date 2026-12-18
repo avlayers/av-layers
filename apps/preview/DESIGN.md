@@ -55,7 +55,7 @@ islands write the same markup. A primitive lands with its first caller.
 | Popover | `details.pop` > `summary` + `div.pop-body` | view places the body and sets its `max-height` to the room it opens into | `open` |
 | Key | `p.key-title`, `div.key-ramp[data-banded]` > `div.key-stop`, `div.mini-scale-block` > `p.mini-scale-label` + `div.mini-scale-row` > `span.mini-chip`, `.key-action` ([`ui/key.css`](src/ui/key.css), imported by each page that shows a key: the Key sheet, the Windgram load, the launch page, the examples sheet) | chart keys put the chart's own swatch `svg.windgram` in a chip | — |
 | Switch | `[role=switch]` > `span.switch` | — | `aria-checked`, `aria-disabled` |
-| Sheet | `div.sh-scrim` + `section.sh-sheet[role=dialog]` > `header.sh-sheet-head` + `div.sh-sheet-body` ([`shell/sheets.tsx`](src/shell/sheets.tsx)) | `data-rail`: drops beside the right rail on a wide screen | mounted while open; focus returns to its opener |
+| Sheet | `div.sh-scrim` + `section.sh-sheet[role=dialog][aria-modal=true]` > `header.sh-sheet-head` + `div.sh-sheet-body` ([`shell/sheets.tsx`](src/shell/sheets.tsx)) | `data-rail`: drops beside the right rail on a wide screen | mounted while open; Tab trapped inside; focus returns to its opener |
 
 `ui/glyphs.ts` owns every chrome glyph: `<Glyph id="close" width={12} height={12} />`
 in TSX, `glyphHtml('tol', { width: 11, height: 11 })` in islands. Records name
@@ -107,9 +107,10 @@ Opening a popover closes the others outside it, and a control marked
 `data-dismiss` closes the popover holding it. A layer that is no `<details>`
 (a sheet, the launch search) joins with `register(el, close)`; a sheet passes
 `modal`, so the press that closes it does nothing to the map under it.
-Document `keydown` and `pointerdown` listeners live only there and in
-[`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
-planner its undo and delete keys.
+Document `keydown` and `pointerdown` listeners live only there, in
+[`app/shortcuts.ts`](src/app/shortcuts.ts) (which also hands the open route
+planner its undo and delete keys), and in [`shell/sheets.tsx`](src/shell/sheets.tsx)
+(Tab trapping while a modal sheet is open).
 
 Stacking follows the `--av-z-*` ladder in
 [`tokens.css`](src/styles/tokens.css); chrome holding an open popover rises
