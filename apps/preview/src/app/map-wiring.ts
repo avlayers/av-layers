@@ -6,6 +6,7 @@ import { basemapEvent, basemapHealth, basemapReconnect } from '../features/map/b
 import { maplibregl } from '../features/map/map-controller';
 import { online } from '../platform/network';
 import { onSettle } from '../features/map/settle';
+import { endSpotCamera, spotCameraTarget, type SpotDestination } from '../features/map/spot-camera';
 import { traceMark } from '../platform/trace';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
@@ -81,22 +82,37 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   // Wind keeps its field through a gesture and loads the new view as the camera pauses.
   ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => { if (ctx.intent().model !== AUTO_MODEL_ID) ops.updateWind(); }), { once: true });
   map.on('resize', () => { point.syncPosition(); });
+  const hasTag = (event: unknown, tag: string): boolean => Boolean(event && typeof event === 'object' && tag in event);
+  let spotAutoTarget: SpotDestination | null = null;
   map.on('movestart', event => {
     moving = true;
-    if (!('pointCamera' in event)) point.cancelEase();
-    if (ctx.intent().model === AUTO_MODEL_ID && !('previewHistory' in event) && !('pointCamera' in event)) {
-      history.cancelRestore();
-      ctx.forecastSession.cancelAuto();
+    const pointCamera = hasTag(event, 'pointCamera'), spotCamera = hasTag(event, 'spotCamera');
+    if (!pointCamera) point.cancelEase();
+    if (!spotCamera) { spotAutoTarget = null; endSpotCamera(map, false); }
+    if (ctx.intent().model === AUTO_MODEL_ID && !hasTag(event, 'previewHistory') && !pointCamera) {
+      if (spotCamera) {
+        const pending = spotCameraTarget(map);
+        if (pending && pending !== spotAutoTarget && !history.restoring()) {
+          spotAutoTarget = pending;
+          void ctx.forecastSession.loadAuto();
+        }
+      } else {
+        history.cancelRestore();
+        ctx.forecastSession.cancelAuto();
+      }
     }
   });
   map.on('moveend', event => {
+    const spotCameraMove = hasTag(event, 'spotCamera');
+    if (endSpotCamera(map, spotCameraMove)) return;
     if (moving) { settledAt = performance.now(); traceMark('av:settled', { frame: null, layer: null, buildId: null }); }
     moving = false;
+    spotAutoTarget = null;
     syncMapClock(true); point.syncPosition(); ops.updateScale();
-    const pointCameraMove = Boolean(event && typeof event === 'object' && 'pointCamera' in event);
-    if (ctx.intent().model === AUTO_MODEL_ID && pointCameraMove) ops.updateWind();
+    const pointCameraMove = hasTag(event, 'pointCamera');
+    if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotCameraMove)) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
-    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove) void ctx.forecastSession.loadAuto();
+    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotCameraMove) void ctx.forecastSession.loadAuto();
     // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.
     if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     ops.refreshSeam();

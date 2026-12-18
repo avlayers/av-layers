@@ -5,6 +5,7 @@ import { formatNumber } from '@av/client';
 import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
+import { spotCameraTarget } from './spot-camera';
 import { RASTER_PAN_TILES } from '../../app/memory-budget';
 import { register } from '../../app/dismiss-stack';
 
@@ -156,7 +157,7 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
     zoneAt: resolveAt,
     followsPlace: () => follows,
     sync(settled = false, point) {
-      const center = map.getCenter(), at = point ? { lat: point.lat, lng: point.lon } : center;
+      const center = spotCameraTarget(map)?.center ?? map.getCenter(), at = point ? { lat: point.lat, lng: point.lon } : center;
       if (point) follows = true;
       if (!follows) {
         const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(lonNear(center.lng - options.home.lng, 0)) > 1e-4;

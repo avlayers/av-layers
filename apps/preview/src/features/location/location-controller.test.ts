@@ -401,4 +401,63 @@ describe('location controller', () => {
     h.coarse().success(fix(6, 45, 2_000));
     expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
   });
+
+  it('routes locate() through moveToSpot, keeps destination zoom during the ease, and still refines beyondRefine', () => {
+    const nowMs = 1_000_000;
+    let zoom = 6, center = { lng: 0, lat: 20 };
+    const calls: Call[] = [];
+    const listeners = new globalThis.Map<string, Set<(event?: unknown) => void>>();
+    const emit = (type: string, event?: unknown) => { for (const cb of [...(listeners.get(type) ?? [])]) cb(event); };
+    vi.stubGlobal('navigator', {
+      geolocation: { getCurrentPosition: (success: PositionCallback, error: PositionErrorCallback, options: PositionOptions) => calls.push({ success, error, options }) }
+    });
+    vi.stubGlobal('document', { createElement: () => ({ style: {}, setAttribute() {}, remove: vi.fn() }) });
+    const map = {
+      getZoom: () => zoom,
+      getCenter: () => center,
+      getMinZoom: () => 2,
+      stop: vi.fn(() => { emit('moveend', { spotCamera: true }); }),
+      jumpTo: vi.fn((opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+        emit('movestart', eventData);
+        center = { lng: opts.center[0], lat: opts.center[1] };
+        zoom = opts.zoom;
+        emit('moveend', eventData);
+      }),
+      flyTo: vi.fn((_opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+        emit('movestart', eventData);
+      }),
+      easeTo: vi.fn((_opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+        emit('movestart', eventData);
+      }),
+      project: ([lng, lat]: [number, number]) => ({ x: lng * 100, y: lat * 100 }),
+      on: (type: string, cb: (event?: unknown) => void) => {
+        let set = listeners.get(type);
+        if (!set) listeners.set(type, set = new Set());
+        set.add(cb);
+      },
+      off: (type: string, cb: (event?: unknown) => void) => { listeners.get(type)?.delete(cb); },
+      getContainer: () => ({ clientWidth: 400, clientHeight: 800, append: () => {} })
+    } as unknown as Map;
+    const controller = createLocationController({
+      map, publish: { message() {}, detail() {}, busy() {} },
+      isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(memoryStorage(), () => nowMs)
+    });
+
+    controller.locate();
+    const coarse = calls.find(c => !c.options.enableHighAccuracy)!;
+    const precise = calls.find(c => c.options.enableHighAccuracy)!;
+
+    // Long jump (> 150 km) jumps to zoom 9.5 then eases to zoom 10; map.getZoom() is still 9.5 mid-ease.
+    coarse.success(fix(6, 45, 2_000));
+    expect(map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 9.5 }, { spotCamera: true });
+    expect(map.easeTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10, duration: 260 }, { spotCamera: true });
+    expect(zoom).toBe(9.5);
+
+    // Precise fix arrives mid-ease beyond refine threshold (1° > 0.6°): cameraAtTarget() stays true and refines at zoom 10 via short flyTo.
+    precise.success(fix(7, 45, 10));
+    expect(map.flyTo).toHaveBeenCalledWith(
+      { center: [7, 45], zoom: 10, curve: 1.15, maxDuration: 650 },
+      { spotCamera: true }
+    );
+  });
 });

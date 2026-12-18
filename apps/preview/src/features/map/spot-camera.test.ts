@@ -1,0 +1,144 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  endSpotCamera,
+  moveToSpot,
+  onSpotCameraSettle,
+  spotCameraTarget
+} from './spot-camera';
+
+function createMockMap(initial = { lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 }) {
+  let center = { lat: initial.lat, lng: initial.lng };
+  let zoom = initial.zoom;
+  const listeners = new Map<string, Set<(event?: unknown) => void>>();
+  const emit = (type: string, event?: unknown) => {
+    for (const cb of [...(listeners.get(type) ?? [])]) cb(event);
+  };
+  const map = {
+    getCenter: () => center,
+    getZoom: () => zoom,
+    getMinZoom: () => initial.minZoom,
+    on: (type: string, cb: (event?: unknown) => void) => {
+      let set = listeners.get(type);
+      if (!set) listeners.set(type, set = new Set());
+      set.add(cb);
+    },
+    off: (type: string, cb: (event?: unknown) => void) => { listeners.get(type)?.delete(cb); },
+    stop: vi.fn(() => { emit('moveend', { spotCamera: true }); }),
+    jumpTo: vi.fn((opts: { center: [number, number]; zoom: number }, eventData?: unknown) => {
+      emit('movestart', eventData);
+      center = { lng: opts.center[0], lat: opts.center[1] };
+      zoom = opts.zoom;
+      emit('moveend', eventData);
+    }),
+    flyTo: vi.fn((_opts: { center: [number, number]; zoom: number; curve?: number; maxDuration?: number }, eventData?: unknown) => {
+      emit('movestart', eventData);
+    }),
+    easeTo: vi.fn((_opts: { center: [number, number]; zoom: number; duration?: number }, eventData?: unknown) => {
+      emit('movestart', eventData);
+    })
+  };
+  return {
+    map,
+    emit,
+    settle(eventData: unknown = { spotCamera: true }, next?: { lat: number; lng: number; zoom: number }) {
+      if (next) { center = { lat: next.lat, lng: next.lng }; zoom = next.zoom; }
+      emit('moveend', eventData);
+    }
+  };
+}
+
+describe('moveToSpot', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('flies with curve 1.15, maxDuration 650, lonNear wrap, and spotCamera tag within 150 km', () => {
+    const h = createMockMap({ lat: -17.8, lng: 179.7, zoom: 9, minZoom: 2 });
+    const started = moveToSpot(h.map, { lat: -17.8, lon: -179.9, zoom: 11 });
+
+    expect(started).toBe(true);
+    expect(h.map.flyTo).toHaveBeenCalledWith(
+      { center: [180.1, -17.8], zoom: 11, curve: 1.15, maxDuration: 650 },
+      { spotCamera: true }
+    );
+    expect(h.map.jumpTo).not.toHaveBeenCalled();
+    expect(h.map.easeTo).not.toHaveBeenCalled();
+    expect(h.map.flyTo.mock.calls[0]![0]).not.toHaveProperty('pitch');
+    expect(h.map.flyTo.mock.calls[0]![0]).not.toHaveProperty('bearing');
+    expect(spotCameraTarget(h.map)).toEqual({ center: { lat: -17.8, lng: -179.9 }, zoom: 11 });
+
+    const settled = vi.fn();
+    onSpotCameraSettle(h.map, settled);
+    h.settle({ spotCamera: true }, { lat: -17.8, lng: -179.9, zoom: 11 });
+    expect(spotCameraTarget(h.map)).toBeNull();
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
+  it('cuts to zoom - 0.5 then eases 260 ms to target zoom beyond 150 km with zero transit flyTo', () => {
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
+    const stagingDuringJumpEnd: boolean[] = [];
+    h.map.on('moveend', () => { stagingDuringJumpEnd.push(endSpotCamera(h.map, true)); });
+
+    const started = moveToSpot(h.map, { lat: -45.03, lon: 168.66, zoom: 11 });
+
+    expect(started).toBe(true);
+    expect(h.map.flyTo).not.toHaveBeenCalled();
+    expect(h.map.jumpTo).toHaveBeenCalledWith(
+      { center: [168.66, -45.03], zoom: 10.5 },
+      { spotCamera: true }
+    );
+    expect(h.map.easeTo).toHaveBeenCalledWith(
+      { center: [168.66, -45.03], zoom: 11, duration: 260 },
+      { spotCamera: true }
+    );
+    expect(stagingDuringJumpEnd).toEqual([true]);
+    // Pending destination stays active after the synchronous jumpTo moveend until easeTo finishes.
+    expect(spotCameraTarget(h.map)).toEqual({ center: { lat: -45.03, lng: 168.66 }, zoom: 11 });
+
+    h.settle({ spotCamera: true }, { lat: -45.03, lng: 168.66, zoom: 11 });
+    expect(spotCameraTarget(h.map)).toBeNull();
+  });
+
+  it('clamps the long-range jumpTo staging zoom to map.getMinZoom()', () => {
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 2, minZoom: 2 });
+    moveToSpot(h.map, { lat: -45.03, lon: 168.66, zoom: 2.2 });
+    expect(h.map.jumpTo).toHaveBeenCalledWith(
+      { center: [168.66, -45.03], zoom: 2 },
+      { spotCamera: true }
+    );
+  });
+
+  it('cuts in 0 ms via jumpTo under prefers-reduced-motion: reduce', () => {
+    vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }) });
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
+
+    const started = moveToSpot(h.map, { lat: 46.2, lon: 6.8, zoom: 11 });
+
+    expect(started).toBe(false);
+    expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6.8, 46.2], zoom: 11 });
+    expect(h.map.flyTo).not.toHaveBeenCalled();
+    expect(h.map.easeTo).not.toHaveBeenCalled();
+    expect(spotCameraTarget(h.map)).toBeNull();
+  });
+
+  it('cuts via jumpTo when already within 50 m and 0.05 zoom', () => {
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 11, minZoom: 2 });
+    const started = moveToSpot(h.map, { lat: 45.8001, lon: 6.2001, zoom: 11.02 });
+
+    expect(started).toBe(false);
+    expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6.2001, 45.8001], zoom: 11.02 });
+    expect(h.map.flyTo).not.toHaveBeenCalled();
+    expect(h.map.easeTo).not.toHaveBeenCalled();
+  });
+
+  it('clears the pending destination and drops settle callbacks on an untagged user movestart', () => {
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
+    moveToSpot(h.map, { lat: 46.0, lon: 6.5, zoom: 11 });
+    const settled = vi.fn();
+    onSpotCameraSettle(h.map, settled);
+
+    h.emit('movestart', {});
+    expect(spotCameraTarget(h.map)).toBeNull();
+    endSpotCamera(h.map, true);
+    endSpotCamera(h.map, false);
+    expect(settled).not.toHaveBeenCalled();
+  });
+});

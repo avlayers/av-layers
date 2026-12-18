@@ -1,5 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
+import { moveToSpot, spotCameraTarget } from '../map/spot-camera';
 import { apart, fixOf, formatFixAge, JUST_NOW_MS, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
@@ -96,15 +97,18 @@ export function createLocationController(options: LocationControllerOptions): Lo
   };
   const show = (message: string, detail = ''): void => { publish.message(message); publish.detail(detail); };
   const present = (at: Point): void => {
-    map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), JUMP_ZOOM) });
-    target = { point: at, zoom: map.getZoom() };
+    const zoom = Math.max(spotCameraTarget(map)?.zoom ?? map.getZoom(), JUMP_ZOOM);
+    moveToSpot(map, { lat: at[1], lon: at[0], zoom });
+    target = { point: at, zoom };
     pulse(at);
     options.onJump?.({ lat: at[1], lon: at[0] });
   };
   const cameraAtTarget = (): boolean => {
     if (!target) return false;
-    const center = map.getCenter();
-    return Math.abs(map.getZoom() - target.zoom) < 1e-2 && Math.abs(center.lng - target.point[0]) < 1e-4 && Math.abs(center.lat - target.point[1]) < 1e-4;
+    const pending = spotCameraTarget(map);
+    const center = pending?.center ?? map.getCenter();
+    const zoom = pending?.zoom ?? map.getZoom();
+    return Math.abs(zoom - target.zoom) < 1e-2 && Math.abs(lonNear(center.lng - target.point[0], 0)) < 1e-4 && Math.abs(center.lat - target.point[1]) < 1e-4;
   };
   const beyondRefine = (from: Point, to: Point): boolean => {
     const a = map.project(from), b = map.project(to), canvas = map.getContainer();
