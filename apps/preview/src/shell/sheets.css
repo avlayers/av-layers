@@ -24,7 +24,7 @@
   .sh-help kbd { padding: 2px 6px; border-radius: 6px; background: var(--av-surface-subtle); color: var(--av-text); font: inherit; font-size: var(--av-type-1); font-weight: 650; white-space: nowrap; }
   .sh-help kbd[data-off] { opacity: var(--av-disabled); }
   .sh-help-keys { margin-top: 10px; border-top: 1px solid var(--av-border-subtle); }
-  .sh-help-term-group > summary { display: flex; align-items: center; min-height: 40px; padding: 0 8px; font-size: var(--av-type-2); font-weight: 650; cursor: pointer; }
+  .sh-help-term-group > summary { display: list-item; line-height: 40px; padding: 0 8px; font-size: var(--av-type-2); font-weight: 650; cursor: pointer; }
   .sh-help-term-group dl { margin: 0 8px 8px; display: flex; flex-direction: column; gap: 6px; font-size: var(--av-type-2); }
   .sh-help-term-group dt { font-weight: 650; color: var(--av-text-strong); }
   .sh-help-term-group dd { margin: 0; color: var(--av-text-soft); line-height: 1.35; }

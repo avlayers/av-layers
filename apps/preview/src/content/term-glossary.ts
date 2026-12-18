@@ -200,18 +200,6 @@ export type TermKey = keyof typeof TERMS;
 export const GROUPED_TERMS: readonly (readonly [TermGroup, readonly TermEntry[]])[] =
   TERM_GROUPS.map(group => [group, (Object.values(TERMS) as TermEntry[]).filter(entry => entry.group === group)]);
 
-export function positionTip(trigger: Element | null, body: Element | null): void {
-  if (!(trigger instanceof HTMLElement) || !(body instanceof HTMLElement)) return;
-  const r = trigger.getBoundingClientRect(), b = body.getBoundingClientRect();
-  if (!r.width && !r.height) return;
-  const pad = 8, vw = window.innerWidth, vh = window.innerHeight;
-  const x = Math.max(pad, Math.min(vw - b.width - pad, r.left));
-  const below = r.bottom + 4;
-  const y = below + b.height <= vh - pad ? below : Math.max(pad, r.top - 4 - b.height);
-  body.style.setProperty('--tip-x', `${Math.round(x)}px`);
-  body.style.setProperty('--tip-y', `${Math.round(y)}px`);
-}
-
 /** Maps a map LayerId to its glossary term key. */
 export const LAYER_TERM = {
   'usable-lift-agl': 'dry-top', 'usable-lift-msl': 'dry-top', 'thermal-velocity': 'peak-net',

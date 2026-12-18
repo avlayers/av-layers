@@ -14,6 +14,21 @@ export function loadGlossary(): Promise<GlossaryMod> {
     .catch(err => { loading = null; throw err; });
 }
 
+/** Positions `.term-tip-body` relative to its containing block (handles `transform`/`backdrop-filter` ancestors) and flips above when near the bottom edge. */
+function positionTip(trigger: Element | null, body: Element | null): void {
+  if (!(trigger instanceof HTMLElement) || !(body instanceof HTMLElement)) return;
+  body.style.setProperty('--tip-x', '0px');
+  body.style.setProperty('--tip-y', '0px');
+  const o = body.getBoundingClientRect(), r = trigger.getBoundingClientRect();
+  if (!r.width && !r.height) return;
+  const pad = 8, vw = window.innerWidth, vh = window.innerHeight;
+  const x = Math.max(pad, Math.min(vw - o.width - pad, r.left));
+  const below = r.bottom + 4;
+  const y = below + o.height <= vh - pad ? below : Math.max(pad, r.top - 4 - o.height);
+  body.style.setProperty('--tip-x', `${Math.round(x - o.left)}px`);
+  body.style.setProperty('--tip-y', `${Math.round(y - o.top)}px`);
+}
+
 interface TermTipProps {
   readonly term: TermKey | LayerTermId;
   /** Visible text or element inside the summary trigger. */
@@ -37,13 +52,23 @@ export function TermTip({ term, children, class: cls, ariaLabel }: TermTipProps)
     const details = event.currentTarget as HTMLDetailsElement;
     if (!details.open) return;
     const trigger = details.firstElementChild, body = details.lastElementChild;
+    const onScroll = (scrollEvent: Event) => {
+      if (scrollEvent.target instanceof Node && body?.contains(scrollEvent.target)) return;
+      details.open = false;
+      window.removeEventListener('scroll', onScroll, true);
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    details.addEventListener('toggle', () => { if (!details.open) window.removeEventListener('scroll', onScroll, true); }, { once: true });
+    const place = () => requestAnimationFrame(() => { if (details.open && details.isConnected) positionTip(trigger, body); });
     void loadGlossary().then(loaded => {
       if (!details.open || !details.isConnected) return;
       setFailed(false);
       setMod(loaded);
-      requestAnimationFrame(() => { if (details.open && details.isConnected) loaded.positionTip(trigger, body); });
+      place();
     }, () => {
-      if (details.open && details.isConnected) setFailed(true);
+      if (!details.open || !details.isConnected) return;
+      setFailed(true);
+      place();
     });
   };
   return (
