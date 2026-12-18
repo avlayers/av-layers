@@ -248,10 +248,11 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
 - **Lift is right in sign, at least about twice too strong.** In neutral air
   the model reads 1.8 to 1.95 times the lidar at 50 to 150 m (mean of ratios
   or ratio of means), two error bars apart. Most windows are light, 4 to
-  6 m/s, and the observed lift does not yet scale with wind (slope 0.07 ± 0.2
-  per m/s against the model's 0.30). If the linear crest speed-up is too
+  6 m/s, and the data cannot yet tell whether the lift grows with wind as the
+  model's does (slope 0.07 ± 0.2 per m/s against 0.30). If the linear crest speed-up is too
   large, the model is up to 4 times too strong. Unstable air is too noisy to
-  say. At 25 km/h that halving turns +0.9 m/s net climb into −0.15. One site,
+  say. At 25 km/h, if lift is half the model's, +0.9 m/s net climb becomes
+  −0.15. One site,
   11 days: calibration is a question for pilot truth, not a fixed factor.
 - **Alaiz bar (40 to 120 m): unscored, still open.** Perdigão cannot resolve
   the 0.1 m/s it asks for.
@@ -346,8 +347,9 @@ Decided by the owner on 2026-12-17:
 **Accepted risks**: the lee hatch is a hazard flag with no number; Perdigão
 found real lee sink stronger than modelled, so it errs long and never switches
 off. A face close behind another ridge can read too kind (Perdigão's inner
-slope). On Perdigão's windward face the model read about twice the lift the
-lidar saw; pilot truth sets any calibration.
+slope). On Perdigão's windward face the model read at least about twice the
+lift the lidar saw, enough to show light-wind sink as climb; pilot truth sets
+any calibration.
 
 ## Review
 
