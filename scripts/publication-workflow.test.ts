@@ -933,7 +933,9 @@ it('verifies HRDPS paged coverage receipts through shard storage and rejects unp
     ...['manifest.json', 'sparse.bin', 'tiles.bin'].map(name => [`${prefix}/${name}`, files.get(localPath('output', `${prefix}/${name}`))!] as const),
     [`${prefix}/paged-v1/root.json`, Buffer.from(paged.rootBytes)],
     ...paged.pages.map((bytes, index) => [`${prefix}/paged-v1/p${index}.bin`, Buffer.from(bytes)] as const),
-    [plan.wholeDomain.terrain.key, files.get(localPath('output', plan.wholeDomain.terrain.key))!]
+    [plan.wholeDomain.terrain.key, files.get(localPath('output', plan.wholeDomain.terrain.key))!],
+    [`terrain/prepared/reference/${'b'.repeat(64)}/manifest.json`, Buffer.from('{}')],
+    [`terrain/prepared/reference/${'b'.repeat(64)}/ridge-0.f32`, Buffer.alloc(4)]
   ]);
   plan.dependencies = [...objects].map(([key, bytes]) => ({ key, bytes: bytes.length, sha256: digest(bytes), etag: `etag-${key}` }));
   const receipts = [...plan.dependencies];
@@ -950,7 +952,7 @@ it('verifies HRDPS paged coverage receipts through shard storage and rejects unp
   fake.shard.mockImplementationOnce(async (_plan, _shard, { store, signal }) => {
     await verifyObjectReceipts(store, receipts, signal);
     for (const { key } of receipts) await store.get(key);
-    for (const key of [...forbidden, `${prefix}/paged-v1/p999.bin`, `coverage/${'a'.repeat(64)}/manifest.json`, `terrain/prepared/${'a'.repeat(64)}/manifest.json`]) {
+    for (const key of [...forbidden, `${prefix}/paged-v1/p999.bin`, `coverage/${'a'.repeat(64)}/manifest.json`, `terrain/prepared/${'a'.repeat(64)}/manifest.json`, `terrain/prepared/reference/${'a'.repeat(64)}/manifest.json`, `terrain/prepared/reference/${'b'.repeat(64)}/../manifest.json`]) {
       expect(() => store.get(key)).toThrow('cannot read');
       expect(() => store.head(key)).toThrow('cannot read');
     }
