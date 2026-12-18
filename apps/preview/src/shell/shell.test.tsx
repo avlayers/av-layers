@@ -138,30 +138,67 @@ describe('WindColumn', () => {
     const w = world(undefined, { windVisible: true, windHeight: 'surface' });
     mount(w);
     const [top, surface] = [...host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')], track = host.querySelector<HTMLElement>('.sh-wind-track')!;
+    const slide = host.querySelector<HTMLElement>('.sh-wind-slide')!;
     top!.click();
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'lift', visible: true }));
     surface!.click();
     expect(w.commands.setWind).toHaveBeenCalledOnce();
+    // Rungs from 108 (4000) down to 208 (20), 11 px apart.
     track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
-    track.setPointerCapture = () => {};
+    slide.setPointerCapture = () => {};
     // A press follows the finger live; its release saves the height it reached.
-    pointer(track, 'pointerdown', { clientY: 100 });
+    pointer(track, 'pointerdown', { clientY: 104 });
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 4000 }), true);
     w.store.writer.intent({ windHeight: 4000 });
-    pointer(track, 'pointerup', { clientY: 100 });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    pointer(track, 'pointerup', { clientY: 104 });
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 4000 }));
-    pointer(track, 'pointerdown', { clientY: 216 });
+    pointer(track, 'pointerdown', { clientY: 212 });
     expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 20 }), true);
-    // Moving within a rung asks for nothing more.
-    track.hasPointerCapture = () => true;
+    // Moving within a rung asks for nothing more; half a rung past the last one is the end.
+    slide.hasPointerCapture = () => true;
     const calls = w.commands.setWind.mock.calls.length;
-    pointer(track, 'pointermove', { clientY: 215 });
+    pointer(track, 'pointermove', { clientY: 211 });
     expect(w.commands.setWind.mock.calls.length).toBe(calls);
+    pointer(track, 'pointermove', { clientY: 230 });
+    expect(w.commands.setWind).toHaveBeenLastCalledWith(expect.objectContaining({ height: 'surface' }), true);
     // A press the browser will not capture has no release to wait for: it is saved at once.
-    pointer(track, 'pointerup', { clientY: 215 });
-    track.setPointerCapture = () => { throw new Error('NotFoundError'); };
-    pointer(track, 'pointerdown', { clientY: 100 });
+    pointer(track, 'pointerup', { clientY: 230 });
+    slide.setPointerCapture = () => { throw new Error('NotFoundError'); };
+    pointer(track, 'pointerdown', { clientY: 104 });
     expect(w.commands.setWind.mock.calls.at(-1)).toHaveLength(1);
+  });
+
+  it('runs one drag from an end through the ladder into the other end, and keeps a still press on an end a tap', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 1000 });
+    mount(w);
+    const [top, surface] = [...host.querySelectorAll<HTMLButtonElement>('.sh-wind-end')], track = host.querySelector<HTMLElement>('.sh-wind-track')!;
+    const slide = host.querySelector<HTMLElement>('.sh-wind-slide')!;
+    track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
+    slide.setPointerCapture = () => {}; slide.hasPointerCapture = () => true;
+    // A still press on TOL picks it once: the click its release makes does nothing more.
+    pointer(top!, 'pointerdown', { clientY: 80 }); pointer(top!, 'pointermove', { clientY: 84 });
+    expect(w.commands.setWind).not.toHaveBeenCalled();
+    pointer(top!, 'pointerup', { clientY: 84 }); top!.click();
+    expect(w.commands.setWind.mock.calls).toEqual([[expect.objectContaining({ height: 'lift' })]]);
+    w.store.writer.intent({ windHeight: 'lift' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    // From TOL down every rung to SFC, live, then saved once at the release.
+    pointer(top!, 'pointerdown', { clientY: 80 });
+    for (const y of [120, 160, 212, 232]) pointer(top!, 'pointermove', { clientY: y });
+    expect(w.commands.setWind.mock.calls.slice(1).map(([state, live]) => [state.height, live])).toEqual([[3000, true], [750, true], [20, true], ['surface', true]]);
+    w.store.writer.intent({ windHeight: 'surface' });
+    pointer(surface!, 'pointerup', { clientY: 232 });
+    expect(w.commands.setWind.mock.calls.at(-1)).toEqual([expect.objectContaining({ height: 'surface' })]);
+    // A press that changed nothing saves nothing.
+    const calls = w.commands.setWind.mock.calls.length;
+    w.store.writer.wind({ supported: false });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    pointer(track, 'pointerdown', { clientY: 150 });
+    for (const y of [120, 160, 200]) pointer(track, 'pointermove', { clientY: y });
+    pointer(track, 'pointerup', { clientY: 200 });
+    expect(w.commands.setWind.mock.calls.length).toBe(calls);
+    expect(w.commands.hint).toHaveBeenCalled();
   });
 
   it('brings the wind back from a peek on a tap at the height already chosen', () => {
@@ -213,7 +250,8 @@ describe('WindColumn folded', () => {
     await open();
     // A tap folds it on its click, not on the release: the column must not move under the finger first.
     track.getBoundingClientRect = () => ({ top: 100, height: 116 }) as DOMRect;
-    track.setPointerCapture = () => {};
+    const slide = host.querySelector<HTMLElement>('.sh-wind-slide')!;
+    slide.setPointerCapture = () => {};
     pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointerup', { clientY: 152 });
     await flush();
     expect(root.hasAttribute('data-open')).toBe(true);
@@ -222,7 +260,7 @@ describe('WindColumn folded', () => {
     expect(root.hasAttribute('data-open')).toBe(false);
     // A drag ends with no click: the release folds it, wherever it ends.
     await open();
-    track.hasPointerCapture = () => true;
+    slide.hasPointerCapture = () => true;
     pointer(track, 'pointerdown', { clientY: 150 }); pointer(track, 'pointermove', { clientY: 190 }); pointer(track, 'pointerup', { clientY: 152 });
     await flush();
     expect(root.hasAttribute('data-open')).toBe(false);
