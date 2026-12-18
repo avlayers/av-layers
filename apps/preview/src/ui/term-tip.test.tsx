@@ -29,7 +29,7 @@ describe('TermTip', () => {
     const details = host.querySelector<HTMLDetailsElement>('details.pop.term-tip')!;
     const summary = details.querySelector<HTMLElement>('summary')!;
     expect(summary.textContent).toBe('Dry top');
-    expect(summary.getAttribute('aria-label')).toContain('dry-top');
+    expect(summary.getAttribute('aria-label')).toBeNull();
 
     // Open the disclosure and fire toggle as browsers do.
     details.open = true;

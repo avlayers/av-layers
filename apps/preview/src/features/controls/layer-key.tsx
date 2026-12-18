@@ -12,7 +12,10 @@ import { controlsDisabled } from '../forecast/forecast-model';
 import { HAZARD_RED, HAZARD_RIM, LAUNCH_GREEN, UNKNOWN_RING } from '../sites/launch-fit';
 import { fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
+import type { LayerTermId } from '../../content/term-glossary';
 import { TermTip } from '../../ui/term-tip';
+
+const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
 
 interface KeyProps {
   readonly build: PinnedBuild | null;
@@ -47,7 +50,7 @@ interface ResolvedKeyProps extends KeyProps {
 }
 
 function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
-  const title = props.layer && props.layer !== 'star-rating' ? <TermTip term={props.layer}>{props.model.title}</TermTip> : props.model.title;
+  const title = props.layer && LAYER_TERM_IDS.has(props.layer) ? <TermTip term={props.layer as LayerTermId}>{props.model.title}</TermTip> : props.model.title;
   return (
     <div>
       <div class="key-title">{title}</div>
@@ -211,7 +214,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
         </div>
       ) : null}
       {props.isobarsVisible ? (
-        <div id="legend-isobars"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> 2 hPa, bold 4</div>
+        <div id="legend-isobars" class="key-note"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> 2 hPa, bold 4</div>
       ) : null}
       {!props.overlay ? (
         <div id="legend-launches" class="mini-scale-block">

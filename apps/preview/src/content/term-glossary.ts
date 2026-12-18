@@ -159,7 +159,7 @@ export const TERMS = {
   },
   'grid-edge': {
     label: 'Grid edge',
-    plain: 'This spot sits near the border of a regional model, so nearby hazards outside it may be missed.',
+    plain: 'Within 15 km of a regional model border, so nearby hazards outside it may be missed.',
     group: 'Charts, models & route'
   },
   'bl-mean-wind': {
@@ -200,21 +200,25 @@ export type TermKey = keyof typeof TERMS;
 export const GROUPED_TERMS: readonly (readonly [TermGroup, readonly TermEntry[]])[] =
   TERM_GROUPS.map(group => [group, (Object.values(TERMS) as TermEntry[]).filter(entry => entry.group === group)]);
 
-export function clampTipToViewport(body: Element | null): void {
-  if (!(body instanceof HTMLElement)) return;
-  body.style.removeProperty('--tip-shift');
-  const rect = body.getBoundingClientRect();
-  if (!rect.width) return;
-  const pad = 8, vw = window.innerWidth;
-  if (rect.right > vw - pad) body.style.setProperty('--tip-shift', `${Math.round(vw - pad - rect.right)}px`);
-  else if (rect.left < pad) body.style.setProperty('--tip-shift', `${Math.round(pad - rect.left)}px`);
+export function positionTip(trigger: Element | null, body: Element | null): void {
+  if (!(trigger instanceof HTMLElement) || !(body instanceof HTMLElement)) return;
+  const r = trigger.getBoundingClientRect(), b = body.getBoundingClientRect();
+  if (!r.width && !r.height) return;
+  const pad = 8, vw = window.innerWidth, vh = window.innerHeight;
+  const x = Math.max(pad, Math.min(vw - b.width - pad, r.left));
+  const below = r.bottom + 4;
+  const y = below + b.height <= vh - pad ? below : Math.max(pad, r.top - 4 - b.height);
+  body.style.setProperty('--tip-x', `${Math.round(x)}px`);
+  body.style.setProperty('--tip-y', `${Math.round(y)}px`);
 }
 
 /** Maps a map LayerId to its glossary term key. */
-export const LAYER_TERM: Partial<Record<LayerId, TermKey>> = {
+export const LAYER_TERM = {
   'usable-lift-agl': 'dry-top', 'usable-lift-msl': 'dry-top', 'thermal-velocity': 'peak-net',
   'surface-lcl-msl': 'cloud-base', 'cape-jkg': 'cape', 'bl-convergence': 'convergence', 'bl-w': 'terrain-and-wave'
-};
+} as const satisfies Partial<Record<LayerId, TermKey>>;
+
+export type LayerTermId = keyof typeof LAYER_TERM;
 
 /** Grouped glossary section rendered inside `Help` (kept in the lazy glossary chunk). */
 export function HelpTerms() {

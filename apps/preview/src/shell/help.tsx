@@ -82,7 +82,7 @@ export function Help() {
   const [TermsSection, setTermsSection] = useState<(() => JSX.Element) | null>(null);
   useEffect(() => {
     let alive = true;
-    void loadGlossary().then(mod => { if (alive) setTermsSection(() => mod.HelpTerms); });
+    void loadGlossary().then(mod => { if (alive) setTermsSection(() => mod.HelpTerms); }, () => {});
     return () => { alive = false; };
   }, []);
   return (

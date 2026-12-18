@@ -118,7 +118,7 @@ function Inspection({ hit, pinned, onRelease, onRoute, onForecast, units, settin
     {probe ? <div class="glide-row glide-caption">
       <span>Ground <b>{formatAltitude(probe.ground, units)}</b></span>
       <b>{formatAltitude(probe.altitude, units)} MSL</b>
-      <span><TermTip term="ground-speed">GS</TermTip> <b>{speed(probe.groundSpeed, units)}</b></span>
+      <span>GS <b>{speed(probe.groundSpeed, units)}</b></span>
     </div> : <div class="glide-row glide-caption">
       {flight && minArrival > 0 ? <span>Margin <b data-low={flight.arrival < minArrival ? '' : undefined}>{difference(flight.arrival - minArrival)}</b></span>
         : <span>Ground <b>{formatAltitude(groundM, units)}</b></span>}
