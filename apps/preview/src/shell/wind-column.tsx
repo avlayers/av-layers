@@ -19,10 +19,10 @@ function Reference({ store, commands }: { store: PreviewStore; commands: Preview
   const reference = off !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference, next = reference === 'agl' ? 'msl' : 'agl';
   const drawn = store.view.overlay.value.displayed?.layer ?? null;
   const prepareLift = () => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
-  const name = (ref: 'agl' | 'msl') => ref === 'agl' ? 'above ground level' : 'above mean sea level';
+  const label = `${reference.toUpperCase()}, ${reference === 'agl' ? 'above ground level' : 'above mean sea level'}`;
   return (
-    <button type="button" class="sh-ref" aria-label={`Heights ${name(reference)}`} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
-      aria-keyshortcuts="A" disabled={controlsDisabled(store.view.forecast.value)} title={off ?? `Heights ${name(reference)}; tap for ${next.toUpperCase()} (A)`}
+    <button type="button" class="sh-ref" aria-label={label} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
+      aria-keyshortcuts="A" disabled={controlsDisabled(store.view.forecast.value)} title={off ?? `${label} (A)`}
       onPointerEnter={prepareLift} onPointerDown={prepareLift}
       onClick={() => { if (off) commands.hint(off); else commands.selectReference(next); }}>
       <span aria-hidden="true">{reference.toUpperCase()}</span>{off ? <span id="reference-off" class="sr-only">{off}</span> : null}

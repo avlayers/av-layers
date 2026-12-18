@@ -102,9 +102,9 @@
   @media (max-width: 400px) { .sh-dock-rule { margin: 0 1px; } }
   @keyframes sh-pulse { to { opacity: .35; } }
 
-  /* Wind column: Top of lift, the ladder, SFC, the switch. The pill names a rung between the ends. */
+  /* Wind column: Top of lift, the ladder, SFC, AGL or MSL, the switch. The pill names a rung between the ends. */
   /* The ladder takes the height the screen has. Its width follows the text size, so a rung's label always fits. */
-  .sh-wind { --wind-track: clamp(84px, 100dvh - 624px, 150px); --wind-width: calc(22px + 1.875rem); position: relative; }
+  .sh-wind { --wind-track: clamp(84px, 100dvh - 624px, 150px); --wind-width: calc(22px + 1.875rem); --ref-h: 44px; position: relative; }
   /* A phone's glance leaves less room: the ladder folds away and TOL, SFC and the pill remain. */
   @media (max-width: 760px) { .sh-bottom[data-place="glance"] .sh-wind { --wind-track: clamp(0px, (100dvh - 804px) * 1000, clamp(84px, 100dvh - 774px, 150px)); } }
   .sh-wind-col {
@@ -115,7 +115,7 @@
   /* A phone under 600 px tall has no room for the ends above an open place, nor one under 708 px for AGL or MSL: the switch and the pill stay. */
   @media (max-width: 760px) {
     .sh-bottom[data-place="glance"] .sh-wind-end { height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
-    .sh-bottom[data-place="glance"] .sh-ref { height: clamp(0px, (100dvh - 708px) * 1000, 44px); overflow: hidden; }
+    .sh-bottom[data-place="glance"] .sh-wind { --ref-h: clamp(0px, (100dvh - 708px) * 1000, 44px); }
   }
   .sh-wind-end { z-index: 0; font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; }
   .sh-wind-end[aria-pressed="true"] { color: var(--av-accent-on); }
@@ -140,31 +140,34 @@
   /* Under a pressed finger the thumb and its pill keep up with it. */
   .sh-wind:has(.sh-wind-track:active) :is(.sh-wind-thumb, .sh-wind-pill) { transition: none; }
   .sh-wind-pill {
-    position: absolute; right: calc(100% + 6px); bottom: calc(126px + var(--at) * (var(--wind-track) - 16px)); display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 14px; white-space: nowrap;
+    position: absolute; right: calc(100% + 6px); bottom: calc(82px + var(--ref-h) + var(--at) * (var(--wind-track) - 16px)); display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 14px; white-space: nowrap;
     transition: bottom var(--av-fast) var(--av-ease);
     background: var(--av-surface-inverse); color: var(--av-text-inverse); font-size: var(--av-type-2); font-variant-numeric: tabular-nums; box-shadow: var(--av-shadow-raised);
   }
   .sh-wind-pill[hidden] { display: none; }
-  /* AGL or MSL above the switch, in the column: the rungs read in it. It stays full strength while the wind is off: the Dry top Field reads in it too. */
-  .sh-ref { width: var(--wind-width); height: 44px; padding: 0; border: 0; box-shadow: inset 0 1px var(--av-border-subtle); background: none; color: var(--av-text-control); font: inherit; font-size: var(--av-type-1); font-weight: 750; letter-spacing: .04em; cursor: pointer; }
+  /* AGL or MSL above the switch: the unit the rungs read in, muted so it is not taken for a height. It keeps its strength while the wind is off: the Dry top Field reads in it too. `--ref-h` is 0 where it folds, and the pill follows. */
+  .sh-ref {
+    width: var(--wind-width); height: var(--ref-h); padding: 0; border: 0; overflow: hidden; box-shadow: inset 0 1px var(--av-border-subtle); background: none;
+    color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; letter-spacing: .04em; cursor: pointer;
+  }
   .sh-ref[aria-disabled="true"] { opacity: var(--av-disabled); }
   /*
    * A wide screen's charts are 840 px across. A window under 1168 px has no map left at the column's side, so the pill stands on
    * the column (`--narrow` is huge there and 0 px from 1168 px up); the ladder folds away unless the
-   * window is 804 px tall, so the stack clears the rail.
+   * window is 760 px tall, so the stack clears the rail.
    */
   @media (min-width: 761px) {
     /* Full screen may take all the width there is: the same stack. */
-    .sh-bottom[data-place="detail"]:has(.sh-place[data-full]) .sh-wind { --narrow: 100000px; --wind-track: clamp(0px, (100dvh - 804px) * 1000, clamp(84px, 100dvh - 624px, 150px)); }
+    .sh-bottom[data-place="detail"]:has(.sh-place[data-full]) .sh-wind { --narrow: 100000px; --wind-track: clamp(0px, (100dvh - 760px) * 1000, clamp(84px, 100dvh - 624px, 150px)); }
     .sh-bottom[data-place="detail"] .sh-wind {
       --narrow: max(0px, (1168px - 100vw) * 1000);
-      --wind-track: clamp(0px, max((100dvh - 804px) * 1000, (100vw - 1168px) * 1000), clamp(84px, 100dvh - 624px, 150px));
+      --wind-track: clamp(0px, max((100dvh - 760px) * 1000, (100vw - 1168px) * 1000), clamp(84px, 100dvh - 624px, 150px));
     }
-    /* Under 644 px of height that stack reaches the Help button, which steps aside; `?` still opens Help. */
-    .app:has(.sh-bottom[data-place="detail"]) .help-button { max-height: clamp(0px, (100dvh - 644px) * 1000, 44px); overflow: hidden; }
+    /* Under 600 px of height that stack reaches the Help button, which steps aside; `?` still opens Help. */
+    .app:has(.sh-bottom[data-place="detail"]) .help-button { max-height: clamp(0px, (100dvh - 600px) * 1000, 44px); overflow: hidden; }
     .sh-bottom[data-place="detail"] .sh-wind-pill {
       right: max(0px, calc(100% + 6px) - var(--narrow));
-      bottom: max(calc(126px + var(--at) * (var(--wind-track) - 16px)), min(calc(100% + 6px), var(--narrow)));
+      bottom: max(calc(82px + var(--ref-h) + var(--at) * (var(--wind-track) - 16px)), min(calc(100% + 6px), var(--narrow)));
     }
   }
   /*
@@ -182,12 +185,10 @@
   /* A short screen folds the ladder away; the pill stays beside the column and still names a rung. */
   @media (max-height: 560px) { .sh-wind { --wind-track: 16px; } .sh-wind-track { display: none; } .sh-wind:not([data-open]) .sh-wind-more { height: 32px; } .map-zoom { display: none; } }
   /* Under 380 px AGL or MSL folds too, so the column clears the search button; `A` and the place's height read-out still swap it. */
-  @media (max-height: 560px) and (orientation: landscape) { .sh-ref { height: clamp(0px, (100dvh - 380px) * 1000, 44px); overflow: hidden; } }
-  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone. Three times the attribute: over every rule that folds it. */
-  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(60px, 100dvh - 594px, 110px); }
+  @media (max-height: 560px) and (orientation: landscape) { .sh-wind { --ref-h: clamp(0px, (100dvh - 380px) * 1000, 44px); } }
+  /* Open, the ladder stands over the map at a height that clears the right column on the shortest phone, and AGL or MSL steps aside. Three times the attribute: over every rule that folds it. */
+  .app .sh-bottom .sh-wind[data-open][data-open][data-open] { z-index: 2; --wind-track: clamp(60px, 100dvh - 594px, 110px); --ref-h: 0px; }
   .app .sh-bottom .sh-wind[data-open] .sh-wind-end { height: 44px; }
-  /* Open, it is for choosing a height: AGL or MSL steps aside, so the ladder clears the right column. */
-  .app .sh-bottom .sh-wind[data-open] .sh-ref { height: 0; overflow: hidden; }
   .app .sh-bottom .sh-wind[data-open] .sh-wind-track { display: block; }
 
   /* Place sheet: the glance, then the charts, one surface. */
