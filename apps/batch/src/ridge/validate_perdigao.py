@@ -145,10 +145,10 @@ class Model:
         i = int(np.argmin(np.abs(HEIGHTS - agl)))
         return u * planes[2 * i][int(r), int(c)] + v * planes[2 * i + 1][int(r), int(c)]
 
-    def coded_w(self, x, agl, u, v):
-        """Shipped planes: bilinear in each plane at its own resolution, linear between plane heights."""
+    def coded_w(self, x, u, v):
+        """The shipped 50 m planes as the client reads them: bilinear at the plane's own resolution."""
         tx, ty, r, c = self.px[x]
-        p = self.coded[(tx, ty)]["planes"]
+        plane_e, plane_n = self.coded[(tx, ty)]["planes"]
 
         def sample(plane):
             f = plane.shape[0] / ridge.SIZE
@@ -159,12 +159,7 @@ class Model:
             return ((1 - a) * (1 - b) * plane[r0, c0] + (1 - a) * b * plane[r0, c0 + 1]
                     + a * (1 - b) * plane[r0 + 1, c0] + a * b * plane[r0 + 1, c0 + 1])
 
-        hs = ridge.HEIGHTS_M
-        i = 0 if agl < hs[1] else 1
-        k = np.clip((agl - hs[i]) / (hs[i + 1] - hs[i]), 0, 1)
-        e = (1 - k) * sample(p[2 * i]) + k * sample(p[2 * i + 2])
-        n = (1 - k) * sample(p[2 * i + 1]) + k * sample(p[2 * i + 3])
-        return u * e + v * n
+        return u * sample(plane_e) + v * sample(plane_n)
 
 
 def stats(rows):
@@ -178,8 +173,9 @@ def stats(rows):
     per_day = np.array([np.mean(v) for v in day_err.values()])
     return {
         "windows": len(windows), "days": len(per_day), "pairs": len(rows), "verified": len(windows) >= MIN_SAMPLES,
-        "mae_mps": float(np.mean(np.abs(err))), "mae_coded_mps": float(np.mean(np.abs(co - obs))),
-        "coded_minus_float_mps": float(np.mean(np.abs(co - fl))),
+        "mae_mps": float(np.mean(np.abs(err))),
+        # Shipped 50 m planes against the float response at 50 m, at the same cell and wind
+        "coded_minus_float_50m_mps": float(np.mean(np.abs(co))),
         # Noise of a box mean; the scored box median runs close to it on these data
         "noise_floor_mae_mps": float(np.mean(noise) * math.sqrt(2 / math.pi)),
         "rmse_mps": float(np.sqrt(np.mean(err ** 2))),
@@ -281,7 +277,7 @@ def main():
                             band = next(b for b, (lo, hi) in BANDS.items() if lo <= hb < hi)
                             key = (slope, band, stability(dtheta, speed), speed_bin(speed))
                             pairs.setdefault(key, []).append((s, obs, model.float_w(xc, agl, u, v),
-                                                              model.coded_w(xc, agl, u, v), noise, speed))
+                                                              model.coded_w(xc, u, v) - model.float_w(xc, 50.0, u, v), noise, speed))
     report = {"tower": TOWER, "facing": FACING, "speedup_terms": terms, "crest_wind": args.crest_wind,
               "w_cap": args.w_cap if math.isfinite(args.w_cap) else None, "mean": args.mean,
               "days": len({int(r[0] // 86400) for rows in pairs.values() for r in rows}),

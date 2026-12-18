@@ -10,7 +10,7 @@ uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.
   python apps/batch/src/ridge/ridge.py tile --lat 38.75 --lon -78.6 --out massanutten.ridge
 ```
 
-- [ridge.py](ridge.py): window read, response, relief, the file format (`AVRG` format 1, `ridge-v1`).
+- [ridge.py](ridge.py): window read, response, relief, the file format (`AVRG` format 2, `ridge-v2`).
 - [report.py](report.py): fixtures, real-terrain seam checks, encoding comparison, and the stratified global estimate.
   Rerun it whenever the terrain pin changes.
 - [test_ridge.py](test_ridge.py): synthetic checks and the [golden tile](golden.ridge) the client's decoder test
@@ -19,11 +19,11 @@ uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.
 ## File format
 
 A 64-byte little-endian header (`ridge.HEADER`), then one deflate-raw stream (`DecompressionStream('deflate-raw')`
-in a worker). The stream holds seven planes in order, each row-major at its own size: E50 and N50 at 512², E150 and
-N150 at 256², E300, N300 and relief at 128². A coarser plane's pixel is the block mean of the full-resolution pixels
-it covers. Each byte is an int8 code minus the prediction left + up − upper-left (wrapping mod 256; outside the plane
+in a worker). The stream holds four planes in order, each row-major at its own size: E50 and N50 at 512², relief at
+128² and RIX at 32². A coarser plane's pixel is the block mean of the full-resolution pixels it covers. Each byte is an int8 code minus the prediction left + up − upper-left (wrapping mod 256; outside the plane
 reads 0), inverted by `ridge._unpredict`. A `w/U` code is `round(w/U ÷ 0.01)`; relief is the uint8 code of
-`ridge.decode_relief` (2 m steps to 254 m, then 16 m). A wind blowing *toward* (u, v) gives `w = u·E + v·N`.
+`ridge.decode_relief` (2 m steps to 254 m, then 16 m); RIX is the uint8 `round(share × 255)` of ground within
+3,500 m steeper than 0.3 (both in the header). A wind blowing *toward* (u, v) gives `w = u·E + v·N`.
 [golden.json](golden.json) gives samples at each plane's own (row, col).
 
 ## Physics check (Perdigão)

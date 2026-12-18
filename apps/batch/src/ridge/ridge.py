@@ -21,14 +21,14 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 from scipy import fft as sfft
-from scipy.ndimage import gaussian_filter, maximum_filter, minimum_filter, zoom
+from scipy.ndimage import convolve, gaussian_filter, maximum_filter, minimum_filter, zoom
 
-METHOD = b"ridge-v1"
-FORMAT = 1
+METHOD = b"ridge-v2"
+FORMAT = 2
 MAGIC = b"AVRG"
 SIZE = 512
 ZOOM = 10
-HEIGHTS_M = (50.0, 150.0, 300.0)
+HEIGHTS_M = (50.0,)  # Perdigão could not confirm 150 or 300 m, so format 2 drops them
 W_STEP = 0.01  # w/U per int8 step
 RELIEF_RADIUS_M = 3000.0
 RELIEF_MIN_M = 30.0
@@ -36,12 +36,15 @@ RELIEF_FINE_M, RELIEF_KNEE_M, RELIEF_COARSE_M = 2, 254, 16
 HALO_M, TAPER_M = 40000.0, 4000.0
 BACKGROUND_SIGMA_M = 12000.0  # removed Gaussian background: ridges 10 km wide keep 96% of their peak, 16 km 88%
 BLOCK = 8  # background grid, aligned to the global pixel grid so every window agrees
-PLANE_SIDES = (SIZE, SIZE, SIZE // 2, SIZE // 2, SIZE // 4, SIZE // 4, SIZE // 4)  # E50 N50 E150 N150 E300 N300 relief
+# Steepness (area RIX): share of ground within RIX_RADIUS_M steeper than RIX_SLOPE, the wind-energy ruggedness index; the
+# client scales lift by it (owner decision 7).
+RIX_RADIUS_M, RIX_SLOPE = 3500.0, 0.3
+PLANE_SIDES = (SIZE, SIZE, SIZE // 4, SIZE // 16)  # E50 N50 relief RIX
 MAX_LAT = 70.0
 EARTH_M = 2 * math.pi * 6378137.0
-HEADER = struct.Struct("<4sB8s4sBHHBHHHH")  # 31 bytes, padded to 64
+HEADER = struct.Struct("<4sB8s4sBHHBHHHHHH")  # 35 bytes, padded to 64
 HEADER_BYTES = 64
-PLANES = 7
+PLANES = 4
 WORKERS = -1  # FFT threads; report.py sets 1 to time one core
 
 
@@ -125,6 +128,25 @@ def relief(h, cell, halo):
     return (maximum_filter(h, size=side) - minimum_filter(h, size=side))[crop, crop]
 
 
+def rix(h, cell, halo):
+    """Area RIX over the tile: the steep share of ground within RIX_RADIUS_M, from slopes on the global BLOCK grid so
+    neighbouring windows agree. Returns the share at SIZE / BLOCK per side."""
+    gy, gx = np.gradient(h, cell)
+    size = h.shape[0]
+    steep = (np.hypot(gx, gy) > RIX_SLOPE).reshape(size // BLOCK, BLOCK, size // BLOCK, BLOCK).mean(axis=(1, 3))
+    r = RIX_RADIUS_M / (cell * BLOCK)
+    n = int(math.ceil(r))
+    yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
+    disk = np.clip(r + 0.5 - np.hypot(yy, xx), 0, 1)  # soft edge: adjacent tile rows differ slightly in cell size
+    share = convolve(steep, disk / disk.sum(), mode="nearest")
+    crop = slice(halo // BLOCK, (halo + SIZE) // BLOCK)
+    return share[crop, crop]
+
+
+def encode_rix(share):
+    return np.clip(np.round(np.asarray(share) * 255), 0, 255).astype(np.uint8)
+
+
 def encode_relief(r):
     r = np.asarray(r, np.float64)
     fine = np.round(r / RELIEF_FINE_M)
@@ -151,21 +173,23 @@ def _unpredict(d):
     return out[1:, 1:].astype(np.uint8).view(np.int8)
 
 
-def encode_tile(z, x, y, pin, planes, relief_m):
-    """64-byte header, then one deflate-raw stream: each plane at PLANE_SIDES as int8 w/U steps (relief: its uint8
-    code), gradient-predicted."""
+def encode_tile(z, x, y, pin, planes, relief_m, rix_share):
+    """64-byte header, then one deflate-raw stream: E50 and N50 as int8 w/U steps, relief as its uint8 code and RIX as
+    share × 255, each at PLANE_SIDES and gradient-predicted."""
     header = HEADER.pack(MAGIC, FORMAT, METHOD, bytes.fromhex(pin[:8]), z, x, y, PLANES, round(W_STEP * 10000),
-                         RELIEF_FINE_M, RELIEF_KNEE_M, RELIEF_COARSE_M).ljust(HEADER_BYTES, b"\0")
+                         RELIEF_FINE_M, RELIEF_KNEE_M, RELIEF_COARSE_M, round(RIX_RADIUS_M),
+                         round(RIX_SLOPE * 1000)).ljust(HEADER_BYTES, b"\0")
     coded = [np.clip(np.round(shrink(p, side) / W_STEP), -127, 127).astype(np.int8)
-             for p, side in zip(planes, PLANE_SIDES)]
-    coded.append(encode_relief(shrink(relief_m, PLANE_SIDES[-1])).view(np.int8))
+             for p, side in zip(planes, PLANE_SIDES[:2])]
+    coded.append(encode_relief(shrink(relief_m, PLANE_SIDES[2])).view(np.int8))
+    coded.append(encode_rix(shrink(rix_share, PLANE_SIDES[3])).view(np.int8))
     c = zlib.compressobj(9, zlib.DEFLATED, -15)
     return header + c.compress(b"".join(_predict(p).tobytes() for p in coded)) + c.flush()
 
 
 def decode_tile(data, full=False):
-    """Header fields, planes and relief in metres; `full` upsamples every plane to SIZE² (nearest) as one array."""
-    magic, fmt, method, pin, z, x, y, count, step, fine, knee, coarse = HEADER.unpack_from(data)
+    """Header fields, w/U planes, relief in metres and RIX share; `full` upsamples each to SIZE² (nearest)."""
+    magic, fmt, method, pin, z, x, y, count, step, fine, knee, coarse, radius, slope = HEADER.unpack_from(data)
     if magic != MAGIC or fmt != FORMAT or count != PLANES:
         raise ValueError("Not a ridge tile")
     raw, at, coded = zlib.decompress(data[HEADER_BYTES:], -15), 0, []
@@ -174,11 +198,13 @@ def decode_tile(data, full=False):
     for side in PLANE_SIDES:
         coded.append(_unpredict(np.frombuffer(raw, np.int8, side * side, at).reshape(side, side)))
         at += side * side
-    w = [c.astype(np.float32) * (step / 10000) for c in coded[:-1]]
-    relief_m = decode_relief(coded[-1].view(np.uint8))
+    w = [c.astype(np.float32) * (step / 10000) for c in coded[:2]]
+    relief_m = decode_relief(coded[2].view(np.uint8))
+    share = coded[3].view(np.uint8).astype(np.float32) / 255
     if full:
-        w, relief_m = np.stack([_upsample(p) for p in w]), _upsample(relief_m)
-    return {"method": method.decode(), "pin": pin.hex(), "z": z, "x": x, "y": y, "planes": w, "relief": relief_m}
+        w, relief_m, share = np.stack([_upsample(p) for p in w]), _upsample(relief_m), _upsample(share)
+    return {"method": method.decode(), "pin": pin.hex(), "z": z, "x": x, "y": y, "planes": w, "relief": relief_m,
+            "rix": share, "rix_radius_m": radius, "rix_slope": slope / 1000}
 
 
 def _upsample(plane):
@@ -202,11 +228,12 @@ def build_tile(fetch, z, x, y, pin):
     if rel.max() < RELIEF_MIN_M:
         return None, {**stats, "state": "flat"}
     planes = response(h, cell, halo)
+    steep = rix(h, cell, halo)
     t3 = time.perf_counter()
-    data = encode_tile(z, x, y, pin, planes, rel)
+    data = encode_tile(z, x, y, pin, planes, rel, steep)
     stats["seconds"].update(response=t3 - t2, encode=time.perf_counter() - t3)
     sat = sum(int((np.abs(p) >= 1.27).sum()) for p in planes) / (len(planes) * SIZE * SIZE)
-    return data, {**stats, "state": "stored", "bytes": len(data), "saturated_share": sat}
+    return data, {**stats, "state": "stored", "bytes": len(data), "saturated_share": sat, "max_rix": float(steep.max())}
 
 
 def terrarium(data):

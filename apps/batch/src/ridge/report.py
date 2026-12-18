@@ -4,7 +4,6 @@ uv run --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmt
 """
 
 import argparse
-import io
 import json
 import math
 import random
@@ -67,7 +66,7 @@ def render(src, x, y, tile, direction, path):
     u, v = wind(direction)
     p = tile["planes"]
     net = u * p[0] + v * p[1] - SINK_MPS
-    lee = (u * p[2] + v * p[3]) <= -0.15 * WIND_MPS
+    lee = (u * p[0] + v * p[1]) <= -0.15 * WIND_MPS
     a = np.clip(net / 3, 0, 1)[..., None]
     img = np.where((net > 0)[..., None] & (tile["relief"] >= ridge.RELIEF_MIN_M)[..., None],
                    img * (1 - 0.8 * a) + np.array([230, 60, 20]) * 0.8 * a, img)
@@ -76,20 +75,6 @@ def render(src, x, y, tile, direction, path):
     Image.fromarray(img.astype(np.uint8)).save(path)
     return {"net_climb_max_mps": float(net.max()), "net_climb_area_share": float((net > 0).mean()),
             "lee_share": float(lee.mean())}
-
-
-def webp_bytes(data):
-    """The same codes as three lossless WebP RGB images (E50 N50 | E150 N150 | E300 N300 relief), for the record."""
-    t = ridge.decode_tile(data)
-    codes = [(np.round(p / ridge.W_STEP) + 128).astype(np.uint8) for p in t["planes"]] + [ridge.encode_relief(t["relief"])]
-    total = 0
-    for group in ((0, 1), (2, 3), (4, 5, 6)):
-        channels = [codes[i] for i in group]
-        channels += [np.full_like(channels[0], 128)] * (3 - len(channels))
-        buf = io.BytesIO()
-        Image.fromarray(np.stack(channels, -1), "RGB").save(buf, "WEBP", lossless=True, quality=50, method=4, exact=True)
-        total += buf.tell()
-    return total
 
 
 def directional_peak(src, z, x, y):
@@ -129,7 +114,7 @@ def fixtures(src, out):
         if data:
             tile = ridge.decode_tile(data, full=True)
             area = (SIZE * stats["cell_m"] / 1000) ** 2
-            row.update(kb_per_km2=len(data) / 1024 / area, webp_bytes=webp_bytes(data),
+            row.update(kb_per_km2=len(data) / 1024 / area,
                        phone_view_mb=PHONE_VIEW_TILES * len(data) / 1e6,
                        phone_view_decoded_mb=PHONE_VIEW_TILES * DECODED_BYTES / 1e6,
                        share_above_0_6=float(np.mean(np.hypot(tile["planes"][0], tile["planes"][1]) > 0.6)),

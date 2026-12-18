@@ -42,9 +42,10 @@ class RidgeTest(unittest.TestCase):
         fetch = source(agnesi(h0, a, center, cell))
         halo = ridge.halo_px(cell)
         h, _ = ridge.window(fetch, ridge.ZOOM, x, y, halo)
-        planes = ridge.response(h, cell, halo)
+        heights = (50.0, 150.0, 300.0)  # the method at several heights, though tiles keep only 50 m
+        planes = ridge.response(h, cell, halo, heights=heights)
         xm = (np.arange(SIZE) - SIZE / 2) * cell
-        for i, z in enumerate(ridge.HEIGHTS_M):
+        for i, z in enumerate(heights):
             b = a + z  # w/U = d/dx [h0 a b / (x² + b²)]
             exact = -2 * h0 * a * b * xm / (xm ** 2 + b ** 2) ** 2
             got = planes[2 * i][SIZE // 2]
@@ -110,6 +111,7 @@ class RidgeTest(unittest.TestCase):
             self.assertLessEqual(np.quantile(diff, 0.999), 1.0, lat)
             self.assertLessEqual(diff.max(), 2.0, lat)
             ra, rb = base["relief"][:half, :half], nxt["relief"][half:, half:]
+            self.assertLessEqual(np.abs(base["rix"][:half, :half] - nxt["rix"][half:, half:]).max(), 2 / 255 + 1e-6, lat)
             slope = 900 / 9500 + 600 / 6000 + 400 / 3800 + 350 * 3 / 2500 + 120 / 700  # steepest slope of the field, m per m
             self.assertLessEqual(np.abs(ra - rb).max(), max(16, 2 * slope * cell), lat)  # 16 m: one relief step above 254 m
 
@@ -131,11 +133,16 @@ class RidgeTest(unittest.TestCase):
         back = ridge.decode_relief(ridge.encode_relief(r))
         self.assertTrue(np.all(np.abs(back - np.minimum(r, 2286)) <= 8))
         self.assertTrue(np.all(np.abs(back[:5] - r[:5]) <= 1))
-        planes = [np.full((SIZE, SIZE), v, np.float32) for v in (0.5, -0.5, 1.5, -2, 0.004, 0.006)]
-        tile = ridge.decode_tile(full=True, data=ridge.encode_tile(10, 5, 6, PIN, planes, np.full((SIZE, SIZE), 100.0)))
-        self.assertEqual((tile["method"], tile["pin"], tile["z"], tile["x"], tile["y"]), ("ridge-v1", PIN, 10, 5, 6))
-        np.testing.assert_allclose(tile["planes"][:, 0, 0], [0.5, -0.5, 1.27, -1.27, 0.0, 0.01], atol=1e-6)
-        self.assertEqual(tile["relief"][0, 0], 100)
+        for e, n in ((0.5, -0.5), (1.5, -2), (0.004, 0.006)):
+            planes = [np.full((SIZE, SIZE), v, np.float32) for v in (e, n)]
+            data = ridge.encode_tile(10, 5, 6, PIN, planes, np.full((SIZE, SIZE), 100.0), np.full((64, 64), 0.4))
+            tile = ridge.decode_tile(data, full=True)
+            self.assertEqual((tile["method"], tile["pin"], tile["z"], tile["x"], tile["y"]), ("ridge-v2", PIN, 10, 5, 6))
+            np.testing.assert_allclose(tile["planes"][:, 0, 0], np.clip(np.round(np.array([e, n]) / W_STEP), -127, 127) * W_STEP,
+                                       atol=1e-6)
+            self.assertEqual(tile["relief"][0, 0], 100)
+            self.assertAlmostEqual(float(tile["rix"][0, 0]), 102 / 255, places=6)
+            self.assertEqual((tile["rix_radius_m"], tile["rix_slope"]), (3500, 0.3))
 
     def test_golden_tile(self):
         """Samples sit at each plane's own resolution (row, col), so a decoder never needs to upsample to pass."""
@@ -143,21 +150,20 @@ class RidgeTest(unittest.TestCase):
         tile = ridge.decode_tile(golden.read_bytes())
         expect = __import__("json").loads(golden.with_suffix(".json").read_text())
         self.assertEqual((tile["pin"], tile["z"], tile["x"], tile["y"]), (expect["pin"], expect["z"], expect["x"], expect["y"]))
-        native = tile["planes"] + [tile["relief"]]
+        native = tile["planes"] + [tile["relief"], tile["rix"]]
         for name, (i, r, c, value) in expect["samples"].items():
             self.assertNotEqual(value, 0, name)
             self.assertAlmostEqual(float(native[i][r, c]), value, delta=1e-4, msg=name)
 
 
 def golden_field(cell, x, y):
-    """An oblique elliptic hill: every plane nonzero and distinct."""
+    """An oblique elliptic hill, steep enough for RIX: every plane nonzero and distinct."""
     c = (x * SIZE + 300, y * SIZE + 200)
-    return lambda X, Y: 400 * np.exp(-((((X - c[0]) + 0.5 * (Y - c[1])) * cell) ** 2 / 2.4e6
+    return lambda X, Y: 900 * np.exp(-((((X - c[0]) + 0.5 * (Y - c[1])) * cell) ** 2 / 2.4e6
                                        + ((Y - c[1]) * cell) ** 2 / 9e6))
 
 
-GOLDEN_SAMPLES = {"E50": (0, 200, 270), "N50": (1, 230, 300), "E150": (2, 100, 140), "N150": (3, 110, 150),
-                  "E300": (4, 50, 70), "N300": (5, 55, 75), "relief": (6, 50, 75)}
+GOLDEN_SAMPLES = {"E50": (0, 200, 270), "N50": (1, 230, 300), "relief": (2, 50, 75), "rix": (3, 12, 18)}
 
 
 def write_golden():
@@ -170,7 +176,7 @@ def write_golden():
     golden = Path(__file__).with_name("golden.ridge")
     golden.write_bytes(data)
     tile = ridge.decode_tile(data)
-    native = tile["planes"] + [tile["relief"]]
+    native = tile["planes"] + [tile["relief"], tile["rix"]]
     samples = {name: [i, r, c, round(float(native[i][r, c]), 4)] for name, (i, r, c) in GOLDEN_SAMPLES.items()}
     golden.with_suffix(".json").write_text(json.dumps({"pin": PIN, "z": 10, "x": x, "y": y,
                                                        "samples": samples}, indent=1) + "\n")

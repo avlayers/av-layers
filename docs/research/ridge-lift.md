@@ -78,13 +78,14 @@ Research behind the cheap methods:
 **Terrain response tiles (built once).** [`apps/batch/src/ridge`](../../apps/batch/src/ridge/README.md)
 reads Mapterhorn terrain at zoom 10 in 512 px tiles (54 m at 45° latitude),
 pinned by the `planet.pmtiles` ETag, with a 40 km halo, and computes rising air
-for a 1 m/s east and a 1 m/s north wind at 50, 150 and 300 m above the ground.
+for a 1 m/s east and a 1 m/s north wind at 50 m above the ground (format 2;
+format 1 also carried 150 and 300 m, which Perdigão could not confirm).
 A 12 km Gaussian background is removed first, so neighbouring tilings agree
 within one 0.01 step; a ridge 10 km wide keeps 96% of its peak and one 16 km
-wide 88%, so broad massifs and long escarpments read slightly weak. The 150
-and 300 m planes ship at half and quarter resolution, which their height
-already smooths, with a relief plane (max − min over a 6 km square), in one
-deflate file per tile; flat tiles are not stored. Latitudes beyond 70° read
+wide 88%, so broad massifs and long escarpments read slightly weak. A relief
+plane (max − min over a 6 km square) and a steepness plane (area RIX: the
+share of ground within 3.5 km steeper than 0.3, at 1 km pixels) ship beside
+it, in one deflate file per tile; flat tiles are not stored. Latitudes beyond 70° read
 unknown. The response is linear in wind only for neutral air with locally
 uniform wind; that approximation is what validation tests. Slope saturation
 (cliffs) and EVVE's upwind sheltering stay only if validation shows they help.
@@ -195,6 +196,10 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
   Xeon) plus reads. R2 storage is $0.42 a month at $0.015 per GB-month
   ($0.52 at 2027's $0.0185). The hours include terrain decode for tiles the
   report's cache dropped, so they err high. No sampled window had a missing tile beside land.
+- **Format 2** (2026-12-18): 50 m planes, relief and RIX only. KB/km²:
+  Massanutten 0.22, Forclaz 0.32, Dunstable 0.20, Torrey 0.13, Pilat 0.07,
+  about a fifth under format 1, so the global estimate drops to about 23 GB.
+  RIX across a half-tile seam agrees within 2 of 255 steps.
 - **Sea.** Mapterhorn carries no bathymetry: the Torrey Pines and Pilat
   windows bottom out at −1 and −2 m, and open-ocean tiles are absent.
 - **Licences.** All 151 sources in Mapterhorn's
@@ -280,8 +285,10 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   against 0.08 at 50 to 150 m, 0.16 ± 0.10 against 0.07 at 150 to 300 m);
   unstable air reads 1.6 bars high at 50 to 150 m. A small upward lidar
   offset is not ruled out, and would make the windward overstatement larger.
-- **Shipped planes against the float response:** mean absolute difference at
-  most 0.11 m/s.
+- **Shipped planes against the float response** (format 2's 50 m planes,
+  read bilinearly as the client will): mean absolute difference 0.03 to
+  0.06 m/s on the faces, up to 0.2 m/s straight over the crest, where w
+  changes sign within a cell.
 - The dataset report says both lidars sat on ridge tops; the files' own
   attributes and the uncertainty pattern put lidar 2 in the valley, 411 m
   from lidar 1, which this scoring follows. Towers projected on the plane
@@ -348,12 +355,14 @@ Decided by the owner on 2026-12-17:
    about twice the lift: "why dont we fix it so its not over stated?", then
    "is this the best way to do it?". A flat ×0.5 would halve gentle hills
    where the model is likely close, so the client scales rising air by
-   f = exp(−4 × RIX), RIX being the share of terrain within 3.5 km steeper
-   than 0.3 (the wind-energy ruggedness index), stored as a tile plane. f is
-   about 1 on gentle hills and 0.53 at Perdigão's face; above RIX 0.25 (most
-   of the high Alps) the Field reads not modelled. k = 4 rests on one site
-   (its error bars allow 1.6 to 7.5) and pilot truth retunes it without a
-   rebuild. Gentle terrain therefore draws stronger than the flat ×0.5 would,
+   f = exp(−2 × RIX), RIX being the share of ground within 3.5 km steeper
+   than 0.3 (an area form of the wind-energy ruggedness index), stored as a
+   tile plane. f is about 1 on gentle hills (Dunstable 0.02, Pilat 0.01,
+   Askervein 0.03, Torrey 0.06, Massanutten 0.13) and 0.53 at Perdigão's
+   face (0.31); above RIX 0.45 the Field reads not modelled (Forclaz 0.64,
+   Monte Grappa 0.58; Planfait 0.41 and Blencathra 0.38 still draw). k = 2
+   rests on one site (its error bars allow 0.8 to 3.8) and pilot truth
+   retunes it without a rebuild. Gentle terrain therefore draws stronger than the flat ×0.5 would,
    with no w measured there. Step 2 plan:
    /mnt/project-files/ridge-lift/step2/plan.md (5 review rounds).
 
