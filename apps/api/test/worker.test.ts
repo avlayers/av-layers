@@ -357,6 +357,21 @@ describe('read-only worker', () => {
     expect(paths[webp]!.get.responses['200']!.content?.['image/webp']).toBeDefined();
     expect(sample.responses['429']).toBeDefined();
   });
+  it('serves immutable ridge tiles and manifests by build, and refuses unknown builds or addresses', async () => {
+    const build = 'ridge-v2-fa356a37-20261218T2316Z', bytes = new Uint8Array([65, 86, 82, 71, 2]);
+    bucket.objects.set(`terrain/ridge/${build}/manifest.bin`, bytes);
+    bucket.objects.set(`terrain/ridge/${build}/10/123/456.ridge`, bytes);
+    for (const path of [`/v1/terrain/ridge/${build}/manifest`, `/v1/terrain/ridge/${build}/10/123/456`]) {
+      const ok = await call(path);
+      expect(ok.status, path).toBe(200);
+      expect(new Uint8Array(await ok.arrayBuffer())).toEqual(bytes);
+      expect(ok.headers.get('content-type')).toBe('application/octet-stream');
+      expect(ok.headers.get('cache-control')).toContain('immutable');
+    }
+    for (const missing of [`${build}/10/123/457`, 'ridge-v2-00000000-20261218T2316Z/manifest', 'latest/manifest']) expect((await call(`/v1/terrain/ridge/${missing}`)).status, missing).toBe(404);
+    for (const bad of ['11/1/1', '10/1024/0', '10/01/0', '10/-1/0', '10/1/x']) expect((await call(`/v1/terrain/ridge/${build}/${bad}`)).status, bad).toBe(400);
+  });
+
   it('links verified provenance from latest and build metadata without changing stored manifests', async () => {
     const pub = publication(primary), receipt = installedSidecar(pub), url = `https://api.example${provenancePath()}`;
     const latest = await (await call('/v1/models/gfs/latest?expand=manifest')).json();
