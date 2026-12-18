@@ -139,9 +139,18 @@ advance. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
 same tiles serve the pin, so map and card agree. No knots.
 
 **Stability.** Stable inland hours missed on Perdigão (no lift where the
-model put 0.29 × the wind, whatever the Froude number), so a stability field
-is a ship requirement. Step 2's plan sets the rule; coastal stable onshore
-flow stays drawn until pilot truth says otherwise.
+model put 0.29 × the wind, whatever the Froude number), so the Field hatches
+stable air. The batch classes each forecast cell's potential temperature rise
+from 2 m to the native level nearest 100 m (scaled to 98 m) as up to 0.5 K,
+0.5 to 1 K, or above 1 K, two spare bits on the Cloud base field
+(`STABLE_SHIFT` in [wind-data.ts](../../packages/contracts/src/wind-data.ts)).
+Above 1 K hatches at any wind Ridge draws; 0.5 to 1 K hatches up to 7 m/s at
+50 m, where the bulk Richardson number at 0.75 K is 0.05, the 5th percentile
+of Perdigão's stable windows (U 4 to 7.4 m/s). A sea cell takes the lesser of
+its own rise and its nearest land's, so a coast draws when either side mixes;
+otherwise coastal stable onshore flow is hatched until pilot truth says
+otherwise. Model nights are often too well mixed, and isobaric levels up to
+400 m thin a shallow inversion: both make the hatch under-fire.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
 summed: Convergence shows model-resolved lift through the boundary layer, Ridge
