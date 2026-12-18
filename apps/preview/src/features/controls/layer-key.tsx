@@ -12,6 +12,7 @@ import { controlsDisabled } from '../forecast/forecast-model';
 import { HAZARD_RED, HAZARD_RIM, LAUNCH_GREEN, UNKNOWN_RING } from '../sites/launch-fit';
 import { fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
+import { TermTip } from '../../ui/term-tip';
 
 interface KeyProps {
   readonly build: PinnedBuild | null;
@@ -45,10 +46,11 @@ interface ResolvedKeyProps extends KeyProps {
   readonly model: LegendModel | null;
 }
 
-function ScaleStops(props: { model: LegendModel }) {
+function ScaleStops(props: { model: LegendModel; layer: LayerId | null }) {
+  const title = props.layer && props.layer !== 'star-rating' ? <TermTip term={props.layer}>{props.model.title}</TermTip> : props.model.title;
   return (
     <div>
-      <p class="key-title">{props.model.title}</p>
+      <div class="key-title">{title}</div>
       <div class="key-ramp" data-banded={props.model.banded ? '' : undefined}>
         {props.model.stops.map((stop, index) => (
           <div key={index} class="key-stop">
@@ -61,7 +63,10 @@ function ScaleStops(props: { model: LegendModel }) {
         <p class="key-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
       ) : null}
       {props.model.marks ? (
-        <p class="key-veil">{props.model.marks.map(mark => <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{mark.label}</span>)}</p>
+        <div class="key-veil">{props.model.marks.map(mark => {
+          const term = mark.label === 'spreads out' ? 'spreads-out' : mark.label === 'base near hilltops' ? 'base-near-hilltops' : undefined;
+          return <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{term ? <TermTip term={term}>{mark.label}</TermTip> : mark.label}</span>;
+        })}</div>
       ) : null}
     </div>
   );
@@ -128,15 +133,15 @@ function LayerKeyBody(props: ResolvedKeyProps) {
           </label>
           {props.model ? (
             <div class="key-scale">
-              <ScaleStops model={props.model} />
+              <ScaleStops model={props.model} layer={props.layer} />
             </div>
           ) : null}
           {/* Ascent only belongs to the up/down field, the only layer that draws sink. */}
           {props.model?.ascentOnly !== undefined ? (
-            <label id="ascent-only" class="key-row">
-              <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-              <span>Ascent only</span>
-            </label>
+            <div id="ascent-only" class="key-row">
+              <input type="checkbox" aria-label="Ascent only" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
+              <TermTip term="ascent-only">Ascent only</TermTip>
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -150,7 +155,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
       ) : null}
       {props.linesNote ? (
         <div id="legend-convergence-lines" class="mini-scale-block">
-          <p class="mini-scale-label">Convergence lines</p>
+          <div class="mini-scale-label"><TermTip term="convergence">Convergence lines</TermTip></div>
           <p>{props.linesNote}</p>
           {props.onShowConvergence ? <button id="show-convergence-field" type="button" class="key-action" disabled={props.disabled} onClick={props.onShowConvergence}>Show Convergence</button> : null}
         </div>
@@ -166,7 +171,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
               {cloudStops.map(stop => <i key={stop.label} style={{ '--swatch-bg': stop.color }} />)}
             </span>
           </div>
-          <p class="mini-scale-label">Total cover</p>
+          <div class="mini-scale-label"><TermTip term="bkn-ovc">Total cover</TermTip></div>
           <div class="mini-scale-row">
             <span class="mini-chip"><ContourChip tier="broken" color={contours.brokenColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.broken}% BKN</span>
             <span class="mini-chip"><ContourChip tier="overcast" color={contours.overcastColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.overcast}% OVC</span>
@@ -175,7 +180,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
       ) : null}
       {props.rainVisible ? (
         <div class="mini-scale-block" data-precip-window={precip.windowTag}>
-          <p class="mini-scale-label">{precip.label}</p>
+          <div class="mini-scale-label"><TermTip term="precip-window">{precip.label}</TermTip></div>
           <div class="mini-scale-row">
             {rainStops.map(stop => {
               const label = precip.windowH != null && precip.windowH > 1 && stop.label === '8+ mm/h'
@@ -206,7 +211,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
         </div>
       ) : null}
       {props.isobarsVisible ? (
-        <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
+        <div id="legend-isobars"><strong><TermTip term="isobars">Isobars</TermTip>:</strong> 2 hPa, bold 4</div>
       ) : null}
       {!props.overlay ? (
         <div id="legend-launches" class="mini-scale-block">

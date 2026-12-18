@@ -1,9 +1,11 @@
-import { useState } from 'preact/hooks';
+import type { JSX } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { ROW_FIELDS } from '../features/controls/field-overlays';
 import { setSingleKeysEnabled, singleKeysEnabled } from '../features/controls/single-keys';
 import { fieldButton, WEATHER_CHANNELS } from '../layers/channels';
 import { Glyph, type GlyphId } from '../ui/glyphs';
+import { loadGlossary } from '../ui/term-tip';
 
 /** One thing on the screen: its mark as drawn there (a glyph, or the text it carries), its name and its keys. */
 interface HelpRow {
@@ -77,6 +79,12 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
 /** The body of the `?` sheet, with the switch that turns single-character keys off (WCAG 2.1.4). */
 export function Help() {
   const [enabled, setEnabled] = useState(singleKeysEnabled);
+  const [TermsSection, setTermsSection] = useState<(() => JSX.Element) | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadGlossary().then(mod => { if (alive) setTermsSection(() => mod.HelpTerms); });
+    return () => { alive = false; };
+  }, []);
   return (
     <div class="sh-help">
       {HELP_GROUPS.map(group => (
@@ -91,6 +99,7 @@ export function Help() {
           ))}
         </section>
       ))}
+      {TermsSection ? <TermsSection /> : null}
       <button type="button" role="switch" class="more-row sh-help-keys" aria-checked={enabled} onClick={() => { setSingleKeysEnabled(!enabled); setEnabled(!enabled); }}>
         <span class="more-row-label">Single-key shortcuts</span><span class="switch" aria-hidden="true" />
       </button>

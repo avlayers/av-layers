@@ -219,9 +219,9 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
     plugins: [
       preact(), apiPreconnect(base),
-      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 151_000,
+      browserBundleBudget({ entry: 66_000, firstForecast: 66_000, lazy: 154_500,
         feature: { entry: /\/features\/packs\/launch-offline\.tsx$/, label: 'Launch downloads', limit: 18_500 },
-        css: { entry: 5_500, firstForecast: 5_500, lazy: 13_000 } }),
+        css: { entry: 5_800, firstForecast: 5_800, lazy: 13_000 } }),
       {
         name: 'launch-precache',
         transformIndexHtml: {
@@ -288,9 +288,9 @@ export default defineConfig(({ mode }) => ({
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
-      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 6_400, css: 3_500 }
+      { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 6_600, css: 3_500 }
     ],
-    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 17_850, lazy: 18_300 } }), {
+    worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_500, firstForecast: 18_050, lazy: 18_300 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
