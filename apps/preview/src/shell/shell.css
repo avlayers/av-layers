@@ -319,7 +319,7 @@
   /* Its room is kept, so the row never shifts. */
   .ck-now:disabled { opacity: 0; pointer-events: none; }
   .ck-tape { position: relative; height: 50px; overflow: hidden; touch-action: none; cursor: grab; outline-offset: -2px; }
-  .ck[data-scrubbing] .ck-tape { cursor: grabbing; }
+  .ck[data-scrubbing] :is(.ck-tape, .ck-week, .ck-chip) { cursor: grabbing; }
   /* Hours still loading: a hairline along the tape's top grows to full and goes. */
   .ck-ready { display: none; position: absolute; inset: 0 0 auto; height: 2px; background: var(--av-accent); opacity: .5; transform-origin: 0 0; pointer-events: none; }
   .ck[data-loading] .ck-ready { display: block; }
@@ -353,8 +353,8 @@
     position: relative; display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; height: 28px; padding: 0;
     border: 0; background: none; color: var(--av-text-muted); font: inherit; font-size: var(--av-type-1); font-weight: 650; cursor: pointer;
   }
-  /* Each day's target runs 44 px tall, from above its lane to the screen's foot. */
-  .ck-chip::before { content: ""; position: absolute; inset: -10px -2px -6px; }
+  /* Each day's target starts at the week bar's top edge, never in the tape above; a press anywhere on the bar takes the day by x. */
+  .ck-chip::before { content: ""; position: absolute; inset: -6px -2px -10px; }
   .ck-lane { position: relative; height: 6px; border-radius: 3px; background-color: var(--av-surface-track); }
   .ck-chip[data-outlook] .ck-lane { background-color: transparent; box-shadow: inset 0 0 0 1px var(--av-border-subtle); }
   /* The seam to the global model: its name, no lane. */

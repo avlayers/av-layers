@@ -64,12 +64,12 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
     Object.defineProperty(event, 'timeStamp', { value: clock });
     target.dispatchEvent(event as unknown as Event);
   };
-  /** A drag along the tape; `hold` rests before the release, so it settles and does not coast. */
-  const drag = (from: number, to: number, steps = 12, hold = 120) => {
-    pointer(tape, 'pointerdown', from);
-    for (let step = 1; step <= steps; step++) { tick(); pointer(tape, 'pointermove', from + (to - from) * step / steps); }
+  /** A drag along the tape (or `on` the week bar); `hold` rests before the release, so it settles and does not coast. */
+  const drag = (from: number, to: number, steps = 12, hold = 120, on = tape) => {
+    pointer(on, 'pointerdown', from);
+    for (let step = 1; step <= steps; step++) { tick(); pointer(on, 'pointermove', from + (to - from) * step / steps); }
     run(hold);
-    pointer(tape, 'pointerup', to);
+    pointer(on, 'pointerup', to);
   };
   run(400);
   calls.length = 0;
@@ -85,7 +85,7 @@ function world(options: { link?: boolean; hours?: number; tail?: number; lane?: 
     /** The browser refuses the next pointer capture. */
     refuseCapture: () => { refuse = true; },
     key: (name: string) => tape.dispatchEvent(new window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }) as unknown as Event),
-    wheel: (deltaY: number) => tape.dispatchEvent(Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaX: 0, deltaY }) as unknown as Event),
+    wheel: (deltaY: number, on = tape) => on.dispatchEvent(Object.assign(new window.Event('wheel', { bubbles: true, cancelable: true }), { deltaX: 0, deltaY }) as unknown as Event),
     /** Hours from the first frame to the needle. */
     needle: () => -Number(/translate3d\((-?[\d.]+)px/.exec(track.style.transform)![1]) / PX_PER_HOUR,
     read: () => host.querySelector('.ck-time')!.textContent,
@@ -104,6 +104,69 @@ it('shows scrubbed hours uncommitted and commits the release once', () => {
   expect(clock.calls.at(-1)).toBe('40:push');
   expect(clock.calls.filter(call => !call.endsWith(':none'))).toHaveLength(1);
   expect([clock.selected(), clock.read(), clock.needle()]).toEqual([40, '16:00', 40]);
+});
+
+it('scrubs from the week bar as from the tape: a right-to-left drag goes later, by the same 13 px an hour', () => {
+  const tape = world(), week = world();
+  tape.drag(CENTRE, CENTRE - 10 * PX_PER_HOUR);
+  week.drag(CENTRE, CENTRE - 10 * PX_PER_HOUR, 12, 120, week.week);
+  tape.run(1200);
+  week.run(1200);
+  expect([week.selected(), week.read(), week.needle(), week.calls.at(-1)]).toEqual([tape.selected(), tape.read(), tape.needle(), tape.calls.at(-1)]);
+  expect(week.selected()).toBe(40);
+});
+
+it('moves the week bar no further on its first move past slop than the finger went', () => {
+  const clock = world();
+  clock.pointer(clock.week, 'pointerdown', CENTRE);
+  clock.tick();
+  clock.pointer(clock.week, 'pointermove', CENTRE - 11);
+  expect(clock.needle()).toBeCloseTo(30 + 11 / PX_PER_HOUR, 5);
+  expect(clock.selected()).toBe(30);
+});
+
+it('coasts after a flick on the week bar, and commits a week drag that comes back as a replace', () => {
+  const flick = world();
+  flick.drag(CENTRE, CENTRE - 60, 6, 0, flick.week);
+  flick.run(3000);
+  expect(flick.selected()).toBeGreaterThan(30 + Math.round(60 / PX_PER_HOUR) + 1);
+  const back = world();
+  back.pointer(back.week, 'pointerdown', CENTRE);
+  for (const x of [150, 100, 150, CENTRE]) { back.tick(); back.pointer(back.week, 'pointermove', x); }
+  back.run(150);
+  back.pointer(back.week, 'pointerup', CENTRE);
+  back.run(800);
+  expect(back.calls.at(-1)).toBe('30:replace');
+});
+
+it('takes the day a sloppy week tap pressed, not the one it lifted over', () => {
+  const clock = world();
+  // 8 px, under the 10 px slop: pressed on day 2's chip near its right edge, lifted over day 3's.
+  clock.pointer(clock.week, 'pointerdown', 160);
+  clock.tick();
+  clock.pointer(clock.week, 'pointermove', 168);
+  clock.pointer(clock.week, 'pointerup', 168);
+  expect(clock.calls).toEqual(['54:push']);
+});
+
+it('scrubs a week drag that ends over the link chip, and opens no GFS outlook', async () => {
+  const clock = world({ link: true });
+  await vi.dynamicImportSettled();
+  const link = clock.chips().findIndex(chip => 'link' in chip.dataset);
+  clock.drag(chipX(link) - 40, chipX(link), 8, 120, clock.week);
+  clock.run(1200);
+  expect(clock.opened).toEqual([]);
+  expect(clock.selected()).toBeLessThan(30);
+});
+
+it('scrubs from a wheel over the week bar as over the tape', () => {
+  const tape = world(), week = world();
+  tape.wheel(100);
+  week.wheel(100, week.week);
+  tape.run(400);
+  week.run(400);
+  expect(week.selected()).toBe(tape.selected());
+  expect(week.selected()).toBeGreaterThan(30);
 });
 
 it('commits a scrub that returns to its hour as a replace, and a still tap as nothing', () => {

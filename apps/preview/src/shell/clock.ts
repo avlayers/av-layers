@@ -52,8 +52,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, classN
 /**
  * The Clock (`Clock`), drawn as one continuous time tape under a
  * fixed needle. The tape scrolls through every map frame of the run without paging; a ribbon carries each hour's stars
- * (hazard hours hatched), nights dim, and the week bar under it is a coarser handle on the same time. The selected
- * frame is the one nearest the needle.
+ * (hazard hours hatched), nights dim, and the week bar under it taps to a day. A drag that starts on either strip
+ * moves the tape the same way, so a thumb that lands low never turns time round. The selected frame is the one
+ * nearest the needle.
  */
 export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const doc = host.ownerDocument, view = doc.defaultView!;
@@ -463,10 +464,6 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
     motion = view.requestAnimationFrame(step);
   }
 
-  const weekMs = (clientX: number): number => {
-    const at = measure();
-    return at ? originMs + (clientX - at.left - at.start) / at.day * DAY_MS : needleMs;
-  };
   function down(event: PointerEvent, onWeek: boolean): void {
     if (win.off() || event.button !== 0 || drag) return;
     // First, so a press the browser will not capture starts no drag.
@@ -486,7 +483,6 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       if (event.pointerType === 'touch' && drag.y - event.clientY >= CANCEL_UP_PX) cancel(event);
       return;
     }
-    if (drag.week) { scrubTo(weekMs(event.clientX)); return; }
     const dt = Math.max(1, event.timeStamp - drag.lastT);
     drag.v = 0.6 * drag.v + 0.4 * (event.clientX - drag.lastX) / dt;
     drag.lastX = event.clientX;
@@ -495,12 +491,12 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   }
   function up(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.id) return;
-    const { moved, week: onWeek, v, lastT } = drag;
+    const { moved, week: onWeek, v, lastT, x } = drag;
     drag = null;
     host.toggleAttribute('data-scrubbing', false);
-    if (moved >= (onWeek ? WEEK_TAP_PX : TAP_PX)) { if (onWeek || event.timeStamp - lastT > 90) settle(win.selectedIndex); else coast(v); return; }
-    // A tap between two chips takes the day under it.
-    if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((event.clientX - at.left - at.start) / at.day)))] ?? null : null); return; }
+    if (moved >= (onWeek ? WEEK_TAP_PX : TAP_PX)) { if (event.timeStamp - lastT > 90) settle(win.selectedIndex); else coast(v); return; }
+    // A tap takes the day it pressed (between two chips, the one under it), not the one a sliding thumb lifts over.
+    if (onWeek) { const at = measure(); pressChip(at ? chips[Math.max(0, Math.min(chips.length - 1, Math.floor((x - at.left - at.start) / at.day)))] ?? null : null); return; }
     // A tap on the tape brings that moment under the needle; one on the outlook's hours past the map's opens that day's Windgram.
     const box = tape.getBoundingClientRect(), tapMs = needleMs + (event.clientX - box.left - (measure()?.needle ?? box.width / 2)) / PX_PER_HOUR * HOUR_MS;
     const past = tailOnTape();
@@ -546,7 +542,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   const wheel = (event: WheelEvent) => {
     if (win.off()) return;
     event.preventDefault();
-    // The finger on the tape wins.
+    // A finger on the Clock wins.
     if (drag) return;
     stop();
     gestureStart ??= win.sceneIndex;
@@ -587,7 +583,7 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   tape.addEventListener('pointerdown', tapeDown);
   week.addEventListener('pointerdown', weekDown);
   for (const node of [tape, week]) { node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', cancel); node.addEventListener('lostpointercapture', cancel); }
-  tape.addEventListener('wheel', wheel, { passive: false });
+  for (const node of [tape, week]) node.addEventListener('wheel', wheel, { passive: false });
   tape.addEventListener('keydown', key);
   week.addEventListener('keydown', chipKey);
   week.addEventListener('click', chipClick);
