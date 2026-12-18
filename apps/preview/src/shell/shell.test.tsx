@@ -114,6 +114,26 @@ describe('WindColumn', () => {
     expect(labels()).toEqual(['330', '3.3k', '9.8k', '18k']);
   });
 
+  it('names the reference in use inside the column and swaps it on a tap; where nothing reads a height a tap says why', () => {
+    const w = world(undefined, { windVisible: true, windHeight: 4000, reference: 'agl' });
+    mount(w);
+    const reference = host.querySelector<HTMLButtonElement>('.sh-wind-col > .sh-ref')!;
+    expect(reference.textContent).toBe('AGL');
+    reference.click();
+    expect(w.commands.selectReference).toHaveBeenLastCalledWith('msl');
+    w.store.writer.intent({ reference: 'msl' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    expect(reference.textContent).toBe('MSL');
+    reference.click();
+    expect(w.commands.selectReference).toHaveBeenLastCalledWith('agl');
+    w.store.writer.intent({ windVisible: false, customLayer: 'thermal-velocity' });
+    render(<WindColumn store={w.store} commands={w.as} />, host);
+    expect(reference.getAttribute('aria-disabled')).toBe('true');
+    reference.click();
+    expect(w.commands.hint).toHaveBeenCalledOnce();
+    expect(w.commands.selectReference).toHaveBeenCalledTimes(2);
+  });
+
   it('sets a height from each end and from a press on the ladder, both ends of it included', () => {
     const w = world(undefined, { windVisible: true, windHeight: 'surface' });
     mount(w);
