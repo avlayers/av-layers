@@ -12,7 +12,7 @@ import { buildIdentity } from './identity.js';
 import { createLocalFileReader, localPath, readLocalFile, sha256, writeFileAtomic } from './local-file.js';
 import { getForecastProvider } from './providers.js';
 import { forecastSourcePinSchema, type ForecastSourcePin } from './provider.js';
-import { pinnedSourcePrefix } from './source.js';
+import { isPrivateUpstreamKey, pinnedSourcePrefix } from './source.js';
 import { validateSampleGroup } from './validate.js';
 import { failureReason } from './failure.js';
 import { parseSparsePreparedTerrainManifest, sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
@@ -410,6 +410,36 @@ async function uploadShardFiles(root: string, store: ObjectStorage, files: reado
     try { receipts[file.index] = await read(path, file.size, write, signal); } finally { readers.push(read); }
   }, lanes);
   return receipts;
+}
+
+const PLAN_DEPENDENCY_KEY = [
+  /^coverage\/[a-f0-9]{64}\/(manifest\.json|sparse\.bin|tiles\.bin|paged-v1\/(root\.json|p\d+\.bin))$/,
+  /^terrain\/prepared\/(?:reference\/)?[a-f0-9]{64}\/[a-z0-9.-]+$/
+];
+
+/**
+ * Storage a forecast shard job holds: reads of its build prefix, the plan's coverage and terrain dependencies, and its
+ * pinned upstream source; immutable writes under its build prefix. A new plan dependency kind needs a pattern in
+ * `PLAN_DEPENDENCY_KEY`; the real-plan shard tests run through this guard.
+ */
+export function shardStorage(store: ObjectStorage, plan: BuildPlan, product: Parameters<typeof pinnedSourcePrefix>[0]): ObjectStorage {
+  const prefix = `builds/${plan.model}/${plan.buildId}/`;
+  const sourcePrefix = plan.sourcePin ? pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key) : undefined;
+  const dependencyKeys = new Set(plan.dependencies?.filter(({ key }) => PLAN_DEPENDENCY_KEY.some(pattern => pattern.test(key))).map(({ key }) => key));
+  const assertReadable = (key: string): void => {
+    if (!key.startsWith(prefix) && !dependencyKeys.has(key)
+        && !(sourcePrefix && isPrivateUpstreamKey(key, sourcePrefix))) throw new Error('Shard storage cannot read this key');
+  };
+  return {
+    get: (key, ...args) => { assertReadable(key); return store.get(key, ...args); },
+    head: (key, ...args) => { assertReadable(key); return store.head(key, ...args); },
+    put: async (key, bytes, condition, ...args) => {
+      if (!key.startsWith(prefix) || condition.ifNoneMatch !== '*' || condition.ifMatch) throw new Error('Shard writes require an immutable build key');
+      return store.put(key, bytes, condition, ...args);
+    },
+    list: async () => { throw new Error('Shard storage cannot list objects'); },
+    delete: async () => { throw new Error('Shard storage cannot delete objects'); }
+  };
 }
 
 /** One job owns one group; completion is recorded only after its pack and archives finish. */
