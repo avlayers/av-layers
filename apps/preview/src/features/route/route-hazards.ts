@@ -237,13 +237,16 @@ function trailingIntervals(build: PinnedBuild, frames: readonly RouteFrame[]): {
   return { intervals, zeroDuration };
 }
 
-/** Whether `[t0, t1]` overlaps any trailing interval in `intervals` (forward-covering `[startMs, endMs)` at zero duration). */
-function hasTrailingCoverage(intervals: readonly FrameInterval[], t0: number, t1: number): boolean {
+/** Whether `[t0, t1]` overlaps any trailing interval in `intervals` (inclusive of an interval ending at `t0` when `inclusiveStart`). */
+function hasTrailingCoverage(intervals: readonly FrameInterval[], t0: number, t1: number, inclusiveStart = false): boolean {
   if (t1 <= t0 + TIME_EPS_MS) {
-    return intervals.some(iv => iv.startMs <= t0 + TIME_EPS_MS && iv.endMs > t0 + TIME_EPS_MS);
+    return intervals.some(iv => iv.startMs <= t0 + TIME_EPS_MS && (inclusiveStart ? iv.endMs >= t0 - TIME_EPS_MS : iv.endMs > t0 + TIME_EPS_MS));
   }
   for (const iv of intervals) {
-    if (iv.endMs <= t0 + TIME_EPS_MS) continue;
+    if (iv.endMs <= t0 + TIME_EPS_MS) {
+      if (inclusiveStart && iv.endMs >= t0 - TIME_EPS_MS && iv.endMs <= t0 + TIME_EPS_MS) return true;
+      continue;
+    }
     if (iv.startMs >= t1 - TIME_EPS_MS) break;
     if (Math.min(t1, iv.endMs) > Math.max(t0, iv.startMs) + TIME_EPS_MS) return true;
   }
@@ -257,22 +260,31 @@ function splitByTrailingIntervals(
   endM: number,
   eta0: number,
   eta1: number,
-  emit: (subStartM: number, subEndM: number, etaMid: number, frame: string | null) => boolean
+  emit: (subStartM: number, subEndM: number, etaMid: number, frame: string | null) => boolean,
+  inclusiveStart = false
 ): boolean {
   if (!Number.isFinite(eta0) || !Number.isFinite(eta1)) return true;
   if (eta1 <= eta0 + TIME_EPS_MS) {
+    let matched = false;
     for (const iv of intervals) {
-      if (iv.startMs <= eta0 + TIME_EPS_MS && iv.endMs > eta0 + TIME_EPS_MS) {
-        return emit(startM, endM, eta0, iv.id);
+      const inEnd = inclusiveStart ? iv.endMs >= eta0 - TIME_EPS_MS : iv.endMs > eta0 + TIME_EPS_MS;
+      if (iv.startMs <= eta0 + TIME_EPS_MS && inEnd) {
+        matched = true;
+        if (!emit(startM, endM, eta0, iv.id)) return false;
       }
     }
-    return emit(startM, endM, eta0, null);
+    return matched ? true : emit(startM, endM, eta0, null);
   }
   const dt = eta1 - eta0, dm = endM - startM;
   const distAt = (ms: number) => startM + dm * ((ms - eta0) / dt);
   let cursor = eta0;
   for (const iv of intervals) {
-    if (iv.endMs <= cursor + TIME_EPS_MS) continue;
+    if (iv.endMs <= cursor + TIME_EPS_MS) {
+      if (inclusiveStart && iv.endMs >= eta0 - TIME_EPS_MS && iv.endMs <= eta0 + TIME_EPS_MS) {
+        if (!emit(startM, startM, eta0, iv.id)) return false;
+      }
+      continue;
+    }
     if (iv.startMs >= eta1 - TIME_EPS_MS) break;
     if (iv.startMs > cursor + TIME_EPS_MS) {
       const gapEnd = Math.min(iv.startMs, eta1);
@@ -415,7 +427,8 @@ export function traverseRouteHazardCells(
       const index = registerSample(col, row, nativeCell, subStartM, subEndM, etaMid, frame);
       if (index === null) return false;
       const t0 = timeAt(subStartM), t1 = timeAt(subEndM);
-      const keepTrailing = zeroDurationFrames.has(frame) && !hasTrailingCoverage(trailing, t0, t1);
+      const atTakeoff = Math.abs(t0 - options.startMs) <= TIME_EPS_MS;
+      const keepTrailing = zeroDurationFrames.has(frame) && !hasTrailingCoverage(trailing, t0, t1, atTakeoff);
       spans.push({ startM: subStartM, endM: subEndM, sampleIndex: index, ...(keepTrailing ? { keepTrailing: true } : {}) });
       if ((!precipTrailing && !gustTrailing) || keepTrailing) return true;
       return splitByTrailingIntervals(trailing, subStartM, subEndM, t0, t1, (trStartM, trEndM, trEtaMid, trFrame) => {
@@ -427,7 +440,7 @@ export function traverseRouteHazardCells(
         if (trIndex === null) return false;
         trailingSpans.push({ startM: trStartM, endM: trEndM, sampleIndex: trIndex });
         return true;
-      });
+      }, atTakeoff);
     });
   };
 
