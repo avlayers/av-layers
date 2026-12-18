@@ -43,4 +43,3 @@ export function hourMarks(hour: HourAssessment) {
   return { warning: check === 'warning', unchecked: check !== 'clear',
     storm: hour.status !== 'hazard' && (hour.advisories.includes('storm-risk') || hazardGlyphs(hour).includes('storm')) };
 }
-

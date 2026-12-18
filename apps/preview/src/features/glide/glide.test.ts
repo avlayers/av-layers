@@ -388,4 +388,3 @@ it('opens with the safe defaults and marks the launch hazards with no pin', asyn
     await win.happyDOM.close();
   }
 });
-

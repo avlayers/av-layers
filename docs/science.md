@@ -329,7 +329,7 @@ checks the track to a pinned arrival against the full DEM.
   over its last grid step; within the ramp it allows one grid step of
   still-air loss, the resolution the solver checks at.
 - **Hour cells**: each hour shows the launch's own hour judgement
-  ([`pointHoursFor`](../apps/preview/src/features/point/day-strip.ts), as on
+  ([`hourMarks`](../apps/preview/src/features/point/hazard-items.ts), as on
   the point card): a hazard hour is solid, a storm hour cross-hatched, and
   neither shows a reach colour; an unchecked hour dims its reach colour.
 

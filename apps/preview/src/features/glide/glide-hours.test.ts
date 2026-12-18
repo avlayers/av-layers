@@ -9,7 +9,7 @@ import type { GlideTerrain } from './glide-terrain';
 import { inspectGlide } from './glide-view';
 import { solveGlide } from './glide-model';
 
-vi.mock('../point/hazard-items', () => ({ hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }], hourMarks: vi.fn() }));
+vi.mock('../point/hazard-items', () => ({ hazardItems: () => [{ glyph: 'gust', word: 'Gusts' }, { glyph: 'storm', word: 'Storm nearby' }], hourMarks: vi.fn() }));
 vi.mock('@av/client', async original => ({ ...await original<typeof import('@av/client')>(), assessHour: vi.fn(() => ({})) }));
 
 it.each(['network', 'worker start', 'worker error'])('restores a blank hour from the selected pin after a %s failure', async failure => {
@@ -185,7 +185,7 @@ it('marks hazard, storm and unchecked hours from the launch forecast, pinned or 
     expect(cell('a').hasAttribute('data-hazard')).toBe(true);
     expect(cell('a').title).toBe('Gusts');
     expect(cell('b').hasAttribute('data-storm')).toBe(true);
-    expect(cell('b').title).toBe('Storm risk');
+    expect(cell('b').title).toBe('Storm nearby');
     for (const id of ['c', 'd']) expect([...cell(id).attributes].map(a => a.name)).toEqual(['class', 'data-index']);
     // A pin colours the other hours, dimmed where the launch's hour is unchecked.
     for (const id of ids) hours.arrivals.set(id, 200);
@@ -207,4 +207,3 @@ it('marks hazard, storm and unchecked hours from the launch forecast, pinned or 
     await win.happyDOM.close();
   }
 });
-

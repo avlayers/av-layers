@@ -52,7 +52,8 @@ export function judgeHours(series: PointSeries, build: PinnedBuild) {
   return new Map(series.frames.map(frame => {
     const assessed = assessHour(frame, build), { warning, storm, unchecked } = hourMarks(assessed);
     const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : null;
-    const word = warning ? hazardItems(assessed)[0]?.word ?? 'Hazard' : storm ? 'Storm risk' : undefined;
+    const items = hazardItems(assessed);
+    const word = warning ? items[0]?.word ?? 'Hazard' : storm ? items.find(item => item.glyph === 'storm')?.word ?? 'Storm risk' : undefined;
     return [frame.id, { mark, ...(word ? { word } : {}) } satisfies HourJudgement];
   }));
 }

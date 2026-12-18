@@ -285,4 +285,3 @@ it('keeps the clearance past the ramp over the terrain the pin trace crosses, bu
   expect(flight(150, 28.5)?.arrival).toBeCloseTo(160);
   expect(flight(150, 27.75)).toBeNull();
 });
-
