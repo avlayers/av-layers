@@ -79,8 +79,6 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
   map.on('move', () => { syncMapClock(false); point.syncPosition(); });
-  // Wind keeps its field through a gesture and loads the new view as the camera pauses.
-  ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => { if (ctx.intent().model !== AUTO_MODEL_ID) ops.updateWind(); }), { once: true });
   map.on('resize', () => { point.syncPosition(); });
   const hasTag = (event: unknown, tag: string): boolean => Boolean(event && typeof event === 'object' && tag in event);
   let spotAutoTarget: SpotDestination | null = null;
@@ -104,19 +102,26 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   });
   map.on('moveend', event => {
     const spotCameraMove = hasTag(event, 'spotCamera');
-    if (endSpotCamera(map, spotCameraMove)) return;
+    const spotEnd = endSpotCamera(map, spotCameraMove);
+    if (spotEnd === 'staging') return;
+    const spotSettled = spotEnd === 'settled';
     if (moving) { settledAt = performance.now(); traceMark('av:settled', { frame: null, layer: null, buildId: null }); }
     moving = false;
     spotAutoTarget = null;
     syncMapClock(true); point.syncPosition(); ops.updateScale();
     const pointCameraMove = hasTag(event, 'pointCamera');
-    if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotCameraMove)) ops.updateWind();
+    if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotSettled)) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
-    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotCameraMove) void ctx.forecastSession.loadAuto();
+    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) void ctx.forecastSession.loadAuto();
     // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.
     if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     ops.refreshSeam();
   });
+  // Wind keeps its field through a gesture and loads the new view as the camera pauses.
+  // Registered after `moveend` clears `spotCamera` so staging `jumpTo` skips `updateWind` while final arrival runs it once.
+  ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => {
+    if (ctx.intent().model !== AUTO_MODEL_ID && !spotCameraTarget(map)) ops.updateWind();
+  }), { once: true });
   // A lost GPU context takes the forecast's GPU state with it (deck layers, the numeric device); MapLibre restores only its own
   // layers, and wind restores itself while the reload waits. A reload rebuilds everything and the URL brings the view back. It
   // waits for the network, so the forecast on screen is never traded for an empty one, and for a running pack download. A loss

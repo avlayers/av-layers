@@ -474,11 +474,12 @@ describe('point wiring history', () => {
     });
     const series = new PointSeriesController({ pointSeries: loader });
 
+    let center = { lat: 46, lng: 7 }, zoom = 10;
     const listeners = new Map<string, Set<(event?: unknown) => void>>();
     const emit = (type: string, event?: unknown) => { for (const cb of [...(listeners.get(type) ?? [])]) cb(event); };
     const map = {
-      getCenter: () => ({ lat: 46, lng: 7 }),
-      getZoom: () => 10,
+      getCenter: () => center,
+      getZoom: () => zoom,
       getMinZoom: () => 2,
       on: (type: string, cb: (event?: unknown) => void) => {
         let set = listeners.get(type);
@@ -514,17 +515,19 @@ describe('point wiring history', () => {
     expect(loadCalls).toBe(1);
     expect(easePointIntoClearView).not.toHaveBeenCalled();
 
+    center = { lat: LAUNCH.lat, lng: LAUNCH.lon }; zoom = 11;
     emit('moveend', { spotCamera: true });
     expect(easePointIntoClearView).toHaveBeenCalledTimes(1);
     expect(easePointIntoClearView).toHaveBeenCalledWith(map, root, { lat: LAUNCH.lat, lon: LAUNCH.lon });
 
-    // User movestart mid-flight cancels the deferred ease so pointCamera does not fight the user.
+    // Mid-flight moveend({ spotCamera: true }) cancels the deferred ease so pointCamera does not fight the user.
     easePointIntoClearView.mockClear();
+    center = { lat: 46, lng: 7 }; zoom = 10;
     moveToSpot(map, { lat: 45.85, lon: 6.29, zoom: 11 });
     await point.open({ lat: 45.85, lon: 6.29 }, 'card');
     expect(easePointIntoClearView).not.toHaveBeenCalled();
-    emit('movestart', {});
-    emit('moveend', {});
+    center = { lat: 45.92, lng: 6.65 }; zoom = 10.5;
+    emit('moveend', { spotCamera: true });
     expect(easePointIntoClearView).not.toHaveBeenCalled();
   });
 });

@@ -30,7 +30,7 @@ function createMockMap(initial = { lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 }) 
       zoom = opts.zoom;
       emit('moveend', eventData);
     }),
-    flyTo: vi.fn((_opts: { center: [number, number]; zoom: number; curve?: number; maxDuration?: number }, eventData?: unknown) => {
+    flyTo: vi.fn((_opts: { center: [number, number]; zoom: number; curve?: number; duration?: number }, eventData?: unknown) => {
       emit('movestart', eventData);
     }),
     easeTo: vi.fn((_opts: { center: [number, number]; zoom: number; duration?: number }, eventData?: unknown) => {
@@ -50,31 +50,50 @@ function createMockMap(initial = { lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 }) 
 describe('moveToSpot', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('flies with curve 1.15, maxDuration 650, lonNear wrap, and spotCamera tag within 150 km', () => {
+  it('flies with curve 1.15, explicit bounded duration, lonNear wrap, and spotCamera tag within 150 km', () => {
     const h = createMockMap({ lat: -17.8, lng: 179.7, zoom: 9, minZoom: 2 });
     const started = moveToSpot(h.map, { lat: -17.8, lon: -179.9, zoom: 11 });
 
     expect(started).toBe(true);
-    expect(h.map.flyTo).toHaveBeenCalledWith(
-      { center: [180.1, -17.8], zoom: 11, curve: 1.15, maxDuration: 650 },
-      { spotCamera: true }
-    );
+    const call = h.map.flyTo.mock.calls[0]!;
+    expect(call[0]).toMatchObject({ center: [180.1, -17.8], zoom: 11, curve: 1.15 });
+    expect(call[0].duration).toBeGreaterThan(0);
+    expect(call[0].duration).toBeLessThanOrEqual(650);
+    expect(call[0]).not.toHaveProperty('maxDuration');
+    expect(call[1]).toEqual({ spotCamera: true });
     expect(h.map.jumpTo).not.toHaveBeenCalled();
     expect(h.map.easeTo).not.toHaveBeenCalled();
-    expect(h.map.flyTo.mock.calls[0]![0]).not.toHaveProperty('pitch');
-    expect(h.map.flyTo.mock.calls[0]![0]).not.toHaveProperty('bearing');
+    expect(call[0]).not.toHaveProperty('pitch');
+    expect(call[0]).not.toHaveProperty('bearing');
     expect(spotCameraTarget(h.map)).toEqual({ center: { lat: -17.8, lng: -179.9 }, zoom: 11 });
 
     const settled = vi.fn();
     onSpotCameraSettle(h.map, settled);
-    h.settle({ spotCamera: true }, { lat: -17.8, lng: -179.9, zoom: 11 });
+    h.settle({ spotCamera: true }, { lat: -17.8, lng: 180.1, zoom: 11 });
     expect(spotCameraTarget(h.map)).toBeNull();
     expect(settled).toHaveBeenCalledOnce();
   });
 
+  it('uses an explicit duration in (0, 650] ms without maxDuration across 5-150 km hops', () => {
+    const hopsKm = [5, 20, 50, 100, 145];
+    const durations: number[] = [];
+    for (const km of hopsKm) {
+      const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
+      const dLat = km / 111.195;
+      expect(moveToSpot(h.map, { lat: 45.8 + dLat, lon: 6.2, zoom: 11 })).toBe(true);
+      const opts = h.map.flyTo.mock.calls[0]![0];
+      expect(opts).not.toHaveProperty('maxDuration');
+      expect(opts.duration).toBeGreaterThan(0);
+      expect(opts.duration).toBeLessThanOrEqual(650);
+      durations.push(opts.duration!);
+    }
+    // Longer hops scale monotonically up to the 650 ms ceiling.
+    expect(durations[durations.length - 1]!).toBeGreaterThan(durations[0]!);
+  });
+
   it('cuts to zoom - 0.5 then eases 260 ms to target zoom beyond 150 km with zero transit flyTo', () => {
     const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
-    const stagingDuringJumpEnd: boolean[] = [];
+    const stagingDuringJumpEnd: string[] = [];
     h.map.on('moveend', () => { stagingDuringJumpEnd.push(endSpotCamera(h.map, true)); });
 
     const started = moveToSpot(h.map, { lat: -45.03, lon: 168.66, zoom: 11 });
@@ -89,11 +108,12 @@ describe('moveToSpot', () => {
       { center: [168.66, -45.03], zoom: 11, duration: 260 },
       { spotCamera: true }
     );
-    expect(stagingDuringJumpEnd).toEqual([true]);
+    expect(stagingDuringJumpEnd).toEqual(['staging']);
     // Pending destination stays active after the synchronous jumpTo moveend until easeTo finishes.
     expect(spotCameraTarget(h.map)).toEqual({ center: { lat: -45.03, lng: 168.66 }, zoom: 11 });
 
     h.settle({ spotCamera: true }, { lat: -45.03, lng: 168.66, zoom: 11 });
+    expect(stagingDuringJumpEnd).toEqual(['staging', 'settled']);
     expect(spotCameraTarget(h.map)).toBeNull();
   });
 
@@ -137,8 +157,23 @@ describe('moveToSpot', () => {
 
     h.emit('movestart', {});
     expect(spotCameraTarget(h.map)).toBeNull();
-    endSpotCamera(h.map, true);
-    endSpotCamera(h.map, false);
+    expect(endSpotCamera(h.map, true)).toBe('cancelled');
+    expect(endSpotCamera(h.map, false)).toBe('cancelled');
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('treats a mid-flight moveend({ spotCamera: true }) as cancelled and drops settle callbacks', () => {
+    const h = createMockMap({ lat: 45.8, lng: 6.2, zoom: 10, minZoom: 2 });
+    const outcomes: string[] = [];
+    h.map.on('moveend', () => { outcomes.push(endSpotCamera(h.map, true)); });
+    moveToSpot(h.map, { lat: 46.2, lon: 6.8, zoom: 11 });
+    const settled = vi.fn();
+    onSpotCameraSettle(h.map, settled);
+
+    // MapLibre _camera.stop(true) fires moveend({ spotCamera: true }) while still mid-flight.
+    h.settle({ spotCamera: true }, { lat: 46.0, lng: 6.5, zoom: 10.4 });
+    expect(outcomes).toEqual(['cancelled']);
+    expect(spotCameraTarget(h.map)).toBeNull();
     expect(settled).not.toHaveBeenCalled();
   });
 });

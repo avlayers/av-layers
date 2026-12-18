@@ -10,7 +10,7 @@ import { installMapWiring } from './map-wiring';
 import { packsOpen } from './pack-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
-import { spotCameraTarget } from '../features/map/spot-camera';
+import { onSpotCameraSettle, spotCameraTarget } from '../features/map/spot-camera';
 import type { WindWiring } from './wind-wiring';
 
 function memoryStorage(): Storage {
@@ -527,6 +527,29 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     emit('movestart', {});
     expect(spotCameraTarget(map)).toBeNull();
     expect(cancelAuto).toHaveBeenCalledTimes(1);
+
+    // Mid-flight moveend({ spotCamera: true }) (MapLibre _camera.stop(true) on gesture interruption)
+    // drops onSpotCameraSettle callbacks and runs loadAuto() for the stopped viewport.
+    loadAuto.mockClear();
+    center = { lat: 45.8, lng: 6.2 }; zoom = 10;
+    test.commands.openSite({ name: 'Planfait', lat: 46.2, lon: 6.8 });
+    expect(loadAuto).toHaveBeenCalledTimes(1);
+    const onSettleCb = vi.fn();
+    onSpotCameraSettle(map, onSettleCb);
+    center = { lat: 46.0, lng: 6.5 }; zoom = 10.4;
+    emit('moveend', { spotCamera: true });
+    expect(spotCameraTarget(map)).toBeNull();
+    expect(onSettleCb).not.toHaveBeenCalled();
+    expect(loadAuto).toHaveBeenCalledTimes(2);
+
+    // Non-Auto model during a > 150 km jump skips updateWind on the staging jumpTo and runs it once on final arrival.
+    (test.ops.updateWind as ReturnType<typeof vi.fn>).mockClear();
+    test.store.writer.intent({ model: 'gfs' });
+    test.commands.openSite({ name: 'Queenstown', lat: -45.03, lon: 168.66 });
+    expect(test.ops.updateWind).not.toHaveBeenCalled();
+    center = { lat: -45.03, lng: 168.66 }; zoom = 11;
+    emit('moveend', { spotCamera: true });
+    expect(test.ops.updateWind).toHaveBeenCalledTimes(1);
   } finally {
     lifecycle.abort();
   }

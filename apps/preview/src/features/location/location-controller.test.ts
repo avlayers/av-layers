@@ -456,8 +456,12 @@ describe('location controller', () => {
     // Precise fix arrives mid-ease beyond refine threshold (1° > 0.6°): cameraAtTarget() stays true and refines at zoom 10 via short flyTo.
     precise.success(fix(7, 45, 10));
     expect(map.flyTo).toHaveBeenCalledWith(
-      { center: [7, 45], zoom: 10, curve: 1.15, maxDuration: 650 },
+      expect.objectContaining({ center: [7, 45], zoom: 10, curve: 1.15, duration: expect.any(Number) }),
       { spotCamera: true }
     );
+    const flyOpts = (map.flyTo as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { duration: number };
+    expect(flyOpts.duration).toBeGreaterThan(0);
+    expect(flyOpts.duration).toBeLessThanOrEqual(650);
+    expect(flyOpts).not.toHaveProperty('maxDuration');
   });
 });

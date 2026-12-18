@@ -212,14 +212,17 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     syncSite();
     if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units, spot?.altitude), saved, site: siteView() });
   };
+  const scheduleFrame = (run: () => void): void => {
+    const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
+    schedule(() => { run(); });
+  };
   const afterSpot = (run: () => void): void => {
     if (!spotCameraTarget(map)) { run(); return; }
     dropSpotWait();
     cancelSpotWait = onSpotCameraSettle(map, () => { cancelSpotWait = null; run(); });
   };
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => afterSpot(() => {
-    const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
-    schedule(() => {
+    scheduleFrame(() => {
       anchor.sync();
       if (!options.destroyed() && ease === token && view.point.value.open) afterSpot(() => easePointIntoClearView(map, root, token.point));
     });
@@ -428,14 +431,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (Boolean(cur.windOpen) === next) return;
     const focusFollows = !next && focusIn('#point-wind-ribbon');
     writer.point({ windOpen: next });
-    const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
-    schedule(() => {
+    scheduleFrame(() => {
       anchor.sync();
       if (next && coords && !options.destroyed() && view.point.value.open && !view.point.value.expanded) {
         const at = coords;
-        afterSpot(() => {
+        const easeWind = (): void => {
           if (!options.destroyed() && view.point.value.open && !view.point.value.expanded && coords === at) easePointIntoClearView(map, root, at);
-        });
+        };
+        if (spotCameraTarget(map)) afterSpot(() => scheduleFrame(() => { anchor.sync(); if (!spotCameraTarget(map)) easeWind(); }));
+        else easeWind();
       }
       if (focusFollows) root.querySelector<HTMLElement>('.point-rose-btn')?.focus();
     });

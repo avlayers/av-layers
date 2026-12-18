@@ -2,17 +2,21 @@ import { prefersReducedMotion } from '../../platform/layout';
 import { distanceM, lonNear } from './mercator';
 
 const SPOT_FLY_MAX_M = 150_000;
+const ARRIVAL_DEG = 1e-3;
+const ARRIVAL_ZOOM = 0.05;
 
 export interface SpotDestination {
   readonly center: { readonly lat: number; readonly lng: number };
   readonly zoom: number;
 }
 
+type SpotCameraEnd = 'staging' | 'settled' | 'cancelled';
+
 interface SpotCameraMap {
   getCenter(): { lat: number; lng: number };
   getZoom(): number;
   jumpTo(options: { center: [number, number]; zoom: number }, eventData?: Record<string, unknown>): unknown;
-  flyTo?(options: { center: [number, number]; zoom: number; curve?: number; maxDuration?: number }, eventData?: Record<string, unknown>): unknown;
+  flyTo?(options: { center: [number, number]; zoom: number; curve?: number; duration?: number }, eventData?: Record<string, unknown>): unknown;
   easeTo?(options: { center: [number, number]; zoom: number; duration?: number }, eventData?: Record<string, unknown>): unknown;
   getMinZoom?(): number;
   stop?(): unknown;
@@ -29,24 +33,35 @@ interface SpotCameraState {
 const states = new WeakMap<object, SpotCameraState>();
 const isSpotEvent = (event: unknown): boolean => Boolean(event && typeof event === 'object' && 'spotCamera' in event);
 
+function arrivedAt(map: Pick<SpotCameraMap, 'getCenter' | 'getZoom'>, target: SpotDestination): boolean {
+  const center = map.getCenter();
+  return Math.abs(center.lat - target.center.lat) <= ARRIVAL_DEG
+    && Math.abs(lonNear(center.lng, target.center.lng) - target.center.lng) <= ARRIVAL_DEG
+    && Math.abs(map.getZoom() - target.zoom) <= ARRIVAL_ZOOM;
+}
+
 /** Pending destination of an active `moveToSpot` transition, or null when idle. */
 export const spotCameraTarget = (map: object | null | undefined): SpotDestination | null =>
   map ? (states.get(map)?.target ?? null) : null;
 
 /**
- * Ends or clears an in-flight `spotCamera` transition. Returns true when a staging `jumpTo`
- * `moveend` should be ignored; otherwise clears the pending destination and runs settle callbacks
- * only when `settled` is true.
+ * Ends or clears an in-flight `spotCamera` transition. Returns `'staging'` when a staging `jumpTo`
+ * `moveend` should be ignored, `'settled'` when the map arrived at the pending destination (running
+ * settle callbacks), or `'cancelled'` otherwise (dropping settle callbacks).
  */
-export function endSpotCamera(map: object | null | undefined, settled: boolean): boolean {
+export function endSpotCamera(
+  map: Pick<SpotCameraMap, 'getCenter' | 'getZoom'> | null | undefined,
+  settled: boolean
+): SpotCameraEnd {
   const state = map ? states.get(map) : undefined;
-  if (!state) return false;
-  if (settled && state.staging) return true;
-  const callbacks = settled && state.target ? [...state.onSettle] : null;
+  if (!state) return 'cancelled';
+  if (settled && state.staging) return 'staging';
+  const arrived = settled && state.target !== null && arrivedAt(map!, state.target);
+  const callbacks = arrived ? [...state.onSettle] : null;
   state.target = null;
   state.onSettle.clear();
   if (callbacks) for (const cb of callbacks) cb();
-  return false;
+  return arrived ? 'settled' : 'cancelled';
 }
 
 /** Runs `callback` once the active `spotCamera` transition finishes; returns an unsubscribe handle. */
@@ -92,7 +107,8 @@ export function moveToSpot(map: SpotCameraMap, target: { readonly lat: number; r
   state.target = { center: { lat: target.lat, lng: lonNear(target.lon, 0) }, zoom: target.zoom };
 
   if (distM <= SPOT_FLY_MAX_M) {
-    map.flyTo({ center: [nearLon, target.lat], zoom: target.zoom, curve: 1.15, maxDuration: 650 }, { spotCamera: true });
+    const duration = Math.round(Math.min(650, Math.max(260, 220 + distM / 350)));
+    map.flyTo({ center: [nearLon, target.lat], zoom: target.zoom, curve: 1.15, duration }, { spotCamera: true });
     return true;
   }
   state.staging = true;
