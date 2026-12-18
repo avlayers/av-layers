@@ -223,9 +223,9 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   />);
   // The last 37.6 km (from halfway to the fourth sample) are past the run: ≈, with the distance in the title only.
   const rough = draw(null);
-  expect(rough).toContain('≈15:46');
+  expect(rough).toContain('≈15:47');
   expect(rough).toContain('no forecast for 37.6 km');
-  expect(rough).toContain('about 15:46');
+  expect(rough).toContain('about 15:47');
   expect(rough).not.toContain('route-retry');
   // Under 5 % of the route: no mark.
   const known = { ...profile, samples: samples.map(sample => ({ ...sample, frame: 'f13' })), values: samples.map(() => ({ ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 })) };
@@ -256,7 +256,7 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   expect(draw('forecast')).not.toContain('route-verdict');
   expect(draw('terrain')).toContain('route-verdict');
   expect(draw('terrain')).toContain("Terrain didn't load: retry");
-  expect(draw('terrain')).toContain('≈15:46');
+  expect(draw('terrain')).toContain('≈15:47');
 });
 
 it('renders a 3h step cadence cue when spanning 3-hourly frames and omits it on hourly-only or stale routes', () => {

@@ -388,3 +388,108 @@ it('opens with the safe defaults and marks the launch hazards with no pin', asyn
     await win.happyDOM.close();
   }
 });
+
+it('writes replace on settled moves, queues plan while pending, and cancels queued plan on move (#1090)', async () => {
+  const win = new Window(), controller = new AbortController();
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('ImageData', class {
+    data: Uint8ClampedArray;
+    constructor(public width: number, public height: number) { this.data = new Uint8ClampedArray(width * height * 4); }
+  });
+  vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+  const ground = new Float32Array([500, 500, 500, 500, 900, 500, 500, 500, 500]);
+  const makeGrid = (origin: { lat: number; lon: number }) => ({
+    ground, size: 3, stepM: 100,
+    at: (i: number) => ({ lat: origin.lat + (1 - Math.floor(i / 3)) * 0.001, lon: origin.lon + (i % 3 - 1) * 0.001 }),
+    index: (p: { lat: number; lon: number }) => {
+      const dx = Math.round((p.lon - origin.lon) / 0.001) + 1;
+      const dy = 1 - Math.round((p.lat - origin.lat) / 0.001);
+      return dx >= 0 && dx < 3 && dy >= 0 && dy < 3 ? dy * 3 + dx : -1;
+    },
+    corners: [[origin.lon - 0.001, origin.lat + 0.001], [origin.lon + 0.001, origin.lat + 0.001], [origin.lon + 0.001, origin.lat - 0.001], [origin.lon - 0.001, origin.lat - 0.001]] as [[number, number], [number, number], [number, number], [number, number]]
+  });
+  const wind = { size: 3, stepM: 100, levels: [0, 1000], east: new Float32Array(18), north: new Float32Array(18), maxWindMs: 0 };
+  const winds = new Map([['h1', wind]]);
+  let resolveWind!: (w: typeof wind | null) => void;
+  const read = vi.fn((hour: string) => hour === 'h1' ? Promise.resolve(wind) : new Promise<typeof wind | null>(r => { resolveWind = r; }));
+
+  vi.mocked(loadTerrain).mockImplementation(async origin => {
+    const grid = makeGrid(origin);
+    return { grid, height: () => 500, preview: () => grid };
+  });
+  vi.mocked(launchHours).mockImplementation(() => ({
+    frames: [{ id: 'h1' }, { id: 'h2' }] as never,
+    read, winds, arrivals: new Map(), changed: signal(0), dispose: vi.fn()
+  }));
+
+  try {
+    const root = document.createElement('div');
+    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }), fitBounds: vi.fn(), easeTo: vi.fn() };
+    root.innerHTML = '<div id="map-controls"></div>';
+    const at = { name: 'Ridge', lat: 46, lon: 6 };
+    const movedLaunch = { lat: 46.01, lon: 6.01 };
+    const arrivalA = { lat: 46.01, lon: 6.011 };
+    const arrivalB = { lat: 46.011, lon: 6.01 };
+    const frame = signal<string | null>('h1');
+    const build = signal({ manifest: { mapData: {} } } as never);
+    const changed = vi.fn(), plan = vi.fn();
+    const glide = installGlide({
+      root, map: map as never, signal: controller.signal, enabled: signal(true), peeking: signal(false),
+      units: signal('metric'), build, frame, resolving: signal(false), groundTile: async () => null,
+      source: vi.fn(), forecast: vi.fn(), close: vi.fn(), changed, plan
+    }, at);
+    const [, moveLaunch, moveArrival] = vi.mocked(glideMap).mock.calls.at(-1)!;
+
+    glide.open(at);
+    await vi.waitFor(() => expect(root.querySelector('.glide-key')).not.toBeNull());
+    expect(changed).not.toHaveBeenCalled();
+
+    // Dragging launch without finishing does not write history; drag end writes replace once.
+    moveLaunch(movedLaunch, false);
+    expect(changed).not.toHaveBeenCalled();
+    moveLaunch(movedLaunch, true);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch });
+
+    // Dragging arrival without finishing does not write history; drag end writes replace once.
+    moveArrival(arrivalA, false);
+    expect(changed).toHaveBeenCalledTimes(1);
+    moveArrival(arrivalA, true);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch, to: arrivalA });
+
+    // Wait for launch move terrain + reach to settle.
+    await vi.waitFor(() => expect(root.querySelector('.glide-plan')).not.toBeNull());
+
+    // Switch hour -> pending. Pressing plan() queues a hand-off that fires once on settle.
+    frame.value = 'h2';
+    expect(glide.plan()).toBe(true);
+    expect(plan).not.toHaveBeenCalled();
+    resolveWind(wind);
+    await vi.waitFor(() => expect(plan).toHaveBeenCalledTimes(1));
+
+    // Switch hour back to pending via a new unresolved read, queue plan(), then move arrival -> cancelled.
+    winds.delete('h2');
+    frame.value = 'h1';
+    await Promise.resolve();
+    frame.value = 'h2';
+    expect(glide.plan()).toBe(true);
+    moveArrival(arrivalB, true);
+    resolveWind(wind);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(plan).toHaveBeenCalledTimes(1);
+
+    // Escape clears arrival and writes replace.
+    const beforeClear = changed.mock.calls.length;
+    expect(glide.escape()).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(beforeClear + 1);
+    expect(glide.viewState()).toEqual({ kind: 'glide', from: movedLaunch });
+  } finally {
+    controller.abort();
+    await win.happyDOM.close();
+  }
+});

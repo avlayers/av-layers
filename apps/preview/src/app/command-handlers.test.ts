@@ -554,3 +554,27 @@ it('openSite starts Auto resolution at frame 0, skips duplicate loadAuto on spot
     lifecycle.abort();
   }
 });
+
+it('toggleRoute never falls through to route.toggle() while Glide is open (#1090)', () => {
+  const test = setupFieldSwitch();
+  const routeToggle = vi.fn(), glidePlan = vi.fn(() => false);
+  let open = true;
+  test.ctx.live.route = { toggle: routeToggle } as never;
+  test.ctx.live.glide = { isOpen: { peek: () => open }, plan: glidePlan } as never;
+
+  // Glide open, unpinned -> plan() returns false -> hint shown, route.toggle() not called.
+  test.commands.toggleRoute();
+  expect(glidePlan).toHaveBeenCalledOnce();
+  expect(routeToggle).not.toHaveBeenCalled();
+  expect(test.store.view.notices.value.hint).toBe('Pin an arrival first');
+
+  // Glide open, pinned -> plan() returns true -> no route.toggle().
+  glidePlan.mockReturnValueOnce(true);
+  test.commands.toggleRoute();
+  expect(routeToggle).not.toHaveBeenCalled();
+
+  // Glide closed -> route.toggle() runs as normal.
+  open = false;
+  test.commands.toggleRoute();
+  expect(routeToggle).toHaveBeenCalledOnce();
+});

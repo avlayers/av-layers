@@ -1196,4 +1196,57 @@ describe('route planner parent warnings and known hazards across pack failures (
       void win.happyDOM.close();
     }
   });
+
+  it('skips fitBounds on hand-off when all turnpoints sit inside the free area and pads for the right rail otherwise (#1090)', () => {
+    const win = new Window();
+    vi.stubGlobal('document', win.document);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('navigator', win.navigator);
+    vi.stubGlobal('Node', win.Node);
+    vi.stubGlobal('requestAnimationFrame', win.requestAnimationFrame.bind(win));
+    vi.stubGlobal('cancelAnimationFrame', win.cancelAnimationFrame.bind(win));
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="topbar"></div><aside id="right-rail"></aside><div id="route-host"></div>';
+    document.body.appendChild(root);
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844, x: 0, y: 0, toJSON: () => ({}) });
+    root.querySelector('#topbar')!.getBoundingClientRect = () => ({ left: 0, top: 0, right: 390, bottom: 56, width: 390, height: 56, x: 0, y: 0, toJSON: () => ({}) });
+    root.querySelector('#right-rail')!.getBoundingClientRect = () => ({ left: 326, top: 60, right: 378, bottom: 260, width: 52, height: 200, x: 326, y: 60, toJSON: () => ({}) });
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    const fit = vi.fn();
+    const map = {
+      ...mockMap(root),
+      fitBounds: fit,
+      getZoom: () => 10,
+      project: ([lon, lat]: [number, number]) => ({ x: (lon - 6) * 2000, y: (46 - lat) * 2000 })
+    };
+    const ctx = {
+      store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+      services: { api: {}, windCache: {}, forecastScheduler: {} },
+      live: { map, channels: [] }
+    } as unknown as PreviewContext;
+    const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+      root, hint: vi.fn(), snap: () => null, launch: () => null,
+      selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+    });
+    try {
+      // Both points project to (120, 200) and (220, 260): well inside freeArea (left:40, top:96, right:286, bottom:482).
+      const inside = encodeRoute([{ lat: 45.9, lon: 6.06 }, { lat: 45.87, lon: 6.11 }]);
+      session.restore(inside, true, { routeSpeed: 36, routeSpeedMode: 'air' }, () => true);
+      expect(fit).not.toHaveBeenCalled();
+      session.restore(null, false);
+
+      // Start point projects to x=310, inside the right rail's padded margin (> 326 - 40 = 286).
+      const clipped = encodeRoute([{ lat: 45.9, lon: 6.155 }, { lat: 45.87, lon: 6.06 }]);
+      session.restore(clipped, true, { routeSpeed: 36, routeSpeedMode: 'air' }, () => true);
+      expect(fit).toHaveBeenCalledOnce();
+      expect(fit.mock.calls[0]![1]).toMatchObject({
+        maxZoom: 10,
+        padding: expect.objectContaining({ right: 104 })
+      });
+    } finally {
+      session.restore(null, false);
+      vi.unstubAllGlobals();
+      void win.happyDOM.close();
+    }
+  });
 });

@@ -12,7 +12,7 @@ import { formatClearance } from './glide-scale';
 const fill = 'glide-area', edge = 'glide-edge', line = 'glide-line', casing = 'glide-casing';
 
 /** A single texture below roads and labels. Only the path and its marker change on inspection. */
-export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint) => void, reveal: () => void, interrupt: () => void) {
+export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint, done: boolean) => void, reveal: () => void, interrupt: () => void) {
   const launch = document.createElement('div'), tip = document.createElement('div');
   launch.className = 'glide-origin';
   tip.className = 'glide-tip';
@@ -62,7 +62,10 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         origin = at;
         place(launch, at);
         moveLaunch(at, false);
-      } else moveArrival(at);
+      } else {
+        arrival = at;
+        moveArrival(at, false);
+      }
     };
     element.onpointerup = event => {
       if (drag?.id !== event.pointerId) return;
@@ -70,7 +73,10 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       drag = undefined;
       if (element === launch) {
         if (moved && origin) moveLaunch(origin, true);
-      } else if (arrival && moved) reveal();
+      } else if (arrival && moved) {
+        moveArrival(arrival, true);
+        reveal();
+      }
     };
     element.onlostpointercapture = event => { if (drag?.id === event.pointerId) interrupt(); };
     element.onclick = event => event.stopPropagation();
