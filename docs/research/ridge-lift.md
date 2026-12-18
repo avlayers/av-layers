@@ -107,9 +107,9 @@ client-only id `ridge` and its own line in the
 
 **What the Field draws.**
 
-- **Net ridge climb** at 50 m: rising air × 0.5 (`RIDGE_LIFT_SCALE`, from
-  Perdigão; owner decision 7) minus 1.2 m/s (`sinkRateMps`, the lift method's
-  sink), on the Climb Field's ramp, clear at or below 0, in
+- **Net ridge climb** at 50 m: rising air × f(RIX) (steepness, owner
+  decision 7) minus 1.2 m/s (`sinkRateMps`, the lift method's sink), on the
+  Climb Field's bands, clear at or below 0, in
   0.5 m/s steps. A colour means the same as on Climb. The 150 and 300 m planes
   are not drawn or read (Perdigão could not confirm them).
 - **Lee:** a hatch, no number, where the 50 m plane sinks at least 0.15 × the
@@ -253,8 +253,8 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
   model's does (slope 0.07 ± 0.2 per m/s against 0.30). If the linear crest speed-up is too
   large, the model is up to 4 times too strong. Unstable air is too noisy to
   say. At 25 km/h, if lift is half the model's, +0.9 m/s net climb becomes
-  −0.16. One site,   −0.16. The client halves rising air (owner decision 7); with one site and
-  11 days, pilot truth retunes that factor.
+  −0.16. One site,   −0.16. The client scales rising air by steepness (owner decision 7); with
+  one site and 11 days, pilot truth retunes that factor.
 - **Alaiz bar (40 to 120 m): unscored, still open.** Perdigão cannot resolve
   the 0.1 m/s it asks for.
 - **150 to 300 m: not demonstrated** (0.03 ± 0.07 against 0.18). The bar's
@@ -345,17 +345,24 @@ Decided by the owner on 2026-12-17:
    storage (about $1 a month) and the optional WRF calibration nest. If the
    measured estimate exceeds twice that, it goes back to the owner.
 7. **Lift strength.** Decided 2026-12-18 after Perdigão read the model at
-   about twice the lift: "why dont we fix it so its not over stated?" The
-   client scales rising air by 0.5, one constant, so tiles stay pure physics
-   and pilot truth can retune it without a rebuild. Lee and too-strong
-   hatches are unchanged.
+   about twice the lift: "why dont we fix it so its not over stated?", then
+   "is this the best way to do it?". A flat ×0.5 would halve gentle hills
+   where the model is likely close, so the client scales rising air by
+   f = exp(−4 × RIX), RIX being the share of terrain within 3.5 km steeper
+   than 0.3 (the wind-energy ruggedness index), stored as a tile plane. f is
+   about 1 on gentle hills and 0.53 at Perdigão's face; above RIX 0.25 (most
+   of the high Alps) the Field reads not modelled. k = 4 rests on one site
+   (its error bars allow 1.6 to 7.5) and pilot truth retunes it without a
+   rebuild. Gentle terrain therefore draws stronger than the flat ×0.5 would,
+   with no w measured there. Step 2 plan:
+   /mnt/project-files/ridge-lift/step2/plan.md (5 review rounds).
 
 **Accepted risks**: the lee hatch is a hazard flag with no number; Perdigão
 found real lee sink stronger than modelled, so it errs long and never switches
 off. A face close behind another ridge can read too kind (Perdigão's inner
 slope). On Perdigão's windward face the model read at least about twice the
-lift the lidar saw; the client halves it (owner decision 7), one site's
-factor that pilot truth retunes.
+lift the lidar saw; the client scales it by steepness (owner decision 7),
+one site's factor that pilot truth retunes.
 
 ## Review
 
