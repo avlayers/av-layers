@@ -328,6 +328,75 @@ describe('Windgram interaction', () => {
       vi.useRealTimers();
     }
   });
+
+  it('yields vertical touch drags on pan-y charts while keeping sideways scrub, tap, and pinch; preserves pan-x', () => {
+    const fix = fixture([12, 13, 14]);
+    const scene = dayView(fix.forecast(merged(fix)), { widthPx: 480 });
+    const { host, pointer, ...n } = svgHost(scene);
+    document.body.append(host);
+    const onSelectHour = vi.fn(), onZoomMode = vi.fn();
+    const chart = mountWindgram(host, {
+      view: scene, idPrefix: 'pan-y-card', selectedValidAt: scene.hours[0].validAt, onSelectHour, onZoomMode,
+    });
+    try {
+      const svg = host.querySelector<SVGSVGElement>('svg.windgram')!;
+      const y0 = heightToY(scene, scene.floorM + 400);
+      const y1 = heightToY(scene, scene.floorM + 1000);
+      const touch = { pointerType: 'touch', pointerId: 10, isPrimary: true };
+
+      // pan-y (launch page): vertical drag yields to page scroll without showing the cursor.
+      svg.style.touchAction = 'pan-y';
+      pointer('pointerdown', scene.hours[1].x, y0, touch);
+      pointer('pointermove', scene.hours[1].x + 2, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+      pointer('pointerup', scene.hours[1].x + 2, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+      expect(onSelectHour).not.toHaveBeenCalled();
+
+      // pan-y: sideways drag scrubs across hours.
+      pointer('pointerdown', scene.hours[0].x, y0, touch);
+      pointer('pointermove', scene.hours[2].x, y0 + 2, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+      expect(onSelectHour).toHaveBeenCalledWith(scene.hours[2].validAt);
+      pointer('pointerup', scene.hours[2].x, y0 + 2, touch);
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+
+      // pan-y: tap pins hour and height.
+      onSelectHour.mockClear();
+      pointer('pointerdown', scene.hours[1].x, y1, touch);
+      pointer('pointerup', scene.hours[1].x, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+      expect(onSelectHour).toHaveBeenCalledWith(scene.hours[1].validAt);
+
+      // pan-y: two-finger pinch switches out to 3d.
+      pointer('pointerdown', 100, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
+      pointer('pointerdown', 300, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+      pointer('pointermove', 170, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
+      pointer('pointermove', 230, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+      expect(onZoomMode).toHaveBeenCalledWith('out');
+      pointer('pointerup', 170, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
+      pointer('pointerup', 230, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+
+      // pan-x (Place card): sideways drag yields, vertical drag inspects.
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      onSelectHour.mockClear();
+      svg.style.touchAction = 'pan-x';
+      pointer('pointerdown', scene.hours[0].x, y0, touch);
+      pointer('pointermove', scene.hours[2].x, y0 + 2, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+      pointer('pointerup', scene.hours[2].x, y0 + 2, touch);
+      expect(onSelectHour).not.toHaveBeenCalled();
+
+      pointer('pointerdown', scene.hours[1].x, y0, touch);
+      pointer('pointermove', scene.hours[1].x + 2, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+      pointer('pointerup', scene.hours[1].x + 2, y1, touch);
+    } finally {
+      chart.dispose();
+      host.remove();
+    }
+  });
 });
 
 describe('Windgram selected-hour pill', () => {

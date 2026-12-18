@@ -947,6 +947,10 @@
     padding: 6px;
   }
 
+  .launch-chart-host > .windgram {
+    touch-action: pan-y;
+  }
+
   .launch-chart-skeleton {
     display: grid;
     place-items: center;

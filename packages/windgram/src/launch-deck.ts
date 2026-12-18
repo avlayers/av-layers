@@ -203,18 +203,48 @@ export function mountLaunchDeck(
     if (reading) cursor?.setAttribute('transform', `translate(0 ${y})`);
   };
 
-  const onSoundingPointer = (event: PointerEvent) => {
+  let soundingTouch: { id: number; x: number; y: number } | null = null;
+  const showSoundingAt = (event: PointerEvent) => {
     const svg = hosts.sounding.firstElementChild;
     if (!(svg instanceof SVGSVGElement)) return;
     const box = svg.getBoundingClientRect(), scale = box.height > 0 ? svg.viewBox.baseVal.height / box.height : 1;
     showSoundingReading((event.clientY - box.top) * scale);
   };
+  const onSoundingDown = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') {
+      soundingTouch = event.isPrimary === false ? null : { id: event.pointerId, x: event.clientX, y: event.clientY };
+      return;
+    }
+    showSoundingAt(event);
+  };
+  const onSoundingMove = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') {
+      if (soundingTouch?.id === event.pointerId && Math.hypot(event.clientX - soundingTouch.x, event.clientY - soundingTouch.y) > 10) {
+        soundingTouch = null;
+      }
+      return;
+    }
+    showSoundingAt(event);
+  };
+  const onSoundingUp = (event: PointerEvent) => {
+    if (event.pointerType !== 'touch') return;
+    const start = soundingTouch;
+    soundingTouch = null;
+    if (start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 10) {
+      showSoundingAt(event);
+    }
+  };
+  const onSoundingCancel = (event: PointerEvent) => {
+    if (soundingTouch?.id === event.pointerId) soundingTouch = null;
+  };
   const onSoundingLeave = (event: PointerEvent) => {
     if (event.pointerType === 'mouse') showSoundingReading(soundingRest);
   };
   const ac = new AbortController(), sig = { signal: ac.signal };
-  hosts.sounding.addEventListener('pointerdown', onSoundingPointer, sig);
-  hosts.sounding.addEventListener('pointermove', onSoundingPointer, sig);
+  hosts.sounding.addEventListener('pointerdown', onSoundingDown, sig);
+  hosts.sounding.addEventListener('pointermove', onSoundingMove, sig);
+  hosts.sounding.addEventListener('pointerup', onSoundingUp, sig);
+  hosts.sounding.addEventListener('pointercancel', onSoundingCancel, sig);
   hosts.sounding.addEventListener('pointerleave', onSoundingLeave, sig);
 
   const showMeteogramCursor = (validAt: string | null) => {
