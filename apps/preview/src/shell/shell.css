@@ -237,8 +237,10 @@
     .sh-bottom[data-place] .sh-dock { display: none; }
     .sh-bottom[data-place] .sh-wind-more { height: 0; }
   }
-  /* Under 300 px the model fills the top row beside Route (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. */
+  /* Under 300 px the model fills the top row, Route beside it (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. */
   @media (max-width: 299px) {
+    .topbar { flex-direction: row; }
+    .route-button { position: static; }
     .model-selected { width: calc(100vw - 84px); gap: 4px; padding: 0 6px; }
     .model-selected .model-emblem { display: none; }
     .sh-wind:not([data-open]) .sh-wind-more { height: 0; }
