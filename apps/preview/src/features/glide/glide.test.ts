@@ -375,7 +375,7 @@ it('opens with the safe defaults and marks the launch hazards with no pin', asyn
       source, series, forecast: vi.fn(), close: vi.fn()
     }, at);
     glide.open(at);
-    expect(root.querySelector('.glide-adjust .glide-row')?.textContent).toContain('8:1 ↓0.5 m/s≥ 100 m');
+    expect(root.querySelector('.glide-adjust .glide-row')?.textContent).toContain('8:1 ↓0.5 m/s≥ 50 m');
     const cell = root.querySelector<HTMLElement>('.ck-cell')!;
     await vi.waitFor(() => expect(cell.hasAttribute('data-hazard')).toBe(true));
     expect(cell.title).toBe('Gusts');

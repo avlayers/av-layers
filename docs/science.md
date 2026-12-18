@@ -320,7 +320,7 @@ checks the track to a pinned arrival against the full DEM.
 - **Sink**: airspeed / glide ratio + extra sink, uniform along the track. In
   Forecast mode the wind triangle sets ground speed; no lift or lee sink.
 - **Defaults**: 8:1 at 36 km/h, extra sink 0.5 m/s (5.7:1 in still air),
-  Min arrival 100 m, start 10 m above the launch cell.
+  Min arrival 50 m, start 10 m above the launch cell.
 - **Clearance above terrain**: every cell flown over keeps
   `clearanceM = min(max(50 m, Min arrival), 0.5 × height lost since launch)`.
   The ramp in height lost lets a wing leave a slope of about 26 % or steeper
