@@ -29,6 +29,8 @@ describe('THIRD_PARTY_NOTICES.txt', () => {
 
     // Section 3 names majors so Dependabot patch and minor bumps pass; a major bump or licence change needs a notices edit.
     const section3 = /3\. Pinned dependency licenses([\s\S]*?)4\. Data and masks/.exec(notices)?.[1] ?? '';
+    const offFormat = [...section3.matchAll(/^ {2}(\S+)\s+(\S+)/gm)].filter(([, name = '', version = '']) => !name.includes('*') && !/^\d+\.x$/.test(version));
+    expect(offFormat.map(([row]) => row), 'Section 3 rows name a major as "N.x"; any other form skips the licence check').toEqual([]);
     const entryRe = /^ {2}(@?[a-z0-9._/-]+)\s+(\d+)\.x\s+(\S.*)$/gim;
     let match: RegExpExecArray | null;
     let checked = 0;
