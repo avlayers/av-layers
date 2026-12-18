@@ -18,7 +18,7 @@ vi.mock('./forecast-control.js', async importOriginal => ({
   completeForecastControlShard: async (_store: unknown, _plan: unknown, _shard: unknown, _path: unknown, build: () => Promise<string>) => { await build(); }
 }));
 vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, probeApi: fake.probe, apiHealth: fake.health }));
-vi.mock('../apps/batch/src/parallel.js', () => ({ createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
+vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ shardStorage: (await importOriginal<typeof import('../apps/batch/src/parallel.js')>()).shardStorage, createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
 vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
   return { getForecastProvider: () => ({ async resolveCycle({ cycle, ...options }: { cycle?: string }) {

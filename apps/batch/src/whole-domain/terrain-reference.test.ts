@@ -11,7 +11,7 @@ import { prepareWholeDomain } from './prepare.js';
 import { buildWholeDomainFrames } from './frames.js';
 import { planWholeDomainCapacity, wholeDomainCapacityInput } from './capacity.js';
 import { ensureWholeDomainTerrain, ensureWholeDomainTerrainReference } from './terrain.js';
-import { buildShard, createBuildPlan } from '../parallel.js';
+import { buildShard, createBuildPlan, shardStorage } from '../parallel.js';
 import { seedTerrainCatalog } from '~tests/terrain-fixtures.js';
 import { MemoryStorage } from '~tests/memory-storage.js';
 import { INDEXED_PRODUCT } from '~tests/model-fixtures.js';
@@ -278,7 +278,7 @@ describe('frames.ts static terrainReference integration and deploy-order safety'
       plan,
       shard: 1, // tail shard: hours = [15], mapFrames = 0
       out: planOut,
-      store: f.storage
+      store: shardStorage(f.storage, plan, product)
     });
     const fetchedKeys = getSpy.mock.calls.map(([key]) => key);
     expect(fetchedKeys.some(key => /\/(?:elevation|valid)-\d+\.(?:f32|u8)$/.test(key))).toBe(false);
