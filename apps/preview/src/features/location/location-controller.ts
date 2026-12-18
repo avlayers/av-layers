@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
-import { apart, fixOf, formatFixAge, onScreen, type Fix, type FixStore } from './last-fix';
+import { apart, fixOf, formatFixAge, JUST_NOW_MS, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -10,8 +10,6 @@ const COARSE_WAIT_MS = 3_000;
 /** A precise fix moves the camera again only beyond this share of the map's shorter side. */
 const REFINE_SHARE = 0.15;
 const JUMP_ZOOM = 10, PULSE_MS = 2_000;
-/** The age label's finest step: a stored fix younger than this at the tap reads "just now" and goes unnamed. */
-const FRESH_MS = 60_000;
 
 interface LocationControllerOptions {
   readonly map: Map;
@@ -186,7 +184,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
       a.error = precise || !a.error ? error : a.error;
       if (precise && !a.jumped && a.held) jump(a, pointOf(a.held), a.heldFromStore ? a.held : null);
       // The stored fix stays on screen uncorrected: say so with its age.
-      if (precise && a.storedShown && a.startedAt - a.storedShown.atMs >= FRESH_MS) show(lastKnownLabel(a.storedShown), error.message);
+      // A fix that read `just now` at the tap is as current as the label can say: it goes unnamed.
+      if (precise && a.storedShown && a.startedAt - a.storedShown.atMs >= JUST_NOW_MS) show(lastKnownLabel(a.storedShown), error.message);
       done();
     };
     try {
