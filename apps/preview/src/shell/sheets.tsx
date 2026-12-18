@@ -25,9 +25,12 @@ import './sheets.css';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
+const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]):not(:disabled)';
+
 /**
- * A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it.
- * On a wide screen it stands on the Clock, over the dock that opened it, or drops beside the right rail (`rail`).
+ * A modal sheet over the foot of the map: Escape, its ✕, or a press outside closes it, Tab cycles inside it,
+ * and focus returns to what opened it. On a wide screen it stands on the Clock, over the dock that opened it,
+ * or drops beside the right rail (`rail`).
  */
 function Sheet({ id, title, rail, clear, onClose, children }: { id: string; title: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null);
@@ -36,8 +39,28 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
     if (!el) return;
     el.focus({ preventScroll: true });
     const off = register(el, onClose, true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      const nodes = [...el.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
+        if (Number(node.getAttribute('tabindex')) < 0 || node.closest('[hidden],[inert]')) return false;
+        const details = node.closest('details:not([open])');
+        if (details && node.closest('summary')?.parentElement !== details) return false;
+        for (let cur: HTMLElement | null = node; cur && cur !== el; cur = cur.parentElement) {
+          const s = getComputedStyle(cur);
+          if (s.display === 'none' || (cur === node && s.visibility === 'hidden')) return false;
+        }
+        return true;
+      });
+      const active = document.activeElement as HTMLElement | null, first = nodes[0], last = nodes[nodes.length - 1];
+      if (!nodes.length || active === (event.shiftKey ? first : last) || active === el || !el.contains(active)) {
+        event.preventDefault();
+        ((event.shiftKey ? last : first) ?? el).focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
     // Focus returns to the opener unless what the sheet started (Offline areas) has taken it.
     return () => {
+      document.removeEventListener('keydown', onKeyDown);
       off();
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
@@ -45,8 +68,8 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
   }, [onClose]);
   return (
     <>
-      <div class="sh-scrim" data-clear={clear ? '' : undefined} onClick={onClose} />
-      <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-label={title} tabIndex={-1}>
+      <div class="sh-scrim" data-clear={clear ? '' : undefined} aria-hidden="true" onClick={onClose} />
+      <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <header class="sh-sheet-head">
           <h2>{title}</h2>
           <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>
@@ -109,18 +132,21 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
 }
 
 /**
- * The drawn Field's key: what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
- * in view, then Convergence's Terrain and wave. The key body is `LayerKey`, laid out by key.css.
+ * The drawn Field's key (what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
+ * in view, then Convergence's Terrain and wave), or an active overlay's key (its legend and on/off switch).
  */
-export function KeySheet({ store, commands, onClose }: Props) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value;
-  const requested = intent.requestedLayer ?? 'lift';
+export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
+  const title = channel ? channel.title ?? channel.shortLabel : fieldButton(intent.requestedLayer ?? 'lift').title;
+  const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
+  const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (
-    <Sheet id="key-sheet" title={fieldButton(requested).title} clear onClose={onClose}>
-      <div class="sh-key">
-        <LayerKey store={store} commands={commands} />
-        {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
-          forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
+    <Sheet id="key-sheet" title={title} clear onClose={onClose}>
+      <div class="sh-key" data-overlay={overlay}>
+        <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
+        {channel ? switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))
+          : fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
+            forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
       </div>
     </Sheet>
   );

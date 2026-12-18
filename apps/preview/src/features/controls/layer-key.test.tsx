@@ -137,4 +137,37 @@ describe('LayerKey', () => {
     expect(map3h).toContain('>Precip · 3h mean</p>');
     expect(map3h).toContain('8+ mm/h (24+ mm / 3h)');
   });
+
+  it('keys launch markers in each theme, with a triangle for hazard (#1074)', () => {
+    for (const theme of MAP_THEMES) {
+      const key = dock(fixtureBuild(), 'usable-lift-agl', { theme });
+      const { siteMarker, textHalo } = themeOption(theme).basemap;
+      const section = key.slice(key.indexOf('id="legend-launches"'));
+      expect(section).toContain('>Launches</p>');
+      for (const label of ['Wind on', 'Check', 'Plain', 'Wind off', 'Hazard', 'Unchecked']) expect(section).toContain(label);
+      expect(section).toContain(`fill="${siteMarker}"`);
+      expect(section).toContain(`stroke="${textHalo}"`);
+      expect(section).toContain('<polygon');
+    }
+  });
+
+  it('renders standalone Clouds and Precip overlay keys with unavailable notes (#1139)', () => {
+    const build = fixtureBuild();
+    build.manifest.model = 'rrfs';
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id });
+    store.writer.intent({ cloudsVisible: true, rainVisible: true });
+    store.writer.notices({ skyStatus: { clouds: 'ready', rain: 'unavailable', coarseClouds: true } });
+
+    const cloudsHtml = renderToString(<LayerKey store={store} commands={{} as PreviewCommands} overlay="clouds" />);
+    expect(cloudsHtml).toContain('>Cloud · coarse</p>');
+    expect(cloudsHtml).toContain(`${SKY_COVER_TIERS.broken}% BKN`);
+    expect(cloudsHtml).not.toContain('legend-field-note');
+    expect(cloudsHtml).not.toContain('Storm');
+
+    const rainHtml = renderToString(<LayerKey store={store} commands={{} as PreviewCommands} overlay="rain" note="Precip and storms unavailable here" />);
+    expect(rainHtml).toContain('id="legend-field-note">Precip and storms unavailable here</p>');
+    expect(rainHtml).toContain('Storm, model lightning');
+    expect(rainHtml).not.toContain('Total cover');
+  });
 });

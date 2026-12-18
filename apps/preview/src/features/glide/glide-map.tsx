@@ -6,13 +6,13 @@ import { lonNear } from '../map/mercator';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { contourLines } from '../sky/contours';
 import type { GlideTerrain } from './glide-terrain';
-import type { footprint, trace } from './glide-view';
+import type { footprint, GlideFlight } from './glide-view';
 import { formatClearance } from './glide-scale';
 
 const fill = 'glide-area', edge = 'glide-edge', line = 'glide-line', casing = 'glide-casing';
 
 /** A single texture below roads and labels. Only the path and its marker change on inspection. */
-export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint) => void, reveal: () => void, interrupt: () => void) {
+export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => void, moveArrival: (at: GeoPoint, done: boolean) => void, reveal: () => void, interrupt: () => void) {
   const launch = document.createElement('div'), tip = document.createElement('div');
   launch.className = 'glide-origin';
   tip.className = 'glide-tip';
@@ -62,7 +62,10 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         origin = at;
         place(launch, at);
         moveLaunch(at, false);
-      } else moveArrival(at);
+      } else {
+        arrival = at;
+        moveArrival(at, false);
+      }
     };
     element.onpointerup = event => {
       if (drag?.id !== event.pointerId) return;
@@ -70,7 +73,10 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       drag = undefined;
       if (element === launch) {
         if (moved && origin) moveLaunch(origin, true);
-      } else if (arrival && moved) reveal();
+      } else if (arrival && moved) {
+        moveArrival(arrival, true);
+        reveal();
+      }
     };
     element.onlostpointercapture = event => { if (drag?.id === event.pointerId) interrupt(); };
     element.onclick = event => event.stopPropagation();
@@ -158,7 +164,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
       }, 120);
     },
-    inspect(at: GeoPoint | null, flight: ReturnType<typeof trace>, units: UnitSystem, missing: string, minArrival: number, cached?: number | null) {
+    inspect(at: GeoPoint | null, flight: GlideFlight | null, units: UnitSystem, missing: string, minArrival: number, cached?: number | null) {
       firstStep = flight?.path[1]?.xy;
       direction.hidden = !firstStep;
       arrival = at;

@@ -593,6 +593,19 @@ it('marks a point standing on the model\'s ground as approximate and measures no
   store.writer.point({ location: 'Ben Lomond', elevationModel: true, site: { lat: -45, lon: 168.6, altitude: 1748 } });
   expect(card()).toContain('1,748 m <span class="point-ref">MSL');
   expect(card()).not.toContain('≈');
+  // Map DEM ground on an uncatalogued summit without siteTerrain: no ≈, <Terrain> shows Ground vs Model ground, lift stays MSL-only.
+  store.writer.point({
+    location: '', site: null, elevationM: 1508, elevationModel: false,
+    series: { layers: [], frames: [] } as never,
+    card: { ...lift, modelGroundM: 1213 }
+  });
+  expect(card()).toContain('1,508 m <span class="point-ref">MSL');
+  expect(card()).not.toContain('≈');
+  expect(card()).toContain('<span>1,432 m <span class="point-ref">MSL</span></span>');
+  expect(card()).toContain('dry top 1,600 m MSL');
+  expect(card()).not.toContain('AGL');
+  expect(card()).toContain('Model ground');
+  expect(card()).toContain('1,213');
 });
 
 it('stacks launch elevation under the launch name inside .point-summary-title, and keeps unnamed elevation as lead', () => {

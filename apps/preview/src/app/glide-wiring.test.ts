@@ -15,8 +15,9 @@ import { createUrlWiring } from './url-wiring';
 
 let lastGlideDeps: {
   close(): void;
+  changed?(): void;
   map?: { easeTo?: (options: object, data?: object) => void };
-  plan?: (flight: Parameters<typeof glideRoute>[0], routeSpeed: number, current?: () => boolean) => void;
+  plan?: (flight: Parameters<typeof glideRoute>[0], routeSpeed: number, current?: () => boolean, height?: (at: GeoPoint) => number, minArrival?: number) => void;
 } | null = null;
 
 vi.mock('../features/glide/glide', () => ({
@@ -60,14 +61,27 @@ vi.mock('../features/map/map-controller', () => ({ closeCredits: () => {} }));
 vi.mock('../features/route/route-ground', () => ({ groundTile: () => Promise.resolve(null), releaseGround: () => {} }));
 
 
-it('hands off the endpoints and bends to Route across the dateline within its point budget', () => {
+it('keeps bends only where terrain breaks clearance across the dateline and within its point budget', () => {
   const flight = { distance: 4000, loss: 500, arrival: 100 };
-  const sample = (lon: number, lat: number) => ({ xy: [lon, lat], ground: 0, altitude: 100, distance: 0 });
-  const path = [sample(179.98, 0), sample(179.99, 0), sample(180, 0), sample(180.01, 0.01)];
-  const mapped = decodeRoute(encodeRoute(glideRoute({ ...flight, path })));
-  expect(mapped).toEqual([{ lon: 179.98, lat: 0 }, { lon: -180, lat: 0 }, { lon: -179.99, lat: 0.01 }]);
-  const zigzag = Array.from({ length: 80 }, (_, i) => sample(i * 0.001, i % 2 * 0.002));
-  expect(glideRoute({ ...flight, path: zigzag }).length).toBeLessThanOrEqual(MAX_TURNPOINTS);
+  const sample = (lon: number, lat: number, altitude = 1000) => ({ xy: [lon, lat], ground: 0, altitude, distance: 0 });
+  const path = [sample(179.98, 0, 1000), sample(179.99, 0, 900), sample(180, 0, 800), sample(180.01, 0.01, 700)];
+  // Open ground: a bend that clears terrain collapses to 2 turnpoints.
+  const open = decodeRoute(encodeRoute(glideRoute({ ...flight, path }, () => 0)));
+  expect(open).toEqual([{ lon: 179.98, lat: 0 }, { lon: -179.99, lat: 0.01 }]);
+  // Ridge blocking the straight chord across the dateline: keeps the bend around it.
+  const ridge = (at: GeoPoint) => at.lat > 0.002 && (at.lon > 179.985 || at.lon < -179.995) ? 950 : 0;
+  const bent = decodeRoute(encodeRoute(glideRoute({ ...flight, path }, ridge)));
+  expect(bent).toEqual([{ lon: 179.98, lat: 0 }, { lon: -180, lat: 0 }, { lon: -179.99, lat: 0.01 }]);
+  // Terrain below flight altitude that still violates minArrival keeps the bend.
+  const lowRidge = (at: GeoPoint) => at.lat > 0.002 && (at.lon > 179.985 || at.lon < -179.995) ? 800 : 0;
+  expect(glideRoute({ ...flight, path }, lowRidge, 100)).toHaveLength(3);
+  // Straight multi-sample glide passing 50 m AGL over a ridge with minArrival = 100 keeps 2 turnpoints.
+  const straight = Array.from({ length: 10 }, (_, i) => sample(6.2 + i * 0.002, 45.8, 1200 - i * 50));
+  const shallowRidge = (at: GeoPoint) => at.lon > 6.208 && at.lon < 6.212 ? 900 : 0;
+  expect(glideRoute({ ...flight, path: straight }, shallowRidge, 100)).toHaveLength(2);
+  // Path with many blocked bends stays within MAX_TURNPOINTS.
+  const zigzag = Array.from({ length: 80 }, (_, i) => sample(i * 0.001, i % 2 * 0.002, 1000 - i * 5));
+  expect(glideRoute({ ...flight, path: zigzag }, () => 9999).length).toBeLessThanOrEqual(MAX_TURNPOINTS);
 });
 
 it.each(['gfs', 'auto'])('keeps the PointCard entry under Glide so Back steps Glide, card, map with model=%s', async model => {
@@ -232,7 +246,10 @@ it('hands off Glide to Route with routeSpeedMode set to air (#939)', () => {
     aborted: () => false
   } as unknown as PreviewContext;
   const root = { querySelector: () => null } as unknown as HTMLElement;
-  createGlideWiring(ctx, root, {} as never, launch, () => {});
+  const writeUrl = vi.fn();
+  createGlideWiring(ctx, root, {} as never, launch, () => {}, writeUrl);
+  lastGlideDeps?.changed?.();
+  expect(writeUrl).toHaveBeenCalledExactlyOnceWith('replace');
   const flight = {
     distance: 4000, loss: 500, arrival: 100,
     path: [
@@ -241,7 +258,7 @@ it('hands off Glide to Route with routeSpeedMode set to air (#939)', () => {
     ]
   };
   const current = () => true;
-  lastGlideDeps?.plan?.(flight, 36, current);
-  expect(restore).toHaveBeenCalledExactlyOnceWith(encodeRoute(glideRoute(flight)), true, { routeSpeed: 36, routeSpeedMode: 'air' }, current);
+  lastGlideDeps?.plan?.(flight, 36, current, () => 500, 0);
+  expect(restore).toHaveBeenCalledExactlyOnceWith(encodeRoute(glideRoute(flight, () => 500, 0)), true, { routeSpeed: 36, routeSpeedMode: 'air' }, current);
   lifecycle.abort();
 });

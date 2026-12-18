@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountWindgram } from './windgram-dom.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
-import { add, dateView, dayView, fixture, forecastOf, merged, point, siteTerrain, svgHost } from '~tests/windgram-harness.ts';
+import { localDateKey } from './internal-meteo.ts';
+import { add, dateView, dayView, fixture, forecastOf, merged, point, siteTerrain, stitchedView, svgHost } from '~tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { hourSpans } from './windgram-hit-test.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
@@ -326,6 +327,100 @@ describe('Windgram interaction', () => {
       chart.dispose();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('yields vertical touch drags on pan-y charts while keeping sideways scrub, tap, and pinch; preserves pan-x', () => {
+    const fix = fixture([12, 13, 14]);
+    const scene = dayView(fix.forecast(merged(fix)), { widthPx: 480 });
+    const { host, pointer, ...n } = svgHost(scene);
+    document.body.append(host);
+    const onSelectHour = vi.fn(), onZoomMode = vi.fn();
+    const chart = mountWindgram(host, {
+      view: scene, idPrefix: 'pan-y-card', selectedValidAt: scene.hours[0].validAt, onSelectHour, onZoomMode,
+    });
+    try {
+      const svg = host.querySelector<SVGSVGElement>('svg.windgram')!;
+      const y0 = heightToY(scene, scene.floorM + 400);
+      const y1 = heightToY(scene, scene.floorM + 1000);
+      const touch = { pointerType: 'touch', pointerId: 10, isPrimary: true };
+
+      // pan-y (launch page): vertical drag yields to page scroll without showing the cursor.
+      svg.style.touchAction = 'pan-y';
+      pointer('pointerdown', scene.hours[1].x, y0, touch);
+      pointer('pointermove', scene.hours[1].x + 2, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+      pointer('pointerup', scene.hours[1].x + 2, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+      expect(onSelectHour).not.toHaveBeenCalled();
+
+      // pan-y: sideways drag scrubs across hours.
+      pointer('pointerdown', scene.hours[0].x, y0, touch);
+      pointer('pointermove', scene.hours[2].x, y0 + 2, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+      expect(onSelectHour).toHaveBeenCalledWith(scene.hours[2].validAt);
+      pointer('pointerup', scene.hours[2].x, y0 + 2, touch);
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+
+      // pan-y: tap pins hour and height.
+      onSelectHour.mockClear();
+      pointer('pointerdown', scene.hours[1].x, y1, touch);
+      pointer('pointerup', scene.hours[1].x, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+      expect(onSelectHour).toHaveBeenCalledWith(scene.hours[1].validAt);
+
+      // pan-y: two-finger pinch switches out to 3d.
+      pointer('pointerdown', 100, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
+      pointer('pointerdown', 300, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+      pointer('pointermove', 170, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
+      pointer('pointermove', 230, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+      expect(onZoomMode).toHaveBeenCalledWith('out');
+      pointer('pointerup', 170, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
+      pointer('pointerup', 230, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+
+      // pan-y: two-finger spread on stitched 3d switches in to 1d.
+      const multi = fixture([14, 15, 16, 38, 39, 40]);
+      const multiSite = multi.forecast(merged(multi));
+      const dateKeys = [...new Set(multiSite.hours.map(h => localDateKey(h.validAt, multiSite.site.timeZone)))];
+      const stitched = stitchedView(multiSite, { dateKeys, widthPx: 480 });
+      const { host: stitchedHost, pointer: stitchedPointer } = svgHost(stitched);
+      document.body.append(stitchedHost);
+      const onSpreadZoom = vi.fn();
+      const stitchedChart = mountWindgram(stitchedHost, {
+        view: stitched, idPrefix: 'pan-y-3d', selectedValidAt: stitched.hours[0].validAt, onZoomMode: onSpreadZoom,
+      });
+      try {
+        stitchedHost.querySelector<SVGSVGElement>('svg.windgram')!.style.touchAction = 'pan-y';
+        stitchedPointer('pointerdown', 175, y0, { pointerType: 'touch', pointerId: 31, isPrimary: true });
+        stitchedPointer('pointerdown', 225, y0, { pointerType: 'touch', pointerId: 32, isPrimary: false });
+        stitchedPointer('pointermove', 90, y0, { pointerType: 'touch', pointerId: 31, isPrimary: true });
+        stitchedPointer('pointermove', 310, y0, { pointerType: 'touch', pointerId: 32, isPrimary: false });
+        expect(onSpreadZoom).toHaveBeenCalledWith('in', expect.any(String));
+        stitchedPointer('pointerup', 90, y0, { pointerType: 'touch', pointerId: 31, isPrimary: true });
+        stitchedPointer('pointerup', 310, y0, { pointerType: 'touch', pointerId: 32, isPrimary: false });
+      } finally {
+        stitchedChart.dispose();
+        stitchedHost.remove();
+      }
+
+      // pan-x (Place card): sideways drag yields, vertical drag inspects.
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      onSelectHour.mockClear();
+      svg.style.touchAction = 'pan-x';
+      pointer('pointerdown', scene.hours[0].x, y0, touch);
+      pointer('pointermove', scene.hours[2].x, y0 + 2, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('hidden');
+      pointer('pointerup', scene.hours[2].x, y0 + 2, touch);
+      expect(onSelectHour).not.toHaveBeenCalled();
+
+      pointer('pointerdown', scene.hours[1].x, y0, touch);
+      pointer('pointermove', scene.hours[1].x + 2, y1, touch);
+      expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+      pointer('pointerup', scene.hours[1].x + 2, y1, touch);
+    } finally {
+      chart.dispose();
+      host.remove();
     }
   });
 });

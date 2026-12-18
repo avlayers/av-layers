@@ -1,15 +1,15 @@
 import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
-import { samePoint, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
-import { launchHours, markHours } from './glide-hours';
+import { samePoint, type GeoPoint, type PinnedBuild, type PointSeriesLoader, type UnitSystem } from '@av/client';
+import { judgeHours, launchHours, markHours, paintHours, type HourJudgement } from './glide-hours';
 import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
 import { GlidePanel } from './glide-panel';
 import { createReach } from './glide-reach';
 import { loadTerrain, maxRadiusM, radiusM } from './glide-terrain';
-import { type trace, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
+import { type GlideFlight, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
 import type { WindField } from './glide-wind';
 import './glide.css';
 
@@ -25,9 +25,12 @@ interface GlideHost {
   frame: ReadonlySignal<string | null>;
   groundTile: Parameters<typeof loadTerrain>[2];
   source: Parameters<typeof launchHours>[0];
+  /** The launch's point series, and a release for the caller's claim. Absent offline. */
+  series?(build: PinnedBuild, at: GeoPoint): { loader: PointSeriesLoader; release(): void };
   forecast(at: GeoPoint): void;
   close(at: GeoPoint): void;
-  plan?(flight: NonNullable<ReturnType<typeof trace>>, speedKmh: number, current: () => boolean): void;
+  changed?(): void;
+  plan?(flight: GlideFlight, speedKmh: number, current: () => boolean, height?: (point: GeoPoint) => number, minArrival?: number): void;
 }
 
 /** Own the pins, map layers and panel. The host owns navigation, sources and the clock. */
@@ -40,12 +43,14 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const open = signal(false), pinned = signal(false);
   const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
   const mode = signal<Mode>('Forecast');
-  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0 });
-  const minArrival = signal(0);
+  const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0.5, minArrival: 50 });
+  const minArrival = computed(() => settings.value.minArrival ?? 0);
   const spanM = signal(radiusM);
   const surface = signal<Awaited<ReturnType<typeof loadTerrain>> | null | undefined>(undefined);
   const field = signal<WindField | null | undefined>(undefined);
   const dragging = signal<GeoPoint | null>(null);
+  const queued = signal<{ readonly from: Launch; readonly to: GeoPoint } | null>(null);
+  const cancelPlan = () => { queued.value = null; };
   const wind = computed(() => {
     const current = field.value;
     return current && windAt(current, launch.value, dragging.value ?? launch.value, settings.value.extraM);
@@ -67,6 +72,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   }
   function interrupt() {
     if (!visible.peek()) return;
+    cancelPlan();
     cancelDrag();
     overlay.launch(launch.peek());
   }
@@ -113,7 +119,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const source = needsWind.value && hours.value, loaded = surface.value;
     const at = pinned.value && !dragging.value && target.value;
     if (!source || !loaded || !at) return;
-    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units, () => {
+    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, () => {
       const hour = frame.value, flow = wind.value;
       return hour && flow && flow.field === source.winds.get(hour) && !pending.value ? inspection.value : null;
     });
@@ -121,6 +127,21 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const stopHoursDispose = effect(() => {
     const current = hours.value;
     return () => current?.dispose();
+  });
+  // The launch's hour judgements mark the hour cells in either mode, pinned or not.
+  const judged = signal<ReadonlyMap<string, HourJudgement> | null>(null);
+  const stopJudged = effect(() => {
+    const run = active.value && build.value, at = launch.value;
+    judged.value = null;
+    if (!run || !options.series) return;
+    const controller = new AbortController(), { loader, release } = untracked(() => options.series!(run, at));
+    const judge = (series: Parameters<typeof judgeHours>[0]) => { if (!controller.signal.aborted) judged.value = judgeHours(series, run); };
+    loader.load('day', controller.signal, { onProgress: judge }).then(judge, () => {});
+    return () => { controller.abort(); release(); };
+  });
+  const stopPaint = effect(() => {
+    const source = hours.value;
+    return source ? paintHours(root, source, judged, minArrival, units) : undefined;
   });
 
   const solve = (flow: Wind | null | undefined) => {
@@ -138,6 +159,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   const background = createReach(request, active);
   const preview = signal<ReturnType<typeof footprint> | null>(null);
   const pending = computed(() => fetching.value || background.pending.value || !!preview.value);
+  const settling = computed(() => pending.value || terrain.value === undefined || (needsWind.value && field.value === undefined));
   const forecast = computed(() => dragging.value ? solve(wind.value) : background.reach.value);
   const scene = computed(() => {
     const grid = terrain.value;
@@ -171,7 +193,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (!at || !current) return null;
     const flow = needsWind.value ? wind.value : null;
     return inspectGlide(current.grid, current.reach, at, surface.value!.height,
-      flow?.field ? { ...settings.value, ...flow, field: flow.field } : undefined);
+      flow?.field ? { ...settings.value, ...flow, field: flow.field } : settings.value);
   });
   const stopPath = effect(() => {
     const hit = inspection.value;
@@ -222,6 +244,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   }
 
   function choose(at: Launch, destination: GeoPoint | null = null) {
+    cancelPlan();
     fitLaunch = at;
     batch(() => {
       pinned.value = !!destination;
@@ -234,23 +257,50 @@ export function installGlide(options: GlideHost, initial: Launch) {
     if (!scene.peek()) fit();
   }
   function close() {
+    cancelPlan();
     open.value = false;
     const back = returnRoute;
     returnRoute = undefined;
     if (back) back();
     else options.close(launch.peek());
   }
+  function handoff(flight: GlideFlight, from: Launch, to: GeoPoint) {
+    options.plan!(flight, settings.peek().speedKmh, () => {
+      if (!visible.peek() || !pinned.peek() || launch.peek() !== from || target.peek() !== to) return false;
+      if (settling.peek()) { queued.value = { from, to }; return false; }
+      const latest = inspection.peek()?.flight;
+      if (!latest) return false;
+      if (latest === flight) return true;
+      handoff(latest, from, to);
+      return false;
+    }, surface.peek()?.height, minArrival.peek());
+  }
   function plan() {
     if (!active.peek() || !options.plan) return false;
     if (returnRoute) { close(); return true; }
-    if (pending.peek()) return false;
-    const flight = pinned.peek() && inspection.peek()?.flight;
+    const to = pinned.peek() ? target.peek() : null;
+    if (!to) return false;
+    if (settling.peek()) { queued.value = { from: launch.peek(), to }; return true; }
+    const flight = inspection.peek()?.flight;
     if (!flight) return false;
-    options.plan(flight, settings.peek().speedKmh, () =>
-      visible.peek() && pinned.peek() && !pending.peek() && inspection.peek()?.flight === flight);
+    handoff(flight, launch.peek(), to);
     return true;
   }
+  const stopPlan = effect(() => {
+    const waiting = queued.value;
+    if (!waiting || !visible.value || settling.value) return;
+    queued.value = null;
+    if (!pinned.value || launch.value !== waiting.from || target.value !== waiting.to) return;
+    const flight = inspection.value?.flight;
+    if (flight) untracked(() => handoff(flight, waiting.from, waiting.to));
+  });
+  function release() {
+    cancelPlan();
+    batch(() => { pinned.value = false; target.value = null; });
+    options.changed?.();
+  }
   function moveLaunch(at: GeoPoint, done: boolean) {
+    cancelPlan();
     cancelAnimationFrame(dragFrame);
     if (!visible.peek()) return;
     pinned.value = !!target.peek();
@@ -262,20 +312,23 @@ export function installGlide(options: GlideHost, initial: Launch) {
         spanM.value = radiusM;
         launch.value = at;
       });
+      options.changed?.();
     } else {
       dragFrame = requestAnimationFrame(() => { if (visible.peek()) dragging.value = at; });
     }
   }
-  function moveArrival(at: GeoPoint) {
+  function moveArrival(at: GeoPoint, done: boolean) {
+    cancelPlan();
     batch(() => {
       pinned.value = true;
       target.value = at;
     });
+    if (done) options.changed?.();
   }
   function pick(at: GeoPoint) {
     if (!active.peek()) return false;
     if (peeking.peek()) return true;
-    moveArrival(at);
+    moveArrival(at, true);
     reveal();
     map.getCanvas().blur();
     return true;
@@ -323,7 +376,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const area = currentArea ?? lastArea;
     const hit = currentHit ?? (target.value ? lastHit : null);
     const props = {
-      mode: mode.value, units: units.value, settings: settings.value, minArrival: minArrival.value, at: dragging.value ?? launch.value,
+      mode: mode.value, units: units.value, settings: settings.value, at: dragging.value ?? launch.value,
       ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value || (!!area && !currentArea),
       area, hit, pinned: pinned.value
     };
@@ -333,8 +386,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
       onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe}
       onForecast={options.forecast}
-      onMinimum={value => { minArrival.value = value; }}
-      onRelease={() => { pinned.value = false; target.value = null; }}
+      onRelease={release}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
     const settled = scene.value, span = spanM.peek();
     if (settled && currentArea && !props.pending && props.at === fitLaunch &&
@@ -354,7 +406,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     map.off('move', overlay.separateLabels);
     map.off('resize', reveal);
     map.off('contextmenu', relocate);
-    for (const stop of [stopPanel, stopPath, stopDrawing, stopExpand, stopHours, background.stop, stopTerrain, stopLaunch, stopWind, stopHoursDispose]) stop();
+    for (const stop of [stopPanel, stopPath, stopDrawing, stopExpand, stopHours, stopPaint, stopJudged, stopPlan, background.stop, stopTerrain, stopLaunch, stopWind, stopHoursDispose]) stop();
     root.removeAttribute('data-glide');
     overlay.clear();
     overlay.launch(null);
@@ -381,11 +433,13 @@ export function installGlide(options: GlideHost, initial: Launch) {
       };
     },
     dismiss() {
+      cancelPlan();
       returnRoute = undefined;
       open.value = false;
     },
     dismissLeg() {
       if (!returnRoute) return;
+      cancelPlan();
       returnRoute = undefined;
       open.value = false;
     },
@@ -399,7 +453,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
     pick,
     escape() {
       if (!active.peek()) return false;
-      if (pinned.peek()) { pinned.value = false; target.value = null; }
+      if (pinned.peek()) release();
       else close();
       return true;
     }

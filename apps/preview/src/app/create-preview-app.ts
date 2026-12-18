@@ -149,15 +149,22 @@ export function createPreviewApp(options: {
     // Absent from the app's test doubles, which stub only the hosts above.
     const compass = root.querySelector<HTMLElement>('#north-compass');
     if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
-    // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
-    let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
+    // Terrain waits for the first forecast picture (the Field's or wind's), TERRAIN_WAIT_MS after the first forecast is requested, or PRESENTED_WAIT_MS overall so a stalled discovery never hides cached terrain indefinitely.
+    let terrainShown = false, terrainTimer: ReturnType<typeof setTimeout> | undefined;
     const revealTerrain = () => {
-      if (terrainTimer === undefined) return;
+      if (terrainShown) return;
+      terrainShown = true;
       clearTimeout(terrainTimer); terrainTimer = undefined;
       // An object style adds its layers on a later animation frame, which a background tab may not run yet.
       if (!state.destroyed && !showTerrain(map)) map.once('style.load', () => { if (!state.destroyed) showTerrain(map); });
     };
-    ctx.lifecycle.signal.addEventListener('abort', () => { clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
+    live.armTerrain = (now = false) => {
+      if (terrainShown || state.destroyed) return;
+      if (now) { revealTerrain(); return; }
+      if (terrainTimer === undefined) terrainTimer = setTimeout(revealTerrain, TERRAIN_WAIT_MS);
+    };
+    void whenFirstForecast().then(revealTerrain);
+    ctx.lifecycle.signal.addEventListener('abort', () => { terrainShown = true; clearTimeout(terrainTimer); terrainTimer = undefined; }, { once: true });
     const openedAt = map.getCenter();
     const camera = live.camera = createMapCamera(map, {
       home: { lat: openedAt.lat, lng: openedAt.lng },
@@ -625,8 +632,47 @@ export function createPreviewApp(options: {
     map.on('move', () => clockStars.moved());
     map.on('moveend', () => clockStars.settled());
     // A load that could not reach the server tries again once the network is back or the page is shown again.
+    const retryDelays = [10_000, 30_000];
+    let retryTimer: ReturnType<typeof setTimeout> | null = null, failedKey: string | null = null, backoffIndex = 0, apiRetried = false;
+    const clearRetryTimer = (): void => { if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; } };
+    const resetRetry = (): void => { clearRetryTimer(); failedKey = null; backoffIndex = 0; apiRetried = false; };
+    const canRetryNow = (): boolean => !signal.aborted && document.visibilityState === 'visible' && navigator.onLine !== false && overlay.retryable;
+    const retryOverlay = (scope?: { buildId: string; frame: string }): void => {
+      if (scope) services.mapCache.clearFailuresFor(scope.buildId, scope.frame);
+      else services.mapCache.clearFailures();
+      overlay.retry();
+      live.sky?.retry();
+    };
+    // A stalled load never fires `online`; back off while the hour stays on screen, and retry once on the next live API response.
+    signal.addEventListener('abort', effect(() => {
+      const next = view.overlay.value, req = next.requested;
+      const key = req ? `${req.build.manifest.buildId}|${req.layer}|${req.frame}` : null;
+      if (next.replacementFailed && req && key && overlay.retryable) {
+        if (key !== failedKey) { resetRetry(); failedKey = key; }
+        if (retryTimer === null && backoffIndex < retryDelays.length) {
+          const scope = { buildId: req.build.manifest.buildId, frame: req.frame };
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            if (!canRetryNow()) return;
+            backoffIndex++;
+            retryOverlay(scope);
+          }, retryDelays[backoffIndex]!);
+        }
+      } else {
+        clearRetryTimer();
+        if (!key || key !== failedKey || (sameSelection(next.displayed, req) && next.quality === 'detail')) resetRetry();
+      }
+    }), { once: true });
+    const stopApiRetry = services.onApiSuccess(() => {
+      if (apiRetried || !canRetryNow()) return;
+      apiRetried = true;
+      clearRetryTimer();
+      retryOverlay();
+    });
+    signal.addEventListener('abort', () => { clearRetryTimer(); stopApiRetry(); }, { once: true });
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      resetRetry();
       services.mapCache.clearFailures();
       ctx.forecastSession.retry();
       // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
@@ -648,7 +694,7 @@ export function createPreviewApp(options: {
     // A site link opens that site's forecast once the first build is in, and names it from the site's tile.
     state.pendingSite = startup.query.site;
     if (state.pendingSite) sites?.want(state.pendingSite);
-    void ctx.forecastSession.load(ctx.intent().model);
+    void ctx.forecastSession.load(ctx.intent().model).finally(() => { if (!ctx.build() && !ctx.forecast().pendingModel && !ctx.forecast().resolving) revealTerrain(); });
   }
 
   return { store, commands, start, dispose: page.disposePermanently };

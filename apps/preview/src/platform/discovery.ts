@@ -1,4 +1,4 @@
-/** Marks the worker's stored copy of a forecast discovery answer (`/v1/catalog`, a model's `latest`). */
+/** Marks the worker's stored copy of an API response (discovery, pack tiles, stored points, cached build files). */
 export const DEVICE_HEADER = 'x-av-device';
 /** Marks the worker's own 404 for something the device lacks, so a download never takes it for the API's. */
 export const MISS_HEADER = 'x-av-miss';

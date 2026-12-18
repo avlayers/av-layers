@@ -63,6 +63,8 @@ export interface PointSessionOptions {
   readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
   /** 4-donor bilinear 750 m AGL wind for the card when the map's wind layer holds this build and frame. */
   readonly getAloft?: (build: PinnedBuild, frameId: string, point: GeoPoint) => { mps: number; fromDeg: number } | null | undefined;
+  /** Map DEM ground height (m MSL) at `point` when the forecast carries no `siteTerrain`, or null when unavailable. */
+  readonly getDemElevation?: (point: GeoPoint, signal: AbortSignal) => Promise<number | null> | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
@@ -154,14 +156,45 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   const body = (): HTMLElement | null => options.body();
   const setStatus = (message = ''): void => options.publish.status(message);
 
-  function publishSiteElevation(payload: PointSeries): void {
+  /** Map DEM fallback height for the open point when the forecast carries no valid `siteTerrain`. */
+  let demElevation: { readonly point: GeoPoint; readonly metres: number } | null = null;
+  let demAskedFor: GeoPoint | null = null;
+  let demAbort: AbortController | null = null;
+  const resetDem = (): void => { demAbort?.abort(); demAbort = null; demElevation = null; demAskedFor = null; };
+  const skipDem = (payload: PointSeries): boolean =>
+    payload.siteTerrain?.status === 'valid' || payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload);
+  function activeDemM(context: PointSeriesContext, payload: PointSeries): number | null {
+    return !skipDem(payload) && demElevation?.point === context.point ? demElevation.metres : null;
+  }
+  function maybeLoadDem(context: PointSeriesContext, payload: PointSeries): void {
+    if (!options.getDemElevation || demAskedFor === context.point || skipDem(payload)) return;
+    demAskedFor = context.point;
+    demAbort?.abort();
+    const controller = demAbort = new AbortController();
+    const result = options.getDemElevation(context.point, controller.signal);
+    if (!result) return;
+    void result.then(metres => {
+      if (disposed || controller.signal.aborted || progress?.context !== context) return;
+      if (metres === null || !Number.isFinite(metres) || skipDem(progress.payload)) return;
+      demElevation = { point: context.point, metres };
+      publishSiteElevation(progress.context, progress.payload);
+      options.publish.changed();
+    }, () => {});
+  }
+
+  function publishSiteElevation(context: PointSeriesContext, payload: PointSeries): void {
     if (!options.publish.elevation) return;
-    if (payload.siteTerrain?.status === 'outside-domain') {
+    if (payload.siteTerrain?.status === 'outside-domain' || isOutsideDomain(payload)) {
       options.publish.elevation(null, null);
       return;
     }
     if (payload.siteTerrain?.status === 'valid' && payload.siteTerrain.elevationM !== null && Number.isFinite(payload.siteTerrain.elevationM)) {
       options.publish.elevation(payload.siteTerrain.elevationM, 'terrain');
+      return;
+    }
+    const demM = activeDemM(context, payload);
+    if (demM !== null) {
+      options.publish.elevation(demM, 'terrain');
       return;
     }
     for (const frame of payload.frames) {
@@ -274,7 +307,8 @@ export function createPointSession(options: PointSessionOptions): PointSession {
 
   function showPoint(context: PointSeriesContext, payload: PointSeries, totalFrames: number, loading: boolean): void {
     progress = { context, payload, totalFrames, loading };
-    publishSiteElevation(payload);
+    if (!loading) maybeLoadDem(context, payload);
+    publishSiteElevation(context, payload);
     publishCard();
     if (windgram && expanded()) renderWindgram();
     // Each chunk would redraw a hidden Windgram; the idle render waits for the whole series.
@@ -300,6 +334,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
 
   function suspend(): void {
     series.close();
+    resetDem();
     if (body()) windgram?.disposePointWindgram(body()!);
     body()?.replaceChildren();
     options.onVisibleDaysChange?.(null);
@@ -337,6 +372,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   async function open(point: GeoPoint): Promise<void> {
     const build = options.getBuild();
     if (!build || !options.ensureLive()) return;
+    resetDem();
     activeTimeZone = resolveSiteTimeZone(point.lat, point.lon).timeZone;
     series.open(build, point);
     options.publish.open(point);
@@ -386,6 +422,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     },
     dispose() {
       disposed = true;
+      resetDem();
       stopPrevious?.();
       series.close();
       if (body()) windgram?.disposePointWindgram(body()!);

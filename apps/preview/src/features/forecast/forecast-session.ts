@@ -335,7 +335,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         return false;
       }
       failed = fetched && !build && unreachable(error);
-      writer.notices({ error: failureText(error, fetched) });
+      if (!build) {
+        hooks.stopTimer(); disposeExpiry(); clearBuild();
+        hooks.onCleared(failureText(error, fetched));
+      } else {
+        writer.notices({ error: failureText(error, fetched) });
+      }
       return true;
     } finally {
       if (chosenRequest === request) chosenRequest = null;

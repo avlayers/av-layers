@@ -518,3 +518,71 @@ it('keeps current requestedTime, model, layer and reference when popping to an a
     reference: 'agl'
   });
 });
+
+it('writes the pending spotCamera destination into the pushed URL entry at frame 0 during openSite', async () => {
+  const test = setup(null, { lat: 46, lon: 7 });
+  test.zone.resolve();
+  const listeners = new Map<string, Set<(event?: unknown) => void>>();
+  const emit = (type: string, event?: unknown) => { for (const cb of [...(listeners.get(type) ?? [])]) cb(event); };
+  const map = {
+    getCenter: () => ({ lat: 46, lng: 7 }),
+    getZoom: () => 10,
+    getMinZoom: () => 2,
+    on: (type: string, cb: (event?: unknown) => void) => {
+      let set = listeners.get(type);
+      if (!set) listeners.set(type, set = new Set());
+      set.add(cb);
+    },
+    off: (type: string, cb: (event?: unknown) => void) => { listeners.get(type)?.delete(cb); },
+    jumpTo: vi.fn(),
+    flyTo: vi.fn((_opts: unknown, eventData?: unknown) => { emit('movestart', eventData); }),
+    easeTo: vi.fn()
+  };
+  // Point the existing setup's live.map at our animated mock map via openSite's closure.
+  const build = fixtureBuild();
+  const location = { search: `?model=gfs&t=${build.manifest.frames[0]!.validTime}` };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  const writes: { mode: string; search: string }[] = [];
+  const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
+  const ops = {} as PreviewOps;
+  let shown: GeoPoint | null = null;
+  const point = {
+    site: () => shown,
+    close: () => { shown = null; },
+    open: vi.fn(async (at: GeoPoint, _mode?: string, opened?: () => void) => {
+      shown = at;
+      ops.writeUrl('push');
+      opened?.();
+    }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const ctx = {
+    store, startup, history,
+    live: { point, map, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, pendingPointView: null, arriving: false, urlReady: true, outlook: null },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: vi.fn(), commitFrame() {} }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  const commands = createCommands(ctx, ops);
+
+  // Camera is still at (46, 7, z=10) mid-flight, but the pushed URL entry records destination (45.86, 6.19, z=11).
+  commands.openSite({ name: 'Planfait', lat: 45.86, lon: 6.19 });
+  await vi.waitFor(() => expect(point.open).toHaveBeenCalledOnce());
+  expect(map.flyTo).toHaveBeenCalledOnce();
+  expect(writes.at(-1)?.mode).toBe('push');
+  const params = new URLSearchParams(writes.at(-1)!.search);
+  expect(params.get('lat')).toBe('45.8600');
+  expect(params.get('lon')).toBe('6.1900');
+  expect(params.get('z')).toBe('11');
+  expect(params.get('site')).toBe('45.86000,6.19000');
+
+  test.forecast.resolve();
+});

@@ -13,7 +13,7 @@ import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 import { PRESENTED_WAIT_MS } from '../platform/trace';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), skyRetry: vi.fn(), liftSelect: vi.fn(), liftRetry: vi.fn(), liftRetryable: false, liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -58,9 +58,9 @@ vi.mock('../features/map/map-controller', () => ({
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
 vi.mock('../features/raster/raster-overlay', () => ({ RasterOverlay: class { update(view: unknown) { mocks.rasterUpdate(view); } constructor(_map: unknown, _baseUrl: string, _opacity: number, onState: (state: OverlayState) => void, _fetch: unknown, _request: unknown, options: RasterOverlayOptions) { mocks.overlayState = onState; mocks.rasterOptions = options; } select(...args: unknown[]) { (mocks.rasterSelect as ((...a: unknown[]) => void) | null)?.(...args); } prepare() {} preferPreviewFrames() {} refresh() {} setWindActive() {} setOpacity() {} clear() { mocks.rasterClear(); } destroy() { mocks.rasterDestroy(); } } }));
-vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get lastFailure() { return null; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() {} select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
+vi.mock('../features/lift-map/lift-map-overlay', () => ({ LiftMapOverlay: class { constructor(_map: unknown, kinds: { source: unknown }[], onState: (state: OverlayState) => void, options: typeof mocks.liftOptions) { mocks.liftState = onState; mocks.liftKinds = kinds; mocks.liftOptions = options; } get deviceUnavailable() { return mocks.liftDevice; } get lastFailure() { return null; } get retryable() { return mocks.liftRetryable; } draws(layer: string) { return layer.startsWith('usable-lift'); } groupFor(layer: string) { return layer.startsWith('usable-lift') ? 'lift' : null; } unavailable(build: { manifest: { mapData?: unknown } }) { return mocks.liftUnavailable || !build.manifest.mapData; } hold() {} retry() { mocks.liftRetry(); } select(...args: unknown[]) { mocks.liftSelect(...args); } update(view: unknown) { mocks.liftUpdate(view); } isPrepared() { return false; } prepare() {} preferPreviewFrames() {} drawPreview() { return 'pending'; } refresh() {} setWindActive() {} setOpacity() {} setTheme() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/lift-map/convergence-lines-channel', async original => ({ ...await original<object>(), ConvergenceLinesChannel: class { follow() {} update() {} preferFrames() {} clear() {} destroy() {} } }));
-vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } update() {} preferFrames() {} relievePressure() { return false; } clear() {} destroy() {} } }));
+vi.mock('../features/sky/sky-composite', () => ({ SkyComposite: class { select(...args: unknown[]) { mocks.skySelect(...args); } prepare(...args: unknown[]) { mocks.skyPrepare(...args); } retry() { mocks.skyRetry(); } update() {} preferFrames() {} relievePressure() { return false; } clear() {} destroy() {} } }));
 vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
@@ -121,8 +121,11 @@ let map: {
   getCanvasContainer(): { contains(node: Node): boolean };
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
-  getLayer(id: string): undefined;
+  getLayer(id: string): unknown;
+  removeLayer(id: string): void;
+  setLayoutProperty(layerId: string, name: string, value: unknown): void;
   getSource(id: string): undefined;
+  removeSource(id: string): void;
   getStyle(): object;
   jumpTo(camera: { center: [number, number]; zoom: number }): void;
   zoom: number;
@@ -131,7 +134,7 @@ let map: {
   center: { lat: number; lng: number };
 };
 
-async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true, options?: Parameters<typeof createPreviewApp>[0], startup?: { installHost?: boolean; packsSupported?: boolean; stored?: Record<string, string> }) {
+async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true, options?: Parameters<typeof createPreviewApp>[0], startup?: { installHost?: boolean; packsSupported?: boolean; stored?: Record<string, string>; deferStyleLoad?: boolean }) {
   const handlers = new Map<string, ((...args: never[]) => void)[]>();
   const listen = (type: string, handler: (...args: never[]) => void) => { handlers.set(type, [...handlers.get(type) ?? [], handler]); };
   map = {
@@ -142,7 +145,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     zoomIn: vi.fn(), zoomOut: vi.fn(),
     getCanvasContainer: () => ({ contains: () => false }),
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
-    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
+    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, removeLayer: vi.fn(), setLayoutProperty: vi.fn(), getSource: () => undefined, removeSource: vi.fn(), getStyle: () => ({}), remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { for (const handler of handlers.get(type) ?? []) handler(event as never); }
   };
@@ -191,7 +194,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; mocks.windPublish = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset();
-  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
+  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.skyRetry.mockReset(); mocks.liftSelect.mockReset(); mocks.liftRetry.mockReset(); mocks.liftRetryable = false; mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.startInstallOffer.mockReset(); mocks.packsSupported = startup?.packsSupported ?? false; mocks.packSync.mockReset(); mocks.packSessionCreated.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
@@ -201,7 +204,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   started = app;
   mocks.mapError = mapError;
   try { app.start(root); } finally { mocks.mapError = null; }
-  map.fire('style.load');
+  if (!startup?.deferStyleLoad) map.fire('style.load');
   if (!settle) return { app, build, frames, requests, writes, location, stored, hosts };
   requests[0]!.resolve({ build, frame: frames[0] });
   await until(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
@@ -1339,4 +1342,227 @@ it('forwards intent.near to wind.session.preferFrames under constrained and unco
   mocks.windPrefer.mockClear();
   timelineOptions.preview?.prefer?.([0]);
   expect(mocks.windPrefer).toHaveBeenLastCalledWith(expect.any(Array), 2);
+});
+
+it('starts the terrain fallback timer only once the first forecast is requested', async () => {
+  vi.useFakeTimers();
+  try {
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    // Discovery taking longer than 3 s (e.g. Slow 4G) must not start terrain tiles ahead of forecast chunks.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+  } finally { vi.useRealTimers(); }
+});
+
+it('reveals terrain immediately when the first forecast paints or when startup forecast fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const fast = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    fast.requests[0]!.resolve({ build: fast.build, frame: fast.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    const sel = { build: fast.build, layer: 'usable-lift-agl' as const, frame: fast.frames[0]!.id };
+    mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+    const calls = (map.setLayoutProperty as ReturnType<typeof vi.fn>).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(calls);
+
+    const failed = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    failed.requests[0]!.reject(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+  } finally { vi.useRealTimers(); }
+});
+
+it('reveals terrain when a build expires before style.load or discovery stalls past PRESENTED_WAIT_MS', async () => {
+  vi.useFakeTimers();
+  try {
+    const expired = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, undefined, { deferStyleLoad: true });
+    expired.requests[0]!.resolve({ build: expired.build, frame: expired.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    // Build expires before style.load so ensureLive() returns false inside updateOverlay().
+    vi.setSystemTime(expired.build.expiresAtMs + 1);
+    map.getLayer = (id: string) => id === 'terrain-relief' ? {} : undefined;
+    map.fire('style.load');
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+
+    const stalled = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    await vi.advanceTimersByTimeAsync(PRESENTED_WAIT_MS - 1);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+    stalled.app.dispose();
+  } finally { vi.useRealTimers(); }
+});
+
+it('retries a stalled hour with 10 s and 30 s backoff while on screen, then stops to avoid request storms', async () => {
+  const { createServices } = await import('./services');
+  vi.useFakeTimers();
+  try {
+    const services = createServices();
+    const clearFailures = vi.spyOn(services.mapCache, 'clearFailures');
+    const clearFailuresFor = vi.spyOn(services.mapCache, 'clearFailuresFor');
+    const test = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services });
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
+
+    // Initial transient failure arms a 10 s backoff retry.
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(mocks.liftRetry).not.toHaveBeenCalled();
+
+    // First retry fires at 10 s and clears only the failed build/frame's mapCache cooldowns.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+    expect(mocks.skyRetry).toHaveBeenCalledTimes(1);
+    expect(clearFailuresFor).toHaveBeenCalledTimes(1);
+    expect(clearFailuresFor).toHaveBeenCalledWith(test.build.manifest.buildId, sel.frame);
+    expect(clearFailures).not.toHaveBeenCalled();
+
+    // Retry starts (replacementFailed clears), then fails again -> arms 30 s backoff.
+    mocks.liftRetryable = false;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, viewLoading: true, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(2);
+
+    // Second retry fails -> backoff exhausted, no further timer retries.
+    mocks.liftRetryable = false;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, viewLoading: true, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('retries once on the next live 2xx API response, ignoring device cache and avoiding storms', async () => {
+  const { createServices } = await import('./services');
+  const { DEVICE_HEADER } = await import('../platform/discovery');
+  vi.useFakeTimers();
+  try {
+    const services = createServices();
+    const clearFailures = vi.spyOn(services.mapCache, 'clearFailures');
+    const test = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services });
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
+
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+
+    // A device-cached 200 (discovery or offline-pack tile/point/build) or a 503 does not trigger a retry.
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200, headers: { [DEVICE_HEADER]: '1' } }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(4), { status: 200, headers: { [DEVICE_HEADER]: '1' } }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/models/gfs/runs/build-a/data/f000/lift-2/5');
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 503 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.liftRetry).not.toHaveBeenCalled();
+
+    // A live 2xx API response triggers an immediate retry with global clearFailures and cancels the pending 10 s timer.
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+    expect(clearFailures).toHaveBeenCalledTimes(1);
+
+    // If that retry fails, subsequent live 2xx responses do not loop-retry this selection.
+    mocks.liftRetryable = false;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, viewLoading: true, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+
+    // Switching to another hour cancels the old backoff timer and resets retry state.
+    const nextSel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[1]!.id };
+    mocks.liftRetryable = false;
+    mocks.liftState!({ ...emptyOverlay, requested: nextSel, viewLoading: true, replacementFailed: false });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('skips automatic retries while hidden, offline, disposed, or when the failure is not retryable', async () => {
+  const { createServices } = await import('./services');
+  vi.useFakeTimers();
+  try {
+    const services = createServices();
+    const origOnApiSuccess = services.onApiSuccess;
+    let stopApiRetrySpy: ReturnType<typeof vi.fn<() => void>> | undefined;
+    vi.spyOn(services, 'onApiSuccess').mockImplementation(listener => {
+      const unsub = origOnApiSuccess(listener);
+      stopApiRetrySpy = vi.fn<() => void>(unsub);
+      return stopApiRetrySpy;
+    });
+    const test = await harness(true, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, { services });
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    const sel = { build: test.build, layer: 'usable-lift-agl' as const, frame: test.frames[0]!.id };
+
+    // Permanent / capacity failure (retryable = false): no timer retry.
+    mocks.liftRetryable = false;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.liftRetry).not.toHaveBeenCalled();
+
+    // Hidden tab suppresses the backoff timer when it fires.
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    (document as { visibilityState: string }).visibilityState = 'hidden';
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.liftRetry).not.toHaveBeenCalled();
+
+    // Returning to visible triggers immediate retry via visibilitychange and resets backoff.
+    (document as { visibilityState: string }).visibilityState = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+
+    // Offline (navigator.onLine = false) suppresses both backoff timer and onApiSuccess retries.
+    vi.stubGlobal('navigator', { onLine: false });
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    await services.forecastScheduler.fetch('http://localhost:8787/v1/catalog');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('navigator', { onLine: true });
+
+    // app.dispose() cancels a pending retry timer and unsubscribes onApiSuccess.
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: false });
+    mocks.liftRetryable = true;
+    mocks.liftState!({ ...emptyOverlay, requested: sel, replacementFailed: true });
+    test.app.dispose();
+    expect(stopApiRetrySpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.liftRetry).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.stubGlobal('navigator', { onLine: true });
+    vi.useRealTimers();
+  }
 });

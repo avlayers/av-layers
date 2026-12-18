@@ -1,6 +1,6 @@
 import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController, WindDataCache, type ForecastRequestSpec } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
-import { discoveryFetch } from '../platform/discovery';
+import { DEVICE_HEADER, discoveryFetch, MISS_HEADER } from '../platform/discovery';
 import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 
 export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
@@ -19,9 +19,16 @@ export function createServices() {
   const maxActive = Number(import.meta.env.VITE_FORECAST_REQUESTS ?? 24);
   if (![16, 24, 32].includes(maxActive)) throw new Error('Invalid forecast request profile');
   const requestLimits = { maxActive, maxPrefetchActive: maxActive - 4 };
+  const apiListeners = new Set<() => void>();
+  const trackedFetch: typeof fetch = (input, init) => discoveryFetch(input, init).then(response => {
+    if (response.ok && !response.headers.has(DEVICE_HEADER) && !response.headers.has(MISS_HEADER)) {
+      for (const listener of apiListeners) listener();
+    }
+    return response;
+  });
   const forecastScheduler = createForecastRequestScheduler({
     // Each discovery answer says whether the API or the device's stored copy gave it: the model chip shows which.
-    fetchImpl: discoveryFetch,
+    fetchImpl: trackedFetch,
     budget: preparationBudget, maxActive, maxBackgroundActive: requestLimits.maxPrefetchActive,
     maxInFlightBytes: maxActive * 1024 * 1024, maxBackgroundBytes: requestLimits.maxPrefetchActive * 1024 * 1024
   });
@@ -34,6 +41,8 @@ export function createServices() {
     /** Where lift and Field map-data loads read: the overlay's sources and the entry's early descriptor request share it. */
     mapSource: { baseUrl: apiBaseUrl, cache: mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true },
     pointSeries: new PointSeriesController(api),
+    /** Calls `listener` after a live 2xx API response; returns an unsubscribe function. */
+    onApiSuccess: (listener: () => void): (() => void) => { apiListeners.add(listener); return () => { apiListeners.delete(listener); }; },
     /** Empties the wind, map and launch gust chunk caches. */
     clearCaches: () => { windCache.clear(); mapCache.clear(); gustCache.clear(); }
   };

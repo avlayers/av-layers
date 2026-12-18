@@ -41,7 +41,6 @@ function baseProps(overrides: Partial<Parameters<typeof GlidePanel>[0]> = {}): P
     at: { name: 'North ridge', lat: 46, lon: 6 },
     settings: baseSettings,
     ground: 800,
-    minArrival: 0,
     mode: 'Forecast',
     pinned: false,
     units: 'metric',
@@ -51,7 +50,6 @@ function baseProps(overrides: Partial<Parameters<typeof GlidePanel>[0]> = {}): P
     pending: false,
     onForecast: vi.fn(),
     onChange: vi.fn(),
-    onMinimum: vi.fn(),
     onClose: vi.fn(),
     onMode: vi.fn(),
     onProbe: vi.fn(),
@@ -82,6 +80,10 @@ it('shows the chosen launch directly and keeps the wing controls behind one butt
     slider.value = '0';
     slider.dispatchEvent(new win.Event('input') as unknown as Event);
     expect(onChange).toHaveBeenCalledWith({ ...baseSettings, extraSinkMs: 0 });
+    const minimum = host.querySelector<HTMLInputElement>('[aria-label="Min arrival"]')!;
+    minimum.value = '150';
+    minimum.dispatchEvent(new win.Event('input') as unknown as Event);
+    expect(onChange).toHaveBeenLastCalledWith({ ...baseSettings, minArrival: 150 });
   } finally {
     render(null, host);
     await win.happyDOM.close();

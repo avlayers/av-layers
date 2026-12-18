@@ -60,13 +60,18 @@
     font-size: 0.81rem;
   }
 
+  .launch-sticky-name,
+  .launch-card-name,
+  .launch-card-loc {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .launch-sticky-name {
     font-size: 0.88rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .launches-main {
@@ -236,16 +241,6 @@
     cursor: pointer;
   }
 
-  .launches-region-pill:hover {
-    background: var(--av-surface-hover);
-  }
-
-  .launches-region-pill[aria-pressed="true"] {
-    background: var(--av-accent);
-    border-color: var(--av-accent-border);
-    color: var(--av-accent-on);
-  }
-
   .launches-region-count {
     font-size: 0.69rem;
     opacity: 0.75;
@@ -321,9 +316,6 @@
   .launch-card-name {
     font-size: 0.88rem;
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .launch-card-star {
@@ -345,12 +337,6 @@
     align-items: center;
     gap: 4px;
     flex: none;
-  }
-
-  .launch-card-loc {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .launch-card-map {
@@ -455,13 +441,17 @@
     padding: 5px 9px;
   }
 
+  .launches-region-pill:hover,
   .launch-icon-btn:hover,
   .launch-chip:hover,
   .launch-day-btn:hover,
-  .launch-seg-btn:hover {
+  .launch-seg-btn:hover,
+  .launch-peak-btn:hover,
+  .launch-nearby-chip:hover {
     background: var(--av-surface-hover);
   }
 
+  .launches-region-pill[aria-pressed="true"],
   .launch-map-btn,
   .launch-seg-btn[aria-pressed="true"],
   .launch-day-btn[aria-pressed="true"] {
@@ -692,7 +682,8 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 4px 8px;
+    min-height: var(--av-hit);
     font-size: 1.06rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
@@ -765,7 +756,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    flex-wrap: wrap;
   }
 
   .launch-dock-now {
@@ -788,7 +778,8 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    flex-wrap: wrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     min-width: 0;
   }
 
@@ -830,10 +821,6 @@
     cursor: pointer;
   }
 
-  .launch-peak-btn:hover {
-    background: var(--av-surface-hover);
-  }
-
   .launch-dock-track .point-day {
     height: var(--av-hit);
     margin-top: 0;
@@ -870,10 +857,6 @@
     color: var(--av-text-strong);
     text-decoration: none;
     font-size: 0.81rem;
-  }
-
-  .launch-nearby-chip:hover {
-    background: var(--av-surface-hover);
   }
 
   .launch-nearby-name {
@@ -941,10 +924,14 @@
 
   .launch-chart-host {
     width: 100%;
-    overflow-x: auto;
+    overflow: clip;
     border-radius: 8px;
     background: var(--av-wg-frame);
     padding: 6px;
+  }
+
+  .launch-chart-host > .windgram {
+    touch-action: pan-y;
   }
 
   .launch-chart-skeleton {
@@ -980,7 +967,7 @@
 
   .launch-chart-host.av-windgram-host {
     max-height: none;
-    overflow-y: visible;
+    overflow: clip;
   }
 
   .launch-lower-grid {
@@ -1045,10 +1032,9 @@
       padding: 8px 10px 10px;
     }
 
-    .launch-dock-days {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: none;
+    .launch-dock-top {
+      flex-direction: column;
+      align-items: stretch;
     }
 
     .launch-lower-grid {
@@ -1083,6 +1069,10 @@
       flex-direction: column;
       align-items: stretch;
       gap: 12px;
+    }
+
+    .launch-summary-hour {
+      min-height: 56px;
     }
 
     .launch-summary-metrics {

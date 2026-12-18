@@ -9,6 +9,7 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
+import { HAZARD_RED, HAZARD_RIM, LAUNCH_GREEN, UNKNOWN_RING } from '../sites/launch-fit';
 import { fieldOf } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
@@ -16,6 +17,7 @@ interface KeyProps {
   readonly build: PinnedBuild | null;
   readonly frame: string | null;
   readonly layer: LayerId | null;
+  readonly overlay?: 'clouds' | 'rain';
   readonly theme: MapTheme;
   readonly cloudsVisible: boolean;
   readonly coarseClouds?: boolean;
@@ -98,8 +100,9 @@ function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
 
 function LayerKeyBody(props: ResolvedKeyProps) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
+  const { siteMarker, textHalo } = cloudTheme.basemap;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
-  const rainStops = themeOption(props.theme).rainLegend;
+  const rainStops = cloudTheme.rainLegend;
   const precip = precipLegendMeta(props.build, props.frame);
   // Products that can mark model lightning key both storm symbols, larger.
   const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
@@ -107,34 +110,36 @@ function LayerKeyBody(props: ResolvedKeyProps) {
 
   return (
     <div class="key-body">
-      <div class="key-rows">
-        <label class="opacity-label key-row" aria-label="Layer opacity">
-          <span class="key-row-title">Opacity</span>
-          <input
-            id="opacity" class="opacity"
-            aria-label="Layer opacity"
-            type="range" min="0" max="1" step="0.05"
-            value={props.opacity}
-            disabled={props.disabled}
-            onPointerDown={props.onOpacityStart}
-            onInput={event => props.onOpacity(Number((event.currentTarget as HTMLInputElement).value))}
-            onChange={props.onOpacityReset}
-          />
-          <span class="opacity-readout">{opacityPct}</span>
-        </label>
-        {props.model ? (
-          <div class="key-scale">
-            <ScaleStops model={props.model} />
-          </div>
-        ) : null}
-        {/* Ascent only belongs to the up/down field, the only layer that draws sink. */}
-        {props.model?.ascentOnly !== undefined ? (
-          <label id="ascent-only" class="key-row">
-            <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
-            <span>Ascent only</span>
+      {!props.overlay ? (
+        <div class="key-rows">
+          <label class="opacity-label key-row" aria-label="Layer opacity">
+            <span class="key-row-title">Opacity</span>
+            <input
+              id="opacity" class="opacity"
+              aria-label="Layer opacity"
+              type="range" min="0" max="1" step="0.05"
+              value={props.opacity}
+              disabled={props.disabled}
+              onPointerDown={props.onOpacityStart}
+              onInput={event => props.onOpacity(Number((event.currentTarget as HTMLInputElement).value))}
+              onChange={props.onOpacityReset}
+            />
+            <span class="opacity-readout">{opacityPct}</span>
           </label>
-        ) : null}
-      </div>
+          {props.model ? (
+            <div class="key-scale">
+              <ScaleStops model={props.model} />
+            </div>
+          ) : null}
+          {/* Ascent only belongs to the up/down field, the only layer that draws sink. */}
+          {props.model?.ascentOnly !== undefined ? (
+            <label id="ascent-only" class="key-row">
+              <input type="checkbox" checked={props.ascentOnly} disabled={props.disabled} onChange={event => props.onAscentOnly((event.currentTarget as HTMLInputElement).checked)} />
+              <span>Ascent only</span>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
       {props.fieldNote ? <p id="legend-field-note">{props.fieldNote}</p> : null}
       {props.model ? (
         <>
@@ -203,6 +208,40 @@ function LayerKeyBody(props: ResolvedKeyProps) {
       {props.isobarsVisible ? (
         <p id="legend-isobars"><strong>Isobars:</strong> 2 hPa, bold 4</p>
       ) : null}
+      {!props.overlay ? (
+        <div id="legend-launches" class="mini-scale-block">
+        <p class="mini-scale-label">Launches</p>
+        <div class="mini-scale-row">
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={LAUNCH_GREEN} stroke={textHalo} stroke-width="1.5" /></svg>
+            Wind on
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={textHalo} stroke={LAUNCH_GREEN} stroke-width="2" /></svg>
+            Check
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" /></svg>
+            Plain
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill={siteMarker} stroke={textHalo} stroke-width="1.5" opacity="0.4" /></svg>
+            Wind off
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true">
+              <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
+              <polygon points="7,1.5 12.5,11.5 1.5,11.5" fill={HAZARD_RED} stroke={HAZARD_RIM} stroke-width="1.2" stroke-linejoin="round" />
+            </svg>
+            Hazard
+          </span>
+          <span class="mini-chip">
+            <svg class="mini-site" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke={UNKNOWN_RING} stroke-width="1.6" stroke-dasharray="3 1.6" /></svg>
+            Unchecked
+          </span>
+        </div>
+      </div>
+      ) : null}
     </div>
   );
 }
@@ -213,15 +252,7 @@ const RIM = LIGHTNING_RIM_PX * Math.SQRT2 / LIGHTNING_DIAMOND_PX, BOLT_SPAN = LI
 const DIAMOND_FACE = `0.5,${RIM} ${1 - RIM},0.5 0.5,${1 - RIM} ${RIM},0.5`;
 const DIAMOND_BOLT = `translate(${(1 - BOLT_SPAN) / 2} ${(1 - BOLT_SPAN) / 2}) scale(${BOLT_SPAN})`;
 
-let legendCache: {
-  build: PinnedBuild;
-  layer: LayerId;
-  units: UnitSystem;
-  theme: MapTheme;
-  ascentOnly: boolean;
-  linesVisible: boolean;
-  model: LegendModel | null;
-} | null = null;
+let legendCache: { readonly key: readonly unknown[]; readonly model: LegendModel | null } | null = null;
 
 function cachedLegendModel(
   build: PinnedBuild | null,
@@ -232,42 +263,32 @@ function cachedLegendModel(
   linesVisible: boolean
 ): LegendModel | null {
   if (!build || !layer) return null;
-  if (
-    legendCache
-    && legendCache.build === build
-    && legendCache.layer === layer
-    && legendCache.units === units
-    && legendCache.theme === theme
-    && legendCache.ascentOnly === ascentOnly
-    && legendCache.linesVisible === linesVisible
-  ) {
-    return legendCache.model;
-  }
+  const key = [build, layer, units, theme, ascentOnly, linesVisible];
+  if (legendCache && key.every((value, i) => legendCache!.key[i] === value)) return legendCache.model;
   const model = legendModel(build, layer, units, theme, ascentOnly, linesVisible);
-  legendCache = { build, layer, units, theme, ascentOnly, linesVisible, model };
+  legendCache = { key, model };
   return model;
 }
 
 /** What the key shows for the store's picture: the drawn layer, its ramp, notes and the overlay keys. */
-function keyProps(store: PreviewStore, commands: PreviewCommands): ResolvedKeyProps {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
-  const notices = store.view.notices.value, displayed = overlay.displayed;
+function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clouds' | 'rain', note?: string | null): ResolvedKeyProps {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, layerState = store.view.overlay.value;
+  const notices = store.view.notices.value, displayed = layerState.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const props: KeyProps = {
-    build: displayed?.build ?? null, frame: displayed?.frame ?? forecast.selectedFrame ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
-    cloudsVisible: intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
-    linesNote: linesNote(intent, notes, displayed),
+    build: displayed?.build ?? (overlay ? forecast.build : null), frame: displayed?.frame ?? forecast.selectedFrame, layer: displayed?.layer ?? null, overlay, theme: intent.theme,
+    cloudsVisible: overlay ? overlay === 'clouds' : intent.cloudsVisible, coarseClouds: notices.skyStatus.coarseClouds, rainVisible: overlay ? overlay === 'rain' : intent.rainVisible, isobarsVisible: !overlay && intent.isobarsVisible,
+    linesNote: overlay ? null : linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: notes.field || cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
+    fieldNote: overlay ? note ?? '' : notes.field || cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units,
     disabled: controlsDisabled(forecast), opacity: intent.opacity, onOpacity: commands.setOpacity,
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
-  const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible);
-  return { ...props, model };
+  return { ...props, model: overlay ? null : cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible) };
 }
 
-/** The layer key alone (ramp stops, opacity, notes, the overlay keys), for a host with its own trigger. */
-export function LayerKey({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  return <LayerKeyBody {...keyProps(store, commands)} />;
+/** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
+export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
+  return <LayerKeyBody {...keyProps(store, commands, overlay, note)} />;
 }

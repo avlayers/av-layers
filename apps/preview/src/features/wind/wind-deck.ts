@@ -292,6 +292,7 @@ export class WindDeck {
         darkChrome: Boolean(this.options.darkChrome),
         centerLon: boundsInfo.centerLon,
         zoom: boundsInfo.zoom,
+        moving: !!this.map.isMoving?.(),
         beforeId,
         pickable: false
       })] : []),

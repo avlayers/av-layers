@@ -7,6 +7,7 @@
   .key-veil { margin: 2px 0 0; }
   .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--av-type-2); color: var(--av-text-soft); }
   .mini-bolt, .mini-diamond { width: 12px; height: 12px; }
+  .mini-site { width: 14px; height: 14px; flex: none; }
   .mini-bolt { fill: var(--swatch-bg); stroke: var(--swatch-ink); stroke-width: 0.09; stroke-linejoin: round; paint-order: stroke; }
   .mini-chip[data-lightning] svg { width: 14px; height: 14px; }
   .mini-line { width: 18px; height: 4px; overflow: visible; }
@@ -27,4 +28,6 @@
   .key-row:not(.opacity-label) input:checked { background: var(--av-accent); }
   .key-row:not(.opacity-label) input:checked::after { transform: translateX(14px); }
   .sh-key > :last-child, .sh-key > .key-body > :last-child { border-bottom: 0; }
+  .sh-key[data-overlay] .mini-scale-block { margin-top: 6px; }
+  .sh-key[data-overlay] .more-row { margin-top: 14px; border-top: 1px solid var(--av-border-subtle); }
 }

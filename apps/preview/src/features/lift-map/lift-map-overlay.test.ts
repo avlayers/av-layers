@@ -599,14 +599,18 @@ it('reports why the selected frame failed', async () => {
   expect(f.overlay.lastFailure).toBe('frame');
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   expect(f.overlay.lastFailure).toBeNull();
+  expect(f.overlay.retryable).toBe(false);
   f.pending[1]!.reject(new Error('Numeric chunk missing')); await f.settle();
   expect(f.overlay.lastFailure).toBe('frame');
+  expect(f.overlay.retryable).toBe(false);
   f.overlay.select(build, 'usable-lift-msl', frames[3]!);
   f.pending.at(-1)!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
   expect(f.overlay.lastFailure).toBe('transient');
+  expect(f.overlay.retryable).toBe(true);
   f.overlay.select(build, 'usable-lift-msl', frames[2]!);
   f.pending.at(-1)!.reject(new WindCapacityError()); await f.settle();
   expect(f.overlay.lastFailure).toBe('transient');
+  expect(f.overlay.retryable).toBe(false);
   expect(f.state().limited).toBe(true);
 });
 
@@ -615,15 +619,19 @@ it('loads a selected hour again after a passing failure, and only then', async (
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
   expect(f.overlay.lastFailure).toBe('transient');
+  expect(f.overlay.retryable).toBe(true);
   const loads = f.pending.length;
   f.overlay.retry();
+  expect(f.overlay.retryable).toBe(false);
   expect(f.pending.length).toBe(loads + 1);
   f.overlay.retry(); // A retry in flight is not doubled.
   expect(f.pending.length).toBe(loads + 1);
   f.pending.at(-1)!.resolve(mosaic(frames[0]!)); await f.settle(); await f.draw();
+  expect(f.overlay.retryable).toBe(false);
   expect(f.state()).toMatchObject({ displayed: { frame: frames[0] }, replacementFailed: false });
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   f.pending.at(-1)!.resolve('unavailable'); await f.settle();
+  expect(f.overlay.retryable).toBe(false);
   const after = f.pending.length;
   f.overlay.retry(); // A frame the build cannot draw stays failed.
   expect(f.pending.length).toBe(after);
@@ -635,7 +643,9 @@ it('does not retry while held, and clears instead of fetching when the build has
   f.overlay.select(build, 'usable-lift-msl', frames[1]!);
   f.pending.at(-1)!.reject(new DOMException('Numeric request timed out', 'TimeoutError')); await f.settle();
   expect(f.overlay.lastFailure).toBe('transient');
+  expect(f.overlay.retryable).toBe(true);
   f.overlay.hold();
+  expect(f.overlay.retryable).toBe(false);
   const heldLoads = f.pending.length;
   f.overlay.retry();
   expect(f.pending.length).toBe(heldLoads);

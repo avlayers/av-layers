@@ -6,6 +6,7 @@ import { basemapEvent, basemapHealth, basemapReconnect } from '../features/map/b
 import { maplibregl } from '../features/map/map-controller';
 import { online } from '../platform/network';
 import { onSettle } from '../features/map/settle';
+import { endSpotCamera, spotCameraTarget, type SpotDestination } from '../features/map/spot-camera';
 import { traceMark } from '../platform/trace';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
@@ -78,29 +79,49 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   });
   if (live.camera?.zoneReady) void live.camera.zoneReady.then(() => syncMapClock(true));
   map.on('move', () => { syncMapClock(false); point.syncPosition(); });
-  // Wind keeps its field through a gesture and loads the new view as the camera pauses.
-  ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => { if (ctx.intent().model !== AUTO_MODEL_ID) ops.updateWind(); }), { once: true });
   map.on('resize', () => { point.syncPosition(); });
+  const hasTag = (event: unknown, tag: string): boolean => Boolean(event && typeof event === 'object' && tag in event);
+  let spotAutoTarget: SpotDestination | null = null;
   map.on('movestart', event => {
     moving = true;
-    if (!('pointCamera' in event)) point.cancelEase();
-    if (ctx.intent().model === AUTO_MODEL_ID && !('previewHistory' in event) && !('pointCamera' in event)) {
-      history.cancelRestore();
-      ctx.forecastSession.cancelAuto();
+    const pointCamera = hasTag(event, 'pointCamera'), spotCamera = hasTag(event, 'spotCamera');
+    if (!pointCamera) point.cancelEase();
+    if (!spotCamera) { spotAutoTarget = null; endSpotCamera(map, false); }
+    if (ctx.intent().model === AUTO_MODEL_ID && !hasTag(event, 'previewHistory') && !pointCamera) {
+      if (spotCamera) {
+        const pending = spotCameraTarget(map);
+        if (pending && pending !== spotAutoTarget && !history.restoring()) {
+          spotAutoTarget = pending;
+          void ctx.forecastSession.loadAuto();
+        }
+      } else {
+        history.cancelRestore();
+        ctx.forecastSession.cancelAuto();
+      }
     }
   });
   map.on('moveend', event => {
+    const spotCameraMove = hasTag(event, 'spotCamera');
+    const spotEnd = endSpotCamera(map, spotCameraMove);
+    if (spotEnd === 'staging') return;
+    const spotSettled = spotEnd === 'settled';
     if (moving) { settledAt = performance.now(); traceMark('av:settled', { frame: null, layer: null, buildId: null }); }
     moving = false;
+    spotAutoTarget = null;
     syncMapClock(true); point.syncPosition(); ops.updateScale();
-    const pointCameraMove = Boolean(event && typeof event === 'object' && 'pointCamera' in event);
-    if (ctx.intent().model === AUTO_MODEL_ID && pointCameraMove) ops.updateWind();
+    const pointCameraMove = hasTag(event, 'pointCamera');
+    if (ctx.intent().model === AUTO_MODEL_ID && (pointCameraMove || spotSettled)) ops.updateWind();
     if (ctx.build() && !ctx.forecast().expired) ops.updateTimeUi();
-    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove) void ctx.forecastSession.loadAuto();
+    if (ctx.intent().model === AUTO_MODEL_ID && !history.restoring() && !pointCameraMove && !spotSettled) void ctx.forecastSession.loadAuto();
     // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.
     if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     ops.refreshSeam();
   });
+  // Wind keeps its field through a gesture and loads the new view as the camera pauses.
+  // Registered after `moveend` clears `spotCamera` so staging `jumpTo` skips `updateWind` while final arrival runs it once.
+  ctx.lifecycle.signal.addEventListener('abort', onSettle(map, () => {
+    if (ctx.intent().model !== AUTO_MODEL_ID && !spotCameraTarget(map)) ops.updateWind();
+  }), { once: true });
   // A lost GPU context takes the forecast's GPU state with it (deck layers, the numeric device); MapLibre restores only its own
   // layers, and wind restores itself while the reload waits. A reload rebuilds everything and the URL brings the view back. It
   // waits for the network, so the forecast on screen is never traded for an empty one, and for a running pack download. A loss

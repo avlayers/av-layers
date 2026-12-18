@@ -42,7 +42,7 @@ function Bottom({ store, children }: { store: PreviewStore; children: ComponentC
   return <div id="map-controls" class="map-controls sh-bottom" data-place={point.open ? point.expanded ? 'detail' : 'glance' : undefined}>{children}</div>;
 }
 
-type SheetId = 'layers' | 'key' | 'settings' | 'help';
+type SheetId = 'layers' | 'key' | 'clouds' | 'rain' | 'settings' | 'help';
 /** A drag on the Place sheet's grip this far switches between the glance and the charts. */
 const GRIP_PX = 24;
 /** How long after the first forecast draws the sheets' code is fetched. */
@@ -247,7 +247,8 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
   const fail = useCallback(() => { close(); commands.hint("Couldn't load: try again"); }, [close, commands]);
   const sheets = useSheets(store, sheet !== null, fail);
   const loading = sheets ? null : sheet;
-  const dock = <FieldDock store={store} commands={commands} loading={loading === 'layers' || loading === 'key'} onLayers={() => setSheet('layers')} onKey={() => setSheet('key')} />;
+  const dockLoading = loading === 'layers' || loading === 'key' || loading === 'clouds' || loading === 'rain' ? loading : null;
+  const dock = <FieldDock store={store} commands={commands} loading={dockLoading} onLayers={() => setSheet('layers')} onKey={overlay => setSheet(overlay ?? 'key')} />;
   return (
     <>
       <button type="button" id="forecast-here" class="sr-only-focusable" aria-keyshortcuts="F" onClick={() => commands.forecastAtCenter()}>Forecast at map centre</button>
@@ -268,7 +269,7 @@ export function App({ store, commands }: { store: PreviewStore; commands: Previe
         </div>
       </Bottom>
       {sheets && sheet === 'layers' ? <sheets.LayersSheet store={store} commands={commands} onClose={close} onKey={() => setSheet('key')} /> : null}
-      {sheets && sheet === 'key' ? <sheets.KeySheet store={store} commands={commands} onClose={close} /> : null}
+      {sheets && (sheet === 'key' || sheet === 'clouds' || sheet === 'rain') ? <sheets.KeySheet store={store} commands={commands} overlay={sheet === 'key' ? undefined : sheet} onClose={close} /> : null}
       {sheets && sheet === 'settings' ? <sheets.SettingsSheet store={store} commands={commands} onClose={close} onHelp={() => setSheet('help')} /> : null}
       {sheets && sheet === 'help' ? <sheets.HelpSheet onClose={close} /> : null}
       <Toasts store={store} commands={commands} />

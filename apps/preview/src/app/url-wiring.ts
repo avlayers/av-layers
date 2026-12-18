@@ -10,6 +10,7 @@ import { opacityKey } from '../stores/layer-opacity';
 import { convergenceLayer, fieldOf } from '../features/controls/field-overlays';
 import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { spotCameraTarget } from '../features/map/spot-camera';
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the Layers and Settings choices. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
@@ -58,6 +59,11 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     openPendingSite() {
       const site = state.pendingSite;
       if (!site) return opening?.promise ?? Promise.resolve();
+      if (ctx.forecast().expired && ctx.store.view.point.value.open && !live.point?.at()) {
+        state.pendingSite = null; state.pendingPointView = null;
+        live.point?.close();
+        return Promise.resolve();
+      }
       if (!live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return Promise.resolve();
       if (opening?.site === site) return opening.promise;
       const promise = openSite(site);
@@ -71,7 +77,9 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const map = live.map;
       if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return false;
       // The GFS outlook view is temporary: the URL keeps the model and hour it returns to, never GFS's run, and it adds no entry.
-      const center = map.getCenter(), current = ctx.build(), cur = ctx.intent(), outlook = state.outlook, model = outlook?.from ?? cur.model;
+      const pending = spotCameraTarget(map);
+      const center = pending?.center ?? map.getCenter(), zoom = pending?.zoom ?? map.getZoom();
+      const current = ctx.build(), cur = ctx.intent(), outlook = state.outlook, model = outlook?.from ?? cur.model;
       // The request rather than the frame shown, so a reload or a link returns to an hour this model lacks; Auto with none follows the clock.
       const validTime = outlook ? outlook.requestedTime ?? undefined
         : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
@@ -80,7 +88,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const wrote = history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
-        lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
+        lat: center.lat, lon: center.lng, zoom, validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '',
         windVisible: cur.windVisible,
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
