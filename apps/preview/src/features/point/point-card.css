@@ -21,8 +21,10 @@
   .point-card > :is(.point-body, .point-status) { grid-column: 1 / -1; }
   .point-card > .point-body { margin-top: 6px; }
   .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain) { position: relative; grid-row: 1; width: 30px; height: 30px; margin-left: 8px; border-radius: 50%; }
-  /* Their targets stop short of the sheet's grip above them. */
-  .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain > summary, .point-info-trigger)::before { content: ""; position: absolute; inset: -3px -4px -7px; }
+  /* 44 px targets: 7 px either side, so two round buttons stand 14 px apart and the wide ⓘ pads only up and down; one more px from the sheet's grip above, as the chart starts 6 px below. */
+  .point-card :is(.point-card-back, .point-card-close, .point-card-full, .point-card-save, .ceiling-terrain > summary, .point-info-trigger)::before { content: ""; position: absolute; inset: -8px -7px -7px; }
+  .point-card summary.point-info-trigger::before { left: 0; right: 0; }
+  .point-card :is(.point-card-full, .point-card-close) { margin-left: 14px; }
   .point-card .point-card-save[data-status] { width: auto; border-radius: var(--av-radius-pill); }
   .point-card .point-card-back { grid-column: 1; margin-left: 0; }
   .point-chart-ceiling { display: contents; }
@@ -31,7 +33,7 @@
   .point-chart-ceiling :is(.ceiling-button > span, .point-ref) { display: block; overflow: hidden; text-overflow: ellipsis; }
   .point-chart-ceiling .point-ref, .point-chart-ceiling > span::after { font-size: var(--av-type-1); font-weight: 600; letter-spacing: .02em; line-height: 1.2; }
   .point-chart-ceiling .point-ref::before { content: "TOL "; }
-  .point-chart-ceiling > span::after { content: "TOL"; display: block; color: var(--av-text-muted); }
+  .point-chart-ceiling > span:not(:has(.point-ref))::after { content: "TOL"; display: block; color: var(--av-text-muted); }
   /* Their popovers hang from the card's right edge, so neither leaves a narrow screen. */
   .point-card :is(.ceiling-terrain, .point-settings.point-info-tip) { position: static; grid-row: 1; }
   .point-card .ceiling-terrain { grid-column: 3; }
@@ -82,7 +84,8 @@
   .point-place-input { flex: 1 1 80px; min-width: 60px; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
   .point-summary-elev { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
   .point-summary-elev[data-lead] { color: inherit; font-size: 0.81rem; font-weight: 700; }
-  .point-head-tools { display: flex; flex: none; gap: 4px; }
+  /* Above the body, so the pads of the lift top and Windgram below never take these buttons' own boxes. */
+  .point-head-tools { position: relative; z-index: 1; display: flex; flex: none; gap: 14px; }
   .point-more { position: relative; }
   /* Under ⋯, right-aligned to it, so it opens over the card wherever the card sits. */
   .point-more-body, .point-cue { top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -100,11 +103,8 @@
   .point-star[data-status="whole"] .point-star-mark { color: var(--av-accent); }
   .point-star[data-status="stopped"] { color: var(--av-text-warn); }
   .point-star-pct { font-variant-numeric: tabular-nums; }
-  /* Neighbours 4 px apart split the gap; the row's ends pad outward. */
-  .point-head-tools .point-close::before { left: -2px; right: -2px; }
-  .point-head-tools > :first-child::before, .point-head-tools > :first-child > .point-close::before { left: -7px; }
-  .point-head-tools > :last-child::before { right: -7px; }
-  .point-card-back::before { right: -2px; }
+  /* 44 px targets: neighbours 14 px apart split the gap. */
+  .point-head-tools .point-close::before { inset: -9px -7px -5px; }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
   .point-card-full { display: none; }
   @media not ((max-height: 560px) and (orientation: landscape)) {
@@ -141,18 +141,20 @@
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 18px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
   .point-ref { color: var(--av-text-muted); font-size: 0.66rem; font-weight: 650; }
+  /* The parent's warning keeps its glyphs and value: the child model's name gives way first (its shrink outweighs any other), then the parent's. */
   .parent-check {
     position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; gap: 2px; align-items: center;
     height: 18px; padding: 0 5px; border: 0; border-radius: var(--av-radius-pill);
-    overflow: hidden; background: color-mix(in srgb, var(--av-text-muted) 14%, transparent); color: inherit;
-    font-weight: 700; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+    background: color-mix(in srgb, var(--av-text-muted) 14%, transparent); color: inherit;
+    font-weight: 700; white-space: nowrap; cursor: pointer;
   }
+  .parent-check > .parent-model { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .parent-run {
     max-width: 84vw; padding: 10px 12px; white-space: pre-line; background: var(--av-surface); color: var(--av-text);
     font-size: .8rem; line-height: 1.5; border: 1px solid var(--av-border); border-radius: 10px; box-shadow: var(--av-shadow-popover);
   }
   .parent-check[data-warning] { background: color-mix(in srgb, var(--av-text-error) 14%, transparent); color: var(--av-text-error); }
-  .parent-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .parent-child { flex: 0 1e4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .parent-child, .parent-check { font-size: .69rem; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
   /* A value on the Windgram's colour for it; white and yellow tiers keep an edge on a light card. */
@@ -351,7 +353,7 @@
     .point-settings-body { width: min(252px, 100vw - 92px); }
     /* The place keeps the room the head's buttons leave, and none on the narrowest phones. */
     .point-info-trigger { padding: 0 6px; }
-    .point-info-trigger .point-info-coords { max-width: min(100vw - 296px, max(0px, (100vw - 340px) * 1000)); overflow: hidden; text-overflow: ellipsis; }
+    .point-info-trigger .point-info-coords { max-width: min(100vw - 308px, max(0px, (100vw - 352px) * 1000)); overflow: hidden; text-overflow: ellipsis; }
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {

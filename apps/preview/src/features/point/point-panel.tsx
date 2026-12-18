@@ -4,7 +4,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
 import { pointLaunchHref, SaveStar } from './point-card';
-import { Ceiling } from './point-widgets';
+import { Ceiling, modelGround } from './point-widgets';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -42,6 +42,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       <p class="point-status" role="status" hidden={!point.status}>{point.status}</p>
       {point.expanded && !point.outside && <div class="point-chart-ceiling">
         <Ceiling id="chart-terrain" values={point.card} launch={point.site?.altitude} pending={point.site?.altitudePending} ground={point.elevationM}
+          approx={modelGround(point)}
           units={intent.units} reference={intent.reference} select={commands.selectReference} />
       </div>}
       <details id="point-settings" class="point-settings pop point-info-tip">
