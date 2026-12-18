@@ -93,11 +93,12 @@ describe('Stacked cloud profiles', () => {
       cumulus: { ...c.cumulus, kind, baseM: split.cumulus.topM - 50, topM: split.cumulus.topM + 400, depthM: 450 } }) });
     expect(count(lifted('cumulus'))).toBe(1);
     expect(count(lifted('overdeveloped'))).toBe(2);
-    // Nor may either be over three times as deep as the other.
-    const inside = (kind: 'cumulus' | 'overdeveloped') => ({ ...scene, clouds: middle.slice(0, middle.indexOf(next) + 1).map(c => c !== next ? c : { ...c,
-      cumulus: { ...c.cumulus, kind, baseM: split.cumulus.baseM + 100, topM: split.cumulus.baseM + 100 + split.cumulus.depthM / 3.2, depthM: split.cumulus.depthM / 3.2 } }) });
-    expect(count(inside('cumulus'))).toBe(1);
-    expect(count(inside('overdeveloped'))).toBe(2);
+    // Neither may be over three times as deep as the other, whatever the kind: a sudden tower stands alone.
+    const inside = (kind: 'cumulus' | 'overdeveloped', ratio: number) => ({ ...scene, clouds: middle.slice(0, middle.indexOf(next) + 1).map(c => c !== next ? c : { ...c,
+      cumulus: { ...c.cumulus, kind, baseM: split.cumulus.baseM + 100, topM: split.cumulus.baseM + 100 + split.cumulus.depthM / ratio, depthM: split.cumulus.depthM / ratio } }) });
+    expect(count(inside('cumulus', 2.5))).toBe(1);
+    expect(count(inside('cumulus', 3.2))).toBe(2);
+    expect(count(inside('overdeveloped', 3.2))).toBe(2);
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
@@ -125,6 +126,16 @@ describe('Stacked cloud profiles', () => {
     expect(renderWindgramSvg(view)).toContain('data-cloud-overflow');
     expect(full.topM).toBeGreaterThan(view.clouds[0]!.cumulus.topM);
     expect(renderWindgramSvg(full)).not.toContain('data-cloud-overflow');
+  });
+
+  it('marks each off-chart run of one kind, so a Cu and an OD top each keep their chevron', () => {
+    const view = day('overdevelopment');
+    const od = view.clouds.filter(c => c.cumulus.topM > view.topM).slice(0, 2);
+    expect(od[1]!.hourIndex).toBe(od[0]!.hourIndex + 1);
+    const marks = (kinds: ('cumulus' | 'overdeveloped')[]) => renderWindgramSvg({ ...view,
+      clouds: od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, kind: kinds[i]! } })) }).match(/data-cloud-overflow/g)?.length;
+    expect(marks(['overdeveloped', 'overdeveloped'])).toBe(1);
+    expect(marks(['cumulus', 'overdeveloped'])).toBe(2);
   });
 
   it('limits the cold rim to cold samples without doubling the clipped-top mark', () => {
@@ -529,13 +540,12 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
 describe('Cloud bands between hours', () => {
   const sct = (lo: number, hi: number, value = 1) => ({ lo, hi, value });
 
-  it('slides a paired band base to base and top to top, and rounds off a band with no partner by half way', () => {
+  it('slides a paired band base to base and top to top, and ends a band with no partner at full depth half way', () => {
     expect(bandsBetween([sct(10, 50)], [sct(30, 90, 3)], 0.5)).toEqual([sct(20, 70, 2)]);
-    // A band clear of every band next hour narrows on its middle; the new one opens from its middle after half way.
-    const [closing] = bandsBetween([sct(10, 50)], [sct(100, 120)], 0.25)!;
-    expect(closing!.lo + closing!.hi).toBeCloseTo(60);
-    expect(closing!.hi - closing!.lo).toBeCloseTo(40 * Math.SQRT1_2);
+    // A band clear of every band next hour keeps its depth (no lens a pilot could read as a lenticular) up to half way.
+    expect(bandsBetween([sct(10, 50)], [sct(100, 120)], 0.49)).toEqual([sct(10, 50)]);
     expect(bandsBetween([sct(10, 50)], [sct(100, 120)], 0.5)).toEqual([]);
+    expect(bandsBetween([sct(10, 50)], [sct(100, 120)], 0.51)).toEqual([sct(100, 120)]);
     expect(bandsBetween([sct(10, 50)], [], 0.75)).toEqual([]);
   });
 
