@@ -17,6 +17,7 @@ interface WindParticleLayerProps {
   darkChrome?: boolean;
   centerLon: number;
   zoom: number;
+  moving?: boolean;
   beforeId?: string;
 }
 
@@ -50,6 +51,8 @@ export const DEFAULT_PARTICLES = 1408;
 const DEFAULT_TRAIL_STEPS = 68;
 const STEP_SEC = 0.035;
 const PREWARM_STEPS = 54;
+const ZOOM_OUT_RESEED_DELTA = 0.75;
+const ZOOM_OUT_PREWARM_STEPS = 12;
 const RENDERED_LINE_WIDTH = WIND_TRAIL_WIDTH * 1.42;
 
 // Read at load: the app rewrites the URL without this bench-only parameter.
@@ -364,11 +367,13 @@ interface ParticleState {
   windTexture?: Texture;
   uploadedSerial?: number;
   seededField?: string;
+  seedZoom?: number;
   zeros?: Float32Array;
   numParticles?: number;
   trailSteps?: number;
   lastStepMs?: number;
-  prewarmed?: boolean;
+  prewarm?: number;
+  steps?: number;
   /** Pending redraw for the next simulation step. */
   stepTimer?: ReturnType<typeof setTimeout>;
 }
@@ -386,7 +391,8 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     paused: { type: 'boolean', value: false },
     darkChrome: { type: 'boolean', value: false },
     centerLon: { type: 'number', value: 0 },
-    zoom: { type: 'number', value: 5 }
+    zoom: { type: 'number', value: 5 },
+    moving: { type: 'boolean', value: false }
   };
 
   declare state: Layer['state'] & ParticleState;
@@ -413,23 +419,39 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
       this.destroyResources();
       return;
     }
-    const fresh = this.state.numParticles !== numParticles || this.state.trailSteps !== steps || !this.state.model;
-    if (fresh) this.setupResources(numParticles, steps);
-    if (this.state.uploadedSerial !== props.prepared.serial || !this.state.windTexture) {
+    const s = this.state;
+    const fresh = s.numParticles !== numParticles || s.trailSteps !== steps || !s.model;
+    if (fresh) {
+      this.setupResources(numParticles, steps);
+      s.prewarm = prewarmSteps;
+      s.steps = 0;
+    }
+    const fieldKey = props.fieldKey ?? '';
+    if (s.uploadedSerial !== props.prepared.serial || !s.windTexture) {
       const started = windBench?.now();
       this.uploadWind(props.prepared);
       windBench?.submitted(props.prepared, 'uploadMs', started!);
       // Particles live in lon/lat and respawn outside the spawn bounds, so a new viewport or
       // resolution of the same field only swaps the texture; a new frame or height restarts them.
-      if (!fresh && this.state.seededField !== (props.fieldKey ?? '')) this.reseed(props.paused);
+      if (!fresh && s.seededField !== fieldKey) this.reseed(props.paused || reduced ? prewarmSteps : 0);
     }
-    this.state.seededField = props.fieldKey ?? '';
+    s.seededField = fieldKey;
+    const z = props.zoom;
+    if (Number.isFinite(z)) {
+      // Zooming out keeps old particles inside the wider spawn bounds; reseed once the move settles.
+      if (s.seedZoom !== undefined && s.seedZoom - z >= ZOOM_OUT_RESEED_DELTA && !props.moving) {
+        this.reseed(props.paused || reduced ? prewarmSteps : ZOOM_OUT_PREWARM_STEPS);
+      }
+      if (s.seedZoom === undefined || (!props.paused && !reduced && z > s.seedZoom)) s.seedZoom = z;
+    }
+    if (props.paused && (s.steps ?? 0) < 2 && !s.prewarm) s.prewarm = prewarmSteps;
     // Paused trails still show one prewarmed picture; a hidden page prewarms when it shows again.
-    if (!this.state.prewarmed && (typeof document === 'undefined' || !document.hidden)) {
-      this.state.prewarmed = true;
+    if (s.prewarm && (typeof document === 'undefined' || !document.hidden)) {
+      const n = s.prewarm;
+      s.prewarm = 0;
       const started = windBench?.now();
-      for (let i = 0; i < prewarmSteps; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
-      this.state.lastStepMs = performance.now();
+      for (let i = 0; i < n; i++) this.stepSimulation(STEP_SEC, i * 0.173 + 0.11);
+      s.lastStepMs = performance.now();
       windBench?.submitted(props.prepared, 'prewarmMs', started!);
     }
   }
@@ -541,6 +563,7 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
 
     this.state.currBuffer = prevBuffer;
     this.state.prevBuffer = currBuffer;
+    this.state.steps = (this.state.steps ?? 0) + 1;
   }
 
   private setupResources(numParticles: number, trailSteps: number): void {
@@ -600,20 +623,23 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
     this.state.numParticles = numParticles;
     this.state.trailSteps = trailSteps;
     this.state.lastStepMs = undefined;
-    this.state.prewarmed = false;
+    this.state.prewarm = 0;
+    this.state.steps = 0;
   }
 
   /**
-   * A new field restarts particles. Full quality skips the synchronous prewarm and regrows
-   * trails over the draw loop; the reduced profile and paused trails never step in draw, so they prewarm again.
+   * A new field or settled zoom-out restarts particles. Field swaps in live full-quality mode skip
+   * synchronous prewarm and regrow trails over the draw loop; settled zoom-out runs a short prewarm
+   * to avoid a blank flash, while paused and reduced profiles prewarm the full trail count.
    * Both buffers hold trail history beyond the feedback range, so both are cleared.
    */
-  private reseed(paused: boolean): void {
-    const { currBuffer, prevBuffer, zeros } = this.state;
-    if (!currBuffer || !prevBuffer || !zeros) return;
-    currBuffer.write(zeros); prevBuffer.write(zeros);
-    this.state.prewarmed = !paused && !isSoftwareOrAutomatedRenderer();
-    this.state.lastStepMs = undefined;
+  private reseed(prewarm: number): void {
+    const s = this.state;
+    if (!s.currBuffer || !s.prevBuffer || !s.zeros) return;
+    s.currBuffer.write(s.zeros); s.prevBuffer.write(s.zeros);
+    s.prewarm = prewarm;
+    s.steps = 0;
+    s.seedZoom = s.lastStepMs = undefined;
   }
 
   private uploadWind(prepared: WindPreparedGrid): void {
@@ -642,27 +668,18 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   }
 
   private destroyResources(): void {
-    clearTimeout(this.state.stepTimer);
-    this.state.stepTimer = undefined;
+    const s = this.state;
+    clearTimeout(s.stepTimer);
     // luma's Model.destroy leaves its vertex array.
-    this.state.model?.vertexArray.destroy(); this.state.model?.destroy();
-    this.state.transform?.model.vertexArray.destroy();
-    this.state.transform?.transformFeedback?.destroy();
-    this.state.transform?.destroy();
-    this.state.currBuffer?.destroy();
-    this.state.prevBuffer?.destroy();
-    this.state.windTexture?.destroy();
-    this.state.model = undefined;
-    this.state.transform = undefined;
-    this.state.currBuffer = undefined;
-    this.state.prevBuffer = undefined;
-    this.state.windTexture = undefined;
-    this.state.uploadedSerial = undefined;
-    this.state.seededField = undefined;
-    this.state.zeros = undefined;
-    this.state.numParticles = undefined;
-    this.state.trailSteps = undefined;
-    this.state.lastStepMs = undefined;
-    this.state.prewarmed = undefined;
+    s.model?.vertexArray.destroy(); s.model?.destroy();
+    s.transform?.model.vertexArray.destroy();
+    s.transform?.transformFeedback?.destroy();
+    s.transform?.destroy();
+    s.currBuffer?.destroy();
+    s.prevBuffer?.destroy();
+    s.windTexture?.destroy();
+    s.stepTimer = s.model = s.transform = s.currBuffer = s.prevBuffer = s.windTexture =
+      s.uploadedSerial = s.seededField = s.zeros = s.numParticles = s.trailSteps =
+      s.seedZoom = s.lastStepMs = s.prewarm = s.steps = undefined;
   }
 }
