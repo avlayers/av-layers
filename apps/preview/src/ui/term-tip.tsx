@@ -22,9 +22,12 @@ function positionTip(trigger: Element | null, body: Element | null): void {
   const o = body.getBoundingClientRect(), r = trigger.getBoundingClientRect();
   if (!r.width && !r.height) return;
   const pad = 8, vw = window.innerWidth, vh = window.innerHeight;
-  const x = Math.max(pad, Math.min(vw - o.width - pad, r.left));
+  const clip = body.closest('.glide-panel')?.getBoundingClientRect();
+  const minX = clip ? clip.left + pad : pad, maxX = (clip ? clip.right : vw) - o.width - pad;
+  const minY = clip ? clip.top + pad : pad, maxY = (clip ? clip.bottom : vh) - pad;
+  const x = Math.max(minX, Math.min(maxX, r.left));
   const below = r.bottom + 4;
-  const y = below + o.height <= vh - pad ? below : Math.max(pad, r.top - 4 - o.height);
+  const y = below + o.height <= maxY ? below : Math.max(minY, r.top - 4 - o.height);
   body.style.setProperty('--tip-x', `${Math.round(x - o.left)}px`);
   body.style.setProperty('--tip-y', `${Math.round(y - o.top)}px`);
 }
