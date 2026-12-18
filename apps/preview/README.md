@@ -47,7 +47,8 @@ pnpm --filter @av/preview build
   [pointer cache](../../docs/serving-budgets.md)).
 - **Clock** ([shell/clock.ts](src/shell/clock.ts)): one continuous tape under
   a fixed needle, with a star-coloured ribbon and a week bar of day chips.
-  Drag to scrub across days; arrow keys step an hour. On
+  Drag anywhere on it to scrub (the week bar drags the tape too), tap a day
+  chip to jump to it; arrow keys step an hour. On
   GFS, outlook chips past the map horizon open the day's Windgram and mark large
   run-to-run shifts (`↑`/`↓` via [previous-stars.ts](src/app/previous-stars.ts)
   and [`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)).
