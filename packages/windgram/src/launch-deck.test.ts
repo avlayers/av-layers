@@ -100,4 +100,81 @@ describe('mountLaunchDeck', () => {
     expect(onRequestFullHorizon).toHaveBeenCalled();
     deck.dispose();
   });
+
+  it('updates the Sounding reading on touch tap only, leaving vertical swipes steady and mouse hover unchanged', () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile });
+    const deck = mountLaunchDeck(hosts, { frames }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: frames.length, onFrame: vi.fn(),
+    });
+    const svg = hosts.sounding.firstElementChild as SVGSVGElement;
+    const height = svg.viewBox.baseVal.height;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, svg.viewBox.baseVal.width, height));
+    const cursor = () => hosts.sounding.querySelector('[data-sounding-cursor]')?.getAttribute('transform');
+    const restText = hosts.soundingReadout.textContent;
+    const restTransform = cursor();
+    const ptr = (type: string, y: number, pointerType: 'touch' | 'mouse', pointerId = 1) =>
+      hosts.sounding.dispatchEvent(new PointerEvent(type, { clientX: 120, clientY: y, pointerType, pointerId, isPrimary: true, bubbles: true }));
+
+    // A vertical touch swipe neither flickers on down/move nor changes the reading on up/cancel.
+    const topY = Math.round(height * 0.25), lowY = Math.round(height * 0.72);
+    ptr('pointerdown', topY, 'touch', 7);
+    expect(hosts.soundingReadout.textContent).toBe(restText);
+    expect(cursor()).toBe(restTransform);
+    ptr('pointermove', lowY, 'touch', 7);
+    expect(hosts.soundingReadout.textContent).toBe(restText);
+    expect(cursor()).toBe(restTransform);
+    ptr('pointerup', lowY, 'touch', 7);
+    expect(hosts.soundingReadout.textContent).toBe(restText);
+    expect(cursor()).toBe(restTransform);
+
+    // A touch tap updates the Sounding reading on pointerup.
+    ptr('pointerdown', topY, 'touch', 8);
+    expect(hosts.soundingReadout.textContent).toBe(restText);
+    ptr('pointerup', topY + 2, 'touch', 8);
+    expect(hosts.soundingReadout.textContent).not.toBe(restText);
+    expect(cursor()).toBe(`translate(0 ${topY + 2})`);
+
+    // Mouse hover still tracks pointermove and resets on pointerleave.
+    ptr('pointermove', lowY, 'mouse', 1);
+    expect(cursor()).toBe(`translate(0 ${lowY})`);
+    ptr('pointerleave', lowY, 'mouse', 1);
+    expect(hosts.soundingReadout.textContent).toBe(restText);
+    expect(cursor()).toBe(restTransform);
+
+    deck.dispose();
+  });
+
+  it('ignores touch pointermove on Meteogram while keeping mouse hover and tap selection', () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile });
+    const onFrame = vi.fn();
+    const deck = mountLaunchDeck(hosts, { frames }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: frames.length, onFrame,
+    });
+    const svg = hosts.meteogram.firstElementChild as SVGSVGElement;
+    const width = svg.viewBox.baseVal.width;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, svg.viewBox.baseVal.height));
+    const pill = () => hosts.meteogram.querySelector('.wg-mg-pill-label')?.textContent;
+    const restPill = pill();
+    expect(restPill).toBeTruthy();
+
+    const otherX = Math.round(width * 0.85);
+    hosts.meteogram.dispatchEvent(new PointerEvent('pointermove', { clientX: otherX, clientY: 40, pointerType: 'touch', pointerId: 9, isPrimary: true, bubbles: true }));
+    expect(pill()).toBe(restPill);
+
+    hosts.meteogram.dispatchEvent(new PointerEvent('pointermove', { clientX: otherX, clientY: 40, pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true }));
+    expect(pill()).not.toBe(restPill);
+    hosts.meteogram.dispatchEvent(new PointerEvent('pointerleave', { clientX: otherX, clientY: 40, pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true }));
+    expect(pill()).toBe(restPill);
+
+    hosts.meteogram.dispatchEvent(new MouseEvent('click', { clientX: otherX, clientY: 40, bubbles: true }));
+    expect(onFrame).toHaveBeenCalledWith('f016');
+
+    deck.dispose();
+  });
 });

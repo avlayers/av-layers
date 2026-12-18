@@ -941,10 +941,14 @@
 
   .launch-chart-host {
     width: 100%;
-    overflow-x: auto;
+    overflow: clip;
     border-radius: 8px;
     background: var(--av-wg-frame);
     padding: 6px;
+  }
+
+  .launch-chart-host > .windgram {
+    touch-action: pan-y;
   }
 
   .launch-chart-skeleton {
@@ -980,7 +984,7 @@
 
   .launch-chart-host.av-windgram-host {
     max-height: none;
-    overflow-y: visible;
+    overflow: clip;
   }
 
   .launch-lower-grid {
