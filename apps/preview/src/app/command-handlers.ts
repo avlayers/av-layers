@@ -327,9 +327,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.
       const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';
+      const keepWind = Boolean(ctx.store.view.point.value.windOpen);
       live.point?.hold(null);
       void ctx.forecastSession.updateRun().then(async () => {
-        if (point && live.point && ctx.build() !== before) await live.point.open(point, shown);
+        if (point && live.point && ctx.build() !== before) {
+          await live.point.open(point, shown, keepWind ? () => { writer.point({ windOpen: true }); } : undefined);
+        }
         if (document.activeElement === document.body || document.activeElement?.closest('[hidden]')) focusPointOr(live.map?.getCanvas());
       }).catch(() => {});
     },
@@ -429,10 +432,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // Broad places/towns and the download view only frame the map: no forecast opens over them.
       const downloading = packsOpen.peek(), openCard = !site.place && !downloading;
       if (openCard) {
+        const keepWind = Boolean(ctx.store.view.point.value.windOpen);
         pinShownHour(ctx);
         live.point.close();
         state.pendingSite = at;
-        state.pendingPointView = null;
+        state.pendingPointView = keepWind ? { mode: 'card', windOpen: true } : null;
         state.arriving = true;
       } else if (site.place && !downloading) {
         live.point.close();
@@ -480,6 +484,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       writer.point({ full: next });
       const pushed = ops.writeUrl(next ? 'push' : 'replace');
       live.point?.setFullPushed?.(next && pushed);
+    },
+    togglePointWind(open) {
+      live.point?.toggleWind?.(open);
     },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }
   };

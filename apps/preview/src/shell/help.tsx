@@ -58,6 +58,7 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
     { glyph: 'days', name: 'Day', keys: 'Page Up / Page Down', keyed: true, always: true }
   ] },
   { title: 'Place', rows: [
+    { glyph: 'wind', name: 'Day wind' },
     { glyph: 'windgram', name: 'Windgram', keys: 'Enter, 1 / 3' },
     { glyph: 'sounding', name: 'Sounding' },
     { glyph: 'meteogram', name: 'Meteogram' },

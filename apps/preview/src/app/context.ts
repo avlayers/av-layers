@@ -87,8 +87,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
-    /** View mode and full-screen flag to restore when `pendingSite` opens from history. */
-    pendingPointView: null as { readonly mode: 'card' | 'expanded' | 'windgram'; readonly full?: boolean } | null,
+    /** View mode and full-screen flag to restore when `pendingSite` opens from history or search. */
+    pendingPointView: null as { readonly mode: 'card' | 'expanded' | 'windgram'; readonly full?: boolean; readonly windOpen?: boolean } | null,
     /** The pending site came from a search or saved-launch pick: omit `site=` on replace writes so opening it pushes a Back entry. */
     arriving: false,
     /** The run pin came from a shared route link, so closing the route returns to the live run. */

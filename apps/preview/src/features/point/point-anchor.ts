@@ -52,7 +52,7 @@ export function cardPlacement(point: { x: number; y: number }, side: CardSide, v
  * controls and this does nothing.
  */
 export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null, root: ParentNode) {
-  let point: GeoPoint | null = null, side: CardSide | null = null;
+  let point: GeoPoint | null = null, side: CardSide | null = null, dockObserver: ResizeObserver | null = null;
   const sync = (): void => {
     const node = card();
     if (!node) return;
@@ -78,9 +78,19 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     node.style.setProperty('--card-at', `translate(${Math.round(left)}px, ${place.top}px)`);
     node.style.setProperty('--tail-y', `${place.tail}px`);
   };
+  const watchDock = (): void => {
+    dockObserver?.disconnect();
+    dockObserver = null;
+    const dock = root.querySelector?.<HTMLElement>('#map-dock');
+    const Observer = dock?.ownerDocument?.defaultView?.ResizeObserver;
+    if (dock && Observer) {
+      dockObserver = new Observer(() => { if (point) sync(); });
+      dockObserver.observe(dock);
+    }
+  };
   return {
-    show(next: GeoPoint) { point = next; side = null; sync(); },
+    show(next: GeoPoint) { point = next; side = null; watchDock(); sync(); },
     sync,
-    clear() { point = null; side = null; sync(); }
+    clear() { dockObserver?.disconnect(); dockObserver = null; point = null; side = null; sync(); }
   };
 }

@@ -14,8 +14,9 @@ import { Glyph } from '../ui/glyphs';
  * and a tap swaps it, so nothing of it lies over the map where a pan starts. Where neither reads a height it is dimmed and a tap says why.
  */
 function Reference({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, wind = store.view.wind.value;
-  const off = referenceOff(intent.customLayer, intent.windVisible && wind.supported, typeof intent.windHeight === 'number');
+  const intent = store.view.intent.value, wind = store.view.wind.value, point = store.view.point.value;
+  const ribbonWind = Boolean(point.open && point.windOpen && !point.expanded && !point.failed && !point.outside);
+  const off = referenceOff(intent.customLayer, (intent.windVisible && wind.supported) || ribbonWind, typeof intent.windHeight === 'number');
   const reference = off !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference, next = reference === 'agl' ? 'msl' : 'agl';
   const drawn = store.view.overlay.value.displayed?.layer ?? null;
   const prepareLift = () => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };

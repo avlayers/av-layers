@@ -41,11 +41,15 @@
   --av-link: #1c6b8a;
   --av-location: #287bd2;
   --av-marker: #f97316;
+  --av-launch: #c4421a;
+  /* Launch glyph on a white --av-halo map pin in both themes. */
+  --av-launch-halo: #c4421a;
   /* The Clock's needle: the same orange in both themes. */
   --av-playhead: #f97316;
   --av-alt: #60a5fa;
   --av-focus-inset: -2px;
   --av-hazard: #d03a2f;
+  --av-hazard-fill: #c81e1e;
   --av-info: #7dd3fc;
   --av-warn: #fbbf24;
   --av-error: #f87171;
@@ -146,8 +150,10 @@
   --av-focus: #60a5fa;
   --av-highlight: #f59e0b;
   --av-marker: #fbbf24;
+  --av-launch: #fb923c;
   --av-alt: #38bdf8;
   --av-hazard: #ef4444;
+  --av-hazard-fill: #c81e1e;
   --av-shadow-card: 0 8px 24px #00000070;
   --av-shadow-popover: 0 10px 28px #00000080;
   --av-shadow-marker: 0 0 0 1.5px #f8fafc, 0 0 0 6px #fbbf2440, 0 2px 6px #00000080;

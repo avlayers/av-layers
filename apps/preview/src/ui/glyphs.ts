@@ -65,7 +65,11 @@ const GLYPHS = {
     path('M14.2 13.5v6.4M19.2 13.5v6.4M14.2 16.7h5', { 'stroke-width': '2.0' })
   ),
   // Point card actions and tools.
-  launch: glyph('0 0 24 24', {}, path('M3 10c2-5 16-5 18 0', { fill: 'none', stroke: '#c4421a', 'stroke-width': '2.2', 'stroke-linecap': 'round' }), path('M4 10l8 9 8-9M12 10v9', { fill: 'none', stroke: '#c4421a', 'stroke-width': '1.4' })),
+  launch: glyph('0 0 24 24', { fill: 'none', stroke: 'var(--av-launch)', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+    path('M3.5 11a8.5 8.5 0 0 1 17 0', { 'stroke-width': '2' }),
+    path('M3.5 11c1.9-1.3 3.8-1.3 5.7 0 1.9-1.3 3.7-1.3 5.6 0 1.9-1.3 3.8-1.3 5.7 0', { 'stroke-width': '1.5' }),
+    path('M4.2 11.3 12 19.5M19.8 11.3 12 19.5M12 11.2v8.3', { 'stroke-width': '1.4' })
+  ),
   copy: glyph('0 0 24 24', stroke('2.2'), { tag: 'rect', attrs: { x: '8.5', y: '8.5', width: '12', height: '12', rx: '2.5' } }, path('M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5')),
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),

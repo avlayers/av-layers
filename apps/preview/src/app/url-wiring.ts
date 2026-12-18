@@ -49,6 +49,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     await new Promise<void>(resolve => {
       void live.point!.open(site, view?.mode ?? 'card', () => {
         if (view?.full) writer.point({ full: true });
+        if (view?.windOpen) writer.point({ windOpen: true });
         resolve();
       }, { push }).then(resolve, resolve);
     });

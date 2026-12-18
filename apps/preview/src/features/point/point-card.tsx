@@ -1,8 +1,8 @@
 import { online } from '../../platform/network';
 import { hasPacks } from '../packs/pack-flag';
-import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel } from '@av/client';
+import { type GeoPoint, type UnitSystem, formatAltitude, formatClimbRate, outsideCoverageLabel, zoneDateKey } from '@av/client';
 import { type ComponentType } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -12,6 +12,7 @@ import type { AirspaceInspectorProps } from '../airspace/airspace-inspector';
 import { ParentCheck } from './parent-check';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
+import { buildAmbientHorizonSeries, resolveAmbientPlayhead } from './point-wind-model';
 import { aboveLaunch, AirspaceBox, AirspaceNearbyBadge, assessedHourPresentation, cardHour, cardWeekday, EdgeBadge, hazardCue, roseLabel, Ceiling, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 const loadHeld = () => import('../packs/held-parent').then(m => m.fromPack);
@@ -139,7 +140,12 @@ function Nearest({ at, model, build, frame, units, open, list }: {
   );
 }
 
-export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
+  store: PreviewStore;
+  commands: PreviewCommands;
+  ribbonMounted?: boolean;
+  ribbonLoading?: boolean;
+}) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const glide = commands.glideFromHere;
@@ -206,6 +212,26 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
     }) : undefined;
   }, [cueAt, cueKey, cueOpen]);
   const launchHref = pointLaunchHref(point, forecast, intent);
+  const seriesBuild = point.seriesBuild ?? forecast.build;
+  const ambientDayKey = open && !failed && !outside && validMs !== null ? zoneDateKey(validMs, forecast.timeZone) : '';
+  const ambient = useMemo(() => ambientDayKey
+    ? buildAmbientHorizonSeries({
+      series: point.series,
+      build: seriesBuild,
+      dayKey: ambientDayKey,
+      timeZone: forecast.timeZone,
+      point: at,
+      elevationM: elevation,
+      site: point.site
+    })
+    : null, [ambientDayKey, point.series, seriesBuild, forecast.timeZone, at, elevation, point.site]);
+  const ambientDot = useMemo(
+    () => resolveAmbientPlayhead(ambient, forecast.selectedFrame, validMs),
+    [ambient, forecast.selectedFrame, validMs]
+  );
+  const toggleWind = !failed && !outside && (!actionsOff || point.windOpen) && commands.togglePointWind
+    ? () => { setCueAt(''); setInspectorAt(''); commands.togglePointWind!(); }
+    : null;
   // Rebuilt with each render, so the links follow the hour, model and wind height.
   const links = open ? commands.pointElsewhere() : null;
   // A long press on an icon action names it; the click after it is dropped.
@@ -241,6 +267,24 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onClick={() => { if (cueOpen) setCueAt(''); }}
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
+      {ambient ? (
+        <span class="point-ambient" aria-hidden="true">
+          <svg class="point-ambient-svg" viewBox={`0 0 ${ambient.width} ${ambient.height}`} preserveAspectRatio="none">
+            <defs>
+              {([['point-ambient-sfc', ambient.sfcStops], ['point-ambient-gust', ambient.gustStops]] as const).map(([id, stops]) => (
+                <linearGradient key={id} id={id} gradientUnits="userSpaceOnUse" x2={ambient.width}>
+                  {stops.map((s, i) => <stop key={i} offset={s.offsetPct} stop-color={s.color} />)}
+                </linearGradient>
+              ))}
+            </defs>
+            {ambient.gustSegments.map((seg, i) => <path key={`ga${i}`} d={seg.areaPath} fill="url(#point-ambient-gust)" fill-opacity="0.06" />)}
+            {ambient.sfcSegments.map((seg, i) => <path key={`sa${i}`} d={seg.areaPath} fill="url(#point-ambient-sfc)" fill-opacity="0.11" />)}
+            {ambient.gustSegments.map((seg, i) => <path key={`gl${i}`} d={seg.linePath} fill="none" stroke="url(#point-ambient-gust)" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="2.5 2" />)}
+            {ambient.sfcSegments.map((seg, i) => <path key={`sl${i}`} d={seg.linePath} fill="none" stroke="url(#point-ambient-sfc)" stroke-opacity="0.34" stroke-width="1.35" />)}
+            {ambientDot ? <circle class="point-ambient-dot" cx={ambientDot.x} cy={ambientDot.y} r="2.2" /> : null}
+          </svg>
+        </span>
+      ) : null}
       <header class="point-summary-head">
         {back && destination ? (
           <button type="button" class="point-place-edit" aria-label="Back" onClick={() => { setBack(null); commands.openSite({ ...back.from, name: '' }); }}>←</button>
@@ -290,7 +334,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel} />
+        <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel}
+          expanded={Boolean(ribbonMounted)} loading={Boolean(ribbonLoading)} onToggle={toggleWind} />
         {failed ? (
           <div class="point-summary-failed" role="status">
             {miss && at && model && build && frame
