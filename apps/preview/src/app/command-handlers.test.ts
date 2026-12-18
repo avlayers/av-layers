@@ -336,6 +336,42 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
   }
 });
 
+it('a search jump outside the chosen regional model switches to Auto and leaves the site for Auto to open', () => {
+  const test = setupFieldSwitch();
+  const openPending = vi.spyOn(test.ops, 'openPendingSite');
+  const select = vi.spyOn(test.commands, 'selectModel').mockResolvedValue();
+  const annecy = { name: 'Planfait', lat: 45.86, lon: 6.19 };
+
+  // HRDPS stops at 52° W: Annecy is outside, so Auto loads and the card waits for its build.
+  test.store.writer.intent({ model: 'hrdps' });
+  test.commands.openSite(annecy);
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.19, 45.86], zoom: 11 });
+  expect(select).toHaveBeenCalledWith('auto');
+  expect(test.ctx.state.pendingSite).toEqual({ lat: 45.86, lon: 6.19 });
+  expect(openPending).not.toHaveBeenCalled();
+
+  // ICON-EU covers it: the model stays and the card opens at once.
+  select.mockClear();
+  test.store.writer.intent({ model: 'icon-eu' });
+  test.commands.openSite(annecy);
+  expect(select).not.toHaveBeenCalled();
+  expect(openPending).toHaveBeenCalledTimes(1);
+
+  // A broad place switches too; global GFS and Auto never do.
+  test.store.writer.intent({ model: 'wrf-nz-alps-1p5km' });
+  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
+  expect(select).toHaveBeenCalledTimes(1);
+  select.mockClear();
+  for (const model of ['gfs', 'auto'] as const) {
+    test.store.writer.intent({ model });
+    expect(test.commands.autoAfterJump({ lat: 70, lon: 20 })).toBe(false);
+  }
+  // A longitude past the dateline is read wrapped: 210° E is 150° W, inside HRDPS's west edge.
+  test.store.writer.intent({ model: 'hrdps' });
+  expect(test.commands.autoAfterJump({ lat: 50, lon: 210 })).toBe(false);
+  expect(select).not.toHaveBeenCalled();
+});
+
 it('translates wind height across local terrain on selectReference, round-trips paired stops, and preserves wind-only visibility', () => {
   const test = setupFieldSwitch();
   let ground: number | null = 1400;

@@ -8,7 +8,7 @@ const fix = (longitude: number, latitude: number, accuracy = 50, timestamp = 1_0
 const failure = (code: number, message: string) => ({ code, message }) as GeolocationPositionError;
 
 /** A 400×800 map where one degree is 100 px, so the refine distance (15% of 400 px) is 0.6°. */
-function createHarness(storage = memoryStorage(), permission: PermissionState | null = null, onClear?: () => void) {
+function createHarness(storage = memoryStorage(), permission: PermissionState | null = null, onClear?: () => void, onJump?: (at: { lat: number; lon: number }) => void) {
   let nowMs = 1_000_000, zoom = 6, center = { lng: 0, lat: 20 };
   const calls: Call[] = [];
   vi.stubGlobal('navigator', {
@@ -28,7 +28,7 @@ function createHarness(storage = memoryStorage(), permission: PermissionState | 
   const messages: string[] = [], details: string[] = [], busy: boolean[] = [];
   const controller = createLocationController({
     map, publish: { message: msg => messages.push(msg), detail: d => details.push(d), busy: b => busy.push(b) },
-    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage, () => nowMs), onClear
+    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage, () => nowMs), onClear, onJump
   });
   const byAccuracy = (precise: boolean) => calls.filter(call => call.options.enableHighAccuracy === precise).at(-1)!;
   return {
@@ -60,6 +60,15 @@ describe('location controller', () => {
     expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6.2, 45.9], zoom: 10 });
     expect(h.busy).toEqual([true, false]);
     expect(h.messages.at(-1)).toBe('');
+  });
+
+  it('reports where each jump put the map, so a model that does not cover it can give way', () => {
+    const jumps: { lat: number; lon: number }[] = [];
+    const h = createHarness(undefined, null, undefined, at => jumps.push(at));
+    h.controller.locate();
+    h.coarse().success(fix(6.2, 45.9, 2_000));
+    h.precise().success(fix(7, 45, 10));
+    expect(jumps).toEqual([{ lat: 45.9, lon: 6.2 }, { lat: 45, lon: 7 }]);
   });
 
   it('holds a wide coarse fix until the precise one, or until 3 s after the tap', () => {

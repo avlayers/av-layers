@@ -1,6 +1,9 @@
 import { packsOpen } from './pack-wiring';
 import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
+import { withinGeographicBounds } from '@av/contracts/geometry';
+import { regionBounds } from '../features/controls/topbar-model';
+import { fixture } from './services';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
 import { validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -132,6 +135,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       await live.point?.settled();
     },
     modelInView: model => ops.inView(model),
+    autoAfterJump(at) {
+      const model = ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
+      if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
+      void commands.selectModel(AUTO_MODEL_ID);
+      return true;
+    },
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.
     selectReference(reference) {
       const cur = ctx.intent();
@@ -446,7 +455,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: site.place ? SITE_ZOOM : Math.max(map.getZoom(), SITE_ZOOM) });
-      if (openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
+      if (!commands.autoAfterJump(at) && openCard && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {
       if (id !== 'route') { live.point?.expand(id); return; }

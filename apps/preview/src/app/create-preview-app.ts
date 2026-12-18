@@ -455,7 +455,8 @@ export function createPreviewApp(options: {
       },
       isAborted: ctx.aborted,
       isMapFailed: ctx.mapFailed,
-      fixes: createFixStore(safeStorage())
+      fixes: createFixStore(safeStorage()),
+      onJump: at => { commands.autoAfterJump(at); }
     });
     live.locationController.prime();
 

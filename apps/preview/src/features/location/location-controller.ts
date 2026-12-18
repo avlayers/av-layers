@@ -20,6 +20,8 @@ interface LocationControllerOptions {
   readonly now?: () => number;
   /** Runs on `clear()` to drop companion location state (saved camera, recent places). */
   readonly onClear?: () => void;
+  /** Runs after each jump with where it put the map's centre. */
+  readonly onJump?: (at: { readonly lat: number; readonly lon: number }) => void;
 }
 
 interface LocationController {
@@ -97,6 +99,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
     map.jumpTo({ center: at, zoom: Math.max(map.getZoom(), JUMP_ZOOM) });
     target = { point: at, zoom: map.getZoom() };
     pulse(at);
+    options.onJump?.({ lat: at[1], lon: at[0] });
   };
   const cameraAtTarget = (): boolean => {
     if (!target) return false;
