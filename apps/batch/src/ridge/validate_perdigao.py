@@ -180,6 +180,7 @@ def stats(rows):
         "windows": len(windows), "days": len(per_day), "pairs": len(rows), "verified": len(windows) >= MIN_SAMPLES,
         "mae_mps": float(np.mean(np.abs(err))), "mae_coded_mps": float(np.mean(np.abs(co - obs))),
         "coded_minus_float_mps": float(np.mean(np.abs(co - fl))),
+        # Noise of a box mean; the scored box median runs close to it on these data
         "noise_floor_mae_mps": float(np.mean(noise) * math.sqrt(2 / math.pi)),
         "rmse_mps": float(np.sqrt(np.mean(err ** 2))),
         # Error of the model against the true window mean: measured RMSE with the sampling noise taken out

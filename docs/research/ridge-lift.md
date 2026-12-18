@@ -219,7 +219,8 @@ upwind crest, divided by the model's own crest speed-up there (1.43 for 236°),
 because a forecast's wind carries no ridge speed-up. That factor is linear
 theory's; the 30 m towers on the windward face (tse01, tse02) sit in forest
 shear and cannot check it. Driving with the crest wind as measured instead
-raises the windward bias by 0.3 to 0.8 m/s. Stability from the tower's 2 to
+raises the windward bias by 0.3 to 0.8 m/s in neutral and unstable air (its
+gates then admit different windows). Stability from the tower's 2 to
 100 m potential temperature difference (±0.5 K); stable windows split at
 Froude 1 (U / (N × 250 m)); windows missing a temperature are left out.
 Ten-minute windows; each 100 m × 50 m box reads the median of every scan and
@@ -228,9 +229,10 @@ windows fall on 16 days, so windows are not independent.
 
 **What can be measured.** The windward face sits where the two lidars' beams
 run nearly parallel (they stand 411 m apart), so a single scan's w there is
-off by 3.5 to 4 m/s, with tails to ±50 m/s. Box medians hold those tails;
-capping |w| instead pulls every mean toward 0 (a 6 m/s cap turns the 0.16
-below into 0.03). The fixed 150 to 300 m bar, mean absolute error at most
+off by 3.5 to 4 m/s, with tails to ±50 m/s. Box medians hold those tails and
+agree with box means within the error bars; the tails skew slightly upward,
+so if anything the median reads high. Capping |w| instead pulls every mean
+toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m bar, mean absolute error at most
 0.3 m/s per window, cannot be scored: the window-mean noise floor is 2 to
 3 m/s. Only means over many days can be read, and only large errors show.
 
@@ -243,17 +245,21 @@ below into 0.03). The fixed 150 to 300 m bar, mean absolute error at most
 | 150 to 300 m, neutral | 11 | 0.03 ± 0.07 | 0.19 |
 | 150 to 300 m, unstable | 8 | 0.06 ± 0.12 | 0.18 |
 
-- **Lift is right in sign, about twice too strong.** In neutral air the model
-  reads 1.8 times the lidar at 50 to 150 m, two error bars apart. Unstable
-  air is too noisy to say. One site, 11 days: this sets a calibration
-  question for pilot truth, not a fixed factor.
+- **Lift is right in sign, at least about twice too strong.** In neutral air
+  the model reads 1.8 to 1.95 times the lidar at 50 to 150 m (mean of ratios
+  or ratio of means), two error bars apart. Most windows are light, 4 to
+  6 m/s, and the observed lift does not yet scale with wind (slope 0.07 ± 0.2
+  per m/s against the model's 0.30). If the linear crest speed-up is too
+  large, the model is up to 4 times too strong. Unstable air is too noisy to
+  say. At 25 km/h that halving turns +0.9 m/s net climb into −0.15. One site,
+  11 days: calibration is a question for pilot truth, not a fixed factor.
 - **Alaiz bar (40 to 120 m): unscored, still open.** Perdigão cannot resolve
   the 0.1 m/s it asks for.
 - **150 to 300 m: not demonstrated** (0.03 ± 0.07 against 0.19). The bar's
   fallback is taken: the card drops the top and the lee hatch moves to the
   50 m plane. An unverified top is worse for pilots than none.
 - **Stable air: missed, at any Froude number.** No lift where the model puts
-  0.29 × the wind, 2.5 to 3.5 error bars apart. These are inland night hours
+  0.29 × the wind, 2.7 to 3.6 error bars apart. These are inland night hours
   under a decoupled layer; stable onshore flow on coastal cliffs and dunes,
   a prime soaring case, is untested here and goes to pilot truth. Step 2's
   plan sets the stability rule with that split.
@@ -268,8 +274,10 @@ below into 0.03). The fixed 150 to 300 m bar, mean absolute error at most
   threshold was set on the 150 m plane and is re-checked on the six fixtures
   in step 2's plan.
 - **Lidar bias check.** Straight over the crest, where linear theory gives
-  little w, the lidar agrees within 1 to 1.6 error bars (0.12 ± 0.06 against
-  0.08 at 50 to 150 m, 0.16 ± 0.10 against 0.07 at 150 to 300 m, neutral).
+  little w, the lidar agrees within one error bar in neutral air (0.12 ± 0.06
+  against 0.08 at 50 to 150 m, 0.16 ± 0.10 against 0.07 at 150 to 300 m);
+  unstable air reads 1.6 bars high at 50 to 150 m. A small upward lidar
+  offset is not ruled out, and would make the windward overstatement larger.
 - **Shipped planes against the float response:** mean absolute difference at
   most 0.11 m/s.
 - The dataset report says both lidars sat on ridge tops; the files' own
