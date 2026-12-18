@@ -334,11 +334,14 @@ export function createPreviewApp(options: {
       const current = ctx.build(), selected = ctx.selectedFrame();
       if (!current || !selected) return;
       const frames = renderedFrames(current.manifest).map(frame => frame.id);
-      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrainedNetwork(), offWifi());
+      const constrained = constrainedNetwork();
+      const intent = frameIntent(frames, selected, state.scrubDirection, indices.flatMap(index => frames[index] ?? []), constrained, offWifi());
+      state.targetFrames = constrained ? intent.frames.slice(0, intent.near) : intent.frames;
       overlay.preferPreviewFrames(intent.frames, intent.near);
       live.wind?.session.preferFrames(intent.frames, intent.near);
       live.sky?.preferFrames(intent.frames);
       convergence.preferFrames(intent.frames);
+      ops.updatePreparation();
     };
     live.timeline = createClock(root.querySelector<HTMLElement>('#clock')!, {
       timeZone: ctx.forecast().timeZone,

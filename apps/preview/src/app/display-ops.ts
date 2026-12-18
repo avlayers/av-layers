@@ -89,6 +89,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     clearFrameIntent() {
+      state.targetFrames = [];
       live.overlay?.preferPreviewFrames([]); live.wind?.session.preferFrames([]); live.sky?.preferFrames([]);
     },
 
@@ -119,7 +120,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updatePreparation() {
       const current = ctx.build(), raster = view.overlay.value;
-      const frames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
+      const allFrames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
+      const target = state.targetFrames.length ? new Set(state.targetFrames) : null;
+      const frames = target ? allFrames.filter(frame => target.has(frame.id)) : allFrames;
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
       // A hidden Field holds no hour back.
       const all = ops.fieldLeads() ? null : frames.map(frame => frame.id);
