@@ -338,7 +338,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, at: null, expanded: false, full: false, windOpen: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null, elevationModel: false, series: null, seriesBuild: null }); pinClock(); options.viewChanged?.('replace'); },
+      close: () => { forget(false); direct = false; cardPushed = false; expandedPushed = false; fullPushed = false; writer.point({ open: false, busy: false, at: null, expanded: false, full: false, windOpen: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, outside: false, hours: [], airspace: null, airspaceNearby: false, levels: undefined, elevationM: null, elevationModel: false, series: null, seriesBuild: null }); pinClock(); options.viewChanged?.('replace'); },
       card: ({ values, validMs, failed, outside, hours, airspace, levels, series, seriesBuild }) => writer.point({ card: values, validMs, failed, outside: outside ?? false, hours, airspace, levels, series: series ?? null, seriesBuild: seriesBuild ?? null }),
       status: text => writer.point({ status: text }),
       busy: busy => {
