@@ -118,6 +118,8 @@ interface PointView {
   readonly levels?: readonly { readonly pressureHpa: number | null; readonly heightM: number | null }[];
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
+  /** `elevationM` is the model's smoothed ground: the point has no site terrain. */
+  readonly elevationModel?: boolean;
   /** The day-wind ribbon is open for the active point. */
   readonly windOpen?: boolean;
   /** Loaded point series and its build, for the card's ambient curve and the day-wind ribbon. */
