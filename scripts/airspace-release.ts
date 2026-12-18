@@ -78,6 +78,8 @@ export interface FetchAirspaceResult {
   readonly stagedTags: readonly string[];
   readonly warnings: readonly string[];
   readonly manifests: Readonly<Record<string, AirspaceReleaseManifest>>;
+  /** The primary is not the newest published release of its format, or is older than MAX_STALE_DAYS. */
+  readonly stale: boolean;
 }
 
 export interface CheckAirspaceOptions {
@@ -209,6 +211,10 @@ function releaseFormat(release: GitHubRelease, requested?: number, allowLegacyFa
   return formats.find(version => release.assets.some(asset => asset.name === archiveAssetName(version)));
 }
 
+const newestFirst = (releases: readonly GitHubRelease[]): GitHubRelease[] => releases
+  .filter(release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name))
+  .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.tag_name.localeCompare(a.tag_name));
+
 /**
  * Selects up to `limit` newest published `airspace-*` releases.
  * The primary is the newest release in `format ?? TILE_FORMAT` with its manifest; newer ones without it are skipped.
@@ -222,9 +228,7 @@ export function selectAirspaceReleases(
   limit = RETAINED_RELEASES
 ): { readonly selected: readonly GitHubRelease[]; readonly skippedLegacy: readonly string[] } {
   const primaryFormat = format ?? TILE_FORMAT;
-  const publishedAirspace = releases
-    .filter(release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name))
-    .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.tag_name.localeCompare(a.tag_name));
+  const publishedAirspace = newestFirst(releases);
   const hasManifest = (release: GitHubRelease, version: number): boolean =>
     release.assets.some(asset => asset.name === manifestAssetName(version));
 
@@ -397,7 +401,9 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
     if (ageDays > MAX_STALE_DAYS) {
       warnings.push(`Airspace ${primaryTag} is ${ageDays} days old`);
     }
-    return { primaryTag, stagedTags, warnings, manifests: Object.fromEntries(stagedTags.map(tag => [tag, manifests[tag]!])) };
+    const newest = newestFirst(releases).find(release => releaseFormat(release, primaryFormat, false) !== undefined);
+    const stale = newest?.tag_name !== primaryTag || ageDays > MAX_STALE_DAYS;
+    return { primaryTag, stagedTags, warnings, manifests: Object.fromEntries(stagedTags.map(tag => [tag, manifests[tag]!])), stale };
   }
 }
 
@@ -472,6 +478,9 @@ export async function runCli(argv: readonly string[], client?: ReleaseClient): P
     for (const warning of result.warnings) console.log(`::warning::${warning}`);
     if (process.env.GITHUB_ENV) {
       appendFileSync(process.env.GITHUB_ENV, `VITE_AIRSPACE=${result.primaryTag}\n`);
+    }
+    if (process.env.GITHUB_OUTPUT && result.stale) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `stale=${result.primaryTag}\n`);
     }
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Airspace: ${result.stagedTags.join(' ')}\n`);

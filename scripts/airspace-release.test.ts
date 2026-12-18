@@ -276,6 +276,7 @@ describe('fetchAirspaceReleases', () => {
     expect(result.primaryTag).toBe('airspace-2026-12-14-3');
     expect(result.stagedTags).toEqual(['airspace-2026-12-14-3', 'airspace-2026-12-07-2']);
     expect(result.warnings).toEqual([]);
+    expect(result.stale).toBe(false);
     expect(JSON.parse(await readFile(join(destRoot, 'airspace-2026-12-14-3', 'tiles.json'), 'utf8'))).toEqual([10, 20, 30]);
     expect(JSON.parse(await readFile(join(destRoot, 'airspace-2026-12-07-2', 'tiles.json'), 'utf8'))).toEqual([10, 20]);
     expect(existsSync(join(destRoot, 'airspace-2026-11-30-1'))).toBe(false);
@@ -402,6 +403,7 @@ describe('fetchAirspaceReleases', () => {
       'Skipping unverified airspace release airspace-2026-11-10-1 without manifest-v1.json',
       'Airspace airspace-2026-11-15-2 is 29 days old'
     ]);
+    expect(result.stale).toBe(true);
   });
 
   it('passes equipment canary when primary v2 tiles expose e: 5 and e: 6 and fails closed when either is missing', async () => {
@@ -481,6 +483,7 @@ describe('fetchAirspaceReleases fallback', () => {
     expect(result.stagedTags).toEqual(['airspace-2026-12-07-2', 'airspace-2026-11-30-1']);
     expect(result.warnings).toEqual([expect.stringMatching(/^Skipping airspace release airspace-2026-12-14-3: .*digest mismatch/)]);
     expect(existsSync(join(destRoot, 'airspace-2026-12-14-3'))).toBe(false);
+    expect(result.stale).toBe(true);
   });
 
   it('replaces a secondary that fails download with the next older release', async () => {
@@ -502,6 +505,7 @@ describe('fetchAirspaceReleases fallback', () => {
 
     expect(result.stagedTags).toEqual(['airspace-2026-12-14-3', 'airspace-2026-11-30-1']);
     expect(result.warnings).toEqual(['Skipping airspace release airspace-2026-12-07-2: HTTP 502']);
+    expect(result.stale).toBe(false);
   });
 });
 

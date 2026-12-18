@@ -190,9 +190,10 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    before rolling back the Worker; if Pages recovery is ambiguous or fails,
    leaves the compatible Worker in place.
 
-A failed production deploy opens the issue `fix(ci): main deploy failing`,
+A failed production deploy opens the issue `fix(api-ops): main deploy failing`,
 assigned to the pusher; later failures comment on it and the next green
-production deploy closes it.
+production deploy closes it. A green deploy serving stale airspace (below)
+does the same with `fix(airspace): deploy serving stale airspace`.
 
 Manual early withdrawal of a build also requires purging its tile path from
 [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
@@ -264,9 +265,10 @@ which verifies SHA-256 and tile counts against `manifest-v<format>.json`
 releases matching `TILE_FORMAT` at `/airspace/<tag>/`, and builds with
 `VITE_AIRSPACE=<newest>`. A release without its manifest, or one that fails
 download or verification, is skipped with a warning and the next older release
-serves instead; deploy fails only when no release in `TILE_FORMAT` passes, and
-warns past 21 days. Publish a release built in the new `TILE_FORMAT` before
-deploying a format bump. See
+serves instead; deploy fails only when no release in `TILE_FORMAT` passes.
+Airspace is stale when the served release is not the newest in `TILE_FORMAT`
+or is older than 21 days; a deploy serving it opens an issue. Publish a release
+built in the new `TILE_FORMAT` before deploying a format bump. See
 [airspace README](../apps/preview/src/features/airspace/README.md).
 
 ## Check a failure
