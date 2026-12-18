@@ -19,7 +19,7 @@ import {
 import { airspaceLinesMarkup } from './windgram-airspace.ts';
 import { barbShapeMarkup, boltPath, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
-import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
+import { cloudDeckPatterns, escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX, visiblePanelHourIndices } from './windgram-panels.ts';
 import { hourSpans } from './windgram-hit-test.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
@@ -109,9 +109,7 @@ export function renderWindgramSvg(
     `<defs>` +
       `<clipPath id="${id}-plot"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}"/></clipPath>` +
       missingDataPattern(`${id}-missing`) +
-      `<pattern id="${id}-moist" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".85" fill="currentColor" opacity=".45"/></pattern>` +
-      `<pattern id="${id}-cloud-sct" width="16" height="8" patternUnits="userSpaceOnUse"><rect x="1" y="1.4" width="6.2" height="2" rx="1" fill="#e2e8f0" fill-opacity=".38"/><rect x="9.2" y="5.1" width="5.4" height="2" rx="1" fill="#e2e8f0" fill-opacity=".32"/></pattern>` +
-      `<pattern id="${id}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>` +
+      cloudDeckPatterns(id) +
     `</defs>`,
     // The altitude axis in one group, which a panning host pins at its left edge (point-windgram.ts).
     `<g data-wg-axis=""><rect class="wg-frame" width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="var(--wg-frame)"/>` +

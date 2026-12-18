@@ -66,7 +66,7 @@ describe('Windgram physics', () => {
     for (const hook of ['class="wg-tol-halo"', 'class="wg-tol-core"', 'data-sky-cover="ovc"', '>OVC<', 'class="wg-cloud-deck-ovc"', 'data-cumulus="cu"']) {
       expect(svg).toContain(hook);
     }
-    expect(renderWindgramKey('imperial', true)).toContain('Net climb ft/min');
+    expect(renderWindgramKey('imperial', { usesDsm: true })).toContain('Net climb ft/min');
   });
 
   it('models multi-regime soaring days faithfully: native-tail continuity past mapFrameCount, OD cumulus with zero fake lightning, Scorer-gated mountain wave w(ω), WMO 2.5+5n kt wind barbs, and -20..0°C SLW icing', () => {
@@ -333,8 +333,8 @@ describe('Windgram physics', () => {
 
     // Key labels Subsidence with theme variable and never Lee sink.
     const key = renderWindgramKey('metric');
-    expect(key).toContain('<strong>Subsidence</strong>');
-    expect(key).toContain('var(--wg-subsidence)');
+    expect(key).toContain('>Subsidence</li>');
+    expect(key).toContain('class="wg-subsidence-light"/><rect x="11" width="11" height="12" class="wg-subsidence-medium"/>');
     expect(key).not.toMatch(/lee sink/i);
   });
 });

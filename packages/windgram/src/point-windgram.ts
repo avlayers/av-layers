@@ -39,7 +39,7 @@ import {
 import { renderPointSeries } from './scalar-point.ts';
 import { findVisibleChartHourIndex, mountWindgram, type WindgramMount } from './windgram-dom.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { renderWindgramKey } from './windgram-key.ts';
+import { renderWindgramKey, windgramKeyMarks } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { naturalWidthForHeight } from './windgram-presentation.ts';
@@ -474,13 +474,18 @@ function createPointWindgram(
 
     const southernHemisphere = options.point.lat < 0;
     const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
-    if (keySignature !== nextKeySig && !showSounding && !showMeteogram) {
-      const moreOpen = keyCard.querySelector('details')?.open === true;
-      keyCard.innerHTML = renderWindgramKey(units, usesDsm, southernHemisphere, storms);
-      if (moreOpen) keyCard.querySelector('details')!.open = true;
+    // The Windgram's key, with the marks the drawn chart carries.
+    const syncWindgramKey = (drawn: WindgramView | null) => {
+      if (showSounding || showMeteogram) return;
+      const marks = { usesDsm, southernHemisphere, storms, ...drawn && windgramKeyMarks(drawn) };
+      const sig = `${nextKeySig}|${theme}|${marks.airspace}|${marks.noGo}|${marks.night}`;
+      if (keySignature === sig) return;
+      keyCard.innerHTML = renderWindgramKey(units, marks, theme);
       keySummary.ariaLabel = 'Windgram key';
-      keySignature = nextKeySig;
-    }
+      keySignature = sig;
+    };
+    // The last chart's marks now, so a draw that returns early (Compare) still leaves the Windgram key; redone once this draw's chart is built.
+    syncWindgramKey(mountedView);
     const dayForecastHours = dayHours.map(hour => forecastHourAt(hour.validAt));
     windgramBtn.ariaPressed = String(!showSounding && !showMeteogram && !showCompare);
     soundingDom.button.ariaPressed = String(showSounding);
@@ -593,6 +598,7 @@ function createPointWindgram(
     if (mountedView !== view || wasInert) height.sync();
     mountedView = view;
     mountedTheme = theme;
+    syncWindgramKey(view);
     // Fitted: as large as the host's box allows at the chart's shape, past its widest layout too.
     const svg = chartHost.querySelector<SVGSVGElement>('svg.windgram'), scale = fit && heightPx ? Math.min(hostWidth / view.width, heightPx / view.height) : 0;
     if (svg) {

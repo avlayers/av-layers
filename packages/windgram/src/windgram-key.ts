@@ -6,9 +6,11 @@ import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, knotsToMps, unitLabel, type UnitSystem } from './windgram-format.ts';
-import { barbShapeMarkup, boltPath, CALM_RADIUS, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
-import { escapeMarkup as escape, missingDataPattern, SVG_NS } from './windgram-markup.ts';
-import { windgramSeriesDefinitions } from './windgram-view.ts';
+import { barbShapeMarkup, boltPath, CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
+import { isNoGo } from './airspace-limit.ts';
+import { cloudDeckPatterns, escapeMarkup as escape, missingDataPattern, SVG_NS, tolPathMarkup } from './windgram-markup.ts';
+import type { WindgramTheme } from './windgram-theme.ts';
+import { windgramSeriesDefinitions, type WindgramView } from './windgram-view.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import { barbGeometry } from './wind-barb.ts';
 
@@ -29,53 +31,100 @@ function renderKeyWindStrip(southernHemisphere: boolean): string {
   return `<svg xmlns="${SVG_NS}" viewBox="0 0 184 32" width="184" height="32" class="wg-key-wind-svg" aria-hidden="true" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="ui-sans-serif,system-ui,sans-serif"><g class="windgram">${glyphs}</g>${labels}${dialSample}</svg>`;
 }
 
-const plot = '<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>';
-const icon = (content: string) => `<svg xmlns="${SVG_NS}" viewBox="0 0 32 22" width="32" height="22" aria-hidden="true">${content}</svg>`;
-const item = (svg: string, label: string, detail?: string, title?: string) =>
-  `<div class="wg-key-item"${title ? ` title="${escape(title)}"` : ''}>${svg}<div><strong>${escape(label)}</strong>${detail ? `<span>${escape(detail)}</span>` : ''}</div></div>`;
+/** Marks a chart only sometimes draws, so the key lists them only then. */
+interface WindgramKeyMarks {
+  /** The build ships ground over trees and buildings. */
+  readonly usesDsm?: boolean;
+  readonly southernHemisphere?: boolean;
+  /** The build publishes `storm-level`, so storm hours carry a bolt. */
+  readonly storms?: boolean;
+  /** Airspace over the point: any, and any no-go. */
+  readonly airspace?: boolean;
+  readonly noGo?: boolean;
+  /** Folded nights between day panels. */
+  readonly night?: boolean;
+}
 
-/** The More rows: the sky strip, the thin guide lines in their chart colour and dash, the launch wedge and, on DSM builds, the ground over trees and buildings. */
-function renderKeyMore(usesDsm: boolean): string {
-  // Broken, overcast, and high cloud above the chart: the strip along the plot top, in the theme's sky fills.
-  const sky = icon(
-    `${plot}<path d="M2 5C2 3.3 3.3 2 5 2H11.3V7H2Z" fill="var(--wg-sky-bkn)"/>` +
-    '<rect x="11.3" y="2" width="9.4" height="5" fill="var(--wg-sky-ovc)"/><path d="M11.3 7H20.7" stroke="#475569" stroke-opacity=".75" stroke-width=".9"/>' +
-    '<path d="M20.7 2H27C28.7 2 30 3.3 30 5V7H20.7Z" fill="var(--wg-sky-high)"/><path d="M20.7 7H30" stroke="#e2e8f0" stroke-opacity=".62" stroke-width=".85" stroke-dasharray="4 3"/>',
-  );
-  const series = windgramSeriesDefinitions();
-  const guide = (key: string) => {
-    const [, label, color, dash] = series.find(([id]) => id === key)!;
-    return item(icon(`<path d="M1 11H31" stroke="${color}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`), label);
+/** What the chart in `view` draws that the key lists only when present. */
+export function windgramKeyMarks(view: Pick<WindgramView, 'airspace' | 'dayPanels'>): Pick<WindgramKeyMarks, 'airspace' | 'noGo' | 'night'> {
+  return {
+    airspace: !!view.airspace?.some(zone => !isNoGo(zone) || zone.equipment),
+    // Equipment zones (TMZ, RMZ) draw without the no-go hue (windgram-airspace.ts).
+    noGo: !!view.airspace?.some(zone => isNoGo(zone) && !zone.equipment),
+    night: !!view.dayPanels?.some(panel => panel.seamX !== null && panel.seamWidth > 0),
   };
-  // The axis wedge at launch height (.wg-launch).
-  const launch = icon('<path d="M21 3V19" stroke="#94a3b8" stroke-width="1.2"/><path d="M13 6.5L21 11L13 15.5Z" fill="#2f9e57" stroke="#fff" stroke-linejoin="round"/>');
-  // DSM builds: the chart's ground is the surface over trees and buildings.
-  const dsmGround = icon(
-    `${plot}<path d="M2 20V15H7V12.6A3.4 3.4 0 1 1 9 12.6V15H16V10H22V12.5H26V15H30V20Z" fill="#64748b" stroke="#e2e8f0" stroke-width="1" stroke-linejoin="round"/>`,
-  );
-  return item(sky, 'Sky cover') + guide('surfaceLclM') + guide('dryLiftTopM') + guide('thermalTopM') + guide('modelTerrainM') + item(launch, 'Launch') +
-    (usesDsm ? item(dsmGround, 'Ground', undefined, 'Includes trees and buildings') : '');
 }
 
 /** Opens the preview's fixtures page, which draws every sample weather situation in the key's units. */
 const examplesLink = (system: UnitSystem) =>
   `<a class="wg-key-examples" href="/windgram-fixtures.html?units=${system}" target="_blank" rel="noopener">Examples</a>`;
 
-export function renderWindgramKey(
-  system: UnitSystem,
-  usesDsm = false,
-  southernHemisphere = false,
-  /** The build publishes `storm-level`, so storm hours carry a bolt. */
-  storms = false,
-): string {
-  const freezing = icon(
-    `<path d="M1 11H31" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 3"/><path d="${SNOWFLAKE_PATH}" transform="translate(16 11)" fill="none" stroke="#67e8f9"/>`,
-  );
-  const missing = icon(
-    `<defs>${missingDataPattern('wg-key-missing')}</defs><rect x="2" y="2" width="28" height="18" rx="3" fill="url(#wg-key-missing)"/>`,
-  );
-  const windStrip = renderKeyWindStrip(southernHemisphere);
+/** The marks as rows like the Meteogram's: each swatch is the chart's own markup and classes on its plot, in its theme. */
+function keyRows(system: UnitSystem, theme: WindgramTheme, marks: WindgramKeyMarks): string {
+  const row = (swatch: string, label: string, title?: string) =>
+    `<li${title ? ` title="${escape(title)}"` : ''}><svg xmlns="${SVG_NS}" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true" class="windgram" data-wg-theme="${theme}">` +
+    `<rect class="wg-key-plot" width="22" height="12" rx="2"/>${swatch}</svg>${escape(label)}</li>`;
+  const halves = (weak: string, strong: string) => `<rect x="0" width="11" height="12" class="${weak}"/><rect x="11" width="11" height="12" class="${strong}"/>`;
+  const line = 'M1 6H21';
+  const series = windgramSeriesDefinitions();
+  // The chart's height lines (windgram-chart.ts) in their stroke and dash, so theme overrides keyed on the stroke apply; thicker, so a short sample reads.
+  const guideLine = (color: string, dash: string | null) =>
+    `<path d="${line}" fill="none" stroke="${color}" stroke-width="1.6"${dash ? ` stroke-dasharray="${dash}"` : ''} opacity="0.5"/>`;
+  const guide = (key: string, title?: string) => {
+    const [, label, color, dash] = series.find(([id]) => id === key)!;
+    return row(guideLine(color, dash), label, title);
+  };
+  // A cloud run as windgram-cloud-svg.ts draws it: body, then the base, which an OD draws heavy with a plot-coloured core.
+  const cumulus = (kind: 'cu' | 'od', glaciated = false) => {
+    const od = kind === 'od';
+    return `<g class="wg-stack${glaciated ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${kind}"><path d="M2 11Q1 6.5 5 6.5Q8 1 12 5Q17 2.5 19 7.5Q21 8 21 11Z" fill="${od ? '#657d9a' : 'url(#wg-key-cu)'}" stroke-width="1"/>` +
+    `<path d="M2 11H21" fill="none" stroke-width="${od ? 2.4 : 1.4}"/>${od ? '<path d="M2 11H21" fill="none" stroke="var(--wg-plot)" stroke-width=".8"/>' : ''}</g>`;
+  };
+  const deck = (tier: 'sct' | 'bkn') => `<rect y="2" width="22" height="8" class="wg-cloud-deck-${tier}" fill="url(#wg-key-cloud-${tier})"/>`;
+  const airspace = (nogo: boolean) =>
+    `<g class="wg-as"${nogo ? ' data-nogo=""' : ''}><path d="M0 3H22" class="wg-as-line" data-ceiling=""/><path d="M0 9H22" class="wg-as-line"/></g>`;
+  return `<ul class="wg-key-list">${[
+    // Lift
+    row(`${tolPathMarkup(line, 1.9)}<circle cx="11" cy="6" r="2.2" class="wg-tol-node"/>`, 'Top of lift'),
+    row(`<path d="${line}" class="wg-tol-native"/><circle cx="11" cy="6" r="2" class="wg-tol-native-node"/>`, 'Model lift top', 'Beyond map hours'),
+    row('<path d="M7 1.5L15 6L7 10.5Z" class="wg-launch"/>', 'Launch'),
+    row('<path data-cloud-overflow="" d="M6 5.5l5-4 5 4v2l-5-4-5 4Zm0 4 5-4 5 4v2l-5-4-5 4Z"/>', 'Top above'),
+    // Cloud
+    row(`<defs><linearGradient id="wg-key-cu" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#8faecb"/></linearGradient></defs>${cumulus('cu')}`, 'Cu'),
+    row(cumulus('od'), 'OD'),
+    row(cumulus('od', true), 'OD, glaciated top'),
+    // A thin or unresolved layer: the compact base marks (cloudGlyph), Cu then OD.
+    row((['cu', 'od'] as const).map((kind, i) => `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${5.5 + i * 11} 9) scale(.18)"><path d="${CLOUD_PATH}" class="wg-cloud-${kind}"/><path d="M-19 0H21" class="wg-cloud-${kind}-base"/></g>`).join(''), 'Cu / OD base'),
+    ...marks.storms ? [row(`<path d="${boltPath(11, 0.5, 11)}" class="wg-storm-bolt"/>`, 'Storm')] : [],
+    // One set of fills for the deck and moisture rows.
+    row(`<defs>${cloudDeckPatterns('wg-key')}</defs>${deck('sct')}`, 'FEW / SCT'),
+    row(deck('bkn'), 'BKN'),
+    row('<rect y="2" width="22" height="8" class="wg-cloud-deck-ovc"/>', 'OVC'),
+    row(`<rect width="22" height="12" class="wg-cloud-moist" fill="url(#wg-key-moist)"/>`, `Moisture, RH ≥ ${CLOUD_SCT_RH_PERCENT}%`),
+    row(
+      '<rect width="7.3" height="4" class="wg-sky-bkn"/><rect x="7.3" width="7.4" height="4" class="wg-sky-ovc"/><path d="M7.3 4H14.7" class="wg-sky-ovc-edge"/>' +
+      '<rect x="14.7" width="7.3" height="4" class="wg-sky-high"/><path d="M14.7 4H22" class="wg-sky-high-edge"/>',
+      'Sky cover', 'Broken, overcast and high cloud above the chart',
+    ),
+    // Air
+    row('', 'Neutral sky'),
+    row(halves('wg-inversion-weak', 'wg-inversion-strong'), 'Inversion'),
+    row(halves('wg-wave-lift', 'wg-wave-strong'), 'Ascent aloft'),
+    row(halves('wg-subsidence-light', 'wg-subsidence-medium'), 'Subsidence'),
+    row(`<path d="${line}" class="wg-isotherm-freezing"/><path d="${SNOWFLAKE_PATH}" transform="translate(11 6) scale(.8)" class="wg-freezing-mark"/>`, formatQuantity(0, 'temperature', undefined, system)),
+    row(`<path d="${line}" class="wg-isotherm"/>`, 'Isotherm'),
+    guide('surfaceLclM'), guide('dryLiftTopM'), guide('thermalTopM'),
+    // Ground and limits
+    guide('modelTerrainM'),
+    ...marks.usesDsm ? [guide('terrainM', 'Includes trees and buildings')] : [],
+    ...marks.airspace ? [row(airspace(false), 'Airspace', 'Floor solid, ceiling dashed; TMZ and RMZ both dashed')] : [],
+    ...marks.noGo ? [row(airspace(true), 'No-go airspace', 'Floor solid, ceiling dashed')] : [],
+    ...marks.night ? [row('<rect x="7" width="8" height="12" class="wg-night-seam-fill"/><path d="M11 0V12" class="wg-night-seam-line"/>', 'Night')] : [],
+    row(`<defs>${missingDataPattern('wg-key-missing')}</defs><rect width="22" height="12" fill="url(#wg-key-missing)"/>`, 'No data'),
+  ].join('')}</ul>`;
+}
 
+export function renderWindgramKey(system: UnitSystem, marks: WindgramKeyMarks = {}, theme: WindgramTheme = 'paper'): string {
   // Barb-tier thresholds in the barb colours: green below, then yellow, red and magenta from.
   const windLimit = (kt: number, digits: number) => formatNumber(convertQuantity(knotsToMps(kt), 'wind', system)!, digits);
   const windTiers =
@@ -97,65 +146,17 @@ export function renderWindgramKey(
     );
   }).join('');
 
-  const lift = icon(
-    '<path d="M1 12H31" stroke="#f8fafc" stroke-width="3.6" stroke-linecap="round"/>' +
-    '<path d="M1 12H31" stroke="#0f3a6d" stroke-width="1.9" stroke-linecap="round"/>' +
-    '<circle cx="9" cy="12" r="3" fill="#0284c7" stroke="#fff" stroke-width="1.3"/>' +
-    '<circle cx="23" cy="12" r="3" fill="#0284c7" stroke="#fff" stroke-width="1.3"/>',
-  );
-  const nativeLift = icon(
-    '<path d="M1 12H31" stroke="#7dd3fc" stroke-width="1.8" stroke-dasharray="5 3" stroke-linecap="round"/>' +
-    '<circle cx="16" cy="12" r="2.8" fill="#0f172a" stroke="#7dd3fc" stroke-width="1.4"/>',
-  );
-  const cumulus = icon(
-    '<path d="M1 18Q0 12 5 12Q9 3 16 11Q23 10 22 18ZM3 17Q6 11 10 15Q14 9 18 16" fill="#dcebf8" stroke="#486b82"/>' +
-    '<path d="M15 18Q11 10 17 10Q19 1 26 5Q32 6 31 18ZM15 16H31" fill="#798fa8" stroke="#293d54"/>',
-  );
-  const overflow = icon('<path d="M10 11l6-6 6 6m-12 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2"/>');
-  const cloudDeck = icon(
-    plot +
-    '<path d="M5 8h22M5 14h22" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" stroke-dasharray=".1 5" opacity=".45"/>',
-  );
-  // A storm hour: the bolt over the plot's top strip.
-  const storm = icon(`${plot}<path d="${boltPath(16, 3, 14)}" fill="#ffd400" stroke="#262034" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke"/>`);
-  const ascentIcon = icon(
-    plot +
-    `<rect x="2" y="12" width="28" height="6" fill="var(--wg-inversion)" fill-opacity=".75"/>` +
-    '<ellipse cx="16" cy="6.5" rx="10" ry="3.2" fill="#38bdf8" fill-opacity=".42" stroke="none"/>',
-  );
-  const subsidenceIcon = icon(
-    plot +
-    `<rect x="2" y="12" width="28" height="6" fill="var(--wg-inversion)" fill-opacity=".75"/>` +
-    '<ellipse cx="16" cy="6.5" rx="10" ry="3.2" fill="var(--wg-subsidence)" fill-opacity=".42" stroke="none"/>',
-  );
-
   return (
     `<div class="windgram-legend">` +
-    `<div class="wg-key-head"><strong>Key</strong><span>Net climb ${escape(liftUnit)}, after ${escape(sinkLabel)} sink</span>${examplesLink(system)}</div>` +
+    `<div class="wg-key-head"><span>Net climb ${escape(liftUnit)}, after ${escape(sinkLabel)} sink</span>${examplesLink(system)}</div>` +
     `<div class="wg-key-spectrum">` +
     `<div class="wg-key-bands wg-key-bands-6" role="list" aria-label="Net thermal climb bands">${climbCells}</div>` +
-    `<div class="wg-key-backdrops">` +
-    `<span class="wg-key-chip"><i class="wg-key-sky-swatch"></i>Neutral sky</span>` +
-    `<span class="wg-key-chip"><i class="wg-key-inv-swatch"></i>Inversion</span>` +
-    `</div>` +
     `</div>` +
     `<div class="wg-key-wind-box">` +
     `<div class="wg-key-wind-copy"><strong>Wind</strong><span>${windTiers}</span></div>` +
-    windStrip +
+    renderKeyWindStrip(marks.southernHemisphere ?? false) +
     `</div>` +
-    `<div class="wg-key-grid">` +
-    item(lift, 'Top of lift') +
-    item(nativeLift, 'Model lift top', 'Beyond map hours') +
-    item(cumulus, 'Cu / OD') +
-    item(overflow, 'Top above') +
-    (storms ? item(storm, 'Storm') : '') +
-    item(cloudDeck, 'Moisture', `RH ≥ ${CLOUD_SCT_RH_PERCENT}%`) +
-    item(ascentIcon, 'Ascent aloft') +
-    item(subsidenceIcon, 'Subsidence') +
-    item(freezing, formatQuantity(0, 'temperature', undefined, system)) +
-    item(missing, 'No data') +
-    `</div>` +
-    `<details class="wg-key-more"><summary>More</summary><div class="wg-key-grid">${renderKeyMore(usesDsm)}</div></details>` +
+    keyRows(system, theme, marks) +
     `</div>`
   );
 }

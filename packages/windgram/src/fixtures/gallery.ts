@@ -85,7 +85,7 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   const render = () => {
     const variant = readVariant(new URLSearchParams(win.location.search));
     host.dataset.wgTheme = variant.theme;
-    keyCard.innerHTML = renderWindgramKey(variant.units);
+    keyCard.innerHTML = renderWindgramKey(variant.units, { storms: true }, variant.theme);
     days.forEach((day, i) => {
       const chartHost = hosts[i]!, timeZone = day.forecast.site.timeZone;
       const view = buildWindgramView(day.forecast, {
