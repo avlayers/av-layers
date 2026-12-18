@@ -29,7 +29,7 @@ const NOAA = 'NOAA', DWD = `DWD (${CC_BY})`;
 /** The forecast data credit each model's licence asks for. */
 const MODEL_CREDITS: Readonly<Record<string, string>> = {
   gfs: NOAA, rrfs: NOAA, 'icon-eu': DWD, icon: DWD,
-  hrdps: 'ECCC (<a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank">OGL-Canada</a>)',
+  hrdps: 'ECCC (<a href="https://eccc-msc.github.io/open-data/en/licence/" target="_blank">Data Servers End-use Licence</a>)',
   'av-wrf': `WRF · ${DWD}`, 'wrf-va-1km': `WRF · ${NOAA}`, 'wrf-nz-alps-1p5km': `WRF · ${DWD}`
 };
 

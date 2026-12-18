@@ -85,9 +85,14 @@ describe('map credits', () => {
     setModelCredit(map as never, 'icon-eu');
     expect(JSON.stringify(control.options)).toContain('DWD');
     expect(JSON.stringify(control.options)).toContain('CC BY 4.0');
+    setModelCredit(map as never, 'hrdps');
+    expect(JSON.stringify(control.options)).toContain('ECCC');
+    expect(JSON.stringify(control.options)).toContain('Data Servers End-use Licence');
+    expect(JSON.stringify(control.options)).toContain('https://eccc-msc.github.io/open-data/en/licence/');
     setModelCredit(map as never, null);
     expect(JSON.stringify(control.options)).not.toContain('DWD');
-    expect(control._updateAttributions).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(control.options)).not.toContain('ECCC');
+    expect(control._updateAttributions).toHaveBeenCalledTimes(3);
   });
   it('closes when a point card or the route opens', () => {
     vi.useFakeTimers();

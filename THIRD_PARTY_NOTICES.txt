@@ -154,7 +154,7 @@ NOAA/NODD distributes these source data under CC0-1.0. Forecast lift fields
 are derived by this project; NOAA supplies the meteorological inputs.
 
 av-wrf regional WRF-ARW forecasts
-Producer: https://github.com/jdorrance/av-wrf
+Producer: https://github.com/avlayers/av-wrf
 WRF-ARW: https://www.mmm.ucar.edu/models/wrf
 The av-wrf producer supplies native model-level weather fields. Its repository
 retains WRF/WPS and forcing-data notices. This project derives terrain-adjusted
@@ -164,13 +164,14 @@ DWD ICON-EU and ICON operational data
 Dataset and attribution: https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/ and
 https://opendata.dwd.de/weather/nwp/v1/m/icon/
 Deutscher Wetterdienst (DWD) distributes ICON-EU and ICON open data under CC BY 4.0
-(https://www.dwd.de/EN/service/copyright/copyright_node.html). Forecast lift
+(https://creativecommons.org/licenses/by/4.0/;
+https://www.dwd.de/EN/service/legal_notice/legal_notice_node.html). Forecast lift
 fields are derived by this project; DWD supplies the meteorological inputs.
 
 ECCC HRDPS operational data
-Dataset and attribution: https://dd.weather.gc.ca/WXO-DD/model_hrdps/continental/2.5km/
+Dataset and attribution: https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/
 Environment and Climate Change Canada (ECCC) distributes HRDPS open data under the
-Open Government Licence – Canada (https://open.canada.ca/en/open-government-licence-canada).
+ECCC Data Servers End-use Licence (https://eccc-msc.github.io/open-data/en/licence/).
 Forecast lift fields are derived by this project; ECCC supplies the meteorological inputs.
 
 Copernicus DEM GLO-90 (2021 AWS distribution)
