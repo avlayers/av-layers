@@ -140,17 +140,17 @@ same tiles serve the pin, so map and card agree. No knots.
 
 **Stability.** Stable inland hours missed on Perdigão (no lift where the
 model put 0.29 × the wind, whatever the Froude number), so the Field hatches
-stable air. The batch classes each forecast cell's potential temperature rise
-from 2 m to the native level nearest 100 m (scaled to 98 m) as up to 0.5 K,
-0.5 to 1 K, or above 1 K, two spare bits on the Cloud base field
-(`STABLE_SHIFT` in [wind-data.ts](../../packages/contracts/src/wind-data.ts)).
-Above 1 K hatches at any wind Ridge draws; 0.5 to 1 K hatches up to 7 m/s at
-50 m, where the bulk Richardson number at 0.75 K is 0.05, the 5th percentile
-of Perdigão's stable windows (U 4 to 7.4 m/s). A sea cell takes the lesser of
-its own rise and its nearest land's, so a coast draws when either side mixes;
-otherwise coastal stable onshore flow is hatched until pilot truth says
-otherwise. Model nights are often too well mixed, and isobaric levels up to
-400 m thin a shallow inversion: both make the hatch under-fire.
+stable air from the near-surface stability class the batch writes on the Cloud
+base field (`STABLE_SHIFT` in
+[wind-data.ts](../../packages/contracts/src/wind-data.ts)). The hatch needs a
+bulk Richardson number of at least 0.05, the 5th percentile of Perdigão's
+stable windows, taken at the class's own rise: slight hatches up to 7 m/s of
+50 m wind (at 0.75 K), strong up to 8 m/s (at 1 K). Perdigão's stable windows
+reached 7.4 m/s of approach wind, so the strong limit is a short
+extrapolation. Coastal stable onshore flow is hatched unless the land side
+mixes, until pilot truth says otherwise. Model nights are often too well
+mixed, and an isobaric level well above 100 m thins a shallow inversion: both
+make the hatch under-fire.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
 summed: Convergence shows model-resolved lift through the boundary layer, Ridge
@@ -277,8 +277,8 @@ toward 0 (a 6 m/s cap turns the 0.16 below into 0.03). The fixed 150 to 300 m ba
 - **Stable air: missed, at any Froude number.** No lift where the model puts
   0.29 × the wind, 2.7 to 3.6 error bars apart. These are inland night hours
   under a decoupled layer; stable onshore flow on coastal cliffs and dunes,
-  a prime soaring case, is untested here and goes to pilot truth. Step 2's
-  plan sets the stability rule with that split.
+  a prime soaring case, is untested here and goes to pilot truth. The
+  Field's rule: **Stability** above.
 - **Sheltered second ridge: missed.** The inner ridge's windward face, 1.4 km
   behind the first crest, shows sink (−0.08 ± 0.03 × wind at 50 to 150 m,
   neutral) where the model shows +0.06: linear theory cannot see the
@@ -335,7 +335,7 @@ Bars are fixed before any result is seen.
    Card line, before and after renders at 320 px and desktop, phone timing.
 3. **Pilot truth study**, then Ridge takes Climb's place in the dock.
 4. **Offline packs** carry response tiles ([#1008](https://github.com/avlayers/av-layers/issues/1008)).
-5. **Only if validation asks:** stability field, crest speed-up planes for the
+5. **Only if validation asks:** crest speed-up planes for the
    wind hazard, a ridge band on the route profile, #332's launch verdict.
 
 ## Owner decisions

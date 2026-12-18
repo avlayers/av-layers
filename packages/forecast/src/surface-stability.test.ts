@@ -24,6 +24,12 @@ describe('surfaceStabilityK', () => {
     expect(surfaceStabilityK(near, 3)).toBeCloseTo(surfaceStabilityK(column(0, 10, [[80, 10]]), 1), 6);
     expect(surfaceStabilityK(column(0, 10, [[30, 20], [600, 10]]), 2)).toBeNaN();
   });
+
+  it('counts a level above 150 m as 150 m up, so a coarse level keeps a shallow inversion', () => {
+    // 1 K of θ rise to a 300 m level: 0.33 K per 98 m spread over the layer, 0.66 K as drawn.
+    const deep = column(0, 10, [[300, 10 - 3 * 0.98 + 1]]);
+    expect(surfaceStabilityK(deep, 1)).toBeCloseTo(1 * 98 / 148, 1);
+  });
 });
 
 describe('surfaceStabilityPass', () => {
@@ -38,5 +44,21 @@ describe('surfaceStabilityPass', () => {
     pass.finish((i, bits) => { out[i] = (bits & STABLE_MASK) >> STABLE_SHIFT; });
     expect(out).toEqual([STABLE_NONE, STABLE_NONE, STABLE_NONE, STABLE_SLIGHT, STABLE_STRONG]);
     expect(STABLE_UNKNOWN).toBe(0);
+  });
+
+  it('reaches land across the wrapped longitude, and fills a sea cell with no level of its own', () => {
+    const width = 8, frame = { grid: { kind: 'regular-latlon', width, height: 1, lon0: 0, lat0: 0, dx: 45, dy: -1, wrapLongitude: true, earthRadiusM: 6371229 },
+      activeIndices: Uint32Array.from([0, 7]) } as unknown as NormalizedFrame;
+    const pass = surfaceStabilityPass(frame);
+    pass.column(0, column(0, 10, [[100, 14]]) as unknown as NativeDiagnosticInput, 1);
+    pass.column(1, column(100, 10, [[100, 9]]) as unknown as NativeDiagnosticInput, 1);
+    const out: number[] = [];
+    pass.finish((i, bits) => { out[i] = bits >> STABLE_SHIFT; });
+    expect(out).toEqual([STABLE_NONE, STABLE_NONE]);
+    const empty = surfaceStabilityPass(frame);
+    empty.column(0, column(0, 10, []) as unknown as NativeDiagnosticInput, 0);
+    empty.column(1, column(100, 10, [[100, 10.5]]) as unknown as NativeDiagnosticInput, 1);
+    empty.finish((i, bits) => { out[i] = bits >> STABLE_SHIFT; });
+    expect(out).toEqual([STABLE_STRONG, STABLE_STRONG]);
   });
 });

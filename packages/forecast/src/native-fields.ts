@@ -189,7 +189,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   const cloud = cloudBits && cloudField ? (cloudField.cloud = new Uint8Array(size)) : undefined;
   const stability = cloud ? surfaceStabilityPass(frame) : undefined;
   // Each column's output slot, kept for the neighbourhood layers written after every column is read.
-  const slots = convergence || stars || stability ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
+  const slots = convergence || stars ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
   const wantsColumn = !!stars || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
   const readColumn = columnReader(frame, wantsColumn || !!convergence);
   const values: Partial<Record<LayerId, number | null>> = {};

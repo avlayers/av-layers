@@ -362,8 +362,8 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
  * valid cells have it (spreads out when half of those spread), else maybe when cumulus and maybe reach half, else blue.
  * Hilltops: any cell while a cell spans at most `FLOOR_CELLS` native cells, then a quarter of the valid cells.
  * Land: half the valid cells, or wherever the hilltop bit is kept, so a coastal range keeps its hatch. The base is the mean of
- * the cells of the chosen tier and above (all valid cells for blue). Stable air (`STABLE_SHIFT`): the strongest class half the
- * cells of known stability reach.
+ * the cells of the chosen tier and above (all valid cells for blue). Stable air (`STABLE_SHIFT`): unknown unless half the valid
+ * cells know it, then the strongest class half of those reach.
  */
 export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
   if (!field.coverage || field.coverage !== coverage) throw new Error('The Cloud base field must be packed on the native output coverage');
@@ -398,7 +398,7 @@ export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: Spa
     // Stable air: the strongest class that at least half the cells of known stability reach.
     const known = valid - stable[STABLE_UNKNOWN]!;
     let stableClass = STABLE_UNKNOWN;
-    for (let k = STABLE_STRONG, reach = 0; k > STABLE_UNKNOWN && known > 0; k--) if ((reach += stable[k]!) * 2 >= known) { stableClass = k; break; }
+    for (let k = STABLE_STRONG, reach = 0; k > STABLE_UNKNOWN && known * 2 >= valid; k--) if ((reach += stable[k]!) * 2 >= known) { stableClass = k; break; }
     const flags = STATUS_VALID | (tier << CLOUD_TIER_SHIFT) | (keepHills ? CLOUD_HILLS : 0) | (keepHills || land * 2 >= valid ? CLOUD_LAND : 0) | (stableClass << STABLE_SHIFT);
     const stored = Math.round(total / n * encoding.scale) + encoding.offset;
     if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE);
