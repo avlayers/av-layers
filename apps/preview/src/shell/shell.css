@@ -58,6 +58,8 @@
   @media (max-height: 560px) and (orientation: landscape) {
     .app[data-route] .sh-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
     .app[data-route] .distance-scale { display: none; }
+    /* The panel has the corner: the map's credits stand under it, as low as the screen allows. */
+    .app[data-route] .map .maplibregl-ctrl-bottom-right { inset: min(calc(env(safe-area-inset-top, 0px) + 16px + var(--route-strip-height, 108px)), 100dvh - 32px) auto auto max(var(--av-edge), env(safe-area-inset-left)); }
     /* A short window's Help button makes room for the wind column; `?` still opens Help. */
     .help-button { display: none; }
   }
