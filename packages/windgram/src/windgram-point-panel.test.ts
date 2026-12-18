@@ -180,6 +180,9 @@ describe('Point windgram panel', () => {
     for (const range of ['>Calm<', '>&lt; 23<', '>23–32<', '>32–51<', '>51–88<', '>88+<']) expect(hybridMetric).toContain(range);
     expect(renderWindgramKey('imperial')).toContain('>Wind (mph)<');
     expect(hybridMetric).not.toMatch(/\bkt\b/);
+    // Barb feathers sit on the side the chart draws them: up in the north, down in the south.
+    expect(hybridMetric).toContain('translate(19 9.5)');
+    expect(renderWindgramKey('metric', { southernHemisphere: true })).toContain('translate(19 2.5)');
     // One pane: no disclosure, every mark a chip in the chart's theme.
     expect(hybridMetric).not.toContain('<details');
     const rows = [...hybridMetric.matchAll(/<span class="mini-chip"[^>]*><svg [^>]*class="windgram" data-wg-theme="([a-z]+)">.*?<\/svg>([^<]+)<\/span>/g)];

@@ -257,10 +257,9 @@
     border-radius: 4px;
     box-shadow: 0 0 0 1px var(--av-swatch-edge);
     overflow: hidden;
+    background: var(--wg-plot);
     touch-action: auto;
   }
-
-  .mini-chip > svg .wg-key-plot { fill: var(--wg-plot); }
 
   /* Scalar point series fallback (.av-point-series:not(.av-windgram-panel)) */
   .av-point-series:not(.av-windgram-panel) .av-point-values {

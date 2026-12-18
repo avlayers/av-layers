@@ -663,8 +663,8 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
     keyGroup(windTitle(system), [
       chip('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
       chip('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
-      ...windTierChips(chart, system, southernHemisphere),
     ]),
+    keyGroup('', windTierChips(chart, system, southernHemisphere)),
     keyGroup('', [chip('<rect class="wg-mg-night" width="22" height="12"/>', 'Night')]),
   ].join('');
 }

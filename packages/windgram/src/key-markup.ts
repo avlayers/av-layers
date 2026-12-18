@@ -21,7 +21,7 @@ export interface KeyChart {
 export function keyChip(chart: KeyChart, swatch: string, label: string, title?: string): string {
   return `<span class="mini-chip"${title ? ` title="${escape(title)}"` : ''}>` +
     `<svg xmlns="${SVG_NS}" viewBox="0 0 22 12" width="22" height="12" aria-hidden="true" class="windgram${chart.view ? ` ${chart.view}` : ''}" data-wg-theme="${chart.theme}">` +
-    `<rect class="wg-key-plot" width="22" height="12"/>${swatch}</svg>${escape(label)}</span>`;
+    `${swatch}</svg>${escape(label)}</span>`;
 }
 
 /** A row of chips under its title, as the layer Key groups its overlays; an empty title leaves the row bare. */

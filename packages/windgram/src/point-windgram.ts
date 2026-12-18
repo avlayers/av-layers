@@ -636,7 +636,7 @@ function createPointWindgram(
       soundingWidth = soundingDom.host.clientWidth;
       showSoundingReading(soundingRest);
       if (keySignature !== keySig) {
-        keyCard.innerHTML = module.soundingKeyMarkup(theme, storms);
+        keyCard.innerHTML = module.soundingKeyMarkup(theme, units, southern, storms);
         keySummary.ariaLabel = 'Sounding key';
         keySignature = keySig;
       }

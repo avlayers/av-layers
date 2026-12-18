@@ -463,9 +463,9 @@ export function mountLaunchDeck(
           soundingFrames = dayFrames;
           showSoundingReading(soundingRest);
         }
-        const nextKeySig = `${theme}|${storms}`;
+        const nextKeySig = `${theme}|${units}|${southern}|${storms}`;
         if (hosts.soundingKey && sndKeySig !== nextKeySig) {
-          hosts.soundingKey.innerHTML = soundingKeyMarkup(theme, storms);
+          hosts.soundingKey.innerHTML = soundingKeyMarkup(theme, units, southern, storms);
           sndKeySig = nextKeySig;
         }
       } else {
