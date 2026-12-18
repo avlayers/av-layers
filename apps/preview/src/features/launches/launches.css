@@ -576,7 +576,7 @@
   .launch-sub a::before {
     content: "";
     position: absolute;
-    inset: -12px -5px;
+    inset: -15px -5px;
   }
 
   .launch-primary-controls {
