@@ -25,21 +25,7 @@ import './sheets.css';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
-const TABBABLE = 'a[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),summary,[tabindex]:not([tabindex="-1"])';
-
-function tabbable(root: HTMLElement): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
-    const tab = node.getAttribute('tabindex');
-    if ((tab !== null && Number(tab) < 0) || node.closest('[hidden],[inert]')) return false;
-    const details = node.closest('details:not([open])');
-    if (details && node.closest('summary')?.parentElement !== details) return false;
-    if (getComputedStyle(node).visibility === 'hidden') return false;
-    for (let cur: HTMLElement | null = node; cur && cur !== root; cur = cur.parentElement) {
-      if (getComputedStyle(cur).display === 'none') return false;
-    }
-    return true;
-  });
-}
+const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]):not(:disabled)';
 
 /**
  * A modal sheet over the foot of the map: Escape, its ✕, or a press outside closes it, Tab cycles inside it,
@@ -55,14 +41,20 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
     const off = register(el, onClose, true);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      const nodes = tabbable(el);
-      if (!nodes.length) { event.preventDefault(); el.focus({ preventScroll: true }); return; }
-      const first = nodes[0]!, last = nodes[nodes.length - 1]!, active = document.activeElement as HTMLElement | null;
-      if (event.shiftKey) {
-        if (active === first || active === el || !el.contains(active)) { event.preventDefault(); last.focus({ preventScroll: true }); }
-      } else if (active === last || active === el || !el.contains(active)) {
+      const nodes = [...el.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
+        if (Number(node.getAttribute('tabindex')) < 0 || node.closest('[hidden],[inert]')) return false;
+        const details = node.closest('details:not([open])');
+        if (details && node.closest('summary')?.parentElement !== details) return false;
+        for (let cur: HTMLElement | null = node; cur && cur !== el; cur = cur.parentElement) {
+          const s = getComputedStyle(cur);
+          if (s.display === 'none' || (cur === node && s.visibility === 'hidden')) return false;
+        }
+        return true;
+      });
+      const active = document.activeElement as HTMLElement | null, first = nodes[0], last = nodes[nodes.length - 1];
+      if (!nodes.length || active === (event.shiftKey ? first : last) || active === el || !el.contains(active)) {
         event.preventDefault();
-        first.focus({ preventScroll: true });
+        ((event.shiftKey ? last : first) ?? el).focus({ preventScroll: true });
       }
     };
     document.addEventListener('keydown', onKeyDown);

@@ -107,9 +107,10 @@ Opening a popover closes the others outside it, and a control marked
 `data-dismiss` closes the popover holding it. A layer that is no `<details>`
 (a sheet, the launch search) joins with `register(el, close)`; a sheet passes
 `modal`, so the press that closes it does nothing to the map under it.
-Document `keydown` and `pointerdown` listeners live only there and in
-[`app/shortcuts.ts`](src/app/shortcuts.ts), which also hands the open route
-planner its undo and delete keys.
+Document `keydown` and `pointerdown` listeners live only there, in
+[`app/shortcuts.ts`](src/app/shortcuts.ts) (which also hands the open route
+planner its undo and delete keys), and in [`shell/sheets.tsx`](src/shell/sheets.tsx)
+(Tab trapping while a modal sheet is open).
 
 Stacking follows the `--av-z-*` ladder in
 [`tokens.css`](src/styles/tokens.css); chrome holding an open popover rises
