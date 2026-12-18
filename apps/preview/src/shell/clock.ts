@@ -5,6 +5,7 @@ import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import type { Clock, ClockOptions, StarPaint } from '../features/timeline/timeline-types';
 import { createFrameWindow, type Chip } from '../features/timeline/timeline-frame-window';
 import { prefersReducedMotion } from '../platform/layout';
+import { glyphElement } from '../ui/glyphs';
 
 /** Writes that leave an equal value alone: the Clock is told the same thing many times a second while the map loads. Flags go through `toggleAttribute`, which does the same. */
 const text = (node: Element, value: string): void => { if (node.textContent !== value) node.textContent = value; };
@@ -79,9 +80,10 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
   host.classList.add('ck');
   const read = el(doc, 'div', 'ck-read');
   const dayText = el(doc, 'span', 'ck-date'), timeText = el(doc, 'strong', 'ck-time'), utcText = el(doc, 'span', 'ck-utc'), note = el(doc, 'span', 'ck-note');
-  // The stars of the hour under the needle: the ribbon's colour as a figure.
-  const starText = el(doc, 'span', 'ck-stars');
+  // The stars of the hour under the needle: the ribbon's colour as a figure, and a storm in its kept slot after it.
+  const starText = el(doc, 'span', 'ck-stars'), figureText = el(doc, 'span', 'ck-figure');
   starText.setAttribute('aria-hidden', 'true');
+  starText.append(figureText, glyphElement(doc, 'storm', { class: 'ck-storm', width: 14, height: 14 }));
   const now = el(doc, 'button', 'ck-now', 'Now');
   now.type = 'button';
   now.title = 'Back to the current hour';
@@ -375,9 +377,11 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       text(timeText, formatsNow.time.format(ms));
       text(utcText, win.timeZone === 'UTC' ? 'UTC' : `(${formatsNow.utc.format(ms)} UTC)`);
       const stars = paint?.state === 'ready' ? paint.stars.get(frame.id) ?? null : null;
-      const rating = stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '';
-      text(starText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
+      const storm = typeof stars == 'number' && !!paint!.storms?.has(frame.id);
+      const rating = (stars === 'hazard' ? ', hazard' : typeof stars === 'number' && stars >= 0.5 ? `, ${starFigure(stars)} ${stars === 1 ? 'star' : 'stars'}` : '') + (storm ? ', storm risk' : '');
+      text(figureText, stars === 'hazard' ? '⚠' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '');
       starText.toggleAttribute('data-hazard', stars === 'hazard');
+      starText.toggleAttribute('data-storm', storm);
       attr(tape, 'aria-valuetext', `${dayText.textContent}, ${timeText.textContent}${win.timeZone === 'UTC' ? ' UTC' : ` ${utcText.textContent}`}${rating}${starState() === 'unavailable' ? ', stars unavailable' : ''}`);
       attr(tape, 'aria-valuenow', String(index));
       attr(tape, 'aria-valuemin', '0');
@@ -385,7 +389,8 @@ export function createClock(host: HTMLElement, options: ClockOptions): Clock {
       const current = nowIndex();
       now.toggleAttribute('disabled', win.off() || current < 0 || current === index);
     } else {
-      for (const part of [dayText, timeText, utcText, starText]) text(part, '');
+      for (const part of [dayText, timeText, utcText, figureText]) text(part, '');
+      starText.toggleAttribute('data-storm', false);
       attr(tape, 'aria-valuetext', 'No forecast time');
       attr(tape, 'aria-valuenow', '0');
       attr(tape, 'aria-valuemax', '0');

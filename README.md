@@ -19,6 +19,11 @@ and defects with the
 [bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml)
 (also linked from **About** in the app's Settings).
 
+The app sets no cookies. Cloudflare Web Analytics counts page views, referrers,
+countries, browsers and load times without cookies or fingerprinting. Your
+location, last view and recent launches stay in the browser; **Clear location
+data** in About erases them.
+
 ## Quick start
 
 ```sh
