@@ -379,11 +379,18 @@ it('a search jump outside the chosen regional model switches to Auto; the site o
   expect(openPending).toHaveBeenCalledTimes(1);
   test.store.writer.forecast({ pendingModel: null });
 
-  // Under the GFS outlook view, the model it returns to decides.
+  // Under the GFS outlook view, the model it returns to decides: closing the card exits the view and starts loading it.
   test.store.writer.intent({ model: 'gfs' });
   test.ctx.state.outlook = { from: 'wrf-nz-alps-1p5km', requestedTime: null, cancel() {} };
-  expect(test.commands.autoAfterJump({ lat: 45.9, lon: 6.117 })).toBe(true);
+  test.pointClose.mockImplementationOnce(() => { test.ctx.state.outlook = null; test.store.writer.forecast({ pendingModel: 'wrf-nz-alps-1p5km' }); });
+  test.commands.openSite(annecy);
+  expect(select).toHaveBeenLastCalledWith('auto');
   await settle(3);
+  test.store.writer.forecast({ pendingModel: null });
+  // While GFS still loads, before the view can exit, the outlook's model decides.
+  test.ctx.state.outlook = { from: 'wrf-nz-alps-1p5km', requestedTime: null, cancel() {} };
+  expect(test.commands.autoAfterJump({ lat: 45.9, lon: 6.117 })).toBe(true);
+  await settle(4);
   test.ctx.state.outlook = null;
   select.mockClear();
 
