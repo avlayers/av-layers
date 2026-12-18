@@ -8,7 +8,7 @@ import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField, WindOverlay } from './wind-overlay';
 import { windStopsFor, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark, windBench } from '../../platform/trace';
-import { constrainedNetwork } from '../../platform/connection';
+import { constrainedNetwork, offWifi } from '../../platform/connection';
 import { onNetworkChange } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
 import { ALOFT_M } from '../sites/launch-fit';
@@ -355,18 +355,22 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (!s.build || !s.selectedFrame) return [];
     const frames = renderedFrames(s.build.manifest).map(frame => frame.id), index = frames.indexOf(s.selectedFrame);
     if (index < 0) return [];
-    if (preferred[0] === s.selectedFrame) {
-      const known = new Set(frames), hinted = preferred.filter(frame => known.has(frame));
-      if (hinted.length === frames.length) return [...hinted];
-    }
-    return frames.slice().sort((a, b) => {
+    const byDistance = frames.slice().sort((a, b) => {
       const da = frames.indexOf(a) - index, db = frames.indexOf(b) - index;
       return Math.abs(da) - Math.abs(db) || (db * direction - da * direction);
     });
+    if (preferred[0] === s.selectedFrame) {
+      const known = new Set(frames), hinted = preferred.filter(frame => known.has(frame));
+      if (hinted.length === frames.length) return [...hinted];
+      // Off Wi-Fi the intent is the bounded window: it leads, and the rest stay ordered for eviction.
+      if (offWifi()) { const head = new Set(hinted); return [...hinted, ...byDistance.filter(frame => !head.has(frame))]; }
+    }
+    return byDistance;
   }
   function horizonLimit(total: number): number {
     if (total <= 0) return 0;
-    if (!constrainedNetwork()) return total;
+    // Off Wi-Fi the window is the app's bounded intent; until it names one, the hour shown.
+    if (!constrainedNetwork()) return offWifi() ? Math.min(total, preferred[0] === state().selectedFrame ? preferred.length : 1) : total;
     const cap = preferredNear !== null && preferredNear > 0 ? Math.min(preferredNear, CONSTRAINED_HORIZON_FRAMES) : CONSTRAINED_HORIZON_FRAMES;
     return Math.max(1, Math.min(total, cap));
   }
