@@ -1,0 +1,132 @@
+name: Ridge tiles
+run-name: Ridge ${{ inputs.environment }} — ${{ inputs.scope }}
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Storage environment
+        type: choice
+        options: [staging, production]
+        default: staging
+        required: true
+      scope:
+        description: fixtures builds the fixture sites' blocks; global builds all land
+        type: choice
+        options: [fixtures, global]
+        default: fixtures
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ridge-${{ inputs.environment }}
+  cancel-in-progress: false
+env:
+  TARGET_ENV: ${{ inputs.environment }}
+  RIDGE_PY: uv run --python 3.12 --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 python apps/batch/src/ridge/build.py
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  inventory:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      build: ${{ steps.inventory.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.8.17'
+      - id: inventory
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          if [ "$SCOPE" = fixtures ] && [ "$TARGET_ENV" = production ]; then echo "::error::fixtures builds go to staging"; exit 1; fi
+          $RIDGE_PY inventory --scope "$SCOPE" --out output/ridge-inventory.json
+          echo "build=$(jq -r .build output/ridge-inventory.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ridge-inventory-${{ github.run_id }}
+          overwrite: true
+          path: output/ridge-inventory.json
+          if-no-files-found: error
+          retention-days: 7
+  build:
+    needs: inventory
+    runs-on: runs-on=${{ github.run_id }}-${{ strategy.job-index }}/runner=4cpu-linux-x64/spot=false/image=ubuntu24-full-x64
+    timeout-minutes: 300
+    environment: ${{ inputs.environment }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ strategy.job-total }}
+      BUILD: ${{ needs.inventory.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.8.17'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ridge-inventory-${{ github.run_id }}
+          path: output
+      - name: Build shard
+        run: $RIDGE_PY build --inventory output/ridge-inventory.json --shard "$SHARD" --shards "$SHARDS" --out output/tiles
+      - name: Upload tiles
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        # A shard with no blocks, or only flat ones, stores nothing.
+        run: if [ -d output/tiles/10 ]; then pnpm ridge upload --build "$BUILD" --dir output/tiles; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ridge-shard-${{ github.run_id }}-${{ matrix.shard }}
+          overwrite: true
+          path: output/tiles/shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+  manifest:
+    needs: [inventory, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    env:
+      BUILD: ${{ needs.inventory.outputs.build }}
+      SCOPE: ${{ inputs.scope }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.8.17'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ridge-*-${{ github.run_id }}*
+          path: output
+          merge-multiple: true
+      - name: Verify every block and write the manifest
+        run: $RIDGE_PY manifest --inventory output/ridge-inventory.json --stats output --out output/manifest/manifest.bin
+      - name: Publish the manifest
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          pnpm ridge upload --build "$BUILD" --dir output/manifest --manifest
+          echo "Ridge build \`$BUILD\` ($SCOPE) published to $TARGET_ENV." >> "$GITHUB_STEP_SUMMARY"

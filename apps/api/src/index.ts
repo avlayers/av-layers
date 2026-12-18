@@ -24,6 +24,7 @@ import { serveProfile } from './profile';
 import { serveTransect } from './transect';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
+import { serveRidge } from './ridge';
 import { resolveSparseTiles } from './coverage';
 import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
@@ -484,6 +485,10 @@ get(
   ROUTES.transect,
   async (c, url) => serveTransect(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url)
 );
+
+get(ROUTES.ridgeManifest, c => serveRidge(c.req.raw, c.env.BUCKET, c.executionCtx, requiredParam(c, 'build')));
+get(ROUTES.ridgeTile, c => serveRidge(c.req.raw, c.env.BUCKET, c.executionCtx, requiredParam(c, 'build'),
+  { z: requiredParam(c, 'z'), x: requiredParam(c, 'x'), y: requiredParam(c, 'y') }));
 
 const paletteAssets = new Map<string, { bytes: Uint8Array; etag: string }>();
 app.get('/v1/palettes/:asset', async c => {
