@@ -12,7 +12,7 @@ import type { FieldNode, HourSampling, PublishedForecastHour } from './internal-
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import type { HourCloudAnalysis } from './windgram-clouds.ts';
 import { clamp, finiteScalar, mpsToKnots } from './windgram-format.ts';
-import { buildStabilityFieldPaths } from './windgram-geometry.ts';
+import { bandField, bandsBetween, buildStabilityFieldPaths, type FieldBand } from './windgram-geometry.ts';
 import { contourGridIsobands } from './windgram-isobands.ts';
 import {
   profileHeightGaps,
@@ -305,44 +305,36 @@ export function buildInversionAndCloudDeckPaths(args: {
     classNames: ['wg-subsidence-light', 'wg-subsidence-medium'],
   });
 
-  const dots: string[] = [];
-  const decks = args.cloudAnalyses.map(({ layers, moisture }, i) => {
-    for (const m of moisture) {
-      const l = Math.max(leftBound ?? -Infinity, hourX(hours, i - 0.5, columnWidth));
-      const r = Math.min(rightBound ?? Infinity, hourX(hours, i + 0.5, columnWidth));
-      const top = Math.max(plotTop, heightToY(scale, m.topM));
-      const bottom = Math.min(plotBottom, heightToY(scale, m.baseM));
-      if (bottom > top && r > l) dots.push(`M${l.toFixed(1)} ${top.toFixed(1)}H${r.toFixed(1)}V${bottom.toFixed(1)}H${l.toFixed(1)}Z`);
-    }
-    const nodes: FieldNode[] = [];
-    for (const layer of layers) {
-      if (layer.kind !== 'stratiform') continue;
-      const value = layer.coverageCode === 'OVC' ? 3 : layer.coverageCode === 'BKN' ? 2 : 1;
-      // Adjacent model bands meet without a clear-sky dip. Keep the interpolation nodes ascending.
-      const previous = nodes.at(-1);
-      let base = layer.baseM;
-      if (previous && previous.altitudeM >= base - 1) {
-        nodes.pop();
-        if (nodes.at(-1)!.altitudeM === base) base += Math.min(1, layer.depthM / 2);
-      } else nodes.push({ altitudeM: base - 1, value: 0 });
-      nodes.push({ altitudeM: base, value }, { altitudeM: layer.topM, value }, { altitudeM: layer.topM + 1, value: 0 });
-    }
-    return clipFieldNodesToScale(nodes, scale);
-  });
-  const cloudDeckMap = decks.some(n => n.length)
-    ? buildStabilityFieldPaths({
-        nodesByHour: decks,
-        hours,
-        columnWidth,
-        plotTop,
-        plotBottom,
-        leftBound,
-        rightBound,
-        thresholds: [0.5, 1.5, 2.5],
-        classNames: ['wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc'],
-      })
-    : {};
-  if (dots.length) cloudDeckMap['wg-cloud-moist'] = dots.join('');
+  // Decks and moist layers as height bands that slide from hour to hour (bandsBetween), so a layer that rises, sinks or
+  // clears between samples does so smoothly instead of stopping at the half-way line.
+  const toBand = (baseM: number, topM: number, value: number): FieldBand =>
+    ({ lo: plotBottom - heightToY(scale, baseM), hi: plotBottom - heightToY(scale, topM), value });
+  const profiled = (i: number) => !sourceHours?.[i] || sourceHours[i].levels.some(l => l.heightM != null);
+  const field = (bandsByHour: readonly (readonly FieldBand[] | null)[], thresholds: readonly number[], classNames: readonly string[]) =>
+    bandsByHour.some(b => b?.length)
+      ? buildStabilityFieldPaths({
+          nodesByHour: bandsByHour.map(() => []),
+          hours,
+          columnWidth,
+          plotTop,
+          plotBottom,
+          leftBound,
+          rightBound,
+          thresholds,
+          classNames,
+          between: (lower, upper, fraction) => {
+            const bands = bandsBetween(bandsByHour[lower]!, bandsByHour[upper]!, fraction);
+            return (distancePx, threshold) => bandField(bands, distancePx, threshold);
+          },
+        })
+      : {};
+  const decks = args.cloudAnalyses.map(({ layers }, i) => !profiled(i) ? null : layers.flatMap(layer => layer.kind !== 'stratiform' ? [] :
+    [toBand(layer.baseM, layer.topM, layer.coverageCode === 'OVC' ? 3 : layer.coverageCode === 'BKN' ? 2 : 1)]));
+  const moist = args.cloudAnalyses.map(({ moisture }, i) => !profiled(i) ? null : moisture.map(m => toBand(m.baseM, m.topM, 1)));
+  const cloudDeckMap = {
+    ...field(decks, [0.5, 1.5, 2.5], ['wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc']),
+    ...field(moist, [0.5], ['wg-cloud-moist']),
+  };
 
   return {
     inversionFields: Object.entries(inversionMap).map(([className, path]) => ({ className, path })),

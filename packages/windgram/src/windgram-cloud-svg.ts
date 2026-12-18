@@ -15,16 +15,15 @@ export function cloudGlyph(x: number, y: number, scale: number, od: boolean, tit
 
 const xy = (x: number, y: number) => `${fmt(x)} ${fmt(y)}`;
 
-// At each sample the outer crest is the true top. Between samples both lobes
-// turn inward, leaving the air above a growing or shrinking layer clear.
-function crest(run: WindgramCloud[], fraction: number, pxPerM: number) {
+// At each sample the outer crest is the true top, held just above the plot so a top off the chart ramps up instead of
+// walling off its neighbour. Between samples both lobes turn inward, leaving the air above a growing or shrinking layer clear.
+function crest(run: WindgramCloud[], fraction: number, pxPerM: number, ceiling: number) {
   const first = run[0]!, last = run.at(-1)!;
-  const level = (c: WindgramCloud) => c.y - c.cumulus.depthM * pxPerM * fraction;
+  const level = (c: WindgramCloud) => Math.max(ceiling - 8, c.y - c.cumulus.depthM * pxPerM * fraction);
   let d = `M${xy(first.left, first.y)}Q${xy(first.left, level(first))} ${xy(first.x, level(first))}`;
   for (let i = 1; i < run.length; i++) {
     const a = run[i - 1]!, b = run[i]!, dx = b.x - a.x;
-    const h = Math.min(a.cumulus.depthM, b.cumulus.depthM) * pxPerM * fraction;
-    const start = level(a), end = level(b);
+    const start = level(a), end = level(b), h = Math.min(a.y - start, b.y - end);
     if (dx < 13 || h < 7) {
       d += 'L' + xy(b.x, end);
       continue;
@@ -50,30 +49,47 @@ function cloudTitle(view: WindgramView, c: WindgramCloud) {
 }
 
 function coldTop({ cumulus: layer }: WindgramCloud) {
-  return layer.kind === 'overdeveloped' && layer.glaciated && layer.depthM >= 1500;
+  return layer.kind === 'overdeveloped' && layer.glaciated === true && layer.depthM >= 1500;
 }
 
-function cloudBody(run: WindgramCloud[], view: WindgramView, id: string) {
+// One body per stretch of joined samples: neighbouring hours whose layers overlap; across a change of kind they must share
+// half the shallower depth, neither over three times as deep. There the shades cross-fade under one outline.
+function cloudBody(run: WindgramCloud[], view: WindgramView, id: string, n: number) {
   const first = run[0]!, last = run.at(-1)!;
-  const od = first.cumulus.kind === 'overdeveloped';
+  const kind = (c: WindgramCloud) => `${c.cumulus.kind === 'overdeveloped' ? 'od' : 'cu'}${coldTop(c) ? ' cold' : ''}`;
   const pxPerM = view.plotHeight / (view.topM - view.floorM);
   const floor = run.slice().reverse().map(c => 'L' + xy(c.x, c.y)).join('') + 'L' + xy(first.left, first.y);
   const base = 'M' + xy(last.right, last.y) + floor;
-  const cold = coldTop(first);
-  const title = run.map(c => cloudTitle(view, c)).join('\n');
-  const outline = crest(run, 1, pxPerM);
-  let body = `<g class="wg-stack${cold ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${od ? 'od' : 'cu'}"><title>${od ? 'OD' : 'Cu'} · ${escape(title)}</title>` +
-    `<path d="${outline}${floor}Z" fill="${od ? '#657d9a' : `url(#${id}-cu)`}" stroke-width="1.25"/>`;
+  const outline = crest(run, 1, pxPerM, view.top);
+  const title = `<title>${escape(run.map(c => `${c.cumulus.kind === 'overdeveloped' ? 'OD' : 'Cu'} · ${cloudTitle(view, c)}`).join('\n'))}</title>`;
   const depth = Math.max(...run.map(c => c.cumulus.depthM)) * pxPerM;
+  let rows = '';
   if (first.columnWidth > 16 && depth >= 28 && !run.some(c => c.cumulus.topM > view.topM)) {
-    const rows = Math.max(1, Math.min(3, Math.floor(depth / 45)));
-    for (let k = 1; k <= rows; k++) {
-      body += `<path d="${crest(run, k / (rows + 1), pxPerM)}" fill="none" opacity=".62"/>`;
-    }
+    const count = Math.max(1, Math.min(3, Math.floor(depth / 45)));
+    for (let k = 1; k <= count; k++) rows += `<path d="${crest(run, k / (count + 1), pxPerM, view.top)}" fill="none" opacity=".62"/>`;
   }
-  body += `<path d="${base}" fill="none" stroke-width="${od ? 2.8 : 1.7}"/>`;
-  if (od) body += `<path d="${base}" fill="none" stroke="var(--wg-plot)" stroke-width=".9"/>`;
-  return body + '</g>';
+  // One kind draws as it always has. Mixed kinds share one outline and each shades the body through a mask, opaque out to a
+  // quarter of its samples' width either side and fading out towards the same mark of a sample of another kind, so each
+  // sample keeps its own look. A cold top then rims its own samples.
+  const kinds = [...new Set(run.map(kind))], one = kinds.length < 2;
+  const x0 = first.left - 2, width = last.right - x0 + 2, box = `x="${fmt(x0)}" y="${view.top}" width="${fmt(width)}" height="${fmt(view.plotHeight)}"`;
+  let defs = '', layers = '', rims = '';
+  kinds.forEach((k, i) => {
+    const od = k.startsWith('od'), cold = k.endsWith('cold'), m = `${id}-mix${n}-${i}`, mask = ` mask="url(#${m})"`;
+    const group = (glaciated: boolean, extra: string) => `<g class="wg-stack${glaciated ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${od ? 'od' : 'cu'}"${extra}>`;
+    const baseLine = `<path d="${base}" fill="none" stroke-width="${od ? 2.8 : 1.7}"/>` + (od ? `<path d="${base}" fill="none" stroke="var(--wg-plot)" stroke-width=".9"/>` : '');
+    const body = `<path d="${outline}${floor}Z" fill="${od ? '#657d9a' : `url(#${id}-cu)`}" ${one ? 'stroke-width="1.25"' : 'stroke="none"'}/>`;
+    if (one) {
+      layers = `${group(cold, ' data-cloud-body=""')}${title}${body}${rows}${baseLine}</g>`;
+      return;
+    }
+    defs += `<linearGradient id="${m}-g" gradientUnits="userSpaceOnUse" x1="${fmt(x0)}" x2="${fmt(x0 + width)}">` +
+      run.map(c => [-1, 1].map(side => `<stop offset="${fmt((c.x + side * (c.right - c.left) / 4 - x0) / width)}" stop-color="${kind(c) === k ? '#fff' : '#000'}"/>`).join('')).join('') +
+      `</linearGradient><mask id="${m}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="url(#${m}-g)"/></mask>`;
+    layers += group(false, mask) + body + baseLine + '</g>';
+    if (cold) rims += `${group(true, mask)}<path d="${outline}" fill="none" stroke-width="1.25"/></g>`;
+  });
+  return one ? layers : `<g class="wg-stack-mix" data-cloud-body="">${title}<defs>${defs}</defs>${layers}<g class="wg-stack" data-cumulus="outline"><path d="${outline}${floor}Z" fill="none" stroke-width="1.25"/>${rows}</g>${rims}</g>`;
 }
 
 // One marker per off-scale stretch, above the winds and below the storm strip.
@@ -91,7 +107,6 @@ function overflow(run: WindgramCloud[], view: WindgramView) {
 
 export function cloudDrawing(view: WindgramView, scale: number, id: string) {
   const glyphs: WindgramCloud[] = [];
-  const runs: WindgramCloud[][] = [];
   const stretches: WindgramCloud[][] = [];
   for (const c of view.clouds) {
     const layer = c.cumulus;
@@ -103,17 +118,16 @@ export function cloudDrawing(view: WindgramView, scale: number, id: string) {
       else if (layer.kind === 'overdeveloped') glyphs[glyphs.length - 1] = c;
       continue;
     }
-    const run = runs.at(-1), prev = run?.at(-1);
+    const prev = stretches.at(-1)?.at(-1);
     const joined = prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
-      !c.gapBefore && prev.cumulus.kind === layer.kind &&
-      prev.cumulus.topM > layer.baseM && layer.topM > prev.cumulus.baseM;
+      !c.gapBefore && Math.min(prev.cumulus.topM, layer.topM) - Math.max(prev.cumulus.baseM, layer.baseM) >
+      (prev.cumulus.kind === layer.kind ? 0 : Math.min(prev.cumulus.depthM, layer.depthM) / 2) &&
+      (prev.cumulus.kind === layer.kind || Math.max(prev.cumulus.depthM, layer.depthM) <= 3 * Math.min(prev.cumulus.depthM, layer.depthM));
     if (joined) stretches.at(-1)!.push(c);
     else stretches.push([c]);
-    if (joined && coldTop(prev) === coldTop(c)) run!.push(c);
-    else runs.push([c]);
   }
-  const bodies = runs.length ? `<defs><linearGradient id="${id}-cu" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#8faecb"/></linearGradient></defs>` +
-    runs.map(run => cloudBody(run, view, id)).join('') : '';
+  const bodies = stretches.length ? `<defs><linearGradient id="${id}-cu" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#8faecb"/></linearGradient></defs>` +
+    stretches.map((run, n) => cloudBody(run, view, id, n)).join('') : '';
   const marks = glyphs.map(c => cloudGlyph(c.x, c.y, scale, c.cumulus.kind === 'overdeveloped', cloudTitle(view, c))).join('') +
     stretches.map(run => overflow(run, view)).join('');
   return { bodies, glyphs, marks };
