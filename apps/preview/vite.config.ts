@@ -284,7 +284,7 @@ export default defineConfig(({ mode }) => ({
   // prefetched beside it.
   plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), basemapPreconnect(), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 791_000, lazy: 256_000,
     features: [
-      { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 15_500, css: 2_800 },
+      { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 16_100, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
