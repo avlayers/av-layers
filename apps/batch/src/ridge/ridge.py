@@ -87,8 +87,8 @@ def _taper(size, ramp):
     return np.outer(edge, edge)
 
 
-def response(h, cell, halo, heights=HEIGHTS_M):
-    """Float w/U planes (E then N per height) for the centre SIZE² of window h."""
+def spectrum(h, cell, halo):
+    """Spectrum of window h with the regional background removed and the edges tapered, and its wavenumbers."""
     size = h.shape[0]
     coarse = h.reshape(size // BLOCK, BLOCK, size // BLOCK, BLOCK).mean(axis=(1, 3))
     background = zoom(gaussian_filter(coarse, BACKGROUND_SIGMA_M / cell / BLOCK, mode="nearest"), BLOCK, order=1,
@@ -98,12 +98,18 @@ def response(h, cell, halo, heights=HEIGHTS_M):
     spec = sfft.rfft2(d, s=(m, m), workers=WORKERS)
     ky = (2 * np.pi * sfft.fftfreq(m, cell))[:, None]
     kx = (2 * np.pi * sfft.rfftfreq(m, cell))[None, :]
-    k = np.hypot(kx, ky)
+    return spec, kx, -ky, m  # wavenumbers toward east and toward north (rows run south)
+
+
+def response(h, cell, halo, heights=HEIGHTS_M):
+    """Float w/U planes (E then N per height) for the centre SIZE² of window h."""
+    spec, ke, kn, m = spectrum(h, cell, halo)
+    k = np.hypot(ke, kn)
     crop = slice(halo, halo + SIZE)
     planes = []
     for z in heights:
         decay = spec * np.exp(-k * z)
-        for kd in (kx, -ky):  # toward east; toward north (rows run south)
+        for kd in (ke, kn):
             planes.append(sfft.irfft2(1j * kd * decay, s=(m, m), workers=WORKERS)[crop, crop])
     return planes
 

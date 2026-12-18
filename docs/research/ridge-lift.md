@@ -110,8 +110,8 @@ client-only id `ridge` and its own line in the
 - **Net ridge climb** at 50 m: rising air minus 1.2 m/s (`sinkRateMps`, the
   lift method's sink), on the Climb Field's ramp, clear at or below 0, in
   0.5 m/s steps. A colour means the same as on Climb. The 150 and 300 m planes
-  feed only the top.
-- **Lee:** a hatch, no number, where the 150 m plane sinks at least 0.15 × the
+  are not drawn or read (Perdigão: about three times too strong there).
+- **Lee:** a hatch, no number, where the 50 m plane sinks at least 0.15 × the
   wind and that wind is at least 15 km/h, extended downwind 5 × the local
   relief (capped at 10 km, read across tile seams). It never switches off.
 - **Too strong:** 50 m wind at or above 36 km/h (the stars' strictest wind
@@ -130,16 +130,15 @@ client-only id `ridge` and its own line in the
   rules. The limits below (wind-made lift only, crest speed-up, stable air,
   rotor reach) live in this doc and the `ⓘ` help.
 
-**Point Card line.** `Ridge +0.5 m/s · top 1,350 m`, with the wind used
-(`W 25 km/h at 50 m`) in the line's detail. Top is the MSL height where net climb first drops to 0 above
-50 m, linear between planes, or `top above 1,600 m` when climb is still
-positive at 300 m. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
+**Point Card line.** `Ridge +0.5 m/s`, with the wind used
+(`W 25 km/h at 50 m`) in the line's detail. No top: Perdigão put the 150 and
+300 m planes about three times too strong, the miss the validation bar below
+fixed in advance. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
 same tiles serve the pin, so map and card agree. No knots.
 
-**Stability.** No new batch field in v1. Validation bins every result by
-stability; if stable hours miss the bars, a stability field becomes a ship
-requirement (Froude below 1 reads unknown on lower slopes, top capped at the
-first inversion).
+**Stability.** Stable hours missed the bar on Perdigão (no lift seen where
+the model put 1.1 to 1.3 m/s), so a stability field is a ship requirement:
+Froude below 1 reads unknown on lower slopes. Step 2's plan sets the field.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
 summed: Convergence shows model-resolved lift through the boundary layer, Ridge
@@ -208,6 +207,61 @@ Measured 2026-12-17 on Mapterhorn pin `fa356a37` with
   have gentler slopes, and with pilot truth. Canopy edges on GLO-30 farmland
   go to the same review. Sites under 30 m of relief read clear (owner decision 5).
 
+## Physics validation results (Perdigão)
+
+Data: NCAR EOL datasets 536.011 (ISFS 5-minute towers) and 536.085 (DLR
+coplanar lidar, 25 days, 3 May to 12 June 2017), scored by
+[validate_perdigao.py](../../apps/batch/src/ridge/validate_perdigao.py). The
+lidars' plane runs 236°, across both ridges, so south-west winds (236° ± 30°,
+at least 4 m/s) blow along it. Input wind: tower tse04 at 100 m on the
+upwind crest, divided by the model's own crest speed-up there (1.43 for 236°),
+because a forecast's wind has no ridge speed-up in it. Stability from the
+tower's 2 to 100 m potential temperature difference (±0.5 K). Ten-minute
+windows; lidar cells averaged in 100 m × 50 m boxes against the float response
+and the shipped int8 planes.
+
+**What can be measured.** The per-window 0.3 m/s bar cannot be scored: the
+lidar's scan-to-scan noise on the upwind face is 3.5 to 4 m/s (the two lidars
+sit 411 m apart, so their beams run nearly parallel there; lag-1 differences
+match the file's `w_uncertainty`), a window-mean noise floor of 2.2 to 2.7 m/s.
+Mean error over all windows in a bin (± its standard error over windows) is
+measurable, so that is what the bars are read against.
+
+| Upwind ridge, windward face | Windows | Observed w/U | Model w/U | Mean error (m/s) |
+|---|---|---|---|---|
+| 50 to 150 m, neutral | 202 | 0.18 | 0.20 | +0.15 ± 0.35 |
+| 50 to 150 m, unstable | 108 | 0.20 | 0.19 | −0.10 ± 0.36 |
+| 50 to 150 m, stable | 88 | −0.10 | 0.17 | +1.31 ± 0.33 |
+| 150 to 300 m, neutral | 209 | 0.06 | 0.16 | +0.57 ± 0.32 |
+| 150 to 300 m, unstable | 108 | 0.06 | 0.15 | +0.43 ± 0.32 |
+| 150 to 300 m, stable | 84 | −0.09 | 0.15 | +1.06 ± 0.27 |
+
+- **50 m, the height the Field draws:** no bias in neutral or unstable air,
+  within ±0.35 m/s. This stands in for the Alaiz bar (40 to 120 m) until its
+  data is reachable; the noise cannot resolve the 0.1 m/s that bar asked for.
+- **150 to 300 m: missed.** About three times too strong, so the card drops
+  the top and the lee hatch moves to the 50 m plane, as fixed in advance.
+- **Stable air: missed.** No lift where the model shows 1 to 1.3 m/s, so the
+  stability field is required (see Stability above).
+- **Lee:** sink at 50 to 150 m is stronger than modelled, −0.55 × the wind
+  against −0.12 in light winds (4 to 7 m/s) and alike above 7 m/s. The lee
+  hatch is a sign, never a number, so it holds.
+- **Sheltered second ridge.** The inner ridge's windward face, 1.4 km behind
+  the first crest, shows slight sink (−0.04 × wind) where the model shows
+  +0.05 to +0.07 lift: linear theory cannot see the valley's recirculation.
+  The `ⓘ` help says a face close behind a higher or equal ridge can read too
+  kind.
+- **Shipped planes against the float response:** 0.02 to 0.07 m/s mean
+  difference at the plane heights. Between 50 and 150 m a linear height blend
+  differs by 0.24 m/s, which is one more reason the client reads only the 50 m
+  plane.
+- **Crest wind as measured** (no speed-up correction) shifts every model bin
+  up by 0.2 to 0.9 m/s; the correction matters, and the client's forecast wind
+  matches the corrected case.
+- The dataset report says both lidars sat on ridge tops; the files' own
+  attributes and the uncertainty pattern put lidar 2 in the valley, 411 m from
+  lidar 1, which this scoring follows.
+
 ## Validation before it ships
 
 Bars are fixed before any result is seen.
@@ -266,10 +320,10 @@ Decided by the owner on 2026-12-17:
    storage (about $1 a month) and the optional WRF calibration nest. If the
    measured estimate exceeds twice that, it goes back to the owner.
 
-**Accepted risks**: stable air is not modelled
-in v1, so an inversion can stop the climb below the printed top. The lee hatch
-is a hazard flag that validation does not score; it errs long and never
-switches off.
+**Accepted risks**: the lee hatch is a hazard flag with no number; Perdigão
+found real lee sink stronger than modelled, so it errs long and never switches
+off. A face close behind another ridge can read too kind (Perdigão's inner
+slope).
 
 ## Review
 

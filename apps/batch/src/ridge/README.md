@@ -25,3 +25,13 @@ it covers. Each byte is an int8 code minus the prediction left + up − upper-le
 reads 0), inverted by `ridge._unpredict`. A `w/U` code is `round(w/U ÷ 0.01)`; relief is the uint8 code of
 `ridge.decode_relief` (2 m steps to 254 m, then 16 m). A wind blowing *toward* (u, v) gives `w = u·E + v·N`.
 [golden.json](golden.json) gives samples at each plane's own (row, col).
+
+## Physics check (Perdigão)
+
+`validate_perdigao.py` scores the response against the 2017 Perdigão DLR coplanar lidar, driven by the upwind crest
+tower. It needs EOL datasets 536.011 (ISFS 5-minute) and 536.085 (coplanar lidar), one folder each:
+
+    uv run --with numpy==2.2.6 --with scipy==1.18.1 --with pillow==13.0.0 --with pmtiles==3.4.1 --with netcdf4 \
+      python validate_perdigao.py --isfs ISFS_DIR --lidar LIDAR_DIR --out report.json
+
+Results and how to read them: docs/research/ridge-lift.md, "Physics validation results".
