@@ -136,10 +136,10 @@ confirm the 150 and 300 m planes, the case the validation bar below fixed in
 advance. Otherwise `Ridge lee`, `Ridge too strong` or `Ridge —`. The
 same tiles serve the pin, so map and card agree. No knots.
 
-**Stability.** Stable hours missed on Perdigão (no lift where the model put
-0.28 × the wind, whatever the Froude number), so a stability field is a ship
-requirement: stable air reads unknown on windward faces. Step 2's plan sets
-the field.
+**Stability.** Stable inland hours missed on Perdigão (no lift where the
+model put 0.29 × the wind, whatever the Froude number), so a stability field
+is a ship requirement. Step 2's plan sets the rule; coastal stable onshore
+flow stays drawn until pilot truth says otherwise.
 
 **Convergence is unchanged.** Ridge and Convergence are separate Fields, never
 summed: Convergence shows model-resolved lift through the boundary layer, Ridge
@@ -217,57 +217,61 @@ lidars' plane runs 236°, across both ridges, so south-west winds (236° ± 30°
 at least 4 m/s) blow along it. Input wind: tower tse04 at 100 m on the
 upwind crest, divided by the model's own crest speed-up there (1.43 for 236°),
 because a forecast's wind carries no ridge speed-up. That factor is linear
-theory's and is not checked against a tower upwind; driving with the crest
-wind as measured instead raises the upwind ridge's error by 0.3 to 0.8 m/s. Stability
-from the tower's 2 to 100 m potential temperature difference (±0.5 K); stable
-windows split at Froude 1 (U / (N × 250 m)); windows missing a temperature
-are left out. Ten-minute windows; lidar cells averaged in 100 m × 50 m boxes.
-Error bars are one standard error of day means: 16 days hold all qualifying
-windows, so windows are not independent.
+theory's; the 30 m towers on the windward face (tse01, tse02) sit in forest
+shear and cannot check it. Driving with the crest wind as measured instead
+raises the windward bias by 0.3 to 0.8 m/s. Stability from the tower's 2 to
+100 m potential temperature difference (±0.5 K); stable windows split at
+Froude 1 (U / (N × 250 m)); windows missing a temperature are left out.
+Ten-minute windows; each 100 m × 50 m box reads the median of every scan and
+cell in it. Error bars are one standard error of day means: all qualifying
+windows fall on 16 days, so windows are not independent.
 
-**What can be measured.** The fixed 150 to 300 m bar (mean absolute error at
-most 0.3 m/s per window) cannot be scored: scan-to-scan noise on the upwind
-face is 3.5 to 4 m/s (the lidars sit 411 m apart, so their beams run nearly
-parallel there; lag-1 differences match the file's `w_uncertainty`), a
-window-mean noise floor of 2.2 to 2.7 m/s. Only means over many days can be
-read, and only large errors show.
+**What can be measured.** The windward face sits where the two lidars' beams
+run nearly parallel (they stand 411 m apart), so a single scan's w there is
+off by 3.5 to 4 m/s, with tails to ±50 m/s. Box medians hold those tails;
+capping |w| instead pulls every mean toward 0 (a 6 m/s cap turns the 0.16
+below into 0.03). The fixed 150 to 300 m bar, mean absolute error at most
+0.3 m/s per window, cannot be scored: the window-mean noise floor is 2 to
+3 m/s. Only means over many days can be read, and only large errors show.
 
 | Windward face, upwind ridge | Days | Observed w/U | Model w/U |
 |---|---|---|---|
-| 50 to 150 m, neutral | 11 | 0.21 ± 0.07 | 0.30 |
-| 50 to 150 m, unstable | 8 | 0.25 ± 0.31 | 0.30 |
-| 50 to 150 m, stable, Froude < 1 | 7 | −0.30 ± 0.19 | 0.28 |
-| 50 to 150 m, stable, Froude ≥ 1 | 7 | −0.04 ± 0.10 | 0.28 |
-| 150 to 300 m, neutral | 11 | 0.04 ± 0.11 | 0.19 |
-| 150 to 300 m, unstable | 8 | 0.03 ± 0.13 | 0.18 |
+| 50 to 150 m, neutral | 11 | 0.16 ± 0.07 | 0.30 |
+| 50 to 150 m, unstable | 8 | 0.25 ± 0.29 | 0.30 |
+| 50 to 150 m, stable, Froude < 1 | 7 | −0.16 ± 0.12 | 0.29 |
+| 50 to 150 m, stable, Froude ≥ 1 | 7 | −0.01 ± 0.11 | 0.29 |
+| 150 to 300 m, neutral | 11 | 0.03 ± 0.07 | 0.19 |
+| 150 to 300 m, unstable | 8 | 0.06 ± 0.12 | 0.18 |
 
+- **Lift is right in sign, about twice too strong.** In neutral air the model
+  reads 1.8 times the lidar at 50 to 150 m, two error bars apart. Unstable
+  air is too noisy to say. One site, 11 days: this sets a calibration
+  question for pilot truth, not a fixed factor.
 - **Alaiz bar (40 to 120 m): unscored, still open.** Perdigão cannot resolve
-  0.1 m/s. In neutral air the 50 to 150 m band reads the right sign and size,
-  model about 1.4 times the lidar mean, which is 1.3 error bars and not
-  significant. Unstable air is too noisy to say.
-- **150 to 300 m: not demonstrated.** The lidar mean sits below the model by
-  about one error bar. The bar's fallback is taken: the card drops the top
-  and the lee hatch moves to the 50 m plane. An unverified top is worse for
-  pilots than none.
-- **Stable air: missed, at any Froude number.** The lidar sees no lift where
-  the model puts 0.28 × the wind, 3 error bars apart even with Froude at or
-  above 1. So the stability field is required, and stable air reads unknown
-  on windward faces, not only on lower slopes.
+  the 0.1 m/s it asks for.
+- **150 to 300 m: not demonstrated** (0.03 ± 0.07 against 0.19). The bar's
+  fallback is taken: the card drops the top and the lee hatch moves to the
+  50 m plane. An unverified top is worse for pilots than none.
+- **Stable air: missed, at any Froude number.** No lift where the model puts
+  0.29 × the wind, 2.5 to 3.5 error bars apart. These are inland night hours
+  under a decoupled layer; stable onshore flow on coastal cliffs and dunes,
+  a prime soaring case, is untested here and goes to pilot truth. Step 2's
+  plan sets the stability rule with that split.
 - **Sheltered second ridge: missed.** The inner ridge's windward face, 1.4 km
-  behind the first crest, shows sink (−0.09 ± 0.04 × wind at 50 to 150 m,
+  behind the first crest, shows sink (−0.08 ± 0.03 × wind at 50 to 150 m,
   neutral) where the model shows +0.06: linear theory cannot see the
   valley's recirculation. The `ⓘ` help says a face close behind another
   ridge can read too kind.
-- **Lee:** observed sink is as strong as modelled or stronger in every bin
-  (−0.21 ± 0.24 against −0.12 at 50 to 150 m, neutral). The hatch is a sign,
-  never a number, so it holds; its 0.15 × wind threshold was set on the 150 m
-  plane and is re-checked on the six fixtures in step 2's plan.
-- **Lidar bias check.** Straight over the crest, linear theory gives little w.
-  At 50 to 150 m the lidar agrees (0.08 ± 0.08 against 0.08, neutral); at 150
-  to 300 m it reads 0.17 ± 0.12 against 0.07. No retrieval bias is shown, but
-  one as large as the signal aloft is not ruled out.
-- **Shipped planes against the float response:** 0.02 to 0.1 m/s mean
-  difference.
+- **Lee:** observed sink matches or exceeds the model in neutral and stable
+  bins (−0.18 ± 0.23 against −0.12 at 50 to 150 m, neutral); unstable bins
+  are too noisy. The hatch is a sign, never a number; its 0.15 × wind
+  threshold was set on the 150 m plane and is re-checked on the six fixtures
+  in step 2's plan.
+- **Lidar bias check.** Straight over the crest, where linear theory gives
+  little w, the lidar agrees within 1 to 1.6 error bars (0.12 ± 0.06 against
+  0.08 at 50 to 150 m, 0.16 ± 0.10 against 0.07 at 150 to 300 m, neutral).
+- **Shipped planes against the float response:** mean absolute difference at
+  most 0.11 m/s.
 - The dataset report says both lidars sat on ridge tops; the files' own
   attributes and the uncertainty pattern put lidar 2 in the valley, 411 m
   from lidar 1, which this scoring follows. Towers projected on the plane
@@ -334,7 +338,8 @@ Decided by the owner on 2026-12-17:
 **Accepted risks**: the lee hatch is a hazard flag with no number; Perdigão
 found real lee sink stronger than modelled, so it errs long and never switches
 off. A face close behind another ridge can read too kind (Perdigão's inner
-slope). The 50 m plane is confirmed in sign and rough size only.
+slope). On Perdigão's windward face the model read about twice the lift the
+lidar saw; pilot truth sets any calibration.
 
 ## Review
 

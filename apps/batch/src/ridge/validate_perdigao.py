@@ -213,6 +213,8 @@ def main():
     p.add_argument("--lidar", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--etag")
+    p.add_argument("--w-cap", type=float, default=math.inf, help="drop lidar w beyond this many m/s")
+    p.add_argument("--mean", action="store_true", help="box mean instead of box median (sensitivity check)")
     p.add_argument("--crest-wind", action="store_true", help="drive the model with the crest tower's wind as measured")
     args = p.parse_args()
     wind = tower(args.isfs)
@@ -252,8 +254,7 @@ def main():
                     continue
                 idx = np.nonzero(start == s)[0]
                 block = np.ma.filled(d["w"][idx[0]:idx[-1] + 1], np.nan)
-                scans = np.isfinite(block).sum(axis=0)
-                w = np.where(scans > 0, np.nansum(block, axis=0) / np.maximum(scans, 1), np.nan)
+                block[np.abs(block) > args.w_cap] = np.nan
                 for slope, (a, b) in SLOPES.items():
                     for xb in np.arange(a, b, X_BIN):
                         cols = np.nonzero((xs >= xb) & (xs < xb + X_BIN))[0]
@@ -262,11 +263,15 @@ def main():
                         for hb in np.arange(50.0, 300.0, H_BIN):
                             rows = np.nonzero((Z[:, cols[0]] - ground >= hb) & (Z[:, cols[0]] - ground < hb + H_BIN))[0]
                             sel = np.ix_(rows, cols)
-                            ok = np.isfinite(w[sel])
-                            series = np.nanmean(block[(slice(None),) + sel].reshape(len(block), -1), axis=1)
+                            values = block[(slice(None),) + sel].reshape(len(block), -1)
+                            series = np.nanmean(values, axis=1)
                             series = series[np.isfinite(series)]
-                            if ok.sum() < 5 or len(series) < 3:
+                            values = values[np.isfinite(values)]
+                            if values.size < 5 or len(series) < 3:
                                 continue
+                            # The windward face has heavy-tailed retrieval errors (|w| to 50 m/s); a median of every
+                            # scan and cell in the box resists them without the pull toward 0 that a cap gives.
+                            obs = float(values.mean()) if args.mean else float(np.median(values))
                             # Noise of the window mean from scan-to-scan scatter: retrieval noise (white, matches
                             # w_uncertainty) plus fast turbulence. Eddies lasting several scans are missed, so this
                             # understates the noise and rmse_noise_removed is an upper bound.
@@ -274,9 +279,11 @@ def main():
                             agl = hb + H_BIN / 2
                             band = next(b for b, (lo, hi) in BANDS.items() if lo <= hb < hi)
                             key = (slope, band, stability(dtheta, speed), speed_bin(speed))
-                            pairs.setdefault(key, []).append((s, float(w[sel][ok].mean()), model.float_w(xc, agl, u, v),
+                            pairs.setdefault(key, []).append((s, obs, model.float_w(xc, agl, u, v),
                                                               model.coded_w(xc, agl, u, v), noise, speed))
     report = {"tower": TOWER, "facing": FACING, "speedup_terms": terms, "crest_wind": args.crest_wind,
+              "w_cap": args.w_cap if math.isfinite(args.w_cap) else None, "mean": args.mean,
+              "days": len({int(r[0] // 86400) for rows in pairs.values() for r in rows}),
               "dropped_windows": dropped, "bins": scores(pairs),
               "pooled": scores({k[:3]: [r for kk, rows in pairs.items() if kk[:3] == k[:3] for r in rows]
                                 for k in pairs})}
