@@ -237,8 +237,10 @@
     .sh-bottom[data-place] .sh-dock { display: none; }
     .sh-bottom[data-place] .sh-wind-more { height: 0; }
   }
-  /* Under 300 px the model fills the top row, Route beside it (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. */
+  /* Under 300 px the model fills the top row, Route beside it (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. A place's head buttons take a row under its name. */
   @media (max-width: 299px) {
+    .point-summary-head { flex-wrap: wrap; row-gap: 0; height: auto; }
+    .point-head-tools { flex-basis: 100%; justify-content: flex-end; }
     .topbar { flex-direction: row; }
     .route-button { position: static; }
     .model-selected { width: calc(100vw - 84px); gap: 4px; padding: 0 6px; }
