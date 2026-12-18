@@ -30,8 +30,8 @@ export const lastRightFit = (width: number, edges: Edges = EDGES): number => wid
 /** The card's side room inside the map `box`: the chrome already sits inside the safe area, so its edges bound the card. */
 export function cardEdges(root: ParentNode, box: { left: number; right: number }): Edges {
   const topbar = root.querySelector?.<HTMLElement>('#topbar'), rail = root.querySelector?.<HTMLElement>('#right-rail');
-  // The map tools stand in the left margin, from the dock up: the card keeps to their right.
-  const tools = root.querySelector?.<HTMLElement>('.sh-tools')?.getBoundingClientRect();
+  // Peek stands in the left margin, over the dock: the card keeps to its right.
+  const tools = root.querySelector?.<HTMLElement>('#peek-toggle')?.getBoundingClientRect();
   return {
     left: tools?.width ? tools.right - box.left + 8 : topbar ? topbar.getBoundingClientRect().left - box.left : EDGES.left,
     right: rail ? box.right - rail.getBoundingClientRect().left + 4 : EDGES.right
