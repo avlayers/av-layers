@@ -35,9 +35,10 @@ export function ClockRamp({ store }: { store: PreviewStore }) {
 
 /**
  * The Field dock, in thumb reach above the Clock: the four Fields (one draws at a time), Clouds, Rain and Layers.
- * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field's button opens its key.
+ * A Field or overlay the model in view lacks is dimmed, and hatched once chosen. The chosen Field and active Clouds or
+ * Precip buttons open their key.
  */
-export function FieldDock({ store, commands, loading = false, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: boolean; onLayers: () => void; onKey: () => void }) {
+export function FieldDock({ store, commands, loading = null, onLayers, onKey }: { store: PreviewStore; commands: PreviewCommands; loading?: 'layers' | 'key' | 'clouds' | 'rain' | null; onLayers: () => void; onKey: (overlay?: 'clouds' | 'rain') => void }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, sky = store.view.notices.value.skyStatus;
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
   const chosen: Choice = intent.requestedLayer ?? 'lift', shown = fieldOf(chosen === 'lift' ? null : chosen);
@@ -45,18 +46,40 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
   const ramp = (field: Choice) => fieldRamp(store, field);
   const expert = FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
   const nothing = drawsNothing(store);
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
+  const endPress = () => { if (press.current) clearTimeout(press.current.timer); };
+  const pressHandlers = (key: Choice | 'clouds' | 'rain', tip: string, prepare?: () => void) => ({
+    onPointerDown: (event: PointerEvent) => {
+      press.current = null;
+      if (disabled || event.pointerType !== 'touch') return;
+      prepare?.();
+      const held = { key, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(tip); }, PRESS_MS) };
+      press.current = held;
+    },
+    onPointerUp: endPress,
+    onPointerCancel: () => { endPress(); press.current = null; },
+    onPointerLeave: endPress,
+    onContextMenu: (event: Event) => event.preventDefault()
+  });
 
   const overlay = (key: 'clouds' | 'rain', on: boolean) => {
-    const channel = WEATHER_CHANNELS[key], active = on && !intent.peeking && !disabled, state = active ? sky[key] : undefined;
-    const away = state === 'unavailable' ? `${channel.title} unavailable here` : null;
+    const channel = WEATHER_CHANNELS[key], title = channel.title ?? channel.shortLabel;
+    const active = on && !intent.peeking && !disabled, state = active ? sky[key] : undefined;
+    const away = state === 'unavailable' ? `${title} unavailable here` : null;
+    const tip = away ?? title;
     return (
-      <button key={key} id={channel.id} type="button" class="sh-dock-btn" data-elsewhere={away ? '' : undefined}
-        aria-pressed={active} aria-busy={state === 'loading' || undefined} aria-label={channel.title} aria-description={away ?? undefined}
-        title={away ? `${away} (${channel.shortcut})` : `${channel.title} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
+      <button key={key} id={channel.id} type="button" class="sh-dock-btn" data-key={active ? '' : undefined} data-elsewhere={away ? '' : undefined}
+        aria-pressed={active} aria-haspopup={active ? 'dialog' : undefined} aria-busy={state === 'loading' || loading === key || undefined}
+        aria-label={active ? `${title} · key` : title} aria-description={away ?? undefined}
+        title={`${tip} (${channel.shortcut})`} aria-keyshortcuts={channel.shortcut} disabled={disabled}
         onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) commands.prepareWeatherChannel(key); }}
-        onClick={() => commands.toggleWeatherLayer(key)}>
+        {...pressHandlers(key, tip, on ? undefined : () => commands.prepareWeatherChannel(key))}
+        onClick={() => {
+          const held = press.current; press.current = null;
+          if (held?.shown && held.key === key) return;
+          if (active) onKey(key); else commands.toggleWeatherLayer(key);
+        }}>
         <Glyph id={channel.glyph} width={22} height={22} />
       </button>
     );
@@ -70,24 +93,14 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
           // Dry top's key has no line saying what it is: its tooltip, and a long press, do.
           const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : record.title;
           return (
-            <button key={field} type="button" class="sh-dock-btn" data-field={field} data-elsewhere={has ? undefined : ''}
+            <button key={field} type="button" class="sh-dock-btn" data-field={field} data-key={selected ? '' : undefined} data-elsewhere={has ? undefined : ''}
               aria-pressed={selected} aria-haspopup={selected ? 'dialog' : undefined} aria-label={selected ? `${record.title} · key and opacity` : record.title} title={record.shortcut ? `${tip} (${record.shortcut})` : tip}
               aria-description={selected && !has ? notes.field : undefined} aria-keyshortcuts={record.shortcut} disabled={disabled}
               onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
-              onPointerDown={event => {
-                press.current = null;
-                if (disabled || event.pointerType !== 'touch') return;
-                if (has) commands.prepareLayer(field);
-                const held = { field, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(tip); }, PRESS_MS) };
-                press.current = held;
-              }}
-              onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
-              onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
-              onPointerLeave={() => { if (press.current) clearTimeout(press.current.timer); }}
-              onContextMenu={event => event.preventDefault()}
+              {...pressHandlers(field, tip, has ? () => commands.prepareLayer(field) : undefined)}
               onClick={() => {
                 const held = press.current; press.current = null;
-                if (held?.shown && held.field === field) return;
+                if (held?.shown && held.key === field) return;
                 // The chosen Field's button is its key: the ramp's numbers, opacity and what the Field is.
                 if (selected) onKey(); else commands.selectLayer(field);
               }}>
@@ -101,7 +114,7 @@ export function FieldDock({ store, commands, loading = false, onLayers, onKey }:
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
       <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && (!available(expert) || nothing) ? '' : undefined}
-        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert ? true : undefined} aria-busy={loading || undefined} onClick={onLayers}>
+        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="sh-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
       </button>

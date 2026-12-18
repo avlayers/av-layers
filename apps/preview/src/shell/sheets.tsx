@@ -132,18 +132,21 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
 }
 
 /**
- * The drawn Field's key: what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
- * in view, then Convergence's Terrain and wave. The key body is `LayerKey`, laid out by key.css.
+ * The drawn Field's key (what it is, its ramp with numbers, opacity and Ascent only as rows, the keys of the overlays
+ * in view, then Convergence's Terrain and wave), or an active overlay's key (its legend and on/off switch).
  */
-export function KeySheet({ store, commands, onClose }: Props) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value;
-  const requested = intent.requestedLayer ?? 'lift';
+export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
+  const title = channel ? channel.title ?? channel.shortLabel : fieldButton(intent.requestedLayer ?? 'lift').title;
+  const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
+  const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (
-    <Sheet id="key-sheet" title={fieldButton(requested).title} clear onClose={onClose}>
-      <div class="sh-key">
-        <LayerKey store={store} commands={commands} />
-        {fieldOf(requested === 'lift' ? null : requested) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
-          forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
+    <Sheet id="key-sheet" title={title} clear onClose={onClose}>
+      <div class="sh-key" data-overlay={overlay}>
+        <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
+        {channel ? switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))
+          : fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
+            forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
       </div>
     </Sheet>
   );
