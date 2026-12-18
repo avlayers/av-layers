@@ -115,6 +115,16 @@ export function installShortcuts(options: ShortcutOptions): void {
     }
   };
 
+  // MapLibre's keyboard handler pans on ←/→ before the event bubbles to document; claim them first when the map has focus.
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || options.downloading?.()) return;
+    if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || !(event.target instanceof Node && options.zoom?.owns(event.target))) return;
+    if (options.stepFrame(event.key === 'ArrowRight' ? 1 : -1)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, { ...listen, capture: true });
+
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
@@ -152,7 +162,15 @@ export function installShortcuts(options: ShortcutOptions): void {
       if (options.stepDay?.(key === 'PageDown' ? 1 : -1)) event.preventDefault();
       return;
     }
-    if (key === 'Enter' || options.singleKeys?.() === false) return;
+    if (key === 'Enter') {
+      const pt = options.store.view.point?.value, forecast = options.store.view.forecast?.value;
+      if (!onButton && !target?.matches?.('a[href]') && pt?.open && !pt.expanded && !forecast?.expired && forecast?.pendingModel == null) {
+        event.preventDefault();
+        commands.pointAction?.('windgram');
+      }
+      return;
+    }
+    if (options.singleKeys?.() === false) return;
     if (character(event)) event.preventDefault();
   }, listen);
   // The on-screen "Forecast at map centre" button gets focus back the same way the F key does.
