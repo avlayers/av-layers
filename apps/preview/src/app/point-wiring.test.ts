@@ -11,6 +11,8 @@ vi.mock('../features/lazy', async () => ({ createPointSession: (await import('..
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-anchor', () => ({ createPointAnchor: () => ({ show() {}, sync() {}, clear() {} }) }));
 vi.mock('../features/point/point-camera', () => ({ easePointIntoClearView }));
+const groundAlongMock = vi.fn(async () => [1508]);
+vi.mock('../features/route/route-ground', () => ({ groundAlong: groundAlongMock }));
 
 import { createHistoryController } from '../features/navigation/history-controller';
 import { createPreviewStore } from '../stores/app-store';
@@ -529,5 +531,60 @@ describe('point wiring history', () => {
     center = { lat: 45.92, lng: 6.65 }; zoom = 10.5;
     emit('moveend', { spotCamera: true });
     expect(easePointIntoClearView).not.toHaveBeenCalled();
+  });
+
+  it('uses map DEM elevation on uncatalogued points without siteTerrain and keeps model fallback when DEM is unloaded', async () => {
+    const build = fixtureBuild();
+    const frameId = build.manifest.frames[0]!.id;
+    const startup = createStartup('', null);
+    const store = createPreviewStore(startup.initial);
+    store.writer.forecast({ build, selectedFrame: frameId });
+    const loader = (pinned: PinnedBuild): PointSeriesLoader => ({
+      load: (_horizon, _signal, options) => {
+        const payload = {
+          layers: ['usable-lift-msl', 'usable-lift-agl'],
+          frames: pinned.manifest.frames.map(frame => ({
+            ...frame,
+            layers: {
+              'usable-lift-msl': { value: 2200, status: 'valid', support: 0, interpolated: false, surfaceId: 'wrf' },
+              'usable-lift-agl': { value: 987, status: 'valid', support: 0, interpolated: false, surfaceId: 'wrf' }
+            },
+            profile: { modelTerrainM: 1213, surfacePressureHpa: 875, status: 'valid', levels: [] }
+          }))
+        } as unknown as PointSeries;
+        options?.onProgress?.(payload, payload.frames.length, false);
+        return Promise.resolve(payload);
+      },
+      dispose() {}
+    });
+    const series = new PointSeriesController({ pointSeries: loader });
+    let hasDemSource = true;
+    groundAlongMock.mockResolvedValue([1508]);
+    const map = { getSource: (id: string) => (hasDemSource && id === 'terrain-dem' ? {} : undefined) } as never;
+    const root = { ownerDocument: { activeElement: null }, querySelector: () => null, querySelectorAll: () => [] } as unknown as HTMLElement;
+    const point = createPointWiring({
+      root, map, store, series, build: () => store.view.forecast.value.build, selectedFrame: () => frameId,
+      mapOffsetMinutes: () => 0, displayedFrame: () => frameId, wind: () => null, ensureLive: () => true,
+      timeline: () => null, selectFrameById: () => {}, setViewMode: () => {}, setHorizon: () => {},
+      destroyed: () => false, selectModel: () => {},
+      siteAt: () => ({ site: null, saved: false }),
+      siteChanged: () => {}, pointMoved: () => {}
+    });
+    onTestFinished(() => point.feature.dispose());
+
+    await point.open({ lat: -45.008, lon: 168.614 }, 'card');
+    await vi.waitFor(() => expect(store.view.point.value.elevationM).toBe(1508));
+    expect(store.view.point.value.elevationModel).toBe(false);
+    expect(store.view.point.value.detailLocation).toContain('1,508 m MSL');
+    expect(store.view.point.value.detailLocation).not.toContain('model ');
+    expect(store.view.point.value.card?.liftMslM).toBe(2200);
+    expect(store.view.point.value.card?.liftAglM).toBe(987);
+
+    // Without map DEM source loaded, Step 1 model-ground fallback applies.
+    hasDemSource = false;
+    await point.open({ lat: -45.009, lon: 168.615 }, 'card');
+    expect(store.view.point.value.elevationM).toBe(1213);
+    expect(store.view.point.value.elevationModel).toBe(true);
+    expect(store.view.point.value.detailLocation).toContain('model 1,213 m MSL');
   });
 });

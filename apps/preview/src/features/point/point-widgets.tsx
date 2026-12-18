@@ -95,9 +95,11 @@ function Terrain({ id, units, launch, ground, model }: {
   );
 }
 
-/** The model's smoothed ground stands in for the point's (no catalogue height yet, no site terrain): its height reads as approximate, and nothing is measured from it. */
-export const modelGround = (point: { readonly site?: { readonly altitude?: number } | null; readonly elevationModel?: boolean }): boolean =>
-  point.site?.altitude === undefined && !!point.elevationModel;
+/** The model's smoothed ground stands in for the point's (or with `forecast`, the forecast CBL sits on model ground without valid `siteTerrain`). */
+export const modelGround = (
+  point: { readonly site?: { readonly altitude?: number } | null; readonly elevationModel?: boolean; readonly series?: { readonly siteTerrain?: { readonly status: string } | null } | null },
+  forecast?: boolean
+): boolean => point.site?.altitude === undefined && (!!point.elevationModel || (!!forecast && !!point.series && point.series.siteTerrain?.status !== 'valid'));
 
 export function Ceiling({ id, values, units, reference, launch, pending, ground, approx, select }: {
   id: string;

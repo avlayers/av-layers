@@ -150,7 +150,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
   const glide = commands.glideFromHere;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
-  const approx = modelGround(point);
+  const approx = modelGround(point), mslOnly = modelGround(point, true);
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false, outside = point.outside ?? false;
   const { units, reference, theme } = intent;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
@@ -165,7 +165,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
   const child = forecast.build;
   const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
-  const agl = reference === 'agl' && !approx;
+  const agl = reference === 'agl' && !mslOnly;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
     : launchM !== undefined && dryMsl !== undefined ? aboveLaunch(dryMsl - launchM, units) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
@@ -355,7 +355,7 @@ export function PointCard({ store, commands, ribbonMounted, ribbonLoading }: {
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={open ? point.elevationM : null}
-                units={units} reference={reference} approx={approx} select={commands.selectReference} />
+                units={units} reference={reference} approx={mslOnly} select={commands.selectReference} />
             </div>
             <div class="point-line">
               <span class="point-line-lead" title="Peak net"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Peak net</span></span>
