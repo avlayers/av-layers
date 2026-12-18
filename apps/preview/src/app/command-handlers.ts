@@ -69,7 +69,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   /** Last custom point unstarred while still open, so re-starring before close restores its name and terrain sectors. */
   let unstashed: { place: SavedPlace; session: number } | null = null;
   /** The jump whose switch to Auto is loading, or null. */
-  let autoJump: symbol | null = null;
+  let autoJump: object | null = null;
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -144,7 +144,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         const model = state.outlook?.from ?? ctx.forecast().pendingModel ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
         if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
       }
-      const jump = autoJump = Symbol('jump');
+      const jump = autoJump = {};
       // A failed Auto keeps the model on screen, and the site waiting on it opens there.
       void commands.selectModel(AUTO_MODEL_ID).finally(() => {
         if (autoJump !== jump) return;
