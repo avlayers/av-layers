@@ -5,10 +5,11 @@ import type { PreviewOps } from './display-ops';
 type History = PreviewContext['history'];
 
 /**
- * An open layer holds one history entry, so system Back closes it before it leaves the view. Only a pilot's own
- * open adds the entry (`active`: user activation), so a layer that opens by itself never costs a shared link's first Back.
+ * An open layer holds one history entry, so system Back closes it before it leaves the view. Only a page the pilot has
+ * touched adds the entry (`active`), so a shared link's first Back still leaves; sticky activation, because a sheet's code
+ * can take longer than transient activation lasts to arrive at one bar.
  */
-export const layerDepth = (history: History, active = () => navigator.userActivation?.isActive ?? true) => (depth: number) => {
+export const layerDepth = (history: History, active = () => navigator.userActivation?.hasBeenActive ?? true) => (depth: number) => {
   if (depth === 0) history.releaseLayer();
   else if (active()) history.holdLayer();
 };

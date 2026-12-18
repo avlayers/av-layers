@@ -49,13 +49,12 @@ export function createDismissStack(doc: Pick<Document, 'addEventListener'>, sign
   doc.addEventListener('toggle', event => {
     const details = event.target as HTMLDetailsElement | null;
     if (details?.tagName !== 'DETAILS' || !details.matches(POPOVERS)) return;
-    stack = stack.filter(layer => layer.el !== details && live(layer));
     changed();
+    stack = stack.filter(layer => layer.el !== details && live(layer));
     if (!details.open) return;
     for (const layer of stack) if (layer.popover && !layer.el.contains(details)) layer.close();
     stack = stack.filter(live);
     stack.push({ el: details, popover: details, close: () => { details.open = false; } });
-    changed();
   }, { capture: true, signal });
   // The click after a closing press would press whatever lay under the popover; another popover's summary still opens, and after a popover (not a sheet) so does a sheet's button.
   doc.addEventListener('click', event => {

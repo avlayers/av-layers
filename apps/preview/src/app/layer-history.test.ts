@@ -19,6 +19,15 @@ it('holds an entry only for a layer the pilot opened, and drops it when the last
   expect(test.releaseLayer).toHaveBeenCalledOnce();
 });
 
+it('holds for a layer that arrives after transient activation has lapsed (a slow sheet at one bar)', () => {
+  vi.stubGlobal('navigator', { userActivation: { isActive: false, hasBeenActive: true } });
+  try {
+    const test = history();
+    layerDepth(test as never)(1);
+    expect(test.holdLayer).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('closes the top layer on its pop, writes the URL onto the entry below, then holds again for a layer still open', () => {
   vi.stubGlobal('document', { activeElement: 'focus' });
   try {
