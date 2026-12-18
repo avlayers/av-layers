@@ -246,12 +246,13 @@ describe('selectAirspaceReleases', () => {
     ]);
   });
 
-  it('fails closed when the newest matching release is missing its manifest', () => {
+  it('skips a newest release missing its manifest and fails closed when none has one', () => {
     const missingManifest: GitHubRelease[] = [
       { tag_name: 'airspace-2026-12-14-2', draft: false, published_at: '2026-12-14T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }] },
       { tag_name: 'airspace-2026-12-07-1', draft: false, published_at: '2026-12-07T00:00:00Z', assets: [{ name: 'tiles-v1.tgz' }, { name: 'manifest-v1.json' }] }
     ];
-    expect(() => selectAirspaceReleases(missingManifest, 1)).toThrow(/airspace-2026-12-14-2 is missing manifest-v1\.json/);
+    expect(selectAirspaceReleases(missingManifest, 1)).toEqual({ selected: [missingManifest[1]], skippedLegacy: ['airspace-2026-12-14-2'] });
+    expect(() => selectAirspaceReleases(missingManifest.slice(0, 1), 1)).toThrow(/airspace-2026-12-14-2 is missing manifest-v1\.json/);
   });
 });
 
@@ -398,7 +399,7 @@ describe('fetchAirspaceReleases', () => {
     expect(result.stagedTags).toEqual(['airspace-2026-11-15-2']);
     expect(downloaded).not.toContain('airspace-2026-11-10-1/tiles-v1.tgz');
     expect(result.warnings).toEqual([
-      'Skipping unverified legacy airspace release airspace-2026-11-10-1 without manifest-v1.json',
+      'Skipping unverified airspace release airspace-2026-11-10-1 without manifest-v1.json',
       'Airspace airspace-2026-11-15-2 is 29 days old'
     ]);
   });
@@ -466,6 +467,44 @@ describe('fetchAirspaceReleases', () => {
   });
 });
 
+describe('fetchAirspaceReleases fallback', () => {
+  it('serves the previous release with a warning when the newest fails verification', async () => {
+    const destRoot = await makeTempDir();
+    const { client } = await buildFixtureClient([
+      { tag: 'airspace-2026-11-30-1', publishedAt: '2026-11-30T05:00:00Z', format: 1, date: '2026-11-30', sourceRevision: SHA_A, tileKeys: [1] },
+      { tag: 'airspace-2026-12-07-2', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [10, 20] },
+      { tag: 'airspace-2026-12-14-3', publishedAt: '2026-12-14T05:00:00Z', format: 1, date: '2026-12-14', sourceRevision: SHA_B, tileKeys: [10, 20, 30], tamperArchive: true }
+    ]);
+
+    const result = await fetchAirspaceReleases({ repo: 'avlayers/av-layers', destRoot, format: 1, nowMs: Date.parse('2026-12-15T00:00:00Z'), client });
+
+    expect(result.stagedTags).toEqual(['airspace-2026-12-07-2', 'airspace-2026-11-30-1']);
+    expect(result.warnings).toEqual([expect.stringMatching(/^Skipping airspace release airspace-2026-12-14-3: .*digest mismatch/)]);
+    expect(existsSync(join(destRoot, 'airspace-2026-12-14-3'))).toBe(false);
+  });
+
+  it('replaces a secondary that fails download with the next older release', async () => {
+    const destRoot = await makeTempDir();
+    const { client } = await buildFixtureClient([
+      { tag: 'airspace-2026-11-30-1', publishedAt: '2026-11-30T05:00:00Z', format: 1, date: '2026-11-30', sourceRevision: SHA_A, tileKeys: [1] },
+      { tag: 'airspace-2026-12-07-2', publishedAt: '2026-12-07T05:00:00Z', format: 1, date: '2026-12-07', sourceRevision: SHA_A, tileKeys: [10, 20] },
+      { tag: 'airspace-2026-12-14-3', publishedAt: '2026-12-14T05:00:00Z', format: 1, date: '2026-12-14', sourceRevision: SHA_B, tileKeys: [10, 20, 30] }
+    ]);
+    const flaky: ReleaseClient = {
+      ...client,
+      async downloadAsset(repo, tag, assetName, outPath) {
+        if (tag === 'airspace-2026-12-07-2') throw new Error('HTTP 502');
+        await client.downloadAsset(repo, tag, assetName, outPath);
+      }
+    };
+
+    const result = await fetchAirspaceReleases({ repo: 'avlayers/av-layers', destRoot, format: 1, nowMs: Date.parse('2026-12-15T00:00:00Z'), client: flaky });
+
+    expect(result.stagedTags).toEqual(['airspace-2026-12-14-3', 'airspace-2026-11-30-1']);
+    expect(result.warnings).toEqual(['Skipping airspace release airspace-2026-12-07-2: HTTP 502']);
+  });
+});
+
 describe('checkAirspaceReleases and check CLI', () => {
   it('passes without downloading assets when a published non-draft release matches TILE_FORMAT with its manifest', async () => {
     const downloadAsset = vi.fn<ReleaseClient['downloadAsset']>();
@@ -490,7 +529,7 @@ describe('checkAirspaceReleases and check CLI', () => {
       primaryTag: 'airspace-2026-12-14-3',
       selectedTags: ['airspace-2026-12-14-3'],
       skippedLegacy: ['airspace-2026-12-07-2'],
-      warnings: [`Skipping unverified legacy airspace release airspace-2026-12-07-2 without ${manifest}`]
+      warnings: [`Skipping unverified airspace release airspace-2026-12-07-2 without ${manifest}`]
     });
     expect(downloadAsset).not.toHaveBeenCalled();
     expect(extractArchive).not.toHaveBeenCalled();
@@ -498,7 +537,7 @@ describe('checkAirspaceReleases and check CLI', () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       await runCli(['check', '--repo', 'avlayers/av-layers'], client);
-      expect(logSpy).toHaveBeenCalledWith(`::warning::Skipping unverified legacy airspace release airspace-2026-12-07-2 without ${manifest}`);
+      expect(logSpy).toHaveBeenCalledWith(`::warning::Skipping unverified airspace release airspace-2026-12-07-2 without ${manifest}`);
       expect(logSpy).toHaveBeenCalledWith(`Airspace release check passed: airspace-2026-12-14-3`);
     } finally {
       logSpy.mockRestore();
@@ -534,7 +573,7 @@ describe('checkAirspaceReleases and check CLI', () => {
     ).rejects.toThrow(new RegExp(`No published airspace release found for tile format v${nextFormat} \\(published formats: v${TILE_FORMAT}\\)`));
   });
 
-  it('fails closed when the newest matching published release lacks its manifest', async () => {
+  it('passes on the newest release with its manifest and warns about a newer one without', async () => {
     const archive = archiveAssetName(TILE_FORMAT);
     const manifest = manifestAssetName(TILE_FORMAT);
     const client: ReleaseClient = {
@@ -548,9 +587,10 @@ describe('checkAirspaceReleases and check CLI', () => {
       async extractArchive() { throw new Error('extractArchive must not be called by check'); }
     };
 
-    await expect(runCli(['check', '--repo', 'avlayers/av-layers'], client)).rejects.toThrow(
-      new RegExp(`airspace-2026-12-14-2 is missing ${manifest.replace('.', '\\.')}`)
-    );
+    await expect(checkAirspaceReleases({ repo: 'avlayers/av-layers', client })).resolves.toMatchObject({
+      primaryTag: 'airspace-2026-12-07-1',
+      warnings: [`Skipping unverified airspace release airspace-2026-12-14-2 without ${manifest}`]
+    });
   });
 
   it('rejects invalid --format values in check CLI', async () => {

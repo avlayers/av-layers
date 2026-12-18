@@ -190,6 +190,10 @@ Deploy sequence ([operations.ts](../scripts/operations.ts)):
    before rolling back the Worker; if Pages recovery is ambiguous or fails,
    leaves the compatible Worker in place.
 
+A failed production deploy opens the issue `fix(ci): main deploy failing`,
+assigned to the pusher; later failures comment on it and the next green
+production deploy closes it.
+
 Manual early withdrawal of a build also requires purging its tile path from
 [Workers Cache](https://developers.cloudflare.com/workers/cache/purge/).
 
@@ -258,8 +262,10 @@ Publishing a release triggers [deploy.yml](../.github/workflows/deploy.yml),
 which verifies SHA-256 and tile counts against `manifest-v<format>.json`
 ([airspace-release.ts](../scripts/airspace-release.ts)), serves the two newest
 releases matching `TILE_FORMAT` at `/airspace/<tag>/`, and builds with
-`VITE_AIRSPACE=<newest>`. Deploy fails closed on missing/mismatched manifests
-and warns past 21 days. Publish a release built in the new `TILE_FORMAT` before
+`VITE_AIRSPACE=<newest>`. A release without its manifest, or one that fails
+download or verification, is skipped with a warning and the next older release
+serves instead; deploy fails only when no release in `TILE_FORMAT` passes, and
+warns past 21 days. Publish a release built in the new `TILE_FORMAT` before
 deploying a format bump. See
 [airspace README](../apps/preview/src/features/airspace/README.md).
 

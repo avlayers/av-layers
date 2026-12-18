@@ -50,3 +50,37 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm operations deploy
+  # One open issue tracks a failing production deploy: opened (assigned to the pusher) on the first failure, commented on each
+  # further one, and closed by the next green deploy. GitHub notifies the assignee and repository watchers.
+  alert:
+    needs: [verify, deploy]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (inputs.environment || 'production') == 'production' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FAILED: ${{ contains(needs.*.result, 'failure') }}
+      SUCCEEDED: ${{ needs.verify.result == 'success' && needs.deploy.result == 'success' }}
+      ACTOR: ${{ github.actor }}
+      ALERT_TITLE: 'fix(ci): main deploy failing'
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the deploy-failure issue
+        run: |
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '[.[] | select(.title == env.ALERT_TITLE and .pull_request == null)][0].number // empty' || true)
+          if [ "$FAILED" = true ]; then
+            body="Deploy of \`$GITHUB_SHA\` failed: $RUN_URL"
+            if [ -n "$open" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" --silent
+            else
+              number=$(gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$ALERT_TITLE" \
+                -f body="$body. Closes on the next green main deploy." --jq .number)
+              gh api "repos/$GITHUB_REPOSITORY/issues/$number/assignees" -f "assignees[]=$ACTOR" --silent || true
+            fi
+          elif [ "$SUCCEEDED" = true ] && [ -n "$open" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="Deployed \`$GITHUB_SHA\`: $RUN_URL" --silent
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f state=closed -f state_reason=completed --silent
+          fi

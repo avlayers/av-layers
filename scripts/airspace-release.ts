@@ -211,7 +211,8 @@ function releaseFormat(release: GitHubRelease, requested?: number, allowLegacyFa
 
 /**
  * Selects up to `limit` newest published `airspace-*` releases.
- * Fails closed when no release matches `format ?? TILE_FORMAT` or when the primary release lacks its manifest.
+ * The primary is the newest release in `format ?? TILE_FORMAT` with its manifest; newer ones without it are skipped.
+ * Fails closed when no release in that format has its manifest.
  * Retained secondary releases (`index > 0`) may fall back to v1 when `format` is omitted so open tabs keep working.
  * Older pre-manifest secondary releases are skipped so verified deploys stay green while never serving unverified tiles.
  */
@@ -224,9 +225,11 @@ export function selectAirspaceReleases(
   const publishedAirspace = releases
     .filter(release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name))
     .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.tag_name.localeCompare(a.tag_name));
+  const hasManifest = (release: GitHubRelease, version: number): boolean =>
+    release.assets.some(asset => asset.name === manifestAssetName(version));
 
-  const primary = publishedAirspace.find(release => releaseFormat(release, primaryFormat, false) !== undefined);
-  if (!primary) {
+  const primaries = publishedAirspace.filter(release => releaseFormat(release, primaryFormat, false) !== undefined);
+  if (!primaries.length) {
     const otherFormats = [...new Set(
       publishedAirspace.flatMap(release =>
         release.assets
@@ -238,26 +241,18 @@ export function selectAirspaceReleases(
     const available = otherFormats.length > 0 ? ` (published formats: ${otherFormats.map(value => `v${value}`).join(', ')})` : '';
     throw new Error(`No published airspace release found for tile format v${primaryFormat}${available}`);
   }
+  const primary = primaries.find(release => hasManifest(release, primaryFormat));
+  if (!primary) throw new Error(`Airspace release ${primaries[0]!.tag_name} is missing ${manifestAssetName(primaryFormat)}`);
+  const unverified = primaries.slice(0, primaries.indexOf(primary));
 
   const secondaryCandidates = publishedAirspace.filter(
-    release => release !== primary && releaseFormat(release, format, true) !== undefined
+    release => release !== primary && !unverified.includes(release) && releaseFormat(release, format, true) !== undefined
   );
-  const candidates = [primary, ...secondaryCandidates].slice(0, limit);
-
-  const selected: GitHubRelease[] = [];
-  const skippedLegacy: string[] = [];
-  for (const [index, release] of candidates.entries()) {
-    const version = index === 0 ? primaryFormat : releaseFormat(release, format, true)!;
-    const manifestName = manifestAssetName(version);
-    const hasManifest = release.assets.some(asset => asset.name === manifestName);
-    if (!hasManifest) {
-      if (index === 0) {
-        throw new Error(`Airspace release ${release.tag_name} is missing ${manifestName}`);
-      }
-      skippedLegacy.push(release.tag_name);
-      continue;
-    }
-    selected.push(release);
+  const selected: GitHubRelease[] = [primary];
+  const skippedLegacy = unverified.map(release => release.tag_name);
+  for (const release of secondaryCandidates.slice(0, limit - 1)) {
+    if (hasManifest(release, releaseFormat(release, format, true)!)) selected.push(release);
+    else skippedLegacy.push(release.tag_name);
   }
   return { selected, skippedLegacy };
 }
@@ -286,7 +281,7 @@ const ghReleaseClient: ReleaseClient = {
 
 function skippedWarning(tag: string, releases: readonly GitHubRelease[], requested?: number): string {
   const version = releaseFormat(releases.find(release => release.tag_name === tag)!, requested)!;
-  return `Skipping unverified legacy airspace release ${tag} without ${manifestAssetName(version)}`;
+  return `Skipping unverified airspace release ${tag} without ${manifestAssetName(version)}`;
 }
 
 /** Verifies that at least one published airspace release satisfies `format` and has its manifest, without downloading archives. */
@@ -309,78 +304,101 @@ export async function checkAirspaceReleases(options: CheckAirspaceOptions): Prom
   };
 }
 
-/** Downloads, digest-verifies, and stages the two newest airspace releases matching `format`. */
+/** Downloads, verifies and stages one release at `destRoot/<tag>`; throws without staging when any check fails. */
+async function stageRelease(client: ReleaseClient, repo: string, release: GitHubRelease, format: number, primary: boolean, destRoot: string): Promise<AirspaceReleaseManifest> {
+  const archiveName = archiveAssetName(format), manifestName = manifestAssetName(format);
+  const tag = release.tag_name;
+  const tagMatch = PRODUCTION_TAG_RE.exec(tag);
+  if (!tagMatch) {
+    throw new Error(`Invalid airspace release tag: ${tag}`);
+  }
+  const workDir = await mkdtemp(join(tmpdir(), 'airspace-release-'));
+  try {
+    const manifestPath = join(workDir, manifestName);
+    const archivePath = join(workDir, archiveName);
+    const stageDir = join(workDir, 'stage');
+    await mkdir(stageDir, { recursive: true });
+
+    await client.downloadAsset(repo, tag, manifestName, manifestPath);
+    const manifest = parseAirspaceManifest(await readFile(manifestPath, 'utf8'), format);
+
+    const tagDate = tagMatch[1];
+    if (tagDate !== manifest.date) {
+      throw new Error(`Airspace release ${tag} date ${tagDate} does not match manifest date ${manifest.date}`);
+    }
+
+    await client.downloadAsset(repo, tag, archiveName, archivePath);
+    const archiveBytes = await readFile(archivePath);
+    verifyArchiveDigest(archiveBytes, manifest, tag);
+
+    await client.extractArchive(archivePath, stageDir);
+    const tileKeys = parseTileKeys(await readFile(join(stageDir, 'tiles.json'), 'utf8'));
+    if (tileKeys.length !== manifest.tileCount) {
+      throw new Error(`Airspace release ${tag} tile count mismatch: manifest has ${manifest.tileCount}, tiles.json has ${tileKeys.length}`);
+    }
+    if (primary && format >= 2) {
+      await verifyPrimaryEquipmentCanary(stageDir, tileKeys, tag);
+    }
+
+    const destDir = join(destRoot, tag);
+    await rm(destDir, { recursive: true, force: true });
+    await mkdir(destRoot, { recursive: true });
+    await cp(stageDir, destDir, { recursive: true });
+    return manifest;
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Downloads, verifies, and stages the two newest airspace releases matching `format`.
+ * A release that fails download or verification is skipped with a warning and the next older one takes its place;
+ * fails closed with the first rejection when no primary-format release passes.
+ */
 export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Promise<FetchAirspaceResult> {
   const requested = options.format;
   const client = options.client ?? ghReleaseClient;
   const nowMs = options.nowMs ?? Date.now();
+  const primaryFormat = requested ?? TILE_FORMAT;
 
   const releases = await client.listReleases(options.repo);
-  const { selected, skippedLegacy } = selectAirspaceReleases(releases, requested);
-
-  const warnings: string[] = skippedLegacy.map(
-    tag => skippedWarning(tag, releases, requested)
-  );
-  const stagedTags: string[] = [];
+  const rejected = new Map<string, Error>();
   const manifests: Record<string, AirspaceReleaseManifest> = {};
-
-  const primaryFormat = requested ?? TILE_FORMAT;
-  for (const [index, release] of selected.entries()) {
-    const format = index === 0 ? primaryFormat : releaseFormat(release, requested, true)!;
-    const archiveName = archiveAssetName(format), manifestName = manifestAssetName(format);
-    const tag = release.tag_name;
-    const tagMatch = PRODUCTION_TAG_RE.exec(tag);
-    if (!tagMatch) {
-      throw new Error(`Invalid airspace release tag: ${tag}`);
-    }
-    const workDir = await mkdtemp(join(tmpdir(), 'airspace-release-'));
+  for (;;) {
+    let selection: ReturnType<typeof selectAirspaceReleases>;
     try {
-      const manifestPath = join(workDir, manifestName);
-      const archivePath = join(workDir, archiveName);
-      const stageDir = join(workDir, 'stage');
-      await mkdir(stageDir, { recursive: true });
-
-      await client.downloadAsset(options.repo, tag, manifestName, manifestPath);
-      const manifest = parseAirspaceManifest(await readFile(manifestPath, 'utf8'), format);
-
-      const tagDate = tagMatch[1];
-      if (tagDate !== manifest.date) {
-        throw new Error(`Airspace release ${tag} date ${tagDate} does not match manifest date ${manifest.date}`);
-      }
-
-      await client.downloadAsset(options.repo, tag, archiveName, archivePath);
-      const archiveBytes = await readFile(archivePath);
-      verifyArchiveDigest(archiveBytes, manifest, tag);
-
-      await client.extractArchive(archivePath, stageDir);
-      const tileKeys = parseTileKeys(await readFile(join(stageDir, 'tiles.json'), 'utf8'));
-      if (tileKeys.length !== manifest.tileCount) {
-        throw new Error(`Airspace release ${tag} tile count mismatch: manifest has ${manifest.tileCount}, tiles.json has ${tileKeys.length}`);
-      }
-      if (index === 0 && format >= 2) {
-        await verifyPrimaryEquipmentCanary(stageDir, tileKeys, tag);
-      }
-
-      const destDir = join(options.destRoot, tag);
-      await rm(destDir, { recursive: true, force: true });
-      await mkdir(options.destRoot, { recursive: true });
-      await cp(stageDir, destDir, { recursive: true });
-
-      stagedTags.push(tag);
-      manifests[tag] = manifest;
-    } finally {
-      await rm(workDir, { recursive: true, force: true });
+      selection = selectAirspaceReleases(releases.filter(release => !rejected.has(release.tag_name)), requested);
+    } catch (error) {
+      throw rejected.values().next().value ?? error;
     }
-  }
+    const { selected, skippedLegacy } = selection;
+    let complete = true;
+    for (const [index, release] of selected.entries()) {
+      const tag = release.tag_name;
+      if (manifests[tag]) continue;
+      const format = index === 0 ? primaryFormat : releaseFormat(release, requested, true)!;
+      try {
+        manifests[tag] = await stageRelease(client, options.repo, release, format, index === 0, options.destRoot);
+      } catch (error) {
+        rejected.set(tag, error instanceof Error ? error : new Error(String(error)));
+        complete = false;
+        break;
+      }
+    }
+    if (!complete) continue;
 
-  const primaryTag = stagedTags[0]!;
-  const primaryManifest = manifests[primaryTag]!;
-  const ageDays = Math.floor((nowMs - Date.parse(`${primaryManifest.date}T00:00:00Z`)) / 86_400_000);
-  if (ageDays > MAX_STALE_DAYS) {
-    warnings.push(`Airspace ${primaryTag} is ${ageDays} days old`);
+    const stagedTags = selected.map(release => release.tag_name);
+    const warnings = [
+      ...[...rejected].map(([tag, error]) => `Skipping airspace release ${tag}: ${error.message}`),
+      ...skippedLegacy.map(tag => skippedWarning(tag, releases, requested))
+    ];
+    const primaryTag = stagedTags[0]!;
+    const ageDays = Math.floor((nowMs - Date.parse(`${manifests[primaryTag]!.date}T00:00:00Z`)) / 86_400_000);
+    if (ageDays > MAX_STALE_DAYS) {
+      warnings.push(`Airspace ${primaryTag} is ${ageDays} days old`);
+    }
+    return { primaryTag, stagedTags, warnings, manifests: Object.fromEntries(stagedTags.map(tag => [tag, manifests[tag]!])) };
   }
-
-  return { primaryTag, stagedTags, warnings, manifests };
 }
 
 function parseFlags(argv: readonly string[]): Record<string, string> {
