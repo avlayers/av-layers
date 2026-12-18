@@ -121,7 +121,8 @@ let map: {
   getCanvasContainer(): { contains(node: Node): boolean };
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
-  getLayer(id: string): undefined;
+  getLayer(id: string): unknown;
+  setLayoutProperty(layerId: string, name: string, value: unknown): void;
   getSource(id: string): undefined;
   getStyle(): object;
   jumpTo(camera: { center: [number, number]; zoom: number }): void;
@@ -142,7 +143,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     zoomIn: vi.fn(), zoomOut: vi.fn(),
     getCanvasContainer: () => ({ contains: () => false }),
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
-    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
+    getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, setLayoutProperty: vi.fn(), getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
     fire(type, event = {}) { for (const handler of handlers.get(type) ?? []) handler(event as never); }
   };
@@ -1339,4 +1340,47 @@ it('forwards intent.near to wind.session.preferFrames under constrained and unco
   mocks.windPrefer.mockClear();
   timelineOptions.preview?.prefer?.([0]);
   expect(mocks.windPrefer).toHaveBeenLastCalledWith(expect.any(Array), 2);
+});
+
+it('starts the terrain fallback timer only once the first forecast is requested', async () => {
+  vi.useFakeTimers();
+  try {
+    const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    // Discovery taking longer than 3 s (e.g. Slow 4G) must not start terrain tiles ahead of forecast chunks.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+  } finally { vi.useRealTimers(); }
+});
+
+it('reveals terrain immediately when the first forecast paints or when startup forecast fails', async () => {
+  vi.useFakeTimers();
+  try {
+    const fast = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    fast.requests[0]!.resolve({ build: fast.build, frame: fast.frames[0] });
+    await vi.advanceTimersByTimeAsync(0);
+    const sel = { build: fast.build, layer: 'usable-lift-agl' as const, frame: fast.frames[0]!.id };
+    mocks.overlayState!({ ...emptyOverlay, requested: sel, displayed: sel, quality: 'overview' });
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+    const calls = (map.setLayoutProperty as ReturnType<typeof vi.fn>).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(calls);
+
+    const failed = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+    map.getLayer = () => ({});
+    failed.requests[0]!.reject(new Error('offline'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('terrain-relief', 'visibility', 'visible');
+  } finally { vi.useRealTimers(); }
 });
