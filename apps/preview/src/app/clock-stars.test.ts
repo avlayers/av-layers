@@ -98,6 +98,16 @@ it('keeps unchecked scores visible', () => {
   t.controller.abort();
 });
 
+it('passes the open point\'s storm-risk hours on, and none for a point without them', () => {
+  const t = setup({ hours: [{ id: 'h1', validMs: 0, stars: 2, storm: true }, { id: 'h2', validMs: 3_600_000, stars: 3 }] });
+  t.stars.refresh();
+  expect([...last(t.apply)!.storms!]).toEqual(['h1']);
+  t.state.hours = [{ id: 'h1', validMs: 0, stars: 2 }];
+  t.stars.refresh();
+  expect(last(t.apply)?.storms).toBeUndefined();
+  t.controller.abort();
+});
+
 it('uses the open point instead of the centre, and reads the centre when the point closes', async () => {
   const hours: PointHour[] = [{ id: 'h1', validMs: 0, stars: 1 }];
   const t = setup({ hours });

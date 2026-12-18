@@ -1,4 +1,4 @@
-import { assessHour, checkedHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
+import { assessHour, boltLevel, checkedHour, frameStepMs, timeZoneOffsetMinutesAt, zoneDateKey, type PinnedBuild, type PointHourStars, type PointSeries } from '@av/client';
 import { localTimeFromMs } from '../timeline/day-scale';
 import type { PointHour } from './point-session';
 
@@ -95,7 +95,8 @@ export function pointHoursFor(series: PointSeries, build: PinnedBuild): readonly
       stepMs: frameStepMs(build.manifest, frame),
       stars: assessed.status === 'hazard' ? 'hazard' : assessed.stars,
       unchecked: check !== 'clear',
-      ...(check === 'warning' ? { warning: true } : {})
+      ...(check === 'warning' ? { warning: true } : {}),
+      ...(assessed.status !== 'hazard' && (assessed.advisories.includes('storm-risk') || boltLevel(assessed) !== null) ? { storm: true } : {})
     };
   });
 }

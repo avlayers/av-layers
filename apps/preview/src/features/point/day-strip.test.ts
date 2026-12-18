@@ -217,3 +217,16 @@ it('maps loaded series frames into PointHour summaries with hazard and unchecked
     { id: f1!.id, validMs: Date.parse(f1!.validTime), stepMs: expect.any(Number), stars: 'hazard', unchecked: true, warning: true }
   ]);
 });
+
+it('flags a rated hour capped by storm risk or under a bolt for the Clock, and neither a clean nor a hazard hour', () => {
+  const build = fixtureBuild();
+  const frames = build.manifest.frames.slice(0, 4);
+  const at = (i: number) => ({ id: frames[i]!.id, validTime: frames[i]!.validTime, intervalStart: frames[i]!.intervalStart, intervalEnd: frames[i]!.intervalEnd });
+  const series = { frames: [
+    { ...starHour(2, 'storms', 0, { 'cape-jkg': 1259, 'storm-level': 0 }), ...at(0) },
+    { ...starHour(3, 'climb', 0, { 'storm-level': 1 }), ...at(1) },
+    { ...starHour(3, 'climb', 0, { 'cape-jkg': 100, 'storm-level': 0 }), ...at(2) },
+    { ...starHour('hazard', 'storm', 0, { 'storm-level': 3 }), ...at(3) }
+  ] } as unknown as PointSeries;
+  expect(pointHoursFor(series, build).map(hour => hour.storm ?? false)).toEqual([true, true, false, false]);
+});

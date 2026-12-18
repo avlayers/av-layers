@@ -36,7 +36,7 @@ export function createClockStars(options: ClockStarsOptions): {
   let applied: unknown[] = [], timer: ReturnType<typeof setTimeout> | null = null;
   let request: { key: string; controller: AbortController } | null = null, failed: string | null = null;
   let lastHours: readonly PointHour[] | null = null, moving = false;
-  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars> } | null = null;
+  let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars>; storms: ReadonlySet<string> } | null = null;
   let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
@@ -58,13 +58,13 @@ export function createClockStars(options: ClockStarsOptions): {
     }, () => undefined);
   }
 
-  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint): void {
+  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint, storms?: ReadonlySet<string>): void {
     const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.build()!, at) : undefined;
-    const next = [stars, state, palette.colors.join(), palette.hatch, was];
+    const next = [stars, state, palette.colors.join(), palette.hatch, was, storms];
     sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
-    options.apply(stars ? { stars, palette, state, previous: was } : null);
+    options.apply(stars ? { stars, palette, state, previous: was, ...(storms?.size && { storms }) } : null);
   }
 
   function cancel(): void {
@@ -81,11 +81,11 @@ export function createClockStars(options: ClockStarsOptions): {
       cancel();
       if (options.pointFailed?.()) { show(EMPTY, 'unavailable'); return; }
       if (pointMemo?.hours !== hours) {
-        const stars = new Map<string, PointHourStars>();
-        for (const hour of hours) stars.set(hour.id, hour.stars);
-        pointMemo = { hours, stars };
+        const stars = new Map<string, PointHourStars>(), storms = new Set<string>();
+        for (const hour of hours) { stars.set(hour.id, hour.stars); if (hour.storm) storms.add(hour.id); }
+        pointMemo = { hours, stars, storms };
       }
-      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.());
+      show(pointMemo.stars, hours.length ? 'ready' : 'loading', options.point?.(), pointMemo.storms);
       return;
     }
     const want = target();

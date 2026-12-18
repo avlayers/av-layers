@@ -38,6 +38,8 @@ export interface Clock {
 }
 export interface StarPaint {
   readonly stars: ReadonlyMap<string, PointHourStars>;
+  /** Frames of the open point whose rated hour carries a storm risk or a bolt (`PointHour.storm`). */
+  readonly storms?: ReadonlySet<string>;
   readonly palette: { readonly colors: readonly string[]; readonly hatch: string | null };
   readonly state: 'ready' | 'loading' | 'unavailable';
   /** The previous run (`build`) and its stars at the same place, beside the build `stars` come from (`now`): outlook chips mark changed days. */
