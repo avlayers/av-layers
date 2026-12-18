@@ -52,7 +52,7 @@ or an Offline-enabled route (service-worker lifecycle in
   hours of fine cells, lift/scalar pyramids, wind overviews fitting <= 64 tiles,
   native wind within 0.06° of saved launches/turnpoints).
 - **Map & points**: basemap to z13 (<= 2,500 tiles), Mapterhorn terrain to z10,
-  launches, saved point forecasts (~0.4 MB/place for 72-frame GFS), and <= 240
+  launches, saved point forecasts (~0.6 MB/place for 104-frame GFS), and <= 240
   route packs/run.
 
 Measured with `pnpm pack:size` on a 100 km box (before ~70% on-device deflate

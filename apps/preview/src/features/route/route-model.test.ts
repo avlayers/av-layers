@@ -252,7 +252,7 @@ it('leaves interior gaps and pre-run arrivals without weather', () => {
   expect(nearestFrame(frames, 5_400_000)).toBe('a');
 });
 
-describe('scheduled 3-hourly tail frames', () => {
+describe('scheduled 3-hourly tail frames (builds from before hourly maps)', () => {
   const cycle = '2026-07-10T00:00:00.000Z', cycleMs = Date.parse(cycle);
   const buildSchedule = (model: string, hourlyThrough: number, endHour: number) => {
     const manifest = { model, cycle };
@@ -293,6 +293,19 @@ describe('scheduled 3-hourly tail frames', () => {
     });
     expect(boundary).toHaveLength(37);
     expect(boundary.filter(s => s.frame !== null)).toHaveLength(37);
+  });
+
+  it('steps a build hourly once it has a frame inside the legacy tail step, and keeps legacy builds 3-hourly', () => {
+    const frame = (h: number) => {
+      const validTime = new Date(cycleMs + h * HOUR).toISOString();
+      return { validTime, intervalStart: new Date(cycleMs + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    };
+    const hourly = { model: 'gfs', cycle, frames: Array.from({ length: 72 }, (_, i) => frame(i + 1)) };
+    const legacy = { model: 'gfs', cycle, frames: [...Array.from({ length: 24 }, (_, i) => frame(i + 1)), frame(27), frame(30)] };
+    expect(frameStepMs(hourly, frame(30))).toBe(HOUR);
+    expect(frameStepMs(hourly, frame(75))).toBe(3 * HOUR);
+    expect(frameStepMs(legacy, frame(30))).toBe(3 * HOUR);
+    expect(frameStepMs({ ...hourly, model: 'icon' }, frame(60))).toBe(HOUR);
   });
 
   it('still rejects genuine missing-frame gaps in a 3-hourly tail and honours frame intervals', () => {

@@ -50,7 +50,7 @@
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": 6,
-        "window": {"hourlyThrough": 24, "endHour": 168, "tailStepHours": 3, "mapEndHour": 72, "minHorizonHours": 48, "framesPerShard": 1, "tailFramesPerShard": 4}
+        "window": {"hourlyThrough": 72, "endHour": 168, "tailStepHours": 3, "mapEndHour": 72, "minHorizonHours": 48, "framesPerShard": 1, "tailFramesPerShard": 4}
       },
       "freshness": {"maxCycleAgeHours": 18},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 18, "minHorizonHours": 48},
@@ -224,7 +224,7 @@
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": null,
-        "window": {"hourlyThrough": 24, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 48, "framesPerShard": 1}
+        "window": {"hourlyThrough": 72, "endHour": 72, "tailStepHours": 1, "minHorizonHours": 48, "framesPerShard": 1}
       },
       "freshness": {"maxCycleAgeHours": 18},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 18, "minHorizonHours": 48},
@@ -347,7 +347,7 @@
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {"kind": "regular-latlon", "width": 105, "height": 113, "earthRadiusM": 6371229, "lon0": 166, "lat0": -34, "dx": 0.125, "dy": -0.125, "wrapLongitude": false},
-      "forecast": {"intervalHours": 1, "cycleHoursUtc": [0, 12], "expectedRunsPerDay": 2, "statisticsResetHours": null, "window": {"hourlyThrough": 48, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 42, "framesPerShard": 1}},
+      "forecast": {"intervalHours": 1, "cycleHoursUtc": [0, 12], "expectedRunsPerDay": 2, "statisticsResetHours": null, "window": {"hourlyThrough": 72, "endHour": 72, "tailStepHours": 1, "minHorizonHours": 42, "framesPerShard": 1}},
       "freshness": {"maxCycleAgeHours": 30},
       "monitoring": {"environments": ["production"], "maxCycleAgeHours": 30, "minHorizonHours": 42},
       "coverage": {
@@ -862,7 +862,7 @@
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": 1,
-        "window": {"hourlyThrough": 24, "endHour": 48, "tailStepHours": 3, "minHorizonHours": 36, "framesPerShard": 1}
+        "window": {"hourlyThrough": 48, "endHour": 48, "tailStepHours": 1, "minHorizonHours": 36, "framesPerShard": 1}
       },
       "freshness": {"maxCycleAgeHours": 12},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 12, "minHorizonHours": 36},

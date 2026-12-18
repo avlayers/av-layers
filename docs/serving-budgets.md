@@ -37,7 +37,7 @@ apply across all grids touched by a request.
   `/route-pack` response cache.
 - **Profile paging** ([point-products.ts](../packages/contracts/src/point-products.ts)):
   JSON responses cap at 1 MiB. The point loader pages via `maxProfileFrames`
-  (1 scalar group, <= 6 profile groups/page; GFS's 72 frames span 9 pages).
+  (1 scalar group, <= 6 profile groups/page; GFS's 104 frames span 14 pages).
   [smoke-api.ts](../scripts/smoke-api.ts) pages 62 + 10;
   [monitor-health.ts](../scripts/monitor-health.ts) records first-page TTFB.
   Publication compacts scalar hours in
