@@ -576,7 +576,7 @@ export class WindDataSource {
       this.options.onDetailPlan(tiles ? WIND_FRAME_LIMIT + tiles.winds.length * windBytes + tiles.fines.length * fineBytes : null);
     }
     const narrow = admits(winds, fines) ? null : coreTiles();
-    if (narrow && admits(narrow.winds, narrow.fines)) { box = core!; winds = narrow.winds; fines = narrow.fines; coreNarrowed = true; }
+    if (narrow && validExtent(core) && admits(narrow.winds, narrow.fines)) { box = core; winds = narrow.winds; fines = narrow.fines; coreNarrowed = true; }
     if ((!overviewOnly || !descriptor.overview?.length) && winds && fines && admits(winds, fines)) {
       const detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
       this.horizonResources = { root, tasks: detailTasks };

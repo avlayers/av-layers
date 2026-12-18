@@ -416,7 +416,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   /** A window narrower than the run gives back the ready hours a scrub left behind, so new ones fit at detail. */
   function pruneOutside(frames: readonly string[]): void {
     const s = state();
-    if (constrainedNetwork() || !s.build || frames.length >= renderedFrames(s.build.manifest).length) return;
+    // A scrub step runs before the app re-aims its intent: prune only against an intent led by the shown hour.
+    if (constrainedNetwork() || !s.build || preferred[0] !== s.selectedFrame || frames.length >= renderedFrames(s.build.manifest).length) return;
     const kept = new Set(frames);
     if (s.selectedFrame) kept.add(s.selectedFrame);
     for (const [frame, job] of [...jobs]) if (job.status === 'ready' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
@@ -565,7 +566,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       ...(import.meta.env.DEV && windBench && { onDecode: windBench.decode }),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
       // Save-Data and 2G keep the whole run as the horizon so detail stays off; otherwise it is the hours warmed.
-      horizon: () => Math.max(1, constrainedNetwork() || target !== state().build ? renderedFrames(target.manifest).length : allowedFrames().length),
+      horizon: () => { const total = renderedFrames(target.manifest).length; return Math.max(1, constrainedNetwork() || target !== state().build ? total : horizonLimit(total)); },
       ...(plans && { onDetailPlan: (bytes: number | null) => { if (target === state().build) detailFrameBytes = bytes; } }),
       overviewForHorizon: true, coalesceSpans: true
     });

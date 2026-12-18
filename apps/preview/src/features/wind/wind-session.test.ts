@@ -733,6 +733,22 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(wind.sources.every(source => source.admittedHorizon === intent.frames.length)).toBe(true);
   });
 
+  it('keeps the off-Wi-Fi window warm through a scrub step before the intent follows it', async () => {
+    stubConnection({ saveData: false, effectiveType: '4g', type: 'cellular' });
+    const test = harness(5, 40);
+    const ids = test.framesA.map(frame => frame.id);
+    const intent = frameIntent(ids, ids[10]!, 1, [ids[34]!], false, true);
+    test.setFrame(ids[10]!);
+    test.session.preferFrames(intent.frames, intent.near);
+    await ready(test);
+    await until(() => expect(test.session.preparation).toMatchObject({ promised: intent.frames.length, ready: intent.frames.length }));
+    test.setFrame(ids[11]!);
+    test.setDisplayed({ build: test.buildA, frame: ids[11]! });
+    test.session.update();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    for (const frame of intent.frames) expect(test.session.ready.has(frame)).toBe(true);
+  });
+
   it('warms all 40 frames on 4G and aborts or resumes background speculation when navigator.connection changes', async () => {
     const connection = stubConnection({ saveData: false, effectiveType: '4g' });
     const test = harness(5, 40);
