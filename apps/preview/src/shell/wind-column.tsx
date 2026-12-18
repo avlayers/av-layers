@@ -10,25 +10,23 @@ import type { PreviewStore } from '../stores/app-store';
 import { Glyph } from '../ui/glyphs';
 
 /**
- * AGL | MSL, beside the ladder whose heights it counts: the Dry top Field and the wind's rungs read above the ground or above
- * sea level. Both stay in view with the one in use filled; where neither reads a height it is dimmed and a press says why.
+ * AGL or MSL, in the column above the wind switch: the ladder's rungs and the Dry top Field read in it. It names the reference in use
+ * and a tap swaps it, so nothing of it lies over the map where a pan starts. Where neither reads a height it is dimmed and a tap says why.
  */
 function Reference({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, wind = store.view.wind.value;
   const off = referenceOff(intent.customLayer, intent.windVisible && wind.supported, typeof intent.windHeight === 'number');
-  const reference = off !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference;
+  const reference = off !== null && intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference, next = reference === 'agl' ? 'msl' : 'agl';
   const drawn = store.view.overlay.value.displayed?.layer ?? null;
-  const prepareLift = (next: 'agl' | 'msl') => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
+  const prepareLift = () => { if (!off && drawn !== null && isLiftLayer(drawn)) commands.prepareLayer(liftLayerFor(next)); };
+  const label = `${reference.toUpperCase()}, ${reference === 'agl' ? 'above ground level' : 'above mean sea level'}`;
   return (
-    <div class="sh-ref" role="group" aria-label="Altitude reference">
-      {off ? <span id="reference-off" class="sr-only">{off}</span> : null}
-      {(['agl', 'msl'] as const).map(next => (
-        <button key={next} type="button" aria-pressed={reference === next} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
-          disabled={controlsDisabled(store.view.forecast.value)} title={off ?? (next === 'agl' ? 'Above ground level (A)' : 'Above mean sea level (A)')}
-          onPointerEnter={() => prepareLift(next)} onPointerDown={() => prepareLift(next)}
-          onClick={() => { if (off) commands.hint(off); else if (reference !== next) commands.selectReference(next); }}>{next.toUpperCase()}</button>
-      ))}
-    </div>
+    <button type="button" class="sh-ref" aria-label={label} aria-disabled={off ? 'true' : undefined} aria-describedby={off ? 'reference-off' : undefined}
+      aria-keyshortcuts="A" disabled={controlsDisabled(store.view.forecast.value)} title={off ?? `${label} (A)`}
+      onPointerEnter={prepareLift} onPointerDown={prepareLift}
+      onClick={() => { if (off) commands.hint(off); else commands.selectReference(next); }}>
+      <span aria-hidden="true">{reference.toUpperCase()}</span>{off ? <span id="reference-off" class="sr-only">{off}</span> : null}
+    </button>
   );
 }
 
@@ -36,8 +34,8 @@ function Reference({ store, commands }: { store: PreviewStore; commands: Preview
 const DRAG_PX = 10;
 
 /**
- * The wind's own control, at the right thumb: TOL (top of lift), the height ladder with the model's stops, SFC (the ground), and the
- * wind switch at its foot, with AGL | MSL beside it. One tap reaches each of the three heights a pilot checks; a drag runs the
+ * The wind's own control, at the right thumb: TOL (top of lift), the height ladder with the model's stops, SFC (the ground), the
+ * reference its heights read in, and the wind switch at its foot. One tap reaches each of the three heights a pilot checks; a drag runs the
  * ladder between. The pill names the height in use; the map's reticle and hover readout give the wind there.
  */
 export function WindColumn({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -50,7 +48,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
   // What a screen's fold leaves without height takes no focus and no keys.
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
-    const parts = [...root.current!.querySelectorAll<HTMLElement>('.sh-wind-end, .sh-wind-more, .sh-wind-track')];
+    const parts = [...root.current!.querySelectorAll<HTMLElement>('.sh-wind-end, .sh-wind-more, .sh-wind-track, .sh-ref')];
     const sync = () => { for (const part of parts) part.inert = part.offsetHeight === 0; };
     const observer = new ResizeObserver(sync);
     for (const part of parts) observer.observe(part);
@@ -116,7 +114,6 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
         title={status || `Wind height: ${name}`} aria-label={`Wind height: ${name}${status ? `, ${status}` : ''}`}>
         {typeof height === 'number' ? <><b>{windStopLabel(height, units)}</b><span>{unit} {refLabel}</span></> : null}
       </output>
-      <Reference store={store} commands={commands} />
       <div class="sh-wind-col">
         <button type="button" class="sh-wind-end" aria-pressed={height === 'lift'} aria-label="Wind at top of lift" title="Top of lift" disabled={disabled} onClick={() => { set('lift'); setOpen(false); }}><span>TOL</span></button>
         <button type="button" class="sh-wind-more" aria-label="Wind heights" title="Wind heights" aria-expanded={open} disabled={disabled}
@@ -156,6 +153,7 @@ export function WindColumn({ store, commands }: { store: PreviewStore; commands:
           {index >= 0 ? <i class="sh-wind-thumb" style={{ '--at': at(index) }} aria-hidden="true" /> : null}
         </div>
         <button type="button" class="sh-wind-end" aria-pressed={height === 'surface'} aria-label="Wind at the surface" title="Surface" disabled={disabled} onClick={() => { set('surface'); setOpen(false); }}><span>SFC</span></button>
+        <Reference store={store} commands={commands} />
         <button id={channel.id} type="button" class="sh-wind-switch" aria-pressed={on} aria-busy={on && wind.status === 'loading' || undefined}
           data-status={failing ? wind.status : undefined}
           aria-disabled={wind.supported ? undefined : 'true'} aria-label={`${channel.title}${wind.supported ? '' : `: ${NO_WIND}`}`}

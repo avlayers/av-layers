@@ -51,7 +51,7 @@ const HELP_GROUPS: readonly { readonly title: string; readonly rows: readonly He
     { mark: 'TOL', name: 'Top of lift' },
     { mark: 'SFC', name: 'Surface' },
     channel('wind'),
-    { mark: 'AGL', name: 'AGL | MSL', keys: 'A' }
+    { mark: 'AGL', name: 'AGL or MSL', keys: 'A' }
   ] },
   { title: 'Time', rows: [
     { glyph: 'day', name: 'Hour', keys: '← / →', keyed: true, always: true },
