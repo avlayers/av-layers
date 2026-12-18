@@ -41,9 +41,6 @@
   .point-card .ceiling-terrain[open] > summary { background: var(--av-accent); }
   .point-card .ceiling-terrain > summary .glyph { width: 18px; height: 11px; }
   .point-card .point-settings.point-info-tip { grid-column: 4; margin-left: 8px; }
-  .point-card .point-info-trigger { position: relative; min-width: 30px; height: 30px; background: var(--av-surface-hover); box-shadow: none; line-height: 30px; }
-  .point-card .point-info-trigger:hover { background: var(--av-surface-track); }
-  .point-card .point-settings[open] > .point-info-trigger { background: var(--av-accent); color: var(--av-accent-on); }
   .point-card .point-card-save { grid-column: 5; }
   .point-card .point-card-full { grid-column: 6; }
   .point-card .point-card-close { grid-column: 7; }
@@ -289,36 +286,34 @@
   .model-compare-status { color: var(--av-text-muted); }
   .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 0.66rem; line-height: 1.35; }
   .point-info-trigger {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 26px;
+    min-width: 30px;
+    height: 30px;
     padding: 0 8px;
     border-radius: var(--av-radius-pill);
-    background: var(--av-surface);
-    box-shadow: var(--av-shadow-raised), inset 0 0 0 1px var(--av-border);
+    background: var(--av-surface-hover);
     color: var(--av-text-muted);
     font-size: 0.69rem;
     font-weight: 600;
-    line-height: 26px;
+    line-height: 30px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;
     transition: background 0.12s ease, color 0.12s ease;
   }
-  .point-info-trigger:hover,
-  .point-settings[open] > .point-info-trigger {
-    background: var(--av-surface-hover);
-    color: var(--av-text-strong);
-  }
+  .point-info-trigger:hover { background: var(--av-surface-track); color: var(--av-text-strong); }
+  .point-settings[open] > .point-info-trigger { background: var(--av-accent); color: var(--av-accent-on); }
+  .point-settings:not([open]) .point-info-model { color: var(--av-text); }
+  .point-info-coords:not(:empty) + .point-info-model { padding-left: 6px; border-left: 1px solid var(--av-border); }
   .point-info-glyph {
     font-size: 0.81rem;
     opacity: 0.85;
   }
   .point-settings-body {
-    top: calc(100% + 6px);
-    right: 0;
     width: min(252px, calc(100vw - 28px));
     max-height: min(320px, 46dvh);
     padding: 9px 10px;
@@ -352,8 +347,11 @@
     .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
     .point-settings-body { width: min(252px, 100vw - 92px); }
     /* The place keeps the room the head's buttons leave, and none on the narrowest phones. */
-    .point-info-trigger { padding: 0 6px; }
-    .point-info-trigger .point-info-coords { max-width: min(100vw - 308px, max(0px, (100vw - 352px) * 1000)); overflow: hidden; text-overflow: ellipsis; }
+    .point-info-trigger { padding: 0 6px; max-width: 100%; box-sizing: border-box; }
+    .point-info-trigger:not(:has(.point-info-model)) .point-info-coords { max-width: min(100vw - 308px, max(0px, (100vw - 352px) * 1000)); }
+    .point-info-coords { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .point-card .point-settings:has(.point-info-model) { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: 100%; margin: 4px 0 0; }
+    .point-settings:has(.point-info-model) > .point-settings-body { top: 70px; }
   }
   /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
   @media (max-width: 400px) {

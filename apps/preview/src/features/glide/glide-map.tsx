@@ -6,7 +6,7 @@ import { lonNear } from '../map/mercator';
 import { rainCuffBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { contourLines } from '../sky/contours';
 import type { GlideTerrain } from './glide-terrain';
-import type { footprint, trace } from './glide-view';
+import type { footprint, GlideFlight } from './glide-view';
 import { formatClearance } from './glide-scale';
 
 const fill = 'glide-area', edge = 'glide-edge', line = 'glide-line', casing = 'glide-casing';
@@ -158,7 +158,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
         if (map.getLayer(edge)) map.setLayoutProperty(edge, 'visibility', 'visible');
       }, 120);
     },
-    inspect(at: GeoPoint | null, flight: ReturnType<typeof trace>, units: UnitSystem, missing: string, minArrival: number, cached?: number | null) {
+    inspect(at: GeoPoint | null, flight: GlideFlight | null, units: UnitSystem, missing: string, minArrival: number, cached?: number | null) {
       firstStep = flight?.path[1]?.xy;
       direction.hidden = !firstStep;
       arrival = at;

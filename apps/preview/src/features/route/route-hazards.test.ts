@@ -58,7 +58,7 @@ function hourlyBuild(model: 'gfs' | 'icon-eu', hours: readonly number[]) {
 }
 
 describe('route-hazards (#863)', () => {
-  it('intersects trailing rain intervals on a 20-minute flight from f013 without false-warning on pre-flight rain', () => {
+  it('intersects trailing rain intervals on a 20-minute flight from f013, keeping an interval ending at takeoff', () => {
     const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
     const speedMps = 20 / 3.6;
@@ -80,13 +80,20 @@ describe('route-hazards (#863)', () => {
     expect(wetNextSpans[0]!.startM).toBeCloseTo(0, 3);
     expect(wetNextSpans[0]!.endM).toBeCloseTo(length, 1);
 
-    // 2. Reversed: 2 mm/h rain in f013 (12, 13] ended before takeoff; f014 (13, 14] is dry -> no false warning.
+    // 2. Reversed: 2 mm/h rain in f013 (12, 13] ends exactly at takeoff (13:00); kept as a takeoff hazard span (#1079).
     const wetPriorValues = traversal.samples.map(s =>
       s.frame === 'f013' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue()
     );
-    expect(collectHazardSpans(traversal, wetPriorValues)).toEqual([]);
+    expect(collectHazardSpans(traversal, wetPriorValues)).toEqual([{ startM: 0, endM: 0, hazard: 'rain' }]);
 
-    // 3. Instantaneous wind hazard on f013 still applies via snapshot selection.
+    // 3. Departing 5 minutes after f013 ended (13:05): f013 (12, 13] ended before takeoff -> no false warning.
+    const laterTraversal = traverseRouteHazardCells(build, route, { startMs: startMs + 5 * 60_000, speedMps, frames: routeFrames });
+    const laterPriorValues = laterTraversal.samples.map(s =>
+      s.frame === 'f013' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue()
+    );
+    expect(collectHazardSpans(laterTraversal, laterPriorValues)).toEqual([]);
+
+    // 4. Instantaneous wind hazard on f013 still applies via snapshot selection.
     const windNowValues = traversal.samples.map(s =>
       s.frame === 'f013' ? sampleValue({ hazard: 'wind-aloft' }) : sampleValue()
     );
@@ -95,7 +102,7 @@ describe('route-hazards (#863)', () => {
     expect(windNowSpans[0]!.hazard).toBe('wind-aloft');
   });
 
-  it('intersects trailing max-gust intervals on models with interval-maximum gusts', () => {
+  it('intersects trailing max-gust intervals on models with interval-maximum gusts, keeping gusts ending at takeoff', () => {
     const { build, routeFrames } = hourlyBuild('icon-eu', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
     const speedMps = 20 / 3.6;
@@ -109,11 +116,18 @@ describe('route-hazards (#863)', () => {
     );
     expect(collectHazardSpans(traversal, gustNext).some(s => s.hazard === 'gusts')).toBe(true);
 
-    // Gust hazard only in f013 trailing interval (12, 13] before takeoff does not false-warn.
+    // Gust hazard in f013 trailing interval (12, 13] ending at takeoff (13:00) is kept (#1079).
     const gustPrior = traversal.samples.map(s =>
       s.frame === 'f013' ? sampleValue({ hazard: 'gusts' }) : sampleValue()
     );
-    expect(collectHazardSpans(traversal, gustPrior)).toEqual([]);
+    expect(collectHazardSpans(traversal, gustPrior)).toEqual([{ startM: 0, endM: 0, hazard: 'gusts' }]);
+
+    // Gust hazard in f013 (12, 13] on a 13:05 departure ended before takeoff -> no false warning.
+    const laterTraversal = traverseRouteHazardCells(build, route, { startMs: startMs + 5 * 60_000, speedMps, frames: routeFrames });
+    const laterGustPrior = laterTraversal.samples.map(s =>
+      s.frame === 'f013' ? sampleValue({ hazard: 'gusts' }) : sampleValue()
+    );
+    expect(collectHazardSpans(laterTraversal, laterGustPrior)).toEqual([]);
   });
 
   it('splits at speed-change boundaries first so an 8 km/h -> 18 km/h flight places the storm at 4.000 km', async () => {
@@ -178,7 +192,7 @@ describe('route-hazards (#863)', () => {
     expect(causalSpans[0]!.endM).toBeCloseTo(length, 1);
   });
 
-  it('reconciles pre-flight vs in-flight trailing hazards end-to-end through readFlight, verdict, hazardRuns, applyHazardSpans, and flightScore', async () => {
+  it('reconciles trailing hazards ending at takeoff vs in-flight end-to-end through readFlight, verdict, hazardRuns, applyHazardSpans, and flightScore', async () => {
     const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
     const speedMps = 20 / 3.6;
@@ -188,7 +202,7 @@ describe('route-hazards (#863)', () => {
     const plan = planFlight(build, route, routeFrames, startMs, speedMps);
     const signal = new AbortController().signal;
 
-    // 1. Pre-flight rain only in f013 (12, 13], dry in f014 (13, 14] -> no false warning anywhere downstream.
+    // 1. Rain in f013 (12, 13] ends at takeoff (13:00), dry in f014 (13, 14] -> appears in route summary and takeoff sample (#1079).
     const priorForecast = new RouteForecast({ routePack: vi.fn() });
     vi.spyOn(priorForecast, 'read').mockImplementation(async (_, samples) => samples.map(s =>
       s.frame === 'f013'
@@ -196,17 +210,21 @@ describe('route-hazards (#863)', () => {
         : sampleValue()
     ));
     const priorFlight = await readFlight(priorForecast, build, route, plan, signal, new Set());
-    expect(priorFlight.hazardSpans).toEqual([]);
+    expect(priorFlight.hazardSpans).toEqual([{ startM: 0, endM: 0, hazard: 'rain' }]);
     const priorGround = clearedGround(flatLine, priorFlight.samples.map(s => s.atM));
     const priorVerdict = verdict(
       priorFlight.samples, priorFlight.values, priorGround,
       legWinds(route, priorFlight.samples, priorFlight.values), length, speedMps,
       crux(flatLine, priorFlight.samples, priorFlight.values), priorFlight.hazardSpans
     );
-    expect(priorVerdict.kind).toBe('ceiling');
-    expect(hazardRuns(priorFlight.samples, priorFlight.values, length, priorFlight.hazardSpans)).toEqual([]);
-    expect(applyHazardSpans(priorFlight.samples, priorFlight.values, length, priorFlight.hazardSpans).every(v => v?.hazard === null)).toBe(true);
-    expect(flightScore(flatLine, priorFlight, speedMps).chip).toEqual({ condition: 'good', hazard: false });
+    expect(priorVerdict).toEqual({ kind: 'hazard', factor: 'rain' });
+    expect(hazardRuns(priorFlight.samples, priorFlight.values, length, priorFlight.hazardSpans)).toEqual([[0, 0]]);
+    const priorApplied = applyHazardSpans(priorFlight.samples, priorFlight.values, length, priorFlight.hazardSpans);
+    expect(priorApplied[0]?.hazard).toBe('rain');
+    expect(priorApplied.slice(1).every(v => v?.hazard === null)).toBe(true);
+    const priorScore = flightScore(flatLine, priorFlight, speedMps);
+    expect(priorScore.shown).toEqual({ kind: 'hazard', factor: 'rain' });
+    expect(priorScore.chip).toEqual({ condition: 'hazard', hazard: true });
 
     // 2. Dry f013, 2 mm/h rain in f014 (13, 14] -> full hazard across verdict, hazardRuns, applyHazardSpans, and flightScore.
     const nextForecast = new RouteForecast({ routePack: vi.fn() });
@@ -223,7 +241,7 @@ describe('route-hazards (#863)', () => {
     expect(hazardRuns(nextFlight.samples, nextFlight.values, length, nextFlight.hazardSpans).length).toBeGreaterThan(0);
     expect(applyHazardSpans(nextFlight.samples, nextFlight.values, length, nextFlight.hazardSpans).every(v => v?.hazard === 'rain')).toBe(true);
 
-    // 3. ICON-EU pre-flight gusts in f013 (12, 13], calm f014 -> no false warning end-to-end.
+    // 3. ICON-EU gusts in f013 (12, 13] ending at takeoff (13:00), calm f014 -> appears in route summary (#1079).
     const icon = hourlyBuild('icon-eu', [12, 13, 14, 15]);
     const iconPlan = planFlight(icon.build, route, icon.routeFrames, icon.routeFrames.find(f => f.id === 'f013')!.validMs, speedMps);
     const iconForecast = new RouteForecast({ routePack: vi.fn() });
@@ -231,7 +249,15 @@ describe('route-hazards (#863)', () => {
       s.frame === 'f013' ? sampleValue({ hazard: 'gusts', weatherCap: 'gusts' }) : sampleValue()
     ));
     const iconFlight = await readFlight(iconForecast, icon.build, route, iconPlan, signal, new Set());
-    expect(flightScore(flatLine, iconFlight, speedMps).chip).toEqual({ condition: 'good', hazard: false });
+    const iconScore = flightScore(flatLine, iconFlight, speedMps);
+    expect(iconScore.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
+    expect(iconScore.chip).toEqual({ condition: 'hazard', hazard: true });
+
+    // 4. Departing 5 minutes after f013 ended (13:05): rain in f013 (12, 13] ended before takeoff -> no false warning.
+    const laterPlan = planFlight(build, route, routeFrames, startMs + 5 * 60_000, speedMps);
+    const laterFlight = await readFlight(priorForecast, build, route, laterPlan, signal, new Set());
+    expect(laterFlight.hazardSpans).toEqual([]);
+    expect(flightScore(flatLine, laterFlight, speedMps).chip).toEqual({ condition: 'good', hazard: false });
   });
 
   it('retains trailing checks on the reached prefix when traversal truncates at maxCells', () => {
@@ -265,7 +291,7 @@ describe('route-hazards (#863)', () => {
     }
   });
 
-  it('does not match pre-flight trailing interval (12, 13] on a zero-duration takeoff sliver at 13:00', () => {
+  it('matches both the trailing interval ending at takeoff (12, 13] and starting at takeoff (13, 14] on a zero-duration takeoff sliver at 13:00', () => {
     const { build, routeFrames } = hourlyBuild('gfs', [12, 13, 14, 15]);
     const startMs = routeFrames.find(f => f.id === 'f013')!.validMs;
     const speedMps = 20 / 3.6;
@@ -273,7 +299,7 @@ describe('route-hazards (#863)', () => {
     // stallAtM: 0 forces the zero-duration reachedEndM === 0 branch at takeoff (13:00).
     const traversal = traverseRouteHazardCells(build, route, { startMs, speedMps, frames: routeFrames, stallAtM: 0 });
     const wetPrior = traversal.samples.map(s => s.frame === 'f013' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue());
-    expect(collectHazardSpans(traversal, wetPrior)).toEqual([]);
+    expect(collectHazardSpans(traversal, wetPrior)).toEqual([{ startM: 0, endM: 0, hazard: 'rain' }]);
 
     const wetNext = traversal.samples.map(s => s.frame === 'f014' ? sampleValue({ hazard: 'rain', precipMmHr: 2.0 }) : sampleValue());
     expect(collectHazardSpans(traversal, wetNext).some(s => s.hazard === 'rain')).toBe(true);

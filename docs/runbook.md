@@ -21,11 +21,12 @@ older commit. To go back:
    pnpm exec wrangler rollback VERSION_ID --env production
    ```
 
-   The deploy job already does this when its own checks fail. An API rolled
-   back to a different reader digest makes every forecast publish fail until
-   `main` deploys again ([resume a build](operations.md#resume-a-build)), and
-   rolling back only one of the app and the API can leave them out of step, so
-   prefer a revert.
+   The deploy job already does this when its own checks fail. New forecasts
+   build at the commit the API serves
+   ([revision](operations.md#publish-a-forecast)); a build planned before the
+   rollback against another reader digest fails to publish, so dispatch it
+   again. Rolling back only one of the app and the API can leave them
+   out of step, so prefer a revert.
 
 The service worker serves the cached app first, so a revert or rollback reaches
 a returning browser only after every tab of the app closes, or on a reload once
@@ -96,8 +97,9 @@ push to `main`. Every device stops the worker, **deletes its offline packs**
 ## A forecast refuses the deployed API
 
 Plan or publish fails with `The deployed API reads MODEL builds differently
-from this publisher`: the forecast ran a commit the API doesn't serve yet, or
-the API was rolled back.
+from this publisher`: a pinned `ref` the API doesn't serve, a fallback to the
+dispatched commit (plan summary `source: head`), or a deploy or rollback that
+changed the reader while the build ran.
 
 ```sh
 gh run list --workflow deploy.yml --limit 3
@@ -105,10 +107,11 @@ curl -s https://windy-av-api-production.jdorrance.workers.dev/healthz | jq -r .d
 git rev-parse origin/main
 ```
 
-Once the deploy of that commit is green, rerun a plan failure with
-`gh run rerun RUN_ID --failed` and resume a publish failure as in [a model is
-stale or missing](#a-model-is-stale-or-missing) step 3. If the deploy failed or
-was rolled back, fix the deploy first, then dispatch the cycle again.
+Once the deploy is green, rerun a plan failure with
+`gh run rerun RUN_ID --failed`; it resolves the served commit again. A publish
+failure repeats its build's commit on rerun: dispatch the cycle again as in [a
+model is stale or missing](#a-model-is-stale-or-missing). If the deploy failed,
+fix it first.
 
 ## Every model fails after a merge
 

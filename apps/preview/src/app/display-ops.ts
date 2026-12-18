@@ -89,6 +89,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     },
 
     clearFrameIntent() {
+      state.targetFrames = [];
       live.overlay?.preferPreviewFrames([]); live.wind?.session.preferFrames([]); live.sky?.preferFrames([]);
     },
 
@@ -119,7 +120,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updatePreparation() {
       const current = ctx.build(), raster = view.overlay.value;
-      const frames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
+      const allFrames = current && !ctx.forecast().expired ? renderedFrames(current.manifest) : [];
+      const target = state.targetFrames.length ? new Set(state.targetFrames) : null;
+      const frames = target ? allFrames.filter(frame => target.has(frame.id)) : allFrames;
       const compatible = raster.requested?.build === current && raster.requested?.layer === ctx.layer();
       // A hidden Field holds no hour back.
       const all = ops.fieldLeads() ? null : frames.map(frame => frame.id);
@@ -172,9 +175,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateOverlay() {
       const current = ctx.build(), frame = ctx.selectedFrame(), selected = ctx.layer();
       // Neither GPU nor CPU draws map-data here, and this build has no lift rasters.
-      if (current && !selected && !numericAvailable()) ops.showError('Map can\'t draw on this device');
-      if (!ctx.forecast().mapReady || !current || !frame || !selected || !ctx.forecastSession.ensureLive()) return;
+      if (current && !selected && !numericAvailable()) { ops.showError('Map can\'t draw on this device'); live.armTerrain?.(true); }
+      if (!ctx.forecast().mapReady || !current) return;
+      if (!frame || !selected || !ctx.forecastSession.ensureLive()) { live.armTerrain?.(true); return; }
       traceMark('av:requested', { frame, layer: selected, buildId: current.manifest.buildId });
+      live.armTerrain?.();
       ops.updateWind();
       writer.notices({ error: '' }); state.selectingOverlay = true;
       try {

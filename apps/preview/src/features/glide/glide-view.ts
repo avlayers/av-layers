@@ -1,5 +1,5 @@
 import type { GeoPoint } from '@av/client';
-import { glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
+import { clearanceM, glidePath, moveLoss, sinkMs, type Settings, type solveGlide } from './glide-model';
 import { arrivalPixel, lowM } from './glide-scale';
 import { lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
@@ -8,12 +8,12 @@ import type { GlideTerrain } from './glide-terrain';
 export type Mode = 'Still air' | 'Forecast';
 type Reach = ReturnType<typeof solveGlide>;
 export interface Wind { eastMs: number; northMs: number; field?: WindField; windX?: number; windY?: number }
-type FlightAir = Settings & Pick<Wind, 'windX' | 'windY'> & { field: WindField };
+type FlightAir = Settings & Pick<Wind, 'windX' | 'windY'> & { field?: WindField };
 export type { Settings };
 export type Launch = GeoPoint & { name?: string };
 
 /** Tally the same cells the map paints. */
-export function footprint(terrain: GlideTerrain, reach: Reach, minArrival: number) {
+export function footprint(terrain: GlideTerrain, reach: Reach, minArrival = 0) {
   const { size, stepM } = terrain;
   const image = new ImageData(size, size), pixels = new Uint32Array(image.data.buffer);
   let count = 0;
@@ -35,7 +35,7 @@ export function footprint(terrain: GlideTerrain, reach: Reach, minArrival: numbe
 }
 
 /** Trace the exact pin through the reach, naming why it is missing when it is. */
-export function inspectGlide(grid: GlideTerrain, reach: Reach, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir) {
+export function inspectGlide(grid: GlideTerrain, reach: Reach, at: GeoPoint, height: (point: GeoPoint) => number, air: FlightAir) {
   const i = grid.index(at), atLaunch = i === grid.ground.length >> 1;
   const groundM = i < 0 ? NaN : height(at);
   const valid = !atLaunch && Number.isFinite(groundM);
@@ -80,7 +80,7 @@ export function windAt(field: WindField, origin: GeoPoint, at: GeoPoint, aglM: n
 }
 
 /** Interpolate at distance along the drawn track. Segment loss gives elapsed time at the wing's sink rate. */
-export function profilePoint(flight: NonNullable<ReturnType<typeof trace>>, fraction: number, settings: Settings, flow?: Wind | null) {
+export function profilePoint(flight: GlideFlight, fraction: number, settings: Settings, flow?: Wind | null) {
   const { path, distance } = flight;
   const d = distance * Math.max(0, Math.min(1, fraction));
   let lo = 0, hi = path.length - 1;
@@ -111,14 +111,17 @@ type Vertex = [lon: number, lat: number, x: number, y: number, alt: number];
 
 const departureM = 80;
 
-/** Check the cached DEM every 20 m or closer and smooth with terrain-safe string-pulling. Null means blocked, undefined means missing terrain. */
-export function trace(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number) {
-  const result = tracePin(terrain, cells, at, height);
-  return result === 'Wind gap' ? null : result;
-}
+/** A drawn launch-to-pin flight. */
+export type GlideFlight = Exclude<ReturnType<typeof tracePin>, null | undefined | 'Wind gap'>;
 
-/** Correct the final bearing to the exact pin, smooth with terrain- and wind-safe string-pulling, and check wind at each sample. */
-export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, air?: FlightAir) {
+/**
+ * Correct the final bearing to the exact pin, smooth with terrain- and wind-safe string-pulling, and check wind at each sample.
+ * Every sample but the last grid step keeps `clearanceM` over the terrain. Null means blocked, undefined means missing terrain.
+ */
+export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoint, height: (point: GeoPoint) => number, settings: FlightAir) {
+  const air = settings.field ? settings as FlightAir & { field: WindField } : undefined, min = settings.minArrival ?? 0;
+  // The solver judges clearance at cell centres, so a sample may lag the ramp by one cell of still-air loss.
+  const lagM = terrain.stepM * sinkMs(settings) / (settings.speedKmh / 3.6);
   const m = cells.length >> 1;
   if (m < 2) return null;
   const { size, stepM, ground } = terrain, half = size >> 1;
@@ -190,7 +193,8 @@ export function tracePin(terrain: GlideTerrain, cells: Float32Array, at: GeoPoin
       const t = k / count, lon = mix(a[0], b[0], t), lat = mix(a[1], b[1], t);
       g = groundAt(lon, lat);
       if (!finite(g)) return 1;
-      if (alt <= g) return 3;
+      if (alt <= g || (Math.hypot(endX - mix(a[2], b[2], t), endY - mix(a[3], b[3], t)) >= stepM &&
+        !(alt - g >= clearanceM(min, v0[4] - alt - lagM)))) return 3;
       if (air) {
         const agl = alt - g, lo = Math.min(prevAgl, agl), hi = Math.max(prevAgl, agl);
         for (const lvl of air.field.levels) {

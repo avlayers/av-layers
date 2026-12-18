@@ -25,6 +25,27 @@ it('keeps the next day\'s target and six hours either side off Wi-Fi', () => {
   expect(new Set(out)).toEqual(new Set(['f54', ...hourly.slice(24, 37)]));
 });
 
+it('bounds Wi-Fi warming to ±12 hours plus all day targets, capped at 32 frames', () => {
+  const hourly72 = Array.from({ length: 72 }, (_, i) => `f${i}`);
+  const wifi72 = frameIntent(hourly72, 'f30', 1, ['f6', 'f54', 'f66'], false, false);
+  expect(wifi72.near).toBe(7);
+  expect(wifi72.frames.slice(0, 7)).toEqual(['f30', 'f31', 'f29', 'f32', 'f6', 'f54', 'f66']);
+  expect(new Set(wifi72.frames)).toEqual(new Set(['f6', 'f54', 'f66', ...hourly72.slice(18, 43)]));
+  expect(wifi72.frames.length).toBe(28);
+
+  const hourly104 = Array.from({ length: 104 }, (_, i) => `f${i}`);
+  const dayTargets = ['f6', 'f54', 'f78', 'f86', 'f92', 'f98', 'f102', 'f103'];
+  const wifi104 = frameIntent(hourly104, 'f30', 1, dayTargets, false, false);
+  expect(wifi104.frames.length).toBe(32);
+  for (const target of dayTargets) expect(wifi104.frames).toContain(target);
+
+  // Even an oversized dayTargets list never exceeds the 32-frame Wi-Fi cap.
+  const manyTargets = Array.from({ length: 40 }, (_, i) => `f${i + 50}`);
+  const capped = frameIntent(hourly104, 'f30', 1, manyTargets, false, false);
+  expect(capped.frames.length).toBe(32);
+  expect(capped.near).toBe(32);
+});
+
 it('returns nothing for an unknown selection', () => {
   expect(frameIntent(frames, 'f7', 1, ['f1'])).toEqual({ frames: [], near: 0 });
 });

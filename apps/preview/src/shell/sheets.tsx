@@ -25,9 +25,12 @@ import './sheets.css';
 
 interface Props { readonly store: PreviewStore; readonly commands: PreviewCommands; readonly onClose: () => void }
 
+const TABBABLE = ':is(a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]):not(:disabled)';
+
 /**
- * A sheet over the foot of the map: Escape, its ✕, or a press outside closes it, and focus returns to what opened it.
- * On a wide screen it stands on the Clock, over the dock that opened it, or drops beside the right rail (`rail`).
+ * A modal sheet over the foot of the map: Escape, its ✕, or a press outside closes it, Tab cycles inside it,
+ * and focus returns to what opened it. On a wide screen it stands on the Clock, over the dock that opened it,
+ * or drops beside the right rail (`rail`).
  */
 function Sheet({ id, title, rail, clear, onClose, children }: { id: string; title: string; rail?: boolean; clear?: boolean; onClose: () => void; children: ComponentChildren }) {
   const sheet = useRef<HTMLElement>(null);
@@ -36,8 +39,28 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
     if (!el) return;
     el.focus({ preventScroll: true });
     const off = register(el, onClose, true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      const nodes = [...el.querySelectorAll<HTMLElement>(TABBABLE)].filter(node => {
+        if (Number(node.getAttribute('tabindex')) < 0 || node.closest('[hidden],[inert]')) return false;
+        const details = node.closest('details:not([open])');
+        if (details && node.closest('summary')?.parentElement !== details) return false;
+        for (let cur: HTMLElement | null = node; cur && cur !== el; cur = cur.parentElement) {
+          const s = getComputedStyle(cur);
+          if (s.display === 'none' || (cur === node && s.visibility === 'hidden')) return false;
+        }
+        return true;
+      });
+      const active = document.activeElement as HTMLElement | null, first = nodes[0], last = nodes[nodes.length - 1];
+      if (!nodes.length || active === (event.shiftKey ? first : last) || active === el || !el.contains(active)) {
+        event.preventDefault();
+        ((event.shiftKey ? last : first) ?? el).focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
     // Focus returns to the opener unless what the sheet started (Offline areas) has taken it.
     return () => {
+      document.removeEventListener('keydown', onKeyDown);
       off();
       const active = document.activeElement;
       if (opener?.isConnected && (!active || active === document.body || el.contains(active))) opener.focus({ preventScroll: true });
@@ -45,8 +68,8 @@ function Sheet({ id, title, rail, clear, onClose, children }: { id: string; titl
   }, [onClose]);
   return (
     <>
-      <div class="sh-scrim" data-clear={clear ? '' : undefined} onClick={onClose} />
-      <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-label={title} tabIndex={-1}>
+      <div class="sh-scrim" data-clear={clear ? '' : undefined} aria-hidden="true" onClick={onClose} />
+      <section ref={sheet} id={id} class="sh-sheet" data-rail={rail ? '' : undefined} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <header class="sh-sheet-head">
           <h2>{title}</h2>
           <button type="button" class="sh-sheet-close" aria-label="Close" onClick={onClose}><Glyph id="close" width={13} height={13} /></button>

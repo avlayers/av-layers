@@ -17,6 +17,7 @@ function page(packs = true) {
   const reload = vi.fn();
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', { location: { reload } });
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
   vi.stubGlobal('navigator', { serviceWorker: service });
   const show = (visible: boolean) => {
     doc.hidden = !visible;
@@ -91,9 +92,10 @@ it('stops observing new installs when packs are switched off', async () => {
   expect(registration.update).not.toHaveBeenCalled();
 });
 
-it('registers a browser tab without packs only after its first forecast, and leaves its updates waiting', async () => {
+it('registers a browser tab without packs on Wi-Fi only after its first forecast, and leaves its updates waiting', async () => {
   const { service } = page(false);
   service.controller = null;
+  vi.stubGlobal('navigator', { serviceWorker: service, connection: { type: 'wifi' } });
   const off = vi.fn(async () => Response.json({ off: false }));
   vi.stubGlobal('fetch', off);
   let presented = false;
@@ -124,8 +126,12 @@ it('registers a browser tab without packs only after its first forecast, and lea
 });
 
 it.each([
+  ['with no reported link type', {}, false],
+  ['on an unknown link type', { connection: { type: 'unknown' } }, false],
   ['on a cellular link', { connection: { type: 'cellular' } }, false],
-  ['while switched off', {}, true]
+  ['on a 2G link', { connection: { type: 'wifi', effectiveType: '2g' } }, false],
+  ['with Save-Data', { connection: { type: 'wifi', saveData: true } }, false],
+  ['while switched off', { connection: { type: 'wifi' } }, true]
 ])('registers no worker for a browser tab %s', async (_case, connection, switched) => {
   const { service } = page(false);
   service.controller = null;
@@ -133,6 +139,15 @@ it.each([
   vi.stubGlobal('fetch', async () => Response.json({ off: switched }));
   await registerWorkerWhenPresented(async () => {});
   expect(service.register).not.toHaveBeenCalled();
+});
+
+it('registers the worker for an installed app even with no reported link type', async () => {
+  const { service } = page(false);
+  service.controller = null;
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.stubGlobal('fetch', async () => Response.json({ off: false }));
+  await registerWorkerWhenPresented(async () => {});
+  expect(service.register).toHaveBeenCalledExactlyOnceWith('/sw.js');
 });
 
 it('runs a waiting update in a browser tab the pilot reloads', async () => {

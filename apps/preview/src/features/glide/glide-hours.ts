@@ -1,5 +1,5 @@
-import { effect, type ReadonlySignal } from '@preact/signals';
-import type { GeoPoint, PinnedBuild, UnitSystem } from '@av/client';
+import { effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
+import { assessHour, type GeoPoint, type PinnedBuild, type PointSeries, type UnitSystem } from '@av/client';
 import type { WindDataSource } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import { constrainedNetwork } from '../../platform/connection';
@@ -10,6 +10,7 @@ import { arrivalColour, formatClearance } from './glide-scale';
 import { radiusM, type loadTerrain } from './glide-terrain';
 import { tracePin, type inspectGlide, type Settings } from './glide-view';
 import type { HourTerrain } from './glide-hours.worker';
+import { hazardItems, hourMarks } from '../point/hazard-items';
 
 type Priority = 'foreground' | 'background';
 
@@ -41,14 +42,67 @@ export function launchHours(sourceFor: (priority: Priority) => WindDataSource, b
     for (const source of active) source.dispose();
     active.clear();
   }
-  return { frames, read, winds, arrivals: new Map<string, number | null>(), dispose };
+  return { frames, read, winds, arrivals: new Map<string, number | null>(), changed: signal(0), dispose };
 }
 
-/** Decorate the existing hour cells. One background read and solve at a time, nearest visible hour first. */
+/** How the launch's own forecast marks an hour, as the card judges it. Hours not yet read are unchecked. */
+export interface HourJudgement { mark: 'hazard' | 'storm' | 'unchecked' | null; word?: string }
+
+export function judgeHours(series: PointSeries, build: PinnedBuild) {
+  return new Map(series.frames.map(frame => {
+    const assessed = assessHour(frame, build), { warning, storm, unchecked } = hourMarks(assessed);
+    const mark = warning ? 'hazard' : storm ? 'storm' : unchecked ? 'unchecked' : null;
+    const items = hazardItems(assessed);
+    const word = warning ? items[0]?.word ?? 'Hazard' : storm ? items.find(item => item.glyph === 'storm')?.word ?? 'Storm risk' : undefined;
+    return [frame.id, { mark, ...(word ? { word } : {}) } satisfies HourJudgement];
+  }));
+}
+
+/** Mark the hour cells: a hazard or storm hour by the launch's forecast, else the pinned arrival, dimmed where unchecked. */
+export function paintHours(root: HTMLElement, hours: ReturnType<typeof launchHours>,
+  judged: ReadonlySignal<ReadonlyMap<string, HourJudgement> | null>, minimum: ReadonlySignal<number>, units: ReadonlySignal<UnitSystem>) {
+  const row = root.querySelector('.ck-cells');
+  if (!row) return;
+  const cells = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')];
+  const paint = () => {
+    const marks = judged.value, min = minimum.value, display = units.value;
+    void hours.changed.value;
+    for (const cell of cells()) {
+      const id = hours.frames[Number(cell.dataset.index)]?.id ?? '', judgement = marks?.get(id);
+      const mark = judgement ? judgement.mark : 'unchecked', blocked = mark === 'hazard' || mark === 'storm';
+      const m = blocked ? null : hours.arrivals.get(id);
+      cell.toggleAttribute('data-hazard', mark === 'hazard');
+      cell.toggleAttribute('data-storm', mark === 'storm');
+      cell.toggleAttribute('data-unchecked', mark === 'unchecked' && m != null);
+      if (m == null) {
+        cell.style.removeProperty('--glide-hour');
+        cell.removeAttribute('data-short');
+      } else {
+        cell.style.setProperty('--glide-hour', !(m > 0) ? 'var(--av-text-muted)' : m < min ? 'var(--av-text-warn)' : arrivalColour(m));
+        cell.toggleAttribute('data-short', !(m >= min && m > 0));
+      }
+      const title = judgement?.word ?? (m == null ? '' : m > 0 ? formatClearance(m, display) + ' AGL' : 'Out of reach');
+      if (title) cell.title = title;
+      else cell.removeAttribute('title');
+    }
+  };
+  const stop = effect(paint);
+  const observer = new MutationObserver(() => untracked(paint));
+  observer.observe(row, { childList: true });
+  return () => {
+    stop();
+    observer.disconnect();
+    for (const cell of cells()) {
+      cell.style.removeProperty('--glide-hour');
+      for (const name of ['data-short', 'data-hazard', 'data-storm', 'data-unchecked', 'title']) cell.removeAttribute(name);
+    }
+  };
+}
+
+/** Solve the pinned arrival for each visible hour cell. One background read and solve at a time, nearest visible hour first. */
 export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHours>,
   pin: { surface: Awaited<ReturnType<typeof loadTerrain>>; at: GeoPoint; settings: Settings },
-  selected: ReadonlySignal<string | null>, minimum: ReadonlySignal<number>, units: ReadonlySignal<UnitSystem>,
-  settled: () => ReturnType<typeof inspectGlide> | null) {
+  selected: ReadonlySignal<string | null>, settled: () => ReturnType<typeof inspectGlide> | null) {
   const row = root.querySelector('.ck-cells');
   if (!row) return;
   const { surface: { grid, height }, at, settings } = pin;
@@ -57,21 +111,7 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
   const controller = new AbortController();
   const results = hours.arrivals;
   const cells = () => [...row.querySelectorAll<HTMLElement>('.ck-cell[data-index]')];
-  const clear = (cell: HTMLElement) => {
-    cell.style.removeProperty('--glide-hour');
-    cell.removeAttribute('data-short');
-    cell.removeAttribute('title');
-  };
-  const paint = () => {
-    const min = minimum.value, display = units.value;
-    for (const cell of cells()) {
-      const m = results.get(hours.frames[Number(cell.dataset.index)]?.id ?? '');
-      if (m == null) { if (cell.title) clear(cell); continue; }
-      cell.style.setProperty('--glide-hour', !(m > 0) ? 'var(--av-text-muted)' : m < min ? 'var(--av-text-warn)' : arrivalColour(m));
-      cell.toggleAttribute('data-short', !(m >= min && m > 0));
-      cell.title = m > 0 ? formatClearance(m, display) + ' AGL' : 'Out of reach';
-    }
-  };
+  const paint = () => { hours.changed.value = hours.changed.peek() + 1; };
   let stop: (() => void) | undefined;
   let worker: Worker | undefined, busy = false, request = 0, activeToken = 0;
   async function next() {
@@ -103,7 +143,7 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     };
     worker.postMessage(wind);
   }
-  const observer = new MutationObserver(() => { paint(); void next(); });
+  const observer = new MutationObserver(() => { void next(); });
   // Wait for the pin or slider to settle before copying a terrain grid.
   const timer = setTimeout(() => {
     // The foreground result owns its hour, including recovery after a failed background read.
@@ -137,6 +177,6 @@ export function markHours(root: HTMLElement, hours: ReturnType<typeof launchHour
     worker = undefined;
     observer.disconnect();
     stop?.();
-    for (const cell of cells()) clear(cell);
+    paint();
   };
 }

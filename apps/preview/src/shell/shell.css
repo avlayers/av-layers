@@ -22,7 +22,6 @@
   /* A wide screen's charts, or a sideways phone's sheet, are a centred card: the thumbs' controls stay on the Clock beside it, and the scale, which would lie across the card, waits for the map. */
   @media (min-width: 761px), (max-height: 560px) and (orientation: landscape) { .sh-float { bottom: var(--av-clock-height); } }
   @media (min-width: 761px) { .sh-bottom[data-place="detail"] .distance-scale { visibility: hidden; } }
-  @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .sh-bottom[data-place] .distance-scale { visibility: hidden; } }
   /* A small phone on its side has the dock where the scale would lie. */
   @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) { .distance-scale { display: none; } }
   /* The charts take the screen: the map's own controls step aside and return with the glance. */
@@ -32,7 +31,7 @@
   }
   /* Offline areas is for downloading only: the foot waits; locate stays in the right column. */
   .app[data-packs] .sh-bottom { display: none; }
-  /* Glide draws its own picture: the Fields step aside and its panel has the route step, so the route button's place stays empty and the model does not move; peek stays. The scale would lie under a phone's panel. */
+  /* Glide draws its own picture: the Fields step aside and its panel has the route step, so the route button's place under the model stays empty (an upright phone's peek takes it); peek stays. The scale would lie under a phone's panel. */
   .app[data-glide] :is(.sh-dock, .sh-clock-ramp) { display: none; }
   .app[data-glide] .route-button { visibility: hidden; }
   @media (max-width: 760px) { .app[data-glide] .distance-scale { visibility: hidden; } }
@@ -44,8 +43,10 @@
     .app[data-route] .sh-float { bottom: calc(var(--route-strip-foot, 0px) + var(--route-strip-height, 0px) + 10px); }
     .app[data-route] .distance-scale { visibility: hidden; }
   }
-  /* The top row: route, then the model, clear of the right column and the north compass beside its top: 2 × 16 px edges, route 52, column 52, compass 40, 4 spare. */
-  @media (max-width: 760px) { .topbar-row { flex-wrap: nowrap; } .model-selected { width: min(224px, 100vw - 180px); } }
+  /* The model owns the corner; the route planner stands under it, out of the top bar's flow, so the bar (and what keeps clear of it) is the chip's height. */
+  .route-button { position: absolute; top: calc(100% + 8px); left: 0; }
+  /* The chip clears the right column and the north compass beside its top: 2 × 16 px edges, column 52, compass 40, 4 spare. */
+  @media (max-width: 760px) { .topbar-row { flex-wrap: nowrap; } .model-selected { width: min(224px, 100vw - 128px); } }
   @media (max-width: 760px) {
     /* The profile at full height is the view; the map's tools come back when it steps down. */
     .app[data-route]:has(.route-strip[data-sheet="full"]) .sh-float { display: none; }
@@ -56,12 +57,14 @@
   @media (max-height: 560px) and (orientation: landscape) {
     .app[data-route] .sh-float { bottom: env(safe-area-inset-bottom, 0px); padding-left: calc(env(safe-area-inset-left, 0px) + 396px); }
     .app[data-route] .distance-scale { display: none; }
+    /* The panel has the corner: the map's credits stand under it, as low as the screen allows. */
+    .app[data-route] .map .maplibregl-ctrl-bottom-right { inset: min(calc(env(safe-area-inset-top, 0px) + 16px + var(--route-strip-height, 108px)), 100dvh - 32px) auto auto max(var(--av-edge), env(safe-area-inset-left)); }
     /* A short window's Help button makes room for the wind column; `?` still opens Help. */
     .help-button { display: none; }
   }
-  /* An upright phone's glide panel takes the foot: peek stands in the route button's place, before the model. On a short screen on its side the panel has that corner, and they wait. */
+  /* An upright phone's glide panel takes the foot: peek stands in the route button's place, under the model. On a short screen on its side the panel has that corner, and they wait. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .app[data-glide] .peek-button { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(var(--av-edge), env(safe-area-inset-left)); }
+    .app[data-glide] .peek-button { position: fixed; top: calc(var(--topbar-clearance, 56px) + 8px); left: max(var(--av-edge), env(safe-area-inset-left)); }
   }
   @media (max-height: 560px) and (orientation: landscape) { .app[data-glide] .peek-button { display: none; } }
   /* A wide screen's panel, however far its wing settings open, stops above peek. */
@@ -229,17 +232,25 @@
   }
   .point-head-tools { margin-left: auto; }
   .point-summary-head { height: 36px; }
-  @media (max-height: 560px), (max-width: 400px) {
-    .sh-stack:has(:where(.pw-ribbon)) .sh-dock { display: none; }
+  /* Large text or zoom (#1064). A short upright phone or a screen under 300 px with a place open: the dock steps aside and the wind column folds to its switch, clear of Locate and Settings. */
+  @media (max-height: 560px) and (not (orientation: landscape)), (max-width: 299px) {
+    .sh-bottom[data-place] .sh-dock { display: none; }
+    .sh-bottom[data-place] .sh-wind-more { height: 0; }
   }
-  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .sh-bottom:has(:where(.pw-ribbon)) .sh-float { opacity: 0; visibility: hidden; }
+  /* Under 300 px the model fills the top row, Route beside it (Search, locate and Settings stand under it, right-rail.css); the stub folds and the dock scrolls, a button cut at its edge. */
+  @media (max-width: 299px) {
+    .topbar { flex-direction: row; }
+    .route-button { position: static; }
+    .model-selected { width: calc(100vw - 84px); gap: 4px; padding: 0 6px; }
+    .model-selected .model-emblem { display: none; }
+    .sh-wind:not([data-open]) .sh-wind-more { height: 0; }
+    .sh-dock { max-width: calc(100% - 40px); overflow-x: auto; scrollbar-width: none; }
+    .sh-fields, .sh-dock-btn { flex: none; }
   }
-  @media (max-width: 760px) and (max-height: 560px) {
-    .sh-bottom:has(:where(.pw-ribbon)) :where(.sh-wind:not([data-open])) .sh-wind-more { height: 0; }
-    .sh-bottom:has(:where(.pw-ribbon)) .sh-grip { height: 10px; }
-    .sh-bottom:has(:where(.pw-ribbon)) .point-summary { min-height: 0; padding-bottom: 2px; }
-    .sh-bottom:has(:where(.pw-ribbon)) .ck-week { display: none; }
+  /* Under 300 by 420 px the week folds as with the ribbon; with a place open the glance takes the screen under Route and the model, and the right column and the float row return with the map. */
+  @media (max-width: 299px) and (max-height: 420px) {
+    .sh-bottom .ck-week { display: none; }
+    .app:has(.sh-bottom[data-place]) .right-rail:not(:has([open], .site-search-panel)), .sh-bottom[data-place] .sh-float { visibility: hidden; }
   }
   /*
    * A wide screen keeps the card beside its point (point-anchor.ts writes `--card-at`): the eye stays where it clicked, and the
@@ -254,8 +265,8 @@
     .sh-bottom[data-place="glance"] .sh-place > :not([data-collapsed]) { pointer-events: auto; }
     .sh-bottom[data-place="glance"] .sh-grip { display: none; }
     .sh-stack:has(.sh-place[data-full]) .sh-dock { display: none; }
-    /* Open search, Settings, Help and the full-screen Windgram take the top row: a notice stands under the model chip, beside the credits' button, unless glide has that corner. */
-    .app:not([data-glide]):where(:has(.site-search-panel, > .sh-sheet[data-rail], .sh-place[data-full])) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 30px); transform: none; align-items: flex-start; width: min(420px, 100% - 454px - var(--rail-inset)); }
+    /* Open search, Settings, Help and the full-screen Windgram take the top row: a notice stands under the model chip, beside the route button, unless glide has that corner. */
+    .app:not([data-glide]):where(:has(.site-search-panel, > .sh-sheet[data-rail], .sh-place[data-full])) .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(max(var(--av-edge), env(safe-area-inset-left)) + 52px); transform: none; align-items: flex-start; width: min(420px, 100% - 476px - var(--rail-inset)); }
   }
   /* On a short screen on its side the route panel holds the left: notices sit beside it, under the right column's row. */
   @media (max-height: 560px) and (orientation: landscape) { .app[data-route] .toasts { top: calc(max(12px, env(safe-area-inset-top)) + 58px); left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); } }

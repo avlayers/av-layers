@@ -821,7 +821,7 @@
       "coverageDir": "coverage/hrdps-continental-land-v1",
       "source": {"modelFamily": "gem", "configurationId": "eccc-hrdps-continental-2p5km", "domainId": "canada-continental"},
       "label": "HRDPS",
-      "attribution": "ECCC HRDPS (Open Government Licence – Canada) · Aviation Forecast Layers",
+      "attribution": "ECCC HRDPS (ECCC Data Servers End-use Licence) · Aviation Forecast Layers",
       "layers": [
         "usable-lift-msl",
         "usable-lift-agl",

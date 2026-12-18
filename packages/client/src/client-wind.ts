@@ -119,11 +119,11 @@ export class WindDataSource {
     return this.transport.foreground ? 'foreground' : 'background';
   }
 
-  memoryUsage(): { fieldSamplerBytes: number; preparedBytes: number; numericBytes: number; horizonNumericRemaining: number | null } {
+  memoryUsage(horizon = this.options.horizon ?? 1): { fieldSamplerBytes: number; preparedBytes: number; numericBytes: number; horizonNumericRemaining: number | null } {
     return { fieldSamplerBytes: this.fields.size * WIND_FIELD_SAMPLER_BYTES,
       preparedBytes: this.prepared.bytes,
       numericBytes: this.cache.allocatedBytes,
-      horizonNumericRemaining: this.horizonResources ? this.cache.horizonScan(this.horizonResources.root)(this.horizonResources.tasks, this.options.horizon ?? 1).remaining : null };
+      horizonNumericRemaining: this.horizonResources ? this.cache.horizonScan(this.horizonResources.root)(this.horizonResources.tasks, horizon).remaining : null };
   }
 
   get isOverview(): boolean | undefined {

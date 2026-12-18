@@ -207,3 +207,18 @@ export async function checkLaunches(page: Page, base: string) {
   await forecast(page);
   assert.deepEqual(errors, []);
 }
+
+/** At Chrome's 1.3 font scale on a 412×660 phone (317×508) the dial and its tiles open above the dock; at 200% (206×330) nothing scrolls sideways (#1064). */
+export async function checkLaunchLargeText(page: Page, url: string) {
+  await page.goto(url);
+  await page.locator('.launch-day-btn').first().waitFor();
+  await page.locator('.launch-kpi-grid').waitFor();
+  const layout = await page.evaluate(() => ({
+    dock: document.querySelector('.launch-time-dock')!.getBoundingClientRect().top,
+    dial: document.querySelector('.launch-compass-wrap')!.getBoundingClientRect().bottom,
+    tiles: document.querySelector('.launch-kpi-grid')!.getBoundingClientRect().bottom,
+    wide: document.documentElement.scrollWidth - innerWidth
+  }));
+  assert.ok(layout.wide <= 0, `horizontal overflow ${layout.wide} px`);
+  if (page.viewportSize()!.width > 300) assert.ok(Math.max(layout.dial, layout.tiles) <= layout.dock, `dial or tiles under the dock: ${JSON.stringify(layout)}`);
+}
