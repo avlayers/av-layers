@@ -9,6 +9,8 @@ export type LaunchFit = typeof FIT_PLAIN | typeof FIT_ON | typeof FIT_CROSS | ty
 export const LAUNCH_GREEN = '#2f9e57';
 /** The wing drawn on `LAUNCH_GREEN`. */
 export const LAUNCH_INK = '#ffffff';
+/** Launch hazard marker fill, its dark z6–9 border (for colour-vision separation), and the unchecked ring. */
+export const HAZARD_RED = '#b3261e', HAZARD_RIM = '#1c1917', UNKNOWN_RING = '#89929c';
 
 /** Moves whenever the map's launch marks change, so a list showing them can redraw. */
 export const siteMarksVersion = signal(0);

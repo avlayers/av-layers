@@ -31,7 +31,7 @@ While wind is on, launches with wind sectors evaluate the displayed hour via
 - **Green ring**: possible or terrain-estimated direction, or `30 <= gust < 36` km/h.
 - **Faded**: tailwind, strong wind, gust >= 36 km/h, rough air aloft, or lee
   750 m up.
-- **Red `!` disc**: known hazard. **Broken `?` ring**: incomplete weather.
+- **Red warning triangle / `!` disc**: known hazard (dark-rimmed triangle at z6–9, `!` disc from z10). **Broken `?` ring**: incomplete weather.
 - **Plain**: calm wind, all-round or unknown direction, or pending gust read.
 
 Where a build publishes `wind-gust-10m` map data,

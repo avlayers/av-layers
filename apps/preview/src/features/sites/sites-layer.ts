@@ -4,15 +4,15 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
 import { paraglidingExcludedName, tilesFor, type Site, type SiteCatalog } from './site-catalog';
-import { starIcon, weatherIcon, wingIcon } from './site-icon';
-import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
+import { hazardDotIcon, starIcon, weatherIcon, wingIcon } from './site-icon';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, UNKNOWN_RING, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
 import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards';
 import { liftViewOf } from '../lift-map/lift-map-overlay';
 
 const SOURCE = 'av-sites', DOT = SITE_DOT_LAYER_ID, DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
-const HAZARD = 'av-sites-hazard', UNKNOWN = 'av-sites-unknown', WEATHER_DOT = 'av-sites-weather-dot';
+const HAZARD = 'av-sites-hazard', HAZARD_DOT = 'av-sites-hazard-dot', UNKNOWN = 'av-sites-unknown', WEATHER_DOT = 'av-sites-weather-dot';
 const WEATHER = ['coalesce', ['feature-state', 'hazard'], 'clear'] as ExpressionSpecification;
 const clear = (opacity: ExpressionSpecification) => ['case', ['==', WEATHER, 'clear'], opacity, 0] as ExpressionSpecification;
 const STAR = 'av-sites-star', STAR_ON = 'av-sites-star-on', BADGE = 'av-sites-badge', LABEL = 'av-sites-label';
@@ -215,7 +215,7 @@ export class SitesChannel implements MapChannel {
     this.map.off('mouseenter', POINTER_LAYERS, this.pointer); this.map.off('mouseleave', POINTER_LAYERS, this.plain);
     try {
       removeStyle(this.map, [...LAYERS].reverse(), [SOURCE]);
-      for (const image of [WING, WING_ON, STAR_IMG, STAR_IMG_ON, HAZARD, UNKNOWN]) if (this.map.hasImage(image)) this.map.removeImage(image);
+      for (const image of [WING, WING_ON, STAR_IMG, STAR_IMG_ON, HAZARD, HAZARD_DOT, UNKNOWN]) if (this.map.hasImage(image)) this.map.removeImage(image);
     } catch { /* map already removed */ }
   }
 
@@ -378,16 +378,24 @@ export class SitesChannel implements MapChannel {
       id: WEATHER_DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM, layout: { visibility },
       paint: {
         'circle-radius': byZoom(DOT_MIN_ZOOM, 3, ICON_MIN_ZOOM, 5),
-        'circle-color': '#b3261e', 'circle-opacity': ['case', ['==', WEATHER, 'hazard'], 1, 0],
-        'circle-stroke-width': 1.5, 'circle-stroke-color': ['case', ['==', WEATHER, 'hazard'], '#fff', '#89929c'],
-        'circle-stroke-opacity': ['case', ['==', WEATHER, 'clear'], 0, 1]
+        'circle-opacity': 0,
+        'circle-stroke-width': 1.5, 'circle-stroke-color': UNKNOWN_RING,
+        'circle-stroke-opacity': ['case', ['==', WEATHER, 'unknown'], 1, 0]
       }
     }, before);
+    this.map.addImage(HAZARD_DOT, hazardDotIcon(), { pixelRatio: 4 });
+    const weatherSize = byZoom(DOT_MIN_ZOOM, 0.7, 9.99, 1.05, ICON_MIN_ZOOM, 1.5, 13, 2);
     for (const [id, state] of [[HAZARD, 'hazard'], [UNKNOWN, 'unknown']] as const) {
-      this.map.addImage(id, weatherIcon(state === 'hazard'), { pixelRatio: 4 });
+      const hazard = state === 'hazard';
+      this.map.addImage(id, weatherIcon(hazard), { pixelRatio: 4 });
       this.map.addLayer({
-        id, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM,
-        layout: { visibility, 'icon-image': id, 'icon-size': byZoom(ICON_MIN_ZOOM, 1.5, 13, 2), ...ICON_OVERLAP },
+        id, type: 'symbol', source: SOURCE, minzoom: hazard ? DOT_MIN_ZOOM : ICON_MIN_ZOOM,
+        layout: {
+          visibility,
+          'icon-image': hazard ? ['step', ['zoom'], HAZARD_DOT, ICON_MIN_ZOOM, id] : id,
+          'icon-size': weatherSize,
+          ...ICON_OVERLAP
+        },
         paint: { 'icon-opacity': ['case', ['==', WEATHER, state], 1, 0] }
       }, before);
     }
