@@ -7,6 +7,8 @@ import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"]';
+/** Interactive controls and open dialogs/details own Enter. */
+const INTERACTIVE = 'button,summary,a[href],[role="button"],[role="link"],[role="option"],[role="menuitem"],[role="tab"],[role="switch"],[role="dialog"],details[open]';
 const OPACITY_STEP = 0.1;
 
 interface ShortcutOptions {
@@ -15,7 +17,7 @@ interface ShortcutOptions {
   readonly store: PreviewStore;
   readonly commands: PreviewCommands;
   /** Open popovers; Escape and a press outside close the top one. */
-  readonly popovers: Pick<DismissStack, 'closeTop' | 'pressOutside'>;
+  readonly popovers: Pick<DismissStack, 'closeTop' | 'pressOutside' | 'open'>;
   /** `back` goes one level: full screen to the Windgram, the Windgram to the card, the card to closed. */
   readonly point: { isOpen(): boolean; back(): void; isFull?(): boolean };
   /** Steps the selected frame by ±1, or returns false when no live build is shown. */
@@ -50,10 +52,15 @@ function letterOf(event: KeyboardEvent): string | null {
  * from the keyboard returns focus to where F was pressed.
  */
 export function installShortcuts(options: ShortcutOptions): void {
-  const { root, commands, point } = options;
-  const intent = () => options.store.view.intent.value;
+  const { root, commands, point, popovers, store: { view }, zoom, route, stepFrame, stepDay, singleKeys, downloading } = options;
+  const intent = () => view.intent.value;
   const hint = (text: string) => options.hint?.(text);
   const listen = { signal: options.signal };
+  const on = <K extends keyof DocumentEventMap>(type: K, fn: (event: DocumentEventMap[K]) => void, capture?: boolean) =>
+    document.addEventListener(type, fn, capture ? { ...listen, capture: true } : listen);
+  const isTyping = (target: EventTarget | null) => !!(target as Element | null)?.matches?.(TYPING);
+  const ownsTarget = (target: EventTarget | null) => target instanceof Node && !!zoom?.owns(target);
+  const stepX = (key: string) => stepFrame(key === 'ArrowRight' ? 1 : -1);
   let spacePeek = false, pointOpener: HTMLElement | null = null;
   // Escape inside the card's own controls belongs to them; on the card itself (where F puts focus) it closes the card.
   const insidePointBody = (target: EventTarget | null) => {
@@ -78,8 +85,8 @@ export function installShortcuts(options: ShortcutOptions): void {
     }
     if (key === '?') { root.querySelector<HTMLElement>('#help-open')?.click(); return true; }
     // The map canvas handles + and - itself while it has focus.
-    if ((key === '+' || key === '=' || key === '-') && !(event.target instanceof Node && options.zoom?.owns(event.target))) {
-      if (key === '-') options.zoom?.out(); else options.zoom?.in();
+    if ((key === '+' || key === '=' || key === '-') && !ownsTarget(event.target)) {
+      if (key === '-') zoom?.out(); else zoom?.in();
       return true;
     }
     if (key === '[' || key === ']') { commands.setTheme(stepTheme(cur.theme, key === ']' ? 1 : -1)); return true; }
@@ -88,7 +95,7 @@ export function installShortcuts(options: ShortcutOptions): void {
     switch (letter) {
       case 'P': spacePeek = false; commands.setPeeking(!cur.peeking); return true;
       case 'F': if (!event.repeat) { pointOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null; commands.forecastAtCenter(); } return true;
-      case 'W': if (options.store.view.wind.value.supported) commands.toggleWeatherLayer('wind'); else hint(NO_WIND); return true;
+      case 'W': if (view.wind.value.supported) commands.toggleWeatherLayer('wind'); else hint(NO_WIND); return true;
       case 'I': commands.toggleWeatherLayer('isobars'); return true;
       case 'O': commands.toggleWeatherLayer('clouds'); return true;
       case 'R': commands.toggleWeatherLayer('rain'); return true;
@@ -101,9 +108,9 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'X': commands.toggleRoute(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
       case 'A': {
-        const pt = options.store.view.point?.value;
+        const pt = view.point?.value;
         const ribbonWind = Boolean(pt?.open && pt.windOpen && !pt.expanded && !pt.failed && !pt.outside);
-        const off = referenceOff(cur.customLayer, (cur.windVisible && options.store.view.wind.value.supported) || ribbonWind, typeof cur.windHeight === 'number');
+        const off = referenceOff(cur.customLayer, (cur.windVisible && view.wind.value.supported) || ribbonWind, typeof cur.windHeight === 'number');
         if (off === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(off);
         return true;
       }
@@ -116,19 +123,18 @@ export function installShortcuts(options: ShortcutOptions): void {
   };
 
   // MapLibre's keyboard handler pans on ←/→ before the event bubbles to document; claim them first when the map has focus.
-  document.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || options.downloading?.()) return;
-    if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || !(event.target instanceof Node && options.zoom?.owns(event.target))) return;
-    if (options.stepFrame(event.key === 'ArrowRight' ? 1 : -1)) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  }, { ...listen, capture: true });
+  on('keydown', event => {
+    const key = event.key;
+    if (event.defaultPrevented || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || downloading?.()) return;
+    if ((key !== 'ArrowLeft' && key !== 'ArrowRight') || isTyping(event.target) || !ownsTarget(event.target)) return;
+    if (stepX(key)) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
 
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+  on('keydown', event => {
+    const key = event.key;
+    if (key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
-      if (options.popovers.closeTop(event.target) || options.route?.escape()) event.preventDefault();
+      if (popovers.closeTop(event.target) || route?.escape()) event.preventDefault();
       // A full-screen Windgram steps back from inside its chart too.
       else if (point.isOpen() && (!insidePointBody(event.target) || point.isFull?.())) {
         point.back();
@@ -139,45 +145,43 @@ export function installShortcuts(options: ShortcutOptions): void {
         }
       }
     }
-    if (!event.defaultPrevented && options.route?.key(event)) { event.preventDefault(); return; }
+    if (!event.defaultPrevented && route?.key(event)) { event.preventDefault(); return; }
     const target = event.target as HTMLElement | null;
     // AltGr arrives as Ctrl+Alt: it types `[`, `]` and `?` on many layouts, but never a letter shortcut.
-    const altGr = event.ctrlKey && event.altKey && event.key.length === 1 && !/^[a-z]$/i.test(event.key);
-    if (event.defaultPrevented || event.metaKey || ((event.altKey || event.ctrlKey) && !altGr) || target?.matches?.(TYPING)) return;
-    // A focused button or popover summary takes Space and Enter; every other key stays a shortcut.
-    const onButton = !!target?.matches?.('button, summary');
-    if (options.downloading?.() && !['/', '+', '=', '-'].includes(event.key) && !['F', 'X'].includes(letterOf(event) ?? '')) return;
+    const altGr = event.ctrlKey && event.altKey && key.length === 1 && !/^[a-z]$/i.test(key);
+    if (event.defaultPrevented || event.metaKey || ((event.altKey || event.ctrlKey) && !altGr) || isTyping(target)) return;
+    if (downloading?.() && !['/', '+', '=', '-'].includes(key) && !['F', 'X'].includes(letterOf(event) ?? '')) return;
     if (event.code === 'Space') {
-      if (onButton || options.singleKeys?.() === false) return;
+      // A focused button or popover summary takes Space; every other key stays a shortcut.
+      if (target?.matches?.('button, summary') || singleKeys?.() === false) return;
       event.preventDefault();
       if (!event.repeat && !intent().peeking) { spacePeek = true; commands.setPeeking(true); }
       return;
     }
-    const key = event.key;
     if ((key === 'ArrowLeft' || key === 'ArrowRight') && !event.shiftKey) {
-      if (options.stepFrame(key === 'ArrowRight' ? 1 : -1)) event.preventDefault();
+      if (stepX(key)) event.preventDefault();
       return;
     }
     if (key === 'PageUp' || key === 'PageDown') {
-      if (options.stepDay?.(key === 'PageDown' ? 1 : -1)) event.preventDefault();
+      if (stepDay?.(key === 'PageDown' ? 1 : -1)) event.preventDefault();
       return;
     }
     if (key === 'Enter') {
-      const pt = options.store.view.point?.value, forecast = options.store.view.forecast?.value;
-      if (!onButton && !target?.matches?.('a[href]') && pt?.open && !pt.expanded && !forecast?.expired && forecast?.pendingModel == null) {
+      const pt = view.point?.value, fc = view.forecast?.value;
+      if (!popovers.open.length && !document.querySelector?.('[role="dialog"]') && !target?.closest?.(INTERACTIVE) && pt?.open && !pt.expanded && !fc?.expired && fc?.pendingModel == null) {
         event.preventDefault();
         commands.pointAction?.('windgram');
       }
       return;
     }
-    if (options.singleKeys?.() === false) return;
+    if (singleKeys?.() === false) return;
     if (character(event)) event.preventDefault();
-  }, listen);
+  });
   // The on-screen "Forecast at map centre" button gets focus back the same way the F key does.
-  document.addEventListener('click', event => {
+  on('click', event => {
     if (event.target instanceof HTMLElement && event.target.id === 'forecast-here') pointOpener = event.target;
-  }, listen);
-  document.addEventListener('keyup', event => { if (event.code === 'Space') endSpacePeek(); }, listen);
+  });
+  on('keyup', event => { if (event.code === 'Space') endSpacePeek(); });
   window.addEventListener('blur', endSpacePeek, listen);
-  document.addEventListener('pointerdown', event => { options.popovers.pressOutside(event.target); }, { ...listen, capture: true });
+  on('pointerdown', event => { popovers.pressOutside(event.target); }, true);
 }

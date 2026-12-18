@@ -29,7 +29,7 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   installShortcuts({
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
-    popovers: { closeTop: () => false, pressOutside: () => false },
+    popovers: { closeTop: () => false, pressOutside: () => false, open: [] },
     point: { isOpen: () => open, back: () => { if (full) full = false; else open = false; }, isFull: () => full },
     stepFrame: () => false,
     route: { escape: () => false, key: event => event.key === 'Delete' }
@@ -91,7 +91,7 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: intent }, forecast: { value: { layers } }, wind: { value: { supported: true } } } } as unknown as PreviewStore,
     commands: commands as unknown as PreviewCommands,
-    popovers: { closeTop: () => false, pressOutside: () => false },
+    popovers: { closeTop: () => false, pressOutside: () => false, open: [] },
     point: { isOpen: () => false, back() {} },
     stepFrame: () => true, stepDay: vi.fn(() => true), hint, singleKeys: () => singleKeys,
     zoom: { in: zoomIn, out: zoomOut, owns: target => (target as unknown) === canvas }
@@ -206,18 +206,19 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
     const pointState = { open: true, expanded: false };
     const forecastState = { expired: false, pendingModel: null as string | null };
     let singleKeys = true;
+    const openPopovers: HTMLDetailsElement[] = [];
     installShortcuts({
       root: root as unknown as HTMLElement, signal: controller.signal,
       store: { view: { intent: { value: {} }, wind: { value: { supported: false } }, point: { value: pointState }, forecast: { value: forecastState } } } as unknown as PreviewStore,
       commands: { pointAction } as unknown as PreviewCommands,
-      popovers: { closeTop: () => false, pressOutside: () => false },
+      popovers: { closeTop: () => false, pressOutside: () => false, get open() { return openPopovers; } },
       point: { isOpen: () => pointState.open, back() {} },
       stepFrame,
       singleKeys: () => singleKeys,
       zoom: { in: zoomIn, out: zoomOut, owns: target => container.contains(target as unknown as typeof canvas) }
     });
 
-    const press = (target: typeof canvas | typeof chip | typeof link, key: string, init: { shiftKey?: boolean } = {}) => {
+    const press = (target: InstanceType<Window['EventTarget']>, key: string, init: { shiftKey?: boolean } = {}) => {
       const event = new win.KeyboardEvent('keydown', { key, shiftKey: init.shiftKey, bubbles: true, cancelable: true });
       target.dispatchEvent(event);
       return event;
@@ -228,6 +229,16 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
     expect(press(canvas, 'ArrowLeft').defaultPrevented).toBe(true);
     expect(stepFrame.mock.calls).toEqual([[1], [-1]]);
     expect(mapKeys).toEqual([]);
+
+    // Typing inside the map container keeps ←/→ for the text field even in the capture phase.
+    const mapInput = win.document.createElement('input');
+    container.append(mapInput);
+    press(mapInput, 'ArrowLeft');
+    press(mapInput, 'ArrowRight');
+    expect(stepFrame).toHaveBeenCalledTimes(2);
+    expect(mapKeys).toEqual(['ArrowLeft', 'ArrowRight']);
+    mapInput.remove();
+    mapKeys.length = 0;
 
     // Shift+arrows and +/- stay with MapLibre for rotation and zoom.
     expect(press(canvas, 'ArrowRight', { shiftKey: true }).defaultPrevented).toBe(false);
@@ -250,9 +261,41 @@ it('claims ←/→ before MapLibre on the map canvas, keeps Shift+arrows and +/-
     expect(press(canvas, 'Enter').defaultPrevented).toBe(true);
     expect(pointAction).toHaveBeenCalledTimes(2);
 
-    // Enter on a button or link, or when the card is closed, expanded, expired or loading, does not open the Windgram.
+    // Enter on interactive controls (or their descendants), or while a popover, #shortcut-help, or any role="dialog" is open, does not open the Windgram.
+    const chipLabel = win.document.createElement('span');
+    chip.append(chipLabel);
+    const roleBtn = win.document.createElement('div');
+    roleBtn.setAttribute('role', 'button');
+    const openDetails = win.document.createElement('details');
+    openDetails.open = true;
+    const detailsInner = win.document.createElement('div');
+    openDetails.append(detailsInner);
+    root.append(roleBtn, openDetails);
     expect(press(chip, 'Enter').defaultPrevented).toBe(false);
+    expect(press(chipLabel, 'Enter').defaultPrevented).toBe(false);
     expect(press(link, 'Enter').defaultPrevented).toBe(false);
+    expect(press(roleBtn, 'Enter').defaultPrevented).toBe(false);
+    expect(press(detailsInner, 'Enter').defaultPrevented).toBe(false);
+
+    openPopovers.push(openDetails as unknown as HTMLDetailsElement);
+    expect(press(canvas, 'Enter').defaultPrevented).toBe(false);
+    openPopovers.length = 0;
+
+    const help = win.document.createElement('section');
+    help.id = 'shortcut-help';
+    help.setAttribute('role', 'dialog');
+    root.append(help);
+    expect(press(canvas, 'Enter').defaultPrevented).toBe(false);
+    expect(press(help, 'Enter').defaultPrevented).toBe(false);
+    help.remove();
+
+    const dialog = win.document.createElement('section');
+    dialog.setAttribute('role', 'dialog');
+    win.document.body.append(dialog);
+    expect(press(canvas, 'Enter').defaultPrevented).toBe(false);
+    dialog.remove();
+
+    // Enter when the card is closed, expanded, expired or loading does not open the Windgram.
     pointState.expanded = true;
     expect(press(canvas, 'Enter').defaultPrevented).toBe(false);
     pointState.expanded = false;
