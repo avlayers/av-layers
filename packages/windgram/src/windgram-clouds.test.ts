@@ -7,6 +7,7 @@ import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { renderSounding } from './sounding.ts';
+import { bandField, bandsBetween } from './windgram-geometry.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, hourPilotCeiling } from './windgram-clouds.ts';
 import { readWindgram } from './windgram-inspector.ts';
@@ -70,16 +71,22 @@ describe('Stacked cloud profiles', () => {
     expect(renderWindgramSvg(day('blue-day'))).not.toContain('data-cumulus');
   });
 
-  it('breaks at missing samples, clear hours, changes in regime and disjoint heights', () => {
+  it('breaks at missing samples, clear hours and disjoint heights, and blends a change of regime', () => {
     const scene = day('cumulus-streets');
     const middle = scene.clouds.filter(c => c.cumulus.depthM > 600);
-    const count = (view: typeof scene) => renderWindgramSvg(view).match(/class="wg-stack/g)?.length;
+    const count = (view: typeof scene) => renderWindgramSvg(view).match(/data-cloud-body/g)?.length;
     expect(count({ ...scene, clouds: middle })).toBe(1);
     const split = middle[2]!;
     expect(count({ ...scene, clouds: middle.filter(c => c !== split) })).toBe(2);
     expect(count({ ...scene, clouds: middle, sourceHours: scene.sourceHours.map((h, i) =>
       i === split.hourIndex ? { ...h, levels: [] } : h) })).toBe(2);
-    expect(count({ ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' } } : c) })).toBe(3);
+    const mixed = { ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' as const } } : c) };
+    expect(count(mixed)).toBe(1);
+    // One outline; each shade is masked to fade out at the neighbouring samples of the other.
+    const svg = renderWindgramSvg(mixed, { idPrefix: 'mix' });
+    expect(svg.match(/data-cumulus="outline"/g)).toHaveLength(1);
+    expect(svg).toMatch(/class="wg-stack" data-cumulus="cu" mask="url\(#mix-mix\d+-\d\)"/);
+    expect(svg).toMatch(/class="wg-stack" data-cumulus="od" mask="url\(#mix-mix\d+-\d\)"/);
   });
 
   it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
@@ -87,7 +94,7 @@ describe('Stacked cloud profiles', () => {
     const count = (times: number[]) => {
       const hours = times.map(t => ({ ...h, validAt: new Date(Date.parse(h.validAt) + 3_600_000 * t).toISOString() }));
       const view = buildWindgramView({ ...baseSite, hours }, { hours, widthPx: 800, unitSystem: 'metric', timeZone: 'UTC' });
-      return renderWindgramSvg(view).match(/class="wg-stack/g)?.length;
+      return renderWindgramSvg(view).match(/data-cloud-body/g)?.length;
     };
     expect(count([0, 1, 3])).toBe(2);
     expect(count([0, 1, 2, 3, 4, 5, 8, 11])).toBe(1);
@@ -503,5 +510,36 @@ describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
     const snapped = readWindgram(view, idx, view.hours[idx]!.usableLiftTopM!);
     expect(isAtCuBase(snapped)).toBe(false);
     expect(resolveSnappedTolClimb(snapped)?.tileCaption).not.toBe('▲ Cu base');
+  });
+});
+
+describe('Cloud bands between hours', () => {
+  const sct = (lo: number, hi: number, value = 1) => ({ lo, hi, value });
+
+  it('slides a paired band base to base and top to top, and rounds off a band with no partner by half way', () => {
+    expect(bandsBetween([sct(10, 50)], [sct(30, 90, 3)], 0.5)).toEqual([sct(20, 70, 2)]);
+    // A band clear of every band next hour narrows on its middle; the new one opens from its middle after half way.
+    const [closing] = bandsBetween([sct(10, 50)], [sct(100, 120)], 0.25)!;
+    expect(closing!.lo + closing!.hi).toBeCloseTo(60);
+    expect(closing!.hi - closing!.lo).toBeCloseTo(40 * Math.SQRT1_2);
+    expect(bandsBetween([sct(10, 50)], [sct(100, 120)], 0.5)).toEqual([]);
+    expect(bandsBetween([sct(10, 50)], [], 0.75)).toEqual([]);
+  });
+
+  it('pairs one to one by most overlap without crossing, and holds a band beside a missing hour to half way', () => {
+    // The upper band of the earlier hour overlaps the later band most; the lower one has no partner left.
+    const mid = bandsBetween([sct(0, 20), sct(40, 80)], [sct(10, 70)], 0.5)!;
+    expect(mid).toContainEqual(sct(25, 75));
+    expect(mid).toHaveLength(1);
+    expect(bandsBetween([sct(0, 20)], null, 0.5)).toEqual([sct(0, 20)]);
+    expect(bandsBetween([sct(0, 20)], null, 0.51)).toBeNull();
+  });
+
+  it('signs the field at the band edges, and a value short of the threshold reads outside', () => {
+    expect(bandField([sct(10, 50, 2)], 30, 1.5)).toBe(12);
+    expect(bandField([sct(10, 50, 2)], 5, 1.5)).toBe(-5);
+    expect(bandField([sct(10, 50, 1)], 30, 1.5)).toBeLessThan(0);
+    expect(bandField([], 30, 0.5)).toBeLessThan(0);
+    expect(bandField(null, 30, 0.5)).toBeNull();
   });
 });

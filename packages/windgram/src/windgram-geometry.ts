@@ -110,6 +110,52 @@ function buildContourComponentsFromSegments(
 }
 
 /**
+ * Pairs the items of two neighbouring hours one to one by their overlap in height (`span`: low and high end), most overlap
+ * first, never crossing (by the high end); `may` rules out pairs.
+ */
+export function pairByOverlap<T>(a: readonly T[], b: readonly T[], span: (item: T) => readonly [number, number], may = (_p: T, _q: T) => true): (readonly [T, T])[] {
+  const pairs = a.flatMap(p => b.map(q => [p, q, Math.min(span(p)[1], span(q)[1]) - Math.max(span(p)[0], span(q)[0])] as const))
+    .filter(([p, q, v]) => v > 0 && may(p, q)).sort((x, y) => y[2] - x[2]);
+  const taken: (readonly [T, T])[] = [];
+  for (const [p, q] of pairs) if (!taken.some(([s, o]) => s === p || o === q || (span(s)[1] - span(p)[1]) * (span(o)[1] - span(q)[1]) < 0)) taken.push([p, q]);
+  return taken;
+}
+
+/** One height band of an hour's field, in px above the plot bottom. */
+export interface FieldBand { readonly lo: number; readonly hi: number; readonly value: number }
+
+/**
+ * The bands `fraction` of the way from hour `a` to hour `b`. Bands that overlap pair one to one (most overlap first, never
+ * crossing) and slide base to base, top to top; a band with no partner rounds off on its middle by the half-way point. A null
+ * hour has no profile: the other hour's bands hold to the half-way point.
+ */
+export function bandsBetween(a: readonly FieldBand[] | null, b: readonly FieldBand[] | null, fraction: number): readonly FieldBand[] | null {
+  if (fraction <= 0 || !b) return fraction <= 0.5 ? a : null;
+  if (fraction >= 1 || !a) return fraction >= 0.5 ? b : null;
+  const taken = pairByOverlap(a, b, band => [band.lo, band.hi]);
+  const mix = (u: number, v: number) => u + (v - u) * fraction;
+  const out = taken.map(([p, q]) => ({ lo: mix(p.lo, q.lo), hi: mix(p.hi, q.hi), value: mix(p.value, q.value) }));
+  const close = (band: FieldBand, k: number) => {
+    const mid = (band.lo + band.hi) / 2, half = (band.hi - band.lo) / 2 * Math.sqrt(k);
+    if (k > 0) out.push({ lo: mid - half, hi: mid + half, value: band.value });
+  };
+  for (const p of a) if (!taken.some(([q]) => q === p)) close(p, 1 - 2 * fraction);
+  for (const q of b) if (!taken.some(([, p]) => p === q)) close(q, 2 * fraction - 1);
+  return out;
+}
+
+/**
+ * Signed px inside the `bands` that reach `threshold` at `distancePx`, for contouring at 0. A value short of the threshold
+ * counts 24 px per unit outside, so a change of value between hours lands where it crosses. Null without a profile.
+ */
+export function bandField(bands: readonly FieldBand[] | null, distancePx: number, threshold: number): number | null {
+  if (!bands) return null;
+  let field = -64;
+  for (const { lo, hi, value } of bands) field = Math.max(field, Math.min(distancePx - lo, hi - distancePx, (value - threshold) * 24));
+  return field;
+}
+
+/**
  * Banded field paths: band i covers values from `thresholds[i]` up to the next threshold.
  * Keeps missing vertical intervals (NaN nodes) open and keeps missing intervals
  * in one hour separate from adjacent hours.
@@ -124,6 +170,11 @@ export function buildStabilityFieldPaths(args: {
   rightBound?: number;
   thresholds: readonly number[];
   classNames: readonly string[];
+  /**
+   * Replaces the fixed-height blend of neighbouring hours (`nodesByHour` then only counts the hours): the field `fraction`
+   * of the way from hour `lower` to `upper`, signed for each threshold (0 and up inside, null without data).
+   */
+  between?: (lower: number, upper: number, fraction: number) => (distancePx: number, threshold: number) => number | null;
 }): Record<string, string> {
   const hourCount = args.nodesByHour.length;
   if (hourCount === 0) return {};
@@ -144,18 +195,21 @@ export function buildStabilityFieldPaths(args: {
   });
   const plotHeight = args.plotBottom - args.plotTop;
   const rows = Math.max(1, Math.ceil(plotHeight / rowHeightPx));
-  const values: (number | null)[][] = [];
-  for (let row = 0; row <= rows; row += 1) {
+  // A `between` field is signed per threshold (inside at 0 and up), so each threshold samples its own grid.
+  const fields = args.between && times.map(({ lower, upper, fraction }) => args.between!(lower, upper, fraction));
+  const sample = (threshold: number) => Array.from({ length: rows + 1 }, (_, row) => {
     const distancePx = plotHeight - (row / rows) * plotHeight;
+    if (fields) return fields.map(field => field(distancePx, threshold));
     const atHour = args.nodesByHour.map((_, hourIndex) => valueAt(hourIndex, distancePx));
-    values.push(times.map(({ lower, upper, fraction }) => {
+    return times.map(({ lower, upper, fraction }) => {
       const a = atHour[lower], b = atHour[upper];
       if (lower === upper) return a;
       if (a === null) return fraction >= 0.5 ? b : null;
       if (b === null) return fraction <= 0.5 ? a : null;
       return a + (b - a) * fraction;
-    }));
-  }
+    });
+  });
+  const values = fields ? null : sample(0);
 
   const xOf = (column: number) => hourX(args.hours, column / columns * hourCount - 0.5, args.columnWidth);
   const left = Math.max(args.leftBound ?? -Infinity, xOf(0));
@@ -165,9 +219,10 @@ export function buildStabilityFieldPaths(args: {
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
   const shortNum = (v: number) => Number(v.toFixed(1));
 
-  const rings = (t: number) => {
+  const rings = (threshold: number) => {
+    const grid = values ?? sample(threshold), t = values ? threshold : 0;
     const inside = (r: number, c: number) => {
-      const v = values[r][c];
+      const v = grid[r][c];
       return v !== null && v >= t;
     };
     const fraction = (a: number | null, b: number | null) => a === null || b === null || a === b ? 0.5 : clamp01((t - a) / (b - a));
@@ -185,7 +240,7 @@ export function buildStabilityFieldPaths(args: {
       else byStart.set(fromKey, [segment]);
     };
     const insideAt = (r: number, c: number) => r >= 0 && r <= rows && c >= 0 && c <= columns && inside(r, c);
-    const valAt = (r: number, c: number) => (r >= 0 && r <= rows && c >= 0 && c <= columns ? values[r][c] : null);
+    const valAt = (r: number, c: number) => (r >= 0 && r <= rows && c >= 0 && c <= columns ? grid[r][c] : null);
     const clampX = (x: number) => Math.min(right, Math.max(left, x));
     const clampY = (y: number) => Math.min(args.plotBottom, Math.max(args.plotTop, y));
 

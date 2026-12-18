@@ -15,6 +15,7 @@ import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
+import { pairByOverlap } from './windgram-geometry.ts';
 import { formatWindgramClock, formatWindgramHourLabel, hourSteps } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
@@ -345,14 +346,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   for (let hi = 1; hi < segs.length; hi++) {
     const left = segs[hi - 1]!, right = segs[hi]!;
     if (!left.length || !right.length || Math.abs(left[0]!.b - right[0]!.a) > 0.5) continue;
-    const pairs = left.flatMap(s => right.map(o => [s, o, Math.min(s.bo, o.bo) - Math.max(s.t, o.t)] as const))
-      .filter(([s, o, v]) => v > 0 && (s.kind === 'cirrus') === (o.kind === 'cirrus')).sort((p, q) => q[2] - p[2]);
-    const taken: (readonly [Seg, Seg, number])[] = [];
-    for (const p of pairs) {
-      if (taken.some(([s, o]) => s === p[0] || o === p[1] || (s.bo - p[0].bo) * (o.bo - p[1].bo) < 0)) continue;
-      taken.push(p);
-      join.get(p[0])![1] = p[1];
-      join.get(p[1])![0] = p[0];
+    for (const [s, o] of pairByOverlap(left, right, seg => [seg.t, seg.bo], (s, o) => (s.kind === 'cirrus') === (o.kind === 'cirrus'))) {
+      join.get(s)![1] = o;
+      join.get(o)![0] = s;
     }
   }
   // An edge: its top and base at the boundary, and whether its top may run level and round off (unjoined, not pushed, and
