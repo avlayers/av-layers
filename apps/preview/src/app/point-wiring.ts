@@ -371,7 +371,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
     if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
     const wasExpanded = view.point.value.expanded ?? false;
-    writer.point({ expanded: true });
+    writer.point({ expanded: true, windOpen: false });
     if (!wasExpanded) expandedPushed = Boolean(options.viewChanged?.('push'));
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
@@ -406,7 +406,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const was = { direct, expanded: view.point.value.expanded ?? false };
     nextPush = openOptions?.push ?? true;
     direct = mode === 'windgram';
-    writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true });
+    writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true, windOpen: false });
     // An open that bails (no live build, a failed import) leaves the view as it was.
     const restore = () => { if (!feature.current && !feature.pending) { nextPush = true; direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
     return feature.open(point, opened).then(restore, error => { restore(); throw error; });

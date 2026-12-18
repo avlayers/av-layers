@@ -414,6 +414,16 @@ describe('point wiring history', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(roseFocus).toHaveBeenCalledOnce();
 
+    // Expanding to full Windgram supersedes quick day wind so Escape collapses cleanly back to resting PointCard
+    commands.togglePointWind!(true);
+    expect(store.view.point.value.windOpen).toBe(true);
+    point.expand('windgram');
+    expect(store.view.point.value.expanded).toBe(true);
+    expect(store.view.point.value.windOpen).toBe(false);
+    point.back();
+    expect(store.view.point.value.expanded).toBe(false);
+    expect(store.view.point.value.windOpen).toBe(false);
+
     // Reopen and verify point.close() resets windOpen
     commands.togglePointWind!(true);
     expect(store.view.point.value.windOpen).toBe(true);
