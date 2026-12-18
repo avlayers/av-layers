@@ -261,6 +261,7 @@ export function mountLaunchDeck(
     return meteogramState.drawn.hourAt((event.clientX - box.left) * scale);
   };
   const onMeteogramMove = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') return;
     const at = meteogramHourAt(event);
     if (at) showMeteogramCursor(at);
   };

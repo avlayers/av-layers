@@ -146,4 +146,35 @@ describe('mountLaunchDeck', () => {
 
     deck.dispose();
   });
+
+  it('ignores touch pointermove on Meteogram while keeping mouse hover and tap selection', () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile });
+    const onFrame = vi.fn();
+    const deck = mountLaunchDeck(hosts, { frames }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: frames.length, onFrame,
+    });
+    const svg = hosts.meteogram.firstElementChild as SVGSVGElement;
+    const width = svg.viewBox.baseVal.width;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, svg.viewBox.baseVal.height));
+    const pill = () => hosts.meteogram.querySelector('.wg-mg-pill-label')?.textContent;
+    const restPill = pill();
+    expect(restPill).toBeTruthy();
+
+    const otherX = Math.round(width * 0.85);
+    hosts.meteogram.dispatchEvent(new PointerEvent('pointermove', { clientX: otherX, clientY: 40, pointerType: 'touch', pointerId: 9, isPrimary: true, bubbles: true }));
+    expect(pill()).toBe(restPill);
+
+    hosts.meteogram.dispatchEvent(new PointerEvent('pointermove', { clientX: otherX, clientY: 40, pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true }));
+    expect(pill()).not.toBe(restPill);
+    hosts.meteogram.dispatchEvent(new PointerEvent('pointerleave', { clientX: otherX, clientY: 40, pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true }));
+    expect(pill()).toBe(restPill);
+
+    hosts.meteogram.dispatchEvent(new MouseEvent('click', { clientX: otherX, clientY: 40, bubbles: true }));
+    expect(onFrame).toHaveBeenCalledWith('f016');
+
+    deck.dispose();
+  });
 });

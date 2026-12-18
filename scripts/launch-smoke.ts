@@ -129,6 +129,14 @@ async function checkLaunchTouch(page: Page) {
     await touchPinch(cdp, wgBox4.x + wgBox4.width * 0.5, wgBox4.y + wgBox4.height * 0.5, 110, 25);
     await page.waitForFunction(() => document.querySelector('[aria-label="Forecast span"] button[aria-pressed="true"]')?.textContent === '3d');
     assert.equal(await btn3d.getAttribute('aria-pressed'), 'true');
+
+    await waitFrames(page);
+    if (await page.locator('.av-windgram-host [data-windgram-day]').count() > 0) {
+      const wgBox5 = await centerInView('.av-windgram-host svg.windgram');
+      await touchPinch(cdp, wgBox5.x + wgBox5.width * 0.5, wgBox5.y + wgBox5.height * 0.5, 25, 110);
+      await page.waitForFunction(() => document.querySelector('[aria-label="Forecast span"] button[aria-pressed="true"]')?.textContent === '1d');
+      assert.equal(await btn1d.getAttribute('aria-pressed'), 'true');
+    }
   } finally {
     await cdp.detach();
   }

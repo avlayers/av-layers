@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountWindgram } from './windgram-dom.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
-import { add, dateView, dayView, fixture, forecastOf, merged, point, siteTerrain, svgHost } from '~tests/windgram-harness.ts';
+import { localDateKey } from './internal-meteo.ts';
+import { add, dateView, dayView, fixture, forecastOf, merged, point, siteTerrain, stitchedView, svgHost } from '~tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { hourSpans } from './windgram-hit-test.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
@@ -377,6 +378,31 @@ describe('Windgram interaction', () => {
       expect(onZoomMode).toHaveBeenCalledWith('out');
       pointer('pointerup', 170, y0, { pointerType: 'touch', pointerId: 21, isPrimary: true });
       pointer('pointerup', 230, y0, { pointerType: 'touch', pointerId: 22, isPrimary: false });
+
+      // pan-y: two-finger spread on stitched 3d switches in to 1d.
+      const multi = fixture([14, 15, 16, 38, 39, 40]);
+      const multiSite = multi.forecast(merged(multi));
+      const dateKeys = [...new Set(multiSite.hours.map(h => localDateKey(h.validAt, multiSite.site.timeZone)))];
+      const stitched = stitchedView(multiSite, { dateKeys, widthPx: 480 });
+      const { host: stitchedHost, pointer: stitchedPointer } = svgHost(stitched);
+      document.body.append(stitchedHost);
+      const onSpreadZoom = vi.fn();
+      const stitchedChart = mountWindgram(stitchedHost, {
+        view: stitched, idPrefix: 'pan-y-3d', selectedValidAt: stitched.hours[0].validAt, onZoomMode: onSpreadZoom,
+      });
+      try {
+        stitchedHost.querySelector<SVGSVGElement>('svg.windgram')!.style.touchAction = 'pan-y';
+        stitchedPointer('pointerdown', 175, y0, { pointerType: 'touch', pointerId: 31, isPrimary: true });
+        stitchedPointer('pointerdown', 225, y0, { pointerType: 'touch', pointerId: 32, isPrimary: false });
+        stitchedPointer('pointermove', 90, y0, { pointerType: 'touch', pointerId: 31, isPrimary: true });
+        stitchedPointer('pointermove', 310, y0, { pointerType: 'touch', pointerId: 32, isPrimary: false });
+        expect(onSpreadZoom).toHaveBeenCalledWith('in', expect.any(String));
+        stitchedPointer('pointerup', 90, y0, { pointerType: 'touch', pointerId: 31, isPrimary: true });
+        stitchedPointer('pointerup', 310, y0, { pointerType: 'touch', pointerId: 32, isPrimary: false });
+      } finally {
+        stitchedChart.dispose();
+        stitchedHost.remove();
+      }
 
       // pan-x (Place card): sideways drag yields, vertical drag inspects.
       host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
