@@ -368,11 +368,22 @@ it('a search jump outside the chosen regional model switches to Auto; the site o
   expect(select).not.toHaveBeenCalled();
   expect(openPending).toHaveBeenCalledTimes(1);
 
+  // A model still loading decides, so a pick just before the jump counts.
+  openPending.mockClear();
+  test.store.writer.intent({ model: 'gfs' });
+  test.store.writer.forecast({ pendingModel: 'hrdps' });
+  test.commands.openSite(annecy);
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(openPending).not.toHaveBeenCalled();
+  await settle(2);
+  expect(openPending).toHaveBeenCalledTimes(1);
+  test.store.writer.forecast({ pendingModel: null });
+
   // Under the GFS outlook view, the model it returns to decides.
   test.store.writer.intent({ model: 'gfs' });
   test.ctx.state.outlook = { from: 'wrf-nz-alps-1p5km', requestedTime: null, cancel() {} };
   expect(test.commands.autoAfterJump({ lat: 45.9, lon: 6.117 })).toBe(true);
-  await settle(2);
+  await settle(3);
   test.ctx.state.outlook = null;
   select.mockClear();
 

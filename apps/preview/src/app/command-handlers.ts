@@ -118,6 +118,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     async selectModel(model, temporary) {
       if (ctx.mapFailed()) return;
       if (!temporary) state.outlook = null;
+      if (model !== AUTO_MODEL_ID) autoJump = null;
       live.timeline?.cancelGesture();
       history.cancelRestore();
       state.routeRun = false;
@@ -138,9 +139,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     modelInView: model => ops.inView(model),
     autoAfterJump(at) {
-      // Under the outlook view the model to return to decides. An earlier jump's Auto still loading resolves again for this view.
+      // The model loading decides (under the outlook view, the one it returns to). An earlier jump's Auto still loading resolves again for this view.
       if (!autoJump) {
-        const model = state.outlook?.from ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
+        const model = state.outlook?.from ?? ctx.forecast().pendingModel ?? ctx.intent().model, bounds = model === AUTO_MODEL_ID || fixture ? undefined : regionBounds(model), { lat, lon } = normalizePoint(at.lat, at.lon);
         if (!bounds || withinGeographicBounds(lat, lon, bounds)) return false;
       }
       const jump = autoJump = Symbol('jump');
@@ -149,7 +150,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         if (autoJump !== jump) return;
         autoJump = null;
         void ops.openPendingSite();
-      });
+      }).catch(() => {});
       return true;
     },
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.

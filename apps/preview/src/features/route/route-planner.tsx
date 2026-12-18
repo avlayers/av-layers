@@ -245,7 +245,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     reverse() { commit([...points.value].reverse()); },
     clear() { editor.cancel(); commit(host.fresh(), false); },
     recent: host.recent,
-    openRecent(route: readonly Turnpoint[]) { commit(route, false); fitRoute(host.map, route); if (route[0]) host.jumped?.(route[0]); },
+    openRecent(route: readonly Turnpoint[]) { commit(route, false); fitRoute(host.map, route); if (route.length > 1) host.jumped?.(route[0]!); },
     fit() { fitRoute(host.map, points.value); },
     sheet(next: Sheet) {
       sheet.value = next; stepped = null;
