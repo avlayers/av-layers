@@ -27,6 +27,21 @@ older commit. To go back:
    rolling back only one of the app and the API can leave them out of step, so
    prefer a revert.
 
+The service worker serves the cached app first, so a revert or rollback reaches
+a returning browser only after every tab of the app closes, or on a reload once
+the new version has downloaded. `sw-off.json` (below) reaches everyone sooner
+but deletes offline packs.
+
+## A deploy can't go green
+
+1. A flaky check: `gh run rerun RUN_ID --failed` on the deploy run reruns
+   `verify`, then the deploy.
+2. A check red for a reason the urgent fix doesn't touch: merge the fix with
+   that check skipped (`it.skip` and an issue), so the deploy keeps its own
+   probes and automatic rollback. Restore the check after.
+3. Nothing can merge: roll back as in [the app is broken after a
+   deploy](#the-app-is-broken-after-a-deploy).
+
 ## Offline packs or the service worker misbehave
 
 As a last resort, set `apps/preview/public/sw-off.json` to `{"off": true}` and
@@ -56,10 +71,61 @@ push to `main`. Every device stops the worker, **deletes its offline packs**
      -f resume-run-id=RUN_ID
    ```
 
-4. If av-clock is down, dispatch each model this way until it is back. A build
+4. A WRF model (`av-wrf`, `wrf-va-1km`, `wrf-nz-alps-1p5km`) arrives from
+   av-wrf. If av-wrf published but the ingest run here failed, dispatch the
+   ingest again:
+
+   ```sh
+   gh workflow run forecast.yml --ref main -f environment=production -f model=av-wrf \
+     -f cycle=2026-12-18T00:00:00Z
+   ```
+
+   If the av-wrf run itself failed, rerun the solve there (it dispatches the
+   ingest when it publishes):
+
+   ```sh
+   gh workflow run forecast.yml -R avlayers/av-wrf -f product_id=wrf-armenia-3km \
+     -f cycle=2026-12-18T00:00:00Z
+   ```
+
+5. If av-clock is down, dispatch each model this way until it is back. A build
    expires two days after it was made, and a model's map hours can run out
    sooner (about a day for a 24-hour model), so a stopped clock shows within a
    day.
+
+## A forecast refuses the deployed API
+
+Plan or publish fails with `The deployed API reads MODEL builds differently
+from this publisher`: the forecast ran a commit the API doesn't serve yet, or
+the API was rolled back.
+
+```sh
+gh run list --workflow deploy.yml --limit 3
+curl -s https://windy-av-api-production.jdorrance.workers.dev/healthz | jq -r .deploymentId
+git rev-parse origin/main
+```
+
+Once the deploy of that commit is green, rerun a plan failure with
+`gh run rerun RUN_ID --failed` and resume a publish failure as in [a model is
+stale or missing](#a-model-is-stale-or-missing) step 3. If the deploy failed or
+was rolled back, fix the deploy first, then dispatch the cycle again.
+
+## Every model fails after a merge
+
+Every model's shards fail within minutes with the same error, for example
+`Shard storage cannot read this key`, and av-clock's rerun fails again: a
+merge broke the forecast code. `gh run rerun` repeats the broken commit.
+
+1. Find the merge: `gh run view RUN_ID --log-failed`, then
+   `git log --oneline origin/main -- apps/batch packages/contracts scripts`.
+2. Revert it, or fix forward, and wait for the deploy.
+3. Dispatch every model fresh; `model=all` takes each model's latest cycle.
+   Dispatch a lost cycle and each WRF model one at a time as in [a model is
+   stale or missing](#a-model-is-stale-or-missing).
+
+   ```sh
+   gh workflow run forecast.yml --ref main -f environment=production -f model=all
+   ```
 
 ## A bad forecast was published
 
