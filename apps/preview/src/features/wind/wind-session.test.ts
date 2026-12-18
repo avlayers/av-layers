@@ -752,4 +752,41 @@ describe('wind horizon capping on Save-Data and 2G', () => {
     expect(wifiIntent.frames.length).toBeLessThanOrEqual(32);
     expect(new Set(wind.loads).size).toBe(wifiIntent.frames.length);
   });
+
+  it('deduplicates unknown/duplicate preferred frames and uses expected off-Wi-Fi horizon before preferFrames arrives', async () => {
+    // Off Wi-Fi before preferFrames arrives: selected loads with OFF_WIFI_HORIZON_FRAMES (15), not 1 or 72.
+    const connection = Object.assign(new EventTarget(), { type: 'cellular', effectiveType: '4g', saveData: false });
+    vi.stubGlobal('navigator', { connection });
+    const test = harness(11, 72);
+    const ids = test.framesA.map(frame => frame.id);
+    await ready(test);
+    expect(wind.sources[0]!.horizon).toBe(15);
+    expect(test.session.horizonFrames).toEqual([ids[0]!]);
+
+    // Unknown and duplicate IDs in preferred must not leak extra byDistance frames into allowedFrames().
+    test.session.preferFrames([ids[0]!, ids[1]!, ids[1]!, 'missing-a', 'missing-b', ids[2]!]);
+    await until(() => expect(test.session.preparation).toMatchObject({ promised: 3, ready: 3, limited: false }));
+    expect(test.session.horizonFrames).toEqual([ids[0]!, ids[1]!, ids[2]!]);
+    expect(new Set(wind.loads)).toEqual(new Set([ids[0]!, ids[1]!, ids[2]!]));
+  });
+
+  it('prunes in-flight background loads when switching from Wi-Fi to cellular 4G', async () => {
+    const connection = Object.assign(new EventTarget(), { type: 'wifi', effectiveType: '4g', saveData: false });
+    vi.stubGlobal('navigator', { connection });
+    const test = harness(11, 72);
+    const ids = test.framesA.map(frame => frame.id);
+    const releases = new Map<string, () => void>();
+    wind.loadGate = frame => frame === ids[0] ? null : new Promise<void>(resolve => { releases.set(frame, resolve); });
+
+    await ready(test);
+    await until(() => expect(releases.size).toBeGreaterThan(0));
+    const inflight = wind.sources.filter(source => source.frame !== ids[0]);
+
+    // Switch Wi-Fi -> cellular 4G without preferFrames: horizon drops to 1 and background loads abort.
+    connection.type = 'cellular';
+    connection.dispatchEvent(new Event('change'));
+    expect(test.session.preparation.promised).toBe(1);
+    expect(inflight.every(source => source.signal?.aborted)).toBe(true);
+    for (const release of releases.values()) release();
+  });
 });

@@ -21,7 +21,10 @@ export function frameIntent(frames: readonly string[], selected: string, directi
   const push = (frame: string | undefined) => { if (frame !== undefined && known.has(frame) && !seen.has(frame)) { seen.add(frame); out.push(frame); } };
   push(selected);
   for (const step of [direction, -direction, 2 * direction]) push(frames[index + step]);
-  for (const frame of bounded ? dayTargets.filter(target => frames.indexOf(target) > index).slice(0, 1) : dayTargets) push(frame);
+  for (const frame of bounded ? dayTargets.filter(target => frames.indexOf(target) > index).slice(0, 1) : dayTargets) {
+    if (!bounded && out.length >= WIFI_MAX_FRAMES) break;
+    push(frame);
+  }
   const near = constrained ? Math.min(2, out.length) : out.length;
   const radius = bounded ? BOUNDED_RADIUS : WIFI_RADIUS;
   for (let r = 1; r <= radius; r++) {

@@ -233,6 +233,8 @@ export class LiftMapOverlay implements LiftSurface {
   /** The coarse series fill for the current view, shared by every preview batch. */
   private previewSeries: Promise<void> | null = null;
   private previewSeriesAbort: AbortController | null = null;
+  /** Frames covered by the in-flight `previewSeries`, so a shifted intent restarts it. */
+  private previewSeriesFrames: Set<string> | null = null;
   /** Completed frames while the series fill is pending; null after it settles. */
   private previewSeriesReady: Set<string> | null = null;
   private readonly offSettle: () => void;
@@ -353,6 +355,14 @@ export class LiftMapOverlay implements LiftSurface {
   preferPreviewFrames(frames: readonly string[], near = frames.length): void {
     if (near === this.near && frames.length === this.intent.length && frames.every((frame, index) => frame === this.intent[index])) return;
     this.intent = [...frames]; this.near = near;
+    // If a coarse series fill is in flight for an earlier intent, restart it for the shifted window.
+    if (this.previewSeries && this.previewSeriesFrames && this.previewFrames().some(frame => !this.previewSeriesFrames!.has(frame))) {
+      this.previewSeriesAbort?.abort();
+      this.previewSeriesAbort = null;
+      this.previewSeries = null;
+      this.previewSeriesFrames = null;
+      this.previewSeriesReady = null;
+    }
     // Held, the intent waits for the next select.
     if (this.drawn && !this.held) this.warmHorizon();
   }
@@ -599,7 +609,7 @@ export class LiftMapOverlay implements LiftSurface {
     const controller = this.selectedLoad = new AbortController(), { build, frame } = selection;
     this.selectedFor = `${build.manifest.buildId}|${family.group}|${frame}|${view.key}`;
     this.emit();
-    if (this.visible && (widened || !this.drawnFrame(build, frame)) && !this.previews.has(frame) && this.previews.size < PREVIEW_MOSAICS && !constrainedNetwork()) this.loadCoarseFirst(selection, view, family);
+    if (this.visible && (widened || !this.drawnFrame(build, frame)) && !this.previews.has(frame) && this.canAdmitPreview() && !constrainedNetwork()) this.loadCoarseFirst(selection, view, family);
     family.kind.source.load({ build, layer: family.layer, frame, bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'foreground', signal: controller.signal }).then(result => {
       if (this.selectedLoad !== controller || this.disposed) { if (result !== 'unavailable') result.release(); return; }
       this.selectedLoad = null;
@@ -642,7 +652,7 @@ export class LiftMapOverlay implements LiftSurface {
       if (this.previewLoads.get(frame) === controller) this.previewLoads.delete(frame);
       if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
       if (result !== 'unavailable') {
-        this.previews.set(frame, result);
+        this.retainPreview(frame, result);
         if (this.selectedLoad && this.selectedFor === key && this.requested?.build === build && this.requested.frame === frame) this.reveal(this.requested, result, true);
         this.options.onPreviewsChanged?.(); this.emit();
       }
@@ -850,21 +860,53 @@ export class LiftMapOverlay implements LiftSurface {
     })).catch(() => undefined);
   }
 
+  /** True when another coarse preview can be stored (below cap, or an out-of-intent preview can be evicted). */
+  private canAdmitPreview(pending = 0): boolean {
+    if (this.previews.size + pending < PREVIEW_MOSAICS) return true;
+    const wanted = new Set(this.intent);
+    for (const [old, item] of this.previews) {
+      if (old !== this.requested?.frame && !this.inUse(item) && !wanted.has(old)) return true;
+    }
+    return false;
+  }
+
+  /** Keeps a coarse preview for `frame`, evicting the oldest out-of-intent preview when full. */
+  private retainPreview(frame: string, mosaic: MosaicBox): void {
+    const previous = this.previews.get(frame);
+    this.previews.delete(frame);
+    this.previews.set(frame, mosaic);
+    if (previous && previous !== mosaic && !this.referenced(previous)) previous.release();
+    const wanted = new Set(this.intent);
+    while (this.previews.size > PREVIEW_MOSAICS) {
+      const entries = [...this.previews].filter(([old, item]) => old !== frame && old !== this.requested?.frame && !this.inUse(item));
+      const victim = entries.find(([old]) => !wanted.has(old)) ?? entries[0];
+      if (!victim) break;
+      this.previews.delete(victim[0]);
+      if (!this.referenced(victim[1])) victim[1].release();
+    }
+  }
+
   /** Loads coarse mosaics of the current view, first in intent order, up to `WARM_CONCURRENCY` at a time. */
   private loadPreviews(): void {
     const build = this.build, view = this.view, family = this.family;
     if (this.disposed || this.held || !this.visible || !build || !view || !family) return;
     if (this.seriesSource()) {
       if (!this.previewSeries) {
+        const targets = this.previewFrames();
+        if (!targets.length) { this.enqueuePreviews(); return; }
         const abort = this.previewSeriesAbort = new AbortController();
         const ready = this.previewSeriesReady = new Set<string>();
-        const pending = this.previewSeries = this.fillSeries(this.previewFrames(), PREVIEW_COARSENING, abort.signal, frames => {
+        this.previewSeriesFrames = new Set(targets);
+        const pending = this.previewSeries = this.fillSeries(targets, PREVIEW_COARSENING, abort.signal, frames => {
           if (!abort.signal.aborted && this.previewSeries === pending) {
             for (const frame of frames) ready.add(frame);
             this.enqueuePreviews();
           }
         }).then(() => {
           if (!abort.signal.aborted && this.previewSeries === pending) {
+            this.previewSeries = null;
+            this.previewSeriesAbort = null;
+            this.previewSeriesFrames = null;
             this.previewSeriesReady = null;
             this.enqueuePreviews();
           }
@@ -892,7 +934,7 @@ export class LiftMapOverlay implements LiftSurface {
     const estimate = Math.max(1, Math.ceil(sample ? sample.bytes : (this.drawn?.mosaic.bytes ?? 0) / PREVIEW_COARSENING ** 2));
     for (const frame of frames) {
       if (this.previewLoads.size >= WARM_CONCURRENCY) return;
-      if (this.previews.size + this.previewLoads.size >= PREVIEW_MOSAICS || !this.hasRoom(estimate * (this.previewLoads.size + 1))) break;
+      if (!this.canAdmitPreview(this.previewLoads.size) || !this.hasRoom(estimate * (this.previewLoads.size + 1))) break;
       const controller = new AbortController();
       this.previewLoads.set(frame, controller);
       const settle = () => { if (this.previewLoads.get(frame) === controller) this.previewLoads.delete(frame); };
@@ -901,7 +943,7 @@ export class LiftMapOverlay implements LiftSurface {
         if (controller.signal.aborted || this.disposed || this.build !== build || this.family !== family || this.view !== view) { if (result !== 'unavailable') result.release(); return; }
         if (result === 'unavailable') this.failed.add(frame);
         else {
-          this.previews.set(frame, result);
+          this.retainPreview(frame, result);
           // The hour was selected while its coarse picture was loading here: it stands in until detail lands.
           if (this.selectedLoad && this.requested?.build === build && this.requested.frame === frame && !this.drawnFrame(build, frame)) this.reveal(this.requested, result, true);
         }
@@ -929,6 +971,7 @@ export class LiftMapOverlay implements LiftSurface {
       this.previewSeriesAbort?.abort();
       this.previewSeriesAbort = null;
       this.previewSeries = null;
+      this.previewSeriesFrames = null;
       this.previewSeriesReady = null;
       for (const load of loads) load.abort();
       return;

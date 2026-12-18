@@ -73,6 +73,8 @@ interface Failure { attempts: number; retryAt: number | null }
 const WARM_DWELL_MS = 600;
 /** Maximum frames acquired/prepared in the background on Save-Data / 2G connections. */
 const CONSTRAINED_HORIZON_FRAMES = 2;
+/** Expected off-Wi-Fi window size before `preferFrames` arrives (`±6h` + selected + tomorrow), so `selected` and neighbours admit with the same horizon. */
+const OFF_WIFI_HORIZON_FRAMES = 15;
 /** Maximum frames acquired/prepared in the background on Wi-Fi, matching `frameIntent`'s Wi-Fi cap so 72–104 h builds keep detail in the 32 MiB cache across pans. */
 const WIFI_HORIZON_FRAMES = 32;
 interface WindPreparation { job: WindJob; height: WindHeight; reference: WindReference; controller: AbortController }
@@ -352,6 +354,15 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       setPending(false); options.overlay.setWindActive(false, false); publish.status('unavailable'); publish.reservation();
     }
   }
+  function hintedFrames(frames: readonly string[]): string[] {
+    const s = state();
+    if (!s.selectedFrame || preferred[0] !== s.selectedFrame) return [];
+    const known = new Set(frames), seen = new Set<string>(), out: string[] = [];
+    for (const frame of preferred) {
+      if (known.has(frame) && !seen.has(frame)) { seen.add(frame); out.push(frame); }
+    }
+    return out;
+  }
   function ordered(): string[] {
     const s = state();
     if (!s.build || !s.selectedFrame) return [];
@@ -361,34 +372,46 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       const da = frames.indexOf(a) - index, db = frames.indexOf(b) - index;
       return Math.abs(da) - Math.abs(db) || (db * direction - da * direction);
     });
-    if (preferred[0] === s.selectedFrame) {
-      const known = new Set(frames), hinted = preferred.filter(frame => known.has(frame));
-      if (hinted.length === frames.length) return [...hinted];
-      // A bounded intent leads the warm order; remaining frames stay ordered by distance for eviction.
-      if (hinted.length) { const head = new Set(hinted); return [...hinted, ...byDistance.filter(frame => !head.has(frame))]; }
-    }
+    const hinted = hintedFrames(frames);
+    if (hinted.length === frames.length) return hinted;
+    // A bounded intent leads the warm order; remaining frames stay ordered by distance for eviction.
+    if (hinted.length) { const head = new Set(hinted); return [...hinted, ...byDistance.filter(frame => !head.has(frame))]; }
     return byDistance;
   }
-  function horizonLimit(total: number): number {
+  function horizonLimit(total: number, frames?: readonly string[]): number {
     if (total <= 0) return 0;
     if (!constrainedNetwork()) {
-      const hasIntent = preferred[0] === state().selectedFrame;
+      const hinted = frames ? hintedFrames(frames) : (state().build ? hintedFrames(renderedFrames(state().build!.manifest).map(frame => frame.id)) : []);
       // Off Wi-Fi the window is the app's bounded intent; until it names one, the hour shown.
-      if (offWifi()) return Math.min(total, hasIntent ? preferred.length : 1);
-      return Math.min(total, hasIntent ? Math.min(preferred.length, WIFI_HORIZON_FRAMES) : WIFI_HORIZON_FRAMES);
+      if (offWifi()) return Math.min(total, hinted.length || 1);
+      return Math.min(total, hinted.length ? Math.min(hinted.length, WIFI_HORIZON_FRAMES) : WIFI_HORIZON_FRAMES);
     }
     const cap = preferredNear !== null && preferredNear > 0 ? Math.min(preferredNear, CONSTRAINED_HORIZON_FRAMES) : CONSTRAINED_HORIZON_FRAMES;
     return Math.max(1, Math.min(total, cap));
   }
   function allowedFrames(): string[] {
     const frames = ordered();
-    return frames.slice(0, horizonLimit(frames.length));
+    return frames.slice(0, horizonLimit(frames.length, frames));
   }
   function horizonWindow(): string[] {
     const s = state();
     if (!s.build) return [];
     const frames = s.selectedFrame ? ordered() : renderedFrames(s.build.manifest).map(frame => frame.id);
-    return frames.slice(0, horizonLimit(frames.length));
+    return frames.slice(0, horizonLimit(frames.length, frames));
+  }
+  function cancelOutOfWindowPreparation(): void {
+    if (!preparing || preparing.job.frame === state().selectedFrame) return;
+    if (!new Set(allowedFrames()).has(preparing.job.frame)) cancelPreparation();
+  }
+  function sourceHorizon(target: PinnedBuild): number {
+    const total = renderedFrames(target.manifest).length;
+    if (total <= 1) return 1;
+    if (constrainedNetwork()) return Math.max(1, target === state().build ? allowedFrames().length : Math.min(total, CONSTRAINED_HORIZON_FRAMES));
+    if (target === state().build) {
+      const hinted = hintedFrames(renderedFrames(target.manifest).map(frame => frame.id));
+      if (hinted.length) return Math.max(1, allowedFrames().length);
+    }
+    return Math.max(1, Math.min(total, offWifi() ? OFF_WIFI_HORIZON_FRAMES : WIFI_HORIZON_FRAMES));
   }
   function pruneLoading(): void {
     // Loading hours past the active window and the six that pump() would load next stop, so they free their requests.
@@ -539,13 +562,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (retryAt !== null) schedule(retryAt - Date.now());
   }
   function makeSource(target: PinnedBuild, foreground: boolean, lowFetch = !foreground): WindDataSource {
-    const horizon = Math.max(1, target === state().build ? allowedFrames().length : Math.min(renderedFrames(target.manifest).length, WIFI_HORIZON_FRAMES));
     return new WindDataSource(options.apiBaseUrl, {
       fetchImpl: lowFetch ? (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit) : options.scheduler.fetch,
       request: options.scheduler.request,
       ...(import.meta.env.DEV && windBench && { onDecode: windBench.decode }),
       cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
-      horizon, overviewForHorizon: true, coalesceSpans: true
+      horizon: sourceHorizon(target), overviewForHorizon: true, coalesceSpans: true
     });
   }
   function start(frame: string, foreground: boolean): void {
@@ -630,7 +652,17 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         } finally {
           if (upgrade === attempt) upgrade = null;
           if (!adopted) { source.dispose(); scheduleWarm(); }
-          if (failure) upgradeBlocked = { resource: failure, bytes: failure === 'numeric' ? options.cache.allocatedBytes : sharedBytes() };
+          if (failure) {
+            // Parked jobs from the previous view can pin cache bytes and block detail admission: drop them and retry once.
+            if (parked.size) {
+              for (const [key, stale] of [...parked]) if (stale !== installed) { parked.delete(key); dispose(stale); }
+              options.cache.evictUnreferenced?.();
+              upgradeKey = ''; upgradeBlocked = null;
+              schedule();
+            } else {
+              upgradeBlocked = { resource: failure, bytes: failure === 'numeric' ? options.cache.allocatedBytes : sharedBytes() };
+            }
+          }
         }
       })();
     }, 150);
@@ -762,12 +794,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   const unsubscribeDraw = field.onDraw?.(() => { if (installed) { publishDraw(); reconcile(); } });
   const unsubscribeNetwork = onNetworkChange(() => {
     if (destroyed) return;
-    if (constrainedNetwork()) {
-      cancelWarm();
-      pruneLoading();
-      const allowed = new Set(allowedFrames());
-      if (preparing && preparing.job.frame !== state().selectedFrame && !allowed.has(preparing.job.frame)) cancelPreparation();
-    }
+    if (constrainedNetwork()) { cancelWarm(); cancelUpgrade(); }
+    pruneLoading();
+    cancelOutOfWindowPreparation();
     if (!active()) return;
     reconcile(); schedule(); schedulePreparation();
   });
@@ -815,11 +844,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (destroyed || frames.join() === preferred.join() && nextNear === preferredNear) return;
       preferred = [...frames];
       preferredNear = nextNear;
+      upgradeKey = '';
       pruneLoading();
-      if (constrainedNetwork()) {
-        const allowed = new Set(allowedFrames());
-        if (preparing && preparing.job.frame !== state().selectedFrame && !allowed.has(preparing.job.frame)) cancelPreparation();
-      }
+      cancelOutOfWindowPreparation();
       if (active()) publish.reservation();
       if (preferred.length) { schedule(); schedulePreparation(); }
     },
@@ -837,7 +864,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     },
     get staged() { const s = state(), ref = refOf(s), job = selected(); return job && usableAt(job, s.height, ref) ? { build: job.build, frame: job.frame, height: s.height } : null; },
     get failed() { return new Map(failures); },
-    get horizonNumericRemaining() { return selected()?.source.memoryUsage?.().horizonNumericRemaining ?? null; },
+    get horizonNumericRemaining() { return selected()?.source.memoryUsage?.(Math.max(1, horizonWindow().length)).horizonNumericRemaining ?? null; },
     get memory() {
       let preparedBytes = 0, fieldSamplerBytes = 0;
       for (const job of [...jobs.values(), ...parked.values()]) {
@@ -848,7 +875,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       return { numericBytes: options.cache.allocatedBytes,
         preparedBytes: snapshot?.['wind-prepared'] ?? preparedBytes,
         fieldSamplerBytes: snapshot?.['wind-sampler'] ?? fieldSamplerBytes,
-        horizonNumericRemaining: selected()?.source.memoryUsage?.().horizonNumericRemaining ?? null,
+        horizonNumericRemaining: selected()?.source.memoryUsage?.(Math.max(1, horizonWindow().length)).horizonNumericRemaining ?? null,
         budgetUsed: options.budget?.used ?? options.cache.allocatedBytes, budgetLimit: options.budget?.limit ?? null };
     },
     get displayed() { return !!installed && drawStatus() === 'ready'; },

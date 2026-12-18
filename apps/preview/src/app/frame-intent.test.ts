@@ -38,6 +38,12 @@ it('bounds Wi-Fi warming to ±12 hours plus all day targets, capped at 32 frames
   const wifi104 = frameIntent(hourly104, 'f30', 1, dayTargets, false, false);
   expect(wifi104.frames.length).toBe(32);
   for (const target of dayTargets) expect(wifi104.frames).toContain(target);
+
+  // Even an oversized dayTargets list never exceeds the 32-frame Wi-Fi cap.
+  const manyTargets = Array.from({ length: 40 }, (_, i) => `f${i + 50}`);
+  const capped = frameIntent(hourly104, 'f30', 1, manyTargets, false, false);
+  expect(capped.frames.length).toBe(32);
+  expect(capped.near).toBe(32);
 });
 
 it('returns nothing for an unknown selection', () => {
