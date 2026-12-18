@@ -45,6 +45,8 @@ export interface RouteHost {
   setOffline?(on: boolean): void;
   /** Retries offline downloads that stopped short. */
   retryOffline?(): void;
+  /** The map jumped to frame a route starting at `at`. */
+  jumped?(at: { lat: number; lon: number }): void;
 }
 
 export interface RouteBriefing {
@@ -109,6 +111,7 @@ export interface RouteSessionDeps {
   readonly routeOffline?: (awake?: boolean) => void;
   /** Retries offline downloads that stopped short. */
   readonly retryPacks?: () => void;
+  readonly jumped?: RouteHost['jumped'];
 }
 
 /** The planner chunk ([route-planner.tsx](route-planner.tsx)), loaded on first use. */

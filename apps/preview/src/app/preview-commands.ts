@@ -21,6 +21,8 @@ export interface PreviewCommands {
   selectModel(model: ModelId, temporary?: boolean): Promise<void>;
   /** Whether `model` draws any of the camera's view or the open point; picking one that doesn't takes the map to its region. */
   modelInView(model: ModelId): boolean;
+  /** After a jump to `at`: a chosen regional model that does not cover it gives way to Auto. True when it did. */
+  autoAfterJump(at: GeoPoint): boolean;
   /** Adopts the newer run the catalog advertises. */
   updateRun(): void;
   /** Opens the point forecast at the map center (the keyboard route to a point) and focuses it. */
