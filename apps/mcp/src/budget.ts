@@ -1,14 +1,14 @@
 /**
- * The spend cap. Every API request a tool makes (retries included) is one unit, charged after the call; a call is refused
- * once the month, the UTC day or the caller's share of the day is spent. Calls running at once all pass the check, so a
- * cap can overshoot by their API requests. Caps are Worker vars (`wrangler.json`), and
+ * The spend cap. Every API request a tool makes (retries included) is one unit. A call reserves the most it may spend
+ * before it runs and settles the difference after, so calls running at once cannot overshoot; it is refused once the
+ * month, the UTC day or the caller's share of the day would be spent. Caps are Worker vars (`wrangler.json`), and the
  * [README](../README.md#spend-cap) owns how units map to money.
  */
 export interface Caps { readonly month: number; readonly day: number; readonly ipShare: number }
 
 export type Refusal = 'month' | 'day' | 'caller';
 
-/** The storage the ledger needs: a Durable Object's key-value API. */
+/** The storage the ledger needs: a Durable Object's key-value API, whose input gate makes each method atomic. */
 export interface LedgerStorage {
   get<T>(key: string): Promise<T | undefined>;
   put(entries: Record<string, unknown>): Promise<void>;
@@ -16,31 +16,38 @@ export interface LedgerStorage {
   list<T>(options: { prefix: string }): Promise<Map<string, T>>;
 }
 
-const month = (now: number) => new Date(now).toISOString().slice(0, 7);
-const day = (now: number) => new Date(now).toISOString().slice(0, 10);
+const keys = (caller: string, now: number) => {
+  const iso = new Date(now).toISOString(), day = iso.slice(0, 10);
+  return [`m:${iso.slice(0, 7)}`, `d:${day}`, `c:${day}:${caller}`] as const;
+};
 
 /** Month, day and per-caller counters in one Durable Object, so every isolate sees one total. */
 export class Ledger {
   constructor(private readonly storage: LedgerStorage) {}
 
-  async check(caller: string, caps: Caps, now: number): Promise<Refusal | null> {
-    const [spentMonth = 0, spentDay = 0, spentCaller = 0] = await Promise.all([
-      this.storage.get<number>(`m:${month(now)}`), this.storage.get<number>(`d:${day(now)}`), this.storage.get<number>(`c:${day(now)}:${caller}`)
-    ]);
-    return spentMonth >= caps.month ? 'month' : spentDay >= caps.day ? 'day' : spentCaller >= caps.day * caps.ipShare ? 'caller' : null;
+  /** Holds `units` for a call when every cap has room for them; else names the cap that is spent. */
+  async reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null> {
+    const names = keys(caller, now), [month = 0, day = 0, mine = 0] = await this.read(names);
+    if (month + units > caps.month) return 'month';
+    if (day + units > caps.day) return 'day';
+    if (mine + units > caps.day * caps.ipShare) return 'caller';
+    if (day === 0) await this.prune(now);
+    await this.storage.put({ [names[0]]: month + units, [names[1]]: day + units, [names[2]]: mine + units });
+    return null;
   }
 
-  async settle(caller: string, units: number, now: number): Promise<void> {
-    if (!(units > 0)) return;
-    const keys = [`m:${month(now)}`, `d:${day(now)}`, `c:${day(now)}:${caller}`];
-    const [a = 0, b = 0, c = 0] = await Promise.all(keys.map(key => this.storage.get<number>(key)));
-    if (b === 0) await this.prune(now);
-    await this.storage.put({ [keys[0]!]: a + units, [keys[1]!]: b + units, [keys[2]!]: c + units });
+  /** Adds `delta` (what the call spent minus what it held, so usually negative) to the counters `reserve` charged at `now`. */
+  async settle(caller: string, delta: number, now: number): Promise<void> {
+    if (delta === 0) return;
+    const names = keys(caller, now), counts = await this.read(names);
+    await this.storage.put(Object.fromEntries(names.map((name, index) => [name, Math.max(0, (counts[index] ?? 0) + delta)])));
   }
+
+  private read(names: readonly string[]) { return Promise.all(names.map(name => this.storage.get<number>(name))); }
 
   /** On a day's first charge: drop earlier days' caller and day counters (months are kept for the record). */
   private async prune(now: number): Promise<void> {
-    const today = day(now), stale: string[] = [];
+    const today = new Date(now).toISOString().slice(0, 10), stale: string[] = [];
     for (const prefix of ['c:', 'd:']) for (const key of (await this.storage.list({ prefix })).keys()) if (!key.startsWith(`${prefix}${today}`)) stale.push(key);
     for (let index = 0; index < stale.length; index += 128) await this.storage.delete(stale.slice(index, index + 128));
   }
@@ -50,7 +57,7 @@ export class Ledger {
 export const ALLOWANCE_SPENT = 'free AV Layers assistant allowance';
 
 export const REFUSAL_TEXT: Record<Refusal, string> = {
-  month: `This month's ${ALLOWANCE_SPENT} is used up. The app still has every forecast`,
-  day: `Today's ${ALLOWANCE_SPENT} is used up. It resets at 00:00 UTC; the app still has every forecast`,
-  caller: `Today's ${ALLOWANCE_SPENT} for this network address is used up. It resets at 00:00 UTC; the app still has every forecast`
+  month: `This month's ${ALLOWANCE_SPENT} is used up`,
+  day: `Today's ${ALLOWANCE_SPENT} is used up. It resets at 00:00 UTC`,
+  caller: `Today's ${ALLOWANCE_SPENT} for this network address is used up. It resets at 00:00 UTC`
 };

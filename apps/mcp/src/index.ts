@@ -1,9 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { Ledger, REFUSAL_TEXT, type Caps, type Refusal } from './budget.ts';
+import { Ledger, type Caps, type Refusal } from './budget.ts';
+import { spendGate } from './gate.ts';
+import { admit, CORS, json, MAX_BODY_BYTES } from './http.ts';
 import { createServer } from './server.ts';
 import { upstreamClient } from './upstream.ts';
-import type { ApiClient } from '@av/client';
 
 /** Worker bindings and vars: `wrangler.json`. */
 export interface Env {
@@ -20,13 +21,9 @@ export interface Env {
 /** The one spend ledger per environment. */
 export class Budget extends DurableObject {
   private readonly ledger = new Ledger(this.ctx.storage);
-  check(caller: string, caps: Caps, now: number): Promise<Refusal | null> { return this.ledger.check(caller, caps, now); }
-  settle(caller: string, units: number, now: number): Promise<void> { return this.ledger.settle(caller, units, now); }
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null> { return this.ledger.reserve(caller, caps, units, now); }
+  settle(caller: string, delta: number, now: number): Promise<void> { return this.ledger.settle(caller, delta, now); }
 }
-
-/** A month or day refusal seen by this isolate: later calls skip the ledger until it lapses. */
-let refusedUntil = 0, refusedWith: Refusal = 'day';
-const RECHECK_MS = 60_000;
 
 function config(env: Env): { caps: Caps; appOrigin: string } {
   const caps = { month: Number(env.AV_MCP_MONTHLY_UNITS), day: Number(env.AV_MCP_DAILY_UNITS), ipShare: Number(env.AV_MCP_IP_SHARE) };
@@ -34,37 +31,26 @@ function config(env: Env): { caps: Caps; appOrigin: string } {
   return { caps, appOrigin: env.AV_APP_ORIGIN };
 }
 
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === '/healthz') return json({ ok: true, deploymentId: env.AV_DEPLOYMENT_ID ?? null });
     if (pathname !== '/mcp') return json({ error: 'Not found. The MCP endpoint is /mcp' }, 404);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
 
-    const caller = request.headers.get('cf-connecting-ip') ?? 'local';
-    if (request.method === 'POST' && !(await env.CALL_LIMITER.limit({ key: caller })).success) return json({ error: 'Too many requests' }, 429);
+    const admitted = await admit(request, env.CALL_LIMITER);
+    if (admitted instanceof Response) return admitted;
+    const { ip, caller } = admitted;
 
-    const { caps: limits, appOrigin } = config(env), ledger = env.BUDGET.get(env.BUDGET.idFromName('ledger'));
-    const gate = async <T>(work: (api: ApiClient) => Promise<T>) => {
-      const now = Date.now();
-      const refusal = now < refusedUntil ? refusedWith : await ledger.check(caller, limits, now);
-      if (refusal) {
-        if (refusal !== 'caller') [refusedUntil, refusedWith] = [now + RECHECK_MS, refusal];
-        return { refused: REFUSAL_TEXT[refusal] };
-      }
-      const meter = { units: 0 };
-      try {
-        return { value: await work(upstreamClient(env.API, caller, meter)) };
-      } finally {
-        if (meter.units) ctx.waitUntil(ledger.settle(caller, meter.units, Date.now()));
-      }
-    };
+    const { caps, appOrigin } = config(env), ledger = env.BUDGET.get(env.BUDGET.idFromName('ledger'));
+    const spend = spendGate({ ledger, caps, caller, appOrigin, waitUntil: promise => ctx.waitUntil(promise) });
     const handler = createMcpHandler(() => createServer({
       appOrigin,
       now: Date.now,
-      gate
-    }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: 65_536 });
-    return handler.fetch(request);
+      gate: work => spend(meter => work(upstreamClient(env.API, ip, meter)))
+    }), { responseMode: 'json', maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: MAX_BODY_BYTES });
+    const response = await handler.fetch(request);
+    for (const [name, value] of Object.entries(CORS)) response.headers.set(name, value);
+    return response;
   }
 } satisfies ExportedHandler<Env>;

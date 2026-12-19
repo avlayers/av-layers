@@ -1,9 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
+import { failureKind, type ApiClient } from '@av/client';
 import { PRODUCTS } from '@av/contracts/models';
 import { catalogAnswer, columnForecast, pointForecast } from './forecast.ts';
 import { INSTRUCTIONS } from './instructions.ts';
-import type { ApiClient } from '@av/client';
+import { UpstreamLimitError } from './upstream.ts';
 
 /** What tool calls share: the app's origin, the clock, and the spend gate. */
 interface ToolDeps {
@@ -13,15 +14,15 @@ interface ToolDeps {
   readonly gate: <T>(work: (api: ApiClient) => Promise<T>) => Promise<{ value: T } | { refused: string }>;
 }
 
-const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)] as [string, ...string[]])
+const MODEL = z.enum(['auto', ...PRODUCTS.map(product => product.modelId)])
   .describe('auto (default) picks the model the app would for each day; name one only when asked');
-const LAT = z.number().min(-90).max(90).describe('Latitude, degrees');
-const LON = z.number().min(-180).max(180).describe('Longitude, degrees');
-const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer\'s basis.run, to read that exact run; give that basis.model as model too');
+const LAT = z.number().min(-90).max(90).describe('Latitude, decimal degrees, of the launch or place itself');
+const LON = z.number().min(-180).max(180).describe('Longitude, decimal degrees, of the launch or place itself');
+const RUN = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/).describe('A run id from an earlier answer (a day\'s run, or a key of runs) to read that exact run; give its model too');
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false } as const;
 
-/** One forecast day or the column: loose so new facts can land without breaking clients. */
-const POINT_OUT = z.object({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
+/** Output schemas: loose, so new facts can land without breaking clients. */
+const POINT_OUT = z.object({ now_utc: z.string(), place: z.looseObject({ time_zone: z.string(), today: z.string() }), runs: z.record(z.string(), z.looseObject({ model: z.string() })), not_assessed: z.array(z.string()), days: z.array(z.looseObject({ date: z.string(), weekday: z.string(), kind: z.string() })) });
 const COLUMN_OUT = z.looseObject({ now_utc: z.string(), available: z.boolean() });
 const CATALOG_OUT = z.looseObject({ now_utc: z.string(), models: z.array(z.looseObject({ model: z.string() })), auto_pick_now: z.string().optional() });
 /** A run belongs to one model: `run` needs `model`. */
@@ -34,7 +35,16 @@ function result(value: object) {
   return { content: [{ type: 'text' as const, text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
 }
 const failure = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
-const message = (error: unknown) => error instanceof Error && error.name !== 'Error' ? `${error.name}: ${error.message}` : error instanceof Error ? error.message : 'The forecast could not be read';
+
+/** An error as the assistant can act on it. */
+function explain(error: unknown): string {
+  if (error instanceof UpstreamLimitError) return error.message;
+  const kind = failureKind(error);
+  if (kind === 'expired' || kind === 'missing') return 'That run is no longer kept. Call again without run to read the latest one';
+  if (kind === 'unreachable') return 'The forecast service is busy or unreachable. Try again in a minute';
+  console.error('MCP tool failed', String(error));
+  return 'The forecast could not be read for this request';
+}
 
 /** The MCP server for one request. Every tool is read-only, so retries and parallel calls are harmless. */
 export function createServer(deps: ToolDeps): McpServer {
@@ -44,13 +54,13 @@ export function createServer(deps: ToolDeps): McpServer {
       const outcome = await deps.gate(work);
       return 'refused' in outcome ? failure(outcome.refused) : result(outcome.value);
     } catch (error) {
-      return failure(message(error));
+      return failure(explain(error));
     }
   };
 
   server.registerTool('catalog', {
     title: 'Models and fields',
-    description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run), what each field and verdict means, and, given a place, which models cover it and which one Auto uses there now. Call it once when you need to explain a model or a field.',
+    description: 'Lists the forecast models (coverage, grid, run times, hourly and total horizon, latest run), the glossary of every field and verdict the tools return, and, given a place, which models cover it and which one Auto uses there now. Call it once when you need to explain a model or a field.',
     inputSchema: z.object({ lat: LAT.optional(), lon: LON.optional() }),
     outputSchema: CATALOG_OUT,
     annotations: READ_ONLY
@@ -58,11 +68,12 @@ export function createServer(deps: ToolDeps): McpServer {
 
   server.registerTool('point', {
     title: 'Forecast at a place',
-    description: 'The flying forecast at one place for 1-7 local days: per day a star rating, the model run it came from and app links; per hour stars, the checked verdict (clear, warning or unknown), hazards, wind and gust at the surface and 750 m above model ground, top of lift, cloudbase, climb, rain and cloud. Days past the hourly maps are a 3-hourly outlook. Use it for "can I fly at X", "which day this week" and "when is the window".',
+    description: 'The flying forecast at one place for 1-7 local days: per day its stars, a summary (rated and warning hours, hazards, strongest wind and gust, highest top of lift, best climb), the run it came from and an app link; per hour (unless detail is day) stars, the checked verdict, hazards, 10 m and 750 m wind, top of lift, cloudbase, climb, rain and cloud. Use it for "can I fly at X", "which day this week" and "when is the window". To compare several places, call it with detail day for each, then with hours for the one that matters.',
     inputSchema: z.object({
       lat: LAT, lon: LON,
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
+      date: z.iso.date().optional().describe('First local day at the place, YYYY-MM-DD; today there by default'),
       days: z.number().int().min(1).max(7).optional().describe('How many days, 1-7; default 3'),
+      detail: z.enum(['hours', 'day']).optional().describe('hours (default) lists each daytime hour; day gives the summaries only'),
       model: MODEL.optional(), run: RUN.optional()
     }).refine(pinned, PINNED),
     outputSchema: POINT_OUT,
@@ -72,7 +83,12 @@ export function createServer(deps: ToolDeps): McpServer {
   server.registerTool('column', {
     title: 'Sounding at a place',
     description: 'The air column above one place at one hour: temperature, dew point and wind by height, model ground height, top of lift and climb. Use it for inversions, wind shear with height, cloudbase detail or an expert who asks for the sounding.',
-    inputSchema: z.object({ lat: LAT, lon: LON, time: z.string().datetime({ offset: true }).describe('The hour, ISO 8601 with offset'), model: MODEL.optional(), run: RUN.optional() }).refine(pinned, PINNED),
+    inputSchema: z.object({
+      lat: LAT, lon: LON,
+      time: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$/)
+        .describe('The hour: an hour\'s valid_utc from point, or local time at the place such as 2026-06-14T13:00'),
+      model: MODEL.optional(), run: RUN.optional()
+    }).refine(pinned, PINNED),
     outputSchema: COLUMN_OUT,
     annotations: READ_ONLY
   }, (args, ctx) => run(api => columnForecast(api, args, { appOrigin: deps.appOrigin, now: deps.now, signal: ctx.mcpReq.signal })));

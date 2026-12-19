@@ -26,8 +26,8 @@ anyone can spend the owner's Cloudflare bill.
 - Each tool call costs two Durable Object calls besides its API reads.
 - Hosted assistants share their platform's addresses, so their users share one
   address's day share and rate limit.
-- Concurrent calls pass the check together: a cap overshoots by at most their
-  API requests.
+- A call holds its most units before it runs, so a caller near its share is
+  refused a little early.
 - Answers use model ground; terrain-corrected heights wait for a server DEM
   decoder.
 

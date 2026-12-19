@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { ApiClient } from '@av/client';
+import { ApiClient, ExpiredBuildError } from '@av/client';
 import { fixtureLatest } from '~tests/forecast-fixture';
 import { fixturePointFetch, retainedProfileBuild } from '~tests/client-point-fixture';
 import { columnForecast, pointForecast } from '../src/forecast.ts';
@@ -29,32 +29,50 @@ describe('point', () => {
     expect(calls.some(path => path.includes('/data/'))).toBe(false);
     const [first, ...rest] = answer.days;
     if (first?.kind !== 'map') throw new Error(`first day is ${first?.kind}`);
-    expect(first.basis).toMatchObject({ model: 'gfs', run: build.manifest.buildId, cycle_utc: build.manifest.cycle });
-    expect(first.hours.every(hour => ['clear', 'warning', 'unknown'].includes(hour.checked))).toBe(true);
-    expect(first.hours[0]).toMatchObject({ step: 'hourly-map', wind: { mps: 5 } });
+    expect(first.run).toBe(build.manifest.buildId);
+    expect(answer.runs[build.manifest.buildId]).toMatchObject({ model: 'gfs', cycle_utc: build.manifest.cycle, model_ground_m: 1500 });
+    const hours = first.hours!;
+    expect(hours.every(hour => ['clear', 'warning', 'unknown'].includes(hour.checked))).toBe(true);
+    expect(hours[0]).toMatchObject({ wind_10m: { mps: 5 } });
+    expect(hours[0]).not.toHaveProperty('outlook');
+    expect(first.summary).toMatchObject({ max_wind_10m_mps: 5, max_lift_top_msl_m: hours[0]!.lift_top_msl_m });
     const link = new URL(first.app_url);
     expect(Object.fromEntries(link.searchParams)).toMatchObject({ model: 'gfs', run: build.manifest.buildId, lat: '46.5000', lon: '10.0000' });
-    expect(new URL(first.latest_url).searchParams.has('run')).toBe(false);
     // Daylight plus the 06:00-21:00 the day's stars cover, so a hazard after an early sunset is listed.
-    expect(first.hours.map(hour => hour.local_time)).toEqual(Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, '0')}:00`));
+    expect(hours.map(hour => hour.local_time)).toEqual(Array.from({ length: 16 }, (_, i) => `${String(i + 6).padStart(2, '0')}:00`));
     expect(rest.some(day => day.kind === 'outlook')).toBe(true);
     const outlook = rest.find(day => day.kind === 'outlook');
     if (outlook?.kind !== 'outlook') throw new Error('no outlook day');
     // A 00Z run's map ends at 01:00 local: the outlook day keeps that night hour, then 3-hourly outlook hours.
-    expect(outlook.hours.find(hour => (hour.local_time ?? '') >= '12:00')).toMatchObject({ step: 'outlook', not_assessed: ['launch-gust', 'hourly-steps'] });
+    // Outlook hours skip the launch gust check, so none reads clear.
+    const afternoon = outlook.hours!.find(hour => (hour.local_time ?? '') >= '12:00');
+    expect(afternoon).toMatchObject({ outlook: true, checked: expect.not.stringMatching(/^clear$/), missing_checks: expect.arrayContaining(['launch-gust']) });
   });
 
-  it('marks days past the run out of horizon', async () => {
-    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-11-20', days: 1 }, options);
-    expect(answer.days).toEqual([expect.objectContaining({ date: '2026-11-20', kind: 'out_of_horizon' })]);
+  it('marks days before today past and days after the run out of horizon', async () => {
+    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-29', days: 1 }, options);
+    expect(answer.days).toEqual([{ date: '2026-10-29', weekday: 'Thursday', kind: 'past' }]);
+    const later = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-11-20', days: 1 }, options);
+    expect(later.days).toEqual([expect.objectContaining({ date: '2026-11-20', kind: 'out_of_horizon' })]);
+  });
+
+  it('gives summaries without hours for detail day', async () => {
+    const answer = await pointForecast(client(), { ...place, model: 'gfs', date: '2026-10-30', days: 2, detail: 'day' }, options);
+    expect(answer.days.every(day => !('hours' in day) && 'summary' in day)).toBe(true);
   });
 });
 
 describe('column', () => {
+  it('reads a local time without an offset as wall time at the place', async () => {
+    const answer = await columnForecast(client(), { ...place, model: 'gfs', time: '2026-10-30T04:00' }, options);
+    if (!answer.available) throw new Error(answer.reason);
+    expect(answer.valid_utc).toBe('2026-10-30T03:00:00.000Z');
+  });
+
   it('returns the sounding with wind from u and v', async () => {
     const answer = await columnForecast(client(), { ...place, model: 'gfs', time: build.manifest.frames[3]!.validTime }, options);
     if (!answer.available) throw new Error(answer.reason);
-    expect(answer.model_ground_m).toBe(1500);
+    expect(answer.basis.model_ground_m).toBe(1500);
     expect(answer.levels[0]).toMatchObject({ pressure_hpa: 900, wind_mps: 5, wind_from_deg: 217 });
   });
 });
@@ -100,8 +118,17 @@ describe('server', () => {
     expect(result.content[0].text).toContain('run needs model');
   });
 
-  it('rejects arguments outside the schema', async () => {
-    const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: { lat: 95, lon: 0 } } })));
-    expect(result.isError).toBe(true);
+  it('rejects arguments outside the schema, impossible dates included', async () => {
+    for (const args of [{ lat: 95, lon: 0 }, { ...place, date: '2026-02-31' }]) {
+      const { result } = await read(await handler().fetch(rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'point', arguments: args } })));
+      expect(result.isError).toBe(true);
+    }
+  });
+
+  it('turns a gone run into words the assistant can act on', async () => {
+    const gone = createMcpHandler(() => createServer({ appOrigin: 'https://windmark.app', now: () => now,
+      gate: async () => { throw new ExpiredBuildError('2026-10-01T00:00:00Z'); } }), { responseMode: 'json' });
+    const { result } = await read(await gone.fetch(rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'point', arguments: place } })));
+    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('Call again without run') }] });
   });
 });

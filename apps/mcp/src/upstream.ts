@@ -1,14 +1,14 @@
 import { ApiClient } from '@av/client';
 
 /** Most API requests one tool call may make; past this the call stops. A 7-day `point` on one model makes a few, Auto adds a catalog and each covering model's latest. */
-const MAX_UPSTREAM_REQUESTS = 200;
+export const MAX_UPSTREAM_REQUESTS = 200;
 
-class UpstreamLimitError extends Error {
+export class UpstreamLimitError extends Error {
   constructor() { super(`A tool call may make at most ${MAX_UPSTREAM_REQUESTS} forecast requests`); }
 }
 
 /** Counts every request a tool call makes, retries included: the units the budget charges. */
-interface Meter { units: number }
+export interface Meter { units: number }
 
 /**
  * An API client that reaches the forecast API over the service binding, as the caller. The API rate-limits by

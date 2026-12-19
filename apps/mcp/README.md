@@ -6,7 +6,9 @@ Cloudflare Worker serving the forecast to AI assistants over the
 
 ```sh
 pnpm test apps/mcp
-pnpm --filter @av/mcp build      # bundle cap 667,000 B
+pnpm --filter @av/mcp build      # bundle cap: docs/serving-budgets.md
+curl -s https://mcp.windmark.app/mcp -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"point","arguments":{"lat":46.5,"lon":10,"days":1,"detail":"day"}}}'
 ```
 
 ## Tools
@@ -17,44 +19,50 @@ same code the app runs. Every tool is read-only.
 
 | Tool | Answers |
 |---|---|
-| `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; what each field and verdict means |
-| `point` | 1-7 local days at a place: day stars, each hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain; app links |
+| `catalog` | Models, coverage, run times and horizons; which model Auto uses at a place; the glossary of every field and verdict |
+| `point` | 1-7 local days at a place: day stars and summary, each daytime hour's verdict, hazards, wind, gust, top of lift, cloudbase, climb, rain; app link |
 | `column` | The sounding at a place and hour |
 
-Each day carries its own `basis` (model, run, age, next cycle): Auto picks per
-day as the app does at 18:00, then 13:00. Days past every hourly map are
-3-hourly outlook days. Heights are above sea level or above model ground;
-terrain reads stay in the app ([#1153](https://github.com/avlayers/av-layers/issues/1153) D4).
-[instructions.ts](src/instructions.ts) tells the assistant how to read and word
-the answers. Use cases and later tools: [#1153](https://github.com/avlayers/av-layers/issues/1153).
+Each day names its run, and `runs` holds each run's model, data age, next cycle
+and model ground height. Auto picks per day as the app does at 18:00, then
+13:00. Days past every hourly map are 3-hourly outlook days, whose hours read
+`unknown` at best. Heights are above sea level or above model ground; terrain
+reads stay in the app ([#1153](https://github.com/avlayers/av-layers/issues/1153) D4),
+and place search waits for a later tool. [instructions.ts](src/instructions.ts)
+tells the assistant how to read and word the answers.
+
+One JSON-RPC message per POST; batches get 400. Any origin may call it (CORS).
 
 ## Spend cap
 
 A tool call reads the API over the `API` service binding and passes the
 caller's `CF-Connecting-IP`, so the API's per-address rate limits apply. Each
 API request is one unit. The `Budget` Durable Object ([budget.ts](src/budget.ts))
-refuses a call once the month, the UTC day, or the caller's share of the day is
-spent; the assistant gets a tool error saying so. Calls running at once all
-pass the check, so a cap overshoots by at most their API requests (200 each).
-Hosted assistants call from their platform's addresses, so their users share
-one address's day share and rate limit: the price of keyless access. Units cost at most $2 per
-million (Worker requests and CPU on both Workers, R2 reads, the ledger calls),
-so the owner's $20 a month is 9,000,000 production units and 1,000,000 staging
-units. Production starts at 4,500,000 until usage is measured.
+holds a call's most units ([upstream.ts](src/upstream.ts)) before it runs and
+returns the rest after, so calls at once stay inside the caps; past the month,
+the UTC day or the caller's share of the day, the assistant gets a tool error
+saying so ([gate.ts](src/gate.ts)). Callers count by IPv4 address or IPv6 /64.
+Hosted assistants call from their platform's addresses, so their users share one
+address's day share and rate limit; an integrator with heavy use runs its own
+copy.
+
+Units cost at most $2 per million (Worker requests and CPU on both Workers, R2
+reads, the ledger calls), so the owner's $20 a month is 9,000,000 production
+units and 1,000,000 staging units; production starts at half until usage is
+measured. Requests that make no API read (`tools/list`, refusals) are held by
+`CALL_LIMITER` and fall outside the units.
 
 | Var ([wrangler.json](wrangler.json)) | Meaning |
 |---|---|
 | `AV_MCP_MONTHLY_UNITS` | Units per calendar month (UTC) |
 | `AV_MCP_DAILY_UNITS` | Units per UTC day: the month over 15 |
-| `AV_MCP_IP_SHARE` | Largest share of a day one address may spend |
-
-`CALL_LIMITER` allows 600 requests a minute per address. A call stops after
-200 API requests.
+| `AV_MCP_IP_SHARE` | Largest share of a day one caller may spend |
 
 ## Deploy
 
 The [deploy](../../docs/operations.md#deploy-the-api-and-clients) workflow
 deploys this Worker after the API and Pages, passes `AV_APP_ORIGIN` and
 `AV_DEPLOYMENT_ID`, and checks `/healthz`, `tools/list` and one `point` call. A
-failed check rolls it back and warns; the release stays green. Production answers on the `mcp.windmark.app` custom
-domain, staging on `windy-av-mcp-staging` at workers.dev.
+failed check rolls it back and opens an issue; the release stays green.
+Production answers on the `mcp.windmark.app` custom domain, staging on
+`windy-av-mcp-staging` at workers.dev.
