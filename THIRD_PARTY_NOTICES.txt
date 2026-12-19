@@ -81,58 +81,58 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 3. Pinned dependency licenses
 
-Versions are pinned in package.json manifests and the pnpm-workspace.yaml catalog. License identifiers are from the
-published packages at those versions.
-  maplibre-gl 6.16.0                       BSD-3-Clause
-  @deck.gl/core 9.4.1                      MIT
-  @deck.gl/layers 9.4.1                    MIT
-  @deck.gl/maplibre 9.4.1                  MIT
-  @luma.gl/core 9.4.2                      MIT
-  @luma.gl/engine 9.4.2                    MIT
+Each line names the major version; pnpm-lock.yaml pins the exact one. License identifiers are those
+of the installed packages at the pinned versions.
+  maplibre-gl 6.x                          BSD-3-Clause
+  @deck.gl/core 9.x                        MIT
+  @deck.gl/layers 9.x                      MIT
+  @deck.gl/maplibre 9.x                    MIT
+  @luma.gl/core 9.x                        MIT
+  @luma.gl/engine 9.x                      MIT
   @math.gl/*                               MIT
   @loaders.gl/*                            MIT
-  vite 7.3.7                               MIT
-  preact 10.29.8                           MIT
-  @preact/signals 2.11.4                   MIT
-  @preact/signals-core 1.14.5              MIT
-  idb 8.0.4                                ISC
-  workbox-core 7.4.1                       MIT
-  workbox-precaching 7.4.1                 MIT
-  zod 4.6.7                                MIT
-  hono 4.13.19                             MIT
-  pmtiles 4.5.0                            BSD-3-Clause
-  lru-cache 11.5.3                         BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)
-  fresh 2.0.0                              MIT
-  @photostructure/tz-lookup 11.8.0         CC0-1.0
-  @aws-sdk/client-s3 3.1160.0              Apache-2.0
-  @aws-sdk/checksums 3.1002.0              Apache-2.0
-  zarrita 0.7.5                            MIT
-  p-map 7.1.2                              MIT
-  p-retry 9.0.0                            MIT
-  geotiff 3.0.5                            MIT
-  uqr 0.1.3                                MIT
-  d3-contour 4.0.2                         ISC
-  d3-array 3.2.5                           ISC
-  internmap 2.0.3                          ISC
-  is-network-error 1.3.2                   MIT
-  @cornerstonejs/codec-openjpeg 1.3.6      MIT
-  typescript 7.0.2                         Apache-2.0
-  @typescript/typescript6 6.0.2            Apache-2.0
-  vitest 5.0.5                             MIT
-  eslint 10.14.0                            MIT
-  typescript-eslint 8.72.1                 MIT
-  tsx 4.23.15                              MIT
-  knip 5.66.0                              ISC
-  pixelmatch 7.1.0                         ISC
-  pngjs 7.0.0                              MIT
-  jsts 2.12.1                              EDL-1.0 OR EPL-1.0
-  @maplibre/geojson-vt 6.3.0              ISC
-  @maplibre/vt-pbf 4.3.3                   MIT
-  @mapbox/vector-tile 3.0.0                BSD-3-Clause
-  pbf 5.1.2                                BSD-3-Clause
-  wrangler 4.156.0                         MIT OR Apache-2.0
-  @cloudflare/workers-types 5.20261030.1   MIT OR Apache-2.0
-  @types/node 22.19.15                     MIT
+  vite 7.x                                 MIT
+  preact 10.x                              MIT
+  @preact/signals 2.x                      MIT
+  @preact/signals-core 1.x                 MIT
+  idb 8.x                                  ISC
+  workbox-core 7.x                         MIT
+  workbox-precaching 7.x                   MIT
+  zod 4.x                                  MIT
+  hono 4.x                                 MIT
+  pmtiles 4.x                              BSD-3-Clause
+  lru-cache 11.x                           BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)
+  fresh 2.x                                MIT
+  @photostructure/tz-lookup 11.x           CC0-1.0
+  @aws-sdk/client-s3 3.x                   Apache-2.0
+  @aws-sdk/checksums 3.x                   Apache-2.0
+  zarrita 0.x                              MIT
+  p-map 7.x                                MIT
+  p-retry 9.x                              MIT
+  geotiff 3.x                              MIT
+  uqr 0.x                                  MIT
+  d3-contour 4.x                           ISC
+  d3-array 3.x                             ISC
+  internmap 2.x                            ISC
+  is-network-error 1.x                     MIT
+  @cornerstonejs/codec-openjpeg 1.x        MIT
+  typescript 7.x                           Apache-2.0
+  @typescript/typescript6 6.x              Apache-2.0
+  vitest 5.x                               MIT
+  eslint 10.x                              MIT
+  typescript-eslint 8.x                    MIT
+  tsx 4.x                                  MIT
+  knip 5.x                                 ISC
+  pixelmatch 7.x                           ISC
+  pngjs 7.x                                MIT
+  jsts 2.x                                 EDL-1.0 OR EPL-1.0
+  @maplibre/geojson-vt 6.x                 ISC
+  @maplibre/vt-pbf 4.x                     MIT
+  @mapbox/vector-tile 3.x                  BSD-3-Clause
+  pbf 5.x                                  BSD-3-Clause
+  wrangler 4.x                             MIT OR Apache-2.0
+  @cloudflare/workers-types 5.x            MIT OR Apache-2.0
+  @types/node 22.x                         MIT
 
 The deployed preview includes MapLibre-LICENSE.txt copied from the installed
 MapLibre package, including its bundled component notices.
