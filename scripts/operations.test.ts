@@ -20,7 +20,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard, servesRevision } from './publication-workflow.js';
-import { deployPair, deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployPair, deployApi, deployMcp, liveWorker, mcpOrigin, type LiveWorker, forecastPlanReport, deploymentMarker, PAGES_VERIFICATION_PATHS, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -847,5 +847,38 @@ describe('API deployment', () => {
     expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'healthz not ready']);
     expect(error.mock.calls.flat().join('\n')).toMatch(/failed twice: lost gfs[\s\S]*rolling the Worker back[\s\S]*rollback failed: healthz not ready/);
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('MCP origin', () => {
+  it('is the custom domain on production and the API\'s workers.dev neighbour on staging', () => {
+    expect(mcpOrigin('production', 'https://windy-av-api-production.acct.workers.dev')).toBe('https://mcp.windmark.app');
+    expect(mcpOrigin('staging', 'https://windy-av-api-staging.acct.workers.dev')).toBe('https://windy-av-mcp-staging.acct.workers.dev');
+    expect(() => mcpOrigin('staging', 'https://api.example.com')).toThrow('workers.dev');
+  });
+});
+
+describe('MCP deploy', () => {
+  const steps = (verify: () => Promise<void>, live: LiveWorker = { version: 'v1' }) => {
+    const calls: string[] = [];
+    return { calls, steps: { live: async () => live, deploy: async () => { calls.push('deploy'); }, verify, rollback: async (version: string) => { calls.push(`rollback ${version}`); }, againAfterMs: 0 } };
+  };
+
+  it('rolls a failed check back, warns and stays green', async () => {
+    const { calls, steps: failing } = steps(async () => { throw new Error('tools missing: point'); });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const output = join(mkdtempSync(join(tmpdir(), 'mcp-')), 'output');
+    vi.stubEnv('GITHUB_OUTPUT', output);
+    await expect(deployMcp('production', failing)).resolves.toBe(false);
+    expect(calls).toEqual(['deploy', 'rollback v1']);
+    expect(readFileSync(output, 'utf8')).toBe('mcp_failed=tools missing: point\n');
+    expect(log).toHaveBeenCalledWith('::warning title=MCP Worker deploy failed::tools missing: point');
+    await expect(deployMcp('production', steps(async () => {}, 'unknown').steps)).resolves.toBe(false);
+    await expect(deployMcp('staging', steps(async () => {}).steps)).resolves.toBe(true);
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 });

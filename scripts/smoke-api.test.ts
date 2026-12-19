@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5, rasterFreeManifest } from '~tests/forecast-fixture.js';
-import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 import { UNREADABLE_MAP_DATA } from '../apps/api/src/problem.js';
 
 afterEach(() => { vi.useRealTimers(); });
@@ -616,5 +616,25 @@ describe('raster-free publication smoke checks', () => {
       frames: [{ ...manifest.frames[0]!, layers: Object.fromEntries(request.layers!.map(layer => [layer, { surfaceId: layerSurface(layer) === 'fine' ? manifest.surfaces[1]!.id : manifest.surfaces[0]!.id, value: 1, status: 'valid' as const, support: 0, interpolated: false }])) }]
     }));
     await expect(probeApi({ baseUrl: 'https://api.example', model: manifest.model, fetchImpl: servedApi(manifest) })).rejects.toThrow('Publication has no rendered layer or map-data');
+  });
+});
+
+describe('MCP deployment', () => {
+  const fake = (point: object, deploymentId = 'rev') => vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/healthz')) return Response.json({ ok: true, deploymentId });
+    const { method } = JSON.parse(String(init?.body)) as { method: string };
+    const result = method === 'tools/list' ? { tools: [{ name: 'catalog' }, { name: 'point' }, { name: 'column' }] } : point;
+    return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const check = (fetchImpl: typeof fetch) => verifyMcpDeployment({ origin: 'https://mcp.test', expectedDeploymentId: 'rev', fetchImpl, retries: 0 });
+
+  it('passes a deploy that lists its tools and reads a forecast, or has spent its allowance', async () => {
+    await check(fake({ content: [{ type: 'text', text: '{}' }] }));
+    await check(fake({ isError: true, content: [{ type: 'text', text: "Today's free AV Layers assistant allowance is used up" }] }));
+  });
+
+  it('fails a stale deploy or a forecast read error', async () => {
+    await expect(check(fake({ content: [] }, 'old'))).rejects.toThrow('health does not name deployment rev');
+    await expect(check(fake({ isError: true, content: [{ type: 'text', text: 'ApiError: Sample rate limit unavailable' }] }))).rejects.toThrow('point failed');
   });
 });

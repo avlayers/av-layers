@@ -728,6 +728,12 @@ describe('weather-independent static fine-tile point terrain (Finding 2)', () =>
     expect(second.siteTerrain).toEqual(first.siteTerrain);
     expect(dataCalls).toBe(callsAfterFirst);
 
+    // `terrain: false` makes no /data/ read at all
+    let skippedCalls = 0;
+    const skipped = await pointApi(build, url => { if (url.pathname.includes('/data/')) skippedCalls++; return undefined; }).api.pointSeries(build, araPoint, { terrain: false }).load('day');
+    expect(skipped.siteTerrain).toBeUndefined();
+    expect(skippedCalls).toBe(0);
+
     // Missing companion (404) degrades cleanly and returns the point series
     const missingBuild = fixtureProfileBuild({ frameHours: [1], mapFrameCount: 1 });
     missingBuild.manifest.mapData = { sha256: 'd'.repeat(64), bytes: 512 };

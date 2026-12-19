@@ -135,7 +135,7 @@ importers:
         version: 7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
       wrangler:
         specifier: 'catalog:'
         version: 4.156.0(@cloudflare/workers-types@5.20261030.1)(@types/node@22.19.15)
@@ -184,7 +184,7 @@ importers:
         version: '@typescript/typescript6@6.0.2'
       vitest:
         specifier: 'catalog:'
-        version: 5.0.5(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
       wrangler:
         specifier: 'catalog:'
         version: 4.156.0(@cloudflare/workers-types@5.20261030.1)(@types/node@22.19.15)
@@ -245,6 +245,37 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.7
+
+  apps/mcp:
+    dependencies:
+      '@av/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@av/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@av/soaring':
+        specifier: workspace:*
+        version: link:../../packages/soaring
+      '@modelcontextprotocol/server':
+        specifier: 2.6.0
+        version: 2.6.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261030.1
+      typescript:
+        specifier: 'catalog:'
+        version: '@typescript/typescript6@6.0.2'
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.156.0(@cloudflare/workers-types@5.20261030.1)(@types/node@22.19.15)
 
   apps/preview:
     dependencies:
@@ -1217,6 +1248,14 @@ packages:
   '@math.gl/web-mercator@4.1.0':
     resolution: {integrity: sha512-HZo3vO5GCMkXJThxRJ5/QYUYRr3XumfT8CzNNCwoJfinxy5NtKUd7dusNTXn7yJ40UoB8FMIwkVwNlqaiRZZAw==}
 
+  '@modelcontextprotocol/core@2.6.0':
+    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/server@2.6.0':
+    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
+    engines: {node: '>=20'}
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
     engines: {node: ^22.20 || ^24.12 || >=25}
@@ -1242,6 +1281,10 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
+
+  '@opentelemetry/api@1.9.1':
+    resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
+    engines: {node: '>=8.0.0'}
 
   '@oxc-resolver/binding-android-arm-eabi@11.24.2':
     resolution: {integrity: sha512-y09e0L0SRI2OA2tUIrjBgoV3eH5hvUKXNkJqXmNo5V2WxIjyC7I7aJfRLMEVpA8yi95f90gFDvO0VMgrDw+vwA==}
@@ -3961,6 +4004,16 @@ snapshots:
     dependencies:
       '@math.gl/core': 4.1.0
 
+  '@modelcontextprotocol/core@2.6.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@modelcontextprotocol/server@2.6.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.6.0
+      '@opentelemetry/api': 1.9.1
+      zod: 4.6.7
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
@@ -3982,6 +4035,8 @@ snapshots:
     dependencies:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.3
+
+  '@opentelemetry/api@1.9.1': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.24.2':
     optional: true
@@ -5533,7 +5588,7 @@ snapshots:
       tsx: 4.23.15
       yaml: 2.9.1
 
-  vitest@5.0.5(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)):
+  vitest@5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(happy-dom@21.0.4)(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.0.5(vite@7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1))
@@ -5550,6 +5605,7 @@ snapshots:
       vite: 7.3.7(@types/node@22.19.15)(jiti@2.7.0)(less@4.9.1)(terser@5.51.3)(tsx@4.23.15)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
+      '@opentelemetry/api': 1.9.1
       '@types/node': 22.19.15
       happy-dom: 21.0.4
     transitivePeerDependencies:

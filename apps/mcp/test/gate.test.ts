@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Ledger } from '../src/budget.ts';
+import { spendGate } from '../src/gate.ts';
+import { admit, callerKey } from '../src/http.ts';
+import { memory } from './memory-storage.ts';
+
+const at = Date.parse('2026-12-18T10:00:00Z');
+const caps = { month: 10_000, day: 1_000, ipShare: 0.5 };
+
+function setup(now = () => at) {
+  const ledger = new Ledger(memory()), pending: Promise<unknown>[] = [], refused = new Map();
+  const calls = { reserve: vi.spyOn(ledger, 'reserve'), settle: vi.spyOn(ledger, 'settle') };
+  const gate = (caller: string) => spendGate({ ledger, caps, caller, appOrigin: 'https://windmark.app', waitUntil: promise => pending.push(promise), now, refused });
+  return { calls, gate, settled: () => Promise.all(pending) };
+}
+
+describe('spendGate', () => {
+  it('charges what a call spent and at least one unit, also when it throws', async () => {
+    const { calls, gate, settled } = setup();
+    expect(await gate('a')(async meter => { meter.units = 3; return 'ok'; })).toEqual({ value: 'ok' });
+    await expect(gate('a')(async meter => { meter.units = 2; throw new Error('boom'); })).rejects.toThrow('boom');
+    expect(await gate('a')(async () => 'nothing read')).toEqual({ value: 'nothing read' });
+    await settled();
+    expect(calls.settle.mock.calls.map(call => call[1])).toEqual([-197, -198, -199]);
+  });
+
+  it('holds units while calls run, and remembers a refusal for a minute without asking the ledger again', async () => {
+    let now = at, release = () => {};
+    const { calls, gate } = setup(() => now), running = new Promise<void>(resolve => { release = resolve; });
+    // Two calls in flight hold 400 of the caller's 500.
+    const first = gate('a')(() => running.then(() => 'ok')), second = gate('a')(() => running.then(() => 'ok'));
+    const refused = await gate('a')(async () => 'ok');
+    expect(refused).toEqual({ refused: expect.stringContaining('for this network address is used up') });
+    expect(refused).toEqual({ refused: expect.stringContaining('https://windmark.app') });
+    release();
+    await Promise.all([first, second]);
+    calls.reserve.mockClear();
+    expect(await gate('a')(async () => 'ok')).toHaveProperty('refused');
+    expect(calls.reserve).not.toHaveBeenCalled();
+    expect(await gate('b')(async () => 'ok')).toEqual({ value: 'ok' });
+    now = at + 60_001;
+    expect(await gate('a')(async () => 'ok')).toEqual({ value: 'ok' });
+  });
+});
+
+describe('admit', () => {
+  const limiter = (success = true) => ({ limit: vi.fn(async () => ({ success })) });
+  const post = (body: string, ip = '203.0.113.7') => new Request('https://mcp.test/mcp', { method: 'POST', body, headers: { 'cf-connecting-ip': ip } });
+
+  it('counts IPv6 callers by their /64 and lets one message through', async () => {
+    const gate = limiter();
+    expect(await admit(post('{}', '2001:db8:1:2:aaaa::1'), gate)).toEqual({ ip: '2001:db8:1:2:aaaa::1', caller: '2001:db8:1:2::/64', body: {} });
+    expect(gate.limit).toHaveBeenCalledWith({ key: '2001:db8:1:2::/64' });
+    expect(callerKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(callerKey('203.0.113.7')).toBe('203.0.113.7');
+  });
+
+  it('passes the parsed message on', async () => {
+    expect(await admit(post('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'), limiter())).toMatchObject({ body: { method: 'tools/list' } });
+  });
+
+  it('refuses batches, bodies past the cap, unknown callers and callers past the rate limit', async () => {
+    expect(((await admit(post('\uFEFF \n[{"jsonrpc":"2.0"}]'), limiter())) as Response).status).toBe(400);
+    const chunked = new ReadableStream({ start(controller) { for (let i = 0; i < 70; i++) controller.enqueue(new Uint8Array(1024).fill(32)); controller.close(); } });
+    const large = new Request('https://mcp.test/mcp', { method: 'POST', body: chunked, headers: { 'cf-connecting-ip': '203.0.113.7' }, duplex: 'half' } as RequestInit);
+    expect(((await admit(large, limiter())) as Response).status).toBe(413);
+    expect(((await admit(new Request('https://mcp.test/mcp', { method: 'POST', body: '{}' }), limiter())) as Response).status).toBe(400);
+    const limited = (await admit(post('{}'), limiter(false))) as Response;
+    expect([limited.status, limited.headers.get('retry-after'), limited.headers.get('access-control-allow-origin')]).toEqual([429, '60', '*']);
+  });
+});

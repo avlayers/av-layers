@@ -16,7 +16,7 @@ import { confirmActivation } from './activation-confirm.js';
 import { probeCandidate } from './candidate-probe.js';
 import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, servesRevision, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { apiHealth, availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
+import { apiHealth, availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyMcpDeployment, verifyPublishedForecast, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -106,6 +106,17 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
 }
 
 const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
+/** `apps/mcp/wrangler.json` routes production to this custom domain. */
+const PRODUCTION_MCP_URL = 'https://mcp.windmark.app';
+
+/** Where the MCP Worker answers: its custom domain on production, else the workers.dev host beside the API Worker's. */
+export function mcpOrigin(targetEnv: Environment, apiBaseUrl: string): string {
+  if (targetEnv === 'production') return PRODUCTION_MCP_URL;
+  const url = new URL(apiBaseUrl);
+  if (!url.hostname.endsWith('.workers.dev') || !url.hostname.startsWith('windy-av-api-')) throw new Error('MCP origin needs the API on its workers.dev host');
+  url.hostname = url.hostname.replace(/^windy-av-api-/, 'windy-av-mcp-');
+  return url.origin;
+}
 export const PAGES_VERIFICATION_PATHS = ['/', '/launches'] as const;
 
 /** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
@@ -207,6 +218,23 @@ export async function deployApi(environment: Environment, steps: ApiDeploySteps)
       }
       throw error;
     }
+  }
+}
+
+/**
+ * Deploys the MCP Worker like the API (`deployApi`). Pilots never reach it through the app, so a failure (a check that
+ * rolled back, a failed rollback, a first deploy with nothing to roll back to, no live version read) warns, sets the
+ * `mcp_failed` step output the deploy workflow files an issue from, and leaves the release green.
+ */
+export async function deployMcp(environment: Environment, steps: Omit<ApiDeploySteps, 'available'>): Promise<boolean> {
+  try {
+    await deployApi(environment, { ...steps, available: async () => new Map() });
+    return true;
+  } catch (error) {
+    const message = (String((error as Error).message ?? '') || String(error) || 'unknown error').replaceAll(/[\r\n]+/g, ' ');
+    console.log(`::warning title=MCP Worker deploy failed::${message}`);
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `mcp_failed=${message.slice(0, 500)}\n`);
+    return false;
   }
 }
 
@@ -572,8 +600,18 @@ export async function runOperation(command: string): Promise<void> {
     }
   });
   if (!deployed) return;
-  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pagesUrls.join(', ')}`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pagesUrls.join(', ')}\n`);
+  // The MCP Worker calls the API Worker just deployed and links to the app's public origin.
+  const mcp = (args: string[], capture = false) => pnpm(['--filter', '@av/mcp', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
+  const mcpUrl = mcpOrigin(cloud.targetEnv, cloud.apiBaseUrl);
+  const mcpDeployed = await deployMcp(cloud.targetEnv, {
+    live: () => mcp(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => FIRST_DEPLOY.test(String(error)) ? 'first-deploy' as const : 'unknown' as const),
+    deploy: async () => { await mcp(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`, '--var', `AV_APP_ORIGIN:${pagesUrls.at(-1)!}`]); },
+    verify: () => verifyMcpDeployment({ origin: mcpUrl, expectedDeploymentId: deploymentId }),
+    rollback: async version => { await mcp(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']); }
+  });
+  const mcpLine = mcpDeployed ? `${mcpUrl}/mcp` : `${mcpUrl}/mcp (deploy failed)`;
+  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl}, ${mcpLine} and ${pagesUrls.join(', ')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nMCP: ${mcpLine}\n\nPages: ${pagesUrls.join(', ')}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

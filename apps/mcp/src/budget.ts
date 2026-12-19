@@ -1,0 +1,102 @@
+/**
+ * The spend cap. Every API request a tool makes (retries included) is one unit, and every call at least one. A call reserves the most it may spend
+ * before it runs and settles the difference after, so calls running at once cannot overshoot; it is refused once the
+ * month, the UTC day or the caller's share of the day would be spent. Caps are Worker vars (`wrangler.json`), and the
+ * [README](../README.md#spend-cap) owns how units map to money.
+ */
+export interface Caps { readonly month: number; readonly day: number; readonly ipShare: number }
+
+export type Refusal = 'month' | 'day' | 'caller';
+
+/** The storage the ledger needs: a Durable Object's key-value API, whose input gate makes each method atomic. */
+export interface LedgerStorage {
+  get<T>(key: string): Promise<T | undefined>;
+  put(entries: Record<string, unknown>): Promise<void>;
+  delete(keys: string[]): Promise<number>;
+  list<T>(options: { prefix: string }): Promise<Map<string, T>>;
+}
+
+const keys = (caller: string, now: number) => {
+  const iso = new Date(now).toISOString(), day = iso.slice(0, 10);
+  return [`m:${iso.slice(0, 7)}`, `d:${day}`, `c:${day}:${caller}`] as const;
+};
+
+/**
+ * Month, day and per-caller counters in one Durable Object, so every isolate sees one total. Counts live in memory and
+ * reach storage on `flush` (the object's alarm), so a call writes no rows; an eviction loses at most the unflushed seconds.
+ */
+export class Ledger {
+  private readonly counts = new Map<string, number>();
+  private readonly dirty = new Set<string>();
+  private day = '';
+  private pruned = '';
+  /** Runs reserve and settle one at a time, so a read and its write never interleave with another call's. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** `changed` runs after counts change: the object schedules its flush there. */
+  constructor(private readonly storage: LedgerStorage, private readonly changed: () => void = () => {}) {}
+
+  /** Holds `units` for a call when every cap has room for them; else names the cap that is spent. */
+  reserve(caller: string, caps: Caps, units: number, now: number): Promise<Refusal | null> {
+    return this.serial(async () => {
+      const names = keys(caller, now), [month, day, mine] = await this.read(names, now);
+      if (month + units > caps.month) return 'month';
+      if (day + units > caps.day) return 'day';
+      if (mine + units > caps.day * caps.ipShare) return 'caller';
+      this.add(names, units);
+      return null;
+    });
+  }
+
+  /** Adds `delta` (what the call spent minus what it held, so usually negative) to the counters `reserve` charged at `now`. */
+  settle(caller: string, delta: number, now: number): Promise<void> {
+    return this.serial(async () => {
+      if (delta === 0) return;
+      const names = keys(caller, now);
+      await this.read(names, now);
+      this.add(names, delta);
+    });
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.queue.then(work);
+    this.queue = done.catch(() => {});
+    return done;
+  }
+
+  /** Writes changed counters, and on a new UTC day drops earlier days' caller and day counters (months stay). */
+  async flush(): Promise<void> {
+    const entries = Object.fromEntries([...this.dirty].map(name => [name, this.counts.get(name) ?? 0]));
+    this.dirty.clear();
+    if (Object.keys(entries).length) await this.storage.put(entries);
+    if (this.pruned === this.day) return;
+    this.pruned = this.day;
+    const stale: string[] = [];
+    for (const prefix of ['c:', 'd:']) for (const key of (await this.storage.list({ prefix })).keys()) if (!key.startsWith(`${prefix}${this.day}`)) stale.push(key);
+    for (let index = 0; index < stale.length; index += 128) await this.storage.delete(stale.slice(index, index + 128));
+  }
+
+  private async read(names: readonly string[], now: number): Promise<[number, number, number]> {
+    const day = new Date(now).toISOString().slice(0, 10);
+    if (day > this.day) {
+      for (const name of this.counts.keys()) if (!name.startsWith('m:') && !name.includes(day)) { this.counts.delete(name); this.dirty.delete(name); }
+      this.day = day;
+    }
+    for (const name of names) if (!this.counts.has(name)) this.counts.set(name, await this.storage.get<number>(name) ?? 0);
+    return names.map(name => this.counts.get(name)!) as [number, number, number];
+  }
+
+  private add(names: readonly string[], delta: number): void {
+    for (const name of names) { this.counts.set(name, Math.max(0, this.counts.get(name)! + delta)); this.dirty.add(name); }
+    this.changed();
+  }
+}
+
+/** Every refusal names it; the deploy check passes a spent allowance by it. */
+export const ALLOWANCE_SPENT = 'free AV Layers assistant allowance';
+
+export const REFUSAL_TEXT: Record<Refusal, string> = {
+  month: `This month's ${ALLOWANCE_SPENT} is used up`,
+  day: `Today's ${ALLOWANCE_SPENT} is used up. It resets at 00:00 UTC`,
+  caller: `Today's ${ALLOWANCE_SPENT} for this network address is used up. It resets at 00:00 UTC`
+};

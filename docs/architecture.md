@@ -24,6 +24,8 @@ and workflow runs are listed in [deployments](operations.md#deployments).
 - [apps/batch](../apps/batch/README.md): source acquisition, forecast builds,
   validation, uploads, and cleanup.
 - [apps/api](../apps/api/README.md): HTTP routes, R2 reads, and caching.
+- [apps/mcp](../apps/mcp/README.md): forecast tools for AI assistants over MCP,
+  reading the API through a service binding.
 - [apps/preview](../apps/preview/README.md): standalone MapLibre GL map and
   `/launches` pages.
 - [packages/contracts](../packages/contracts/README.md): wire schemas, model and
