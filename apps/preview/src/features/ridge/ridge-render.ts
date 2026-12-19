@@ -50,10 +50,12 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
     if (at.night || (tile === null && !polar) || (tile === 'flat' && !inLee)) s = RidgeState.Clear;
     else if (tile === null || tile === 'unknown' || Number.isNaN(speed)) s = RidgeState.Unknown;
     else if (hilly && (speed >= TOO_STRONG_MPS || at.gust >= TOO_STRONG_GUST_MPS)) s = RidgeState.TooStrong;
-    else if (hilly && (Number.isNaN(at.gust) || at.stable === STABLE_LOST)) s = RidgeState.Unknown;
+    else if (hilly && Number.isNaN(at.gust)) s = RidgeState.Unknown;
     else if (inLee && speed >= LEE_MIN_MPS) s = RidgeState.Lee;
     else if (!hilly) s = RidgeState.Clear;
     else if (speed <= STABLE_MAX_MPS[at.stable]!) s = RidgeState.Stable;
+    // Lost stability matters only in wind light enough for some class to hatch.
+    else if (at.stable === STABLE_LOST && speed <= STABLE_MAX_MPS[STABLE_MAX_MPS.length - 1]!) s = RidgeState.Unknown;
     else {
       const t = tile as RidgeTile, rix = t.rix[(ly >> 4) * 32 + (lx >> 4)]!;
       if (rix > RIX_STEEP) s = RidgeState.Unknown;

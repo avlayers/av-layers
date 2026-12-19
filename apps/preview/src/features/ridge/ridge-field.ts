@@ -18,7 +18,7 @@ import { HATCH, LATTICE, LEE_MAX_M, LEE_MIN_MPS, RidgeState, STABLE_LOST } from 
 import { RIDGE_SIZE, RIDGE_ZOOM } from './ridge-tile';
 import type { RidgeCancel, RidgeJob, RidgeReply } from './ridge.worker';
 
-const SCHEME = 'av-ridge', SOURCE = 'av-ridge', LAYER = 'av-ridge', N10 = 2 ** RIDGE_ZOOM, EARTH_M = 40_075_016.686;
+const RETRY_MS = 30_000, SCHEME = 'av-ridge', SOURCE = 'av-ridge', LAYER = 'av-ridge', N10 = 2 ** RIDGE_ZOOM, EARTH_M = 40_075_016.686;
 /** The 50 m wind's share of the way from 10 m to 100 m on a log profile. */
 const WIND_50M_T = Math.log(50 / 10) / Math.log(100 / 10);
 
@@ -68,6 +68,8 @@ addProtocol(SCHEME, async ({ url }, controller) => {
 /** The loaded hour over `box` (in the view's longitudes, which may run past ±180): wind in `options.wind`, gust and stability. */
 interface Hour {
   readonly key: string; readonly box: GeographicBounds; readonly validMs: number;
+  /** When gust or stability failed to load (ms epoch); such an hour is loaded again after `RETRY_MS`. */
+  readonly lostAt: number | null;
   readonly gust: FieldMosaic | null;
   /** The stable-air class's field; null where the model has none, 'lost' where it failed to load. */
   readonly cloud: FieldMosaic | null | 'lost';
@@ -136,9 +138,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       if (await options.wind.load({ build, frame, bounds: box, height: 'surface', overview: true, signal }) === 'ready') await options.wind.loadHeights([100], signal);
       const field = <T>(layer: string, failed: T) => options.field.load({ build, frame, layer, bounds: box, metresPerPixel, priority: 'foreground', signal })
         .then(mosaic => mosaic === 'unavailable' ? null : mosaic, () => failed);
-      const [gust, cloud] = await Promise.all([field('wind-gust-10m', null), field('surface-lcl-msl', 'lost' as const)]);
-      if (signal.aborted) { gust?.release(); if (typeof cloud === 'object') cloud?.release(); return; }
-      hour = { key, box, validMs, gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
+      const [gust, cloud] = await Promise.all([field('wind-gust-10m', 'lost' as const), field('surface-lcl-msl', 'lost' as const)]);
+      if (signal.aborted) { if (typeof gust === 'object') gust?.release(); if (typeof cloud === 'object') cloud?.release(); return; }
+      const lostAt = gust === 'lost' || cloud === 'lost' ? Date.now() : null;
+      hour = { key, box, validMs, lostAt, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
     })().catch(() => {}).finally(() => { if (loading?.done === done) loading = null; });
     loading = { key, done, abort };
   }
@@ -148,14 +151,15 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
    * throws if the hour fails to load. The lattice is read in the same step as the coverage check, so no other tile's
    * load can clear the wind in between.
    */
-  async function windFor(key: string, z: number, x: number, y: number, signal: AbortSignal): Promise<RidgeWind | null> {
+  async function windFor(key: string, z: number, x: number, y: number, signal: AbortSignal): Promise<{ wind: RidgeWind; lost: boolean } | null> {
     for (let started = false; ;) {
       signal.throwIfAborted();
       const build = options.build.peek(), frame = options.frame.peek();
-      if (!build || !frame || key !== frameKey(build, frame)) return null;
+      if (!build || !frame || !options.active.peek() || key !== frameKey(build, frame)) return null;
       if (loading) { await loading.done; continue; }
       const need = inViewLongitudes(tileBounds(z, x, y), map.getCenter().lng);
-      if (hour?.key === key && contains(hour.box, need)) return lattice(hour, z, x, y);
+      const fresh = hour !== null && (hour.lostAt === null || started || Date.now() - hour.lostAt < RETRY_MS);
+      if (hour?.key === key && fresh && contains(hour.box, need)) return { wind: lattice(hour, z, x, y), lost: hour.lostAt !== null };
       if (started) throw new Error('Ridge hour failed to load');
       loadHour(build, frame, key, need);
       started = true;
@@ -186,8 +190,9 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
 
   /** Paints map tile z/x/y for hour `key`; null when the hour changed under it or the request was dropped. */
   async function paint(z: number, x: number, y: number, key: string, signal: AbortSignal): Promise<RidgeReply | null> {
-    const index = await getManifest(), wind = await windFor(key, z, x, y, signal);
-    if (!wind) return null;
+    const index = await getManifest(), hourWind = await windFor(key, z, x, y, signal);
+    if (!hourWind) return null;
+    const { wind, lost } = hourWind;
     const id = nextId++, cancel = () => { worker?.postMessage({ cancel: id } satisfies RidgeCancel); replies.get(id)?.({ id }); replies.delete(id); };
     signal.addEventListener('abort', cancel, { once: true });
     const reply = await new Promise<RidgeReply>(resolve => {
@@ -195,7 +200,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       startWorker().postMessage({ id, z, x, y, base: `${base}/10`, tiles: responseTiles(index, z, x, y, wind), wind, ramp, rampTopMps } satisfies RidgeJob);
     }).finally(() => signal.removeEventListener('abort', cancel));
     if (reply.error) throw new Error(reply.error);
-    return reply;
+    return lost ? { ...reply, partial: true } : reply;
   }
 
   const mine: Handler = async (z, x, y, signal) => {

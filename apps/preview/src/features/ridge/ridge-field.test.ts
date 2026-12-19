@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { signal } from '@preact/signals';
 import { fixtureBuild } from '~tests/forecast-fixture';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { STABLE_LOST } from './ridge-rules';
 import type { RidgeJob, RidgeReply } from './ridge.worker';
 
 const protocol = vi.hoisted(() => ({ load: null as null | ((request: { url: string }, controller: AbortController) => Promise<{ data: unknown }>) }));
@@ -19,7 +20,7 @@ async function manifest(stored: readonly [number, number][]): Promise<ArrayBuffe
   return out.buffer;
 }
 
-function harness(stored: readonly [number, number][], { styleReady = true, workerError = false } = {}) {
+function harness(stored: readonly [number, number][], { styleReady = true, workerError = false, fieldError = false } = {}) {
   const build = fixtureBuild(), frames = build.manifest.frames.map(f => f.id);
   const frame = signal<string | null>(frames[0]!), jobs: RidgeJob[] = [];
   let resolveWind: (value: 'ready') => void = () => {};
@@ -36,7 +37,7 @@ function harness(stored: readonly [number, number][], { styleReady = true, worke
   const stop = installRidgeField({
     map, apiBaseUrl: 'https://api.test', ridgeBuild: 'ridge-v2-test', build: signal(build), frame, active: signal(true),
     wind: { load: () => windReady, loadHeights: async () => {}, sample: () => ({ u: 6, v: 0, status: 'valid' }) } as never,
-    field: { load: async () => 'unavailable' } as never,
+    field: { load: async () => { if (fieldError) throw new Error('offline'); return 'unavailable'; } } as never,
     ramp: new Uint8Array(1024), rampTopMps: 5, onFailed: value => failed.push(value),
     fetch: (async () => new Response(await manifest(stored))) as typeof fetch, spawn: () => worker as unknown as Worker
   });
@@ -87,6 +88,15 @@ describe('ridge field', () => {
       expect(test.failed).toEqual([true, false]);
       test.stop();
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('says Ridge didn\'t load when the hour\'s gust or stability failed', async () => {
+    const test = harness([], { fieldError: true });
+    test.ready();
+    expect((await test.tile(10, 512, 340)).data).not.toBeInstanceOf(ArrayBuffer);
+    expect(test.jobs[0]!.wind.stable.every(value => value === STABLE_LOST)).toBe(true);
+    expect(test.failed).toEqual([true]);
+    test.stop();
   });
 
   it('adds the source once the style loads when the map refuses it before', () => {

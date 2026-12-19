@@ -129,6 +129,8 @@ describe('FieldDock', () => {
     w.store.writer.overlay({ ...emptyOverlay, displayed: { build: w.build, layer: 'surface-lcl-msl', frame: w.build.manifest.frames[0]!.id! } });
     const dock = () => renderToString(<><FieldDock store={w.store} commands={w.as} onLayers={() => {}} onKey={() => {}} /><ClockRamp store={w.store} /></>);
     expect(dock()).not.toMatch(/sh-clock-ramp" data-muted/);
+    expect(dock()).toMatch(/id="layers-open"[^>]*title="Layers"/);
+    expect(dock()).not.toMatch(/id="layers-open"[^>]*aria-description/);
     w.store.writer.notices({ cloudNote: 'No cloud base in view' });
     expect(dock()).toMatch(/sh-clock-ramp" data-muted/);
     expect(dock()).toMatch(/id="layers-open"[^>]*data-elsewhere[^>]*aria-description="No cloud base in view"/);

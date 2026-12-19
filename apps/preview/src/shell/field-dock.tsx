@@ -46,7 +46,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
   const available = (field: Choice) => forecast.layers.some(option => option.id === field);
   const ramp = (field: Choice) => fieldRamp(store, field);
   const expert = intent.ridge ? undefined : FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
-  const nothing = drawsNothing(store), why = intent.ridge ? ridgeStatus(store) : expert ? nothing : null, layersRamp = intent.ridge ? climbGradient : expert ? ramp(expert) : null;
+  const nothing = drawsNothing(store), why = intent.ridge ? ridgeStatus(store) : expert ? nothing || null : null, layersRamp = intent.ridge ? climbGradient : expert ? ramp(expert) : null;
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
   const endPress = () => { if (press.current) clearTimeout(press.current.timer); };

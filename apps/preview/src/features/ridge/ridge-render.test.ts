@@ -39,7 +39,8 @@ describe('renderRidgeTile', () => {
     expect(centre(uniform(0.3), wind(8, { stable: STABLE_STRONG }))).toBe(RidgeState.Stable);
     expect(centre(uniform(0.3), wind(6, { stable: STABLE_UNKNOWN }))).toBe(RidgeState.Climb);
     expect(centre(uniform(0.3), wind(6, { stable: STABLE_LOST }))).toBe(RidgeState.Unknown);
-    expect(centre(uniform(0.3), wind(10, { stable: STABLE_LOST }))).toBe(RidgeState.TooStrong);
+    expect(centre(uniform(0.3), wind(9, { stable: STABLE_LOST }))).toBe(RidgeState.Climb);
+    expect(centre(uniform(-0.3), wind(5, { stable: STABLE_LOST }))).toBe(RidgeState.Lee);
     expect(centre(uniform(0.3, 0.5), wind(6))).toBe(RidgeState.Unknown);
   });
 
