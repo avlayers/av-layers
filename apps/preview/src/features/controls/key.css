@@ -1,8 +1,8 @@
 @layer features {
   /* The Field's key, in the Key sheet: notes, the captioned ramp, opacity and Ascent only as rows, the overlay keys, then Convergence's Terrain and wave. Shared key parts: ui/key.css. */
   .key-body, .key-rows { display: contents; }
-  .key-body > p { order: -3; margin: 0 0 6px; font-size: var(--av-type-2); line-height: 1.4; color: var(--av-text-soft); }
-  .key-body > p:has(strong) { order: 0; margin: 14px 0 0; }
+  .key-body > p, .key-note { order: -3; margin: 0 0 6px; font-size: var(--av-type-2); line-height: 1.4; color: var(--av-text-soft); }
+  .key-body > p:has(strong), .key-note { order: 0; margin: 14px 0 0; }
   .key-scale { order: -2; margin: 6px 0 4px; }
   .key-veil { margin: 2px 0 0; }
   .mini-scale-block > p:not(.mini-scale-label) { margin: 0 0 6px; font-size: var(--av-type-2); color: var(--av-text-soft); }
