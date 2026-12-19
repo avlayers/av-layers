@@ -36,6 +36,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
+import { TermTip } from '../../ui/term-tip';
 import { expiryMs, modelDisplayName, type ForecastBuildCandidate } from '../forecast/forecast-controller';
 import { useForecastController } from '../forecast/use-forecast-controller';
 import { ParentCheck } from '../point/parent-check';
@@ -1055,7 +1056,7 @@ export function LaunchPage({
                       <span class="launch-kpi-val">{windReadout}</span>
                     </div>
                     <div class="launch-kpi">
-                      <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
+                      <span class="launch-kpi-label"><TermTip term={cardValues?.cloudBase ? 'cloud-base' : 'tol'}>{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</TermTip></span>
                       <div class="launch-kpi-val">
                         <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
                         <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
@@ -1063,10 +1064,10 @@ export function LaunchPage({
                       </div>
                     </div>
                     <div class="launch-kpi">
-                      <span class="launch-kpi-label">Peak net</span>
+                      <span class="launch-kpi-label"><TermTip term="peak-net">Peak net</TermTip></span>
                       <div class="launch-kpi-val">
                         <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
-                        {cardValues?.sheared ? <span class="point-sheared">Sheared</span> : null}
+                        {cardValues?.sheared ? <TermTip term="sheared" class="point-sheared">Sheared</TermTip> : null}
                       </div>
                     </div>
                   </div>
@@ -1118,6 +1119,7 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
             <div class="launch-panel-tools" ref={windgramTools}>
+              <TermTip term="windgram" class="launch-chip" ariaLabel="What is a Windgram?">?</TermTip>
               {canSnapTol ? chip('↺ TOL', () => deckRef.current?.snapToTol()) : null}
               {keyPop('Windgram key', windgramKeyHost)}
             </div>
@@ -1130,6 +1132,7 @@ export function LaunchPage({
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
+              <TermTip term="meteogram" class="launch-chip" ariaLabel="What is a Meteogram?">?</TermTip>
               {keyPop('Meteogram key', meteogramKeyHost)}
             </div>
           </div>
@@ -1142,6 +1145,7 @@ export function LaunchPage({
             <div class="launch-panel-head">
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
+                <TermTip term="sounding" class="launch-chip" ariaLabel="What is a Sounding?">?</TermTip>
                 <span class="launch-sounding-hour" ref={soundingHourHost} />
                 {keyPop('Sounding key', soundingKeyHost)}
               </div>

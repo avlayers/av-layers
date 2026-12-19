@@ -259,7 +259,8 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   expect(card()).toContain('title="Cloud base, dry top 343 m AGL"');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false, noLift: true } });
   states.push(card());
-  expect(card()).toContain('<span class="tol-badge" title="Top of usable lift">▲ TOL</span><span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>');
+  expect(card()).toContain('▲ TOL</summary>');
+  expect(card()).toContain('<span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>');
   store.writer.point({ card: null });
   states.push(card());
   expect(states.map(lines)).toEqual([3, 3, 3, 3, 3, 3]);
@@ -269,7 +270,7 @@ it('waits with – for a launch altitude still being read, then shows the height
   const store = createPreviewStore(createStartup('', null).initial), site = { lat: 45.85, lon: 6.22 };
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitudePending: true },
     card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
-  const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/▲ TOL<\/span><button[^>]*><span>(.*?)<\/span><\/span>/)![1];
+  const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/▲ TOL<\/summary>.*?<\/details><button[^>]*><span>(.*?)<\/span><\/span>/)![1];
   expect(figure()).toBe('– <span class="point-ref">Launch');
   store.writer.point({ site: { ...site, altitude: 960 } });
   expect(figure()).toBe('23 m <span class="point-ref">↑ Launch');
