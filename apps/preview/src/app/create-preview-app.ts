@@ -14,6 +14,7 @@ import type { ChannelView, MapChannel } from '../channels/channel';
 import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
 import { CLOUD_PLANE_BYTES } from '../features/lift-map/cloud-base-prep';
 import { scalarLayer } from '../layers/registry';
+import { RIDGE_BUILD } from '../features/ridge/ridge-build';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
@@ -229,6 +230,8 @@ export function createPreviewApp(options: {
       clear: () => { if (typeof cloudBase === 'object') cloudBase?.clear(); },
       destroy: () => { if (typeof cloudBase === 'object') cloudBase?.destroy(); }
     } satisfies MapChannel & { follow(): void };
+    // Ridge hides the chosen Field the way the Field switch does.
+    const fieldDrawn = () => ctx.intent().liftVisible && !ctx.intent().ridge;
     const clock: PresentationClock = live.clock = new PresentationClock({
       selected: () => { const build = ctx.build(), frame = ctx.selectedFrame(); return build && frame ? { build, frame } : null; },
       fieldLeads: ops.fieldLeads
@@ -237,14 +240,14 @@ export function createPreviewApp(options: {
       { ready: () => true, show: () => ops.syncSky() },
       { ready: () => true, show: () => sites?.refit() },
       // Over a shown Field, lines follow its committed picture (`onState`); over a hidden one, the hour.
-      { ready: () => true, show: hour => { if (!ctx.intent().liftVisible) convergence.follow(hour); } }
+      { ready: () => true, show: hour => { if (!fieldDrawn()) convergence.follow(hour); } }
     ]);
     ctx.lifecycle.signal.addEventListener('abort', () => clock.cancel(), { once: true });
     const reportFallback = (build: PinnedBuild, layer: LayerId, scope: FallbackScope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); };
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         if (next.displayed) revealTerrain();
-        if (ctx.intent().liftVisible) convergence.follow(next.displayed);
+        if (fieldDrawn()) convergence.follow(next.displayed);
         cloudLines.follow();
         // The picture under a still pointer may have changed.
         readout?.refresh(); reticle?.refresh();
@@ -332,8 +335,23 @@ export function createPreviewApp(options: {
       const displayed = live.clock?.displayed;
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
     }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...services.mapSource, cache: services.gustCache })), selected: () => live.point?.site() ?? live.point?.at() ?? null });
+    // Ridge loads with its first pick; the painter, decoder and worker stay out of the first forecast.
+    let ridge: MapChannel | 'loading' | null = null;
+    const ridgeChannel = {
+      update(next: ChannelView) {
+        if (typeof ridge === 'object' && ridge) ridge.update(next);
+        else if (!ridge && RIDGE_BUILD && ctx.intent().ridge) {
+          ridge = 'loading';
+          void import('../features/ridge/ridge-install').then(({ installRidge }) => {
+            if (!state.destroyed) (ridge = installRidge({ map, apiBaseUrl, view, services, glide: () => !!live.glide?.active.peek() })).update(ctx.intent());
+          }, () => { ridge = null; });
+        }
+      },
+      clear() {},
+      destroy() { if (typeof ridge === 'object') ridge?.destroy(); }
+    } satisfies MapChannel;
     const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, ridgeChannel, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
 
     let preferredIndices: readonly number[] = [];

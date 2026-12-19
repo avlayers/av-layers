@@ -25,6 +25,7 @@ import { prefersReducedMotion } from '../platform/layout';
 import { localeUnits, readSavedUnits, UNITS_STORAGE_KEY } from '../platform/units';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
+import { RIDGE_BUILD } from '../features/ridge/ridge-build';
 
 
 interface Preferences {
@@ -56,7 +57,7 @@ interface Preferences {
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
-type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'cloudsVisible'
+type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'ridge' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the Layers switches say. */
@@ -107,6 +108,7 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     theme,
     windgramTheme: preferences.windgramTheme() ?? DEFAULT_CHART_THEME,
     liftVisible: query.liftVisible ?? true,
+    ridge: query.ridge && RIDGE_BUILD !== '',
     ...overlayIntent(overlays), ...moreIntent(overlays),
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
     windVisible: overlays.wind,

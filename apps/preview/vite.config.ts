@@ -287,6 +287,7 @@ export default defineConfig(({ mode }) => ({
       { entry: /\/app\/glide-wiring\.ts$/, label: 'Glide', limit: 16_100, css: 2_800 },
       { entry: /\/features\/airspace\/airspace-inspector\.tsx$/, label: 'Airspace inspector', limit: 12_000, css: 1_000 },
       { entry: /\/features\/route\/wave-transect\.tsx$/, label: 'Wave transect', limit: 6_500 },
+      { entry: /\/features\/ridge\/ridge-install\.ts$/, label: 'Ridge', limit: 3_700 },
       // Layers, Key, Settings and Help: loaded after the first forecast.
       { entry: /\/shell\/sheets\.tsx$/, label: 'Sheets', limit: 6_900, css: 3_500 }
     ],

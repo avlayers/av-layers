@@ -81,7 +81,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
 }
 
 /** A descriptor unit as the user's unit system shows it: climb in ft/min and heights in ft for imperial. */
-function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: number; digits: number } {
+export function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: number; digits: number } {
   if (units === 'imperial' && unit === 'm/s') return { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 };
   if (units === 'imperial' && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
   if (unit === 'm MSL') return units === 'imperial' ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };

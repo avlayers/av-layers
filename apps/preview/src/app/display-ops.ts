@@ -63,13 +63,14 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     if (live.map && ctx.forecast().mapReady) syncCoverageSeam(live.map, build, ctx.layer(), Boolean(live.map.getStyle()?.glyphs));
   };
   return {
-    fieldLeads: () => ctx.intent().liftVisible && !live.glide?.active.peek(),
+    fieldLeads: () => ctx.intent().liftVisible && !ctx.intent().ridge && !live.glide?.active.peek(),
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
       // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
       const intent = ctx.intent();
+      // Ridge draws in the chosen Field's place, so the Field's channels see it hidden.
       const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
-        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
+        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent.ridge ? { ...intent, liftVisible: false } : intent;
       for (const channel of live.channels) channel.update(display);
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }

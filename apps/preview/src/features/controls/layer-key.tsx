@@ -16,6 +16,7 @@ import type { LayerTermId } from '../../content/term-glossary';
 import { TermTip } from '../../ui/term-tip';
 
 const LAYER_TERM_IDS = new Set<string>(['usable-lift-agl', 'usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'cape-jkg', 'bl-convergence', 'bl-w']);
+import { useEffect, useState } from 'preact/hooks';
 
 interface KeyProps {
   readonly build: PinnedBuild | null;
@@ -43,6 +44,8 @@ interface KeyProps {
   readonly onOpacityStart: () => void;
   readonly onOpacityReset: () => void;
   readonly onAscentOnly: (ascentOnly: boolean) => void;
+  /** Ridge draws: its key replaces the Field's, with no opacity (its colours carry their own). */
+  readonly ridge?: boolean;
 }
 
 interface ResolvedKeyProps extends KeyProps {
@@ -120,7 +123,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
     <div class="key-body">
       {!props.overlay ? (
         <div class="key-rows">
-          <label class="opacity-label key-row" aria-label="Layer opacity">
+          {props.ridge ? null : <label class="opacity-label key-row" aria-label="Layer opacity">
             <span class="key-row-title">Opacity</span>
             <input
               id="opacity" class="opacity"
@@ -133,7 +136,7 @@ function LayerKeyBody(props: ResolvedKeyProps) {
               onChange={props.onOpacityReset}
             />
             <span class="opacity-readout">{opacityPct}</span>
-          </label>
+          </label>}
           {props.model ? (
             <div class="key-scale">
               <ScaleStops model={props.model} layer={props.layer} />
@@ -279,7 +282,7 @@ function cachedLegendModel(
 }
 
 /** What the key shows for the store's picture: the drawn layer, its ramp, notes and the overlay keys. */
-function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clouds' | 'rain', note?: string | null): ResolvedKeyProps {
+function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clouds' | 'rain', note?: string | null, ridge?: LegendModel | null): ResolvedKeyProps {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, layerState = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = layerState.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
@@ -293,10 +296,19 @@ function keyProps(store: PreviewStore, commands: PreviewCommands, overlay?: 'clo
     disabled: controlsDisabled(forecast), opacity: intent.opacity, onOpacity: commands.setOpacity,
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
+  if (intent.ridge && !overlay) return { ...props, ridge: true, layer: null, linesNote: null, onShowConvergence: undefined, fieldNote: '', model: ridge ?? null };
   return { ...props, model: overlay ? null : cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible) };
 }
 
 /** The layer key (Field ramp, opacity, notes, overlays), or one overlay's key when `overlay` is set. */
 export function LayerKey({ store, commands, overlay, note }: { store: PreviewStore; commands: PreviewCommands; overlay?: 'clouds' | 'rain'; note?: string | null }) {
-  return <LayerKeyBody {...keyProps(store, commands, overlay, note)} />;
+  // Ridge's key comes with its drawing code, which is loaded while Ridge is picked.
+  const { ridge, units } = store.view.intent.value, [ridgeModel, setRidgeModel] = useState<LegendModel | null>(null);
+  useEffect(() => {
+    if (!ridge) return;
+    let live = true;
+    void import('../ridge/ridge-install').then(({ ridgeLegend }) => { if (live) setRidgeModel(ridgeLegend(units)); });
+    return () => { live = false; };
+  }, [ridge, units]);
+  return <LayerKeyBody {...keyProps(store, commands, overlay, note, ridgeModel)} />;
 }

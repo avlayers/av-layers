@@ -29,7 +29,7 @@ const drawsNothing = (store: PreviewStore): string =>
 
 /** The chosen Field's ramp along the Clock's top edge, low to high; faint while the Field is hidden or draws nothing in view. */
 export function ClockRamp({ store }: { store: PreviewStore }) {
-  const intent = store.view.intent.value, fill = fieldRamp(store, intent.requestedLayer ?? 'lift');
+  const intent = store.view.intent.value, fill = fieldRamp(store, intent.ridge ? 'thermal-velocity' : intent.requestedLayer ?? 'lift');
   return <i class="sh-clock-ramp" data-muted={intent.liftVisible && !intent.peeking && !drawsNothing(store) ? undefined : ''} style={fill ? { '--swatch-bg': fill } : undefined} aria-hidden="true" />;
 }
 
@@ -44,7 +44,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
   const chosen: Choice = intent.requestedLayer ?? 'lift', shown = fieldOf(chosen === 'lift' ? null : chosen);
   const available = (field: Choice) => forecast.layers.some(option => option.id === field);
   const ramp = (field: Choice) => fieldRamp(store, field);
-  const expert = FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
+  const expert = intent.ridge ? undefined : FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
   const nothing = drawsNothing(store);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
@@ -91,7 +91,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
     <div id="field-dock" class="sh-dock" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" class="sh-fields" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
-          const has = available(field), selected = field === shown, record = fieldButton(field), fill = ramp(field);
+          const has = available(field), selected = !intent.ridge && field === shown, record = fieldButton(field), fill = ramp(field);
           // Dry top's key has no line saying what it is: its tooltip, and a long press, do.
           const tip = field === 'lift' ? `${record.title} · ${record.detail(forecast.build)}` : record.title;
           return (
@@ -116,7 +116,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
       <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={expert && (!available(expert) || nothing) ? '' : undefined}
-        aria-label={expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
+        aria-label={intent.ridge ? 'Layers · Ridge' : expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert || intent.ridge ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
         {expert ? <span class="sh-ramp" style={ramp(expert) ? { '--swatch-bg': ramp(expert)! } : undefined} aria-hidden="true" /> : null}
       </button>

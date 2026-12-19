@@ -7,6 +7,7 @@ import type { PreviewCommands } from '../app/preview-commands';
 import { fixture } from '../app/services';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import { LayerKey } from '../features/controls/layer-key';
+import { RIDGE_BUILD } from '../features/ridge/ridge-build';
 import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, ROW_FIELDS } from '../features/controls/field-overlays';
 import { fieldNotes, legendModel, spectrumGradientCss } from '../features/controls/legend-model';
 import { WIND_ENCODING_OPTIONS } from '../features/controls/topbar-model';
@@ -95,10 +96,12 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
   const expert = FIELDS.filter(field => !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId[];
   const linesHere = shown === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const isobars = WEATHER_CHANNELS.isobars, lines = WEATHER_CHANNELS.convergenceLines;
+  // Ridge draws on Climb's colours.
+  const climb = RIDGE_BUILD && forecast.build && available('thermal-velocity') ? legendModel(forecast.build, 'thermal-velocity', intent.units, intent.theme) : null;
   return (
     <Sheet id="layers-sheet" title="Layers" clear onClose={onClose}>
       {expert.map(field => {
-        const has = available(field), selected = field === shown, record = fieldButton(field);
+        const has = available(field), selected = !intent.ridge && field === shown, record = fieldButton(field);
         const legend = has && forecast.build ? legendModel(forecast.build, field, intent.units, intent.theme) : null;
         return (
           <button key={field} type="button" class="more-row more-field" data-field={field} aria-pressed={selected} data-elsewhere={has ? undefined : ''}
@@ -110,6 +113,13 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
           </button>
         );
       })}
+      {RIDGE_BUILD ? (
+        <button type="button" class="more-row more-field" data-field="ridge" aria-pressed={intent.ridge} title="Ridge lift 50 m AGL" disabled={disabled}
+          onClick={() => { if (intent.ridge) onKey(); else { commands.selectRidge(); onClose(); } }}>
+          <Glyph id="terrain" width={20} height={20} /><span class="more-row-label">Ridge</span>
+          {climb ? <span class="more-field-ramp" style={{ '--swatch-bg': spectrumGradientCss(climb.stops) }} aria-hidden="true" /> : null}
+        </button>
+      ) : null}
       <div class="more-divider" role="separator" />
       {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, notices.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && notices.airspaceFailed ? 'Airspace didn\'t load' : null, () => commands.setAirspace(!intent.airspaceVisible), commands.hint) : null}
       {switchRow(isobars.id, isobars.shortLabel, isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && notices.skyStatus.isobars === 'unavailable' ? `${isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
@@ -137,7 +147,7 @@ export function LayersSheet({ store, commands, onClose, onKey }: Props & { reado
  */
 export function KeySheet({ store, commands, overlay, onClose }: Props & { readonly overlay?: 'clouds' | 'rain' }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, channel = overlay && WEATHER_CHANNELS[overlay];
-  const title = channel ? channel.title ?? channel.shortLabel : fieldButton(intent.requestedLayer ?? 'lift').title;
+  const title = channel ? channel.title ?? channel.shortLabel : intent.ridge ? 'Ridge' : fieldButton(intent.requestedLayer ?? 'lift').title;
   const on = overlay === 'clouds' ? intent.cloudsVisible : intent.rainVisible;
   const idle = overlay && on && !intent.peeking && store.view.notices.value.skyStatus[overlay] === 'unavailable' ? `${title} unavailable here` : null;
   return (
@@ -145,7 +155,7 @@ export function KeySheet({ store, commands, overlay, onClose }: Props & { readon
       <div class="sh-key" data-overlay={overlay}>
         <LayerKey store={store} commands={commands} overlay={overlay} note={idle} />
         {channel ? switchRow(`key-${channel.id}`, channel.shortLabel, channel.glyph, on, idle, () => commands.toggleWeatherLayer(overlay))
-          : fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
+          : !intent.ridge && fieldOf(intent.requestedLayer ?? null) === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', null, intent.terrainWave,
             forecast.layers.some(option => option.id === ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave), commands.hint) : null}
       </div>
     </Sheet>
