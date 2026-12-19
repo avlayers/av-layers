@@ -114,10 +114,24 @@ describe('ridge field', () => {
       vi.advanceTimersByTime(1);
       // setTiles makes the map ask for every tile in view again.
       expect(test.sources).toHaveLength(2);
-      expect(test.failed).toEqual([true, false]);
+      expect(test.failed).toEqual([true]);
       await Promise.all([test.tile(10, 512, 340), test.tile(10, 513, 340)]);
       expect(test.loads()).toBe(4);
       expect(test.failed).toEqual([true, false]);
+      test.stop();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps saying Ridge didn\'t load while a retry fails again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const test = harness([], { fieldError: true });
+      test.ready();
+      await test.tile(10, 512, 340);
+      vi.advanceTimersByTime(30_000);
+      await test.tile(10, 512, 340);
+      expect(test.loads()).toBe(4);
+      expect(test.failed).toEqual([true]);
       test.stop();
     } finally { vi.useRealTimers(); }
   });

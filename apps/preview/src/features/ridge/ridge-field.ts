@@ -116,7 +116,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     return spawned;
   };
 
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined, retrying = false;
   const dropHour = () => { clearTimeout(retry); hour?.gust?.release(); if (typeof hour?.cloud === 'object') hour.cloud?.release(); hour = null; };
   const mark = (tile: string, bad: boolean) => {
     const had = failed.size > 0;
@@ -142,9 +142,12 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       const [gust, cloud] = await Promise.all([field('wind-gust-10m', 'lost' as const), field('surface-lcl-msl', 'lost' as const)]);
       if (signal.aborted) { if (typeof gust === 'object') gust?.release(); if (typeof cloud === 'object') cloud?.release(); return; }
       const lost = gust === 'lost' || cloud === 'lost';
+      // After a retry the notice stays until the hour is whole, so tiles that left view stop holding it.
+      if (retrying && !lost) clearFailed();
+      retrying = false;
       const loaded: Hour = hour = { key, box, validMs, lost, stale: false, gust: gust === 'lost' ? null : gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
       // Tiles in view are not asked for again on their own: new tile URLs make the map ask, and the hour reloads.
-      if (lost) retry = setTimeout(() => { if (hour === loaded && loaded.key === shownKey) { loaded.stale = true; clearFailed(); restyle(); } }, RETRY_MS);
+      if (lost) retry = setTimeout(() => { if (hour === loaded && loaded.key === shownKey) { loaded.stale = true; retrying = true; restyle(); } }, RETRY_MS);
     })().catch(() => {}).finally(() => { if (loading?.done === done) loading = null; });
     loading = { key, done, abort };
   }
