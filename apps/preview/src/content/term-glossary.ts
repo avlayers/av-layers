@@ -44,7 +44,7 @@ export const TERMS = {
   },
   inversion: {
     label: 'Inversion',
-    plain: 'Stable air near the ground: light and moderate wind flows along and around hills instead of rising, so ridge lift is unlikely.',
+    plain: 'Stable air near the ground: light and moderate wind may flow around hills instead of rising over them.',
     group: 'Lift & sky'
   },
   'cloud-base': {

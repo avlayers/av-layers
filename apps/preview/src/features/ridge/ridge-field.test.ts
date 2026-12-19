@@ -102,4 +102,13 @@ describe('ridge field', () => {
     const u = new Float32Array([6]), v = new Float32Array([0]);
     expect(responseTiles(index, 10, 0, 300, { u, v }).map(t => t.x)).toEqual([-1, 0]);
   });
+
+  it('adds every side some lattice wind blows from, and none for light wind', () => {
+    const index = { built: new Uint8Array(half).fill(255), stored: new Uint8Array(half) };
+    const ids = (u: number[], v: number[]) => responseTiles(index, 11, 1000, 600, { u: new Float32Array(u), v: new Float32Array(v) }).map(t => `${t.x}/${t.y}`).sort();
+    expect(ids([3], [0])).toEqual(['500/300']);
+    // z11 tile 1000/600 is the north-west quarter of response tile 500/300 at 60° N, where 10 km is 258 px: winds from
+    // west, east and north reach the tiles west, east (2 px past the seam) and north.
+    expect(ids([6, -6], [0, -6])).toEqual(['499/299', '499/300', '500/299', '500/300', '501/299', '501/300'].sort());
+  });
 });

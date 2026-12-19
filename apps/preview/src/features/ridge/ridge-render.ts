@@ -2,7 +2,7 @@
  * Paints one 512 px map tile of the Ridge Field from decoded response tiles and the hour's wind on a lattice over the
  * tile, by the rules in ridge-rules.ts.
  */
-import { HATCH, LATTICE, LEE_CARRY, LEE_MAX_M, LEE_MIN_MPS, LEE_WU, RELIEF_MIN_M, RidgeState, RIX_K, RIX_STEEP, SINK_MPS, STABLE_MAX_MPS, TILE_PX, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from './ridge-rules';
+import { HATCH, LATTICE, LEE_CARRY, LEE_MAX_M, LEE_MIN_MPS, LEE_WU, RELIEF_MIN_M, RidgeState, RIX_K, RIX_STEEP, SINK_MPS, STABLE_LOST, STABLE_MAX_MPS, TILE_PX, TOO_STRONG_GUST_MPS, TOO_STRONG_MPS } from './ridge-rules';
 import { RIDGE_SIZE, RIDGE_ZOOM, type RidgeTile } from './ridge-tile';
 
 /** The hour's wind over a map tile: `LATTICE`² points from its north-west corner to its south-east one, row-major. */
@@ -50,7 +50,7 @@ export function renderRidgeTile(z: number, x: number, y: number, tileAt: RidgeTi
     if (at.night || (tile === null && !polar) || (tile === 'flat' && !inLee)) s = RidgeState.Clear;
     else if (tile === null || tile === 'unknown' || Number.isNaN(speed)) s = RidgeState.Unknown;
     else if (hilly && (speed >= TOO_STRONG_MPS || at.gust >= TOO_STRONG_GUST_MPS)) s = RidgeState.TooStrong;
-    else if (hilly && Number.isNaN(at.gust)) s = RidgeState.Unknown;
+    else if (hilly && (Number.isNaN(at.gust) || at.stable === STABLE_LOST)) s = RidgeState.Unknown;
     else if (inLee && speed >= LEE_MIN_MPS) s = RidgeState.Lee;
     else if (!hilly) s = RidgeState.Clear;
     else if (speed <= STABLE_MAX_MPS[at.stable]!) s = RidgeState.Stable;

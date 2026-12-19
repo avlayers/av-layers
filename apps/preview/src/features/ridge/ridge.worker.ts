@@ -20,7 +20,8 @@ export type RidgeReply = { readonly id: number; readonly image?: ImageBitmap; re
  * failed fetch is forgotten so the next job retries it.
  */
 const decoded = new Map<string, { tile: Promise<RidgeTile | 'unknown'>; settled: boolean }>(), KEEP = 64, MAX_TILE_BYTES = 1 << 20, N10 = 2 ** RIDGE_ZOOM;
-const cancelled = new Set<number>();
+/** Jobs under way, and those of them the page has dropped. */
+const running = new Set<number>(), cancelled = new Set<number>();
 
 const load = (base: string, x: number, y: number): Promise<RidgeTile | 'unknown'> => {
   const key = `${base}/${(x + N10) % N10}/${y}`;
@@ -44,7 +45,8 @@ const load = (base: string, x: number, y: number): Promise<RidgeTile | 'unknown'
 };
 
 self.onmessage = async ({ data }: MessageEvent<RidgeJob | RidgeCancel>) => {
-  if ('cancel' in data) { cancelled.add(data.cancel); return; }
+  if ('cancel' in data) { if (running.has(data.cancel)) cancelled.add(data.cancel); return; }
+  running.add(data.id);
   try {
     const x0 = Math.min(...data.tiles.map(t => t.x)), y0 = Math.min(...data.tiles.map(t => t.y)), cols = Math.max(...data.tiles.map(t => t.x)) - x0 + 1;
     const index = new Array<ReturnType<RidgeTileAt>>(cols * (Math.max(...data.tiles.map(t => t.y)) - y0 + 1)).fill(null);
@@ -61,5 +63,7 @@ self.onmessage = async ({ data }: MessageEvent<RidgeJob | RidgeCancel>) => {
     self.postMessage({ id: data.id, image, partial } satisfies RidgeReply, { transfer: [image] });
   } catch (error) {
     self.postMessage({ id: data.id, error: String(error) } satisfies RidgeReply);
+  } finally {
+    running.delete(data.id); cancelled.delete(data.id);
   }
 };

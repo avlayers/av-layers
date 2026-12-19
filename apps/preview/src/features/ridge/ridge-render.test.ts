@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STABLE_NONE, STABLE_SLIGHT, STABLE_STRONG, STABLE_UNKNOWN } from '@av/contracts/wind-data';
 import { renderRidgeTile, type RidgeTileAt, type RidgeWind } from './ridge-render';
-import { LATTICE, RidgeState, TILE_PX } from './ridge-rules';
+import { LATTICE, RidgeState, STABLE_LOST, TILE_PX } from './ridge-rules';
 import type { RidgeTile } from './ridge-tile';
 
 const uniform = (east: number, rix = 0, relief = 300): RidgeTile => ({ x: 0, y: 0, step: 0.01, east: new Int8Array(512 * 512).fill(east * 100), north: new Int8Array(512 * 512), relief: new Float32Array(128 * 128).fill(relief), rix: new Float32Array(32 * 32).fill(rix) });
@@ -38,6 +38,8 @@ describe('renderRidgeTile', () => {
     expect(centre(uniform(0.3), wind(6, { stable: STABLE_SLIGHT }))).toBe(RidgeState.Climb);
     expect(centre(uniform(0.3), wind(8, { stable: STABLE_STRONG }))).toBe(RidgeState.Stable);
     expect(centre(uniform(0.3), wind(6, { stable: STABLE_UNKNOWN }))).toBe(RidgeState.Climb);
+    expect(centre(uniform(0.3), wind(6, { stable: STABLE_LOST }))).toBe(RidgeState.Unknown);
+    expect(centre(uniform(0.3), wind(10, { stable: STABLE_LOST }))).toBe(RidgeState.TooStrong);
     expect(centre(uniform(0.3, 0.5), wind(6))).toBe(RidgeState.Unknown);
   });
 
@@ -46,6 +48,10 @@ describe('renderRidgeTile', () => {
     expect(centre('flat', wind(12, { stable: STABLE_STRONG }))).toBe(RidgeState.Clear);
     expect(centre(uniform(0.3, 0, 20), wind(12))).toBe(RidgeState.Clear);
     expect(centre(uniform(0.3), wind(6, { night: 1 }))).toBe(RidgeState.Clear);
+  });
+
+  it('reads an unbuilt tile beyond 70° unknown, with no ocean there to explain it', () => {
+    expect(states(10, 500, 150, () => null, wind(6))[256 * TILE_PX + 256]).toBe(RidgeState.Unknown);
   });
 
   it('carries lee downwind five times the relief, the same at every zoom', () => {

@@ -11,10 +11,10 @@ import { prepareGridGeometry, type GeographicBounds } from '@av/contracts/geomet
 import { STATUS_MASK, STATUS_VALID } from '@av/contracts/layers';
 import { STABLE_MASK, STABLE_SHIFT } from '@av/contracts/wind-data';
 import { solarPosition } from '@av/solar';
-import { rainCuffBeforeId } from '../sky/sky-layer-order';
+import { ridgeBeforeId } from '../sky/sky-layer-order';
 import type { RidgeWind } from './ridge-render';
 import { RIDGE_MAX_ZOOM, RIDGE_MIN_ZOOM } from './ridge-release';
-import { HATCH, LATTICE, LEE_MAX_M, LEE_MIN_MPS, RidgeState } from './ridge-rules';
+import { HATCH, LATTICE, LEE_MAX_M, LEE_MIN_MPS, RidgeState, STABLE_LOST } from './ridge-rules';
 import { RIDGE_SIZE, RIDGE_ZOOM } from './ridge-tile';
 import type { RidgeCancel, RidgeJob, RidgeReply } from './ridge.worker';
 
@@ -68,7 +68,9 @@ addProtocol(SCHEME, async ({ url }, controller) => {
 /** The loaded hour over `box` (in the view's longitudes, which may run past ±180): wind in `options.wind`, gust and stability. */
 interface Hour {
   readonly key: string; readonly box: GeographicBounds; readonly validMs: number;
-  readonly gust: FieldMosaic | null; readonly cloud: FieldMosaic | null;
+  readonly gust: FieldMosaic | null;
+  /** The stable-air class's field; null where the model has none, 'lost' where it failed to load. */
+  readonly cloud: FieldMosaic | null | 'lost';
   readonly grid: Parameters<typeof prepareGridGeometry>[0] | null; readonly geometry: ReturnType<typeof prepareGridGeometry> | null;
 }
 
@@ -92,20 +94,27 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
   /** Ends the worker and fails its jobs; the next tile starts a new one. */
   const endWorker = (ended: Worker | null = worker) => {
     if (!ended) return;
-    if (worker === ended) worker = null;
     ended.terminate();
+    // A late error from a worker already replaced leaves the new one's jobs alone.
+    if (worker !== ended) return;
+    worker = null;
     for (const [id, reply] of replies) reply({ id, error: 'Ridge worker ended' });
     replies.clear();
   };
   const startWorker = () => {
     if (worker) return worker;
     const spawned = worker = options.spawn?.() ?? new Worker(new URL('./ridge.worker.ts', import.meta.url), { type: 'module' });
-    spawned.onmessage = ({ data }: MessageEvent<RidgeReply>) => { replies.get(data.id)?.(data); replies.delete(data.id); };
+    spawned.onmessage = ({ data }: MessageEvent<RidgeReply>) => {
+      const reply = replies.get(data.id);
+      // A reply to a tile already dropped still carries its bitmap.
+      if (!reply) { data.image?.close(); return; }
+      replies.delete(data.id); reply(data);
+    };
     spawned.onerror = spawned.onmessageerror = () => endWorker(spawned);
     return spawned;
   };
 
-  const dropHour = () => { hour?.gust?.release(); hour?.cloud?.release(); hour = null; };
+  const dropHour = () => { hour?.gust?.release(); if (typeof hour?.cloud === 'object') hour.cloud?.release(); hour = null; };
   const mark = (tile: string, bad: boolean) => {
     const had = failed.size > 0;
     if (bad) failed.add(tile); else failed.delete(tile);
@@ -125,10 +134,10 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     dropHour();
     const done = (async () => {
       if (await options.wind.load({ build, frame, bounds: box, height: 'surface', overview: true, signal }) === 'ready') await options.wind.loadHeights([100], signal);
-      const field = (layer: string) => options.field.load({ build, frame, layer, bounds: box, metresPerPixel, priority: 'foreground', signal })
-        .then(mosaic => mosaic === 'unavailable' ? null : mosaic, () => null);
-      const [gust, cloud] = await Promise.all([field('wind-gust-10m'), field('surface-lcl-msl')]);
-      if (signal.aborted) { gust?.release(); cloud?.release(); return; }
+      const field = <T>(layer: string, failed: T) => options.field.load({ build, frame, layer, bounds: box, metresPerPixel, priority: 'foreground', signal })
+        .then(mosaic => mosaic === 'unavailable' ? null : mosaic, () => failed);
+      const [gust, cloud] = await Promise.all([field('wind-gust-10m', null), field('surface-lcl-msl', 'lost' as const)]);
+      if (signal.aborted) { gust?.release(); if (typeof cloud === 'object') cloud?.release(); return; }
       hour = { key, box, validMs, gust, cloud, grid, geometry: grid ? prepareGridGeometry(grid) : null };
     })().catch(() => {}).finally(() => { if (loading?.done === done) loading = null; });
     loading = { key, done, abort };
@@ -166,7 +175,8 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
       }
       if (!grid || !geometry) continue;
       if (current.gust) { const texel = mosaicTexelAt(current.gust, grid, geometry, lat, lon); const g = texel >= 0 ? fieldValue(current.gust, texel) : null; if (g !== null) gust[k] = g; }
-      if (current.cloud) {
+      if (current.cloud === 'lost') stable[k] = STABLE_LOST;
+      else if (current.cloud) {
         const texel = mosaicTexelAt(current.cloud, grid, geometry, lat, lon), flags = texel >= 0 ? current.cloud.flags[texel]! : 0;
         if ((flags & STATUS_MASK) === STATUS_VALID) stable[k] = (flags & STABLE_MASK) >> STABLE_SHIFT;
       }
@@ -218,7 +228,7 @@ export function installRidgeField(options: RidgeFieldOptions): () => void {
     const source = map.getSource(SOURCE) as { setTiles?: (tiles: string[]) => void } | undefined;
     if (source?.setTiles) { source.setTiles(tiles); return; }
     map.addSource(SOURCE, { type: 'raster', tiles, tileSize: 512, minzoom: RIDGE_MIN_ZOOM, maxzoom: RIDGE_MAX_ZOOM });
-    map.addLayer({ id: LAYER, type: 'raster', source: SOURCE, minzoom: RIDGE_MIN_ZOOM - 0.5, paint: { 'raster-fade-duration': 0 } }, rainCuffBeforeId(map));
+    map.addLayer({ id: LAYER, type: 'raster', source: SOURCE, minzoom: RIDGE_MIN_ZOOM - 0.5, paint: { 'raster-fade-duration': 0 } }, ridgeBeforeId(map));
   };
   // Before the first style, and during a style switch, MapLibre refuses sources; `style.load` adds it then.
   const show = (build: PinnedBuild, frame: string) => { try { add(build, frame); } catch { /* added on style.load */ } };

@@ -46,7 +46,7 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
   const available = (field: Choice) => forecast.layers.some(option => option.id === field);
   const ramp = (field: Choice) => fieldRamp(store, field);
   const expert = intent.ridge ? undefined : FIELDS.find(field => field === shown && !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId | undefined;
-  const nothing = drawsNothing(store), layersRamp = intent.ridge ? climbGradient : expert ? ramp(expert) : null;
+  const nothing = drawsNothing(store), why = intent.ridge ? ridgeStatus(store) : expert ? nothing : null, layersRamp = intent.ridge ? climbGradient : expert ? ramp(expert) : null;
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; key: Choice | 'clouds' | 'rain'; shown: boolean } | null>(null);
   useEffect(() => () => { if (press.current) clearTimeout(press.current.timer); }, []);
   const endPress = () => { if (press.current) clearTimeout(press.current.timer); };
@@ -116,8 +116,8 @@ export function FieldDock({ store, commands, loading = null, onLayers, onKey }: 
       <i class="sh-dock-rule" aria-hidden="true" />
       {overlay('clouds', intent.cloudsVisible)}
       {overlay('rain', intent.rainVisible)}
-      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={(expert && (!available(expert) || nothing)) || (intent.ridge && ridgeStatus(store)) ? '' : undefined}
-        aria-label={intent.ridge ? 'Layers · Ridge' : expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={expert && nothing ? nothing : undefined} title={expert && nothing ? nothing : 'Layers'} aria-pressed={expert || intent.ridge ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
+      <button id="layers-open" type="button" class="sh-dock-btn" aria-haspopup="dialog" data-elsewhere={why || (!intent.ridge && expert && !available(expert)) ? '' : undefined}
+        aria-label={intent.ridge ? 'Layers · Ridge' : expert ? `Layers · ${fieldButton(expert).title}` : 'Layers'} aria-description={why ?? undefined} title={why ?? 'Layers'} aria-pressed={expert || intent.ridge ? true : undefined} aria-busy={loading === 'layers' || loading === 'key' || undefined} onClick={onLayers}>
         <Glyph id="field" width={22} height={22} />
         {expert || intent.ridge ? <span class="sh-ramp" style={layersRamp ? { '--swatch-bg': layersRamp } : undefined} aria-hidden="true" /> : null}
       </button>

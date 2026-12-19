@@ -17,6 +17,8 @@ export const LEE_WU = -0.15, LEE_MIN_MPS = 15 / 3.6, LEE_CARRY = 5, LEE_MAX_M = 
  * leaves out for its zod): bulk Ri 0.05 at the lower edge of slight (0.5 K) and strong (1 K).
  */
 export const STABLE_MAX_MPS: readonly number[] = [-1, -1, 5.7, 8.1];
+/** Stable class where the hour's stability failed to load: ground with relief reads unknown, like a missing gust. */
+export const STABLE_LOST = 255;
 
 export const RidgeState = { Clear: 0, Climb: 1, TooStrong: 2, Lee: 3, Stable: 4, Unknown: 5 } as const;
 export type RidgeState = (typeof RidgeState)[keyof typeof RidgeState];

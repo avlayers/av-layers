@@ -28,7 +28,7 @@ export function installRidge({ map, apiBaseUrl, view, services, glide, onFailed 
     field: new FieldMapSource({ ...services.mapSource })
   });
   return {
-    update() { const intent = view.intent.value; active.value = intent.ridge && intent.liftVisible && !intent.peeking && !glide(); },
+    update() { const intent = view.intent.peek(); active.value = intent.ridge && intent.liftVisible && !intent.peeking && !glide(); },
     clear() {},
     destroy() { stop(); wind.dispose(); }
   };

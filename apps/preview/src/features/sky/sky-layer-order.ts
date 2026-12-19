@@ -40,6 +40,13 @@ export function rainCuffBeforeId(map: MapLibreMap): string | undefined {
   return weatherContourBeforeId(map);
 }
 
+/** Inserts the Ridge Field (`av-ridge`) below cloud cover and the storm cuff, whichever mounted first. */
+export function ridgeBeforeId(map: MapLibreMap): string | undefined {
+  if (map.getLayer('av-sky-clouds')) return 'av-sky-clouds';
+  if (map.getLayer(RAIN_CUFF_LAYER_ID)) return RAIN_CUFF_LAYER_ID;
+  return rainCuffBeforeId(map);
+}
+
 /** Inserts flying-site dots and names above weather contours, airspace and airfield labels, and below peak and place labels. */
 export function sitesBeforeId(map: MapLibreMap): string | undefined {
   if (map.getLayer(FIRST_PEAK_LABEL_ID)) return FIRST_PEAK_LABEL_ID;

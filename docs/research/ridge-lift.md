@@ -328,6 +328,12 @@ Bars are fixed before any result is seen.
    forecast net climb at or above 0 where pilots held height. False alarms:
    forecast at or above 0.5 m/s on a face pilots sled down that hour. Bar: catch
    at least 70%, false alarms at most 10%, on at least 100 beats.
+   Pilot truth also checks the hatches pilots would argue with: the stable-air
+   rule on glass-off evenings and stable onshore coastal days; strong colour at
+   30 to 36 km/h, where crest speed-up can blow a paraglider back (a strong
+   band, or the too-strong test on crest wind, if beats show it); and gusty
+   hours under 44 km/h (a gust-spread test, which the stars do not use
+   either).
 3. **Wind honesty.** Every result carries the forecast wind error at the nearest
    station, so each miss is labelled terrain or wind.
 
