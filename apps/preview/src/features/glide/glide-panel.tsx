@@ -2,6 +2,7 @@ import { formatAltitude, formatClimbRate, windFromComponents, type UnitSystem } 
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph } from '../../ui/glyphs';
+import { TermTip } from '../../ui/term-tip';
 import { distanceText } from '../../ui/distance';
 import { sinkMs } from './glide-model';
 import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
@@ -132,12 +133,12 @@ export function GlidePanel(props: PanelProps) {
   const { settings, mode, at, wind, status, ground, units, area } = props, minArrival = settings.minArrival ?? 0;
   const [adjust, setAdjust] = useState(false);
   const start = ground === null ? null : ground + settings.extraM;
-  const range = (label: string, key: keyof Settings, min: number, max: number, step: number, value: string) =>
-    <label class="glide-range"><span>{label}</span>
+  const range = (label: string, key: keyof Settings, min: number, max: number, step: number, value: string, term?: 'agl' | 'extra-sink') =>
+    <div class="glide-range"><span>{term ? <TermTip term={term}>{label}</TermTip> : label}</span>
       <input type="range" min={min} max={max} step={step} value={settings[key] ?? 0} aria-label={label} aria-valuetext={value}
         onInput={event => props.onChange({ ...settings, [key]: event.currentTarget.valueAsNumber })} />
       <b>{value}</b>
-    </label>;
+    </div>;
   const airspeed = speed(settings.speedKmh / 3.6, units);
   const windLabel = wind && windText(wind, units);
   return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending || (!!area && !!status && !status.startsWith('No '))}>
@@ -163,10 +164,10 @@ export function GlidePanel(props: PanelProps) {
       </button>
       {adjust && <>
         {range('Min arrival', 'minArrival', 0, 750, 50, formatAltitude(minArrival, units))}
-        {range('Start AGL', 'extraM', 0, 1500, 10, '+' + formatAltitude(settings.extraM, units))}
+        {range('Start AGL', 'extraM', 0, 1500, 10, '+' + formatAltitude(settings.extraM, units), 'agl')}
         {range('Glide ratio', 'ratio', 4, 14, 0.5, settings.ratio + ':1')}
         {range('Airspeed', 'speedKmh', 20, 60, 1, airspeed)}
-        {range('Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units))}
+        {range('Extra sink', 'extraSinkMs', 0, 1.5, 0.1, '+' + formatClimbRate(settings.extraSinkMs ?? 0, units), 'extra-sink')}
         <div class="glide-row glide-details"><span>Launch {formatAltitude(start, units)} MSL</span>
           <span>Sink {formatClimbRate(sinkMs(settings), units, 2)}</span></div>
       </>}

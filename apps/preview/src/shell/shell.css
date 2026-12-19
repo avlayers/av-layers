@@ -365,6 +365,8 @@
   /* Stars on their way: dimmed and still. Every pan sets them loading, and an animation as wide as the tape would redraw the screen each frame under the moving map. */
   .ck[data-stars="loading"] :is(.ck-ribbon, .ck-lane) { opacity: .5; }
   .ck-hazard { position: absolute; top: 0; height: 100%; background: var(--swatch-bg, repeating-linear-gradient(135deg, var(--av-hazard) 0 3px, transparent 3px 6px)); }
+  /* Storm-risk hours keep their stars' colour under Glide's storm cross-hatch along the top. */
+  .ck-storm-hours { position: absolute; top: 0; height: 40%; background: repeating-linear-gradient(45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, var(--av-hazard) 0 1.5px, transparent 1.5px 4px); }
   .ck-nowmark[hidden] { display: none; }
   /* Stars that could not be read: a dashed ribbon and dashed lanes, so a blank day never reads as a poor one. */
   .ck[data-stars="unavailable"] :is(.ck-ribbon, .ck-lane) { background: none; box-shadow: none; outline: 1px dashed var(--av-text-faint); outline-offset: -1px; }
@@ -411,7 +413,7 @@
   @media (forced-colors: active) {
     .ck-needle, .ck-nowmark { background: Highlight; forced-color-adjust: none; }
     .ck-chip[data-selected] .ck-lane { outline: 2px solid Highlight; }
-    .ck-hazard { border: 1px solid currentcolor; box-sizing: border-box; }
+    :is(.ck-hazard, .ck-storm-hours) { border: 1px solid currentcolor; box-sizing: border-box; }
     .sh-dock > .sh-dock-btn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   }
   @media (prefers-reduced-motion: reduce) { .sh-place { animation: none; } .sh-wind-thumb, .sh-wind-pill { transition: none; } }
